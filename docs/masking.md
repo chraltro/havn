@@ -151,13 +151,17 @@ A person who sees a column masked cannot use it in `WHERE`, `HAVING`, `ORDER BY`
 
 `GROUP BY` on the column alone works, and the groups are those of the real values: a count per customer still has one row per customer, each of them named `***`. This tells how many different values there are and which rows have the same one. It never tells a value. When that is too much to tell, leave the column out of the table people read, or hide the rows with a [row policy](governance.md).
 
-A model saved by somebody who sees a column masked follows the same rule: it may not filter, sort or join on the column, however it is named on the way there, since a model is built on the real values and the rows that are left would tell. The same holds for a check (`@assert`, a contract) that asks for the value, and for a change that makes a column masked in a model that filters on it. Somebody who sees the column can save the model.
+A model saved by somebody who sees a column masked follows the same rule: it may not filter, sort or join on the column, or go through the rows by it in a window such as `row_number() OVER (ORDER BY salary)`, however it is named on the way there, since a model is built on the real values and the rows that are left, or their order, would tell. The same holds for a check (`@assert`, a contract) that asks for the value, and for a change that makes a column masked in a model that filters on it. Somebody who sees the column can save the model.
+
+The order of the rows tells as much as which rows there are. So such a model may not rank, number or split its rows by the column in a window (`row_number() OVER (ORDER BY salary)`), and the same goes for `DISTINCT ON`, `ASOF JOIN` and `LIMIT` after a sort. Sums, averages and counts per another column are saved as before. What a model works out from a masked column, such as `CASE WHEN salary > 900000 THEN 1 END` or `arg_max(name, salary)`, can be saved, and is shown as `***` in every row, the empty ones too. An editor who [cannot run Python](auth.md#roles) has some more limits, since for them the mask is all there is: no `GROUP BY`, `DISTINCT`, `UNION` or `unique_key` on a masked column, no `error()`, and no table in the `_havn` schema. Take the column with `any_value()` and group by an id.
+
+One thing is left. A model that fails to build for some values and not for others, a number that is too large for its type for instance, tells one yes or no for each build. The error itself is not shown to the person.
 
 ## How It Is Applied
 
 The values are masked where the table is read. Before a query runs, havn puts a subquery in place of every table that has a masked column, and the subquery gives the masked values. The rest of the query only has those, whatever it says and however it names the column. A query that havn cannot follow is refused when it names a table with masked columns.
 
-An empty value stays empty. `rowid` cannot be used on a table with masked columns. When the column's type is an `ENUM`, which lists its values, those who see it masked cannot ask about types in SQL either.
+An empty value stays empty, except in a column that was worked out from a masked one. `rowid` cannot be used on a table with masked columns. When the column's type is an `ENUM`, which lists its values, those who see it masked cannot ask about types in SQL either.
 
 Masking follows the data. A column made of several masked ones is shown to those who are exempt from all of them. If `gold.customer_list` takes its email column from a masked column in `silver.customers`, it is masked as well, without a policy of its own. [Governance](governance.md) explains how, how to stop it for a column, and how to hide whole rows. A table is refused when havn cannot tell which of its columns were made from a masked one, for instance when a Python model made it.
 

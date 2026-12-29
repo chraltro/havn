@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { api } from "../api";
-import { useDismiss } from "../a11y";
+import { useDismiss, inWindow } from "../a11y";
 import { st } from "./styles";
 
 /** Queries kept under a name, each person's own. */
@@ -45,7 +45,7 @@ export function SavedMenu({ saved, setSaved, sql, onPick }) {
         Saved {saved.length > 0 && <span style={st.historyCount}>{saved.length}</span>}
       </button>
       {open && (
-        <div className="havn-query-history-list" style={st.historyDropdown}>
+        <div ref={inWindow} className="havn-query-history-list" style={st.historyDropdown}>
           <form style={st.savedForm} onSubmit={(e) => { e.preventDefault(); save(false); }}>
             <input value={name} onChange={(e) => { setName(e.target.value); setTaken(false); setError(null); }} maxLength={120}
                    placeholder={sql.trim() ? "Name for this query" : "Write a query first"} aria-label="Name for this query"

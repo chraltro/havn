@@ -48,9 +48,9 @@ describe("the keyboard", () => {
 });
 
 describe("the registry", () => {
-  it("has the server's eleven components", () => {
+  it("has the server's components", () => {
     expect(Object.keys(STEPS).sort()).toEqual(
-      ["choice", "column_review", "compose", "form", "message", "plan_review", "progress", "report_setup", "result", "schedule", "table_preview"],
+      ["choice", "column_review", "compose", "form", "message", "plan_review", "progress", "proposal", "report_setup", "result", "schedule", "table_preview"],
     );
   });
 });
@@ -457,7 +457,7 @@ describe("plan_review", () => {
     built.props.origin = "built";
     open(built);
     expect(screen.queryByText(built.props.steps[0])).toBeNull();
-    expect(screen.getByText(/^Skrevet av språkmodellen/)).toBeInTheDocument();
+    expect(screen.getByText(/^Regnestykket er satt opp av kunstig intelligens/)).toBeInTheDocument();
   });
 
   it("uses the plan's own names for the columns", () => {
@@ -654,22 +654,43 @@ describe("result", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Budsjett");
   });
 
-  it("opens with how many were sold and the parts in order, without cents until they are asked for", async () => {
+  it("opens with the parts in order, without cents until they are asked for", async () => {
     const parts = [{ name: "sales", label: "Salg", value: 900000 }, { name: "cost", label: "Innkjøp", value: -606666.26 }];
-    serve(() => ({ body: { ...fixtures.drill, sold: "207 solgt. Dere sitter igjen med 1 417 kr på hver.", parts } }));
+    serve(() => ({ body: { ...fixtures.drill, parts } }));
     const { user } = open(recorded("result"));
     await user.click(button("Vis tallene"));
     // The name does what the number beside it does.
     await user.click(screen.getAllByRole("cell", { name: "Aasen Landskap AS" })[0]);
     const panel = await screen.findByRole("dialog");
-    const said = (await within(panel).findByText(/207 solgt/)).compareDocumentPosition(within(panel).getByRole("table"));
-    expect(said & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await within(panel).findByRole("table");
     const made = panel.querySelector(".sv-made-of")!;
+    expect(made.compareDocumentPosition(within(panel).getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(made.textContent!.replace(/\s/g, " ")).toBe("Salg900 000Innkjøp−606 666Igjen293 334");
     expect(within(panel).getByRole("table").textContent).not.toMatch(/\d,\d\d/);
     await user.click(within(panel).getByRole("button", { name: "Søk, summer og øre" }));
     await user.click(within(panel).getByRole("checkbox", { name: "Vis øre" }));
     expect(within(panel).getByRole("table").textContent).toMatch(/\d,\d\d/);
+  });
+
+  it("has the amount that was pressed beside the first column on a phone", async () => {
+    const { columns, rows } = fixtures.drill as any;
+    const at = columns.findIndex((c: any) => c.name === "amount_ex_vat");
+    serve(() => ({ body: { ...fixtures.drill, columns: columns.map((c: any, i: number) => ({ ...c, ...(i === at && { adds: true, label: "Beløp" }) })) } }));
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener: () => {}, removeEventListener: () => {} }));
+    const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
+    await user.click(screen.getAllByRole("cell", { name: "Aasen Landskap AS" })[0]);
+    const panel = await screen.findByRole("dialog");
+    // As the bank shows it: who, when and how much. All of the columns are one press further.
+    const list = (await within(panel).findByText("Alle kolonnene, søk og summer")).closest(".sv-sheet")!.querySelector(".sv-statement")!;
+    expect(list.querySelector("li")!.textContent!.replace(/\s/g, " ")).toMatch(/\d{4}.*\d$/);
+    expect(within(panel).queryByRole("table")).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Alle kolonnene, søk og summer" }));
+    const table = within(panel).getByRole("table");
+    expect(at).toBeGreaterThan(1);
+    const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads[1]).toContain("Beløp");
+    expect(within(table).getAllByRole("row")).toHaveLength(rows.length + 1);
   });
 
   it("does not open rows by a value the reader cannot see", async () => {

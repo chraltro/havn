@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from havn.engine.wizard import library
+from havn.engine.wizard import plan as plans
 from havn.engine.wizard.plan import (
     PlanContext,
     check_plan,
@@ -146,6 +147,16 @@ def test_a_list_of_customers_has_their_names(two_sources):
     (said,) = names_left_out(plan, two_sources)
     assert "leaves out customer_name, which bronze.acc_customer has" in said
     assert names_left_out(plan, two_sources, {("bronze.acc_customer", "customer_name")}) == [], "nobody may see it"
+
+
+def test_the_name_of_anything_with_a_number_is_asked_for(two_sources):
+    two_sources.sources.columns["bronze.acc_customer"] |= {"berth_no", "berth_name"}
+    two_sources.sources.columns["bronze.acc_invoice"].add("invoice_date")
+    plan = built_plan()
+    plan["files"] = [{**f, "content": f["content"].replace("c.customer_name", "c.berth_no").replace("customer_name", "berth_no")} for f in plan["files"]]
+    plan["answer"]["spec"]["dimensions"] = ["berth_no"]
+    (said,) = names_left_out(plan, two_sources)
+    assert "leaves out berth_name" in said
 
 
 @pytest.mark.parametrize("name", ["Budsjett 2026", "Budget", "Salgsprognose", "Forecast Q4"])
@@ -569,3 +580,9 @@ def test_only_amounts_that_are_added_can_be_counted_twice(two_sources, measure, 
 
     found = combined(_joined(measure, gold, unit), two_sources.sources)
     assert set(found) == ({"books", "landing.nettbutikk_ordre"} if asks else set())
+
+
+def test_what_a_plan_says_is_read_a_sentence_at_a_time():
+    plan = {"summary": {"nb": "Lønn. Per måned."}, "assumptions": {"nb": ["Kostnaden er fra regnskapet. Den er uten feriepenger.", None]},
+            "answer": {"caveat": {"nb": "Per måned."}}}
+    assert plans.sentences(plan) == ["Lønn.", "Per måned.", "Kostnaden er fra regnskapet.", "Den er uten feriepenger."]

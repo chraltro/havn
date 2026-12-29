@@ -7,6 +7,7 @@ nothing is loaded twice in a night.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,35 @@ def of_sources(project_dir: Path) -> dict[str, dict]:
             "with": sorted(n for n, others in jobs.items() if n != name and {j.name for j in others} & {j.name for j in found}),
         }
     return out
+
+
+def _opened(project_dir: Path) -> Path:
+    return Path(project_dir) / ".havn" / "wizard" / "opened.json"
+
+
+def on_opening(project_dir: Path, sources: list[str], today: str) -> list[str]:
+    """The jobs that load those of ``sources`` that are loaded by themselves and have not been loaded because somebody opened the front page ``today``."""
+    from havn.engine.ingest_sources import project_sources
+
+    known, tried = project_sources(project_dir), _tried(project_dir)
+    return list(dict.fromkeys(j.name for name in sources if tried.get(name) != today
+                              for j in _jobs(project_dir, str((known.get(name) or {}).get("script") or "")) if j.enabled and (j.schedules or j.cron)))
+
+
+def _tried(project_dir: Path) -> dict[str, str]:
+    try:
+        found = json.loads(_opened(project_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def was_opened(project_dir: Path, sources: list[str], today: str) -> None:
+    """Remember that ``sources`` were loaded because the front page was opened, so that it happens once a day."""
+    from havn.engine.wizard.sessions import private_dir
+
+    private_dir(_opened(project_dir).parent)
+    _opened(project_dir).write_text(json.dumps({**_tried(project_dir), **dict.fromkeys(sources, today)}), encoding="utf-8")
 
 
 def change(project_dir: Path, config: Any, name: str, selected: str) -> None:

@@ -4,11 +4,15 @@ Two tables with one number drift apart, and then nobody knows which is right.
 Whether the older one means the same is for the user to say: two numbers can be
 equal today and be counted differently. So this only finds the table, by its
 rows and not by its name, and says nothing of what they hold.
+
+A table with a name about the same thing and another number is named too
+(:func:`another_number`), and the answer stands as it is.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from typing import Iterable
 
 import duckdb
@@ -96,6 +100,51 @@ def find(conn: duckdb.DuckDBPyConnection, plan: dict, others: Iterable[str]) -> 
             logger.info("Could not compare %s with %s", new, other)
     found.sort(key=lambda f: (not f["exact"], not f["table"].startswith("gold."), f["table"]))
     return {**found[0], **({"parts": True} if len(values) > 1 else {})} if found else None
+
+
+#: Words in the name of a table that say how it is made and not what it is about.
+_HOW = {"gold", "by", "per", "of", "and", "the", "for", "in", "with", "month", "monthly", "year", "yearly", "quarter", "week", "day", "daily", "date", "total",
+        "totals", "sum", "amount", "summary", "report", "v", "vw", "view", "tbl", "fct", "fact", "dim", "mart", "maned", "mnd", "aar", "og", "av", "i"}
+
+
+def _about(name: str) -> set[str]:
+    return {w[:-1] if len(w) > 4 and w.endswith("s") else w for w in re.split(r"[^a-zæøå0-9]+", name.lower()) if w} - _HOW
+
+
+def another_number(conn: duckdb.DuckDBPyConnection, plan: dict, others: Iterable[str]) -> dict | None:
+    """The gold table among ``others`` that is about the same as ``plan`` by its name and has another number for the same
+    months or names: ``{"table", "column", "key"}``. ``key`` is its date, where one row is one period."""
+    held = _what_it_holds(plan)
+    if held is None:
+        return None
+    new, ways, _ = held
+    metric = plans.first_metric(plan)
+    mine = _about(new.split(".", 1)[1]) | _about(metric.name if metric else "")
+    columns = _columns(conn, new)
+    found = []
+    for other in others:
+        its = _about(other.split(".", 1)[1])
+        if not other.startswith("gold.") or len(mine & its) < 2 or len(mine & its) * 3 < len(its) * 2:
+            continue
+        try:
+            theirs = _columns(conn, other)
+            key = next((k for w in ways if all(columns.get(c) for c in w) and (k := _same_columns(conn, new, other, w, columns, theirs))), None)
+            numbers = [c for c, kind in theirs.items() if kind == "number" and c not in (key or [])]
+            if key is None or not numbers or not _tells_apart(conn, other, key, theirs, warehouse.row_count(conn, *other.split(".", 1))):
+                continue
+        except duckdb.Error:
+            logger.info("Could not compare %s with %s", new, other)
+            continue
+        best = max(numbers, key=lambda c: (len(_about(c) & mine), len(_about(c) & its), -len(_about(c) - mine)))
+        if _about(best) & mine:
+            found.append((-len(mine & its), other, {"table": other, "column": best, "key": key[0] if len(key) == 1 and theirs[key[0]] == "date" else None}))
+    return min(found, key=lambda f: f[:2])[2] if found else None
+
+
+def newest_rows(found: dict) -> str:
+    """The SELECT of the newest numbers in what :func:`another_number` found. Whoever reads it may see the column masked, so nothing is asked of it."""
+    key, column = _q(found["key"]), _q(found["column"])
+    return f"SELECT {key}, {column} FROM {_table(found['table'])} WHERE {key} IS NOT NULL ORDER BY 1 DESC LIMIT 2"
 
 
 def _table(name: str) -> str:

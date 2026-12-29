@@ -108,3 +108,101 @@ def test_the_text_about_an_answer_is_not_given_them_either(db, tmp_path):
     assert guarded["comparison"] == {"period": "2026-11-01"}
     got = small_groups.hide(db, guarded, METRICS, spec, {"columns": ["department", "overtime"], "rows": [["Truck", 6.0], ["Lager", 21.0]]})
     assert got["rows"] == [["Truck", None], ["Lager", 21.0]]
+
+
+#: The same number, with the rows behind it read from a table with one row for each department and month.
+PER_DEPARTMENT = {**ANSWER, "drill": {**ANSWER["drill"], "measure_column": "overtime",
+                                      "sql": "SELECT month, department, overtime FROM gold.overtime WHERE department IS NOT DISTINCT FROM $department"}}
+
+
+def test_a_table_with_one_row_per_department_is_counted_by_the_persons_it_is_made_of(db, tmp_path):
+    assert table(db, tmp_path, PER_DEPARTMENT) == {"Lager": 21.0, "Butikk": None, "Truck": None}
+    guarded = small_groups.guard(db, tmp_path, PER_DEPARTMENT, PAGE)
+    assert small_groups.few_behind(db, guarded, {"department": "Lager"}) is None
+    assert small_groups.few_behind(db, guarded, {"department": "Truck"}) == 5
+
+
+def test_nothing_is_shown_when_it_cannot_be_told_who_a_person_is(db, tmp_path):
+    db.execute("ALTER TABLE landing.shift RENAME COLUMN ansatt TO merke")
+    gate.set_visibility(db, "landing", "shift", {"day": True, "merke": False, "department": True, "hours": True}, "kari", reasons={"merke": "name_health"})
+    assert table(db, tmp_path) == {"Lager": None, "Butikk": None, "Truck": None}
+    assert small_groups.few_behind(db, small_groups.guard(db, tmp_path, ANSWER, PAGE), {"department": "Lager"}) == 5
+
+
+def test_rows_that_do_not_say_who_they_are_about_are_one_person_at_most(db, tmp_path):
+    db.execute("UPDATE landing.shift SET ansatt = NULL WHERE department = 'Lager'")
+    assert table(db, tmp_path)["Lager"] is None
+
+
+def test_the_rows_a_number_is_added_up_from_decide_when_they_are_fewer_than_the_group(db, tmp_path):
+    ill = {**ANSWER, "drill": {**ANSWER["drill"], "sql": ANSWER["drill"]["sql"].replace(" ORDER", " AND ansatt IN ('Lager 1', 'Lager 2') ORDER")}}
+    assert table(db, tmp_path, ill)["Lager"] is None
+
+
+COUNTED = {
+    "a share of the total has not everybody behind it": (
+        "SELECT s.department, SUM(s.hours) / MAX(t.h) AS share FROM landing.shift AS s CROSS JOIN (SELECT SUM(hours) AS h FROM landing.shift) AS t GROUP BY 1",
+        {"Lager": 7, "Butikk": 6, "Truck": 2}),
+    "through steps, a union and a list without copies": (
+        "WITH a AS (SELECT * FROM landing.shift WHERE department <> 'Truck'), b AS (SELECT DISTINCT ansatt, department FROM landing.shift) "
+        "SELECT department, COUNT(*) AS n FROM (SELECT department FROM a UNION ALL SELECT department FROM b) AS u GROUP BY ALL",
+        {"Lager": 7, "Butikk": 6, "Truck": 2}),
+    "a department with nobody in it": (
+        "SELECT d.department, COUNT(s.ansatt) AS n FROM (VALUES ('Lager'), ('Kontor')) AS d(department) LEFT JOIN landing.shift AS s USING (department) GROUP BY 1",
+        {"Lager": 7, "Kontor": 0}),
+    "a table that is about nobody": ("SELECT customer AS department, owed FROM landing.other", None),
+    "persons in a query inside a column": (
+        "SELECT o.customer AS department, (SELECT COUNT(*) FROM landing.shift AS s WHERE s.department = o.customer) AS n FROM landing.other AS o", "unknown"),
+    "persons only in what the rows are chosen by": (
+        "SELECT customer AS department FROM landing.other WHERE customer IN (SELECT department FROM landing.shift)", "unknown"),
+    "a join on whatever is alike": ("SELECT department FROM landing.shift NATURAL JOIN landing.other", "unknown"),
+    "two sets against each other": ("SELECT department FROM landing.shift EXCEPT SELECT customer FROM landing.other", "unknown"),
+    "persons through a function": ("SELECT s.department FROM landing.other, LATERAL (SELECT * FROM landing.shift) AS s", "unknown"),
+}
+
+
+@pytest.mark.parametrize("sql, expected", COUNTED.values(), ids=COUNTED)
+def test_persons_are_followed_through_a_query(db, sql, expected):
+    from havn.engine.wizard import persons
+
+    db.execute("CREATE TABLE landing.other (customer VARCHAR, owed DOUBLE)")
+    known = persons.Behind(who={"landing.shift": "ansatt"})
+    if expected == "unknown":
+        with pytest.raises(persons.Unknown):
+            persons.followed(sql, known)
+        return
+    tree, anybody = persons.followed(sql, known)
+    assert anybody is (expected is not None)
+    if expected:
+        got = db.execute(f"SELECT department, {persons.count(known, 'g')} FROM ({tree.sql(dialect='duckdb')}) AS g").fetchall()
+        assert dict(got) == expected
+
+
+def test_a_control_says_only_that_it_agrees_when_a_group_is_too_small(db, tmp_path):
+    (tmp_path / "metrics").mkdir()
+    (tmp_path / "metrics" / "m.yml").write_text("metrics:\n  - {name: overtime, model: gold.overtime, measure: SUM(overtime), time_dimension: month, dimensions: [department]}\n")
+    checks = [{"id": "control_shifts", "label": "Vakter i Truck", "status": "pass", "detail": "Begge gir 4"}]
+
+    def shown(answer, user=PAGE):
+        return answers.shown_checks(db, tmp_path, checks, answer, user, "nb")
+
+    assert shown(ANSWER) == [{"id": "control_shifts", "label": "Vakter i Truck", "status": "pass"}]
+    truck = {**ANSWER, "spec": {"metrics": ["overtime"], "filters": [{"dimension": "department", "op": "=", "value": "Truck"}]}}
+    assert "detail" not in shown(truck)[0] and small_groups.keeps_back(db, tmp_path, truck, PAGE)
+    house.save(tmp_path, {"smallest_group": 2})
+    assert shown(ANSWER)[0]["detail"] == "Begge gir 4"
+
+
+def test_a_number_put_together_by_hand_is_held_back_too(db, tmp_path):
+    """From a table with a row for each month of one small department: many rows, and two persons."""
+    from havn.engine.wizard import by_hand
+
+    db.execute("CREATE VIEW gold.truck AS SELECT month, sum(overtime) AS overtime FROM gold.overtime WHERE department = 'Truck' GROUP BY 1")
+    metrics = {"truck": MetricDef(name="truck", model="gold.truck", measure="SUM(overtime)", time_dimension="month", dimensions=[])}
+    for step in (None, "month"):
+        drafted = {"slug": "", **by_hand.draft(db, tmp_path, metrics, PAGE, metric="truck", step=step, title="Truck", locale="nb")}
+        guarded = small_groups.guard(db, tmp_path, drafted, PAGE)
+        got = answers.read_answer(db, guarded, metrics, PAGE, "nb")
+        assert got["rows"] and all(row[-1] is None for row in got["rows"])
+        assert answers.headline(db, guarded, metrics, PAGE, got, "nb", project_dir=tmp_path)["value"] is None
+        assert small_groups.keeps_back(db, tmp_path, drafted, PAGE, metrics)

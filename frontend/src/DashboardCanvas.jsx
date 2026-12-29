@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { useDismiss } from "./a11y";
+import { useDismiss, inWindow } from "./a11y";
 import { flushSync } from "react-dom";
 import { byTable } from "./columnChoices";
 import { api } from "./api";
@@ -618,7 +618,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
               ⋯
             </button>
             {showMoreMenu && (
-              <div className="havn-menu" role="menu" style={st.dropdown}>
+              <div ref={inWindow} className="havn-menu" role="menu" style={st.dropdown}>
                 <MenuItem onClick={() => { setShowMoreMenu(false); refreshAll({ fresh: true }); }} title="Refresh all widgets">Refresh now</MenuItem>
                 <div style={st.dropdownLabel} id="havn-dash-auto">Auto-refresh</div>
                 <div role="group" aria-labelledby="havn-dash-auto" style={st.dropdownChoices}>
@@ -1001,7 +1001,7 @@ function PageContextMenu({ x, y, onRename, onDelete, onClose }) {
   useDismiss(true, onClose, [ref]);
 
   return (
-    <div ref={ref} style={{ position: "fixed", left: x, top: y, background: "var(--havn-bg)", border: "1px solid var(--havn-border)", borderRadius: 6, padding: 4, zIndex: 300, minWidth: 120, boxShadow: "0 4px 12px rgba(0,0,0,0.2)" }}>
+    <div ref={(el) => { ref.current = el; inWindow(el); }} style={{ position: "fixed", left: x, top: y, background: "var(--havn-bg)", border: "1px solid var(--havn-border)", borderRadius: 6, padding: 4, zIndex: 300, minWidth: 120, boxShadow: "0 4px 12px rgba(0,0,0,0.2)" }}>
       <button
         style={{ display: "block", width: "100%", background: "none", border: "none", color: "var(--havn-text)", cursor: "pointer", padding: "6px 10px", fontSize: 13, textAlign: "left", borderRadius: 4 }}
         onClick={onRename}
@@ -1050,7 +1050,7 @@ function AddWidgetMenu({ onAdd }) {
         + Add widget
       </button>
       {open && (
-        <div className="havn-menu" style={st.addMenu}>
+        <div ref={inWindow} className="havn-menu" style={st.addMenu}>
           {charts && CHART_TYPES.filter((t) => t.id !== "bar" && t.id !== "line").map((t) => (
             <button key={t.id} style={st.addMenuChart} title={t.desc} onClick={() => { setOpen(false); onAdd(t.id); }}>{t.label}</button>
           ))}

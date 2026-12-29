@@ -7,9 +7,11 @@ Shared dependencies (DB injection, auth, caching) live in havn.server.deps.
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import logging
 import re
+import time
 
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -67,6 +69,30 @@ def _close_out_interrupted_work() -> None:
         logger.debug("Skipped closing out interrupted work: %s", e)
 
 
+def _stop_what_people_started(seconds: float = 10.0) -> None:
+    """Break off runs and queries at shutdown, and wait until the runs have noted it.
+
+    Scheduled runs are left to the scheduler, which lets them finish first.
+    """
+    from havn.engine.resource_manager import get_resource_manager
+    from havn.engine.run_gate import EXCLUSIVE, gate_for
+
+    manager = get_resource_manager()
+    for task in manager.active_tasks():
+        if task.category == "query":
+            manager.cancel(task.task_id)
+    gate = gate_for(PROJECT_DIR)
+    ends = time.monotonic() + seconds
+    while time.monotonic() < ends:
+        runs = [t for t in gate.holders() if t.kind == EXCLUSIVE and t.stoppable]
+        if not runs:
+            return
+        for t in runs:
+            t.origin.stopped_by = t.origin.stopped_by or "the server, which shut down"
+            t.origin.cancel.set()
+        time.sleep(0.05)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     """Server lifecycle hooks.
@@ -79,8 +105,9 @@ async def _lifespan(app: FastAPI):
     maintenance loop, then close the warehouse connection: they all use it.
     """
     global _maintenance
-    from havn.server import setup_guard
+    from havn.server import disconnect, setup_guard
 
+    disconnect.when_asked_to_stop(asyncio.get_running_loop())
     setup_guard.configure(PROJECT_DIR)
     _close_out_interrupted_work()
     from havn.engine.local_state import ensure_ignored
@@ -129,6 +156,13 @@ async def _lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Webhook flush worker not started: %s", e)
 
+    try:
+        from havn.engine.wizard import written_for
+
+        written_for.remember(PROJECT_DIR)
+    except Exception as e:
+        logger.warning("What the saved answers calculate was not kept: %s", e)
+
     if getattr(app.state, "warm_up", False):
         from havn.server import warm
 
@@ -136,6 +170,7 @@ async def _lifespan(app: FastAPI):
 
     yield
 
+    _stop_what_people_started()
     try:
         from havn.server.routes.live import stop_live_runner
 

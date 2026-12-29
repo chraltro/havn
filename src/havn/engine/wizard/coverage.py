@@ -239,7 +239,32 @@ def _date(day: _dt.date, locale: str) -> str:
 def _list(names: list[str], locale: str) -> str:
     from havn.engine.wizard.copy import t
 
-    return f" {t('covers.and', locale)} ".join(names)
+    return f" {t('covers.and', locale)} ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+#: So many periods without a number are named one by one.
+_NAMED_GAPS = 3
+
+
+def gaps(periods: Iterable[tuple[Any, Any]], grain: str | None, locale: str) -> str | None:
+    """The sentence about the months or quarters between the first and the last of ``periods`` that have no number."""
+    from havn.engine.wizard.copy import t
+
+    if grain not in ("month", "quarter"):
+        return None
+    have = {d for p, value in periods if value is not None and (d := _as_day(p))}
+    if len(have) < 2:
+        return None
+    day, empty = min(have), []
+    while day < max(have):
+        if day not in have:
+            empty.append(day)
+        day = _next(day, grain)
+    if not empty:
+        return None
+    if len(empty) > _NAMED_GAPS:
+        return t(f"covers.gaps_{grain}", locale, count=len(empty))
+    return t("covers.gap", locale, periods=_list([named(d, grain, locale) for d in empty], locale))
 
 
 def note(cover: Coverage | None, shown: Iterable[_dt.date], grain: str | None, locale: str, held: Iterable[_dt.date] = (),

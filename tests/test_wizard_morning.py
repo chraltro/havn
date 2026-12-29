@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import datetime as dt
+import smtplib
+import socket
+import ssl
 from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from havn.engine.orchestration import discover_jobs
-from havn.engine.wizard import loading_times, morning
+from havn.engine.wizard import loading_times, mailing, morning
 from tests.test_wizard_disconnect import ready_answer
 from tests.test_wizard_new_question import connect_sample
 from tests.test_wizard_new_source import client_for, project, provider  # noqa: F401 - fixtures
@@ -99,7 +102,7 @@ def test_the_answer_comes_once_a_day_after_the_load(project, provider, sent, mon
         morning.after_job(theirs, "scheduled", SimpleNamespace(status="failure"), conn, project)
         assert "Tallene ble ikke hentet i dag" in sent[2][1].text
         c.delete(f"/api/simple/answers/{slug}/morning")
-        assert c.get("/api/simple/morning").json() == {"mail": []}
+        assert c.get("/api/simple/morning").json() == {"set_up": True, "yesterday": False, "mail": []}
 
 
 def test_a_mail_that_is_not_taken_is_told_and_nothing_is_kept(project, provider, monkeypatch):  # noqa: F811
@@ -113,3 +116,75 @@ def test_a_mail_that_is_not_taken_is_told_and_nothing_is_kept(project, provider,
         slug = ready_answer(c)
         assert c.put(f"/api/simple/answers/{slug}/morning", json={"to": "roar@example.com"}).status_code == 502
         assert morning.wanted(project) == []
+
+
+def test_yesterdays_sales_come_by_themselves_without_an_answer(project, provider, sent, monkeypatch):  # noqa: F811
+    from havn.engine.wizard import first_number
+    from havn.server.deps import _get_shared_conn
+
+    day = dt.date.today() - dt.timedelta(days=1)
+    got = {"from": "shop", "start": day.isoformat(), "end": dt.date.today().isoformat(), "value": 48_665.0, "unit": "kr", "yesterday": True,
+           "left": "Igjen etter innkjøp og frakt: 17 960 kr", "than_usual": None}
+    with_mail(project)
+    monkeypatch.setattr(morning, "FROM_HOUR", 0)
+    monkeypatch.setattr(morning, "_aside", lambda work, *args: work(*args))
+    with client_for(project) as c:
+        connect_sample(c)
+        at = f"/api/simple/answers/{morning.YESTERDAY}/morning"
+        assert c.get(at).status_code == 404, "only a shop has sales the morning after"
+        monkeypatch.setattr(morning, "sells_by_the_day", lambda project_dir: True)
+        monkeypatch.setattr(first_number, "shown", lambda *args, **kw: got)
+        assert c.post(f"{at}/now?locale=nb", json={"to": "roar@example.com"}).status_code == 200 and morning.wanted(project) == []
+        subject = sent[0][1].subject.replace("\u00a0", " ")
+        assert subject == "I går: 48 665 kr" and "17 960 kr" in sent[0][1].text and "https://havn.example.com/simple" in sent[0][1].text
+        c.put(f"{at}?locale=nb", json={"to": "roar@example.com"})
+        (load,) = discover_jobs(project)
+        for _ in range(2):
+            morning.after_job(load, "scheduled", SimpleNamespace(status="success"), _get_shared_conn().cursor(), project)
+        assert len(sent) == 3 and sent[2][1].subject == sent[0][1].subject
+        assert c.get("/api/simple/morning?locale=nb").json()["mail"][0]["title"] == "Salget i går"
+
+
+FORM = {"kind": "gmail", "address": "roar@example.com", "password": "abcd efgh ijkl"}
+MAIL = "/api/simple/settings/mail"
+
+
+def test_the_mail_account_is_set_up_on_a_form_with_its_password_kept_apart(project, provider, monkeypatch):  # noqa: F811
+    through = []
+    monkeypatch.setattr("havn.engine.reports.send_email", lambda mail, to, smtp: through.append((to, smtp.host, smtp.username, smtp.password, smtp.starttls)))
+    (project / "project.yml").write_text("# ours\n" + (project / "project.yml").read_text())
+    with client_for(project) as c:
+        assert c.get(MAIL).json() == {"set_up": False}
+        got = c.put(MAIL, json=FORM)
+        assert got.json() == {"set_up": True, "kind": "gmail", "address": "roar@example.com", "host": "smtp.gmail.com", "port": 587}
+        assert through == [(["roar@example.com"], "smtp.gmail.com", "roar@example.com", "abcdefghijkl", True)]
+        kept = (project / "project.yml").read_text()
+        assert "abcdefgh" not in kept + got.text and "${HAVN_MAIL_PASSWORD}" in kept and kept.startswith("# ours")
+        assert "abcdefghijkl" in (project / ".env").read_text()
+        # The next one goes the same way, with the password read back.
+        assert c.post(f"{MAIL}/trial").json() == {"to": "roar@example.com"} and through[1] == through[0]
+        assert c.delete(MAIL).json() == {"set_up": False} and "HAVN_MAIL_PASSWORD" not in (project / ".env").read_text()
+
+
+@pytest.mark.parametrize("wrong, said", [
+    (smtplib.SMTPAuthenticationError(535, b"no abcdefghijkl"), "the address and the password"), (socket.gaierror(-2, "x"), "no mail server at that address"),
+    (TimeoutError(), "did not answer"), (ConnectionRefusedError(), "did not answer"), (ssl.SSLError("x"), "secure connection")])
+def test_a_trial_that_fails_says_why_and_keeps_nothing(project, provider, monkeypatch, caplog, wrong, said):  # noqa: F811
+    def refuse(mail, to, smtp):
+        raise wrong
+
+    monkeypatch.setattr("havn.engine.reports.send_email", refuse)
+    with client_for(project) as c:
+        got = c.put(MAIL, json=FORM)
+        assert got.status_code == 502 and said in got.json()["detail"] and "abcd" not in got.text + caplog.text
+        assert c.get(MAIL).json() == {"set_up": False} and not (project / ".env").is_file() or "HAVN_MAIL" not in (project / ".env").read_text()
+
+
+def test_a_server_of_ones_own_is_reached_with_a_lock_unless_it_is_on_this_machine():
+    def of(host, port=None):
+        return mailing.account("other", "a@example.com", "x", host, port)
+
+    assert (of("smtp.example.com").port, of("smtp.example.com").starttls, of("smtp.example.com", 465).ssl) == (587, True, True)
+    assert of("127.0.0.1", 2525).starttls is False and of("smtp.example.com", 25).starttls is True
+    with pytest.raises(ValueError):
+        of(" ")

@@ -442,7 +442,8 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
         attention.append({
             "kind": "anomaly",
             "severity": "warn",
-            "title": f"Unusual {metric.replace('_', ' ')} in {model_name}",
+            "title": (f"{metric[len('empty('):-1]} lost its values in {model_name}" if metric.startswith("empty(") and not noted(model_name)
+                      else f"Unusual {metric.replace('_', ' ')} in {model_name}"),
             "subject": model_name,
             "detail": f"{message} (z={z:.1f})" if z is not None else message,
             "at": stamp(detected_at),
@@ -542,8 +543,9 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
                 {RUN_KEY} AS run_key,
                 arg_min(target, started_at),
                 MIN(started_at) AS started,
-                CASE WHEN SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END) > 0
-                     THEN 'failed' ELSE 'success' END,
+                CASE WHEN SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END) > 0 THEN 'failed'
+                     WHEN SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) > 0 THEN 'cancelled'
+                     ELSE 'success' END,
                 (MAX(epoch_ms(started_at) + COALESCE(duration_ms, 0)) - MIN(epoch_ms(started_at))),
                 COUNT(*),
                 SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END),

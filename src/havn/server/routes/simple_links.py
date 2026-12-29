@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir
 from havn.server.deps import _require_simple_permission as _require_permission
@@ -36,6 +36,10 @@ class NewLink(BaseModel):
     names: bool = False
     #: The stretch of time an answer is shown for, when it is not its own.
     time: str | None = None
+    #: Who it is for, for the list of links alone.
+    sent_to: str | None = Field(default=None, max_length=80)
+    #: Keep the numbers as they are now. Those of a report never move.
+    frozen: bool = False
 
 
 def _sender(request: Request, kind: str) -> dict:
@@ -53,11 +57,8 @@ def _answer(conn, slug: str, user: dict, locale: str, texts: bool, time: str | N
 
     page = _answer_page(conn, _answer_or_404(slug), user, locale, time)
     said = page["answer"]
-    if (opening := (page["headline"] or {}).get("opening")) and opening.get("asked"):
-        # Somebody's own words are not for those who were sent a link.
-        opening["asked"] = opening["ask"]
     return {"title": said["title"], "caveat": said["caveat"], "explanation": page["explanation"] if texts else None,
-            "time": (page["time"] or {}).get("label"), **{k: page[k] for k in ("headline", "table", "chart", "samples")}, "updated_at": page["freshness"]["last_built_at"]}
+            "time": (page["time"] or {}).get("label"), "headline": page["headline"], **{k: page[k] for k in ("table", "chart", "samples")}, "updated_at": page["freshness"]["last_built_at"]}
 
 
 def _dashboard(conn, dashboard_id: str, user: dict, locale: str) -> dict:
@@ -165,20 +166,22 @@ def make_link(kind: Kind, about: str, body: NewLink, request: Request, conn: DbC
     from havn.server.routes.sharing import _audit
 
     if kind == "report":
-        return simple_reports.make_report_link(about, body.days, body.names, request, conn, user)
+        return simple_reports.make_report_link(about, body.days, body.names, request, conn, user, (body.sent_to or "").strip())
     _title(conn, kind, about, user, _locale(request))
     simple_reports.check_days(body.days)
     time = _time(kind, body.time)
+    frozen = {locale: _copy(conn, kind, about, locale, body.names, time=time) for locale in ("nb", "en")} if body.frozen else None
     try:
         share, key = create_share(
             conn, dashboard_id=about if kind == "dashboard" else "", answer=about if kind == "answer" else None, mode="public",
             created_by=str(user.get("username") or "local"), view_as_role="viewer", names=body.names, label=time or "",
+            sent_to=(body.sent_to or "").strip(), frozen={k: {"page": page, "starred": bool(hidden)} for k, (page, hidden) in frozen.items()} if frozen else None,
             expires_at=(datetime.now() + timedelta(days=body.days)).replace(microsecond=0))
     except ShareError as e:
         raise HTTPException(e.status_code, str(e))
     _audit(conn, request, user, "dashboard_publish", f"{kind}={about}",
            f"share={share['id']} mode=public view_as=role:viewer names={'shown' if body.names else 'hidden'} "
-           f"expires={share['expires_at']}")
+           f"expires={share['expires_at']}{' numbers=frozen' if share['frozen'] else ''}")
     base = getattr(getattr(_get_config(), "reports", None), "base_url", None)
     return {"path": f"/r/{key}", "url": f"{base.rstrip('/')}/r/{key}" if base else None, "id": share["id"]}
 
@@ -224,10 +227,10 @@ def _all(conn, user: dict, locale: str) -> list[dict]:
         title = (titles if kind == "answer" else boards).get(about)
         if title is not None and not (kind == "answer" and _younger(kept[about], s)):
             out.append({"kind": kind, "about": about, "title": title, "created_at": local(s["created_at"]),
-                        "expires_at": local(s["expires_at"]),
-                        **{k: s[k] for k in ("id", "token_hint", "names", "created_by", "view_count")}})
+                        "expires_at": local(s["expires_at"]), "last_viewed_at": local(s["last_viewed_at"]),
+                        **{k: s[k] for k in ("id", "token_hint", "names", "sent_to", "frozen", "created_by", "view_count")}})
     out += [{"kind": "report", "about": r["report_id"], "names": bool(r["names"]),
-             **{k: r[k] for k in ("id", "title", "token_hint", "created_by", "created_at", "expires_at", "view_count")}}
+             **{k: r[k] for k in ("id", "title", "token_hint", "sent_to", "created_by", "created_at", "expires_at", "last_viewed_at", "view_count")}}
             for r in meeting_store.all_links(conn) if r["status"] == "active" and r["title"] is not None]
     out.sort(key=lambda link: datetime.fromisoformat(link["created_at"]), reverse=True)
     return [{**link, "can_revoke": _has(user, _NEEDS[link["kind"]])} for link in out]
@@ -264,7 +267,7 @@ def take_back(kind: Kind, link_id: str, request: Request, conn: DbConn) -> dict:
 def open_share(conn, resolved, locale: str) -> dict:
     """What a link to an answer or a dashboard shows its reader."""
     from havn.engine import logo, looks
-    from havn.engine.sharing import ShareError
+    from havn.engine.sharing import ShareError, frozen_page
     from havn.engine.wizard import within
     from havn.server.routes.simple import _answer_or_404
 
@@ -274,8 +277,13 @@ def open_share(conn, resolved, locale: str) -> dict:
         raise ShareError(404, "Link not found")
     if kind == "answer" and _younger(_answer_or_404(about), share):
         raise ShareError(404, "Link not found")
-    page, hidden = _copy(conn, kind, about, locale, share["names"], time=share["label"] if kind == "answer" and share["label"] in within.CHOICES else None)
+    if kept := frozen_page(conn, share["id"], locale) if share["frozen"] else None:
+        page, starred = kept["page"], kept["starred"]
+    else:
+        page, hidden = _copy(conn, kind, about, locale, share["names"], time=share["label"] if kind == "answer" and share["label"] in within.CHOICES else None)
+        starred = bool(hidden)
     from havn.server.routes.simple import _stamp
 
-    return {"kind": kind, **page, "locale": locale, "logo": logo.load(_get_project_dir()), "look": looks.company(_get_project_dir()), "starred": bool(hidden),
+    return {"kind": kind, **page, "locale": locale, "logo": logo.load(_get_project_dir()), "look": looks.company(_get_project_dir()), "starred": starred,
+            "kept_from": _stamp(datetime.fromisoformat(share["created_at"])) if kept else None,
             "expires_at": _stamp(datetime.fromisoformat(share["expires_at"])) if share["expires_at"] else None}

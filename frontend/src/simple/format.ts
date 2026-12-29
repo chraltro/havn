@@ -233,7 +233,7 @@ export function headingOf(locale: Locale, { name, label, unit }: Column): string
   return unit && !new RegExp(`\\b${unit}\\b`, "i").test(said) ? `${said} (${unit})` : said;
 }
 
-/** The name of an answer with the stretch of time its numbers are of: "Varene dere taper penger på, i år". */
+/** The name of an answer with the stretch of time its numbers are of: "Kundene som kjøper mest, i år". */
 export const over = (title: string, time?: string | null) => (time ? `${title}, ${time.charAt(0).toLowerCase()}${time.slice(1)}` : title);
 
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

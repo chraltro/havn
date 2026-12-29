@@ -9,7 +9,7 @@ from tests.wizard_plans import margin_plan
 
 def _untidy() -> dict:
     plan = margin_plan()
-    return {**plan, "files": [{**f, "content": f["content"].replace("SELECT", "select").replace(" AS ", " as ")}
+    return {**plan, "files": [{**f, "content": plans.with_grain(f["content"]).replace("SELECT", "select").replace(" AS ", " as ")}
                               if f["path"].endswith(".sql") else f for f in plan["files"]]}
 
 
@@ -28,6 +28,21 @@ def test_a_plan_is_written_in_the_style_of_the_project(tmp_path):
     assert _marks(plan, tmp_path) > 0 and _marks(after, tmp_path) == 0
     assert [f["path"] for f in after["files"]] == [f["path"] for f in plan["files"]]
     assert [f for f in after["files"] if not f["path"].endswith(".sql")] == [f for f in plan["files"] if not f["path"].endswith(".sql")]
+
+
+def test_what_one_row_is_stands_as_the_grain(tmp_path):
+    from havn.engine.sql_analysis import parse_assertions, parse_grain
+
+    def tidied(directives: str) -> str:
+        files = [{"path": "transform/gold/a.sql", "content": f"@config materialized=table, schema=gold\n{directives}\nSELECT 1 AS month\n"}]
+        return plans.tidy({"files": files}, tmp_path)["files"][0]["content"]
+
+    one = tidied("@assert row_count > 0\n@assert unique(month)\n@assert unique(number)")
+    assert parse_grain(one) == ["month"] and parse_assertions(one) == ["row_count > 0", "unique(number)"]
+    both = tidied("@grain month\n@assert row_count > 0\n@assert unique(month)")
+    assert parse_grain(both) == ["month"] and parse_assertions(both) == ["row_count > 0"]
+    several = "@grain month, city\n@assert unique(number)"
+    assert several in tidied(several)
 
 
 def test_a_file_that_is_there_already_is_still_the_same_file(tmp_path):

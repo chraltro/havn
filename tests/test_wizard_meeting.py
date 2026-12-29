@@ -206,22 +206,34 @@ def test_the_table_holds_the_period_only_largest_first(shop):
     assert s["table"]["row_count"] == 2
 
 
-def test_an_answer_about_what_to_drop_says_it_over_its_table(shop):
+def test_an_answer_with_the_lowest_first_opens_with_the_names(shop):
     project, conn = shop
     conn.execute("CREATE TABLE gold.products AS SELECT * FROM (VALUES ('Drill', 300, 400), ('Lamp', 200, 150)) t(product, kept, shared)")
     metrics = yaml.safe_load((project / "metrics" / "m.yml").read_text())["metrics"]
     metrics += [{"name": n, "model": "gold.products", "measure": m, "dimensions": ["product"]}
                 for n, m in (("kept", "SUM(kept)"), ("shared", "SUM(shared)"), ("loss", "SUM(shared) - SUM(kept)"))]
     (project / "metrics" / "m.yml").write_text(yaml.safe_dump({"metrics": metrics}))
-    drop = {"saves": "kept", "carries": "shared", "about": None}
-    answer(project, "kept", "kept", grain=None, dims=("product",), spec={"metrics": ["kept", "shared"], "order_by": ["kept asc"]}, drop=drop)
-    answer(project, "loss", "loss", grain=None, dims=("product",), spec={"metrics": ["loss", "kept", "shared"], "order_by": ["loss desc"]}, drop=drop)
+    answer(project, "kept", "kept", grain=None, dims=("product",), spec={"metrics": ["kept", "shared"], "order_by": ["kept asc"]}, opens="names")
+    answer(project, "loss", "loss", grain=None, dims=("product",), spec={"metrics": ["loss", "kept", "shared"], "order_by": ["loss asc"]}, opens="names")
     kept, loss = one(shop, "kept", "month:2026-11"), one(shop, "loss", "month:2026-11")
-    for s in (kept, loss):
-        assert [(r["label"], r["value"]) for r in s["opening"]["rows"]] == [("Drill", -100)]
-        assert "None of the 2 loses money before wages and rent" in " ".join(s["opening"]["why"])
-        assert "Not now. Wages and rent must be paid either way." in s["opening"]["said"]
-    assert loss["table"]["rows"][0][:2] == ["Drill", 100]
+    assert [(r["label"], r["value"]) for r in kept["opening"]["rows"]] == [("Lamp", 200), ("Drill", 300)]
+    assert [(r["label"], r["value"]) for r in loss["opening"]["rows"]] == [("Lamp", -50), ("Drill", 100)]
+    assert loss["table"]["rows"][0][:2] == ["Lamp", -50]
+
+
+@pytest.mark.parametrize("window", ["now", "yesterday", "last_year"])
+def test_a_number_added_up_over_a_time_is_of_the_reports_period(shop, window):
+    """And not of every date there is, whichever time the answer's own page shows."""
+    project, conn = shop
+    answer(project, "sold", "revenue", grain=None, dims=("customer",), window=window,
+           drill={"sql": "SELECT day, customer, amount FROM gold.sales", "params": [], "measure_column": "amount", "aggregate": "sum"})
+    s = one(shop, "sold", "month:2026-11")
+    assert (s["value"], s["period"]["id"]) == (210, "month:2026-11") and sorted(s["table"]["rows"]) == [["A", 150], ["B", 60]]
+    # The rows a reader opens are of that time too.
+    p, metrics = periods.parse_period("month:2026-11"), load_metrics(project)[0]
+    opened = meeting.over_the_period(answers.load_answer(project, "sold"), metrics, p, "en")
+    assert conn.execute(f"SELECT SUM(amount) FROM ({opened['drill']['sql']})").fetchone() == (210,)
+    assert meeting.over_the_period({"spec": {"metrics": ["owed"]}}, metrics, p, "en") is None
 
 
 def test_the_table_is_cut_and_says_how_many_rows_there_are(shop):

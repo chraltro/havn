@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { api } from "./api";
 import { noteBranch } from "./sharedBuild";
-import { useDismiss } from "./a11y";
+import { useDismiss, inWindow } from "./a11y";
 
 /** How often the top bar asks which git branch is checked out. */
 export const BRANCH_POLL_MS = 5000;
@@ -134,7 +134,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
               </svg>
             </button>
             {open && (
-              <div style={st.dropdown}>
+              <div ref={inWindow} style={st.dropdown}>
                 {env.available.map((e) => (
                   <button key={e} onClick={() => handleSwitch(e)} style={st.item}>
                     <span>{e}</span>
@@ -191,7 +191,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
           </svg>
         </button>
         {open && (
-          <div style={st.dropdown}>
+          <div ref={inWindow} style={st.dropdown}>
             {env.available.map((e) => (
               <button
                 aria-pressed={e === env.active}

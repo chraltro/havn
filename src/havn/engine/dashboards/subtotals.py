@@ -61,11 +61,21 @@ def put_together(columns: list[str], rows: list[list], by: Any, how: list[str], 
 
 
 def settled(columns: list[str], labels: list[str | None], rows: list[list], numbers: list, how: list[str], per: dict, hidden: Any = ()) -> tuple[dict, list[dict]]:
-    """``per`` as its sums can stand beside each other, and which rows those of a difference are not of (:mod:`havn.engine.differences`)."""
+    """``per`` as its sums can stand beside each other, and which rows of a difference have only one of its two numbers (:mod:`havn.engine.differences`)."""
     totals = [math.fsum(v for v in n if v is not None) if n and how[i] == "sum" else None for i, n in enumerate(numbers)]
     _, without, dropped = differences.of_table(columns, labels, rows, numbers, totals, how, hidden)
-    if dropped:
-        per = {**per, "sums": [[value, [None if i in dropped else s for i, s in enumerate(sums)]] for value, sums in per["sums"]]}
+    called, at = [f"{c}\n{label or ''}" for c, label in zip(columns, labels)], columns.index(per["by"])
+    naming = [i for i, c in enumerate(columns) if numbers[i] is None and c not in hidden]
+    parts = {d: each for d, each in differences.in_parts(called, numbers, differences.periods_in(called, rows, naming)).items() if how[d] == "sum"}
+
+    def one(value: Any, i: int, now: float | None) -> float | None:
+        if i in dropped or i not in parts:
+            return None if i in dropped else now
+        known = [v for row, v in zip(rows, parts[i]) if v is not None and str(row[at]) == str(value)]
+        return float(f"{math.fsum(known):.15g}") if known else None
+
+    if dropped or parts:
+        per = {**per, "sums": [[value, [one(value, i, s) for i, s in enumerate(sums)]] for value, sums in per["sums"]]}
     return per, without
 
 

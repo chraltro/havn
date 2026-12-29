@@ -249,7 +249,7 @@ def column_sums(w: dict) -> list[float | None]:
 
 
 def summed(w: dict) -> tuple[list[float | None], list[dict]]:
-    """:func:`column_sums`, and which rows the total of a difference is not of (:mod:`havn.engine.differences`)."""
+    """:func:`column_sums`, and which rows of a difference have only one of its two numbers (:mod:`havn.engine.differences`)."""
     if w.get("totals"):
         return [None if v is None else float(v) for v in w["totals"]], w.get("without") or []
     names, cells = [str(c) for c in w.get("columns") or []], [_numbers(w, i, [r[i] for r in w["rows"]]) for i in range(len(w.get("columns") or []))]
@@ -259,7 +259,7 @@ def summed(w: dict) -> tuple[list[float | None], list[dict]]:
 
 
 def table_note(w: dict, data: dict) -> str:
-    """What stands under a table whose total of a difference is not of all its rows."""
+    """What stands under a table where a row has only one of the two numbers a difference is of."""
     if w.get("widget_type") != "table" or not ((w.get("config") or {}).get("showSummary") or w.get("per")) or not w.get("rows"):
         return ""
     gaps = (w.get("without") or []) if w.get("per") or w.get("totals") else summed(w)[1]

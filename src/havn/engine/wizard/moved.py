@@ -24,8 +24,8 @@ OPENING = "opening"
 #: Lines that are told.
 MOST_TOLD = 50
 TOLD_FOR = timedelta(hours=24)
-#: Less than this is rounding.
-LEAST = 0.005
+#: Less than this is rounding, and less than a whole one of the currency is nothing to tell.
+LEAST, LEAST_MONEY = 0.005, 1.0
 
 
 def numbers(answer: dict, table: dict, head: dict | None) -> dict | None:
@@ -62,16 +62,16 @@ def _number(value: Any) -> float | None:
         return None
 
 
-def _differs(before: float | None, after: float | None) -> bool:
+def _differs(before: float | None, after: float | None, least: float = LEAST) -> bool:
     if before is None or after is None:
         return before is not after
-    return abs(after - before) >= LEAST
+    return abs(after - before) >= least
 
 
-def compared(before: dict, after: dict) -> dict | None:
+def compared(before: dict, after: dict, least: float = LEAST) -> dict | None:
     """``{"total": [before, after] or None, "rows": [[name, ..., before, after], ...], "more": n}``, or None when nothing moved."""
     same_figure = before.get("measure") == after["measure"] and before.get("period") == after["period"]
-    total = [before["total"], after["total"]] if same_figure and _differs(before["total"], after["total"]) else None
+    total = [before["total"], after["total"]] if same_figure and _differs(before["total"], after["total"], least) else None
     rows: list[list] = []
     if before.get("measure") == after["measure"] and before.get("split") == after["split"] and after["split"] \
             and before.get("rows") is not None and after["rows"] is not None:
@@ -79,7 +79,7 @@ def compared(before: dict, after: dict) -> dict | None:
         now = {tuple(map(str, r[:-1])): r for r in after["rows"]}
         for key in [*now, *(k for k in was if k not in now)]:
             old, new = (was[key][-1] if key in was else None), (now[key][-1] if key in now else None)
-            if _differs(old, new):
+            if _differs(old, new, least):
                 rows.append([*(now.get(key) or was[key])[:-1], old, new])
         rows.sort(key=lambda r: -abs((r[-1] or 0) - (r[-2] or 0)))
     if total is None and not rows:
@@ -91,7 +91,7 @@ def _utc() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def look(conn: duckdb.DuckDBPyConnection, username: str, slug: str, now: dict, *, only_new: bool = False) -> dict | None:
+def look(conn: duckdb.DuckDBPyConnection, username: str, slug: str, now: dict, *, only_new: bool = False, least: float = LEAST) -> dict | None:
     """Keep ``now`` as what ``username`` has seen of ``slug``, and say what moved since the time before.
 
     A move is told for :data:`TOLD_FOR`, so it is still there when the page is
@@ -104,10 +104,10 @@ def look(conn: duckdb.DuckDBPyConnection, username: str, slug: str, now: dict, *
         warehouse.keep_seen_numbers(conn, username, slug, (json.dumps(now), at, None, None, None))
         return None
     last, seen_at, before, before_at, moved_at = found
-    news = compared(json.loads(last), now)
+    news = compared(json.loads(last), now, least)
     if news is not None:
         before, before_at, moved_at = last, seen_at, at
     warehouse.keep_seen_numbers(conn, username, slug, (json.dumps(now), at, before, before_at, moved_at))
     if news is None and not only_new and before is not None and moved_at is not None and at - moved_at < TOLD_FOR:
-        news = compared(json.loads(before), now)
+        news = compared(json.loads(before), now, least)
     return None if news is None else {"since": before_at, **news}

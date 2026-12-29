@@ -113,6 +113,7 @@ plan:
     slug: cost-growth
     spec: {metrics: [cost_increase, cost_increase_percent], dimensions: [account], grain: null, filters: [], start: null, end: null, order_by: [cost_increase desc], limit: 5000}
     chart: {type: bar, x: account, y: cost_increase, series: null}
+    opens: names
     scope: {nb: utenom varekostnad, en: apart from the cost of goods}
     labels:
       nb: {account: Konto, cost_increase: Økning, cost_increase_percent: Økning i prosent, posting_date: Dato, voucher_number: Bilag, description: Tekst, amount: Beløp, increase_effect: Virkning på økningen, cost_year_before: Kostnad året før}

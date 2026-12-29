@@ -42,12 +42,22 @@ export function tint(past: number, palette?: ChartConfig["palette"]): string {
   return `color-mix(in srgb, ${own} ${share}%, ${into})`;
 }
 
+/** Towards what, and how much is kept, each time the colours somebody listed have to come round again. */
+const ROUNDS: [number, string][] = [[62, "var(--havn-text)"], [60, "var(--hv-page)"], [40, "var(--havn-text)"], [38, "var(--hv-page)"]];
+
+/** The colour in `slot` of those somebody listed. Past the last they come again darker and lighter: nobody asked for the usual ones beside them. */
+function listed(palette: string[], slot: number): string {
+  if (slot < palette.length || palette.length < 2) return palette[slot] ?? PALETTES.default[slot] ?? "var(--hv-rest)";
+  const [kept, into] = ROUNDS[(Math.floor(slot / palette.length) - 1) % ROUNDS.length];
+  return `color-mix(in srgb, ${palette[slot % palette.length]} ${kept}%, ${into})`;
+}
+
 /** Colour for the series in `slot`. Past the end of the palette they share one grey: a made-up ninth hue looks like another. */
 export function slotColor(config: ChartConfig, slot: number, name?: string): string {
   const own = ownColor(config, name);
   if (own) return own;
-  // Colours someone listed can be fewer than the series there are.
-  if (Array.isArray(config.palette)) return config.palette[slot] ?? PALETTES.default[slot] ?? "var(--hv-rest)";
+  // Colours someone listed can be fewer than the series there are. Those of the page's look go on with the usual ones.
+  if (Array.isArray(config.palette)) return config.branded ? (config.palette[slot] ?? PALETTES.default[slot] ?? "var(--hv-rest)") : listed(config.palette, slot);
   const palette = PALETTES[config.palette ?? "default"] ?? PALETTES.default;
   return palette[slot] ?? "var(--hv-rest)";
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -98,3 +99,18 @@ def test_how_many_numbers_were_worked_out_again_is_said(db, monkeypatch):
     monkeypatch.setattr(r, "DRILL_S", -1)
     monkeypatch.setattr(r, "SAMPLE_ROWS", 1)
     assert rows() == "6 av 8 tall er regnet ut på nytt fra radene bak"
+
+
+@pytest.mark.parametrize("june, status", [("NULL", "pass"), ("0", "pass"), ("12", "fail")])
+def test_a_month_with_nothing_booked_may_have_no_share(db, june, status):
+    db.execute("CREATE TABLE bronze.sale AS SELECT DISTINCT date_trunc('month', posting_date)::DATE AS month, 1000 AS revenue FROM bronze.posting")
+    db.execute("DELETE FROM bronze.posting WHERE month(posting_date) = 6")
+    db.execute(f"""CREATE TABLE gold.share AS SELECT s.month, s.revenue, COALESCE(SUM(p.amount), {june}) AS cost FROM bronze.sale s
+                   LEFT JOIN bronze.posting p ON date_trunc('month', p.posting_date) = s.month GROUP BY ALL""")
+    share = replace(METRICS["costs"], name="share", model="gold.share", measure="100 * SUM(cost) / NULLIF(SUM(revenue), 0)", dimensions=[], time_dimension="month")
+    asked = {"answer": {"spec": {"metrics": ["share"], "dimensions": [], "grain": "month"}}, "controls": [],
+             "drill": {"sql": """SELECT 0 AS cost, revenue FROM bronze.sale WHERE month = $period
+                                 UNION ALL SELECT amount, 0 FROM bronze.posting WHERE date_trunc('month', posting_date) = $period""",
+                       "params": ["period"], "aggregate": "ratio", "measure_column": "cost", "denominator_column": "revenue", "scale": 100}}
+    got = next(c for c in reconcile(db, asked, {"share": share}, seed="x", locale="nb") if c["id"] == "drill_sums_match")
+    assert got["status"] == status, got

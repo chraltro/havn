@@ -280,7 +280,7 @@ def test_the_flow_looks_plans_and_shows_it(server_project, provider, monkeypatch
         names = [r[0] for r in query("SELECT customer_name FROM bronze.acc_customer WHERE customer_name IS NOT NULL")]
         body = ask_typed(c)
         assert body["step"]["state"] == "plan_review", body["step"]
-        rows = query("SELECT purpose, columns_sent FROM _havn.ai_calls ORDER BY called_at")
+        rows = query("SELECT purpose, columns_sent FROM _havn.ai_calls WHERE purpose <> 'check_hidden' ORDER BY called_at")
         # A later correction gets what was looked up again, with nothing kept of it in between.
         step_to(c, body, "change", text="only this year", expect="plan_review")
     assert "Looking in the data: which accounts there are; names" in details

@@ -44,13 +44,20 @@ it("counts the answers of a dashboard", async () => {
   render(<Moved answers={["overdue", "b", "c"]} updates={1} />);
   await userEvent.click(await screen.findByRole("button", { name: /2 svar har andre tall enn/ }));
   expect(screen.getByRole("heading", { name: "Forfalt per kunde" })).toBeInTheDocument();
-  expect(screen.getByText(/^Aasen AS er 29.025 mindre, og 1 linje til er endret\.$/)).toBeInTheDocument();
+  expect(screen.getByText(/^Aasen AS: 29.025 mindre enn .*\. 1 annet tall er også endret\.$/)).toBeInTheDocument();
 });
 
 it("tells on the front page what moved in the first of them", async () => {
   moved.mockResolvedValue({ moved: [{ ...OVERDUE, unit: "kr", total: null, rows: [["Drill 18 V", -71325, -71076]] }, { ...OVERDUE, slug: "b" }] });
   render(<Moved answers={["overdue", "b", "c"]} brief />);
-  expect((await screen.findByRole("button", { name: /Drill/ })).textContent!.replace(/\s/g, " ")).toContain("Drill 18 V er 249 kr mindre i minus. Og 1 svar til.");
+  expect((await screen.findByRole("button", { name: /Drill/ })).textContent!.replace(/\s/g, " ")).toMatch(/^Drill 18 V: 249 kr bedre enn .*\. Og 1 svar til\./);
+});
+
+it("names a month as a month, and says a share in percentage points", async () => {
+  const month = { ...OVERDUE, unit: "%", total: null, columns: [{ name: "month", type: "TIMESTAMP" }], rows: [["2026-10-01 00:00:00", 34.47, 32.35]] };
+  moved.mockResolvedValue({ moved: [month] });
+  render(<Moved answers={["margin"]} />);
+  expect((await screen.findByRole("button", { name: /oktober/i })).textContent).toMatch(/oktober 2026: 2,12 prosentpoeng mindre enn/i);
 });
 
 it("writes the amounts as the figure on the page is written, and in full when only øre moved", async () => {

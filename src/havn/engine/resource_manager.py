@@ -193,8 +193,12 @@ class ResourceManager:
         *,
         conn: duckdb.DuckDBPyConnection | None = None,
         apply_limits: bool = True,
+        cancel: threading.Event | None = None,
     ):
-        """Blocking acquire. Use from threads / synchronous code paths."""
+        """Blocking acquire. Use from threads / synchronous code paths.
+
+        ``cancel`` ends the wait for a turn with ``InterruptException``.
+        """
         if category not in CATEGORIES:
             raise ValueError(f"unknown category: {category}")
         sem = self._sync_semaphores[category]
@@ -202,7 +206,9 @@ class ResourceManager:
         if not sem.acquire(blocking=False):
             behind = [t.label for t in self.active_tasks() if t.category == category]
             began = time.monotonic()
-            sem.acquire()
+            while not sem.acquire(timeout=None if cancel is None else 0.2):
+                if cancel.is_set():
+                    raise duckdb.InterruptException("Stopped while it waited for its turn")
             waited = time.monotonic() - began
         task = self._enter(category, label, conn if apply_limits else None)
         task.waited_s, task.waited_for = round(waited, 1), behind

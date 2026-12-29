@@ -41,7 +41,8 @@ def query(
     # is locked by that process (DuckDB acquires a process-level lock). Route
     # the query through the server's HTTP API so users don't have to stop
     # the server to drop into the CLI.
-    if _try_route_via_server(project_dir, sql, csv, json_output, limit, config=config if env else None):
+    if _try_route_via_server(project_dir, sql, csv, json_output, limit, config=config if env else None,
+                             instead=lambda said: not env and _in_the_branch(config, project_dir, said, sql, csv, json_output, limit)):
         return
 
     if not _warehouse_exists(config, project_dir):
@@ -83,6 +84,36 @@ def query(
         raise typer.Exit(1)
     finally:
         conn.close()
+
+
+def _in_the_branch(config, project_dir: Path, said: str, sql: str, csv: bool, json_output: bool, limit: int) -> bool:
+    """Read ``sql`` from the checked-out branch's own tables, when the server has none such (``said``).
+
+    Beside a server with sign-in ``havn transform`` builds there, and the server reads the shared ones.
+    """
+    from havn.engine.branches import on_its_own
+    from havn.engine.database import open_warehouse
+    from havn.engine.governance.viewer import run_by_agent
+    from havn.engine.listings import spell_out_tables
+
+    if run_by_agent() or not ("not built yet" in said or "does not exist" in said):
+        return False
+    try:
+        own = on_its_own(config, unless_said=True)
+        if not own.branch.active or not _warehouse_exists(own, project_dir):
+            return False
+        conn = open_warehouse(own, project_dir, read_only=True)
+        try:
+            result = conn.execute(spell_out_tables(sql))
+            columns = [d[0] for d in result.description]
+            rows = result.fetchmany(limit) if limit > 0 else result.fetchall()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - what the server said stands
+        return False
+    _print_rows(columns, rows, csv, json_output)
+    _err_console().print(f"Read from the tables of branch {own.branch.git_branch}: the shared ones have none such.", style="dim", markup=False)
+    return True
 
 
 def _err_console():
@@ -212,7 +243,7 @@ def _is_held(config, project_dir: Path) -> bool:
 
 
 def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = None,
-                *, what: str = "Query error", config=None) -> tuple[object, str] | None:
+                *, what: str = "Query error", config=None, instead=None) -> tuple[object, str] | None:
     """``(JSON answer, server label)`` from a running ``havn serve`` for this project.
 
     None when no server is running, and the caller opens the file itself. An
@@ -224,6 +255,7 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
 
     ``config`` is given when the command names an environment. The server may
     have another one open, so it is asked only when it holds that warehouse.
+    ``instead`` is given an error answer, and says whether it had the answer itself.
     """
     import json as _json
     import urllib.error
@@ -266,14 +298,17 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
             err_body = e.read().decode("utf-8")
         except Exception:
             err_body = str(e)
-        _err_console().print(f"[red]{escape(what)}:[/red] {escape(server_client.error_message(err_body, e.code))}")
+        said = server_client.error_message(err_body, e.code)
+        if instead is not None and instead(said):
+            raise typer.Exit(0)
+        _err_console().print(f"[red]{escape(what)}:[/red] {escape(said)}")
         raise typer.Exit(1)
     except (urllib.error.URLError, ConnectionError, OSError):
         no_server()
         return None
 
 
-def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=None) -> tuple[list, list, str, bool] | None:
+def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=None, instead=None) -> tuple[list, list, str, bool] | None:
     """Run ``sql`` on a running ``havn serve``: ``(columns, rows, server_label, truncated)``, or None without one."""
     # Typed by a person, and so worth finding again on the query page.
     payload: dict = {"sql": sql, "remember": sys.stdout.isatty()}
@@ -281,16 +316,16 @@ def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=Non
         # The server stops at the limit; without it, -n 10 still moved up
         # to 50,000 rows over HTTP to print ten.
         payload["limit"] = limit
-    answer = _ask_server(project_dir, "POST", "/api/query", payload, config=config)
+    answer = _ask_server(project_dir, "POST", "/api/query", payload, config=config, instead=instead)
     if answer is None:
         return None
     data, label = answer
     return data.get("columns", []), data.get("rows", []), label, bool(data.get("truncated", False))
 
 
-def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: bool, limit: int, *, config=None) -> bool:
+def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: bool, limit: int, *, config=None, instead=None) -> bool:
     """Backwards-compat wrapper for the original `havn query` call site."""
-    fetched = _fetch_via_server(project_dir, sql, limit, config=config)
+    fetched = _fetch_via_server(project_dir, sql, limit, config=config, instead=instead)
     if fetched is None:
         return False
     columns, rows, server_label, truncated = fetched

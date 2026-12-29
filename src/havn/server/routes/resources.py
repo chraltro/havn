@@ -51,7 +51,7 @@ def get_resources(request: Request) -> dict:
 
 @router.get("/api/running")
 def get_running(request: Request) -> list[dict]:
-    """What runs now, the oldest first: runs that hold the project, and queries."""
+    """What runs now, the oldest first: runs that hold the project, those that wait for it, and queries."""
     user = _require_permission(request, "read")
     may_stop = has_permission(user["role"], "execute")
     now = time.time()
@@ -60,6 +60,12 @@ def get_running(request: Request) -> list[dict]:
          "planned_for": stamp(t.origin.planned_for), "seconds": round(now - t.since, 1),
          "can_stop": may_stop and t.stoppable, "stopping": t.origin.cancel.is_set() and t.stoppable}
         for t in gate_for(_get_project_dir()).holders()
+    ]
+    found += [
+        {"id": t.id, "kind": "run", "label": t.label, "trigger": t.origin.trigger, "started_by": t.origin.by,
+         "planned_for": stamp(t.origin.planned_for), "seconds": round(now - t.since, 1),
+         "can_stop": may_stop and t.stoppable, "stopping": t.origin.cancel.is_set() and t.stoppable, "waiting": True}
+        for t in gate_for(_get_project_dir()).waiting()
     ]
     for task in _snapshot(user)["active"]:
         if task["category"] != "query":
@@ -83,7 +89,8 @@ def stop_running(request: Request, run_id: str) -> dict:
         get_resource_manager().cancel(run_id, by=user["username"])
         log_audit_shared(user["username"], "stop", "query", f"started by {task.by or 'havn'}")
         return {"status": "stopping"}
-    ticket = next((t for t in gate_for(_get_project_dir()).holders() if t.id == run_id), None)
+    gate = gate_for(_get_project_dir())
+    ticket = next((t for t in [*gate.waiting(), *gate.holders()] if t.id == run_id), None)
     if ticket is None:
         raise HTTPException(404, "It has ended")
     if not ticket.stoppable:

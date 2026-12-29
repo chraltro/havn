@@ -26,7 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable
 
-from havn.engine.wizard import in_order, jobs, library, within, yesterday
+from havn.engine.wizard import jobs, library, splitting, within
 from havn.engine.wizard import plan as plans
 from havn.engine.wizard.config import model_name
 from havn.engine.wizard.copy import COPY, pick
@@ -54,6 +54,9 @@ MAX_PLAYBOOK_OPTIONS = 12
 MAX_CLARIFY_ROUNDS = 2
 #: Existing silver and gold models described to the builder with their columns; any more are named only.
 MAX_MODELS_DESCRIBED = 30
+#: So many of the figures a change moves are shown before it is used, and so many sentences on what it does.
+MOST_ROWS = 3
+MOST_STEPS = 2
 #: What makes up one version of the answer: its plan, and what was built and checked from it.
 VERSION = ("plan", "plan_source", "playbook_id", "checks", "build", "feedback", "saved", "twice")
 #: ``(id, copy key, cron)``; ``None`` means the job only runs when asked.
@@ -467,7 +470,7 @@ def _asked(ctx: Ctx, plan: dict) -> dict:
 
 
 def _change(ctx: Ctx, text: str) -> Go:
-    ctx.data.update(change=text, mode="change")
+    ctx.data.update(change=text, mode="change", changed_so=None, told=None, objection=None)
     return Go("planning")
 
 
@@ -825,12 +828,47 @@ def _twice(ctx: Ctx, plan: dict) -> dict | None:
         logger.warning("Could not look for the number of session %s in other tables", ctx.session.id, exc_info=True)
         return None
     if found is None:
-        return None
+        return _another_number(ctx, plan, [o for o in others if o in models])
     table = found["table"]
     title = next((pick(a.get("title"), ctx.locale) for a in answers.list_answers(ctx.rt.project_dir) if table in (a.get("models") or [])), None)
     where = ctx.t("twice.answer", title=title) if title else ctx.t("twice.table", table=table)
     said = ctx.t("twice.parts" if found.get("parts") else "twice.same" if found["exact"] else "twice.nearly", where=where)
     return {"table": table, "said": said, "told": f"The table {table} was there before and holds the number asked for. Shall the answer read it from there?"}
+
+
+def _another_number(ctx: Ctx, plan: dict, others: list[str]) -> dict | None:
+    """The table that is about the same thing and says something else, with its number beside. It is for the user to say which of them is right."""
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.governed_query import GovernedQueryError
+    from havn.engine.masking_rewriter import MaskedColumnAccessError
+    from havn.engine.wizard import answers, compare, twice
+    from havn.engine.wizard.coverage import named
+    from havn.engine.wizard.figures import day_of, say
+
+    try:
+        with ctx.rt.read_cursor() as cur:
+            found = twice.another_number(cur, plan, others)
+            if found is None:
+                return None
+            table, rows = found["table"], []
+            if found["key"]:
+                try:
+                    rows = answers.read_rows(cur, twice.newest_rows(found), ctx.user)["rows"]
+                except (GovernedQueryError, MaskedColumnAccessError):
+                    logger.info("The number in %s is hidden, and is not said", table)
+    except Exception:  # noqa: BLE001 - the answer is right, whatever stands beside it
+        logger.warning("Could not look for tables about the same as session %s", ctx.session.id, exc_info=True)
+        return None
+    where, said = ctx.t("twice.table", table=table), None
+    where = where[:1].upper() + where[1:]
+    days = [d for r in rows if (d := day_of(r[0]))]
+    grain = (plan["answer"].get("spec") or {}).get("grain")
+    if grain and days and len(days) == len(rows):
+        day, value = rows[compare.newest_whole(days, grain, None, workspace_today(ctx.rt.config()))]
+        if isinstance(value, (int, float, Decimal)):
+            said = ctx.t("twice.another_of", where=where, column=found["column"], value=say(value, None, ctx.locale), period=named(day_of(day), grain, ctx.locale))
+    return {"table": table, "said": said or ctx.t("twice.another", where=where), "another": True,
+            "told": f"The table {table} was there before, is about the same and has another number. Shall the answer read it from there?"}
 
 
 def _ask_about_twice(ctx: Ctx, plan: dict, there: dict) -> None:
@@ -883,7 +921,6 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
             if pctx.sources:
                 shown["source"] = pctx.sources.name(pctx.sources.source_of[key], ctx.locale)
             tables.append(shown)
-    offered = _split_offered(ctx, columns)
     conventions = prompts.CONVENTIONS
     if name := ctx.data.get("own_name"):
         conventions += "\n" + prompts.OWN_NAMES.format(name=name)
@@ -904,16 +941,8 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
         "existing_models": _existing_models(ctx, pctx),
         "existing_metrics": _existing_metrics(ctx, pctx),
         "conventions": conventions,
-        **({"shared_costs": offered} if offered else {}),
-        **({"daily_sales": daily} if (daily := yesterday.for_model(ctx.rt.project_dir, columns)) else {}),
+        **({"divided": own} if (own := splitting.own_way(ctx.rt.project_dir)) else {}),
     }
-
-
-def _chart_of_accounts(ctx: Ctx) -> list[dict]:
-    from havn.engine.wizard import rules
-
-    with ctx.rt.read_cursor() as cur:
-        return rules.accounts(cur, ctx.rt.project_dir, {"username": "havn", "role": "admin"}) if cur is not None else []
 
 
 def _asked_in_words(ctx: Ctx) -> list[str]:
@@ -926,23 +955,12 @@ def _asked_in_words(ctx: Ctx) -> list[str]:
     return [str(s) for s in said if s]
 
 
-def _split_offered(ctx: Ctx, columns: dict[str, set[str]]) -> dict | None:
+def _split_problems(ctx: Ctx, plan: dict, before: dict) -> list[dict]:
+    """Whether the shared costs are divided the way the company does it. An answer that has a way already keeps it."""
     from havn.engine.wizard import splitting
 
-    question = " ".join(str(x) for x in (_in_full(ctx), ctx.data.get("change") or ""))
-    return splitting.offer(ctx.rt.project_dir, columns, _chart_of_accounts(ctx), question)
-
-
-def _split_problems(ctx: Ctx, plan: dict, before: dict) -> list[dict]:
-    """Whether the shared costs are divided as they are everywhere. An answer from before there was one way keeps its own."""
-    from havn.engine.wizard import rules, splitting
-
-    drop, was = (plan.get("answer") or {}).get("drop") or {}, (before.get("answer") or {}).get("drop") or {}
-    if not drop.get("carries") or ("change" in ctx.data and ctx.data["change"] and was.get("carries") and not was.get("split") and not drop.get("split")):
-        return []
-    found = splitting.problems(plan, _split_offered(ctx, _workspace(ctx)), _asked_in_words(ctx), rules.load(ctx.rt.project_dir)["groups"],
-                               _chart_of_accounts(ctx), usual=bool(ctx.data.get("change") or ctx.data.get("feedback")))
-    return [plans.failure("plan_split", p) for p in found]
+    own = splitting.own_way(ctx.rt.project_dir)
+    return [plans.failure("plan_split", p) for p in splitting.problems(plan.get("answer") or {}, own, splitting.how(before.get("answer") or {}))] if own else []
 
 
 def _model_columns(ctx: Ctx, text: str | None = None) -> list[dict]:
@@ -1016,7 +1034,7 @@ def _ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext
     """
     from functools import partial
 
-    from havn.engine.wizard import changes, dropping, lookup, prompts
+    from havn.engine.wizard import changes, lookup, prompts
     from havn.engine.wizard.llm import InvalidModelOutput, validate_json
 
     change = "change" in payload
@@ -1027,7 +1045,7 @@ def _ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext
     try:
         raw = lookup.ask(ctx, partial(_call, effort=LAST_TRY_EFFORT) if harder else _call, purpose, system, payload, schema)
         if done := raw.pop("changed", None):
-            ctx.data["repaired"] = done
+            ctx.data["changed_so" if change else "repaired"] = done
         if cannot := raw.pop("cannot", None):
             raise CannotAnswer(_sentence(cannot["reason"]), [a.strip() for a in cannot["alternatives"] if a.strip()])
         if change:
@@ -1040,9 +1058,8 @@ def _ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext
             raw = changes.merge(before, raw)
         if errors := validate_json(raw, prompts.PLAN_SCHEMA):
             raise InvalidModelOutput("", errors)
-        raw = dropping.fitted(raw, ctx.locale, pctx.sources.with_plan(raw) if pctx.sources else None)
-        dates = within.problems(raw)
-        raw = within.settled(raw, _asked_in_words(ctx))
+        dates, asked_time = within.problems(raw), within.named(raw.get("answer") or {})
+        raw = within.settled(raw)
         if change and changes.only_looks(before, raw):
             # Its calculation has been checked, by the rules of where it came from.
             looks = changes.take_looks(ctx.data["plan"], plans.localise(raw, ctx.locale))
@@ -1055,7 +1072,7 @@ def _ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext
         whole = raw if raw.get("files") and raw.get("answer") else before if purpose == "repair_plan" and not change else {}
         return whole, [plans.failure("plan_schema", "; ".join(e.errors[:10]))]
     return raw, (plans.check_plan(raw, pctx) + _split_problems(ctx, raw, before) + _dates_that_stop(ctx, raw, pctx)
-                 + [plans.failure(_DATES_CHECK, p) for p in dates])
+                 + [plans.failure(_TIME_CHECK if asked_time else _DATES_CHECK, p) for p in dates])
 
 
 #: How much the model thinks when a plan has failed twice and there is one try left.
@@ -1069,6 +1086,8 @@ def _last_of_several(turn: int, rounds: int) -> bool:
 
 #: The check that a plan holds next year too. The builder is asked to put it right, and a plan is not lost over it.
 _DATES_CHECK = "plan_fixed_date"
+#: The check that the answer is of the time the question names.
+_TIME_CHECK = "plan_window"
 #: The check that a bill is not overdue on its due date. What the person has asked for in so many words may stand.
 _DUE_CHECK = "plan_due_day"
 #: The check that a month without a budget is left empty.
@@ -1077,11 +1096,12 @@ _NOUGHT_CHECK = "plan_missing_budget"
 _NAMES_CHECK = "plan_names"
 #: The check that something holds the number to the cent. A number that nothing can be held against is still an answer.
 _STRICT_CHECK = "plan_strict_control"
+_HIDDEN_CHECK = "plan_hidden_columns"
 
 
 def _that_stop_it(failures: list[dict]) -> list[dict]:
     """The failures a plan is refused for."""
-    return [f for f in failures if f["check"] not in (_DATES_CHECK, _DUE_CHECK, _NOUGHT_CHECK, _NAMES_CHECK, _STRICT_CHECK)]
+    return [f for f in failures if f["check"] not in (_DATES_CHECK, _DUE_CHECK, _NOUGHT_CHECK, _NAMES_CHECK, _STRICT_CHECK, _HIDDEN_CHECK)]
 
 
 def _dates_that_stop(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[dict]:
@@ -1095,7 +1115,28 @@ def _dates_that_stop(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[dict
             *(plans.failure(_DUE_CHECK, p) for p in due_dates.problems(plan, queries)),
             *(plans.failure(_NOUGHT_CHECK, p) for p in missing.problems(plan, queries)),
             *(plans.failure(_NAMES_CHECK, p) for p in _names_left_out(ctx, plan, pctx)),
+            *(plans.failure(_HIDDEN_CHECK, p) for p in _hidden_called_missing(ctx, plan, pctx)),
             *(plans.failure(_STRICT_CHECK, p) for p in plans.nothing_strict(plan))]
+
+
+def _hidden_called_missing(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[str]:
+    from havn.engine.ai.gate import hidden_columns
+    from havn.engine.wizard import text_check
+
+    if not pctx.sources or not (said := plans.sentences(plan)):
+        return []
+    with ctx.rt.read_cursor() as cur:
+        hidden = {t: hidden_columns(cur, *t.split(".", 1), ctx.rt.project_dir) for t in pctx.sources.columns if t.startswith(("bronze.", "silver.", "gold."))} \
+            if cur is not None else {}
+    hidden = {t: sorted(c) for t, c in sorted(hidden.items()) if c}
+    if not hidden:
+        return []
+    try:
+        found = text_check.called_missing(lambda payload: _call(ctx, text_check.HIDDEN_PURPOSE, text_check.MISSING, payload, text_check.SCHEMA, text_check.TIER), said, hidden)
+    except WizardProblem:
+        return []
+    return [f'"{s}" says that something is not in the data, and it is there with its values hidden from you: {why} '
+            "Say that it is hidden and what was used instead." for s, why in found[:1]]
 
 
 def _names_left_out(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[str]:
@@ -1295,13 +1336,13 @@ def _plan_review_step(ctx: Ctx) -> dict:
         "plan_review", "plan_review", ctx.t("plan_review.title"),
         body=pick(plan.get("title"), ctx.locale),
         props={
-            "summary": in_order.without(plans.summary_of(plan, ctx.locale)),
+            "summary": plans.summary_of(plan, ctx.locale) or "",
             "caveat": plans.caveat(plan["answer"], ctx.locale, as_planned=True),
             "hidden": _hidden_in(ctx, plan),
             "sources": plans.source_tables_read(plan),
             "read_from": _read_from(ctx, plan),
-            "steps": in_order.steps(pick(plan.get("steps"), ctx.locale), plan["answer"], ctx.locale),
-            "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or []),
+            "steps": pick(plan.get("steps"), ctx.locale) or [],
+            "assumptions": [*(pick(plan.get("assumptions"), ctx.locale) or []), *splitting.said(plan["answer"], ctx.locale)],
             "choices": _chosen(ctx),
             "result_columns": _result_columns(plan),
             "labels": plans.column_labels(plan["answer"], ctx.locale),
@@ -1339,7 +1380,7 @@ def _building(ctx: Ctx, handle: jobs.JobHandle) -> str:
     failed: PlanFailed | None = None
     try:
         if _building_job(ctx, handle) == "result":
-            return "result"
+            return "proposal" if _moves(ctx) else "result"
     except PlanFailed as e:
         failed = e
     asked = ctx.data.get("pending_question") or {}
@@ -1383,7 +1424,7 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) -
             plan = ctx.data["plan"]
             if outcome["ok"]:
                 there = _twice(ctx, plan)
-                if there and not confirmed:
+                if there and not confirmed and not there.get("another"):
                     _ask_about_twice(ctx, plan, there)
                     _undo_current(ctx)
                     return "clarify"
@@ -1650,13 +1691,11 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
     }
 
 
-def summed_columns(answer: dict, metrics: dict, got: dict) -> list[str]:
-    """The numbers of ``answer`` whose rows can be added up. A share cannot, and neither can what is owed at the end of each month.
-    ``got`` are the rows: numbers that are not of the same things get no sums to be held against each other."""
+def summed_columns(answer: dict, metrics: dict) -> list[str]:
+    """The numbers of ``answer`` whose rows can be added up. A share cannot, and neither can what is owed at the end of each month."""
     from havn.engine.dashboards.forms import adds_up, metrics_of
-    from havn.engine.wizard import dropping
 
-    if (answer.get("balance") and (answer.get("spec") or {}).get("grain")) or not dropping.alike(answer, got["columns"], got["rows"]):
+    if answer.get("balance") and (answer.get("spec") or {}).get("grain"):
         return []
     return [m for m in metrics_of(answer) if m in metrics and adds_up(answer, metrics, m)]
 
@@ -1739,7 +1778,7 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
         got["masked"] = answers.masked_columns(cur, ctx.rt.project_dir, answers.answer_sql(answer, metrics), got["columns"], ctx.user)
         got["whole"] = whole.shares(cur, answer, metrics, ctx.user, QuerySpec.from_dict(answer["spec"]), got)
         got["by"] = whole.subtotals(_as_answer(plan), got)
-        table, head = table_payload(got, labels, answer.get("numbered"), ctx.locale, summed_columns(answer, metrics, got),
+        table, head = table_payload(got, labels, answer.get("numbered"), ctx.locale, summed_columns(answer, metrics),
                                     money.columns(answer, metrics, ctx.locale, ctx.rt.project_dir)), headline_payload(
             head, money.first(answer, metrics, ctx.locale, ctx.rt.project_dir), ctx.locale, labels)
         head["time"] = answer.get("over")
@@ -1824,16 +1863,16 @@ def _result_step(ctx: Ctx) -> dict:
     ctx.data["same_name"] = _also_to_change(names, ctx.data.get("replaces"))
     return make_step(
         "result", "result", ctx.t("result.title"),
-        body=f"{ctx.data['twice']['said']} {ctx.t('twice.stored')}" if ctx.data.get("twice") else None,
+        body=" ".join([there["said"], *([] if there.get("another") else [ctx.t("twice.stored")])]) if (there := ctx.data.get("twice")) else None,
         props={
-            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": in_order.without(plans.summary_of(plan, ctx.locale)),
-                       "caveat": " ".join(filter(None, [plans.caveat(plan["answer"], ctx.locale), *head.pop("look_notes"), _elsewhere(ctx, plan)])) or None,
-                       "steps": in_order.steps(pick(plan.get("steps"), ctx.locale), plan["answer"], ctx.locale),
+            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": plans.summary_of(plan, ctx.locale) or "",
+                       "caveat": " ".join(filter(None, [plans.caveat(plan["answer"], ctx.locale), *head.pop("look_notes")])) or None,
+                       "steps": pick(plan.get("steps"), ctx.locale) or [],
                        "sources": plans.source_tables_read(plan),
                        "read_from": _read_from(ctx, plan),
-                       "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or []),
+                       "assumptions": [*(pick(plan.get("assumptions"), ctx.locale) or []), *splitting.said(plan["answer"], ctx.locale)],
                        "choices": _chosen(ctx), "origin": _origin(ctx),
-                       "put_right": answers.put_right(ctx.data.get("put_right"), ctx.locale, figures=not _hidden_in(ctx, plan))},
+                       "put_right": answers.put_right(ctx.data.get("put_right"), ctx.locale, figures=not _hidden_in(ctx, plan) and any("detail" in c for c in checks))},
             "time": head.pop("time", None),
             "headline": head,
             "explanation": text,
@@ -1846,7 +1885,7 @@ def _result_step(ctx: Ctx) -> dict:
             "drill": bool((plan.get("drill") or {}).get("sql")),
             "drill_params": list((plan.get("drill") or {}).get("params") or []),
             "opens": answers.opens(answers.from_plan(plan)),
-            "reply": _reply(ctx, plan, ctx.data["objection"]) if ctx.data.get("objection") else None,
+            "reply": _said_back(ctx, table),
         },
         actions=_result_actions(ctx),
         free_text={"enabled": True, "placeholder": ctx.t("result.placeholder")},
@@ -1871,15 +1910,110 @@ def _result_handle(ctx: Ctx, answer: Answer) -> Go:
     if not answer.text:
         return Go("result", error=ctx.t("result.needs_text"))
     picked = answer.values.get("time")
-    if (time := picked if picked in within.WINDOWS else within.said_in(answer.text)) and ctx.data["plan"]["answer"].get("window"):
+    if (time := picked if picked in within.WINDOWS else None) and ctx.data["plan"]["answer"].get("window"):
         ctx.data["plan"]["answer"]["window"] = time
         ctx.data.pop("objection", None)
         return Go("result")
-    if not answer.values.get("change") and _reply(ctx, ctx.data["plan"], answer.text):
-        ctx.data["objection"] = answer.text
-        return Go("result")
-    ctx.data.pop("objection", None)
-    return _change(ctx, answer.text)
+    if answer.values.get("change"):
+        return _change(ctx, answer.text)
+    ctx.data.update(objection=answer.text, told=None)
+    return Go("telling")
+
+
+def _telling_step(ctx: Ctx) -> dict:
+    return make_step("telling", "progress", ctx.t("telling.title"), props={"tasks": []})
+
+
+def _telling_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard import small_groups, telling
+
+    handle.task("tell", "running")
+    plan, (metrics, _) = ctx.data["plan"], load_metrics(ctx.rt.project_dir)
+    with ctx.rt.read_cursor() as cur:
+        answer = _over(ctx, cur, small_groups.guard(cur, ctx.rt.project_dir, _asked(ctx, plan), ctx.user), metrics)
+    if telling.wants_a_change(ctx, handle, plan, ctx.data["objection"]):
+        return _change(ctx, ctx.data["objection"]).state
+    ctx.data["told"] = telling.words(ctx, handle, {**answer, **{k: plan[k] for k in ("title", "summary", "steps", "assumptions") if k in plan}},
+                                     metrics, ctx.data["objection"])
+    handle.task("tell", "done")
+    return "result"
+
+
+def _said_back(ctx: Ctx, table: dict) -> dict | None:
+    """The reply that stands over the answer, to what was last written about it."""
+    from havn.engine.wizard import telling
+
+    if not ctx.data.get("objection"):
+        return None
+    return telling.for_reader(ctx.data.get("told"), [v for r in table["rows"] for v in r if isinstance(v, str)], ctx.locale)
+
+
+# ---------------------------------------------------------------------------
+# proposal
+# ---------------------------------------------------------------------------
+
+
+def _compared(ctx: Ctx) -> list[dict]:
+    """What a change does to the figures: ``[{"name", "before", "after"}]``, those of the page first. Empty when the two answers are of different things."""
+    from havn.engine.currency import project_currency
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard import answers, money, openings, small_groups
+
+    metrics, _ = load_metrics(ctx.rt.project_dir)
+    currency = project_currency(ctx.rt.project_dir)
+
+    def read(cur, plan: dict) -> tuple[dict, list[dict] | None, str | None]:
+        answer = _over(ctx, cur, small_groups.guard(cur, ctx.rt.project_dir, _asked(ctx, plan), ctx.user), metrics)
+        got = answers.read_answer(cur, answer, metrics, ctx.user, ctx.locale)
+        head = answers.headline(cur, answer, metrics, ctx.user, got, ctx.locale, project_dir=ctx.rt.project_dir)
+        if head["opening"]:
+            every = answers.opening_of(cur, answer, metrics, ctx.user, got, head, ctx.locale, ctx.rt.project_dir, count=len(got["rows"]))
+            return answer, [*head["opening"]["rows"], *(every or {}).get("rows", [])], None
+        unit = money.units(answer, metrics, ctx.locale, currency).get(head["metric"])
+        return answer, None, openings.amount(head["value"], unit, ctx.locale) if head["value"] is not None and not head["impossible"] else None
+
+    with ctx.rt.read_cursor() as cur:
+        _, was, one = read(cur, ctx.data["before"]["plan"])
+        answer, now, other = read(cur, ctx.data["plan"])
+    if was is not None and now is not None:
+        after = {r["label"]: r["text"] for r in now}
+        return [{"name": k, "before": v, "after": after[k]} for k, v in {r["label"]: r["text"] for r in was}.items() if k in after and after[k] != v]
+    if was is None and now is None and one and other and one != other:
+        return [{"name": pick(answer.get("title"), ctx.locale), "before": one, "after": other}]
+    return []
+
+
+def _moves(ctx: Ctx) -> bool:
+    """Whether what was built changes figures the user has in front of them, so that it is theirs to say yes to."""
+    if not ctx.data.get("before") or ctx.data.get("mode") != "change" or ctx.data.get("apart"):
+        return False
+    try:
+        return bool(_compared(ctx))
+    except Exception as e:  # noqa: BLE001 - the answer itself says what it is
+        logger.warning("A changed answer was not held against the one before it: %s", type(e).__name__)
+        return False
+
+
+def _proposal_step(ctx: Ctx) -> dict:
+    rows, before = _compared(ctx), ctx.data["before"]
+    steps = {k: [str(s) for s in pick(p.get("steps"), ctx.locale) or []] for k, p in (("was", before["plan"]), ("now", ctx.data["plan"]))}
+    what = [_sentence(ctx.data["changed_so"])] if ctx.data.get("changed_so") else [s for s in steps["now"] if s not in steps["was"]][:MOST_STEPS]
+    asked = next(reversed(ctx.data.get("feedback") or []), None)
+    more = len(rows) - MOST_ROWS
+    return make_step(
+        "proposal", "proposal", ctx.t("proposal.title"),
+        props={"asked": asked, "what": what, "rows": rows[:MOST_ROWS], "more": ctx.t("proposal.more", count=more) if more > 0 else None,
+               "back": f"/simple/a/{ctx.data['replaces']}" if before.get("saved") else None},
+        actions=[action("use", ctx.t("proposal.use"), "primary"), {**action("keep", ctx.t("proposal.keep"), "secondary"), "skip_values": True}],
+    )
+
+
+def _proposal_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action == "keep":
+        _undo_later(ctx, ctx.data.get("build"))
+        ctx.data.update(ctx.data["before"], built=True, before=None, change=None)
+    return Go("result")
 
 
 def _swap_step(ctx: Ctx) -> dict:
@@ -1910,34 +2044,6 @@ def _swap_handle(ctx: Ctx, answer: Answer) -> Go:
     return Go(_after_confirm(ctx))
 
 
-def _elsewhere(ctx: Ctx, plan: dict) -> str | None:
-    """That a saved answer says another number of the product this one is about, and why."""
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import replying
-
-    try:
-        with ctx.rt.read_cursor() as cur:
-            return replying.elsewhere(cur, _asked(ctx, plan), load_metrics(ctx.rt.project_dir)[0], ctx.user, ctx.locale, ctx.rt.project_dir)
-    except Exception:  # noqa: BLE001 - the answer is what the step is for
-        logger.warning("The saved answers were not compared with this one", exc_info=True)
-        return None
-
-
-def _reply(ctx: Ctx, plan: dict, text: str) -> dict | None:
-    """What the numbers on the page say to somebody who doubts them, where that needs no other calculation."""
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import replying, small_groups
-
-    metrics, _ = load_metrics(ctx.rt.project_dir)
-    try:
-        with ctx.rt.read_cursor() as cur:
-            answer = _over(ctx, cur, small_groups.guard(cur, ctx.rt.project_dir, _asked(ctx, plan), ctx.user), metrics)
-            return replying.reply(cur, answer, metrics, ctx.user, text, ctx.locale, ctx.rt.project_dir)
-    except Exception:  # noqa: BLE001 - the sentence then goes on as a change
-        logger.warning("A question about an answer could not be answered from its numbers", exc_info=True)
-        return None
-
-
 def _keep_locked_months(ctx: Ctx) -> None:
     """An answer that is new has its figures for the locked months kept from now on."""
     from havn.engine import locked_months
@@ -1950,11 +2056,40 @@ def _keep_locked_months(ctx: Ctx) -> None:
         logger.warning("The locked months of the new answer were not kept", exc_info=True)
 
 
+def _note_uncommitted(ctx: Ctx) -> None:
+    """Which of the files that saving an answer adds to somebody has changed already. Those are theirs to commit."""
+    from havn.engine import git
+    from havn.engine.wizard import house
+
+    on = house.load(ctx.rt.project_dir)["commit_answers"] and git.is_git_repo(ctx.rt.project_dir)
+    ctx.data["uncommitted"] = [f for f in git.changed_files(ctx.rt.project_dir) if f.startswith(("orchestration/", "simple/"))] if on else None
+
+
+def _commit(ctx: Ctx, about: str) -> None:
+    """Commit what saving the answer wrote, in the name of the person, and nothing else that lies in the project."""
+    from havn.engine import git
+    from havn.engine.wizard import answers
+
+    if (theirs := ctx.data.pop("uncommitted", None)) is None:
+        return
+    files = [f for f in _files_kept(ctx) if f not in theirs]
+    title = pick(answers.load_answer(ctx.rt.project_dir, ctx.data["answer_slug"]).get("title"), ctx.locale) or ctx.data["answer_slug"]
+    author = None if ctx.user.get("username") in (None, "local", "anonymous") else ctx.user.get("display_name") or ctx.user["username"]
+    try:
+        with _files_lock:
+            made = git.commit_files(ctx.rt.project_dir, files, f"{about}: {title}\n\n{_in_full(ctx) or title}\n", author)
+    except OSError:
+        made = None
+        logger.warning("Answer %s was not committed", ctx.data["answer_slug"], exc_info=True)
+    ctx.data["commit"] = made or ctx.data.get("commit")
+
+
 def _confirm(ctx: Ctx, *, replace: bool = False) -> None:
     """Save the answer: as a new one, or in the place of the one it changes, which dashboards and reports then follow."""
     from havn.engine.ai.catalog import lineage_for
-    from havn.engine.wizard import answers, registry, splitting
+    from havn.engine.wizard import answers, registry
 
+    _note_uncommitted(ctx)
     plan = ctx.data["plan"]
     models = _models(ctx)
     sources: set[str] = set()
@@ -1991,8 +2126,8 @@ def _confirm(ctx: Ctx, *, replace: bool = False) -> None:
         except Exception:  # noqa: BLE001
             logger.warning("No registry candidate for answer %s", slug, exc_info=True)
     _undo_later(ctx, (ctx.data.get("before") or {}).get("build"))
-    # The way somebody chose to divide shared costs is one of the company's rules from now on.
-    kept = splitting.keep(ctx.rt.project_dir, plan["answer"], bool(ctx.data.get("feedback") or ctx.data.get("change")), ctx.locale)
+    # The way shared costs are divided here is the company's from now on.
+    kept = splitting.keep(ctx.rt.project_dir, plan["answer"], ctx.locale)
     ctx.data["files"] = [f"simple/answers/{slug}.yml", *built_files, *(["simple/rules.yml"] if kept else [])]
     ctx.data.update({"answer_slug": slug, "sources": sorted(sources), "build": None, "before": None, "built": False,
                      "confirmed": True, "job": (replaced or {}).get("job")})
@@ -2044,7 +2179,9 @@ def _after_confirm(ctx: Ctx) -> str:
         _put_on_schedule(ctx, next(c for sid, _, c in SCHEDULES if sid == often), keep=True)
     except WizardProblem:
         logger.warning("No job for answer %s", ctx.data["answer_slug"], exc_info=True)
+        _commit(ctx, "Answer")
         return "schedule"
+    _commit(ctx, "Answer")
     return "question_done"
 
 
@@ -2145,8 +2282,10 @@ def _schedule_step(ctx: Ctx) -> dict:
 
 def _schedule_handle(ctx: Ctx, answer: Answer) -> Go:
     cron = next((c for sid, _, c in SCHEDULES if sid == answer.values["selected"]), None)
+    _note_uncommitted(ctx)
     # One of two sources may have a schedule already. Only the user changes that, by asking to.
     _put_on_schedule(ctx, cron, keep=not ctx.data.get("reschedule") or answer.values["selected"] == "as_is")
+    _commit(ctx, "When it is loaded")
     return Go("question_done")
 
 
@@ -2304,15 +2443,27 @@ def _also_to_change(names: list[dict], own: str | None) -> dict | None:
     return next(({"slug": i["slug"], "title": i["title"]} for n in names for i in [*n["items"], *n.get("also", [])] if i["slug"] != own), None)
 
 
+def _files_kept(ctx: Ctx) -> list[str]:
+    """What keeping the answer left in the project."""
+    files = [*(ctx.data.get("files") or []), *(f"orchestration/{_job_slug(name)}.yml" for name in ctx.data.get("jobs") or [])]
+    return [f for f in dict.fromkeys(files) if (ctx.rt.project_dir / f).is_file()]
+
+
 def _files_written(ctx: Ctx) -> dict | None:
-    """What keeping the answer left in the project, for those who may open it there."""
+    """The files of the answer, and whether they are committed, for those who may open the project."""
+    from havn.engine import git
     from havn.engine.wizard.access import is_simple_only
 
-    if is_simple_only(ctx.user) or not ctx.data.get("files"):
+    if is_simple_only(ctx.user) or not ctx.data.get("files") or not (files := _files_kept(ctx)):
         return None
-    files = [*ctx.data["files"], *(f"orchestration/{_job_slug(name)}.yml" for name in ctx.data.get("jobs") or [])]
-    files = [f for f in dict.fromkeys(files) if (ctx.rt.project_dir / f).is_file()]
-    return {"text": ctx.t("question_done.files", count=len(files)), "paths": files} if files else None
+    commit = ctx.data.get("commit")
+    if not git.is_git_repo(ctx.rt.project_dir):
+        text = ctx.t("question_done.files", count=len(files))
+    elif commit and not set(files) & set(git.changed_files(ctx.rt.project_dir)):
+        text = ctx.t("question_done.files_commit", count=len(files), commit=commit[:7])
+    else:
+        text = ctx.t("question_done.files_left", count=len(files))
+    return {"text": text, "paths": files}
 
 
 def _question_done_step(ctx: Ctx) -> dict:
@@ -2366,7 +2517,9 @@ FLOW = register_flow(Flow(
         "plan_review": State("plan_review", _plan_review_step, _plan_review_handle, index=2),
         "building": State("building", _building_step, job=_building,
                           tasks=lambda ctx: list(BUILD_TASKS), index=3),
+        "proposal": State("proposal", _proposal_step, _proposal_handle, index=4),
         "result": State("result", _result_step, _result_handle, index=4),
+        "telling": State("telling", _telling_step, job=_telling_job, tasks=lambda ctx: [("tell", "task.tell")], index=4),
         "swap": State("swap", _swap_step, _swap_handle),
         "schedule": State("schedule", _schedule_step, _schedule_handle),
         "question_done": State("question_done", _question_done_step, _question_done_handle, terminal=True),

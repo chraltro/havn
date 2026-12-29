@@ -7,7 +7,7 @@ import { covers } from "../download";
 import { nameBeside } from "../rowsOf";
 import { cell, covered, dateText, decimals, isNumeric, isYesterday, measuredAs, period, whole } from "../format";
 import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, openingLines, unfinishedText, worthSaying } from "../summary";
-import type { Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
+import type { Over, Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Button from "./Button";
 import Change from "./Change";
@@ -19,7 +19,7 @@ import Opening from "./Opening";
 import Explanation, { type OwnWords } from "./Explanation";
 import Disclosure from "./Disclosure";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
-import Method, { type MethodOf } from "./Method";
+import Method, { Assumed, byModel, type MethodOf } from "./Method";
 import ResultChart from "./ResultChart";
 
 /** `live` where it is read when it is shown, so that yesterday is called that. */
@@ -28,7 +28,7 @@ export function Figure({ headline, live }: { headline: Headline; live?: boolean 
   const shown = headline.value === null ? null : largest(locale, headline, measuredAs(locale, headline.look?.amounts, headline.unit));
   if (!shown) return null;
   const yesterday = live && headline.grain === "day" && headline.period && isYesterday(headline.period);
-  const after = [yesterday && tr(locale, "figure.yesterday"), afterFigure(locale, headline, shown)].filter(Boolean).join(", ");
+  const after = [yesterday && tr(locale, "figure.yesterday"), afterFigure(locale, headline, shown), headline.basis].filter(Boolean).join(", ");
   return (
     <p className={headline.lead ? "sv-figure sv-named" : "sv-figure"}>
       {shown.text}
@@ -68,6 +68,8 @@ interface Props {
   chart: Chart | null;
   checks: Check[];
   against?: string[];
+  /** The stretch of time the number is of. */
+  time?: Over | null;
   /** Why the checks say nothing about the number right now. */
   checksState?: "running" | "stale" | null;
   /** How old the number is, under the line about its checks. */
@@ -89,9 +91,10 @@ interface Props {
 }
 
 /** An answer, the same on the result step and the answer page: the number and what it means first, the rest on request. */
-export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill }: Props) {
+export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, time, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
+  const part = !!time && time.id !== "all";
   const measure = headline?.metric ?? [chart?.y ?? []].flat()[0] ?? null;
   const measureAt = table.columns.findIndex((c) => c.name === measure);
   // "period" is the drill's name for the answer's time column.
@@ -144,40 +147,16 @@ export default function ResultView({ title, company, headline, explained, caveat
     <>
       {table.rows.some((row) => canOpen(row)) && <p className="sv-small sv-hint sv-noprint">{t("answer.drill_hint")}</p>}
       <DataTable table={askedFirst(table, headline)} label={title} openColumn={opening ? table.columns.find((c) => isNumeric(c.type))?.name : measure} canOpen={canOpen} onOpen={open} asked={chart} amounts={headline?.look?.amounts} />
-      <Download title={title} named={[covers(locale, table, headline), company]} table={askedFirst(fileTable ?? table, headline)} about={[company, ...(opening ? openingLines(opening) : [headline && figureText(locale, headline)]), caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? []) : null]} />
+      <Download title={title} named={[covers(locale, table, headline), company]} table={askedFirst(fileTable ?? table, headline)} about={[company, ...(opening ? openingLines(opening) : [headline && figureText(locale, headline)]), caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? [], part) : null]} />
     </>
   );
   // Someone who asked for a table gets it where the chart would stand, and not once more further down.
   const asTable = chart?.type === "table" && !headline?.impossible;
 
-  const moved = headline && !opening && movedText(locale, headline);
-  const budget = headline && !opening && budgetText(locale, headline);
-  return (
+  /** The table is the picture, and it is folded: the way to another picture is with it. */
+  const folded = chart?.type === "table" && !asTable && !headline?.impossible;
+  const shownWays = (
     <>
-      {headline && (
-        <>
-          {!opening && <Figure headline={headline} live />}
-          {headline.late && <Late of={headline.late} />}
-          {moved && <p className="sv-small sv-moved">{moved}</p>}
-          {!opening && headline.left && <p className="sv-small sv-moved">{headline.left}</p>}
-          {budget && <p className="sv-small sv-moved">{budget}</p>}
-          {onCard && <p className="sv-small sv-on-card">{t("figure.pressed", { value: onCard })}</p>}
-          {headline.impossible ? (
-            <p className="sv-cap">{t("figure.impossible")}</p>
-          ) : opening ? (
-            <>
-              <Opening of={theirs ? { ...opening, said: null } : opening} label={title} page onOpen={named}>
-                {opening.said && <Caveat text={caveat} />}
-              </Opening>
-              {(theirs || explained?.onWrite || explained?.writing || explained?.own?.open) && <Explanation {...explained} fallback={null} />}
-            </>
-          ) : (
-            <Explanation {...explained} fallback={headlineSentence(locale, headline, table.columns.map((c) => c.name))} />
-          )}
-        </>
-      )}
-      {!opening?.said && <Caveat text={caveat} />}
-      {stars}
       {shownAs && shownAs.forms.length > 1 && !headline?.impossible && (
         <label className="sv-shown-as">
           <span className="sv-small">{t("tile.form")}</span>
@@ -198,6 +177,36 @@ export default function ResultView({ title, company, headline, explained, caveat
       {shownAs?.form === "pie" && headline?.picture && headline.picture.form !== "pie" && !headline.impossible && (
         <p className="sv-small sv-hint">{t("tile.no_pie")}</p>
       )}
+    </>
+  );
+
+  const moved = headline && !opening && movedText(locale, headline);
+  const budget = headline && !opening && budgetText(locale, headline);
+  return (
+    <>
+      {headline && (
+        <>
+          {!opening && <Figure headline={headline} live />}
+          {headline.late && <Late of={headline.late} />}
+          {moved && <p className="sv-small sv-moved">{moved}</p>}
+          {!opening && headline.left && <p className="sv-small sv-moved">{headline.left}</p>}
+          {budget && <p className="sv-small sv-moved">{budget}</p>}
+          {onCard && <p className="sv-small sv-on-card">{t("figure.pressed", { value: onCard })}</p>}
+          {headline.impossible ? (
+            <p className="sv-cap">{t("figure.impossible")}</p>
+          ) : opening ? (
+            <>
+              <Opening of={opening} label={title} onOpen={named} />
+              {(theirs || explained?.onWrite || explained?.writing || explained?.own?.open) && <Explanation {...explained} fallback={null} />}
+            </>
+          ) : (
+            <Explanation {...explained} fallback={headlineSentence(locale, headline, table.columns.map((c) => c.name))} />
+          )}
+        </>
+      )}
+      <Caveat text={caveat} />
+      {stars}
+      {!folded && shownWays}
       {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && (
         <ChartActions.Provider value={behind}>
           <ResultChart headline={headline} table={table} chart={chart} />
@@ -208,18 +217,20 @@ export default function ResultView({ title, company, headline, explained, caveat
       {headline?.comparison && <Change headline={headline} />}
       <div className="sv-folds">
         <div>
-          <ChecksSummary checks={checks} against={against} state={checksState} mended={method.put_right} />
+          <ChecksSummary checks={checks} against={against} state={checksState} mended={method.put_right} part={part} />
           {dated && <div className="sv-small sv-dated">{dated}</div>}
         </div>
         {!asTable && (
           // Without a figure above, the rows are the answer.
-          <Disclosure label={t("answer.rows")} openLabel={t("answer.rows_close")} open={!headline || headline.value === null}>
+          <Disclosure key={String(!!shownAs?.saved)} label={t("answer.rows")} openLabel={t("answer.rows_close")} open={!headline || headline.value === null || (!!shownAs?.saved && chart?.type === "table")}>
+            {folded && shownWays}
             {rows}
           </Disclosure>
         )}
+        <Assumed of={method} />
         <Disclosure label={t("answer.how")}>
           {before}
-          <Method of={method} />
+          <Method of={byModel(method) ? { ...method, assumptions: undefined } : method} />
           {last}
         </Disclosure>
       </div>

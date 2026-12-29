@@ -162,7 +162,7 @@ def figure_of(answer: dict, metrics: dict, total: int | None, drawn: dict | None
 
 
 def asks_which(answer: dict) -> bool:
-    """Whether the question is which of the names it is ("the best seller", "what do we lose the most on").
+    """Whether the question is which of the names it is ("the best seller", "who bought the least").
 
     The answer is then a name: the first in the answer's order, and what stands
     large. All of them together is another number, and is said after it.
@@ -173,7 +173,7 @@ def asks_which(answer: dict) -> bool:
     first = next(iter(spec.order_by), None)
     if len(spec.dimensions) != 1 or first is None or first.field != spec.metrics[0]:
         return False
-    return asked_rows(answer) == 1 or first.direction == "asc" or bool(answer.get("drop"))
+    return asked_rows(answer) == 1 or first.direction == "asc"
 
 
 def nature(metric: Any, answer: dict, locale: str) -> str | None:
@@ -404,6 +404,9 @@ def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = N
     from havn.engine.ai.spec import OrderTerm
 
     names = metrics_of(reader.answer)
+    if form == "pie" and adds_up(reader.answer, reader.metrics, reader.metric):
+        # A pie has room for one number, and it is the one that stands over it.
+        names = [reader.metric, *(n for n in names if n != reader.metric)]
     order, by = order_of(reader, dim)
     beside = sorted_by(reader, dim)
     got = None

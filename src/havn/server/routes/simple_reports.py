@@ -251,16 +251,16 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         if old is None:
             raise HTTPException(404, "Report not found")
         report = {**report, **old, "state": store.READY}
-    draft = report["state"] == store.DRAFT and can_edit
+    draft, metrics = report["state"] == store.DRAFT and can_edit, _metrics()
     if draft:
-        shown = meeting.content(conn, project_dir, report, _metrics(), user, locale)
+        shown = meeting.content(conn, project_dir, report, metrics, user, locale)
         hidden: set[str] = set()
     elif report["content"] is None:
         raise HTTPException(404, "Report not found")
     else:
         shown = report["content"]
         hidden = meeting.withheld(conn, project_dir, report, user)
-    texts = meeting_text.shown(conn, project_dir, report, shown, _metrics(), user) if draft else {}
+    texts = meeting_text.shown(conn, project_dir, report, shown, metrics, user) if draft else {}
     figures = meeting_text.digests(shown) if draft else {}
     digest = meeting.digest(shown) if draft else None
     if draft:
@@ -274,7 +274,7 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         "id": report["id"],
         "state": store.DRAFT if draft else store.READY,
         "sections": [{**meeting.public_section(report_layout.numbered(s, shown["locale"]), hide=s["slug"] in hidden), **texts.get(s["slug"], {}),
-                      "drill": None if s["slug"] in hidden else _opens(s, report)}
+                      "drill": None if s["slug"] in hidden else _opens(s, report, metrics)}
                      for s in shown["sections"]],
         "summary_text": texts.get(meeting_text.SUMMARY),
         "figures": figures,
@@ -303,11 +303,17 @@ def _answer(slug: str) -> dict | None:
         return None
 
 
-def _opens(section: dict, report: dict) -> dict | None:
+def _opens(section: dict, report: dict, metrics: dict) -> dict | None:
     from havn.engine.wizard import meeting
 
-    answer = _answer(section["slug"])
-    return meeting.opens(answer, section, meeting.report_period(report)) if answer else None
+    answer, p = _answer(section["slug"]), meeting.report_period(report)
+    if answer is None:
+        return None
+    try:
+        meeting.over_the_period(answer, metrics, p, "en")
+    except ValueError:  # the rows have no date to cut them by
+        return None
+    return meeting.opens(answer, section, p)
 
 
 @router.get("/api/simple/reports/{report_id}/drill/{slug}")
@@ -322,7 +328,10 @@ def report_drill(report_id: str, slug: str, request: Request, conn: DbConnReadOn
     answer = _answer(slug) if slug in report["answers"] else None
     if answer is None or (report["content"] is not None and slug in meeting.withheld(conn, project_dir, report, user)):
         raise HTTPException(404, "Not in this report")
-    with as_it_stood.on(project_dir, None if answer["spec"].get("grain") else meeting.stands_then(conn, project_dir, answer, meeting.report_period(report))):
+    p = meeting.report_period(report)
+    if of_the_period := meeting.over_the_period(answer, _metrics(), p, _locale(request)):
+        return drill_payload(conn, of_the_period, _as_asked(request, user, slug), request)
+    with as_it_stood.on(project_dir, None if answer["spec"].get("grain") else meeting.stands_then(conn, project_dir, answer, p)):
         return drill_payload(conn, answer, _as_asked(request, user, slug), request)
 
 
@@ -651,13 +660,13 @@ def report_to_share(conn, report_id: str, user: dict) -> dict:
     return report
 
 
-def make_report_link(report_id: str, days: int, names: bool, request: Request, conn, user: dict) -> dict:
+def make_report_link(report_id: str, days: int, names: bool, request: Request, conn, user: dict, sent_to: str | None = None) -> dict:
     from havn.engine import meeting_store as store
 
     _report_or_404(conn, report_id)
     check_days(days)
     report_to_share(conn, report_id, user)
-    link, key = store.create_link(conn, report_id, days=days, created_by=str(user.get("username") or "local"), names=names)
+    link, key = store.create_link(conn, report_id, days=days, created_by=str(user.get("username") or "local"), names=names, sent_to=sent_to)
     _audit(conn, request, user, "meeting_report_share", report_id,
            f"link={link['id']} names={'shown' if names else 'hidden'} expires={link['expires_at']}")
     base = getattr(getattr(_get_config(), "reports", None), "base_url", None)
@@ -734,13 +743,16 @@ def _open_shared(key: str, request: Request, response: Response, conn) -> dict:
         raise HTTPException(429, "Too many requests. Try again in a minute.", headers=headers)
     if refused:
         raise refused
-    cur = _write_cursor()
+    # The sender's own look says nothing of whether it has been read.
+    cur = None if request.query_params.get("own") else _write_cursor()
     try:
-        (record_view if share else store.record_view)(cur, link["id"])
+        if cur:
+            (record_view if share else store.record_view)(cur, link["id"])
     except Exception:  # noqa: BLE001 - a counter must not stop a reader
         logger.debug("Failed to record a report view", exc_info=True)
     finally:
-        cur.close()
+        if cur:
+            cur.close()
     if share:
         try:
             return simple_links.open_share(conn, share, _locale(request))

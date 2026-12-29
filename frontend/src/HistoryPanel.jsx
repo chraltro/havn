@@ -6,6 +6,7 @@ import { clickable } from "./a11y";
 import WideTable from "./WideTable";
 import { clockText } from "./timeAgo";
 import RunningNow from "./RunningNow";
+import PlannedNotRun from "./PlannedNotRun";
 import { plannedText, runName, startedText } from "./runOrigin";
 import Name, { FOLDS } from "./Name";
 
@@ -310,6 +311,7 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
       </div>
 
       <RunningNow empty={<div style={styles.idle}>Nothing is running now.</div>} onEnded={runEnded} />
+      <PlannedNotRun />
 
       {/* Loading */}
       {isLoading && <div style={styles.loadingMsg}><Waiting label="Loading runs" /></div>}

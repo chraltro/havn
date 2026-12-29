@@ -240,10 +240,16 @@ the columns of the table, such as `sum(variance) / sum(budget)`. The line is of
 all the rows, also when the table shows only the first of them. It is the same in
 both views, on paper, on links and in reports.
 
-A column that is the difference of two others, such as a variance, is added up for
-the rows that have both numbers. When December has a budget but no actual, a line
-under the table says that December is not in the total. Where havn cannot tell which
-two columns belong together, the total is left empty.
+The total of a variance, or of another column that says it is the difference of two
+others, is all of the one less all of the other. Sales without a product group have
+no budget, so their own variance is empty, but they are sales and count in the total.
+A month that has only one of the two, such as a budget for December before there are
+any sales, is left out. A line under the table names the rows with only one of the
+numbers and says whether they count. A result, sales less cost, is of the rows that
+have both, since sales with an unknown cost are not all profit. Where havn cannot tell
+which two columns belong together, the total is left empty. A saved answer shows the
+same total on its page, on the front page, on a dashboard, in a report, behind a link
+and in Excel.
 
 **A total for each** adds a line under every customer, product group or month in a
 table that has several rows for each. The rows of one stand together, and each line

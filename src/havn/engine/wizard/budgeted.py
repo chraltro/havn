@@ -53,3 +53,44 @@ def against(answer: dict, metrics: dict, value: Any, total: Callable[[str], Any]
 
     return {"value": _json_value(was), "difference": _json_value(diff), "percent": float(diff) / float(was) * 100 if was > 0 else None,
             "actual": _json_value(actual), "label": called(name), "budget_label": called(found), "deviates": deviates}
+
+
+def sides(answer: dict, metrics: dict) -> tuple[str, str] | None:
+    """The two of the answer's numbers that it holds against each other: a number and its budget, or this year and the one before."""
+    from havn.engine.wizard.missing import _planned_names
+    from havn.engine.wizard.parts import expression
+
+    names = [str(m) for m in (answer.get("spec") or {}).get("metrics") or [] if str(m) in metrics]
+    if found := next((metrics[n].apart for n in names if metrics[n].apart), None):
+        added = {str(expression(metrics[n].measure)).lower(): n for n in reversed(names)}
+        of = [added.get(f"sum({column})") for column in found[1:]]
+        if None not in of:
+            return of[0], of[1]
+    planned = _planned_names(answer, metrics)
+    ours, theirs = next((n for n in names if n.lower() not in planned), None), next((n for n in names if n.lower() in planned), None)
+    return (ours, theirs) if ours and theirs else None
+
+
+def counted(answer: dict, metrics: dict, columns: list[str], rows: list, locale: str) -> str | None:
+    """The names that have only one of the two, and are in how far apart they are all the same: "Uten varegruppe har ikke
+    budsjett, men er regnet med i avviket." ``rows`` are all of those the figure is of."""
+    from havn.engine import differences
+    from havn.engine.dashboards import numbered
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.plan import column_labels
+
+    held, at = sides(answer, metrics), [c.lower() for c in columns]
+    dims = [str(d) for d in (answer.get("spec") or {}).get("dimensions") or []]
+    if held is None or not dims or not {n.lower() for n in (*held, *dims)} <= set(at):
+        return None
+    labels, said = column_labels(answer, locale), []
+    where = [at.index(d.lower()) for d in dims]
+    shown = [numbered.names({r[i] for r in rows}, d in (answer.get("numbered") or []), locale, d) for i, d in zip(where, dims)]
+    for has, lacks in (held, held[::-1]):
+        alone = [r for r in rows if r[at.index(has.lower())] and r[at.index(lacks.lower())] is None]
+        if not alone or len(alone) == len(rows):
+            continue
+        names = [" / ".join(str(s.get(r[i], r[i])) for i, s in zip(where, shown) if r[i] is not None) for r in alone[:differences.NAMED]]
+        word = differences._low(labels.get(lacks.lower()) or lacks.replace("_", " "))
+        said.append(t(f"budget.counted_{'one' if len(alone) == 1 else 'more'}", locale, rows=differences.named([n for n in names if n], len(alone), locale), lacks=word))
+    return " ".join(x[:1].upper() + x[1:] for x in said) or None

@@ -4,6 +4,9 @@
  */
 const KEY = "havn_links";
 
+/** After a link the sender opens: looking at it is not counted as somebody having read it. */
+export const OWN_LOOK = "#own";
+
 interface Kept {
   id: string;
   /** "answer:slug", and the stretch of time it is shown for when that is not its own. */
@@ -11,6 +14,8 @@ interface Kept {
   url: string;
   names: boolean;
   until: string;
+  /** Made for one person or with numbers that stay: it is not sent to the next one who is to see the page. */
+  own?: boolean;
 }
 
 export const linkOf = (kind: string, about: string, time?: string | null) => `${kind}:${about}${time ? `?${time}` : ""}`;
@@ -36,4 +41,4 @@ export const keepLink = (link: Kept) => write([...all().filter((k) => k.id !== l
 export const dropLink = (id: string) => write(all().filter((k) => k.id !== id));
 export const keptLink = (id: string): Kept | undefined => all().find((k) => k.id === id);
 /** The link to use again: the newest one of the page, with or without names as asked. */
-export const linkFor = (of: string, names = false): Kept | undefined => all().reverse().find((k) => k.of === of && k.names === names);
+export const linkFor = (of: string, names = false): Kept | undefined => all().reverse().find((k) => k.of === of && k.names === names && !k.own);

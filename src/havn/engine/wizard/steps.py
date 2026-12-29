@@ -16,7 +16,7 @@ from havn.engine.wizard.copy import t
 
 COMPONENTS = (
     "choice", "form", "progress", "column_review", "table_preview",
-    "plan_review", "result", "schedule", "message", "compose", "report_setup",
+    "plan_review", "proposal", "result", "schedule", "message", "compose", "report_setup",
 )
 ACTION_KINDS = ("primary", "secondary", "quiet")
 FIELD_TYPES = ("text", "secret", "number", "select", "url", "file")
@@ -32,6 +32,7 @@ _REQUIRED_PROPS: dict[str, tuple[str, ...]] = {
     "column_review": ("tables",),
     "table_preview": ("columns", "rows"),
     "plan_review": ("summary", "steps"),
+    "proposal": ("what", "rows"),
     "result": ("table", "checks"),
     "schedule": ("options",),
     "message": ("tone", "text"),

@@ -4,6 +4,7 @@ import Button from "../parts/Button";
 import ActionBar from "../parts/ActionBar";
 import Heading from "../parts/Heading";
 import Mark from "../parts/Mark";
+import { markUnread } from "../mine";
 import type { StepProps } from "./StepShell";
 import { roughly } from "../format";
 
@@ -19,6 +20,8 @@ const TONE = { waiting: "wait", running: "run", done: "pass", failed: "fail" } a
 const COUNT_FROM_S = 3;
 // What is over by then needs no word on how long it takes.
 const SHORT_S = 10;
+// After this the first question of all is no longer an ordinary one.
+const FIRST_S = 120;
 
 export default function ProgressStep({ step, session, sending, offline, cancel, note, tell }: StepProps) {
   const { locale, t } = useCopy();
@@ -41,6 +44,11 @@ export default function ProgressStep({ step, session, sending, offline, cancel, 
     return () => clearInterval(timer);
   }, []);
   const usual: number | null = step.props.usual_s ?? null;
+  // A question to the language model takes about this long until the workspace has times of its own.
+  const question = session.kind === "new_question";
+  useEffect(() => {
+    if (question) markUnread(session.id);
+  }, [question, session.id, step.id]);
 
   return (
     <div className="sv-page">
@@ -62,9 +70,9 @@ export default function ProgressStep({ step, session, sending, offline, cancel, 
           </li>
         ))}
       </ul>
-      {!offline && (usual === null ? waited >= 5 : usual >= SHORT_S) && (
+      {!offline && (usual === null ? question || waited >= 5 : usual >= SHORT_S) && (
         <p className="sv-small sv-usual">
-          {t(usual === null ? "wait.unknown" : waited > usual * 2 ? "wait.longer" : "wait.usual", { time: usual === null ? "" : roughly(locale, usual) })}
+          {t(usual === null ? (question && waited < FIRST_S ? "wait.first" : "wait.unknown") : waited > usual * 2 ? "wait.longer" : "wait.usual", { time: usual === null ? "" : roughly(locale, usual) })}
         </p>
       )}
       {tell && (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { amount, difference, measured, when } from "../format";
+import { amount, cell, difference, measured, when } from "../format";
 import type { MovedAnswer } from "../types";
 import DataTable from "./DataTable";
 import Disclosure from "./Disclosure";
@@ -73,26 +73,33 @@ export default function Moved({ answers, updates = 0, brief, onFound }: { answer
     const [name, was, now] = m.columns.length === 1 && m.rows.length ? m.rows[0] : [null, null, null];
     if (name !== null && typeof was === "number" && typeof now === "number") {
       const by = now - was;
-      const way = was < 0 && now < 0 ? (by > 0 ? "less_minus" : "more_minus") : by > 0 ? "more_of" : "less";
-      const one = t(`moved.${way}`, { name: String(name), amount: measured(locale, Math.abs(by), m.unit, [by]) });
+      // A loss gets better or worse, and nobody has to work out what less of a minus is.
+      const way = was < 0 || now < 0 ? (by > 0 ? "better" : "worse") : by > 0 ? "more_of" : "less";
+      const size = Math.abs(by) < 1 ? by : Math.round(by);
+      const one = t(`moved.${way}`, { name: cell(locale, name, m.columns[0]), when: than, amount: m.unit === "%" ? `${amount(locale, Math.abs(by), "DOUBLE", 2)} ${t("names.points")}` : measured(locale, Math.abs(size), m.unit, [size]) });
       return all > 1 ? t("moved.and_rows", { one, rows: all - 1 }) : `${one}.`;
     }
     return t(all === 1 ? "moved.one_row" : "moved.rows", { count: all });
   };
   const since = when(locale, moved[0].since);
+  const than = since.startsWith(t("when.only_yesterday")) ? t("when.only_yesterday") : since;
+  // A sentence that names what moved says itself since when.
+  const line = (m: MovedAnswer, before = "") => {
+    const one = m.total || m.columns.length !== 1 || !m.rows.length || m.rows[0].slice(1).some((v) => typeof v !== "number");
+    return one ? `${t("moved.since", { when: since })} ${before}${said(m)}` : `${before}${said(m)}`;
+  };
   if (answers.length === 1) {
-    const line = `${t("moved.since", { when: since })} ${said(moved[0])}`;
     return moved[0].rows.length ? (
-      <Disclosure label={line} words={{ open: t("moved.open"), close: t("moved.close") }}>
+      <Disclosure label={line(moved[0])} words={{ open: t("moved.open"), close: t("moved.close") }}>
         <Lines moved={moved[0]} />
       </Disclosure>
     ) : (
-      <p role="status">{line}</p>
+      <p role="status">{line(moved[0])}</p>
     );
   }
   const [first] = moved;
   const several = brief
-    ? `${t("moved.since", { when: since })} ${first.total ? `${first.title}, ` : ""}${said(first)}${moved.length > 1 ? ` ${t("moved.and_answers", { answers: moved.length - 1 })}` : ""}`
+    ? `${line(first, first.total ? `${first.title}, ` : "")}${moved.length > 1 ? ` ${t("moved.and_answers", { answers: moved.length - 1 })}` : ""}`
     : null;
   return (
     <Disclosure label={several ?? t(moved.length === 1 ? "moved.one_answer" : "moved.answers", { count: moved.length, when: since })} words={{ open: t("moved.open"), close: t("moved.close") }}>

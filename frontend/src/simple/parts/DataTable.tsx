@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useCopy } from "../context";
 import { cell, decimals, headingOf, isNumeric, whole } from "../format";
-import { found, grouping, groups, pressed, sorted, totalOf, type Order } from "../rowsOf";
+import { found, grouping, groups, pressed, sorted, sumsOf, totalOf, type Order } from "../rowsOf";
 import { roundsApart } from "../roundingNote";
 import { columnLabel, type StringId } from "../strings";
 import type { ChartConfig } from "../../charts/types";
@@ -14,7 +14,7 @@ import { numbers } from "../../charts/style";
 import { grainOfName, plainName } from "../../plainName";
 import { periodText } from "../../charts/format";
 import { counted } from "../../table/cellSum";
-import { ofTable, withoutText } from "../../table/differences";
+import { withoutText } from "../../table/differences";
 import { isCode } from "../../table/totals";
 import Disclosure from "./Disclosure";
 import TableScroll from "./TableScroll";
@@ -154,14 +154,12 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
   const same = columns.length - alike.length > 1 ? alike : [];
   const named = columns.findIndex((c, j) => !c.adds && (worked?.[j] ?? null) === null && typeof c.total !== "number" && !same.includes(j));
   // What stands in the last line. A share of all the rows is none of the ones somebody has searched out.
-  const last = !sums ? null : worked ? { totals: worked, without: table.without } : ofTable(
-    columns.map((c) => c.name),
-    columns.map((c) => c.label),
-    rows,
-    columns.map((c, j) => isNumeric(c.type) && !c.hidden && !codes[j]),
-    columns.map((c, j) => (c.adds ? totalOf(rows, j) : typeof c.total === "number" && !words.trim() ? c.total : null)),
-    columns.map((c) => (c.adds ? "sum" : "again")),
-  );
+  const last = !sums ? null : worked ? { totals: worked, without: table.without, parts: undefined } : sumsOf(table, rows, !words.trim());
+  /** The sum of some of the rows. A row with no budget counts here too, as in the last line. */
+  const sumIn = (some: any[][], j: number) => {
+    const each = last?.parts?.[j];
+    return each ? some.reduce((n, row) => n + (each[rows.indexOf(row)] ?? 0), 0) : totalOf(some, j);
+  };
   const column = (name: string) => columns.findIndex((c) => c.name === name);
   const left = last && withoutText(last.without, locale, (c) => columnLabel(locale, c, columns[column(c)].label), (c, v) => say(v, column(c)));
   const adds = (j: number) => !!columns[j].adds && !(last && !worked && last.totals[j] === null);
@@ -301,7 +299,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                   <tr className="sv-subtotal">
                     {columns.map((c, j) => !same.includes(j) && (
                       <td key={c.name} className={classOf(c.type, j)}>
-                        {adds(j) ? say(totalOf(group.rows, j), j) : j === named && t("table.sum_in", { group: cell(locale, group.rows[0][by!], columns[by!], 0) || t("value.none") })}
+                        {adds(j) ? say(sumIn(group.rows, j), j) : j === named && t("table.sum_in", { group: cell(locale, group.rows[0][by!], columns[by!], 0) || t("value.none") })}
                       </td>
                     ))}
                   </tr>

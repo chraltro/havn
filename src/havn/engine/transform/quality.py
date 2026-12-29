@@ -158,6 +158,48 @@ def check_source_freshness(
     return out
 
 
+def tested(
+    conn: duckdb.DuckDBPyConnection, model: SQLModel, results: list[AssertionResult],
+) -> list[AssertionResult]:
+    """``results``, where a check that passed only because its column has lost its values is a warning.
+
+    ``ABS(difference) < 0.005`` holds for every row of a column that is empty in
+    every row. A join that stops finding its rows makes one, and the check that
+    was there to see it says nothing.
+    """
+    import json
+
+    said = [ar for ar in results if ar.passed and "null" not in ar.expression.lower() and "coalesce" not in ar.expression.lower()]
+    if not said:
+        return results
+    before: dict[str, float] = {}
+    try:
+        for (nulls,) in conn.execute(
+            "SELECT null_percentages FROM _havn.profile_history WHERE model_path = ? ORDER BY profiled_at DESC LIMIT 30",
+            [model.full_name],
+        ).fetchall():
+            for column, share in (json.loads(nulls) if nulls else {}).items():
+                before[column] = min(float(share), before.get(column, 100.0))
+        named = [c for c, share in before.items() if share < 100.0
+                 and any(re.search(rf"(?<!\w){re.escape(c)}(?!\w)", ar.expression, re.IGNORECASE) for ar in said)]
+        there = set(_columns(conn, model))
+        named = [c for c in named if c in there]
+        if not named:
+            return results
+        each = ", ".join(f'count("{c}")' for c in named)
+        rows, *filled = conn.execute(f"SELECT count(*), {each} FROM {model.full_name}").fetchone()
+    except Exception as e:
+        logger.debug("Could not see whether the checks of %s had anything to test: %s", model.full_name, e)
+        return results
+    empty = [c for c, n in zip(named, filled) if rows and not n]
+    for ar in said:
+        about = [c for c in empty if re.search(rf"(?<!\w){re.escape(c)}(?!\w)", ar.expression, re.IGNORECASE)]
+        if about:
+            ar.passed, ar.severity = False, "warn"
+            ar.detail = f"nothing left to test: {', '.join(about)} is empty in every row, and had values before"
+    return results
+
+
 def _row_count_conjuncts(expr: str) -> str | None:
     """The top-level AND conjuncts of ``expr`` that mention ``row_count``,
     joined back with AND, or None when it does not parse."""
@@ -526,6 +568,15 @@ def summed_columns(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> tuple[li
     return [c for c in numbers if c not in left_out], left_out
 
 
+def _columns(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> list[str]:
+    return [c for (c,) in conn.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_catalog = current_database() "
+        "AND table_schema = ? AND table_name = ? ORDER BY ordinal_position",
+        [model.schema, model.name],
+    ).fetchall()]
+
+
 def profile_model(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
@@ -539,13 +590,7 @@ def profile_model(
     # filter a model the target also holds was profiled with both catalogs'
     # columns (twice the column_count), or with a column that exists only
     # there, which then failed the profile of a model that built fine.
-    cols = conn.execute(
-        "SELECT column_name FROM information_schema.columns "
-        "WHERE table_catalog = current_database() "
-        "AND table_schema = ? AND table_name = ? ORDER BY ordinal_position",
-        [model.schema, model.name],
-    ).fetchall()
-    column_names = [c[0] for c in cols]
+    column_names = _columns(conn, model)
 
     null_pcts: dict[str, float] = {}
     distinct_counts: dict[str, int] = {}

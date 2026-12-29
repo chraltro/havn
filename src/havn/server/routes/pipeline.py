@@ -789,7 +789,11 @@ async def stream_events_sse(request: Request, from_event: int = 0):
 @router.post("/api/stream/cancel")
 def cancel_stream(request: Request) -> dict:
     """Cancel the currently running stream."""
-    _require_permission(request, "execute")
+    user = _require_permission(request, "execute")
+    with _pipeline_cond:
+        ticket = _pipeline_state["gate_ticket"]
+    if ticket is not None:
+        ticket.origin.stopped_by = user["username"]
     _cancel_flag.set()
     logger.info("Stream cancellation requested")
     return {"status": "cancelling"}
@@ -1135,18 +1139,9 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
 
-    # Get current run info
-    current = conn.execute(
-        """
-        SELECT run_type, target, MIN(started_at) AS started_at
-        FROM _havn.run_log
-        WHERE pipeline_run_id = ?
-        GROUP BY run_type, target
-        """,
-        [pipeline_run_id],
-    ).fetchone()
-
-    if not current:
+    # A job loads and builds in one run, so a run has more than one kind of row.
+    [started] = conn.execute("SELECT MIN(started_at) FROM _havn.run_log WHERE pipeline_run_id = ?", [pipeline_run_id]).fetchone()
+    if started is None:
         return {"models": [], "previous_run_id": None}
 
     # Find previous pipeline run of the same type
@@ -1156,13 +1151,13 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
         FROM _havn.run_log
         WHERE pipeline_run_id IS NOT NULL
           AND pipeline_run_id != ?
-          AND run_type = ?
+          AND run_type IN (SELECT run_type FROM _havn.run_log WHERE pipeline_run_id = ?)
           AND started_at < ?
         GROUP BY pipeline_run_id
         ORDER BY MIN(started_at) DESC
         LIMIT 1
         """,
-        [pipeline_run_id, current[0], current[2]],
+        [pipeline_run_id, pipeline_run_id, started],
     ).fetchone()
 
     if not prev:
@@ -1202,12 +1197,12 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
                    -- arg_max skips NULL, and the count of a view is NULL.
                    arg_max({'rows': rows_affected}, started_at)['rows']
             FROM _havn.run_log
-            WHERE status = 'success' AND started_at < ? AND run_type = ?
+            WHERE status = 'success' AND started_at < ?
               AND pipeline_run_id IS DISTINCT FROM ?
-              AND target IN (SELECT target FROM _havn.run_log WHERE pipeline_run_id = ?)
+              AND (target, run_type) IN (SELECT (target, run_type) FROM _havn.run_log WHERE pipeline_run_id = ?)
             GROUP BY target
             """,
-            [current[2], current[0], pipeline_run_id, pipeline_run_id],
+            [started, pipeline_run_id, pipeline_run_id],
         ).fetchall()
     }
 
@@ -1301,22 +1296,25 @@ def get_scheduler_history(
     limit: PageLimit = 50,
     name: str | None = None,
     status: str | None = None,
+    not_run: bool = False,
 ) -> dict:
     """Recorded schedule fires, newest first (``_havn.schedule_history``).
 
     One row per fire: when it was due (UTC), when it started and finished,
     how late it started, and its status (success, failed, skipped_overlap,
-    missed, interrupted, cancelled, queued, running). Reports are included
+    missed, interrupted, cancelled, queued, running), with the reason in
+    ``error``. ``not_run`` gives only those no run came of, or not yet:
+    waiting, skipped, missed or stopped before they started. Reports are included
     for those who may see them (write permission).
     """
     user = _require_permission(request, "read")
     from havn.engine.auth import has_permission
-    from havn.engine.schedule_history import read_history
+    from havn.engine.schedule_history import NOT_RUN, read_history
 
     reports = has_permission(user["role"], "write")
-    history = read_history(conn, limit=limit, name=name, status=status, reports=reports)
+    history = read_history(conn, limit=limit, name=name, status=status, reports=reports, not_run=not_run)
     if _is_governed(user, conn):
         for fire in history:
-            if fire.get("error"):
+            if fire.get("error") and fire["status"] not in NOT_RUN:
                 fire["error"] = DETAILS_KEPT_BACK
     return {"history": history}

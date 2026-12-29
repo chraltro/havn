@@ -4,7 +4,7 @@ import { usePaper } from "../../print/Paper";
 import { simpleBoard } from "../../print/simpleBoard";
 import { BrandContext, type Brand } from "../../charts/brand";
 import { laidOut, type Dashboard } from "../dashboards";
-import { moment } from "../format";
+import { dateText, moment } from "../format";
 import { figureText, headlineSentence, openingLines } from "../summary";
 import { hasBackground, themed } from "../themes";
 import type { Chart, Explanation as Text, Headline, SharedReportData, Table } from "../types";
@@ -25,7 +25,7 @@ import { Figure } from "./ResultView";
 import { useAllChecked } from "./Tile";
 import BoardPages from "./BoardPages";
 
-export interface SharedAnswer {
+export interface SharedAnswer extends Follows {
   kind: "answer";
   title: string;
   caveat: string | null;
@@ -39,10 +39,19 @@ export interface SharedAnswer {
   samples?: string[];
 }
 
-export type SharedDashboard = { kind: "dashboard" } & Pick<Dashboard, "title" | "period" | "tiles" | "own_colours" | "theme" | "samples" | "signed" | "pages" | "arranged" | "places" | "said">;
+/** A page that follows the data says so, and one whose numbers were kept says from when (`kept_from`). */
+type Follows = { kept_from?: string | null };
+
+export type SharedDashboard = { kind: "dashboard" } & Follows & Pick<Dashboard, "title" | "period" | "tiles" | "own_colours" | "theme" | "samples" | "signed" | "pages" | "arranged" | "places" | "said">;
 
 /** The logo comes along where the reader has no login to fetch it with. */
 export type Shared = (SharedAnswer | SharedDashboard | ({ kind: "report" } & SharedReportData)) & { logo?: string | null; company?: string | null; look?: Brand | null };
+
+/** Whether two who look on different days see the same. */
+function Moves({ of }: { of: Follows }) {
+  const { locale, t } = useCopy();
+  return <p className="sv-small">{of.kept_from ? t("shared.kept", { date: dateText(locale, of.kept_from) }) : t("shared.follows")}</p>;
+}
 
 function Answer({ page }: { page: SharedAnswer }) {
   const { locale, t } = useCopy();
@@ -62,9 +71,7 @@ function Answer({ page }: { page: SharedAnswer }) {
       <article className="sv-panel">
         {opening ? (
           <>
-            <Opening of={page.explanation ? { ...opening, said: null } : opening} label={page.title} page>
-              {opening.said && <Caveat text={page.caveat} />}
-            </Opening>
+            <Opening of={opening} label={page.title} />
             {page.explanation && <Explanation text={page.explanation} fallback={null} />}
           </>
         ) : headline && (
@@ -77,7 +84,7 @@ function Answer({ page }: { page: SharedAnswer }) {
             )}
           </>
         )}
-        {!opening?.said && <Caveat text={page.caveat} />}
+        <Caveat text={page.caveat} />
         {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
         {headline?.covers && <p className="sv-small">{headline.covers}</p>}
         {!asTable && (
@@ -89,6 +96,7 @@ function Answer({ page }: { page: SharedAnswer }) {
         )}
         <Samples names={page.samples} />
         {page.updated_at && <p className="sv-small">{t("shared.updated", { when: moment(locale, page.updated_at) })}</p>}
+        <Moves of={page} />
       </article>
     </>
   );
@@ -111,6 +119,7 @@ function Board({ page }: { page: SharedDashboard }) {
       </div>
       {checked && <p className="sv-front-checked sv-small">{checked}</p>}
       {page.signed?.holds && <PageChecked tiles={page.tiles} signed={page.signed} />}
+      <Moves of={page} />
       <Samples names={page.samples} />
     </div>
   );

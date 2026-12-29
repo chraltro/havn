@@ -145,6 +145,15 @@ def test_string_samples_are_cut(conn):
     assert len(ctx["sample_rows"][0]["body"]) == gate.SAMPLE_STRING_CHARS
 
 
+def test_a_column_a_policy_blanks_out_is_not_said_to_be_empty(conn):
+    from havn.engine.masking import create_policy
+
+    create_policy(conn, schema_name="landing", table_name="people", column_name="amount", method="null", exempted_roles=["admin"])
+    by = {c["name"]: c for c in gate.table_context(conn, "landing", "people", 3)["columns"]}
+    assert by["amount"]["visible"] is False
+    assert "null_fraction" not in by["amount"] and "distinct" not in by["amount"]
+
+
 def test_masking_applies_to_role_ai(conn):
     from havn.engine.masking import create_policy
 

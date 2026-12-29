@@ -16,7 +16,9 @@ All timestamps are naive UTC. Statuses:
   machine asleep); with ``catchup: true`` the newest one is run instead
 - ``interrupted``: was queued or running when the previous scheduler process
   ended
-- ``cancelled``: was queued when the scheduler was stopped
+- ``cancelled``: somebody stopped it, or it was queued when the scheduler was stopped
+
+``error`` says why, also why a queued one waits.
 
 Writes go through a :class:`WarehouseLease`: one connection that stays open
 while a run is queued or in progress and is closed when the scheduler is
@@ -47,6 +49,9 @@ STATUSES = (
     STATUS_QUEUED, STATUS_RUNNING, STATUS_SUCCESS, STATUS_FAILED, STATUS_SKIPPED,
     STATUS_MISSED, STATUS_INTERRUPTED, STATUS_CANCELLED,
 )
+
+#: A planned time that has not become a run, or never did. Its ``error`` is havn's own sentence about why.
+NOT_RUN = (STATUS_QUEUED, STATUS_SKIPPED, STATUS_MISSED, STATUS_INTERRUPTED, STATUS_CANCELLED)
 
 # History writes from the loop and the workers take turns; DuckDB allows
 # concurrent appends, but schema creation and the retention DELETE are
@@ -290,7 +295,7 @@ class HistoryStore:
     def mark_started(self, row_id: str, started_at: datetime.datetime, lateness_ms: int) -> None:
         self._with_conn(
             lambda conn: conn.execute(
-                "UPDATE _havn.schedule_history SET status = ?, started_at = ?, lateness_ms = ? WHERE id = ?",
+                "UPDATE _havn.schedule_history SET status = ?, started_at = ?, lateness_ms = ?, error = NULL WHERE id = ?",
                 [STATUS_RUNNING, utc_naive(started_at), lateness_ms, row_id],
             ),
             what="record a run start", keep=True,
@@ -382,11 +387,13 @@ def last_heartbeat(conn) -> datetime.datetime | None:
 
 
 def read_history(
-    conn, *, limit: int = 50, name: str | None = None, status: str | None = None, reports: bool = True
+    conn, *, limit: int = 50, name: str | None = None, status: str | None = None, reports: bool = True,
+    not_run: bool = False,
 ) -> list[dict]:
     """Newest-first history rows as dicts; ``[]`` when the table does not exist yet.
 
-    ``reports=False`` leaves out scheduled reports.
+    ``reports=False`` leaves out scheduled reports. ``not_run`` gives only the
+    planned times that no run came of, or not yet (:data:`NOT_RUN`).
 
     Timestamps are ISO strings in UTC with a ``Z`` suffix.
     """
@@ -399,6 +406,9 @@ def read_history(
     if status:
         where.append("status = ?")
         params.append(status)
+    if not_run:
+        where.append(f"started_at IS NULL AND status IN ({', '.join('?' for _ in NOT_RUN)})")
+        params.extend(NOT_RUN)
     if not reports:
         where.append("schedule_kind <> 'report'")
     sql = (

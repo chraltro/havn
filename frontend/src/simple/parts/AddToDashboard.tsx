@@ -1,9 +1,10 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useCopy } from "../context";
 import { dashboards, type DashboardList } from "../dashboards";
 import Button from "./Button";
 import Link from "./Link";
 import { useMenu } from "./useMenu";
+import { inWindow } from "../../a11y";
 
 interface Props {
   slug: string;
@@ -12,10 +13,12 @@ interface Props {
   quiet?: boolean;
   /** What happened, for the line above the bar's buttons. */
   say: (note: React.ReactNode) => void;
+  /** It was asked for in a menu: the choice opens by itself, and this is told when it is made or left. */
+  chosen?: () => void;
 }
 
 /** Which dashboard the answer goes on is always chosen, or a new one. With none yet there is nothing to choose between. */
-export default function AddToDashboard({ slug, disabled, quiet, say }: Props) {
+export default function AddToDashboard({ slug, disabled, quiet, say, chosen }: Props) {
   const { locale, t, why } = useCopy();
   const [list, setList] = useState<DashboardList | null>(null);
   const [open, setOpen] = useState(false);
@@ -31,7 +34,18 @@ export default function AddToDashboard({ slug, disabled, quiet, say }: Props) {
     };
   }, [locale, slug]);
 
-  if (!list?.can.change) return null;
+  const asked = useRef(false);
+  const left = !!chosen && asked.current && !open && !busy;
+  useEffect(() => {
+    if (!chosen || !list || asked.current) return;
+    asked.current = true;
+    if (list.can.change) press();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen, list]);
+  useEffect(() => {
+    if (left) chosen?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left]);
 
   const done = (id: string, words: string, undo?: () => void) =>
     say(
@@ -72,9 +86,10 @@ export default function AddToDashboard({ slug, disabled, quiet, say }: Props) {
     }
   };
   const press = () => {
-    if (!list.dashboards.length) return put(null);
+    if (!list?.dashboards.length) return put(null);
     setOpen(!open);
   };
+  if (!list?.can.change) return null;
   return (
     <span className="sv-menu" ref={box} onKeyDown={onKeyDown}>
       <Button
@@ -88,7 +103,7 @@ export default function AddToDashboard({ slug, disabled, quiet, say }: Props) {
         {t("dash.add_here")}
       </Button>
       {open && (
-        <span className="sv-menu-list" role="menu" id={menu} aria-label={t("dash.add_to")}>
+        <span ref={inWindow} className="sv-menu-list" role="menu" id={menu} aria-label={t("dash.add_to")}>
           {list.dashboards.map((d) => (
             <button
               key={d.id}

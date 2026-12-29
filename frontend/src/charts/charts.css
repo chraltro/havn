@@ -212,10 +212,10 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 .hv-bars li:has(button:hover) .hv-bar-name { text-decoration: underline; text-underline-offset: 3px; }
 .hv-bar-name button::after { content: ""; position: absolute; z-index: 1; inset: 0; }
 .hv-bar-aside { font-variant-numeric: tabular-nums; text-align: right; color: var(--hv-ink); }
-.hv-bars-two ol { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(52px, auto); }
+.hv-bars-two ol { display: grid; grid-template-columns: minmax(min(7.5em, 34%), 1fr) auto minmax(min(6em, 28%), auto); }
 .hv-bars-two li { grid-column: 1 / -1; grid-template-columns: subgrid; }
 .hv-bars .hv-bars-heads { min-height: 0; padding: 0 0 2px; align-items: end; font-size: 0.8125rem; line-height: 1.25; }
-.hv-bars-heads span { max-width: 9em; margin-left: auto; color: var(--hv-ink); text-align: right; }
+.hv-bars-heads span { max-width: 9em; margin-left: auto; color: var(--hv-ink); text-align: right; overflow-wrap: anywhere; hyphens: auto; }
 .hv-bars-heads .hv-bar-value { grid-column: 2; }
 .hv-bars-heads .hv-bar-aside { grid-column: 3; }
 .hv-bars-two .hv-bar-value { text-align: right; }

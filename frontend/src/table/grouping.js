@@ -2,7 +2,8 @@ import { TYPE_NUMBER } from "./columnTypes";
 
 /* ───────────────── grouping helpers ───────────────── */
 
-export function buildGroupTree(rows, groupColIndices, allColTypes) {
+/** `given` is what each row gives to the sum of a column, where that is not what stands in it (table/differences.ts). */
+export function buildGroupTree(rows, groupColIndices, allColTypes, given = {}) {
   if (!groupColIndices.length) return null;
   const root = { key: "__root__", label: "", depth: -1, children: [], rows: [], expanded: true };
 
@@ -31,7 +32,7 @@ export function buildGroupTree(rows, groupColIndices, allColTypes) {
       let sum = 0;
       let count = 0;
       for (const ri of allRowIndices) {
-        const v = Number(rows[ri][ci]);
+        const v = Number(given[ci] ? given[ci][ri] : rows[ri][ci]);
         if (!isNaN(v)) { sum += v; count++; }
       }
       if (count > 0) subs[ci] = sum;

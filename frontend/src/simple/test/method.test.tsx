@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, screen } from "@testing-library/react";
 import ChecksList from "../parts/ChecksList";
 import ChecksSummary, { together } from "../parts/ChecksSummary";
+import { checksSummary } from "../summary";
 import userEvent from "@testing-library/user-event";
-import Method from "../parts/Method";
+import Method, { Assumed } from "../parts/Method";
 import { EngineerContext } from "../context";
 import { show } from "./helpers";
 
@@ -82,6 +83,28 @@ describe("the notes of the checks", () => {
 });
 
 describe("the list of checks", () => {
+  it("says once that the calculation was changed, and keeps what differs because of it in the list", () => {
+    show(
+      <ChecksSummary
+        checks={[
+          { id: "calculation_changed", label: "Beregningen er endret", status: "warn" },
+          { id: "a", label: "Varekostnad", status: "warn", detail: "avviker" },
+          { id: "b", label: "Salg", status: "pass" },
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Beregningen er endret"]);
+    expect(screen.getByText(/1 kontroll stemmer, 2 kontroller har en merknad/)).toBeInTheDocument();
+  });
+
+  it("does not say that all is well without a word of the rows that found no match", () => {
+    const link = { id: "link_1", label: "Kobling", status: "pass" as const, missing: 3 };
+    const sales = { id: "a", label: "Salg", status: "pass" as const };
+    expect(checksSummary("nb", [sales, link], [])).toBe("Alle 2 kontroller stemmer. 3 rader uten treff.");
+    expect(checksSummary("nb", [sales, link, { ...sales, status: "warn" }], [])).toBe("2 kontroller stemmer, 1 kontroll har en merknad, 3 rader uten treff.");
+    expect(checksSummary("nb", [sales], [])).toBe("Kontrollen stemmer.");
+  });
+
   it("has the one that needs a look first, and says when a few rows are missing", () => {
     show(
       <ChecksList
@@ -95,4 +118,32 @@ describe("the list of checks", () => {
     const lines = screen.getAllByRole("listitem").map((li) => li.textContent);
     expect(lines).toEqual(["Per drillSalg stemmer med kilden. Frakt er ikke kontrollert", "Kobling3 mangler1 016 av 1 019 rader fant treff.", "SalgStemmer"]);
   });
+});
+
+describe("what the language model took for granted", () => {
+  const of = { assumptions: ["Fakturaer uten mva."], steps: ["Summerer fakturaene."] };
+
+  it("stands on its own with one line, for an answer it planned", async () => {
+    show(<Assumed of={{ ...of, origin: "model" }} />);
+    expect(screen.getByText("Claude har tatt noen valg for å svare. Spør du igjen, kan svaret bli litt annerledes.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Forutsetninger" }));
+    expect(screen.getByText("Fakturaer uten mva.")).toBeInTheDocument();
+  });
+
+  it.each(["playbook:revenue_per_month", "ready", "by_hand", null])("is not said of %s", (origin) => {
+    const { container } = show(<Assumed of={{ ...of, origin }} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("is not said to have set up what a person put together", () => {
+    show(<Method of={{ ...of, origin: "by_hand" }} />);
+    expect(screen.queryByText(/ferdig spørsmål|kunstig intelligens/)).toBeNull();
+    expect(screen.getByText("Fakturaer uten mva.")).toBeInTheDocument();
+  });
+});
+
+it("does not call the checks a check of the number of one day", () => {
+  const checks = [{ id: "control_books", label: "Bøkene", status: "pass" }] as any;
+  expect(checksSummary("nb", checks, ["regnskapet"], true)).toBe("Kontrollert mot regnskapet. Kontrollen stemmer. Det gjelder alle datoer under ett.");
+  expect(checksSummary("nb", checks, ["regnskapet"])).toBe("Kontrollert mot regnskapet. Kontrollen stemmer.");
 });

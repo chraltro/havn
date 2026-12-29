@@ -381,8 +381,6 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
     return (
       <>
         <SqlBody tile={tile} large={large} rows={rows} fit={fit} />
-        {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
-        <Beside tile={tile} />
       </>
     );
 
@@ -391,11 +389,10 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   // Somebody has said that the number is not to stand over the chart, and the names are what it is here.
   const opening = form === "figure" || tile.look?.showFigure !== false ? tile.opening : null;
   // A chart or a table of the names has their numbers on it: only what stands around them is said.
-  const listed = !!opening && (form === "figure" || !!opening.said || (form === "table" && !!plain));
+  const listed = !!opening && (form === "figure" || (form === "table" && !!plain));
   const has = !opening && (figure !== null || !!tile.lead) && (form === "figure" || tile.look?.showFigure !== false);
   const how = tile.look?.amounts;
   const say = (v: number, unit = tile.unit) => amountIn(locale, how, v, unit);
-  // Whether to drop a product says more than the sums of its numbers do.
   const beside = has ? besideFigure(locale, tile.of, say(tile.value!), tile.share, tile.lead) : "";
   const top = has ? largest(locale, tile, (v) => say(v)) : null;
   const text = large ? 20 * large : 12.5;
@@ -450,7 +447,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             .join(" ")}
         </p>
       )}
-      {!opening?.said && <Caveat text={tile.caveat} short={plain} />}
+      <Caveat text={tile.caveat} short={plain} />
       {picture && picture.form !== form && (
         <p className="sv-tile-apart">
           {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: t(`form.${form}` as StringId), drawn: t(`form.${picture.form}` as StringId) })}
@@ -523,8 +520,6 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
       )}
       {(how === "thousand" || how === "million") && form !== "figure" && !(form === "table" && made?.config?.columnFormats) && <p className="sv-tile-note">{t(`tile.in_${how}s`)}</p>}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
-      {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
-      <Beside tile={tile} />
       {tile.unfinished && !(has && tile.so_far) && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
     </>
   );
@@ -551,11 +546,17 @@ function PageFilter({ filter }: { filter: NonNullable<TileData["filter"]> }) {
   );
 }
 
-/** What the reader has chosen on the page that this tile does not follow. */
-function Beside({ tile }: { tile: TileData }) {
+/** What the number of a tile covers, and what the reader has chosen on the page that it does not follow. They stand under
+ *  the chart, where a tile that is too low for all of it does not cut them off. */
+export function TileNotes({ tile }: { tile: TileData }) {
   const { locale } = useCopy();
-  if (!tile.unfiltered?.length) return null;
-  return <p className="sv-tile-note">{doesNotFollow(locale, tile.unfiltered, tile.why, readable)}</p>;
+  if (tile.problem) return null;
+  return (
+    <>
+      {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
+      {!!tile.unfiltered?.length && <p className="sv-tile-note">{doesNotFollow(locale, tile.unfiltered, tile.why, readable)}</p>}
+    </>
+  );
 }
 
 /** Which of the names a chart shows, where it has not got all of them. */
@@ -632,8 +633,10 @@ function ownTime(locale: Locale, tile: TileData): boolean {
 /** Says so when the period above does not decide what this tile shows. */
 export function PeriodNote({ tile }: { tile: TileData }) {
   const { locale, t } = useCopy();
-  if (tile.in_period && tile.whole_only && tile.from && tile.to)
-    return <p className="sv-tile-apart">{t(`period.whole_${tile.whole_only}`, { period: spanText(locale, tile.from, tile.to) })}</p>;
+  if (tile.in_period && tile.whole_only && tile.from && tile.to) {
+    const span = spanText(locale, tile.from, tile.to);
+    return <p className="sv-tile-apart">{t(`period.whole_${tile.whole_only}`, { period: tile.so_far ? soFar(locale, span, tile.so_far) : t("period.all_of", { period: span }) })}</p>;
+  }
   if (tile.time || tile.in_period || tile.followed || tile.form === "text" || (tile.problem && tile.problem !== "empty" && tile.problem !== "few")) return null;
   // Somebody has chosen a time for the page, and this number is not of it.
   if (tile.apart && !tile.problem && !namesTime(locale, tile)) return <p className="sv-tile-apart">{t("period.apart")}</p>;
@@ -712,6 +715,7 @@ export default function Tile({ tile, large, said, href, plain, quiet = plain, fi
         </ToAnswer>
       </div>
       <div className="sv-tile-foot">
+        <TileNotes tile={tile} />
         {plain && <PeriodNote tile={tile} />}
         <TrustLine tile={tile} quiet={quiet} />
       </div>

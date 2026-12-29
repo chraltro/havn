@@ -88,9 +88,11 @@ For a closer look at any table, open it under **Tables**, or call `GET /api/tabl
 
 After every build, havn compares the new numbers of each model with those of its last 30 builds. It looks at the row count, the average share of nulls, the average number of distinct values, and the sum of each number column. Where the sum is as usual, it looks at the average of the column too. A value more than 2 standard deviations from the mean is reported as an anomaly: in the output of the run, in the **Anomalies** view, and as an [alert](#alerts) if you have set up a channel.
 
+havn also looks at each column by itself. A column that is empty in every row and had values in the build before is reported from the second build on, and one that is empty in far more rows than ever (10 percentage points) from the fourth. This is how a join shows that it no longer finds its rows: a stray blank at the end of an order number gives no error, only a column without values. The [simple view](simple-view.md) says so on every answer built on the table, for 30 days or until a build has the values again. A check on such a column, `ABS(difference) < 0.005`, holds because there is nothing left to test, so it is a warning and not a pass. havn does not change the key: that belongs in your SQL.
+
 Number columns that nobody adds up are not summed: the key of the model (`@grain`, `unique_key` or `@assert unique(...)`), and columns whose name ends as a key, a code or a part of a date does, such as `customer_id`, `postcode` and `year`. **What is watched** in the **Anomalies** view lists the columns of each model, both kinds.
 
-Nothing is reported before the fourth build of a model. Sums and averages count from the first build with a havn that keeps them. A number that has been the same in every build is reported when it changes by more than a tenth, and so is a sum that hardly moves.
+Nothing else is reported before the fourth build of a model. Sums and averages count from the first build with a havn that keeps them. A number that has been the same in every build is reported when it changes by more than a tenth, and so is a sum that hardly moves.
 
 Where a mask or a row policy applies to a table, the output of the run and the alert say which number is unusual, but not what it is.
 

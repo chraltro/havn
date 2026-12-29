@@ -5,6 +5,7 @@ import { chooseLook, useHighContrast, useLook } from "../look";
 import { navigate } from "../route";
 import Link from "./Link";
 import { useMenu } from "./useMenu";
+import { inWindow } from "../../a11y";
 
 const MAY = { viewer: "see", editor: "ask", admin: "connect" } as const;
 
@@ -35,7 +36,7 @@ export default function MeMenu() {
         {!!rest.length && <span className="sv-me-rest"> {rest.join(" ")}</span>}
       </button>
       {open && (
-        <span className="sv-menu-list" role="menu" id={id} aria-label={name}>
+        <span ref={inWindow} className="sv-menu-list" role="menu" id={id} aria-label={name}>
           {may && (
             <span className="sv-menu-said" role="presentation">
               {t(`settings.can_${may}`)}
@@ -51,7 +52,7 @@ export default function MeMenu() {
           )}
           {engineer && (
             <Link role="menuitem" href="/">
-              {t("nav.engineer")}
+              {t("nav.engineer")} <span className="sv-small">{t("nav.engineer_for")}</span>
             </Link>
           )}
           {me && (

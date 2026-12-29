@@ -296,10 +296,14 @@ def test_the_server_does_the_arithmetic(shop):
 
 def test_an_unfinished_period_is_not_compared(shop):
     now = draft(shop, today=date(2026, 11, 12)).facts["now"][0]
+    assert now["period"] == "oktober 2026" and "not_over" not in now and "change" in now["the_period_before"]
+    now = draft(shop, today=date(2026, 11, 12), window="running").facts["now"][0]
     assert now["period"] == "november 2026" and now["not_over"] is True
     assert "change" not in now["the_period_before"]
     assert draft(shop, today=date(2026, 11, 12)).valid_until == "2026-12-01"
-    assert draft(shop).valid_until is None
+    # The last whole month is another one when the next is over.
+    assert draft(shop).valid_until == "2027-01-01"
+    assert draft(shop, today=date(2027, 3, 1)).valid_until is None and draft(shop, period="2026-10-01").valid_until is None
 
 
 def test_an_average_is_no_part_of_a_whole(shop):
@@ -331,6 +335,15 @@ def test_nothing_is_written_when_the_figure_is_hidden(shop):
     assert draft(shop) is None
 
 
+def test_a_name_somebody_asks_about_is_among_the_figures_wherever_it_stands():
+    lines = {"split_by": "product", "order": "largest first", "number_of_lines": 20, "lines": [{"name": "Drill", "value": "9 kr"}],
+             "lines_asked_for": [{"name": "Batteri", "value": "4 kr", "place": 13}], "last_lines": [{"name": "Lim", "value": "1 kr"}]}
+    out = explain._List("", "nb")
+    explain._lines(out, {**lines, "now": [{}]}, "sales", {"sales": "money"}, None)
+    assert [(f.about, f.place) for f in out.out if f.about] == [
+        ("Drill", "1 of 20, largest first"), ("Batteri", "13 of 20, largest first"), ("Lim", "20 of 20, largest first")]
+
+
 def test_a_losing_streak_is_counted_by_the_server(shop):
     shop[0].execute("UPDATE gold.sales SET amount = -amount WHERE month >= DATE '2026-08-01'")
     assert draft(shop).facts["below_zero_in_a_row"] == {
@@ -353,6 +366,29 @@ def test_a_name_comes_back_only_from_what_the_reader_has(shop):
     assert shown(["Kunde 5"], locale="en") is None
     conn.execute("UPDATE gold.sales SET amount = amount + 1 WHERE month = DATE '2026-10-01'")
     assert not explain.fresh(conn, a, metrics, {**kept, "built_at": {"gold.sales": "an earlier build"}}, USER, project_dir=root)
+
+
+def test_the_text_is_of_the_time_the_number_is_of(shop):
+    """And it is not shown beside the number of another time, though nothing has been loaded since."""
+    conn, metrics, root = shop
+    plain = {"spec": {"dimensions": [], "grain": None, "order_by": []}}
+    got = draft(shop, window="last_month", **plain)
+    assert [(n["value"], n["period"]) for n in got.facts["now"]] == [("5 500 kr", "Forrige måned")]
+    kept = got.write(Model(said("Det går som før.")), Model(follows))
+
+    def fresh(text, window, today=date(2026, 12, 26)):
+        return explain.fresh(conn, answer_of(window=window, **plain), metrics, text, USER, project_dir=root, today=today)
+
+    assert fresh(kept, "last_month") and not fresh(kept, "this_year") and not fresh(kept, "last_month", date(2027, 1, 2))
+    # One from before the time was kept was written of every date there is.
+    old = {k: v for k, v in kept.items() if k != "dates"}
+    assert not fresh(old, "last_month") and fresh({**old, "own": True}, "last_month")
+
+
+def test_a_period_longer_ago_than_the_newest_ones_is_still_the_one_told_of(shop, monkeypatch):
+    monkeypatch.setattr(explain, "READ_PERIODS", 3)
+    assert draft(shop, period="2025-03-01").facts["now"][0]["period"] == "mars 2025"
+    assert draft(shop, period="2023-03-01") is None, "there are no figures for it, and a text of another month is no answer"
 
 
 def test_a_new_build_of_the_same_figures_keeps_the_text(shop):
@@ -568,7 +604,7 @@ def test_what_moved_a_margin_is_given_as_parts(client, provider):  # noqa: F811
 
 def test_a_month_that_is_not_over_and_goes_beyond_the_highest_is_said(shop):
     """October is the highest on the page, and the figures of the months that are over do not say so."""
-    got = draft(shop, today=date(2026, 10, 12), spec={"end": "2026-11-01"})
+    got = draft(shop, today=date(2026, 10, 12), spec={"end": "2026-11-01"}, window="running")
     assert got.facts["now"][0]["not_over"] is True
     ends = [f for f in got.figures if ", the highest " in f.what]
     assert ends and all("not counting oktober 2026, which is higher" in f.what for f in ends)

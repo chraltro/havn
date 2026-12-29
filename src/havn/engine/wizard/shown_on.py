@@ -32,7 +32,7 @@ def said(found: dict, locale: str) -> str:
     names = [f"«{n}»" if locale == "nb" else f"“{n}”" for n in (*found["dashboards"], *found["reports"])]
     out = []
     if names:
-        out.append(t("shown.on", locale, names=names[0] if len(names) == 1 else t("drop.and", locale, first=", ".join(names[:-1]), last=names[-1])))
+        out.append(t("shown.on", locale, names=names[0] if len(names) == 1 else t("names.two", locale, first=", ".join(names[:-1]), last=names[-1])))
     if found["links"]:
         out.append(t("shown.links" if found["views"] else "shown.links_unopened", locale, links=found["links"], views=found["views"]))
     return " ".join(out)

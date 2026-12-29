@@ -20,6 +20,7 @@ Names only: nothing here reads a row.
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
@@ -36,6 +37,10 @@ _FUNCTION_SCHEMAS = frozenset({"main", "system", "pg_catalog"})
 _KEEPS_ONE = (exp.Cast, exp.TryCast, exp.Paren, exp.Alias, exp.Trim, exp.Lower, exp.Upper, exp.Max, exp.Min, exp.AnyValue,
               exp.First, exp.Last, exp.ArgMax, exp.ArgMin, exp.IgnoreNulls, exp.RespectNulls)
 _KEEPS_SOME = (exp.Coalesce, exp.Concat, exp.ConcatWs, exp.DPipe)
+#: What holds a value as it is, so that a mask made for the value fits: see :meth:`Tracer.value`.
+_HOLDS_IT = (exp.Cast, exp.Paren, exp.Alias, exp.Trim, exp.Lower, exp.Upper, exp.Max, exp.Min, exp.AnyValue, exp.First, exp.Last,
+             exp.ArgMax, exp.ArgMin, exp.Avg, exp.Median, exp.Quantile, exp.PercentileCont, exp.PercentileDisc, exp.Window,
+             exp.FirstValue, exp.LastValue, exp.IgnoreNulls, exp.RespectNulls)
 #: What makes several rows out of one, by the size or the length of what it is given.
 _ROW_MAKING = (exp.Explode, exp.Unnest, exp.GenerateSeries)
 _ROW_MAKING_NAMES = frozenset({"unnest", "range", "generate_series", "generate_subscripts", "json_each", "json_tree",
@@ -217,6 +222,7 @@ def resolve(tree: exp.Expression, columns: dict[str, list[str]], reads: Iterable
             tree, dialect="duckdb", schema=_mapping_schema(tree, list(reads), columns, None), infer_schema=True,
             validate_qualify_columns=False, quote_identifiers=False, identify=False)
         _line_up(qualified)
+        _own_names(qualified)
         root = build_scope(qualified)
     except Exception as e:  # noqa: BLE001 - not followed is an answer here
         logger.debug("Could not qualify a query: %s", e)
@@ -257,6 +263,22 @@ def _line_up(tree: exp.Expression) -> None:
         both.set("by_name", False)
 
 
+def _own_names(tree: exp.Expression) -> None:
+    """``h.salary`` inside ``LATERAL (... h ...) AS t`` as it was: sqlglot makes ``t.h.salary`` of it, and ``t`` is not there yet."""
+    for lateral in tree.find_all(exp.Lateral):
+        for dot in list(lateral.this.find_all(exp.Dot)):
+            column = dot.this
+            if isinstance(column, exp.Column) and column.table == lateral.alias and isinstance(dot.expression, exp.Identifier):
+                dot.replace(exp.Column(this=dot.expression.copy(), table=column.this.copy()))
+
+
+def joins_of(select: exp.Expression) -> list[exp.Join]:
+    """The joins of a query, also those in brackets: ``FROM (a JOIN b ON ...)``."""
+    from sqlglot.optimizer.scope import walk_in_scope
+
+    return [part for part in walk_in_scope(select) if isinstance(part, exp.Join)]
+
+
 def _reorder(query: exp.Expression, places: list[int | None], names: list[str]) -> None:
     query = query.unnest() if isinstance(query, exp.Subquery) else query
     if isinstance(query, exp.SetOperation):
@@ -277,6 +299,7 @@ class Tracer:
         self.is_plain_function = is_plain_function
         self.active: set[tuple[int, int]] = set()
         self.memo: dict[tuple[int, int], Origin] = {}
+        self.values: dict[tuple[int, int], tuple[frozenset[Source], frozenset[str]] | None] = {}
         #: What the columns of a recursive query are known to be made of so far.
         self.guess: dict[tuple[int, int], Origin] = {}
         self.guessed = False
@@ -453,6 +476,65 @@ class Tracer:
             return bool(given) and all(self.keeps(scope, n) for n in given)
         return False
 
+    def value(self, scope: Any, node: exp.Expression) -> tuple[frozenset[Source], frozenset[str]] | None:
+        """The columns whose value ``node`` holds, and what was done to it that not every mask can still be put on.
+
+        None for what is worked out from them. ``CASE WHEN salary > 900000 THEN 1 END`` is no salary, and which rows
+        are empty answers the question in it. ``"joined"``, ``"summed"`` and ``"filled"`` (a value of the query's own
+        where there was none) are the things done.
+        """
+        done: set[str] = set()
+        if isinstance(node, exp.Column):
+            return self._column_value(scope, node)
+        if isinstance(node, exp.Null):
+            return frozenset(), frozenset()
+        if isinstance(node, exp.Nullif) and _says_nothing(node.expression):
+            given = [node.this]
+        elif isinstance(node, exp.Trim) and node.expression or isinstance(node, exp.TryCast):
+            return None
+        elif isinstance(node, (*_HOLDS_IT, exp.Sum)):
+            given = [node.this]
+            done |= {"summed"} if isinstance(node, exp.Sum) else set()
+        elif isinstance(node, exp.Coalesce):
+            given = [n for n in node.iter_expressions() if not isinstance(n, exp.Literal)]
+            done |= {"filled"} if len(given) < len(list(node.iter_expressions())) else set()
+        elif isinstance(node, _KEEPS_SOME):
+            given = [n for n in node.iter_expressions() if not _says_nothing(n)]
+            done.add("joined")
+        else:
+            return None
+        parts = [self.value(scope, n) if isinstance(n, exp.Expression) else None for n in given]
+        if not parts or None in parts:
+            return None
+        return frozenset().union(*(p[0] for p in parts)), frozenset(done).union(*(p[1] for p in parts))
+
+    def _column_value(self, scope: Any, node: exp.Column) -> tuple[frozenset[Source], frozenset[str]] | None:
+        if isinstance(node.this, exp.Star) or not column_is_plain(node):
+            return None
+        _, source = self._source(scope, node.table)
+        if source is None:
+            return None
+        if isinstance(source, exp.Table):
+            found = self.column(scope, node)
+            return (found.sources, frozenset()) if found.known and found.keeps else None
+        names = self.outer_names(node.table, source) or self.names(source.expression)
+        name = node.name.lower()
+        return self.output_value(source, names.index(name)) if names.count(name) == 1 else None
+
+    def output_value(self, scope: Any, index: int) -> tuple[frozenset[Source], frozenset[str]] | None:
+        """:meth:`value` of output column ``index`` of a scope."""
+        key = (id(scope), index)
+        if key in self.values:
+            return self.values[key]
+        self.values[key] = None  # what a recursive query makes of itself is worked out
+        if isinstance(scope.expression, exp.SetOperation):
+            parts = [self.output_value(s, index) for s in scope.union_scopes]
+            if len(parts) > 1 and None not in parts:
+                self.values[key] = tuple(frozenset().union(*(p[i] for p in parts)) for i in (0, 1))
+        elif index < len(scope.expression.selects):
+            self.values[key] = self.value(scope, scope.expression.selects[index])
+        return self.values[key]
+
     def passed_on(self, scope: Any, node: exp.Expression) -> Source | None:
         """The table column ``node`` is, unchanged, or None."""
         node = node.this if isinstance(node, exp.Alias) else node
@@ -508,6 +590,11 @@ class Tracer:
                         if isinstance(part, _ROW_MAKING) or function_name(part) in _ROW_MAKING_NAMES:
                             found.append(self.expression(scope, part))
         return _together(found, keeps=lambda _: False)
+
+
+def _says_nothing(node: Any) -> bool:
+    """Whether ``node`` is a text without a letter or a digit, such as what stands between two names."""
+    return isinstance(node, exp.Literal) and node.is_string and not re.search(r"\w", node.name)
 
 
 def column_is_plain(column: exp.Column) -> bool:

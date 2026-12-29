@@ -127,6 +127,7 @@ def section(conn, project_dir: Path, ref: str, user: dict, p: Period, locale: st
         "slug": ref, "title": title, "kind": "tile", "problem": problem, "value": None,
         "tile": None if problem else {**tile, "trust": None, "result": tile.get("result")},
         # Without a date column to follow, it shows what it shows on the dashboard.
+        "by_model": (run.source(widget) or {}).get("origin") == "model",
         "dated": bool(tile.get("in_period")), "comment": "", "checks": [], "limited": limited or problem == "hidden",
         "period": None, "built_at": _stamp(built_at(conn, {"models": known})), "relations": reads, "columns_read": columns,
     }

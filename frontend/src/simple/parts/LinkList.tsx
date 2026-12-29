@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { dateText } from "../format";
-import { keptLink } from "../keptLinks";
+import { dateText, when } from "../format";
+import { keptLink, OWN_LOOK } from "../keptLinks";
 import type { SentLink } from "../types";
 import Button from "./Button";
 import { canSend, hand } from "./ShowSomebody";
@@ -39,13 +39,14 @@ export default function LinkList({ links, named, onChange }: { links: SentLink[]
             <li key={link.id}>
               <span>
                 {named ? <Link href={PAGES[link.kind] + encodeURIComponent(link.about)}>{link.title}</Link> : t("share.link", { hint: link.token_hint })}
+                {link.sent_to && <span className="sv-below">{t("share.for", { who: link.sent_to })}</span>}
                 <span className="sv-small sv-below">
-                  {link.expires_at
-                    ? t("share.active", { date: dateText(locale, link.expires_at), count: link.view_count })
-                    : t("share.active_always", { count: link.view_count })}{" "}
-                  {t(link.names ? "share.with_names" : "share.without_names")}{" "}
+                  {link.view_count && link.last_viewed_at ? t("share.opened", { count: link.view_count, when: when(locale, link.last_viewed_at) }) : t("share.never_opened")}{" "}
+                  {link.expires_at ? t("share.works", { date: dateText(locale, link.expires_at) }) : t("share.works_always")}{" "}
+                  {link.frozen && `${t("share.frozen", { date: dateText(locale, link.created_at) })} `}
+                  {link.names && `${t("share.with_names")} `}
                   {kept ? (
-                    <a className="sv-textlink" href={kept.url} target="_blank" rel="noreferrer">
+                    <a className="sv-textlink" href={kept.url + OWN_LOOK} target="_blank" rel="noreferrer">
                       {t("show.look")}
                     </a>
                   ) : (

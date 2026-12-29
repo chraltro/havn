@@ -193,7 +193,7 @@ Sends everything from event number `from_event`, then each new event, until the 
 
 ### POST /api/stream/cancel
 
-No new script or model starts. A script that is running is stopped and gets the status `skipped` with the error "Cancelled while running". A model that is being built is finished first. The run's `complete` event, with the status `cancelled`, comes when nothing is running any more, and only then can something else start. A script that cannot be interrupted, because it waits in a long call or runs in a process of its own, holds the run until it returns.
+No new script or model starts. A script that is running is stopped and gets the status `skipped` with the error "Cancelled while running". A model that is being built is broken off within a second or so and gets the status `cancelled`; its table is as it was before the build. The run's `complete` event, with the status `cancelled`, comes when nothing is running any more, and only then can something else start. A script that cannot be interrupted, because it waits in a long call or runs in a process of its own, holds the run until it returns.
 
 ## Jobs and Schedules
 
@@ -216,7 +216,7 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | GET | `/api/step-preview/{schema_name}/{table_name}` | read | Some rows of the table a step has built. `?limit=10` |
 | GET | `/api/scheduler` | read | Streams with a schedule, their next run, and the project's time zone |
 | GET | `/api/scheduler/starts` | read | Everything that starts by itself, with time, time zone and last run, and the tables no schedule refreshes (`standing_still`). Reports need write |
-| GET | `/api/scheduler/history` | read | What the scheduler has started, missed and skipped. `?limit=&name=&status=` |
+| GET | `/api/scheduler/history` | read | What the scheduler has started, missed and skipped. `?limit=&name=&status=`. `?not_run=true` gives those that wait, were skipped, missed or stopped, with the reason |
 
 ## Quality
 

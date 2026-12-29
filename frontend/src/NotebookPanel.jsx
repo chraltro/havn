@@ -8,6 +8,7 @@ import { useCan } from "./AuthContext";
 import { drafts } from "./notebookDrafts";
 import { FileConflictDialog } from "./shell/FileConflictDialog";
 import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
+import { inWindow } from "./a11y";
 
 const LINE_HEIGHT = 19;
 const MIN_CELL_LINES = 3;
@@ -108,7 +109,7 @@ function CellInsertButton({ onInsert }) {
         title="Insert cell"
       >+</button>
       {open && (
-        <div style={{
+        <div ref={inWindow} style={{
           position: "absolute", top: 20, zIndex: 10,
           display: "flex", gap: 2, background: "var(--havn-bg)", border: "1px solid var(--havn-border)",
           borderRadius: 6, padding: 4, boxShadow: "0 2px 8px rgba(0,0,0,0.3)",

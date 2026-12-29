@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterable
 
 from sqlglot import exp
 
-from .trace import Origin, Source, Tracer, function_name, resolve
+from .trace import Origin, Source, Tracer, function_name, joins_of, resolve
 
 logger = logging.getLogger("havn.governance")
 
@@ -129,7 +129,7 @@ class _Tracer(Tracer):
         if not isinstance(node, exp.Select):
             return
         tests = [node.args[k].this for k in ("where", "having", "qualify") if node.args.get(k)]
-        for join in node.args.get("joins") or []:
+        for join in joins_of(node):
             if join.args.get("on"):
                 tests.append(join.args["on"])
             if join.args.get("using"):  # qualify turns it into ON when it knows both sides

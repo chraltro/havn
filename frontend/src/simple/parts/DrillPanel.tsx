@@ -1,16 +1,19 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
 import { useCopy, useEngineerLink } from "../context";
 import { amount, cell, decimals, isNumeric, when, whole } from "../format";
 import { columnLabel } from "../strings";
 import type { Drill, DrillParams, Locale } from "../types";
+import { useNarrow } from "../motion";
 import { useBackCloses } from "../useBackCloses";
 import Button from "./Button";
 import DataTable from "./DataTable";
 import Download from "./Download";
 import Waiting from "../../Waiting";
+import Disclosure from "./Disclosure";
 import Mark from "./Mark";
+import Statement, { told } from "./Statement";
 
 export interface DrillAt {
   params: DrillParams;
@@ -47,6 +50,14 @@ function once(locale: Locale, table: Drill): [Drill, string] {
   if (!at.includes(true) || at.filter((same) => !same).length < 2) return [table, ""];
   const said = table.columns.flatMap((c, i) => (at[i] && !(isNumeric(c.type) && Number(table.rows[0][i]) === 0) ? [`${columnLabel(locale, c.name, c.label)}: ${cell(locale, table.rows[0][i], c)}`] : []));
   return [without(table, table.columns.filter((_, i) => at[i]).map((c) => c.name)), said.join(", ")];
+}
+
+/** On a phone the amount that was pressed stands beside the first column, and not past the edge. */
+function amountNext(table: Drill): Drill {
+  const from = table.columns.findIndex((c) => c.adds);
+  if (from < 2) return table;
+  const move = <T,>(row: T[]): T[] => [row[0], row[from], ...row.slice(1, from), ...row.slice(from + 1)];
+  return { ...table, columns: move(table.columns), rows: table.rows.map(move) };
 }
 
 /** What a page can sort and look through without standing still. */
@@ -111,13 +122,18 @@ export default function DrillPanel({ at, load, onClose }: Props) {
   const shown = amount(locale, at.value, at.type, places);
   const name = t("drill.of", { value: shown });
   const less = !!got?.parts?.some((p) => p.value < 0);
-  const [table, everywhere] = got ? once(locale, without(got, Object.keys(at.params))) : [null, ""];
+  const narrow = useNarrow();
+  const [found, everywhere] = got ? once(locale, without(got, Object.keys(at.params))) : [null, ""];
+  const table = found && narrow ? amountNext(found) : found;
+  const bare = got && without(got, Object.keys(at.params));
+  const listed = narrow && bare && !!bare.rows.length && !!told(bare);
   const adds = sum !== null && !(got?.saved && same) && (
     <p className="sv-line">
       <Mark tone={same ? "pass" : "fail"} />
       <span>{t(same ? "drill.sum_same" : "drill.sum_differs", { value: amount(locale, sum, at.type, places), shown })}</span>
     </p>
   );
+  const apart = (whole: ReactNode) => (listed ? <Disclosure label={t("drill.all_columns")}>{whole}</Disclosure> : whole);
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
@@ -157,7 +173,6 @@ export default function DrillPanel({ at, load, onClose }: Props) {
                 <span>{got.repeated}</span>
               </p>
             )}
-            {got.sold && <p className="sv-lead">{got.sold}</p>}
             {got.opening && <p>{got.opening.text}</p>}
             {got.ages && <p>{got.ages}</p>}
             {!!got.parts?.length && (
@@ -177,7 +192,8 @@ export default function DrillPanel({ at, load, onClose }: Props) {
             {same && adds}
             {sum === null && got.truncated && <p className="sv-small">{t("drill.not_added")}</p>}
             {everywhere && <p className="sv-small">{t("drill.every", { values: everywhere })}</p>}
-            <DataTable
+            {listed && <Statement table={bare} places={places ?? 0} onMore={got.rows.length < got.row_count ? more : undefined} />}
+            {apart(<DataTable
               inFull
               rounded={!cents}
               tools={
@@ -190,7 +206,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
               asked={got.opening ? { top: got.opening.rows } : null}
               onMore={got.rows.length < got.row_count ? more : undefined}
               onAll={async () => void (await every())}
-            />
+            />)}
             <Download
               title={[name, at.where].filter(Boolean).join(", ")}
               table={without(got, Object.keys(at.params))}

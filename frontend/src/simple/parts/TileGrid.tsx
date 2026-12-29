@@ -12,7 +12,7 @@ import Button from "./Button";
 import Cross from "./Cross";
 import GrowingName from "./GrowingName";
 import { placesNow, STACKED, usePlacing, type Places } from "./placing";
-import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
+import Tile, { PeriodNote, TileBody, TileNotes, TrustLine } from "./Tile";
 import TileLook from "./TileLook";
 
 export interface Edits {
@@ -309,6 +309,7 @@ function EditedTile({ handle, open, toggle, fit, ...editing }: Omit<Editing, "cl
           {tile.form === "text" && !tile.image && !tile.filter && tile.source === "sql" ? <EditedText tile={tile} save={(text) => edits.text(tile.id, text)} /> : <TileBody tile={tile} fit={fit} />}
         </div>
         <div className="sv-tile-foot">
+          <TileNotes tile={tile} />
           <TrustLine tile={tile} quiet />
         </div>
       </article>

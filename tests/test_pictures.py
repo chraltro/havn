@@ -138,7 +138,8 @@ def test_lowest_first_shows_the_lowest(shop):
 
 def test_ordered_by_another_number_says_which(shop):
     got = head(shop, ["income", "margin_percent"], ["grp"], chart={"type": "bar", "x": "grp"}, order=["margin_percent asc"])
-    assert got["top"] == {"label": "G1", "value": pytest.approx(-10), "lowest": True, "metric": "margin_percent"}
+    assert got["top"] == {"label": "G1", "value": pytest.approx(-10), "lowest": True, "metric": "margin_percent",
+                          "called": None, "unit": "%"}
     assert got["picture"]["by"] == "margin_percent" and got["picture"]["rows"][0][0] == "G1"
     assert names(got["picture"]) == ["margin_percent", "income"]
 
@@ -161,6 +162,9 @@ def test_shares_of_the_whole(shop):
     assert p["form"] == "pie" and sum(r[1] for r in p["rows"]) == got["value"] == 450 and p["rest"]
     # What is below zero is no slice.
     assert head(shop, ["result"], ["grp"], chart={"type": "pie", "x": "grp"})["picture"]["form"] == "bars"
+    # It shares out the number that stands over it, whatever else a chart of the answer draws.
+    of_two = head(shop, ["income", "cost"], ["grp"], chart={"type": "pie", "x": "grp", "y": ["cost"]})
+    assert names(of_two["picture"]) == ["income"] and sum(r[1] for r in of_two["picture"]["rows"]) == of_two["value"]
 
 
 def test_names_along_the_axis_and_split_by_others(shop):

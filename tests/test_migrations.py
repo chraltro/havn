@@ -339,7 +339,7 @@ def test_v0_5_warehouse_gains_the_meeting_report_tables(tmp_path, monkeypatch):
     ensure_meta_table(conn)
     have = _columns(conn)
     for table in _0004_meeting_reports.TABLES:
-        later = {"meeting_reports": ["drafts", "choices"], "meeting_schedules": ["locale"], "meeting_report_links": ["names"]}.get(table.name, [])
+        later = {"meeting_reports": ["drafts", "choices"], "meeting_schedules": ["locale"], "meeting_report_links": ["names", "sent_to"]}.get(table.name, [])
         assert have[table.name] == [column_name(c) for c in table.columns] + later
     assert conn.execute("SELECT username FROM _havn.users").fetchall() == [("u",)]
     assert migration_status(conn).up_to_date

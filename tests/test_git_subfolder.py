@@ -89,6 +89,37 @@ def test_a_pull_request_builds_the_project_in_the_branch(project):
     assert not (project / ".havn/pr-build" / pr.id).exists()
 
 
+def test_only_the_named_files_are_committed(project):
+    (project / "transform/gold/a.sql").write_text("SELECT 9 AS n\n")
+    (project / "transform/gold/other.sql").write_text("SELECT 9 AS n\n")
+    (project / "transform/gold/new.sql").write_text("SELECT 1 AS n\n")
+    (project / "left.csv").write_text("n\n")
+    _git(project, "add", "transform/gold/other.sql")
+    made = git.commit_files(project, ["transform/gold/new.sql", "transform/gold/a.sql", "w.duckdb"], "Answer: new", "Kari Nordmann")
+    assert made == git.last_commit_hash(project)
+    said = subprocess.run(["git", "show", "--name-only", "--format=%an|%s"], cwd=project, capture_output=True, text=True).stdout.split()
+    assert said == ["Kari", "Nordmann|Answer:", "new", "data/shop/transform/gold/a.sql", "data/shop/transform/gold/new.sql"]
+    # What somebody had staged is still staged, and what they had not is still not.
+    assert git.git_status_detailed(project) == [{"path": "transform/gold/other.sql", "status": "M", "staged": True},
+                                                {"path": "left.csv", "status": "U", "staged": False}]
+    assert git.commit_files(project, ["transform/gold/new.sql"], "Answer: new") is None, "nothing has changed in it"
+    _git(project, "checkout", "--detach")
+    assert git.commit_files(project, ["left.csv"], "x") is None
+
+
+def test_a_pull_joins_an_answer_committed_here_with_what_others_did(project, tmp_path_factory):
+    there = tmp_path_factory.mktemp("remote")
+    _git(there, "clone", str(project.parent.parent), "work")
+    _git(project, "remote", "add", "origin", str(there / "work"))
+    (there / "work/README.md").write_text("theirs\n")
+    _git(there / "work", "-c", "user.name=B", "-c", "user.email=b@havn.dev", "commit", "-am", "theirs")
+    (project / "transform/gold/new.sql").write_text("SELECT 1 AS n\n")
+    assert git.commit_files(project, ["transform/gold/new.sql"], "Answer: new")
+    pulled = git.git_pull(project, branch="main")
+    assert pulled["success"], pulled
+    assert (project.parent.parent / "README.md").read_text() == "theirs\n" and (project / "transform/gold/new.sql").is_file()
+
+
 def test_a_deploy_builds_the_project_in_the_ref(project):
     from havn.engine.deploy import new_record, run_deploy
 

@@ -3,7 +3,7 @@ import { copyText } from "../../clipboard";
 import { simple } from "../api";
 import { useCopy } from "../context";
 import { dateText } from "../format";
-import { keepLink, linkFor, linkOf } from "../keptLinks";
+import { keepLink, linkFor, linkOf, OWN_LOOK } from "../keptLinks";
 import { navigate } from "../route";
 import type { SentLink } from "../types";
 import Button from "./Button";
@@ -18,10 +18,10 @@ export interface Made {
 }
 
 /** A link as somebody without a login gets it, kept in this browser. */
-export async function makeLink(kind: SentLink["kind"], about: string, days: number, names: boolean, time?: string | null): Promise<Made> {
-  const got = await simple.share(kind, about, days, names, time);
+export async function makeLink(kind: SentLink["kind"], about: string, days: number, names: boolean, time?: string | null, own?: { sent_to: string; frozen: boolean }): Promise<Made> {
+  const got = await simple.share(kind, about, days, names, time, own);
   const made = { id: got.id ?? got.link?.id ?? "", url: got.url ?? window.location.origin + got.path, until: new Date(Date.now() + days * DAY).toISOString() };
-  keepLink({ ...made, of: linkOf(kind, about, time), names });
+  keepLink({ ...made, of: linkOf(kind, about, time), names, ...(own?.sent_to || own?.frozen ? { own: true } : {}) });
   return made;
 }
 
@@ -81,7 +81,7 @@ export default function ShowSomebody({ kind, about, title, time, disabled, quiet
             {t(canSend() ? "share.send" : "share.copy")}
           </Button>
         )}
-        <a className="sv-textlink" href={link.url} target="_blank" rel="noreferrer">
+        <a className="sv-textlink" href={link.url + OWN_LOOK} target="_blank" rel="noreferrer">
           {t("show.look")}
         </a>
         <Link className="sv-textlink" href={page}>

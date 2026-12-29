@@ -12,6 +12,7 @@ import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
+import More from "../parts/More";
 import Often from "../parts/Often";
 import SourceName from "../parts/SourceName";
 import type { Decisions, Home, ReviewTable, SeenByPeople, Source, SourceTable, TableContents } from "../types";
@@ -199,14 +200,12 @@ export default function Sources({ source }: { source: string | null }) {
               <Often source={s} can={!!(data.can_connect || s.mine) && !s.outside} saved={reload} />
               {s.company && <span>{s.company}</span>}
               {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
-              <span className="sv-small">
-                {s.sample && `${t("sources.sample")}. `}
-                {s.rows == null
-                  ? t("sources.table_count", { tables: s.tables.length })
-                  : t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
-              </span>
+              {s.sample && <span className="sv-small">{t("sources.sample")}</span>}
               {s.tables.length > 0 && (
                 <Disclosure label={t("contents.open")}>
+                  <p className="sv-small">
+                    {s.rows == null ? t("sources.table_count", { tables: s.tables.length }) : t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
+                  </p>
                   <Contents source={s.name} />
                 </Disclosure>
               )}
@@ -219,7 +218,7 @@ export default function Sources({ source }: { source: string | null }) {
               {(data.can_connect || s.mine) && (
                 <span className="sv-choices">
                   <LoadNow source={s} starting={starting} start={start} />
-                  {s.has_login && (
+                  {s.has_login && (s.replaceable || s.status === "failed") && (
                     <Button
                       small
                       disabled={starting}
@@ -229,36 +228,15 @@ export default function Sources({ source }: { source: string | null }) {
                       {t(s.replaceable ? "sources.replace" : "sources.login")}
                     </Button>
                   )}
-                  {s.has_tables && data.can_connect && (
-                    <Button
-                      small
-                      disabled={starting}
-                      aria-label={t("sources.tables_named", { source: s.label })}
-                      onClick={() => start("source_tables", { source: s.name })}
-                    >
-                      {t("sources.tables")}
-                    </Button>
-                  )}
-                  {data.can_connect && (
-                    <ButtonLink
-                      small
-                      href={`/simple/sources?columns=${encodeURIComponent(s.name)}`}
-                      aria-label={t("sources.columns_named", { source: s.label })}
-                    >
-                      {t("sources.columns")}
-                    </ButtonLink>
-                  )}
-                  {!s.outside && (
-                    <Button
-                      small
-                      kind="quiet"
-                      disabled={starting}
-                      aria-label={t("sources.remove_named", { source: s.label })}
-                      onClick={() => start("remove_source", { source: s.name })}
-                    >
-                      {t("sources.remove")}
-                    </Button>
-                  )}
+                  <More
+                    about={s.label}
+                    items={[
+                      s.has_login && !s.replaceable && s.status !== "failed" && { label: t("sources.login"), off: starting, onPick: () => start("new_source", { source: s.name }) },
+                      s.has_tables && data.can_connect && { label: t("sources.tables"), off: starting, onPick: () => start("source_tables", { source: s.name }) },
+                      data.can_connect && { label: t("sources.columns"), href: `/simple/sources?columns=${encodeURIComponent(s.name)}` },
+                      !s.outside && { label: t("sources.remove"), off: starting, danger: true, onPick: () => start("remove_source", { source: s.name }) },
+                    ]}
+                  />
                 </span>
               )}
             </li>
@@ -273,7 +251,7 @@ export default function Sources({ source }: { source: string | null }) {
         </Link>
       </p>
       <ActionBar note={problem ?? undefined}>
-        <ButtonLink kind={data.can_upload || data.can_connect ? undefined : "primary"} href="/simple">
+        <ButtonLink href="/simple">
           {t("action.home")}
         </ButtonLink>
         {(data.can_upload || data.can_connect) && (

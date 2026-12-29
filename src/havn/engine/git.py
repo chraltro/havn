@@ -333,6 +333,28 @@ def git_commit(project_dir: Path, message: str, author: str | None = None) -> di
     }
 
 
+def commit_files(project_dir: Path, files: list[str], message: str, author: str | None = None) -> str | None:
+    """Commit ``files``, relative to the project, and nothing else: what is staged or changed beside them stays as it is.
+
+    Returns the hash. None when there is nothing in them to commit, when git leaves them out, or when no branch is checked out, such as in
+    the middle of a rebase or a merge.
+    """
+    if not files or not all(map(_validate_file_path, files)) or current_branch(project_dir) in (None, "HEAD"):
+        return None
+    ignored = set(_run_git(project_dir, "check-ignore", "--", *files, here=True).stdout.splitlines())
+    changed = set(changed_files(project_dir) if last_commit_hash(project_dir) else files)
+    files = [f for f in files if f in changed and f not in ignored]
+    if not files or not git_stage(project_dir, files):
+        return None
+    name = _plain_name(author)
+    signed = [f"--author={name} <havn@localhost>"] if name else []
+    done = _run_git(project_dir, *_identity(project_dir, name), "commit", "--only", *signed, "-m", message, "--", *files, here=True)
+    if done.returncode != 0:
+        git_unstage(project_dir, files)
+        return None
+    return last_commit_hash(project_dir)
+
+
 def git_pull(project_dir: Path, remote: str = "origin", branch: str | None = None, author: str | None = None) -> dict:
     """Pull from remote. Returns {success, output, error, commits}."""
     if not is_git_repo(project_dir):
@@ -345,7 +367,10 @@ def git_pull(project_dir: Path, remote: str = "origin", branch: str | None = Non
             return {"success": False, "output": "", "error": "Invalid branch name"}
         args.append(branch)
     before = last_commit_hash(project_dir)
-    result = _run_git(project_dir, *signed_by(project_dir, author), *args, timeout=30)
+    # Git asks how to put two histories together where nobody has chosen. Answers saved here are commits the remote does not have.
+    chosen = any(_run_git(project_dir, "config", "--get", key).returncode == 0 for key in ("pull.rebase", "pull.ff"))
+    how = [] if chosen else ["-c", "pull.rebase=false"]
+    result = _run_git(project_dir, *signed_by(project_dir, author), *how, *args, timeout=30)
     return {
         "success": result.returncode == 0,
         "output": result.stdout.strip(),

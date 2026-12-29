@@ -43,9 +43,12 @@ export default function PageFoot({ children, groups = [] }: { children?: ReactNo
               {t("settings.title")}
             </Link>,
             engineer && (
-              <Link key="engineer" className="sv-textlink" href="/">
-                {t("nav.engineer")}
-              </Link>
+              <span key="engineer">
+                <Link className="sv-textlink" href="/">
+                  {t("nav.engineer")}
+                </Link>{" "}
+                <span className="sv-small">{t("nav.engineer_for")}</span>
+              </span>
             ),
           ]}
         />

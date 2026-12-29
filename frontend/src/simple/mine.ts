@@ -41,6 +41,15 @@ export function markRead(id: string) {
   }
 }
 
+/** It is being worked out again, and what comes has not been read. */
+export function markUnread(id: string) {
+  try {
+    localStorage.setItem(READ, JSON.stringify(readOnes().filter((kept) => kept !== id)));
+  } catch {
+    // As above.
+  }
+}
+
 export const wasRead = (id: string): boolean => readOnes().includes(id);
 
 /** Whether this tab started or opened the session. One it did not may be open in another tab. */

@@ -84,6 +84,22 @@ def periods(comparison: dict, grain: str) -> tuple[date, date]:
 Span = tuple[date, date]
 
 
+#: The ``window`` of an answer per week, month or quarter whose question is about the one that is running.
+RUNNING = "running"
+
+
+def newest_whole(days: list[date], grain: str | None, window: str | None, today: date, *, stands: bool = False) -> int:
+    """Which of ``days``, the newest first, an answer is about when it names none: the last one that is over.
+
+    A week, a month or a quarter that is running is no fall from the one before, and is seen beside it. It is the one
+    the answer is about when its ``window`` says so, when nothing stands right before it, and for a number that says
+    how things ``stands``. A year that is running is the year.
+    """
+    if grain not in ("week", "month", "quarter") or stands or len(days) < 2 or window == RUNNING:
+        return 0
+    return 1 if after(days[0], grain) > today and after(days[1], grain) == days[0] else 0
+
+
 def after(day: date, grain: str) -> date:
     """The first day after the period that begins on ``day``."""
     if grain in ("day", "week"):

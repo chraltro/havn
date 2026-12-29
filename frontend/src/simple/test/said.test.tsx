@@ -31,6 +31,9 @@ describe("what is said about a number", () => {
     // From a loss there is no percent, only the amount.
     expect(plain(movedText("nb", head({ previous: -100, periods: [] })))).toBe("+220 kr mot september 2026");
     expect(movedText("nb", head({ so_far: { day: null } }))).toBeNull();
+    // A month that is still running says nothing about the one before it.
+    expect(plain(movedText("nb", head({ unfinished: { at: "2026-11-01", until: null, day: "2026-11-20" } })))).toBe("+20 % mot september 2026, +50 % mot oktober 2025");
+    expect(movedText("nb", head({ unfinished: { at: "2026-10-01", until: null, day: "2026-10-20" } }))).toBeNull();
   });
 
   it("says what was planned, and does not hold a deviation against another one", () => {

@@ -76,6 +76,20 @@ def test_the_number_comes_first_and_can_be_read_from_the_table_there(project, pr
         assert "wz_invoices" not in relations("silver"), "the table nobody kept is gone"
 
 
+def test_a_table_about_the_same_that_says_something_else_is_named(project, provider):  # noqa: F811
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()])
+    with client_for(project) as c:
+        connect_sample(c)
+        make_turnover(c, project)
+        there = project / "transform/gold/customer_turnover.sql"
+        (project / "transform/gold/revenue_of_customers.sql").write_text(there.read_text().replace("AS turnover", "* 1.25 AS revenue"))
+        there.unlink()
+        assert c.post("/api/transform", json={"targets": ["gold.revenue_of_customers"]}).status_code == 200
+        step = step_to(c, ask_typed(c), "build", expect="result")["step"]
+        assert step["body"] == "The table gold.revenue_of_customers is about the same and says something else."
+        assert "read_there" in [a["id"] for a in step["actions"]]
+
+
 def test_the_user_can_keep_a_number_of_its_own(project, provider):  # noqa: F811
     fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()])
     with client_for(project) as c:
@@ -137,6 +151,22 @@ def test_a_share_is_told_by_the_numbers_it_is_worked_out_from(conn):
 def test_what_is_not_the_same_number_is_left_alone(conn, sql):
     conn.execute(f"CREATE TABLE gold.old AS {sql}")
     assert twice.find(conn, PLAN, ["gold.old", "gold.gone"]) is None
+
+
+def test_a_table_about_the_same_with_another_number_is_named(conn):
+    plan = copy.deepcopy(PLAN)
+    plan["files"][0].update(path="transform/gold/payroll_cost_share_by_month.sql", content="@config materialized=table, schema=gold\n@grain month\nSELECT 1")
+    plan["files"][1]["content"] = ("metrics:\n  - {name: payroll_share_percent, model: gold.payroll_cost_share_by_month, measure: SUM(share), dimensions: [], time_dimension: month}\n")
+    plan["answer"]["spec"] = {"metrics": ["payroll_share_percent"], "dimensions": [], "grain": "month"}
+    conn.execute("CREATE TABLE gold.payroll_cost_share_by_month AS SELECT DATE '2026-01-01' + INTERVAL (m) MONTH AS month, 22.5 + m AS share FROM range(12) t(m)")
+    conn.execute("CREATE TABLE gold.payroll_share_of_revenue AS SELECT CAST(month AS DATE) AS month, share * 8 AS payroll_share, 1000 AS revenue FROM gold.payroll_cost_share_by_month")
+    conn.execute("CREATE TABLE gold.payroll_by_department AS SELECT month, share AS pay FROM gold.payroll_cost_share_by_month")
+    others = ["gold.payroll_by_department", "gold.payroll_share_of_revenue", "gold.new"]
+    assert twice.find(conn, plan, others[1:]) is None
+    found = twice.another_number(conn, plan, others)
+    assert found == {"table": "gold.payroll_share_of_revenue", "column": "payroll_share", "key": "month"}
+    assert [float(r[1]) for r in conn.execute(twice.newest_rows(found)).fetchall()] == [268.0, 260.0]
+    assert twice.another_number(conn, PLAN, others) is None, "a name that is about nothing the two share"
 
 
 def test_numbers_that_are_all_alike_say_nothing(conn):

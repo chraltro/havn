@@ -835,7 +835,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
                               </td>
                               <td style={s.td}>
                                 <span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: 'var(--havn-bg-tertiary)', color: 'var(--havn-text-secondary)' }}>
-                                  {a.metric === 'row_count' ? 'Row Count' : a.metric === 'null_percentage' ? 'Null %' : a.metric === 'distinct_count' ? 'Distinct Count' : a.metric.replace(/^sum\((.+)\)$/, 'Sum of $1').replace(/^avg\((.+)\)$/, 'Average of $1')}
+                                  {a.metric === 'row_count' ? 'Row Count' : a.metric === 'null_percentage' ? 'Null %' : a.metric === 'distinct_count' ? 'Distinct Count' : a.metric.replace(/^sum\((.+)\)$/, 'Sum of $1').replace(/^avg\((.+)\)$/, 'Average of $1').replace(/^empty\((.+)\)$/, 'Empty cells in $1')}
                                 </span>
                               </td>
                               <td style={s.td}>
@@ -943,6 +943,8 @@ function AnomalySparkline({ data, metric, currentValue, meanValue, stddevValue }
       const vals = Object.values(cts);
       return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
     }
+    const emptied = /^empty\((.+)\)$/.exec(metric);
+    if (emptied) return d.null_percentages?.[emptied[1]] ?? null;
     const [, figure, column] = /^(sum|avg)\((.+)\)$/.exec(metric) || [];
     return d.number_totals?.[column]?.[figure] ?? null;
   }).filter(v => v != null);

@@ -22,6 +22,8 @@ DEFAULTS: dict[str, Any] = {
     "plan_first": False,
     #: One number on the front page before anybody has asked. Goes when somebody takes it away.
     "first_number": True,
+    #: Whether a saved answer is committed, where the project has a Git repository.
+    "commit_answers": True,
     #: The day a week begins on: 0 is Monday, 6 is Sunday.
     "week_starts": 0,
     #: Which invoice a payment is counted against, see :mod:`.as_it_stood`.
@@ -54,7 +56,7 @@ def _checked(key: str, value: Any) -> Any:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
             raise HouseError("house.smallest_group")
         return value
-    if key in ("plan_first", "first_number") and isinstance(value, bool):
+    if key in ("plan_first", "first_number", "commit_answers") and isinstance(value, bool):
         return value
     if key == "week_starts" and type(value) is int and 0 <= value <= 6:
         return value

@@ -1,10 +1,14 @@
 import React from "react";
+import { inWindow } from "../a11y";
 import { S } from "./styles";
 
 export function PinMenu({ columns, contextMenuRef, handlePin, x, y, colIndex, isPinned }) {
   return (
     <div
-      ref={contextMenuRef}
+      ref={(el) => {
+        contextMenuRef.current = el;
+        inWindow(el);
+      }}
       role="menu"
       aria-label={`Pin column ${columns[colIndex]}`}
       style={{ ...S.contextMenu, left: x, top: y }}

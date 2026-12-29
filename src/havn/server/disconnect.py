@@ -2,15 +2,49 @@
 
 An endpoint that runs in a thread cannot tell: without this a cancelled query
 ran on until its timeout and kept the machine from everybody else.
+
+A server that is asked to stop tells every request the same
+(:func:`when_asked_to_stop`): a browser tab keeps a stream open for as long as
+it is there, and the server would wait for it to close.
 """
 
 from __future__ import annotations
 
 import asyncio
+import signal
+from collections.abc import Callable
 
 from havn.engine.client_gone import Reads, current_reads
 
 _PATHS = ("/api/", "/v1/", "/odata", "/public/")
+
+#: Seconds a stopping server gives the answers it is still working on.
+LAST_ANSWERS_S = 1.0
+
+_present: set[Callable[[], None]] = set()
+
+
+def everybody_leaves() -> None:
+    """Tell every request being answered that nobody waits for it. On the event loop."""
+    for leave in list(_present):
+        leave()
+
+
+def when_asked_to_stop(loop: asyncio.AbstractEventLoop) -> None:
+    """Have uvicorn's answer to a stop signal end what is still open, too."""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        before = signal.getsignal(sig)
+        if getattr(before, "__name__", "") != "handle_exit":
+            continue
+
+        def asked(number, frame, before=before) -> None:
+            before(number, frame)
+            loop.call_soon_threadsafe(loop.call_later, LAST_ANSWERS_S, everybody_leaves)
+
+        try:
+            signal.signal(sig, asked)
+        except ValueError:  # not the main thread
+            return
 
 
 class StopReadsWhenClientLeaves:
@@ -35,6 +69,12 @@ class StopReadsWhenClientLeaves:
                     await asyncio.to_thread(reads.stop)
                     return
 
+        gone: list[asyncio.Future] = []
+
+        def leave() -> None:
+            coming.put_nowait({"type": "http.disconnect"})
+            gone.append(asyncio.ensure_future(asyncio.to_thread(reads.stop)))
+
         async def heard() -> dict:
             """The next message. A body is read as the endpoint asks for it, and then the connection is watched."""
             nonlocal watcher
@@ -52,10 +92,12 @@ class StopReadsWhenClientLeaves:
 
         if scope["method"] in ("GET", "HEAD"):
             watcher = asyncio.create_task(watch())
+        _present.add(leave)
         token = current_reads.set(reads)
         try:
             await self.app(scope, heard, send)
         finally:
+            _present.discard(leave)
             current_reads.reset(token)
             if watcher is not None:
                 watcher.cancel()

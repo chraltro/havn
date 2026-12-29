@@ -3,12 +3,13 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import Button from "../parts/Button";
 import Field from "../parts/Field";
+import ReadsHidden from "../parts/ReadsHidden";
 import type { May } from "../types";
 
 const MAY: May[] = ["see", "ask", "connect"];
 
 /** Change what somebody else may do, or take the login away. A link until it is pressed, so the list stays a list. */
-export default function ChangeMay({ username, name, may, onDone }: { username: string; name: string; may: May; onDone: () => void }) {
+export default function ChangeMay({ username, name, may, code, onDone }: { username: string; name: string; may: May; code: boolean; onDone: () => void }) {
   const { t, why } = useCopy();
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -56,6 +57,8 @@ export default function ChangeMay({ username, name, may, onDone }: { username: s
             error={error}
             disabled={busy}
           />
+          {code && <ReadsHidden may="ask" code />}
+          <ReadsHidden may="connect" code={code} />
           {asking ? (
             <div role="group" aria-label={t("settings.remove", { name })}>
               <p>{t("settings.remove_ask", { name })}</p>

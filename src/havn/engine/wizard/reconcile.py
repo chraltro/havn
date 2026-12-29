@@ -323,13 +323,6 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
                                  + (" by more than a quarter of it: they do not measure the same, or the data lacks some of "
                                     "the postings the number needs; answer with cannot when it does" if far else ""),
                                  left=_f(total), right=_f(value), difference=_f(diff)))
-    divided = _split_check(conn, plan["answer"], metrics)
-    checks += divided
-    if divided and divided[0]["status"] == "pass":
-        # Every part of the shared costs was worked out from the books, so their sum is checked wherever it is a part of a number.
-        for control in _parts_of_shared_costs(plan["answer"], spec.metrics, metrics):
-            agreed[len(controls)] = _total(conn, metrics[plan["answer"]["drop"]["carries"]])
-            controls, owner = [*controls, control], [*owner, control["metric"]]
     # What is said of the first number rests on its own controls.
     mine = [i for i, name in enumerate(owner) if name == metric_name]
     own, own_agreed = [controls[i] for i in mine], {n: agreed[i] for n, i in enumerate(mine) if i in agreed}
@@ -349,9 +342,6 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
             checks.append(_link_check(conn, i, link, sources))
     for extra in spec.metrics[1:]:
         label = {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}
-        if extra == (plan["answer"].get("drop") or {}).get("carries") and divided and divided[0]["status"] == "pass":
-            checks.append(_check(f"metric_{extra}", label, "pass", divided[0]["detail"]))
-            continue
         found = _extra_check(conn, columns, rows, spec, extra, metrics, drill, controls, owner, agreed, seed, label, by, named)
         shown = [r[at[extra.lower()]] for r in rows] if extra.lower() in at else []
         # A ready question says where 0 is an ordinary number, such as nothing overdue between 31 and 60 days.
@@ -374,41 +364,6 @@ def _together(value: Decimal | None, rows: list, at: dict[str, int], spec, contr
         # What stood on the account each month added up is an amount nobody has.
         return _t("check.control_balances", all=len(days), unit=unit)
     return _t("check.control_together", value=_f(value), all=len(days), unit=unit)
-
-
-def _split_check(conn, answer: dict, metrics: dict) -> list[dict]:
-    """Whether every product carries its own part of each month's shared costs, worked out again from the books."""
-    from havn.engine.wizard import splitting
-
-    label = _t("check.split")
-    try:
-        found = splitting.measure(lambda sql: conn.execute(sql).fetchall(), answer, metrics)
-    except Exception as e:  # noqa: BLE001
-        return [_stopped("split", label, e)]
-    if found is None:
-        return []
-    if found["off"]:
-        return [_check("split", label, "fail", _t("check.split_off", off=found["off"], rows=found["rows"]),
-                       "the shared costs are not divided the one way there is: per product and month, the metric in answer.drop.carries must be "
-                       "SUM(sales) * rate of that month, with the rate from shared_costs.rate, 0 in a month without one, and never scaled "
-                       "up so that the products carry all of the costs")]
-    return [_check("split", label, "pass", _t("check.split_pass", rows=found["rows"]))]
-
-
-def _parts_of_shared_costs(answer: dict, names: list[str], metrics: dict) -> list[dict]:
-    """A control for each metric that the divided costs are a part of, as a plan would write it."""
-    from havn.engine.wizard import rules, splitting
-    from havn.engine.wizard.parts import cover
-
-    carries = metrics[answer["drop"]["carries"]]
-    sql = splitting.rate(rules.ranges(answer["drop"]["split"]["accounts"]) or [])
-    out = []
-    for name in names:
-        found = cover(metrics[name].measure, [carries.measure]) if metrics[name].model.lower() == carries.model.lower() else None
-        if found and found.used:
-            out.append({"id": "split", "label": _t("check.split"), "sql": sql, "strict": True, "metric": name,
-                        "of": None if name == carries.name else carries.measure})
-    return out
 
 
 def _comparison_check(conn, answer: dict, metrics: dict) -> dict:
@@ -899,8 +854,8 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, alw
         except Exception as e:  # noqa: BLE001
             return _stopped("drill_sums_match", label, e)
         shown = _dec(row[value_at])
-        # A missing sum is zero; a missing ratio is not.
-        if abs((shown or Decimal(0)) - (got or Decimal(0))) > slack or (ratio and (shown is None) != (got is None)):
+        # A missing sum is zero; a missing ratio is not. An answer may say that there is no number where its rows come to nothing.
+        if abs((shown or Decimal(0)) - (got or Decimal(0))) > slack or (ratio and got is None and shown is not None) or (ratio and shown is None and got):
             where = {lo: _place(spec, row, keys, lo) for lo in LOCALES}
             return _check("drill_sums_match", label, "fail",
                           _t("check.drill_differs", where=where, left=_f(shown), right=_f(got)),

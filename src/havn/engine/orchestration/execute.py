@@ -61,6 +61,7 @@ _JOB_STEP_STATUS = {
     "error": "error",
     "assertion_failed": "error",
     "policy_denied": "error",
+    "cancelled": "cancelled",
 }
 
 
@@ -90,7 +91,7 @@ def execute_job(
     script steps run governed for them if masking or row policies apply
     (see ``runner.run_script``). Scheduled runs pass None and run as the
     system. The job stops when the operation it is part of is cancelled
-    (:mod:`havn.engine.run_origin`): a script at once, a model when it is built.
+    (:mod:`havn.engine.run_origin`): what runs then is broken off, script or model.
 
     Transform steps are built by ``build_one_model``, as ``havn transform``
     builds them: every model is rebuilt when ``force`` or the job's
@@ -488,8 +489,7 @@ def execute_job(
                     )
                 break
 
-        if _cancelled(run_id) and result.status == "running" and (
-                result.step_details and result.step_details[-1].get("status") == "cancelled"):
+        if result.status == "running" and any(d.get("status") == "cancelled" for d in result.step_details):
             result.status = "cancelled"
         detect_run_anomalies(conn, run_profiles, project_dir)
 
@@ -518,7 +518,7 @@ def execute_job(
                 "UPDATE _havn.job_runs SET status = ?, finished_at = current_timestamp, "
                 "duration_ms = ?, error = ?, step_details = ?, "
                 "steps_completed = ?, steps_failed = ?, steps_skipped = ? "
-                "WHERE id = ? AND status != 'cancelled'",
+                "WHERE id = ? AND (status != 'cancelled' OR ? = 'cancelled')",
                 [
                     result.status,
                     result.duration_ms,
@@ -527,7 +527,7 @@ def execute_job(
                     result.steps_completed,
                     result.steps_failed,
                     result.steps_skipped,
-                    run_id,
+                    run_id, result.status,
                 ],
             )
         except Exception as e:

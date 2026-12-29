@@ -217,6 +217,7 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
     from havn.engine.wizard import answers, asked, recent, sessions
     from havn.engine.no_python import is_no_python
     from havn.engine.wizard.access import may_connect
+    from havn.engine.wizard.config import model_name
     from havn.server.routes.bi import reachable
     from havn.server.routes.simple_reports import drafts_to_review
 
@@ -239,14 +240,18 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
             "asked": [{k: r.get(k) for k in ("id", "at", "name", "what", "share")} for r in asked.waiting(project_dir)] if may_connect(user) else [],
             "can_ask": _has(user, "write", "execute"),
             "can_load": _has(user, "execute") and not is_no_python(user),
+            "can_mail": _has(user, "write") and _mails(user),
+            # Who gets the question, for the line at somebody's first one.
+            "claude": model_name(_get_config()) == "Claude",
             **kept,
+            "made": _made(conn, user),
             "sources": _with_times(conn, kept["sources"]),
             "first_number": _first_number(conn, user, first=not kept["answers"], locale=locale),
-            "late": _late(conn),
+            "late": _late(conn, _has(user, "execute") and not is_no_python(user)),
             "ready": _ready_questions(conn, locale) if _has(user, "write", "execute") else [],
             "open_sessions": [
                 {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at, **about(s)}
-                for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "draft_report")
+                for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "ask_about", "draft_report")
             ] if not user.get("viewed_by") else [],
             "recent": recent.asked(project_dir, str(user.get("username")), locale, about) if not user.get("viewed_by") else [],
             "review": drafts_to_review(conn, user),
@@ -256,6 +261,25 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
             # For those who have done it before, the way there is beside the question.
             "by_hand": any(a.get("origin") == "by_hand" and not a.get("followed") and a.get("created_by") == user.get("username") for a in answers.list_answers(project_dir)),
         }
+
+
+@router.get("/api/simple/menu")
+def menu(request: Request, conn: DbConnReadOnly) -> dict:
+    """What there is of each kind to look at, for the line at the top: it leads to nothing that is empty."""
+    _require_enabled()
+    return _made(conn, _require_permission(request, "read"))
+
+
+def _made(conn, user: dict) -> dict:
+    from havn.engine import meeting_store
+    from havn.engine.dashboards import store
+    from havn.engine.wizard import answers
+    from havn.engine.wizard.access import may_open_dashboard
+
+    edit = _has(user, "write")
+    return {"answers": bool(answers.list_answers(_get_project_dir())),
+            "dashboards": any(may_open_dashboard(d, user) for d in store.list_dashboards(conn)),
+            "reports": any(edit or r["prepared_at"] for r in meeting_store.list_reports(conn)) or (edit and bool(meeting_store.list_schedules(conn)))}
 
 
 def _with_times(conn, sources: list[dict]) -> list[dict]:
@@ -273,16 +297,60 @@ def _with_times(conn, sources: list[dict]) -> list[dict]:
     return [{**s, "often": {**when, "asleep": asleep, "next": None if asleep else when["next"], "with": [labels[n] for n in when["with"] if n in labels]}} if (when := times.get(s["name"])) else s for s in sources]
 
 
-def _late(conn) -> dict | None:
-    """That yesterday is not loaded yet, for the line about it. None when it is, or nothing here goes by the day."""
-    from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.wizard import yesterday
+def _late(conn, may_load: bool = False) -> dict | None:
+    """That yesterday is not loaded yet, for the line about it. None when it is, or nothing here goes by the day.
 
+    ``loading`` is whether it is on its way now, and ``starts`` whether the page may set it going: it loads by itself,
+    and has not been tried today because somebody opened the page.
+    """
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import loading_times, yesterday
+
+    project_dir, today = _get_project_dir(), workspace_today(_get_config())
     try:
-        return yesterday.missing(conn, _get_project_dir(), workspace_today(_get_config()))
+        if (found := yesterday.missing(conn, project_dir, today)) is None:
+            return None
+        return {**found, "loading": _loading_yesterday(), "starts": may_load and bool(loading_times.on_opening(project_dir, found["sources"], today.isoformat()))}
     except Exception:  # noqa: BLE001 - the numbers are what the page is for
         logger.warning("Whether yesterday is loaded could not be told", exc_info=True)
         return None
+
+
+def _loading_yesterday() -> bool:
+    """Whether one of the jobs that load the sales of a day runs now."""
+    from havn.engine.wizard import yesterday
+
+    if not (running := _running_jobs()):
+        return False
+    project_dir = _get_project_dir()
+    return any(yesterday.loading(project_dir, str(entry.get("script") or "")) & set(running) for _, entry, _ in yesterday.sources_of(project_dir))
+
+
+@router.get("/api/simple/yesterday")
+def yesterday_state(request: Request) -> dict:
+    """Whether yesterday is on its way, for the page that waits for it."""
+    _require_enabled()
+    _require_permission(request, "read")
+    return {"loading": _loading_yesterday()}
+
+
+@router.post("/api/simple/yesterday")
+def load_yesterday(request: Request, conn: DbConnReadOnly) -> dict:
+    """Load yesterday in the background, because somebody opened the front page before it was there. At most once a day for each source."""
+    _require_enabled()
+    user = _require_permission(request, "execute")
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.no_python import is_no_python
+    from havn.engine.wizard import loading_times, yesterday
+
+    project_dir, today = _get_project_dir(), workspace_today(_get_config())
+    late = None if is_no_python(user) else yesterday.missing(conn, project_dir, today)
+    if not late or not (names := loading_times.on_opening(project_dir, late["sources"], today.isoformat())):
+        return {"loading": _loading_yesterday()}
+    # One source that is down does not hold the others.
+    _run_jobs(names, user, all_of_them=True)
+    loading_times.was_opened(project_dir, late["sources"], today.isoformat())
+    return {"loading": True}
 
 
 def _first_number(conn, user: dict, first: bool, locale: str = "nb") -> dict | None:
@@ -466,12 +534,14 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
             item["status"] = "failed"
         item["checks"] = answers.shown_checks(conn, project_dir, stored.get("checks") or [], a, user, locale)
         if item["status"] == "ok":
-            if any(c.get("status") == "fail" for c in item["checks"]):
+            models = list(a.get("models") or [])
+            # Checks from before the last build are about another number. The page has them done again.
+            stale = not stored.get("checked_at") or answers.built_at(conn, models) != stored.get("built_at")
+            if stale:
+                item["status"] = "stale"
+            if not stale and any(c.get("status") == "fail" for c in item["checks"]):
                 item["status"] = "failed"
             else:
-                models = list(a.get("models") or [])
-                if not stored.get("checked_at") or answers.built_at(conn, models) != stored.get("built_at"):
-                    item["status"] = "stale"
                 item["updated_at"] = _stamp(yesterday.loaded_at(conn, project_dir, a.get("sources") or []) or _last_built(conn, models)) or item["updated_at"]
 
     return {
@@ -500,8 +570,6 @@ def _ready_questions(conn, locale: str) -> list[dict]:
     answered = {str(a.get("origin")) for a in answers.list_answers(project_dir)}
     columns = warehouse.source_columns(conn)
     out = []
-    if (asked := _losing_question(project_dir, columns, locale)) is not None:
-        out.append(asked)
     for pb in registry.all_playbooks(project_dir).values():
         if len(out) == READY_QUESTIONS:
             break
@@ -511,32 +579,6 @@ def _ready_questions(conn, locale: str) -> list[dict]:
         out.append({"id": pb.id,
                     "text": next((e for e in examples if e.endswith("?")), None) or pick(pb.plan.get("title"), locale)})
     return out
-
-
-def _has_model() -> bool:
-    """Whether a language model is set up to work out new questions."""
-    from havn.engine.ai.config import AIConfigError
-    from havn.engine.wizard.config import provider_for
-
-    try:
-        provider_for("builder", _get_config(), _wizard_config())
-    except (AIConfigError, ValueError):
-        return False
-    return True
-
-
-def _losing_question(project_dir, columns: dict, locale: str) -> dict | None:
-    """"What do we lose money on?", for a company whose products and shared costs are both here. It is worked out by the model, in words of its own."""
-    from havn.engine.wizard import answers, splitting
-    from havn.engine.wizard.copy import t
-
-    has = {c.lower() for c in columns.get("bronze.shop_order_line", ())}
-    if not {"unit_cost", "line_amount", "quantity"} <= has or splitting.offer(project_dir, columns, [], "") is None or not _has_model():
-        return None
-    if any(a.get("drop") for a in answers.list_answers(project_dir)):
-        return None
-    text = t("ask.losing", locale)
-    return {"id": "losing", "text": text, "ask": text}
 
 
 # ---------------------------------------------------------------------------
@@ -592,12 +634,13 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
     from havn.engine.account_names import in_text
     from havn.engine.dashboards import forms
     from havn.engine.governance.viewer import on_page
-    from havn.engine.wizard import answers, hidden, in_order, replying, samples, small_groups, tables
+    from havn.engine.wizard import answers, hidden, samples, small_groups, splitting, tables
     from havn.engine.wizard.copy import pick
     from havn.engine.ingest_sources import project_sources
     from havn.engine.wizard.flows.new_question import explanation, summed_columns
     from havn.engine.ai.spec import QuerySpec
     from havn.engine.wizard import whole
+    from havn.engine.wizard.fixed_dates import without_another_time
     from havn.engine.wizard.plan import caveat_now, summary_of
 
     slug = a["slug"]
@@ -613,21 +656,21 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
     head = _headline(conn, a, metrics, user, got, locale)
     got["whole"] = whole.shares(conn, a, metrics, user, QuerySpec.from_dict(a["spec"]), got)
     got["by"] = whole.subtotals(a, got)
-    table = _table(got, a, locale, summed_columns(a, metrics, got))
+    table = _table(got, a, locale, summed_columns(a, metrics))
     checks = answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale, (head or {}).get("period"))
-    limited = bool(checks) and not any("detail" in c for c in checks)
+    limited = bool(checks) and not answers.tell_figures(checks, locale)
     text = explanation(conn, _get_project_dir(), a, metrics, answers.explanation_in(stored, locale), on_page(user), locale, table, head)
     stars = hidden.labels(_get_project_dir(), hidden.of_answer(conn, _get_project_dir(), a, metrics))
     return {
         "names": _names(conn, a, metrics, user, locale, head),
-        "changed": _changed_since(a, metrics, locale, conn),
+        "changed": _changed_since(a, metrics, locale, conn, user, head),
         "answer": {
             "slug": slug,
             "title": pick(a.get("title"), locale),
-            "summary": in_text(in_order.without(summary_of(a, locale)), locale),
-            "caveat": " ".join(filter(None, [caveat_now(conn, a, metrics, user, locale, figure=_stretch(head)), replying.elsewhere(conn, a, metrics, user, locale, _get_project_dir())])) or None,
-            "steps": [in_text(s, locale) for s in in_order.steps(pick(a.get("steps"), locale), a, locale)],
-            "assumptions": [in_text(s, locale) for s in pick(a.get("assumptions"), locale) or []],
+            "summary": in_text(without_another_time(summary_of(a, locale), a, *_stretch(head)) or "", locale),
+            "caveat": caveat_now(conn, a, metrics, user, locale, figure=_stretch(head)) or None,
+            "steps": [in_text(s, locale) for s in pick(a.get("steps"), locale) or []],
+            "assumptions": [in_text(s, locale) for s in [*(pick(a.get("assumptions"), locale) or []), *splitting.said(a, locale)]],
             "sources": list(a.get("sources") or []),
             "read_from": tables.in_words(_get_project_dir(), list(a.get("sources") or []), locale),
             "outside": _outside(a, metrics, user),
@@ -663,9 +706,17 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
         "can": {"refresh": _has(user, "execute") and bool(_jobs(a)), "delete": _has(user, "write"), "rename": _has(user, "write"),
                 "share": _has(user, "write") and _links_on(),
                 "ask": _has(user, "write", "execute"),
+                # By e-mail: where it is set up, or to somebody who can set it up.
+                "mail": _has(user, "write") and _mails(user),
                 "reveal": bool(stars) and _has(user, "manage_users"),
-                "explain": text is None and head is not None and _has(user, "write", "execute") and _can_explain(conn, a, user)},
+                "explain": text is None and head is not None and not time and _has(user, "write", "execute") and _can_explain(conn, a, user)},
     }
+
+
+def _mails(user: dict) -> bool:
+    from havn.engine.wizard import morning
+
+    return morning.is_set_up(_get_config()) or _has(user, "manage_users")
 
 
 def _company() -> str:
@@ -685,13 +736,18 @@ def _names(conn, a: dict, metrics: dict, user: dict, locale: str, head: dict | N
         return []
 
 
-def _changed_since(a: dict, metrics: dict, locale: str, conn) -> dict | None:
-    """That the calculation is another than the one the page describes, and what it counts now."""
-    from havn.engine.wizard import definitions, written_for
-    from havn.engine.wizard.copy import t
+def _changed_since(a: dict, metrics: dict, locale: str, conn, user: dict, head: dict | None) -> dict | None:
+    """That the calculation is another than the one the page describes, and what it counts now. Or that the years in the text have passed."""
+    from havn.engine.wizard import answers, definitions, written_for
+    from havn.engine.wizard.copy import pick, t
 
     models = written_for.changed(_get_project_dir(), a)
     if not models:
+        texts = [pick(a.get(k), locale) for k in ("title", "summary", "steps", "assumptions")]
+        newest = definitions.period_of(head).start or answers.as_of(conn, a, user, _get_project_dir())
+        if year := written_for.aged(_get_project_dir(), a, texts, newest):
+            written = str(a.get("changed_at") or a.get("created_at"))[:4]
+            return {"models": [], "now": None, "year": year, "ask": t("changed.ask_aged", locale, written=written, year=year)}
         return None
     return {"models": models, "now": definitions.counted(conn, _get_project_dir(), a, metrics, locale),
             "ask": t("changed.ask", locale)}
@@ -724,7 +780,7 @@ def _can_explain(conn, a: dict, user: dict) -> bool:
     from havn.engine.wizard.explain import TIER
 
     wizard = load_wizard_config(_get_config())
-    if a.get("drop") or not wizard.share_results or answers.is_limited(conn, _get_project_dir(), answers.relations_behind(a), user):
+    if not wizard.share_results or answers.is_limited(conn, _get_project_dir(), answers.relations_behind(a), user):
         return False
     try:
         provider_for(TIER, _get_config(), wizard)
@@ -804,21 +860,11 @@ class Asked(BaseModel):
 
 @router.post("/api/simple/answers/{slug}/reply")
 def reply_to(slug: str, body: Asked, request: Request, conn: DbConnReadOnly) -> dict:
-    """What the numbers on the page say to an objection or a question about one of its names; ``reply`` is null when they do not.
-
-    ``time`` is set when the sentence only asks for the same answer over another stretch of time.
-    """
+    """Nothing is decided here: a session of ``ask_about`` tells whether it is a question or a change. Kept for who calls it."""
     _require_enabled()
-    user = _require_permission(request, "read")
-    from havn.engine.governance.catalog import pinned
-    from havn.engine.wizard import replying, small_groups, within
-
-    a, metrics, locale = _answer_or_404(slug), _metrics(), _locale(request)
-    with pinned():
-        a = _over(conn, small_groups.guard(conn, _get_project_dir(), a, user), metrics, user, locale, body.time)
-        if (time := within.said_in(body.text)) and any(c["id"] == time for c in (a.get("over") or {}).get("choices") or []):
-            return {"reply": None, "time": time}
-        return {"reply": replying.reply(conn, a, metrics, user, body.text, locale, _get_project_dir()), "time": None}
+    _require_permission(request, "read")
+    _answer_or_404(slug)
+    return {"reply": None, "time": None, "change": False}
 
 
 def _drill_params(a: dict, request: Request) -> dict:
@@ -949,7 +995,7 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from functools import partial
 
-    from havn.engine.wizard import answers, behind, money, repeated, small_groups
+    from havn.engine.wizard import answers, behind, repeated, small_groups
     from havn.engine import account_names
     from havn.engine.wizard.copy import t
     from havn.engine.wizard.plan import column_labels
@@ -989,13 +1035,10 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     out["repeated"] = repeated.in_rows(got["columns"], got["rows"], locale, got.get("masked") or [])
     out["opening"] = got["opening"]
     out["ages"] = got["ages"]
-    out["sold"] = None
     if not skip and drill.get("aggregate") == "sum" and not got.get("few"):
         found = _beside(conn, a, of or a["spec"]["metrics"][0], params, got["value"], user)
         if len(found.get("parts") or []) > len(got["parts"]):
             got["parts"] = found["parts"]
-        out["sold"] = behind.sold(found.get("units"), got["value"], got["parts"], money.columns(a, _metrics(), locale, _get_project_dir()).get(
-            str(of or a["spec"]["metrics"][0]).lower()), locale)
     called = {**column_labels(a, locale), **{c["name"]: c.get("label") for c in out["columns"] if c.get("label")}}
     english = account_names.names([p.get("label") for p in got["parts"]], locale, "account_name")
     out["parts"] = [{**p, "label": called.get(p["name"]) if "name" in p else english.get(p.get("label"), p.get("label"))} for p in got["parts"]]
@@ -1087,47 +1130,82 @@ class MorningRequest(BaseModel):
     to: str = Field(min_length=3, max_length=254)
 
 
-def _morning(slug: str, answer: dict, user: dict) -> dict:
+def _morning(slug: str, answer: dict | None, user: dict) -> dict:
+    from havn.engine.wizard import mailing, morning
+
+    config, project_dir = _get_config(), _get_project_dir()
+    mine = [w for w in morning.wanted(project_dir) if w["user"] == str(user.get("username") or "local")]
+    on = next((w for w in mine if w["slug"] == slug), None)
+    # Somebody who has not had one before is offered the address there is reason to think is theirs.
+    likely = str(user.get("username") or "")
+    last = mine[-1]["to"] if mine else likely if "@" in likely else mailing.state(config).get("address") if _has(user, "manage_users") else None
+    return {"mail": morning.is_set_up(config), "by_itself": morning.by_itself(project_dir, answer),
+            "on": {k: on.get(k) for k in ("to", "sent", "problem")} if on else None, "last": last}
+
+
+def _mailed(slug: str, request: Request) -> tuple[dict, dict | None]:
+    """The user, and the answer with this slug or None for yesterday's sales."""
     from havn.engine.wizard import morning
 
-    mine = [w for w in morning.wanted(_get_project_dir()) if w["user"] == str(user.get("username") or "local")]
-    on = next((w for w in mine if w["slug"] == slug), None)
-    return {"mail": morning.is_set_up(_get_config()), "by_itself": morning.by_itself(_get_project_dir(), answer),
-            "on": {k: on.get(k) for k in ("to", "sent", "problem")} if on else None, "last": mine[-1]["to"] if mine else None}
+    _require_enabled()
+    user = _require_permission(request, "write")
+    if slug != morning.YESTERDAY:
+        return user, _answer_or_404(slug)
+    if not morning.sells_by_the_day(_get_project_dir()):
+        raise HTTPException(404, "Answer not found")
+    return user, None
+
+
+def _send_now(slug: str, to: str, request: Request, conn, user: dict) -> str:
+    """Send it to ``to`` as it is now, and give the address as it was read."""
+    from havn.engine.reports import ReportError, validate_recipients
+    from havn.engine.wizard import morning
+
+    config = _get_config()
+    if not morning.is_set_up(config):
+        raise HTTPException(409, "Email is not set up here")
+    try:
+        (to,) = validate_recipients({"email": [to]}, config.reports.allowed_recipient_domains)["email"]
+    except (ReportError, ValueError) as e:
+        raise HTTPException(400, str(e)) from None
+    problem = morning.post(morning.letter(conn, _get_project_dir(), config, slug, user, _locale(request)), to, config)
+    if problem:
+        logger.warning("The first morning mail about %s was not sent: %s", slug, problem)
+        raise HTTPException(502, "The mail server did not take the e-mail")
+    return to
 
 
 @router.get("/api/simple/answers/{slug}/morning")
 def get_morning(slug: str, request: Request) -> dict:
-    """Whether the person asking gets this answer by e-mail in the morning, and whether anybody can."""
-    _require_enabled()
-    return _morning(slug, _answer_or_404(slug), _require_permission(request, "write"))
+    """Whether the person asking gets this answer by e-mail in the morning, and whether anybody can. ``@yesterday`` is yesterday's sales."""
+    user, answer = _mailed(slug, request)
+    return _morning(slug, answer, user)
 
 
 @router.put("/api/simple/answers/{slug}/morning")
 def ask_for_morning(slug: str, body: MorningRequest, request: Request, conn: DbConn) -> dict:
     """Send the answer to this address every morning. One is sent at once, which shows whether it arrives."""
-    _require_enabled()
-    user = _require_permission(request, "write")
     from havn.engine.audit import log_audit
-    from havn.engine.reports import ReportError, validate_recipients
     from havn.engine.wizard import morning
 
-    answer, config, project_dir, locale = _answer_or_404(slug), _get_config(), _get_project_dir(), _locale(request)
-    if not morning.is_set_up(config):
-        raise HTTPException(409, "Email is not set up here")
-    try:
-        (to,) = validate_recipients({"email": [body.to]}, config.reports.allowed_recipient_domains)["email"]
-    except (ReportError, ValueError) as e:
-        raise HTTPException(400, str(e)) from None
-    problem = morning.post(morning.letter(conn, project_dir, config, slug, user, locale), to, config)
-    if problem:
-        logger.warning("The first morning mail about %s was not sent: %s", slug, problem)
-        raise HTTPException(502, "The mail server did not take the e-mail")
-    name = str(user.get("username") or "local")
-    morning.ask_for(project_dir, name, slug, to, locale)
+    user, answer = _mailed(slug, request)
+    to, name = _send_now(slug, body.to, request, conn, user), str(user.get("username") or "local")
+    morning.ask_for(_get_project_dir(), name, slug, to, _locale(request))
     log_audit(conn, user=name, action="answer_mailed", resource=f"answer:{slug}", detail=f"every morning to {to}",
               ip_address=request.client.host if request.client else None)
     return _morning(slug, answer, user)
+
+
+@router.post("/api/simple/answers/{slug}/morning/now")
+def send_morning_now(slug: str, body: MorningRequest, request: Request, conn: DbConn) -> dict:
+    """Send the answer to this address once, as it would come in the morning."""
+    from havn.engine.audit import log_audit
+
+    user, _ = _mailed(slug, request)
+    to = _send_now(slug, body.to, request, conn, user)
+    log_audit(conn, user=str(user.get("username") or "local"), action="answer_mailed", resource=f"answer:{slug}", detail=f"once to {to}",
+              ip_address=request.client.host if request.client else None)
+    return {"to": to}
 
 
 @router.delete("/api/simple/answers/{slug}/morning")
@@ -1136,7 +1214,7 @@ def stop_morning(slug: str, request: Request) -> dict:
     user = _require_permission(request, "write")
     from havn.engine.wizard import answers, morning
 
-    if not answers.valid_slug(slug):
+    if slug != morning.YESTERDAY and not answers.valid_slug(slug):
         raise HTTPException(404, "Answer not found")
     morning.stop(_get_project_dir(), str(user.get("username") or "local"), slug)
     return {"on": None}
@@ -1148,10 +1226,13 @@ def list_morning(request: Request) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
     from havn.engine.wizard import answers, morning
-    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.copy import pick, t
 
     titles = {a["slug"]: pick(a.get("title"), _locale(request)) for a in answers.list_answers(_get_project_dir())}
-    return {"mail": [{"slug": w["slug"], "title": titles[w["slug"]], "to": w["to"], "sent": w.get("sent"), "problem": w.get("problem")}
+    if morning.sells_by_the_day(_get_project_dir()):
+        titles[morning.YESTERDAY] = t("morning.sales_shop", _locale(request))
+    return {"set_up": morning.is_set_up(_get_config()) and _has(user, "write"), "yesterday": morning.YESTERDAY in titles,
+            "mail": [{"slug": w["slug"], "title": titles[w["slug"]], "to": w["to"], "sent": w.get("sent"), "problem": w.get("problem")}
                      for w in morning.wanted(_get_project_dir()) if w["user"] == str(user.get("username") or "local") and w["slug"] in titles]}
 
 
@@ -1655,14 +1736,93 @@ def simple_settings(request: Request, conn: DbConn) -> dict:
     if not _has(user, "manage_users"):
         return {"can_manage": False, "logins": _get_auth_enabled()}
     from havn.engine.auth import list_users
+    from havn.engine.no_python import is_no_python
     from havn.engine.wizard.access import is_simple_only
     from havn.engine.wizard.config import provider_name
 
     may = {role: what for what, role in MAY.items()}
-    people = [{"username": u["username"], "name": u["display_name"], "may": may.get(u["role"], "see"), "simple_only": is_simple_only(u)}
+    people = [{"username": u["username"], "name": u["display_name"], "may": may.get(u["role"], "see"), "simple_only": is_simple_only(u),
+               "code": not (is_simple_only(u) or is_no_python(u))}
               for u in list_users(conn)]
     return {"can_manage": True, "logins": _get_auth_enabled(), "people": people,
             "model": provider_name(_get_config()), "usage": simple_usage(request, conn)}
+
+
+class MailRequest(BaseModel):
+    kind: str = Field(max_length=20)
+    address: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=500)
+    host: str | None = Field(default=None, max_length=253)
+    port: int | None = Field(default=None, ge=1, le=65535)
+
+
+@router.get("/api/simple/settings/mail")
+def get_mail(request: Request) -> dict:
+    """The mail account e-mail is sent from, without its password."""
+    _require_enabled()
+    _require_permission(request, "manage_users")
+    from havn.engine.wizard import mailing
+
+    return mailing.state(_get_config())
+
+
+@router.put("/api/simple/settings/mail")
+def set_mail(body: MailRequest, request: Request, conn: DbConn) -> dict:
+    """Send e-mail from this account from now on. A trial goes to the account itself first, and nothing is kept when it is not taken."""
+    _require_enabled()
+    user = _require_permission(request, "manage_users")
+    from havn.engine.audit import log_audit
+    from havn.engine.reports import ReportError, validate_recipients
+    from havn.engine.wizard import mailing
+    from havn.server.deps import _clear_config_cache
+
+    try:
+        (address,) = validate_recipients({"email": [body.address.strip()]})["email"]
+        # Google shows an app password in groups with spaces between them.
+        smtp = mailing.account(body.kind, address, "".join(body.password.split()) if body.kind == "gmail" else body.password, body.host, body.port)
+    except (ReportError, ValueError) as e:
+        raise HTTPException(400, str(e)) from None
+    if problem := mailing.trial(smtp, address, _company(), _locale(request)):
+        raise HTTPException(502, problem)
+    try:
+        mailing.keep(_get_project_dir(), smtp)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    _clear_config_cache()
+    log_audit(conn, user=str(user.get("username") or "local"), action="mail_account_set", resource="reports.smtp", detail=f"{address} at {smtp.host}",
+              ip_address=request.client.host if request.client else None)
+    return mailing.state(_get_config())
+
+
+@router.post("/api/simple/settings/mail/trial")
+def try_mail(request: Request) -> dict:
+    """Send a trial to the account e-mail is sent from."""
+    _require_enabled()
+    _require_permission(request, "manage_users")
+    from havn.engine.wizard import mailing
+
+    config = _get_config()
+    if not (now := mailing.state(config))["set_up"]:
+        raise HTTPException(409, "Email is not set up here")
+    if problem := mailing.trial(config.reports.smtp, now["address"], _company(), _locale(request)):
+        raise HTTPException(502, problem)
+    return {"to": now["address"]}
+
+
+@router.delete("/api/simple/settings/mail")
+def forget_mail(request: Request, conn: DbConn) -> dict:
+    """Send no e-mail from here any more."""
+    _require_enabled()
+    user = _require_permission(request, "manage_users")
+    from havn.engine.audit import log_audit
+    from havn.engine.wizard import mailing
+    from havn.server.deps import _clear_config_cache
+
+    mailing.forget(_get_project_dir())
+    _clear_config_cache()
+    log_audit(conn, user=str(user.get("username") or "local"), action="mail_account_removed", resource="reports.smtp",
+              ip_address=request.client.host if request.client else None)
+    return mailing.state(_get_config())
 
 
 class LogoRequest(BaseModel):
@@ -1706,11 +1866,12 @@ def simple_rules(request: Request, conn: DbConn) -> dict:
     from havn.engine import locked_months
     from havn.engine.dashboards.windows import workspace_today
     from havn.engine.governance.viewer import on_page
+    from havn.engine.git import is_git_repo
     from havn.engine.wizard import house, rules
 
     project_dir = _get_project_dir()
     return {**rules.load(project_dir), "accounts": rules.accounts(conn, project_dir, on_page(user)),
-            "can_change": _has(user, "write"), "can_manage": _has(user, "manage_users"), "house": house.load(project_dir), "other_weeks": rules.other_weeks(project_dir, _locale(request)),
+            "can_change": _has(user, "write"), "can_manage": _has(user, "manage_users"), "house": house.load(project_dir), "in_git": is_git_repo(project_dir), "other_weeks": rules.other_weeks(project_dir, _locale(request)),
             "locked": locked_months.described(conn, workspace_today(_get_config()))}
 
 
@@ -1752,6 +1913,8 @@ class HouseRequest(BaseModel):
     plan_first: bool | None = None
     #: The invoice a payment is counted against: the one it was posted on, or the customer's oldest.
     payments: str | None = Field(default=None, max_length=20)
+    #: A saved answer is committed, where the project has a Git repository.
+    commit_answers: bool | None = None
 
 
 @router.put("/api/simple/settings/house")
@@ -1767,6 +1930,9 @@ def save_house(body: HouseRequest, request: Request):
     from havn.server.deps import _get_shared_conn
 
     changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        # A setting there is no longer changes nothing.
+        return house.load(_get_project_dir())
     before = house.load(_get_project_dir())["payments"]
     if changes.get("payments", before) != before:
         changes["payments_changed"] = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

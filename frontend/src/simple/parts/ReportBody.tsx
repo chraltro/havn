@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { agreed, heldText, movedAt } from "../summary";
+import { agreed, heldText, movedAt, saidAlready } from "../summary";
 import { spanText } from "../../charts/format";
 import TimeChart from "../../charts/TimeChart";
 import { PrintedSize } from "../../charts/useSize";
@@ -24,7 +24,7 @@ import Samples from "./Samples";
 import ReportEnd from "./ReportEnd";
 import ReportTune, { type Tune } from "./ReportTune";
 import TableScroll from "./TableScroll";
-import { TileBody } from "./Tile";
+import { TileBody, TileNotes } from "./Tile";
 
 const CAPTION: Record<string, StringId> = {
   month: "report.chart_month",
@@ -245,6 +245,7 @@ function Budget({ section, budget, name }: { section: ReportSection; budget: Non
           </tbody>
         </table>
       </TableScroll>
+      {budget.note && <p className="sv-small sv-hint">{budget.note}</p>}
       {!follows(actual, budget.value, unit, how) && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
     </>
   );
@@ -431,6 +432,7 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
           <>
             {!section.dated && !together && <p className="sv-small">{t("report.tile_undated")}</p>}
             <TileBody tile={section.tile} />
+            <TileNotes tile={section.tile} />
             {section.tile.form === "table" && !!section.numbers && <p className="sv-tile-note">{t("report.rest_at_end")}</p>}
           </>
         ) : section.figure_off ? (
@@ -438,7 +440,7 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
         ) : value === null ? (
           <p className="sv-cap">{asOf ? t("table.empty") : t("report.no_figure", { period: span(locale, about) })}</p>
         ) : section.opening ? (
-          <Opening of={section.opening} label={section.title} page />
+          <Opening of={section.opening} label={section.title} />
         ) : (
           <p className={first ? "sv-figure sv-named" : "sv-figure"}>
             {first ? (
@@ -451,11 +453,11 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
               say(value)
             )}
             {first ? (
-              <small> {[[section.called, say(first.value)].filter(Boolean).join(" "), when, section.among].filter(Boolean).join(", ")}</small>
+              <small> {[[section.called, say(first.value)].filter(Boolean).join(" "), when && !saidAlready([section.called ?? ""], when) && when, section.among].filter(Boolean).join(", ")}</small>
             ) : (
               <>
                 {section.called && <small> {section.called}</small>}
-                {when && <small> {when}</small>}
+                {when && !saidAlready([section.called ?? ""], when) && <small> {when}</small>}
               </>
             )}
           </p>

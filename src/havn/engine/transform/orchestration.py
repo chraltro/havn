@@ -19,6 +19,7 @@ from havn.engine.holds import held
 from havn.engine.other_dialects import with_hint
 from havn.engine.unbuilt import not_built_yet
 from havn.engine.pipeline_alerts import send_assertion_alert
+from havn.engine.run_origin import stop_asked
 
 from .bind import with_file_line
 from .config_checks import ConfigValueError, check_config_values
@@ -35,20 +36,19 @@ from .discovery import (
     discover_models,
 )
 from .execution import (
+    STOPPED,
+    _checked,
     _execute_single_model,
     _log_build,
+    _profiled,
     _record_ephemeral,
+    _stopped,
     execute_model,
 )
 from .microbatch import BatchRange
 from .snapshot_model import snapshot_settings_for
 from .models import ModelResult, SQLModel
-from .quality import (
-    _save_assertions,
-    _save_profile,
-    profile_model,
-    run_assertions,
-)
+from .quality import _save_assertions
 
 console = HavnConsole()
 logger = logging.getLogger("havn.transform")
@@ -428,6 +428,7 @@ def build_one_model(
     profile: bool = True,
     echo: bool = True,
     assertion_alerts: bool = True,
+    cancel: threading.Event | None = None,
 ) -> ModelOutcome:
     """Build one model the way ``havn transform`` does.
 
@@ -452,11 +453,20 @@ def build_one_model(
     That is safe as long as a model is only built once its parents have
     finished: this function writes only its own model's entries and reads its
     parents', each with a single dict or set operation.
+
+    ``cancel`` stops the build where it is; by default that of the operation
+    this thread is part of (:func:`havn.engine.run_origin.stop_asked`). The
+    statement in flight is rolled back, the outcome is ``"cancelled"``, and
+    nothing below the model builds in this run.
     """
     say = console.print if echo else _silent
+    cancel = cancel or stop_asked()
     if model.full_name in results:
         # Already handled (e.g. policy-denied before the run).
         return ModelOutcome(results[model.full_name])
+    if cancel is not None and cancel.is_set():
+        results[model.full_name] = "cancelled"
+        return ModelOutcome("cancelled", error="Stopped before it started")
     # A parent rebuilt in this run (new data in an incremental or
     # snapshot, a block lifted) means this model's inputs moved even
     # though its SQL did not, so it is rebuilt too: that is how new data
@@ -490,6 +500,14 @@ def build_one_model(
     py_output: list[str] = []
 
     def failed(e: Exception) -> ModelOutcome:
+        if _stopped(e, cancel):
+            if log_runs:
+                log_run(conn, "transform", model.full_name, "cancelled", error=STOPPED,
+                        log_output="".join(py_output) or None, pipeline_run_id=pipeline_run_id)
+            say(f"  [yellow]stop[/yellow]  {label}: {STOPPED}")
+            results[model.full_name] = "cancelled"
+            blocked.add(model.full_name)
+            return ModelOutcome("cancelled", error=STOPPED)
         why = with_file_line(with_hint(not_built_yet(str(e), model.query, model.path), model.query), model.query)
         if log_runs:
             log_run(
@@ -566,6 +584,7 @@ def build_one_model(
                 run_id=pipeline_run_id,
                 query_rewriter=query_rewriter,
                 python_output=py_output,
+                cancel=cancel,
             )
             probe.done(duration_ms, row_count)
         _update_state(conn, model, duration_ms, row_count)
@@ -599,7 +618,7 @@ def build_one_model(
         # if model.grain is set — both are evaluated by run_assertions).
         assertion_results = []
         if assertions and (model.assertions or model.grain):
-            assertion_results = run_assertions(conn, model)
+            assertion_results = _checked(conn, model, cancel)
             _save_assertions(conn, model, assertion_results)
         if log_runs:
             _log_build(
@@ -627,11 +646,11 @@ def build_one_model(
 
         # Auto-profile for tables
         if profile and model.materialized in ("table", "incremental", "snapshot"):
-            prof = profile_model(conn, model)
-            _save_profile(conn, model, prof)
-            if run_profiles is not None:
-                run_profiles[model.full_name] = prof
-            _print_null_warning(say, prof)
+            prof = _profiled(conn, model, cancel)
+            if prof is not None:
+                if run_profiles is not None:
+                    run_profiles[model.full_name] = prof
+                _print_null_warning(say, prof)
 
         results[model.full_name] = "built"
         return ModelOutcome("built", duration_ms, row_count, assertion_results=assertion_results)
@@ -809,7 +828,9 @@ def detect_run_anomalies(
             anomalies = without_figures(conn, anomalies, project_dir)
             for a in anomalies:
                 console.print(
-                    f"         [yellow]anomaly[/yellow]  {a.model}: {a.message} (z={a.z_score})"
+                    ("         [red]lost values[/red]" if a.metric.startswith("empty(") else "         [yellow]anomaly[/yellow]")
+                    + f"  {a.model}: {a.message}"
+                    + (f" (z={a.z_score})" if a.z_score is not None else "")
                 )
             # Send alerts if configured
             try:
@@ -1099,6 +1120,7 @@ def _run_transform_parallel(
                     db_config, project_dir, pipeline_run_id,
                     batch_range, query_rewriter,
                     upstream_built=_parent_built(model, results),
+                    cancel=stop_asked(),
                 ): model
                 for model in tier
             }
@@ -1110,7 +1132,7 @@ def _run_transform_parallel(
             _report_worker_result(model_map.get(model_name), model_name, model_result)
 
             results[model_name] = model_result.status
-            if model_result.status in ("error", "assertion_failed"):
+            if model_result.status in ("error", "assertion_failed", "cancelled"):
                 failed_models.add(model_name)
             if model_result.status == "assertion_failed" and assertion_alerts:
                 send_assertion_alert(project_dir, model_name, model_result.assertions, conn)

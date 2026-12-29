@@ -192,7 +192,7 @@ def test_nothing_hidden_or_secret_leaves(project, provider, fake_source, caplog,
     places["ai_calls"] = json.dumps([[str(v) for v in row] for row in ai_rows])
     fmt = logging.Formatter("%(name)s %(message)s")
     places["log"] = "\n".join(fmt.format(r) for r in caplog.records)
-    assert len(ai_rows) == 11
+    assert len(ai_rows) == 13, "two of them read a plan for hidden columns"
 
     found = [(where, needle) for where, text in places.items() for needle in forbidden if needle in text]
     assert not found, found

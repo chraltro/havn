@@ -3,6 +3,7 @@ import { s } from "./styles";
 import { PlanJobsTab } from "./PlanJobsTab";
 import StartsList from "./StartsList";
 import { JobResultsTab } from "./JobResultsTab";
+import PlannedNotRun from "../PlannedNotRun";
 
 /* =====================================================================
  * OrchestrationPanel — Plan Jobs (with inline row form, cron wizard,
@@ -37,6 +38,7 @@ export default function OrchestrationPanel({ showConfirm, onOpenFile }) {
           ))}
         </div>
       </div>
+      <PlannedNotRun />
       {subTab === "plan-jobs" && <PlanJobsTab onOpenFile={onOpenFile} onSwitchToResults={() => setSubTab("job-results")} showConfirm={showConfirm} />}
       {subTab === "starts" && <div style={{ padding: 16 }}><StartsList /></div>}
       {subTab === "job-results" && <JobResultsTab showConfirm={showConfirm} />}

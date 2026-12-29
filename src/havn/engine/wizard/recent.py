@@ -8,7 +8,7 @@ from typing import Callable
 #: So many are told, the newest first.
 MOST = 30
 #: Where an answer that is not saved waits.
-READY = ("result", "swap")
+READY = ("proposal", "result", "swap")
 
 
 def asked(project_dir: Path, user: str, locale: str, about: Callable) -> list[dict]:

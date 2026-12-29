@@ -27,6 +27,8 @@ export function readsOf(route: Route, locale: Locale): Read[] {
       const front = lastFront();
       return [home, list, ...(front ? [board(front)] : [])];
     }
+    case "answers":
+      return [home];
     case "dashboards":
       return [list];
     case "dashboard":

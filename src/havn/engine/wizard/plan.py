@@ -30,8 +30,8 @@ _LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "ri
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
-ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered", "drop",
-                 "window")
+ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered", "divided",
+                 "window", "opens", "fixed_time")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat", "scope")
 _LINK_TEXTS = ("rows", "finds")
@@ -277,7 +277,7 @@ def _groups_typed_twice(sql_files: list[dict]) -> list[str]:
 def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     """Every way ``plan`` breaks the rules; empty when it may be built."""
     from havn.engine.changesets.store import ChangeSetError, check_path
-    from havn.engine.wizard import dropping
+    from havn.engine.wizard import splitting
     from havn.engine.wizard.compare import problems as comparison_problems
     from havn.engine.wizard.library import same_content
 
@@ -401,7 +401,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
             counted = any(_COUNT_DISTINCT_RE.search(a) for a in firm)
             if not (unique or counted or parse_grain(content)):
                 out.append(failure("plan_gold_asserts", f"{path} needs a uniqueness check on its grain: "
-                                                        "@assert unique(col) or @grain a, b."))
+                                                        "@grain col, or @grain a, b for several columns."))
 
     for f in files:
         path = str(f.get("path") or "")
@@ -477,7 +477,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         out.append(failure("plan_answer", "answer.scope must be a few words, at most 60 characters."))
     if answer.get("balance") not in (None, True, False):
         out.append(failure("plan_answer", "answer.balance must be true or false."))
-    out += [failure("plan_answer", p) for p in dropping.problems(answer.get("drop"), spec_metrics, dims)]
+    out += [failure("plan_answer", p) for p in splitting.problems(answer)]
     if _bad_range(answer.get("range")):
         out.append(failure("plan_answer", "answer.range must be {min, max}: numbers or null, with min below max."))
     if answer.get("period") is not None:
@@ -561,9 +561,23 @@ def _gold_columns(plan: dict, metric: Any) -> list[str]:
     return _selected_names(sql_body(str(gold.get("content") or "")))
 
 
+_UNIQUE_LINE = re.compile(r"^@assert unique\(\s*(\w+)\s*\)[ \t]*$", re.MULTILINE)
+
+
+def with_grain(content: str) -> str:
+    """The model's text with ``@grain x`` for its first ``@assert unique(x)``, which checks the same and also says what
+    one row is. With a grain already, only the check that repeats it goes."""
+    from havn.engine.sql_analysis import parse_grain
+
+    grain = parse_grain(content)
+    if grain:
+        return _UNIQUE_LINE.sub(lambda m: "" if [m[1]] == grain else m[0], content) if len(grain) == 1 else content
+    return _UNIQUE_LINE.sub(r"@grain \1", content, count=1)
+
+
 def tidy(plan: dict, project_dir: Path) -> dict:
-    """The plan with its SQL written the way the project's own ``.sqlfluff`` wants it. A file that is on disk to the
-    letter stays as it is."""
+    """The plan with its SQL written the way the project's own ``.sqlfluff`` wants it, and the grain of a model said
+    as one. A file that is on disk to the letter stays as it is."""
     from havn.engine.wizard.library import same_content
     from havn.lint.linter import tidied
 
@@ -574,7 +588,7 @@ def tidy(plan: dict, project_dir: Path) -> dict:
         on_disk = project_dir / path
         if on_disk.is_file() and same_content(on_disk.read_text(encoding="utf-8"), content):
             return f
-        return {**f, "content": tidied(content, project_dir)}
+        return {**f, "content": tidied(with_grain(content), project_dir)}
 
     return {**plan, "files": [one(f) for f in plan["files"]]} if isinstance(plan.get("files"), list) else plan
 
@@ -821,12 +835,10 @@ def nothing_strict(plan: dict) -> list[str]:
 #: A column that holds the code or number of a thing: ``customer_id``, ``org_number``.
 _CODE = re.compile(r"^(.*?)_?(id|no|nr|num|number|nummer|code|kode|sku)$")
 _NAME = re.compile(r"^(.+)_(name|navn)$")
-#: What a person knows by name. A list of invoices is known by its numbers.
-_THINGS = ("customer", "client", "kunde", "supplier", "vendor", "leverandor", "product", "item", "produkt", "vare", "employee", "ansatt")
 
 
 def names_left_out(plan: dict, ctx: PlanContext, hidden: Iterable[tuple[str, str]] = ()) -> list[str]:
-    """The lists of customers, suppliers, products or employees that show a code and not the name the same table has.
+    """The lists that show the code or number of a thing, and not the name the same source has for it.
 
     ``hidden`` are the columns nobody who reads the answer may see.
     """
@@ -841,20 +853,29 @@ def names_left_out(plan: dict, ctx: PlanContext, hidden: Iterable[tuple[str, str
     for dim, origins in from_.items():
         for table, column in sorted(origins):
             code = _CODE.match(column)
-            thing = code and next((x for x in _THINGS if x in code[1] or (x in table and not code[1].endswith(("invoice", "order", "voucher")))), None)
-            if not thing:
+            if not code or not code[1]:
                 continue
             # The name can stand in the register while the code comes from the invoices.
-            registers = [t for t, has in sorted(known.columns.items()) if t != table and thing in t and column in has
+            registers = [t for t, has in sorted(known.columns.items()) if t != table and column in has
                          and known.source_of.get(t) == known.source_of.get(table)]
             at, name = next(((t, c) for t in (table, *registers) for c in sorted(known.columns.get(t, set()))
-                             if c == thing or ((m := _NAME.match(c)) and thing in m[1])), (table, None))
+                             if (m := _NAME.match(c)) and m[1] == code[1]), (table, None))
             if name and (at, name) not in hidden and not any(c == name for o in from_.values() for _, c in o):
                 out.append(f"the answer lists by {dim} and leaves out {name}, which {at} has: carry it through the models, declare it as a "
                            f"dimension of every metric in the answer and put it first in spec.dimensions, with a label. Its values may be "
                            f"hidden from you; the people who read the answer see them.")
                 break
     return out[:1]
+
+
+def sentences(plan: dict) -> list[str]:
+    """What ``plan`` says in words, a sentence at a time."""
+    answer = plan.get("answer") or {}
+    said: list[str] = []
+    for value in (plan.get("summary"), plan.get("caveat"), answer.get("caveat"), plan.get("assumptions"), plan.get("steps")):
+        for one in value.values() if isinstance(value, dict) else [value]:
+            said += [str(x) for x in (one if isinstance(one, list) else [one]) if x]
+    return list(dict.fromkeys(s for text in said for s in re.split(r"(?<=[.!?])\s+", text) if s))
 
 
 def with_links(plan: dict, ctx: PlanContext, locale: str) -> dict:
@@ -974,9 +995,6 @@ def column_labels(answer: dict, locale: str) -> dict[str, str]:
     from havn.engine.wizard.copy import pick
 
     said = {str(k).lower(): str(v).strip() for k, v in (pick(answer.get("labels"), locale) or {}).items() if str(v or "").strip()}
-    from havn.engine.wizard import dropping
-
-    said.update(dropping.labels(answer, said, locale))
     # The second number of a name ("loss_2") is still a loss in the table it is counted in.
     return {**{re.sub(r"_\d+$", "", k): v for k, v in said.items()}, **said}
 
@@ -1003,11 +1021,10 @@ def caveat(answer: dict, locale: str, *, as_planned: bool = False) -> str | None
     The period of the number stands beside it wherever it is shown, so what the caveat says of that is only for the
     one who reads the plan (``as_planned``).
     """
-    from havn.engine.wizard import in_order
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.fixed_dates import without_the_period
 
-    said = in_order.without(pick(answer.get("caveat"), locale))
+    said = str(pick(answer.get("caveat"), locale) or "").strip()
     return (said if as_planned else without_the_period(said)) or None
 
 

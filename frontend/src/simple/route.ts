@@ -3,6 +3,8 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { page: "home" }
   | { page: "wizard"; id: string }
+  /** Every saved answer, by name. */
+  | { page: "answers" }
   | { page: "answer"; slug: string }
   | { page: "sources"; source: string | null }
   | { page: "settings" }
@@ -26,6 +28,8 @@ export type Route =
   | { page: "links" }
   /** What the company has decided for all its numbers. */
   | { page: "rules" }
+  /** The mail account e-mail is sent from. */
+  | { page: "mail" }
   | { page: "missing" };
 
 function decode(part: string): string | null {
@@ -42,6 +46,7 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (parts.length === 1 && parts[0] === "sources") {
     return { page: "sources", source: new URLSearchParams(search).get("columns") };
   }
+  if (parts.length === 1 && parts[0] === "answers") return { page: "answers" };
   if (parts.length === 1 && parts[0] === "settings") return { page: "settings" };
   if (parts.length === 1 && parts[0] === "new-password") return { page: "new-password" };
   if (parts.length === 1 && parts[0] === "figure") return { page: "figure", to: new URLSearchParams(search).get("to") };
@@ -65,6 +70,7 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (parts.length === 1 && parts[0] === "data") return { page: "data_use" };
   if (parts.length === 1 && parts[0] === "links") return { page: "links" };
   if (parts.length === 1 && parts[0] === "rules") return { page: "rules" };
+  if (parts.length === 1 && parts[0] === "mail") return { page: "mail" };
   if (parts.length === 1 && parts[0] === "share") {
     const asked = new URLSearchParams(search);
     const kind = (["answer", "dashboard", "report"] as const).find((k) => asked.get(k));

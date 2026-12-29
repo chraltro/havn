@@ -27,6 +27,14 @@ describe("DiffPanel", () => {
     expect(screen.getByText("Schema Changes")).toBeInTheDocument();
   });
 
+  it("asks for each of its three ways by the name the server knows", async () => {
+    const api = { runDiff: vi.fn().mockResolvedValue([]) };
+    render(<DiffPanel api={api} addOutput={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Full database" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run diff comparison" }));
+    await vi.waitFor(() => expect(api.runDiff).toHaveBeenCalledWith(null, null, false, "all"));
+  });
+
   it("names a model whose counts are kept back, and shows dashes when its columns changed", async () => {
     const kept = { total_before: null, total_after: null, added: null, removed: null, modified: null, counts_withheld: true };
     const changed = [{ column: "phone", change_type: "added", old_type: "", new_type: "VARCHAR" }];

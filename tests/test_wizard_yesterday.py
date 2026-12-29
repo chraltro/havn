@@ -61,26 +61,22 @@ POINTS = [(SUNDAY - dt.timedelta(weeks=n), v) for n, v in enumerate([13_545, 38_
 
 
 def test_a_day_is_held_against_the_same_day_of_the_week():
-    assert yesterday.usual(POINTS, SUNDAY, "kr", "nb").replace("\u00a0", " ") == "24 955 kr mindre enn en vanlig søndag."
+    assert yesterday.usual(POINTS, SUNDAY, "kr", "nb").replace("\u00a0", " ") == "24 955 kr mindre enn en vanlig søndag. Forrige søndag: 38 000 kr."
     more = [(SUNDAY, 50_000), *POINTS[1:]]
-    assert yesterday.usual(more, SUNDAY, "kr", "en").replace("\u00a0", " ").endswith("more than a usual Sunday.")
-    assert yesterday.usual([(SUNDAY, 38_100), *POINTS[1:]], SUNDAY, "kr", "nb") == "Som en vanlig søndag."
+    assert yesterday.usual(more, SUNDAY, "kr", "en").replace("\u00a0", " ").split(". ")[0].endswith("more than a usual Sunday")
+    assert yesterday.usual([(SUNDAY, 38_100), *POINTS[1:]], SUNDAY, "kr", "nb").startswith("Som en vanlig søndag.")
     assert yesterday.usual(POINTS[:4], SUNDAY, "kr", "nb") is None, "three Sundays are too few"
     # A Sunday between others with nothing on it is a day nothing was sold.
     assert yesterday.usual([POINTS[0], POINTS[2], POINTS[4], (SUNDAY - dt.timedelta(weeks=5), 1)], SUNDAY, "kr", "nb") is not None
 
 
-def test_sales_say_whose_they_are_where_there_are_two(loaded, monkeypatch):
+def test_a_number_says_which_system_it_is_from_where_there_are_two(loaded, monkeypatch):
     root, _ = loaded
-    assert yesterday.whose(root, ["bronze.acc_invoice"], "Salg per dag", "nb") == "i regnskapet"
-    assert yesterday.whose(root, ["landing.shop_orders"], "Salg per dag", "nb") == "i nettbutikken"
-    assert yesterday.whose(root, ["landing.shop_orders"], "Salg per dag i nettbutikken", "nb") is None, "the title says it"
-    assert yesterday.whose(root, ["landing.invoices"], "Lønn per måned", "nb") is None, "it is not about sales"
-    assert yesterday.whose(root, ["landing.invoices", "landing.shop_orders"], "Salg per dag", "nb") is None
-    columns = {"bronze.shop_order": {"order_date", "amount_ex_vat"}, "bronze.acc_invoice": {"invoice_date", "amount_ex_vat"}}
-    assert yesterday.for_model(root, columns)["table"] == "bronze.shop_order"
+    assert yesterday.whose(root, ["bronze.acc_invoice"], "nb") == "i regnskapet"
+    assert yesterday.whose(root, ["landing.shop_orders"], "nb") == "i nettbutikken"
+    assert yesterday.whose(root, ["landing.invoices", "landing.shop_orders"], "nb") is None
     monkeypatch.setattr(yesterday, "sources_of", lambda project_dir: SOURCES[1:])
-    assert yesterday.whose(root, ["bronze.acc_invoice"], "Salg per dag", "nb") is None and yesterday.for_model(root, columns) is None
+    assert yesterday.whose(root, ["bronze.acc_invoice"], "nb") is None
 
 
 LOADS = """db.execute("CREATE SCHEMA IF NOT EXISTS landing")
@@ -110,13 +106,45 @@ def test_one_press_loads_every_source_that_lacks_yesterday_and_says_what_was_sol
     late = {"day": "2026-12-28", "sources": ["shop", "books"], "at": None}
     monkeypatch.setattr(yesterday, "missing", lambda *a, **k: late)
     home = c.get("/api/simple/home").json()
-    assert home.get("late") == late, home
+    assert home.get("late") == {**late, "loading": False, "starts": False}, home
     body = c.post("/api/wizard/sessions", json={"kind": "load_source", "locale": "nb"}).json()
     jobs.wait(body["session"]["id"])
     step = c.get(f"/api/wizard/sessions/{body['session']['id']}").json()["step"]
     assert step["state"] == "loaded", step
     text = step["props"]["text"].replace("\u00a0", " ")
-    assert "Salget i nettbutikken" in text and "48 665 kr" in text and "58 215 kr" in text and "rader" not in text
+    assert "Salget i nettbutikken" in text and "48 665 kr" in text and "58 215" not in text and "rader" not in text
     monkeypatch.setattr(yesterday, "missing", lambda *a, **k: None)
     assert c.post("/api/wizard/sessions", json={"kind": "load_source"}).status_code == 404, "nothing is late"
     reset_shared_conn()
+
+
+def test_a_source_that_loads_by_itself_is_loaded_once_when_somebody_opens_the_page(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from havn.engine.wizard import loading_times
+
+    jobs = {"shop": SimpleNamespace(name="simple-shop", enabled=True, schedules=["0 6 * * *"], cron=None),
+            "books": SimpleNamespace(name="simple-books", enabled=True, schedules=[], cron=None)}
+    monkeypatch.setattr("havn.engine.ingest_sources.project_sources", lambda project_dir: {n: {"script": n} for n in jobs})
+    monkeypatch.setattr(loading_times, "_jobs", lambda project_dir, script: [jobs[script]])
+    assert loading_times.on_opening(tmp_path, ["shop", "books"], "2026-12-29") == ["simple-shop"], "the books are loaded when somebody asks"
+    loading_times.was_opened(tmp_path, ["shop"], "2026-12-29")
+    assert loading_times.on_opening(tmp_path, ["shop"], "2026-12-29") == [] and loading_times.on_opening(tmp_path, ["shop"], "2026-12-30") == ["simple-shop"]
+
+
+def test_one_sale_for_the_day_and_what_the_books_differ_by_is_named(tmp_path, monkeypatch):
+    import duckdb
+
+    monkeypatch.setattr(yesterday, "sources_of", lambda project_dir: SOURCES)
+    conn = duckdb.connect()
+    conn.execute("""
+        CREATE SCHEMA bronze;
+        CREATE TABLE bronze.shop_order AS SELECT * FROM (VALUES ('1', '11', DATE '2026-12-28', 44000.0), ('2', '12', DATE '2026-12-28', 4665.0), ('3', '10', DATE '2026-12-27', 13545.0))
+            t(order_id, invoice_number, order_date, amount_ex_vat);
+        CREATE TABLE bronze.acc_invoice AS SELECT * FROM (VALUES ('11', DATE '2026-12-28', 44000.0), ('10', DATE '2026-12-28', 13545.0), ('99', DATE '2026-12-28', 2000.0))
+            t(invoice_number, invoice_date, amount_ex_vat)""")
+    said = yesterday.newest(conn, tmp_path, {"username": "a", "role": "admin"}, ["shop", "books"], TODAY, "nb").replace("\u00a0", " ").replace(" kr", "")
+    assert said == ("Salget i nettbutikken 28. desember: 48 665. I regnskapet står det 59 545 den dagen: 2 000 er solgt utenom nettbutikken, "
+                    "13 545 gjelder ordre fra en annen dag og 4 665 er ikke fakturert ennå.")
+    # And it adds up.
+    assert 48_665 + 2_000 + 13_545 - 4_665 == 59_545

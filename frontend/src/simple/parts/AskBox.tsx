@@ -6,6 +6,7 @@ import type { Known } from "../start";
 import Button from "./Button";
 import Disclosure from "./Disclosure";
 import Heading from "./Heading";
+import Link from "./Link";
 import Mark from "./Mark";
 import Sentence from "./Sentence";
 
@@ -13,6 +14,8 @@ interface Props {
   /** One with `ask` is asked in those words; the others are ready to be calculated. */
   ready: { id: string; text: string; ask?: string }[];
   busy: boolean;
+  /** Given to somebody who has not asked anything before: whether it is Claude who gets the question. */
+  first?: boolean;
   /** Said under the heading, before there is any answer to look at. */
   lead?: string;
   /** Another way to a number, for those who use it. */
@@ -43,7 +46,7 @@ export function Waits({ onTakeBack }: { onTakeBack?: () => void }) {
 }
 
 /** The question first: typed, or one of the ready ones. */
-export default function AskBox({ ready, busy, lead, children, before, onAsk, waiting, onTakeBack }: Props) {
+export default function AskBox({ ready, busy, first, lead, children, before, onAsk, waiting, onTakeBack }: Props) {
   const { t } = useCopy();
   const [text, setText] = useState(() => (waiting && "text" in waiting.ask ? waiting.ask.text : ""));
   const [empty, setEmpty] = useState(false);
@@ -93,6 +96,14 @@ export default function AskBox({ ready, busy, lead, children, before, onAsk, wai
           {t("ask.send")}
         </Button>
       </form>
+      {first !== undefined && (
+        <p className="sv-small sv-hint">
+          {t(first ? "ask.sent" : "ask.sent_other")}{" "}
+          <Link className="sv-textlink" href="/simple/data">
+            {t("ask.sent_more")}
+          </Link>
+        </p>
+      )}
       {waiting && <Waits onTakeBack={onTakeBack} />}
       {empty && (
         <p className="sv-field-error" id={says} role="alert">
@@ -108,6 +119,7 @@ export default function AskBox({ ready, busy, lead, children, before, onAsk, wai
         <div className={before ? "sv-ask-before" : "sv-ask-before sv-ask-more"}>
           <Disclosure label={t(before ? "recent.title" : "ask.more")}>
             {before}
+            {before && ways.length > onPhone && <p className="sv-small sv-hint sv-ask-more">{t("ask.or")}</p>}
             {ways.length > onPhone && (
               <ul className="sv-ask-ready sv-ask-more" aria-label={t("ask.ready")}>
                 {ways.slice(onPhone)}

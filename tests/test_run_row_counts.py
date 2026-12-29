@@ -50,3 +50,31 @@ def test_a_run_is_compared_with_the_last_build_that_succeeded(project):
     by = {m["target"]: m for m in out}
     assert (by["gold.t"]["is_new"], by["gold.t"]["prev_rows_affected"], by["gold.t"]["rows_affected"]) == (False, 60, 61)
     assert by["gold.u"]["is_new"] is False
+
+
+def test_a_job_that_loads_first_is_compared_too(project):
+    """Its run has rows of two kinds, and the models were looked for among the loads."""
+    root, conn = project
+    for run in ("r1", "r2"):
+        log_run(conn, "ingest", "shop.py", "success", 5, 60, pipeline_run_id=run)
+        log_run(conn, "transform", "gold.t", "success", 5, 60, pipeline_run_id=run)
+        log_run(conn, "transform", "gold.v", "success", 5, None, pipeline_run_id=run)
+    log_run(conn, "transform", "gold.u", "success", 5, 1, pipeline_run_id="r2")
+    conn.execute("UPDATE _havn.run_log SET started_at = TIMESTAMP '2026-01-01' + INTERVAL (pipeline_run_id[2:]::INT) HOUR")
+    conn.close()
+    reset_shared_conn()
+    _clear_config_cache()
+    server_app.PROJECT_DIR, server_app.AUTH_ENABLED = root, False
+    got = TestClient(server_app.app).get("/api/history/runs/r2/comparison").json()
+    assert got["previous_run_id"] == "r1"
+    assert {m["target"]: m["is_new"] for m in got["models"]} == {"shop.py": False, "gold.t": False, "gold.v": False, "gold.u": True}
+
+
+def test_a_view_that_was_counted_as_0_before_has_no_count_in_perf(project):
+    from havn.engine.perf.store import model_history, slowest_models, trend
+
+    root, conn = project
+    run_transform(conn, root / "transform", project_dir=root)
+    conn.execute("UPDATE _havn.model_perf SET rows_out = 0 WHERE materialized = 'view'")
+    assert {m["model_path"]: m["last_rows"] for m in slowest_models(conn)} == {"gold.v": None, "gold.t": 60}
+    assert model_history(conn, "gold.v")[0]["rows_out"] is None and trend(conn, ["gold.v"])["gold.v"][0]["rows_out"] is None

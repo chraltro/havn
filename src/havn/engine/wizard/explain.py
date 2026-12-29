@@ -20,8 +20,8 @@ from __future__ import annotations
 import logging
 import re
 import secrets
-from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -197,20 +197,23 @@ def _year_before(day: date, grain: str) -> date | None:
 
 
 def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, locale: str, stand_ins,
-          today: date | None = None, until: date | None = None) -> tuple[dict, list[str]] | None:
+          today: date | None = None, until: date | None = None, about: str = "") -> tuple[dict, list[str]] | None:
     """The figures behind an answer as a model may have them, and the columns they came from.
 
     None when the figure itself may not be sent, or there is none. With
     ``until``, the first day after a closed period, nothing from that day on
-    is in them.
+    is in them. The lines that ``about`` names are in them wherever they stand in the list.
     """
     from havn.engine.ai.gate import result_rows
     from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
-    from havn.engine.wizard import answers, compare, small_groups
-    from havn.engine.dashboards.pictures import units_of
+    from havn.engine.wizard import answers, compare, small_groups, within
+    from havn.engine.dashboards.pictures import stands_at, units_of
     from havn.engine.wizard.plan import column_labels
     from havn.engine.wizard.reconcile import out_of_bounds
 
+    if until is None:
+        # Whoever asks, the figures are of the time the number on the page is of.
+        answer = within.put_on(conn, answer, metrics, user, locale, today=today)
     today = until or today or date.today()
     spec = QuerySpec.from_dict(answer["spec"])
     stops = min(str(x) for x in (spec.end, until) if x) if spec.end or until else None
@@ -243,6 +246,13 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
     whole = replace(spec, dimensions=[], order_by=[OrderTerm(grain)] if grain else [],
                     end=stops, limit=READ_PERIODS + 1 if grain else None)
     totals = read(compile_spec(whole, metrics), whole)
+    named = figures.day_of((answer.get("comparison") or {}).get("period") or answer.get("period")) if grain else None
+    named = compare.bucket(named, grain, metrics[names[0]].week_starts) if named else None
+    if named and totals and named not in {figures.day_of(r[0]) for r in totals.rows}:
+        # It is longer ago than the newest ones that are read.
+        ends = after(named, grain).isoformat()
+        whole = replace(whole, end=min(ends, stops) if stops else ends)
+        totals = read(compile_spec(whole, metrics), whole)
     seen = [m for m in names if totals and totals.shown(m) == "value"]
     if not totals or not totals.rows or names[0] not in seen:
         return None
@@ -253,11 +263,13 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
         return None
     asked = None
     if grain:
-        asked = max(by_day)
-        named = (answer.get("comparison") or {}).get("period") or answer.get("period")
-        if day := figures.day_of(named):
-            named_day = compare.bucket(day, grain, metrics[names[0]].week_starts)
-            asked = named_day if named_day in by_day else asked
+        newest = sorted(by_day, reverse=True)
+        asked = newest[compare.newest_whole(newest, grain, answer.get("window"), today,
+                                            stands=bool(stands_at(answer, metrics[names[0]], newest[0], grain)))]
+        if named and named not in by_day and until is None:
+            # The number on the page is of a period without figures, and a text about another one is no answer.
+            return None
+        asked = named if named in by_day else asked
 
     def of(metric: str, day: date | None) -> Decimal | None:
         row = by_day.get(day)
@@ -318,6 +330,8 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
     def one(metric: str) -> dict:
         now = of(metric, asked)
         out: dict[str, Any] = {"name": name(metric), "value": words.value(now, unit(metric)), "kind": kind_of(unit(metric), name(metric))}
+        if grain is None and (answer.get("over") or {}).get("id") not in (None, "all"):
+            out["period"] = answer["over"]["label"]
         if grain is None or now is None:
             return out
         out["period"] = period(asked)
@@ -362,7 +376,7 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
             begins = max(str(x) for x in (spec.start, before or asked) if x)
             rows_of = {**answer, "spec": {**answer["spec"], "start": begins, "end": stops}}
         whole_before = before if before and not running and over(before) else None
-        out.update(_breakdown(rows_of, metrics, spec, read, words, name, unit, asked, whole_before, of))
+        out.update(_breakdown(rows_of, metrics, spec, read, words, name, unit, asked, whole_before, of, about))
     if answer.get("comparison"):
         moved = _what_moved_it(answer, metrics, read, run, words, locale, today)
         if moved:
@@ -379,8 +393,9 @@ def _from_the_rows(conn, answer: dict, user: dict, read, words: _Words, grain: s
     from havn.engine.wizard import answers, driver
     from havn.engine.wizard.plan import column_labels
 
-    def columns_of(sql: str, params: dict) -> list[str]:
-        return answers.read_rows(conn, f"SELECT * FROM ({sql}) AS behind", user, params=params, limit=1)["columns"]
+    def columns_of(sql: str, params: dict) -> list[tuple[str, str]]:
+        got = answers.read_rows(conn, f"SELECT * FROM ({sql}) AS behind", user, params=params, limit=1)
+        return list(zip(got["columns"], got["column_types"]))
 
     change = words.change(now[1], was[1])
     found = driver.groups(answer, grain, now, was, columns_of, read)
@@ -463,8 +478,11 @@ def _year_so_far(spec, seen: list[str], asked: date, words: _Words, unit, stretc
 
 
 def _breakdown(answer: dict, metrics: dict, spec, read, words: _Words, metric_name, unit, asked: date | None,
-               before: date | None, of) -> dict:
-    """Who or what the figure is made of, largest first, and what moved most since the period before."""
+               before: date | None, of, about: str = "") -> dict:
+    """Who or what the figure is made of, largest first, and what moved most since the period before.
+
+    What ``about`` names is among them wherever it stands.
+    """
     from havn.engine.wizard import answers
 
     got = read(answers.answer_sql(answer, metrics), answers.answer_spec(answer))
@@ -510,6 +528,10 @@ def _breakdown(answer: dict, metrics: dict, spec, read, words: _Words, metric_na
                            "number_of_lines": len(value), "lines": [line(k) for k in order[:TOP]]}
     if last := order[TOP:][-ENDS:]:
         out["last_lines"] = [line(k) for k in reversed(last)]
+    if about and (between := order[TOP:][:-ENDS]):
+        said = mentioned(about, [name(k) for k in between])
+        if asked_for := [{**line(k), "place": TOP + i} for i, k in enumerate(between, 1) if name(k) in said][:TOP]:
+            out["lines_asked_for"] = asked_for
     if (rest := order[TOP:]) and adds_up:
         came_to = sum(value[k] for k in rest)
         out["the_other_lines"] = {"number_of_lines": len(rest), "value": words.value(came_to),
@@ -686,7 +708,7 @@ def _lines(out: _List, given: dict, main: str, kinds: dict, asked: str | None) -
     split, many = given["split_by"], given["number_of_lines"]
     out.add(f"number of lines, one for each {split}", many, kind="count", period=asked)
     last = given.get("last_lines") or []
-    for i, line in [*enumerate(given["lines"], 1), *((many - n, line) for n, line in enumerate(last))]:
+    for i, line in [*enumerate(given["lines"], 1), *((x["place"], x) for x in given.get("lines_asked_for") or []), *((many - n, line) for n, line in enumerate(last))]:
         place = f"{i} of {many}, {given['order']}"
         out.add(main, line["value"], kind=kinds[main], name=line["name"], period=asked, place=place)
         out.add(f"{main}, share of all", line.get("share_of_all"), kind="percent", name=line["name"], period=asked, place=place)
@@ -735,11 +757,12 @@ _OF_SOME = {"nb": r"over|hele|øvrige|andre|ferdige|avsluttede|foregående|tidli
             "en": r"over|whole|full|other|complete|completed|ended|finished|before|earlier|previous|apart|besides|except"}
 
 
-def plain_check(sentence: text_check.Sentence, every: list[Figure], locale: str, *, scope: str | None = None) -> list[str]:
+def plain_check(sentence: text_check.Sentence, every: list[Figure], locale: str, *, scope: str | None = None, by_method: bool = False) -> list[str]:
     """What plain code finds wrong with a sentence, in English, for the model that wrote it. [] when nothing.
 
     ``scope`` is set for the first sentence of a text about a number that
-    covers a part only: the words it has to be said with.
+    covers a part only: the words it has to be said with. ``by_method`` is whether
+    it leans on how the number is calculated, which may be given as a reason.
     """
     from havn.engine.ai.gate import stand_ins_in
 
@@ -756,7 +779,7 @@ def plain_check(sentence: text_check.Sentence, every: list[Figure], locale: str,
         if not re.search(rf"\b(?:{_OF_SOME[locale]})\b", sentence.text, re.IGNORECASE):
             out.append(f"the page also shows {own} than that; say that it is of the months that are over, or of the other ones")
     # Only a figure that says what a change is made of lets a sentence say what it came from.
-    if (word := figures.names_a_cause(sentence.text, locale)) and not any(f.what.startswith("how much of the change") for f in cited):
+    if not by_method and (word := figures.names_a_cause(sentence.text, locale)) and not any(f.what.startswith("how much of the change") for f in cited):
         out.append(f'"{word}" says why something happened, and the figures do not show that')
     if scope and not _says(scope, sentence.text):
         out.append(f'the number covers only a part, and the first sentence must say so: "{scope}"')
@@ -796,6 +819,8 @@ class Draft:
     locale: str
     built_at: dict
     valid_until: str | None
+    #: The first day and the day after the last one the figures are of.
+    dates: list = field(default_factory=list)
 
     @property
     def payload(self) -> dict:
@@ -834,7 +859,7 @@ class Draft:
         return {"version": VERSION, "sentences": sentences, "locale": self.locale, "question": self.question,
                 "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "salt": salt, "names": self.names.marks(" ".join(sentences), salt),
-                "built_at": self.built_at, "valid_until": self.valid_until, "from": self.facts,
+                "built_at": self.built_at, "valid_until": self.valid_until, "dates": self.dates, "from": self.facts,
                 "digest": _digest(self.facts, self.names, salt)}
 
 
@@ -850,36 +875,63 @@ def _digest(given: dict, names: Any, salt: str) -> str:
     return hashlib.sha256(json.dumps(_in_order(json.loads(text)), sort_keys=True).encode()).hexdigest()
 
 
+#: A word and a name are the same thing in another form: "butikkene" is a shop.
+_ENDINGS = ("", "s", "e", "r", "n", "t", "er", "en", "et", "a", "ene", "ne", "ers", "ens", "enes", "es")
+_WORD = re.compile(r"[^\W\d_]{4,}", re.UNICODE)
+
+
+def mentioned(text: str, names: list[str]) -> list[str]:
+    """Which of ``names`` the sentence is about, as they stand in the answer."""
+    folded = text.casefold()
+    whole = [n for n in names if len(n) > 2 and re.search(rf"(?<!\w){re.escape(n.casefold())}(?!\w)", folded)]
+    if whole:
+        return whole
+    said = _WORD.findall(folded)
+
+    def alike(name: str) -> int:
+        words = _WORD.findall(name.casefold())
+        return sum(any(s.startswith(w) and s[len(w):] in _ENDINGS or w.startswith(s) and w[len(s):] in _ENDINGS for s in said) for w in words)
+
+    hits = {n: alike(n) for n in names}
+    best = max(hits.values(), default=0)
+    return [n for n in names if best and hits[n] == best]
+
+
 def prepare(conn, answer: dict, metrics: dict, user: dict, *, question: str, about: dict, locale: str, project_dir: Path,
-            today: date | None = None) -> Draft | None:
+            today: date | None = None, named: str = "") -> Draft | None:
     """Read what a text about ``answer`` (in the answer file's shape, with ``models``) is to be written from.
 
     None when the figure may not be sent, and for someone a masking or row
-    policy limits: the text would say their part as if it were the whole.
+    policy limits: the text would say their part as if it were the whole. ``named`` is a sentence whose names are to be in it.
     """
     from havn.engine.ai.gate import StandIns
-    from havn.engine.wizard import answers
+    from havn.engine.wizard import answers, within
 
     if answers.is_limited(conn, project_dir, answers.relations_behind(answer), user):
         return None
     today, names = today or date.today(), StandIns()
-    found = facts(conn, answer, metrics, user, project_dir=project_dir, locale=locale, stand_ins=names, today=today)
+    answer = within.put_on(conn, answer, metrics, user, locale, today=today)
+    found = facts(conn, answer, metrics, user, project_dir=project_dir, locale=locale, stand_ins=names, today=today, about=named)
     if found is None:
         return None
     given, columns = found
     about = {k: v for k, v in {**about, "today": figures.say_period(today, "day", locale)}.items() if v}
     return Draft(question=question, about=about, figures=listed(given, about, locale), facts=given, columns=columns,
-                 names=names, locale=locale, built_at=answers.built_at(conn, list(answer.get("models") or [])),
-                 valid_until=_valid_until(given, answer, today, metrics[answer["spec"]["metrics"][0]].week_starts))
+                 names=names, locale=locale, built_at=answers.built_at(conn, list(answer.get("models") or [])), dates=_dates(answer),
+                 valid_until=_valid_until(given, answer, today, metrics[answer["spec"]["metrics"][0]].week_starts, locale))
 
 
-def _valid_until(given: dict, answer: dict, today: date, week_starts: int) -> str | None:
-    """The day a text about a running period stops being true, without new data."""
-    if not any(n.get("not_over") for n in given["now"]):
-        return None
+def _valid_until(given: dict, answer: dict, today: date, week_starts: int, locale: str) -> str | None:
+    """The day a text about a running period stops being true, without new data, and one about the last whole period stops being about it."""
     from havn.engine.wizard import compare
 
     grain = answer["spec"]["grain"]
+    if not any(n.get("not_over") for n in given["now"]):
+        if grain not in ("week", "month", "quarter") or answer.get("period"):
+            return None
+        running = compare.bucket(today, grain, week_starts)
+        last = compare.bucket(running - timedelta(days=1), grain, week_starts)
+        return after(running, grain).isoformat() if given["now"][0].get("period") == figures.say_period(last, grain, locale) else None
     if grain in ("quarter", "year"):
         grain = "month"  # it is held against as many months of the year before, and there is one more then
     return after(compare.bucket(today, grain, week_starts), grain).isoformat()
@@ -920,9 +972,10 @@ def by_person(conn, answer: dict, metrics: dict, text: str, who: str | None, use
     names on the writer's page: in the text they are kept as stand-ins, and read by those who see them on theirs.
     """
     from havn.engine.ai.gate import StandIns
-    from havn.engine.wizard import answers
+    from havn.engine.wizard import answers, within
 
     names, today, salt = StandIns(), today or date.today(), secrets.token_hex(16)
+    answer = within.put_on(conn, answer, metrics, user, locale, today=today)
     found = facts(conn, answer, metrics, user, project_dir=project_dir, locale=locale, stand_ins=names, today=today)
     for name in sorted({str(c) for c in candidates if c is not None and len(str(c)) > 2}, key=len, reverse=True):
         if re.search(there := rf"(?<!\w){re.escape(name)}(?!\w)", text):
@@ -931,8 +984,15 @@ def by_person(conn, answer: dict, metrics: dict, text: str, who: str | None, use
     return {"own": True, "sentences": [text], "locale": locale, "by": who,
             "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "salt": salt, "names": names.marks(text, salt), "built_at": answers.built_at(conn, list(answer.get("models") or [])),
-            "valid_until": _valid_until(found[0], answer, today, metrics[answer["spec"]["metrics"][0]].week_starts) if found else None,
+            "dates": _dates(answer),
+            "valid_until": _valid_until(found[0], answer, today, metrics[answer["spec"]["metrics"][0]].week_starts, locale) if found else None,
             "digest": _digest(found[0], names, salt) if found else None}
+
+
+def _dates(answer: dict) -> list:
+    """The time the numbers of ``answer`` are of. A text is about no other."""
+    spec = answer.get("spec") or {}
+    return [str(spec[k]) if spec.get(k) else None for k in ("start", "end")]
 
 
 def fresh(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, project_dir: Path,
@@ -943,12 +1003,16 @@ def fresh(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, p
     another one the figures decide.
     """
     from havn.engine.ai.gate import StandIns
-    from havn.engine.wizard import answers
+    from havn.engine.wizard import answers, within
 
     if not kept or not kept.get("sentences") or not (kept.get("own") or kept.get("version") == VERSION):
         return False
     today = today or date.today()
     if kept.get("valid_until") and today.isoformat() >= kept["valid_until"]:
+        return False
+    answer = within.put_on(conn, answer, metrics, user, str(kept.get("locale")), today=today)
+    if (kept["dates"] != _dates(answer)) if "dates" in kept else bool(answer.get("over")) and not kept.get("own"):
+        # A text from before the dates were kept was written of every date there is.
         return False
     if answers.built_at(conn, list(answer.get("models") or [])) == kept.get("built_at"):
         return True

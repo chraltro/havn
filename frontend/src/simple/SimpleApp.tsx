@@ -10,7 +10,9 @@ import Link from "./parts/Link";
 import MeMenu from "./parts/MeMenu";
 import Notice from "./parts/Notice";
 import WentBack from "./parts/WentBack";
+import { simple } from "./api";
 import Answer from "./pages/Answer";
+import Answers from "./pages/Answers";
 import Connect from "./pages/Connect";
 import Links from "./pages/Links";
 import Rules from "./pages/Rules";
@@ -22,6 +24,7 @@ import Export from "./pages/Export";
 import Exports from "./pages/Exports";
 import Figure from "./pages/Figure";
 import Home from "./pages/Home";
+import Mail from "./pages/Mail";
 import NewPassword from "./pages/NewPassword";
 import Present from "./pages/Present";
 import Report from "./pages/Report";
@@ -29,6 +32,7 @@ import Reports from "./pages/Reports";
 import ReportSetup from "./pages/ReportSetup";
 import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
+import { useLoad } from "./pages/useLoad";
 import Wizard from "./pages/Wizard";
 import { followDevice } from "./look";
 import { when } from "./format";
@@ -41,7 +45,7 @@ import { matchRoute, readBefore, useRoute } from "./route";
 import CompanyBrand from "../looks/CompanyBrand";
 import { useTextSizes } from "./textSize";
 import { readPage } from "./early";
-import { seen } from "./seen";
+import { pageKey, seen } from "./seen";
 import "./simple.css";
 import Waiting from "../Waiting";
 import { endViewAs, viewAs } from "../viewAs";
@@ -54,6 +58,8 @@ function Page() {
       return <Home />;
     case "wizard":
       return <Wizard id={route.id} />;
+    case "answers":
+      return <Answers />;
     case "answer":
       return <Answer key={route.slug} slug={route.slug} />;
     case "figure":
@@ -80,6 +86,8 @@ function Page() {
       return <Share key={`${route.kind}${route.about}`} kind={route.kind} about={route.about} />;
     case "rules":
       return <Rules />;
+    case "mail":
+      return <Mail />;
     case "links":
       return <Links />;
     case "data_use":
@@ -147,6 +155,23 @@ function useMayEngineer(): boolean {
   return open;
 }
 
+/** The kinds of page there is at least one of. What is not made yet is made from the foot of the front page. */
+function TopLinks() {
+  const { locale, t } = useCopy();
+  const { page } = useRoute();
+  const { data, failure } = useLoad(() => simple.menu(), [page, locale], () => pageKey("menu", locale));
+  if (!data && !failure) return null;
+  const has = data ?? { answers: true, dashboards: true, reports: true };
+  if (!has.answers && !has.dashboards && !has.reports) return null;
+  return (
+    <nav className="sv-top-links" aria-label={t("nav.menu")}>
+      {has.answers && <Link href="/simple/answers">{t("home.title")}</Link>}
+      {has.dashboards && <Link href="/simple/d">{t("nav.dashboards")}</Link>}
+      {has.reports && <Link href="/simple/reports">{t("nav.reports")}</Link>}
+    </nav>
+  );
+}
+
 const AS_ROLE: Record<string, "as.viewer" | "as.editor"> = { "role:viewer": "as.viewer", "role:editor": "as.editor" };
 
 function Shell({ off }: { off: boolean }) {
@@ -174,10 +199,7 @@ function Shell({ off }: { off: boolean }) {
           havn
         </Link>
         {!off && (
-          <nav className="sv-top-links" aria-label={t("nav.menu")}>
-            <Link href="/simple/d">{t("nav.dashboards")}</Link>
-            <Link href="/simple/reports">{t("nav.reports")}</Link>
-          </nav>
+          <TopLinks />
         )}
         {!off && <MeMenu />}
         {off && engineer && (

@@ -22,7 +22,7 @@ MOVING = {"silver.wz_invoices": f"SELECT * FROM bronze.acc_invoice WHERE year(in
     ("hvor mye solgte vi for i går", False), ("What are the total costs this year", False), ("de 20 største kundene", False),
     ("Øker fraværet? Vis andel vakter per måned", False), ("overtid over 7.5 timer", False),
     ("Hva var resultatet i oktober 2026?", True), ("salg i desember", True), ("Q3 mot Q2", True), ("uke 47", True),
-    ("skyldig per 31.10.2026", True), ("kostnader 2025", True), ("why did the margin fall in Oct", True),
+    ("skyldig per 31.10.2026", True), ("kostnader 2025", True), ("why did the margin fall in Oct", True), ("salg i jula", False),
 ])
 def test_whether_a_question_names_a_time(said, named):
     assert fixed_dates.names_a_time(said) is named
@@ -68,6 +68,35 @@ def test_a_year_the_question_does_not_name_is_put_right():
     found = fixed_dates.problems(plan, {}, ["costs this year"], TODAY)
     assert len(found) == 3 and "answer.period" in found[2]
     assert not fixed_dates.problems(plan, {}, ["costs in 2026"], TODAY)
+
+
+@pytest.mark.parametrize("sql, older_gone", [
+    ("SELECT * FROM s WHERE year(d) = (SELECT year(MAX(d)) FROM s)", True),
+    ("SELECT * FROM s WHERE account > 3000 AND YEAR(d) = (SELECT MAX(YEAR(d)) FROM s) - 1", True),
+    ("WITH l AS (SELECT MAX(d) AS last FROM s) SELECT s.* FROM s JOIN l ON date_trunc('month', s.d) = date_trunc('month', l.last)", True),
+    ("SELECT * FROM s WHERE d > (SELECT MAX(d) FROM s) - INTERVAL 12 MONTH", True),
+    # Up to the newest day, one day of its own, long ago, and the summer: nothing that a dashboard would miss.
+    ("SELECT * FROM s WHERE d <= (SELECT MAX(d) FROM s)", False),
+    ("SELECT * FROM s WHERE d = (SELECT MAX(d) FROM s)", False),
+    ("SELECT * FROM s WHERE d < (SELECT MAX(d) FROM s) - INTERVAL 12 MONTH", False),
+    ("WITH y AS (SELECT year(MAX(d)) AS yr FROM s) SELECT * FROM s, y WHERE year(d) = y.yr AND month(d) BETWEEN 6 AND 8", False),
+    ("SELECT SUM(CASE WHEN year(d) = (SELECT year(MAX(d)) FROM s) THEN a END) AS now, SUM(a) AS whole FROM s", False),
+])
+def test_whether_a_table_throws_away_the_older_rows(sql, older_gone):
+    assert fixed_dates.drops_older(sql) is older_gone
+
+
+def test_a_table_of_this_year_only_is_sent_back_whatever_the_question_names():
+    cut = "SELECT month(d) AS m, SUM(a) AS a FROM silver.s WHERE year(d) = (SELECT year(MAX(d)) FROM silver.s) GROUP BY 1"
+    whole = "SELECT d, SUM(a) AS a FROM silver.s GROUP BY 1"
+    said = ["sales per month in 2026"]
+    found = [p for p in fixed_dates.problems(parts(cut, "SELECT 1 AS value"), {}, said, date(2026, 12, 29)) if "keeps only the newest" in p]
+    assert len(found) == 1 and "answer.window" in found[0]
+    # Built on one that somebody made before: half the history was gone in a file nobody had asked about.
+    below = {"silver.s": "SELECT * FROM bronze.s WHERE year(d) = (SELECT year(MAX(d)) FROM bronze.s)"}
+    found = fixed_dates.problems(parts(whole, "SELECT 1 AS value"), below, said, date(2026, 12, 29))
+    assert any("silver.s keeps only the newest" in p for p in found)
+    assert not fixed_dates.problems(parts(whole, "SELECT 1 AS value"), {"silver.s": "SELECT * FROM bronze.s"}, said, date(2026, 12, 29))
 
 
 def test_a_dashboard_is_about_this_year_and_not_the_year_it_was_made():
@@ -185,6 +214,20 @@ def test_a_note_does_not_say_which_period_a_number_was_of_when_it_was_made(said,
     assert plan.caveat({"caveat": {"nb": said}}, "nb", as_planned=True) == said
 
 
+@pytest.mark.parametrize("asked, said, left", [
+    ("Driftsresultat per måned", "Inntekter minus kostnader. Oktober 2026 vises først, med kostnader ved siden av.", "Inntekter minus kostnader."),
+    ("Result per month", "November 2026 is shown first.", "November 2026 is shown first."),
+    ("Costs by type", "Costs for the latest year in the ledger (2026).", "Costs for the latest year in the ledger (2026)."),
+    ("Salg per måned", "Rader fra januar 2024. Budsjettet gjelder desember 2025 til november 2026.",
+     "Rader fra januar 2024. Budsjettet gjelder desember 2025 til november 2026."),
+    ("Kostnader i oktober 2026", "Kostnadene i oktober 2026.", "Kostnadene i oktober 2026."),
+    ("Result per month", "October 2026 is shown first.", None),
+])
+def test_what_an_answer_says_of_another_month_is_not_said_over_this_one(asked, said, left):
+    assert fixed_dates.without_another_time(said, {"goal": "The result in October 2026", "title": {"en": asked}}, date(2026, 11, 1), date(2026, 12, 1)) == left
+    assert fixed_dates.without_another_time(said, {"title": {"en": asked}}, None, None) == said
+
+
 def test_what_is_left_on_a_bill_today_is_no_control_of_an_earlier_day():
     model = "SELECT SUM(overdue_amount) AS n FROM silver.open_items"
     below = {"silver.open_items": "SELECT * FROM bronze.acc_invoice WHERE invoice_date <= DATE '2026-10-31'"}
@@ -195,3 +238,13 @@ def test_what_is_left_on_a_bill_today_is_no_control_of_an_earlier_day():
     ledger = "SELECT SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE posting_date <= DATE '2026-10-31'"
     assert not fixed_dates.of_another_time({**parts(model, ledger), "title": plan["title"]}, below)
     assert not fixed_dates.of_another_time({**parts(model, today), "title": {"nb": "Hva kundene skylder nå"}}, below)
+
+
+def test_the_plan_tells_of_a_time_without_a_date():
+    assert not fixed_dates.names_a_time("salg i jula")
+    plan = {"files": [], "answer": {"spec": {"metrics": ["sales"]}, "period": "2026-12-01"}}
+    said = fixed_dates.problems(plan, {}, ["salg i jula"], TODAY)
+    assert len(said) == 1 and "answer.period is a fixed date" in said[0]
+    assert fixed_dates.problems({**plan, "answer": {**plan["answer"], "fixed_time": True}}, {}, ["salg i jula"], TODAY) == []
+    saved = {"goal": "salg i jula", "spec": {"metrics": ["sales"]}, "period": "2026-12-01"}
+    assert "period" not in fixed_dates.with_the_data(saved) and fixed_dates.with_the_data({**saved, "fixed_time": True})["period"] == "2026-12-01"

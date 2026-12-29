@@ -104,7 +104,7 @@ export default function StepShell(props: ShellProps) {
     <form ref={form} id={FORM_ID} className="sv-page" onSubmit={submit} noValidate aria-busy={sending}>
       <div className="sv-titlerow">
         <Heading name={step.title} />
-        {step.progress && step.component !== "result" && <span>{t("step.of", step.progress)}</span>}
+        {step.progress && !["result", "proposal"].includes(step.component) && <span>{t("step.of", step.progress)}</span>}
       </div>
       {step.error && (
         <p className="sv-line sv-error" role="alert">

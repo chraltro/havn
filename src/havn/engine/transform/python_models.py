@@ -970,6 +970,7 @@ def run_python_model(
     ref_map: dict[str, str] | None = None,
     output: list[str] | None = None,
     is_incremental: bool | None = None,
+    cancel: threading.Event | None = None,
 ) -> str:
     """Run the model's function and stage its result. Returns the TEMP table.
 
@@ -992,7 +993,7 @@ def run_python_model(
     return _invoke(
         conn, model, stage,
         model_map=model_map, query_rewriter=query_rewriter, ref_map=ref_map,
-        output=output, is_incremental=is_incremental,
+        output=output, is_incremental=is_incremental, cancel=cancel,
     )
 
 
@@ -1074,6 +1075,7 @@ def _invoke(
     output: list[str] | None = None,
     is_incremental: bool | None = None,
     timeout_cap: float | None = None,
+    cancel: threading.Event | None = None,
 ) -> Any:
     """Load the model file, call its function, hand the result to ``consume``.
 
@@ -1138,11 +1140,16 @@ def _invoke(
         timeout=timeout,
         activity=lambda: (len(stdout_buf.getvalue()), len(stderr_buf.getvalue())),
         idle_timeout=info.idle_timeout,
+        cancel=cancel,
     )
     printed = stdout_buf.getvalue() + stderr_buf.getvalue()
     if output is not None and printed:
         output.append(printed)
 
+    if sup["reason"] == "cancelled":
+        import duckdb
+
+        raise duckdb.InterruptException(f"Python model {model.full_name} was stopped")
     if sup["reason"] is not None:
         elapsed = int(time.perf_counter() - started)
         if sup["reason"] == "idle":

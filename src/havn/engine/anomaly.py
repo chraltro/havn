@@ -2,7 +2,9 @@
 
 Watched for each model: the row count, the average share of empty cells, the
 average number of distinct values, and the sum and the average of each number
-column (:func:`~havn.engine.transform.quality.summed_columns`).
+column (:func:`~havn.engine.transform.quality.summed_columns`). And for each
+column the share of empty cells: a join that no longer finds its rows gives no
+error, only a column without values (:func:`_emptied`).
 
 Tracks profile metrics over N runs and alerts when current values deviate
 significantly from historical baselines using Z-score analysis.
@@ -30,6 +32,10 @@ MIN_HISTORY = 3
 # Builds of the same data hold the same number, so the usual spread is nothing and
 # any change would be endlessly far from it. This share of the mean is then the spread.
 STEADY_SPREAD = 0.05
+# Percentage points more of a column that are empty than in any build looked at, before it is told of.
+MORE_EMPTY = 10.0
+# Days the answers built on such a table say so, when nothing has settled it.
+TOLD_FOR_DAYS = 30
 
 
 @dataclass
@@ -37,11 +43,11 @@ class AnomalyResult:
     """A single anomaly detection result for one metric of one model."""
 
     model: str
-    metric: str  # "row_count", "null_percentage", "distinct_count", "sum(column)", "avg(column)"
+    metric: str  # "row_count", "null_percentage", "distinct_count", "sum(column)", "avg(column)", "empty(column)"
     current_value: float
     mean: float
     stddev: float
-    z_score: float
+    z_score: float | None   # None where no spread is measured
     is_anomaly: bool
     direction: str  # "increase" or "decrease"
     message: str  # Human-readable summary
@@ -186,6 +192,8 @@ def _number(figures: dict[str, Any], metric: str) -> float | None:
         values = list(figures["null_percentages" if metric == "null_percentage" else "distinct_counts"].values())
         return sum(values) / len(values) if values else None
     name, _, column = metric.rstrip(")").partition("(")
+    if name == "empty":
+        return figures["null_percentages"].get(column)
     return (figures["number_totals"].get(column) or {}).get(name)
 
 
@@ -221,6 +229,56 @@ def back_to_usual(
     return out
 
 
+def _emptied(
+    model: str, profile: ProfileResult, history: list[dict[str, Any]], threshold: float,
+) -> list[AnomalyResult]:
+    """Columns that lost their values: empty in every row though the last build had values, or far emptier than ever.
+
+    ``history`` has the newest build first.
+    """
+    out = []
+    filled = [h["null_percentages"] for h in history if h["row_count"]]
+    for column, now in profile.null_percentages.items():
+        earlier = [float(h[column]) for h in filled if h.get(column) is not None]
+        # A build that lost them too is no measure of how it should be.
+        before = [share for share in earlier if share < 100.0]
+        if not before or now <= max(before):
+            continue
+        if earlier[0] >= 100.0 if now >= 100.0 else (len(before) < MIN_HISTORY or now < max(before) + MORE_EMPTY):
+            continue
+        usual, most = _mean(before), max(before)
+        # So wide that a build with no more empty cells than there ever were is back to usual.
+        spread = max(most - usual, 0.1) / threshold
+        out.append(AnomalyResult(
+            model=model, metric=f"empty({column})", current_value=now, mean=usual, stddev=spread,
+            z_score=None, is_anomaly=True, direction="increase",
+            message=(f"{column} is empty in every row, and had values before" if now >= 100.0
+                     else f"{column} is empty in {now:g}% of the rows, and never in more than {most:g}% before"),
+        ))
+    return out
+
+
+def lost_values(conn: duckdb.DuckDBPyConnection, threshold: float = DEFAULT_THRESHOLD) -> list[dict[str, Any]]:
+    """The columns that lost their values lately and have not got them back.
+
+    ``{"model", "column", "share"}``; ``share`` is a figure from the whole table.
+    """
+    from havn.engine.database import meta_column_exists
+
+    if not meta_column_exists(conn, "anomaly_log"):
+        return []
+    found = conn.execute(
+        f"""
+        SELECT model_name, metric, mean_value, stddev_value, detected_at, current_value FROM _havn.anomaly_log
+        WHERE starts_with(metric, 'empty(') AND detected_at >= now() - INTERVAL {TOLD_FOR_DAYS} DAY
+        QUALIFY row_number() OVER (PARTITION BY model_name, metric ORDER BY detected_at DESC) = 1
+        ORDER BY model_name, metric
+        """).fetchall()
+    settled = back_to_usual(conn, [row[:5] for row in found], threshold)
+    return [{"model": model, "column": metric[len("empty("):-1], "share": share}
+            for (model, metric, _, _, _, share), over in zip(found, settled) if over is None]
+
+
 def detect_anomalies(
     conn: duckdb.DuckDBPyConnection,
     model_name: str,
@@ -249,10 +307,9 @@ def detect_anomalies(
         exclude_id=getattr(current_profile, "history_id", None),
     )
 
+    results: list[AnomalyResult] = _emptied(model_name, current_profile, history, threshold)
     if len(history) < MIN_HISTORY:
-        return []
-
-    results: list[AnomalyResult] = []
+        return results
 
     # 1. Row count
     row_counts = [h["row_count"] for h in history if h["row_count"] is not None]

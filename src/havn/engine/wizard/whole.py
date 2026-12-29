@@ -19,7 +19,7 @@ def shares(conn, answer: dict, metrics: dict, user: dict, spec: Any, got: dict) 
     from havn.engine.wizard.flows.new_question import summed_columns
     from havn.engine.wizard.parts import expression, is_ratio
 
-    if len(got["rows"]) < 2 or got.get("truncated") or got.get("few") or got.get("masked") or (spec.limit and len(got["rows"]) >= spec.limit) or not summed_columns(answer, metrics, got):
+    if len(got["rows"]) < 2 or got.get("truncated") or got.get("few") or got.get("masked") or (spec.limit and len(got["rows"]) >= spec.limit) or not summed_columns(answer, metrics):
         return {}
     asked = [m for m in spec.metrics if m in metrics and (tree := expression(metrics[m].measure)) is not None and is_ratio(tree)]
     if not asked:

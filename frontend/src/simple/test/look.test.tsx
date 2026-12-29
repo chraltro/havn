@@ -127,9 +127,11 @@ describe("the look someone asked for", () => {
 });
 
 describe("colours", () => {
-  it("takes a list, and goes on with its own where the list ends", () => {
+  it("takes a list, and goes on with darker and lighter ones of it where the list ends", () => {
     const config = { palette: ["#111111", "#222222"] };
-    expect([0, 1, 2].map((i) => slotColor(config, i))).toEqual(["#111111", "#222222", "var(--hv-3)"]);
+    expect([0, 1, 2].map((i) => slotColor(config, i))).toEqual(["#111111", "#222222", "color-mix(in srgb, #111111 62%, var(--havn-text))"]);
+    // The look of the page goes on with the usual ones.
+    expect(slotColor({ ...config, branded: true }, 2)).toBe("var(--hv-3)");
     expect(ownColor({ seriesColors: { A: "#1" } }, "b")).toBeUndefined();
   });
 

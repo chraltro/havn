@@ -1,5 +1,5 @@
 import React, { useState, useRef } from "react";
-import { useDismiss } from "../a11y";
+import { useDismiss, inWindow } from "../a11y";
 import { runLabel, runSays } from "../runSteps";
 import { LintFixDialog } from "./LintFixDialog";
 
@@ -58,7 +58,7 @@ export function PipelineMenu({ running, steps = null, onRunPipeline, onLint, onC
         </>
       )}
       {open && (
-        <div style={pmStyles.menu} role="menu" aria-label="Pipeline actions">
+        <div ref={inWindow} style={pmStyles.menu} role="menu" aria-label="Pipeline actions">
           <div style={pmStyles.groupLabel}>Steps</div>
           <div style={pmStyles.stepRow}>
             {["ingest", "transform", "export"].map((step) => {

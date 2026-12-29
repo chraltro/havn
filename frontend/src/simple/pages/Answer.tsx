@@ -58,6 +58,8 @@ export default function Answer({ slug }: { slug: string }) {
   const [note, setNote] = useState<ReactNode>(null);
   const [wording, setWording] = useState(false);
   const [mailing, setMailing] = useState(false);
+  /** Which dashboard it is to stand on is being chosen. */
+  const [placing, setPlacing] = useState(false);
   /** The box to ask in stands under the title, where somebody pressed for it, and else under the answer. */
   const [asksAtTop, setAsksAtTop] = useState(false);
   const [reply, setReply] = useState<ReplyTo | null>(null);
@@ -233,11 +235,6 @@ export default function Answer({ slug }: { slug: string }) {
       onText={setTyping}
       autoFocus={asksAtTop}
       time={time}
-      onTime={(id) => {
-        pickTime(id);
-        setAsksAtTop(false);
-        window.scrollTo({ top: 0 });
-      }}
       onReply={(got) => {
         setReply(got);
         if (got) {
@@ -271,10 +268,10 @@ export default function Answer({ slug }: { slug: string }) {
           </>
         }
         button={deleteLink}
-        items={[can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.rename && { label: t("morning.ask"), onPick: () => setMailing(true) }, { label: t("report.print"), onPick: () => window.print() }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
+        items={[can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.mail && { label: t("morning.ask"), onPick: () => setMailing(true) }, can.share && can.rename && { label: t("dash.add_here"), off, onPick: () => (setNote(null), setPlacing(true)) }, { label: t("report.print"), onPick: () => window.print() }, can.refresh && { label: t("answer.refresh"), off, onPick: refresh }, { label: t("answer.check"), off, onPick: () => void check().then((at) => setCheckedAt(at ?? null)) }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
       />
       {asksAtTop && can.ask && followUp}
-      {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} disabled={starting} />}
+      {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} ask={can.ask ? () => again("new_question", { ask: { text: reply.asked } }) : undefined} disabled={starting} />}
       <article className="sv-panel">
         <ResultView
           title={answer.title}
@@ -300,6 +297,7 @@ export default function Answer({ slug }: { slug: string }) {
           chart={data.chart}
           checks={data.checks}
           against={data.against}
+          time={data.time}
           checksState={busy === "check" ? "running" : stale ? "stale" : null}
           dated={
             <>
@@ -310,15 +308,7 @@ export default function Answer({ slug }: { slug: string }) {
                   synced: data.freshness.last_sync_at ? moment(locale, data.freshness.last_sync_at) : t("when.never"),
                 })}
               </span>
-              <button type="button" className="sv-textlink" disabled={off} onClick={() => check().then((at) => setCheckedAt(at ?? null))}>
-                {t(busy === "check" ? "answer.fetching" : "answer.check")}
-              </button>
-              <span role="status">{checkedAt && busy !== "check" && t("answer.checked", { when: moment(locale, checkedAt) })}</span>
-              {can.refresh && (
-                <button type="button" className="sv-textlink" disabled={off} onClick={refresh}>
-                  {t("answer.refresh")}
-                </button>
-              )}
+              <span role="status">{busy === "check" ? t("answer.fetching") : checkedAt && t("answer.checked", { when: moment(locale, checkedAt) })}</span>
             </>
           }
           method={answer}
@@ -372,7 +362,7 @@ export default function Answer({ slug }: { slug: string }) {
           note={note ?? refused ?? (text.failed ? t("explain.failed") : undefined)}
           left={<span role="status">{running && t("answer.refreshing")}</span>}
         >
-          <AddToDashboard slug={slug} disabled={off} quiet={typing || can.share} say={setNote} />
+          {(placing || !can.share) && <AddToDashboard slug={slug} disabled={off} quiet={typing || can.share} say={setNote} chosen={placing ? () => setPlacing(false) : undefined} />}
           {can.share && <ShowSomebody kind="answer" about={slug} title={answer.title} time={time} disabled={off} quiet={typing} say={setNote} />}
         </ActionBar>
       )}

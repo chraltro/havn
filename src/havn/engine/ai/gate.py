@@ -308,6 +308,23 @@ def is_about_people(conn: duckdb.DuckDBPyConnection, schema: str, table: str) ->
     return _about_someone(table, [c for c, _ in _columns(conn, schema, table)], _reasons(conn, schema, table))
 
 
+def names_somebody(column: str) -> bool:
+    """Whether a column says which person a row is about, as far as its name tells."""
+    whole = "_".join(_folded(column))
+    return any(n in whole.replace("_", "") for n in _BIRTH_NUMBER_NAMES) or _name_person(column, "") or (_has_employee("", [column]) and tells_who(column))
+
+
+def person_column(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> str | None:
+    """The column of a table about persons that tells one of them from another, by why it was hidden. None when nothing says."""
+    why = _reasons(conn, schema, table)
+    named = {c.lower() for c, _ in _columns(conn, schema, table)}
+    for reason in ("value_national_id", "name_person"):
+        if found := sorted(c for c, r in why.items() if r == reason and c in named and not any(p in "_".join(_folded(c)) for p in _ACCOUNT_PARTS)):
+            return found[0]
+    # Why somebody hid a column themselves is not kept.
+    return next((c for c in [*sorted(why), *sorted(named - set(why))] if c in named and names_somebody(c)), None)
+
+
 def seen_by_people(conn: duckdb.DuckDBPyConnection, policies: list[dict]) -> set[str]:
     """The ids of those of ``policies``, made here, whose column people see on the simple view's pages."""
     out, unsaid = set(), {}
@@ -1002,7 +1019,7 @@ def table_context(
 
     Visible columns get statistics (and min and max when numeric or a date)
     and appear in the sample rows. Hidden columns (:func:`hidden_columns`) get
-    name, type, null fraction and distinct count, nothing else. Sample rows
+    name, type, null fraction and distinct count where those are known, nothing else. Sample rows
     name the visible columns one by one and are read as :data:`AI_IDENTITY`;
     with no visible column no sample query runs.
     """
@@ -1024,7 +1041,8 @@ def table_context(
         entry: dict[str, Any] = {"name": name, "type": _type_name(col_type), "visible": name in visible_cols}
         if name.lower() in nobody:
             entry["never_shown"] = True
-        if name in stats:
+        # A hidden column a policy blanks out counts as empty here, and nothing is known of how it is filled in.
+        if name in stats and (entry["visible"] or stats[name][0] or not row_count):
             filled, distinct, lo, hi = stats[name]
             entry["null_fraction"] = round(1 - float(filled) / row_count, 4) if row_count else 0.0
             entry["distinct"], filled_in[name] = int(distinct), int(filled)
@@ -1408,10 +1426,12 @@ def result_rows(conn: duckdb.DuckDBPyConnection, sql: str, user: dict, *, projec
     ``stand_ins`` is shared by the calls whose results go into one prompt. The
     simple view's own masks are off while reading, so that a hidden name is
     the same stand-in for the same customer: what they cover is hidden here.
+    The rows are those the pages show, also for a locked month or a day that is past.
     """
     from decimal import Decimal, InvalidOperation
 
     from havn.engine.read_path import run_read_query
+    from havn.engine.wizard.answers import holding
 
     query = _Query(conn, sql, _Sees(conn, project_dir), asked)
     outputs = query.traced.outputs
@@ -1419,7 +1439,7 @@ def result_rows(conn: duckdb.DuckDBPyConnection, sql: str, user: dict, *, projec
         return ResultRows(columns=[{"name": n, "type": "", "shown": "hidden"} for n, _ in outputs], rows=[],
                           withheld=query.withheld)
     got = run_read_query(conn, sql, user={**user, "simple_view": True}, params=params, limit=limit, timeout=timeout,
-                         task_label="ai:result")
+                         task_label="ai:result", hold=holding(conn))
     if query.traced.known and len(got.columns) != len(outputs):
         return ResultRows(columns=[], rows=[], withheld="not_followed")
     shown = [query.shown(i) for i in range(len(got.columns))]

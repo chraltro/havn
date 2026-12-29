@@ -86,6 +86,14 @@ def test_what_a_form_does_by_itself_is_nothing_to_say():
     assert settle({"grid": False, "values": True}, form="bars") == ({}, [])
 
 
+def test_colours_listed_for_fewer_than_there_are_come_again_as_shades_and_the_plan_says_so():
+    listed = ["#800020", "#e07090"]
+    paper = colors_of({"palette": listed}, list("abcdef"))
+    assert paper[:2] == listed and len(set(paper)) == 6 and not set(paper) & set(colors_of({}, list("abcdef")))
+    said = " ".join(look.said({"palette": listed}, SPLIT, "en"))
+    assert "If there are more than 2, the rest get darker and lighter shades of them" in said
+
+
 def test_one_colour_for_every_piece_of_a_split_is_shades_of_it():
     """ "Make all the product group columns purple": the promise is kept, and the groups can still be told apart."""
     settings, why = settle({"colors": [{"of": None, "color": "purple"}]}, SPLIT, "stacked")

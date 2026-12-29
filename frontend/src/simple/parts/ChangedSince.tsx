@@ -12,7 +12,7 @@ export default function ChangedSince({ slug, changed, can }: { slug: string; cha
     <div className="sv-line sv-note">
       <Mark tone="warn" />
       <span>
-        {t("changed.text")} {changed.now}
+        {changed.year ? t("changed.year", { year: changed.year }) : t("changed.text")} {changed.now}
       </span>
       {can && (
         <Button small disabled={starting} onClick={() => start("new_question", { answer: slug, ask: { text: changed.ask } })}>

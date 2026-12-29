@@ -111,6 +111,10 @@ export interface Check {
 export interface NotLoaded {
   day: string;
   at: string | null;
+  /** It is on its way now. */
+  loading?: boolean;
+  /** The page sets it going: it loads by itself, and has not been tried today. */
+  starts?: boolean;
 }
 
 export interface Headline {
@@ -137,7 +141,7 @@ export interface Headline {
   stands?: string | null;
   count: number | null;
   /** The first of them in the order the question asked for; `lowest` when that is from below. */
-  top: { label: string; value: number; lowest?: boolean; metric?: string } | null;
+  top: { label: string; value: number; lowest?: boolean; metric?: string; called?: string | null; unit?: string | null } | null;
   /** The answer's other numbers in the same period, and in the one before. */
   also?: { label: string; value: number; previous: number | null; unit?: string | null; of?: "all" | "one" | "highest" | "lowest" | null }[];
   /** What the figure is of, when it stands above a list. */
@@ -158,6 +162,8 @@ export interface Headline {
   left?: string | null;
   /** The figure is of an earlier day than yesterday, because yesterday is not loaded yet. */
   late?: NotLoaded | null;
+  /** Whether a day's amount is with VAT, in words. */
+  basis?: string | null;
   /** What the figure counts: "%", "dager". */
   unit?: string | null;
   /** The number came out as something that cannot be, and is left out. */
@@ -180,35 +186,20 @@ export interface Headline {
   covers?: string | null;
 }
 
-/** What the numbers say to an objection or a question about one of the names (engine/wizard/replying.py). */
+/** What is said to a question or an objection under an answer (engine/wizard/telling.py). */
 export interface ReplyTo {
   asked: string;
-  /** Yes or no, where that was asked. */
+  /** What the lines are, where they are how it is calculated. */
   first: string | null;
-  /** The names it is about, when they are several. */
-  rows?: OpeningRow[];
-  /** Whether it is what they cost that was asked. */
-  prices?: boolean;
   lines: string[];
-}
-
-/** What a product is sold for now and must cost to break even, as the server wrote it (engine/wizard/pricing.py). */
-export interface Price {
-  now: string | null;
-  must: string;
-  /** Whether it breaks even at the price it has. */
-  enough: boolean;
-  vat: { now: string | null; must: string; label: string } | null;
-  said: string;
-  note: string;
+  /** The answer on the page does not hold what was asked: it is a question of its own. */
+  not_here?: boolean;
 }
 
 export interface OpeningRow {
   label: string;
   value: number;
   text: string;
-  /** What a press on it opens, where there is more to say of it. */
-  detail?: { lines: string[]; price: Price | null } | null;
 }
 
 /** What an answer to who or which opens with (engine/wizard/openings.py). Every text is the server's. */
@@ -220,14 +211,6 @@ export interface Opening {
   rest: string | null;
   /** The part of the company and the time it is of. */
   where: string | null;
-  /** Yes or no, where that is what was asked. */
-  first: string | null;
-  /** The question `first` answers, as it was asked. */
-  asked?: string | null;
-  /** What to make of it: whether to stop selling them. */
-  said: string | null;
-  /** How it comes to be so, a sentence each. */
-  why: string[];
 }
 
 export interface Lead {
@@ -354,8 +337,6 @@ export interface Drill extends Table {
   aggregate_value: number | null;
   /** For a balance: what it was before the period, in words, and how many rows belong to the period. */
   opening?: { text: string; rows: number } | null;
-  /** How many were sold, and what each one gives. */
-  sold?: string | null;
   /** How old the unpaid bills among the rows are. */
   ages?: string | null;
   /** What the number is put together from. A line has a column's name, an account's own, or how many small ones it stands for. */
@@ -474,8 +455,20 @@ export interface Morning {
   mail: boolean;
   by_itself: boolean;
   on: { to: string; sent: string | null; problem: string | null } | null;
-  /** Where the person's last one goes. */
+  /** Where the person's last one goes, or the address there is reason to think is theirs. */
   last: string | null;
+}
+
+/** Yesterday's sales among the slugs of answers, for the e-mail in the morning. */
+export const YESTERDAY = "@yesterday";
+
+/** The mail account e-mail is sent from (engine/wizard/mailing.py). The password is never read back. */
+export interface MailAccount {
+  set_up: boolean;
+  kind?: "gmail" | "microsoft" | "other";
+  address?: string;
+  host?: string;
+  port?: number;
 }
 
 /** What a person may do: see, ask as well, or also connect sources and invite others. */
@@ -486,6 +479,8 @@ export interface House {
   smallest_group: number;
   /** Every question stops at its plan before it is calculated. */
   plan_first: boolean;
+  /** Whether a saved answer is committed, where the project has a Git repository. */
+  commit_answers?: boolean;
   /** The day a week begins on, 0 for Monday. */
   week_starts: number;
   /** The invoice a payment is counted against: the one it was posted on, or the customer's oldest. */
@@ -514,6 +509,8 @@ export interface Rules {
   /** May decide what every number follows, such as the smallest group that is shown. */
   can_manage: boolean;
   house: House;
+  /** The project has a Git repository. */
+  in_git?: boolean;
   /** Saved answers that calculate their weeks from another day. */
   other_weeks: { slug: string; title: string }[];
   locked: Locked;
@@ -522,7 +519,8 @@ export interface Rules {
 export interface Settings {
   can_manage: boolean;
   logins?: boolean;
-  people?: { username: string; name: string; may: May; simple_only: boolean }[];
+  /** ``code``: as somebody who may ask questions, they can run code in the engineer view. */
+  people?: { username: string; name: string; may: May; simple_only: boolean; code?: boolean }[];
   model?: { provider: string; name: string; ready: boolean; own_sign_in?: boolean };
   usage?: { month: string; questions?: number; tokens: number; cap: number | null; cap_reached: boolean };
 }
@@ -534,6 +532,12 @@ export interface SourceTable {
   source: string | null;
   columns: number;
   undecided: number;
+}
+
+export interface Made {
+  answers: boolean;
+  dashboards: boolean;
+  reports: boolean;
 }
 
 export interface Home {
@@ -558,6 +562,12 @@ export interface Home {
   has_data?: boolean;
   /** May load a source again. */
   can_load?: boolean;
+  /** Whether e-mail can be sent from here, or this person can set it up. */
+  can_mail?: boolean;
+  /** Whether the questions go to Claude, or to another language model. */
+  claude?: boolean;
+  /** What there is of each kind. */
+  made?: Made;
   sources: Source[];
   /** Ready questions that have no saved answer yet, as a person asks them. */
   ready?: { id: string; text: string; ask?: string }[];
@@ -617,8 +627,8 @@ export interface Answer {
   time?: Over | null;
   /** Other answers where the name of this number means something else. */
   names?: OneName[];
-  /** Set when its models were changed after its words were written: what they count now, and how to ask for new words. */
-  changed?: { models: string[]; now: string | null; ask: string } | null;
+  /** Set when its models were changed after its words were written: what they count now, and how to ask for new words. ``year`` when it is the data that went into a new one. */
+  changed?: { models: string[]; now: string | null; ask: string; year?: number } | null;
   answer: {
     slug: string;
     title: string;
@@ -658,7 +668,7 @@ export interface Answer {
   /** What its own chart is shown as, and what it can be. */
   form?: string;
   forms?: string[];
-  can: { refresh: boolean; delete: boolean; rename?: boolean; ask?: boolean; explain?: boolean; reveal?: boolean; share?: boolean };
+  can: { refresh: boolean; delete: boolean; rename?: boolean; ask?: boolean; explain?: boolean; reveal?: boolean; share?: boolean; mail?: boolean };
 }
 
 /** What has moved in one answer since this reader saw it: `rows` are its names, then before and after. */
@@ -826,6 +836,8 @@ export interface ReportSection extends ReportWords {
   about?: string | null;
   /** The budget, and what it is held against: `actual` is absent on older reports, where it is the section's figure. */
   budget?: Budget | null;
+  /** The language model decided how it is calculated. */
+  by_model?: boolean;
   /** A chart or table from a dashboard, that is no saved answer. */
   tile?: import("./dashboards").Tile | null;
   /** Whether it follows the period of the report. */
@@ -932,9 +944,14 @@ export interface SentLink {
   title: string;
   token_hint: string;
   names: boolean;
+  /** Who it is for, in the words of the one who made it. */
+  sent_to?: string | null;
+  /** Its numbers are those of the day it was made. */
+  frozen?: boolean;
   created_by: string;
   created_at: string;
   expires_at: string | null;
+  last_viewed_at?: string | null;
   view_count: number;
   can_revoke: boolean;
 }
@@ -1045,4 +1062,6 @@ export interface Budget {
   budget_label?: string | null;
   /** The figure is the difference itself. */
   deviates?: boolean;
+  /** The names that have only one of the two, and count all the same. */
+  note?: string | null;
 }

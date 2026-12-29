@@ -67,6 +67,9 @@ class MetricDef:
     source_path: str = ""           # file the metric was defined in (for error messages)
     from_sql: str = ""              # a query in place of ``model``, before there is one
     week_starts: int = 0            # the day its weeks begin on: 0 is Monday, 6 is Sunday
+    #: ``(column, a, b)`` when it adds up how far ``a`` is from ``b``, which are metrics of their own. ``column`` is the
+    #: one of the model that holds it, or None when the measure takes the one sum from the other.
+    apart: tuple[str | None, str, str] | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -113,6 +116,38 @@ def _follow_the_week(project_dir: Path, metrics: dict[str, MetricDef]) -> None:
         path = Path(project_dir) / "transform" / f"{metric.model.replace('.', '/', 1)}.sql"
         own = week_in(read_project_text(path)) if path.is_file() else None
         metric.week_starts = starts if own is None else own
+
+
+def _find_apart(project_dir: Path, metrics: dict[str, MetricDef]) -> None:
+    """Tell each metric that is a difference of two others which two, so that it follows from them for all rows at once
+    (:mod:`havn.engine.differences`)."""
+    from sqlglot import exp
+
+    from havn.engine import differences
+    from havn.engine.wizard.parts import expression
+    from havn.engine.wizard.plan import sql_body
+
+    held: dict[tuple, dict[str, list[MetricDef]]] = {}
+    for m in metrics.values():
+        if m.model and not m.from_sql and (tree := expression(m.measure)) is not None:
+            held.setdefault((m.model.lower(), tuple(m.filters)), {})[m.name] = tree
+    for (model, _), trees in held.items():
+        sums = {tree.this.name for tree in trees.values() if isinstance(tree, exp.Sum) and isinstance(tree.this, exp.Column)}
+        if len(sums) < 2:
+            continue
+        path, body = Path(project_dir) / "transform" / f"{model.replace('.', '/', 1)}.sql", None
+        for name, tree in trees.items():
+            added = [s.this.name for s in tree.find_all(exp.Sum) if isinstance(s.this, exp.Column)]
+            if not differences.says(name, metrics[name].label, *added):
+                continue
+            taken = next(((None, *sides) for node in tree.find_all(exp.Sub) if (sides := differences.sums_apart(node)) and set(sides) <= sums), None)
+            for column in added if taken is None and path.is_file() and differences.says(*added) else ():
+                body = body if body is not None else sql_body(read_project_text(path))
+                sides = tuple(map(str.lower, differences.of_model(body, column) or ()))
+                if sides and set(sides) <= sums:
+                    taken = (column, *sides)
+                    break
+            metrics[name].apart = taken
 
 
 def _check_expression(expr: str, label: str) -> str:
@@ -233,6 +268,7 @@ def load_metrics(project_dir: Path) -> tuple[dict[str, MetricDef], list[str]]:
                 continue
             metrics[metric.name] = metric
     _follow_the_week(project_dir, metrics)
+    _find_apart(project_dir, metrics)
     return metrics, errors
 
 
@@ -406,13 +442,21 @@ def compile_metric(
             f"{time_col} < CAST({_sql_literal(end, 'end')} AS TIMESTAMP)"
         )
 
+    table = f"({metric.from_sql}) AS x" if metric.from_sql else ".".join(q(part) for part in metric.model.split("."))
+    where_sql = "WHERE " + "\n  AND ".join(where_parts) if where_parts else ""
+    if metric.apart:
+        from havn.engine import differences
+
+        select_parts[-1], table = differences.source(metric.measure, metric.apart, table, where_sql, metric.time_dimension, dimensions, q)
+        select_parts[-1] += f" AS {q(metric.name)}"
+        where_sql = ""
     lines = [
         "SELECT",
         "    " + ",\n    ".join(select_parts),
-        f"FROM ({metric.from_sql}) AS x" if metric.from_sql else "FROM " + ".".join(q(part) for part in metric.model.split(".")),
+        "FROM " + table,
     ]
-    if where_parts:
-        lines.append("WHERE " + "\n  AND ".join(where_parts))
+    if where_sql:
+        lines.append(where_sql)
     if n_group:
         positions = ", ".join(str(i + 1) for i in range(n_group))
         lines.append(f"GROUP BY {positions}")

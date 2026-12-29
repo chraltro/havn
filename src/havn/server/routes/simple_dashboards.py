@@ -374,7 +374,7 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
     run = DashboardRun(conn, d, QueryIdentity.from_user(user, source="simple view"), _get_config(), period=period,
                        locale=locale, opens_rest=True, parameters=picked.parameters, clicks=[c.model_dump() for c in picked.clicks]).choosing(picked.filters)
     with pinned():
-        key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, run.picked_period, locale,
+        key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, run.picking_counts, locale,
                                  run.today, run.filters, run.parameters, run.clicks) if remembered.enabled() else None
         body = remembered.remembered(key, lambda: _shown(conn, run, user))
     return _as_it_is_now(conn, body, user)

@@ -11,14 +11,37 @@ export interface MethodOf {
   choices?: string[];
   /** What failed while the answer was made, and what was changed. */
   put_right?: string[];
-  /** Whether the language model wrote the plan or it is a ready question. */
-  origin?: "ready" | "built";
+  /** Whose plan it is: "built" or "model" for the language model's, "ready" or "playbook:…" for a ready question, "by_hand" for a person's own. */
+  origin?: string | null;
   /** The tables the number is read from. */
   sources?: string[];
   /** What each of them is, in words, in the same order. */
   read_from?: string[];
   /** The table the number is in for Excel, Power BI and Tableau, and the file behind it. */
   outside?: { table: string; file: string | null } | null;
+}
+
+/** Whether the language model decided how it is calculated. */
+export const byModel = (of: MethodOf) => of.origin === "built" || of.origin === "model";
+
+/** What the model took for granted, on its own, and that another time it may choose otherwise. */
+export function Assumed({ of }: { of: MethodOf }) {
+  const { t } = useCopy();
+  if (!byModel(of)) return null;
+  return (
+    <div>
+      {!!of.assumptions?.length && (
+        <Disclosure label={t("answer.assumptions")}>
+          <ul className="sv-rows">
+            {of.assumptions.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </Disclosure>
+      )}
+      <p className="sv-small sv-dated">{t("answer.may_differ")}</p>
+    </div>
+  );
 }
 
 function Lines({ title, lines, numbered }: { title: string; lines?: string[]; numbered?: boolean }) {
@@ -56,7 +79,7 @@ export default function Method({ of, children }: { of: MethodOf; children?: Reac
           </ul>
         </section>
       )}
-      {of.origin && <p className="sv-small">{t(of.origin === "ready" ? "plan.origin_ready" : "plan.origin_built")}</p>}
+      {(of.origin === "ready" || of.origin?.startsWith("playbook:")) && <p className="sv-small">{t("plan.origin_ready")}</p>}
       {(of.outside || tables) && (
         <Disclosure label={t(of.outside ? "answer.tables" : "plan.sources")}>
           {tables && <p className="sv-tables">{tables}</p>}

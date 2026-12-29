@@ -197,7 +197,7 @@ The web UI and the scheduler share one run gate per project, so a run started fr
 - Starting a UI run while a scheduled run is in progress (or about to start) is refused straight away: the UI says a scheduled run is in progress and names it, and the blocking endpoints answer 409.
 - Scheduled runs share the gate with each other, so `max_concurrent` above 1 still lets them overlap as described above.
 - The file watcher (`havn serve --watch`) takes the gate like a UI run; see [File Watcher](#file-watcher).
-- Cancelling a UI run frees the gate only when nothing of it is still writing: a running script is stopped, a model being built finishes, and only then does the run end.
+- Cancelling a UI run frees the gate only when nothing of it is still writing: a running script and a model being built are both broken off, and only then does the run end.
 
 `havn stream` and `havn jobs run` in a terminal are separate processes; DuckDB's file lock keeps them out of a warehouse a server has open.
 
@@ -246,7 +246,7 @@ Stopping the scheduler (Ctrl+C on `havn schedule start`, or shutting down `havn 
 
 1. No new runs are dispatched.
 2. Runs that were queued but had not started are recorded as `cancelled`.
-3. Runs in progress get up to 30 seconds to finish. Press Ctrl+C again to quit at once.
+3. Runs in progress get up to 30 seconds to finish. Then they are stopped, and recorded as `cancelled`. Press Ctrl+C again to quit at once.
 4. A run still going after that ends with the process: the worker threads never keep the process alive. Its history row stays `running` and becomes `interrupted` when the scheduler next starts; DuckDB rolls back the transaction it was in.
 
 ## Schedule History

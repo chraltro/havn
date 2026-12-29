@@ -285,7 +285,7 @@ loads.
 
 ## Disconnect a source
 
-"Koble fra" / "Disconnect" on the sources page removes what connecting the
+"Koble fra" / "Disconnect", under "Mer" / "More" at the source, removes what connecting the
 source made: its landing tables, login, ingest script, connection, update job
 and column choices, and the models and metrics the wizard wrote on top of it.
 Answers that read the source go too, and the confirm step names them. It needs
@@ -584,9 +584,12 @@ Links to a dashboard and published dashboards print the same way.
 
 ### Make one for me
 
-"Make a dashboard for me" offers ready sets: profitability, money in and out,
-webshop and books, sales and customers. The sets the connected sources cover are
-shown. The answers a set is missing are built one after the other, each with its
+"Make a dashboard for me" makes one at once: of the answers you have, up to six, and
+of the first ready set while they are fewer than three. It is changed as any other.
+
+"Si hva det skal vise" / "Say what it is to show" on the page of the dashboards offers
+the ready sets: profitability, money in and out, webshop and books, sales and
+customers. The sets the connected sources cover are shown. The answers a set is missing are built one after the other, each with its
 own checks, and refreshed every morning unless the source already has a
 schedule. An answer that fails is left out and named, and the rest are kept. "Try to
 make them again" on the last step has the language model plan the ones that failed,
@@ -856,6 +859,13 @@ An administrator also chooses there the smallest group that is shown, and
 whether every plan is shown before it is calculated. Words and groups are in
 `simple/rules.yml`, the week, the group and the plan in `simple/settings.yml`.
 
+In a project with a Git repository a saved answer is committed at once: only the
+files the answer wrote, in the name of whoever saved it. A file under `simple/` or
+`orchestration/` that somebody had changed and not committed is left to them.
+"For whoever maintains havn" on the same page turns it off (`commit_answers: false`
+in `simple/settings.yml`). Files that go away when an answer is replaced are not
+committed.
+
 ### Keep a user in the simple view
 
 Connecting a source needs an admin, and an admin can also open the engineer
@@ -1073,66 +1083,59 @@ page says so. All of it is computed by the server, from the same query as the
 answer, and again after every refresh. The model may write about it afterwards;
 see [the text about an answer](#the-text-about-an-answer).
 
-### What the company loses money on
+### Costs that are shared
 
-A question about what loses money, what to stop selling, or whether to drop one
-product, counts what disappears with it: sales less the purchase price, and less
-the freight when the tables have it. The page answers in words worked out from
-the numbers: whether anything loses money, what dropping it saves, and what it
-carries of shared costs such as wages and rent, which stay. A product that loses
-money only because of its part of the rent is said to do so on paper. The same
-goes for customers and departments. Freight on an order with several products is
-divided by their share of its sales, unless you ask for weight or number of
-pieces.
+Some questions need costs that belong to no single one of the names they are
+about to be divided between them: customers, departments, projects, products or
+anything else. That is done one way in the whole company. The first saved answer
+that divides costs settles it, and the page says how, in plain words, under "Slik er det regnet ut" /
+"How it was calculated". The usual way is by each one's part of all the income
+of the month, so that what is not in the answer carries its own part.
 
-Shared costs are divided one way, so that two questions never give two losses:
-
-> a product's part = the shared costs of the month x what it sold that month /
-> all income in the books that month (accounts 3000 to 3999)
-
-added up over the months. What is sold outside the web shop carries its own part,
-so the products in it do not carry all of the costs, and a line under the answer
-says how much they carry. The costs are those the question names, where wages are
-accounts 5000 to 5499 and rent 6300 to 6319, or a group of accounts from the
-company's own rules with that name. When it names none they are accounts 5000 to
-7999, without those for freight when the products have carried their freight
-already. The server works out every part again from the books, product by product
-and month by month, and sends a plan that does not agree back to be put right.
-
-To divide them another way, press "Ask about it" and say how. The way is kept with
-the company's own rules under "Division of shared costs" when the answer is
-saved, and holds for later questions. Take it away there, or ask for a division
-by sales, to go back. A company without the books in havn gets no shared costs.
+The words are kept with the company's own rules under "Fordeling av
+felleskostnader" / "Division of shared costs", and every later question gets
+them. To divide in another way, press "Ask about it" and say how, or change the
+rule. An answer that is saved already keeps the way it was made. A plan that
+divides in another way without anybody having asked for it is sent back to be put
+right. The language model writes the calculation, and the controls of the answer
+check it like any other.
 
 ### Who, which and how much
 
 A question of who or which is answered by names: up to five, or as many as were
 asked for, each with the number that was asked for, and one line for the rest. A
-question of how much is answered by the number. The front page, the answer's own
+question of how much is answered by the number. The language model says which of
+the two a question is when it plans the answer. An answer from before that opens
+with names when it is a list of a number of them, and else with the number. The front page, the answer's own
 page, a link, a dashboard, a report and a download show the same names and words.
-
-Under what the company loses money on stands whether to stop selling it, and what
-would be lacking for wages and rent, which are paid anyway.
-
-Press a name to see why: how many were sold, what each gives, what it carries of
-wages and rent, and what it sells for now and must cost to break even. "Now" is
-the list price of the latest sale. "Must cost" is the list price that would have
-taken the loss away with the sales of the period: as many sold, the same share of
-discounts, and the shared costs divided again with the new income. Beside it
-stands the price that is enough without discounts. In a Norwegian project the
-price stands with 25 percent VAT as well. "What must they cost" about such an
-answer gives a list of the same prices.
 
 A question that names no time is about this year so far, or the last twelve
 months until March is over. The time stands under the title, where it can be
-changed to the last twelve months, last year or all there is.
+changed to the last twelve months, last year or all there is. A question that names
+one (yesterday, last week, last month, 15 October) is about that time and no other,
+and so is the text about it. When nothing is loaded for yesterday or today, the
+newest day stands there under its own date, and the page says so. A dashboard can show
+the answer for another period, unless its name says which time it is of, and a report
+shows it for the report's period.
 
 A chart by the day begins with the last 31 days. The others are a press away.
 
-"Ask about it" on an answer takes a question or an objection. Is it about a name
-in the answer, such as "that cannot be right, we sell lots of drills", the page
-says at once what the numbers have on it, without a language model. Anything else
-is worked out as a new question. "Get a new answer to this" does so too.
+"Ask about it" on an answer takes a question, an objection or a change. The
+language model first tells which it is, and takes it for a question when it is not
+sure. A question or an objection is answered in words over the answer, which stays
+as it is. The reply is written from the figures of the answer and how it is
+calculated, without the hidden names, and every number in it is held against
+those figures before it is shown. An order to change something works out new
+figures. They stand beside the old ones, and you choose "Bruk" / "Use" or
+"Behold" / "Keep". When a change was taken for a question, "Change the numbers after
+what I wrote" is under the reply.
+
+### What the model took for granted
+
+An answer the language model planned lists its assumptions on the page, with one
+line under them: "Claude made some choices to answer this. Ask again and the answer
+may differ a little." A report says it once, under "About this report". Ready
+questions and figures you have put together yourself do not have it.
 
 ### What you have asked before
 
@@ -1156,19 +1159,33 @@ load of the day. The first one is sent at once, so that you see that it arrives.
 The mail holds what the page says first, the names and numbers, and a link to the
 answer. It is read with your own rights that morning, and
 stops when you may no longer see the answer. When a load fails, the mail says that
-the numbers were not loaded. It needs a [mail server](dashboards-sharing.md), and
-follows `reports.allowed_recipient_domains`. "Settings" lists what you get, and
-stops it.
+the numbers were not loaded. It follows `reports.allowed_recipient_domains`.
+"Settings" lists what you get, and stops it. "Få det på e-post hver morgen" / "Get it
+by e-mail every morning" on yesterday's number sends that number, without an answer
+having to be saved.
+
+The account e-mail is sent from is filled in under "Innstillinger" / "Settings",
+"E-postkonto" / "Mail account", by an administrator: Gmail with an app password,
+Microsoft 365, or the server and port of another. A trial is sent first, and only
+when it arrives is anything kept: the settings as `reports.smtp` in `project.yml` and the
+password in `.env`. The connection is encrypted, unless the server is on the same
+machine. Those who cannot set it up are not offered e-mail before it is there.
 
 Under yesterday's sales stands what was left after purchase and freight, when the
-web shop has both. The front page says what has moved since you last looked.
+web shop has both, and what the same weekday was last week. The front page says what
+has moved since you last looked, for products whose own sales have changed. Wages and
+rent move the rest a little every day, and that is not reported.
 
 ### Yesterday
 
-Sales of one day are read from the web shop when there is one, and compared with
-the same day of the week in the last eight weeks. While yesterday is not loaded
+The front page reads yesterday's sales from the web shop when there is one, and
+compares them with the same day of the week in the last eight weeks. A question
+about sales is read from what suits it, and the page says "in the web shop" or "in
+the books" when the company has both. While yesterday is not loaded
 from every source, the front page and an answer by the day say so, with when it
-will be, and "Load now" loads the sources that lack it. "Updated" is when the
+will be, and "Load now" loads the sources that lack it. Somebody who may load does
+not have to press: opening the page starts it, once a day for each source that is
+loaded by itself. "Updated" is when the
 numbers were loaded, not when they were last worked out.
 
 ### Without network
@@ -1339,10 +1356,16 @@ stand as stars there, and the sender can choose to show them. A column that is
 hidden from people is stars in every link. What a person has written is never
 changed: when it holds a hidden name, the sender is told before the link is made.
 
+"Hvem er den til?" / "Who is it for?" gives the link a name in your own list. It is
+not shown to the reader. "Behold tallene som de er nå" / "Keep the numbers as they are
+now" stores the page as it is that day, with the same names left out, and it is deleted
+when the link is withdrawn. Otherwise the numbers follow.
+
 The link comes with a QR code and, on a phone, the phone's own way to send it.
 It lasts 30 days, or 7 or 90. Only a hash of the key is stored, so it is shown
 once. "Lenker som er sendt" / "Links that are out" under Settings lists every
-link that works, with how many times it was opened and a button to withdraw it.
+link that works, with who it is for, how many times it was opened and when last, and a
+button to withdraw it. What the sender opens is not counted.
 
 Links to answers and dashboards need `manage_users`, like other public links.
 Those who may change the dashboard but not make a link can ask for one, and the
@@ -1399,8 +1422,11 @@ script is written to `export/` with an entry in the audit log.
 **Power BI, Excel og Tableau** / **Power BI, Excel and Tableau** at the foot of
 the front page opens a page with one button for Power BI, one for each table in
 Tableau, and the address Excel needs. Each tool asks for the person's havn user
-name and password and shows what that person may see: a column hidden from them
-here is hidden there too, and nothing can be changed from the tool. The finished
+name and password and shows what that person may see: a column or a row hidden from
+them here is hidden there too, and nothing can be changed from the tool. Groups of
+few people are not held back there, since a tool can group the rows as it likes. To
+keep them from somebody, turn off the columns or keep the table away with a
+[row policy](governance.md). The finished
 models stand first, by the names of the answers that show them, else with the
 description the model has. "Se hva du får" / "See what you get" lists all of it
 before anybody connects.
@@ -1414,7 +1440,7 @@ which works without it. On a phone the page says that this is done on a computer
 The ready questions need no language model, and get a text about their numbers
 when there is one. Neither does connecting the sample
 sources, refreshing and checking an answer, or making a dashboard from a ready
-set. A model is used for nine things:
+set. A model is used for ten things:
 
 | Purpose | When | Model |
 |---------|------|-------|
@@ -1425,6 +1451,7 @@ set. A model is used for nine things:
 | `plan_dashboard` | The user describes the dashboard they want, or what to change on one | builder |
 | `explain_answer` | An answer is calculated, or its text is written again | builder |
 | `check_text` | Before a text or a draft is shown: does each sentence follow from the figures | router |
+| `check_hidden` | When a plan is made over tables with a hidden column: does it say that such a column is not there | router |
 | `plan_report` | The user describes the meeting report they want | builder |
 | `draft_report` | The user asks for drafts in a report, or a report that was described or scheduled is made | builder |
 
@@ -1567,7 +1594,9 @@ provider, it leaves the machine.
 **Always sent:** the text the user typed, the names of sources, tables, columns,
 models and metrics, the models' descriptions and the metrics' formulas, and row
 counts. Column names are sent for hidden columns too. A change also sends the
-plan of the answer it changes, with its SQL. A repair sends the plan the model
+plan of the answer it changes, with its SQL. When a table has hidden columns, their
+names and the sentences of the plan are sent once more, to find a sentence that says
+such a column is not there. A repair sends the plan the model
 wrote and the names and outcomes of the checks it failed, and for a failed link between two sources how many rows
 matched. A described dashboard sends the titles and descriptions of the saved
 answers and the ready questions, and no numbers. A change to a dashboard also
@@ -1680,11 +1709,18 @@ When an answer rests on a table about persons with a column nobody sees, the
 number of a group of fewer than five people is not shown: "Too few to show". If
 the total would still tell it, the next smallest group is left out too. It holds
 on answers, dashboards, reports and in the files made from them, and the rows
-behind such a number are not opened.
+behind such a number are not opened. A control of such an answer says whether the
+two sides agree, without the figures. It holds for a number put together by hand as
+well. It does not hold for Power BI, Excel, Tableau and SQL, nor for an export, which
+get the rows with the hidden columns masked.
 
-havn counts people by the hidden column that says who somebody is, in the table
-the rows behind a number come from. If there is no such column there, it counts
-the rows. Answers about customers and other things are not affected.
+havn counts the persons in the tables about them, by the hidden column that says
+who somebody is, and follows the SQL of the models from there to the answer. A
+table with one row per department is counted by the persons it is made of. When a
+number rests on fewer of them than its group has, those are the ones that count. When
+it cannot be told how many they are, no number is shown: no column says who
+somebody is, a table is made by Python, or the SQL cannot be followed. Answers
+about customers and other things are not affected.
 
 An administrator changes the number under **Our rules**. It is `smallest_group`
 in `simple/settings.yml`, and 0 shows every group.

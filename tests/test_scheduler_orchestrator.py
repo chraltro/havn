@@ -746,13 +746,13 @@ def test_shutdown_cancels_queued_runs_and_does_not_wait_forever(tmp_path):
     assert _statuses(project, "slow") == ["running"]
     assert all(w.daemon for w in t.worker_threads)   # never keeps the process alive
 
-    # The run that was in progress finishes and is recorded; the workers exit.
+    # The run that took longer than the grace period was told to stop, and says so; the workers exit.
     gate.release()
     for w in t.worker_threads:
         w.join(60)
         assert not w.is_alive()
-    assert _statuses(project, "slow") == ["success"]
-    assert _count(project, "ticks_b") == 0
+    assert _statuses(project, "slow") == ["cancelled"]
+    assert _count(project, "ticks_a") == _count(project, "ticks_b") == 0
 
 
 # ---------------------------------------------------------------------------

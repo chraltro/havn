@@ -313,3 +313,35 @@ def test_a_report_never_takes_its_own_months_for_all_there_are(sales):
     d.boxes = ["rev"]
     write = lambda text: d.write(Model(*[{"summary": [], "comments": [{"section": "s1", "sentences": [said(text, end.id)]}]}] * 2), Model(follows), "Claude")  # noqa: E731
     assert write(f"Det høyeste det finnes tall for, var {end.value}.") == {}
+
+
+def test_the_writer_of_the_summary_knows_which_parts_it_was_not_given(sales):
+    project, conn = sales
+    assert "other_parts" not in prepare(sales, report_for(sales)).report
+    gate.set_visibility(conn, "gold", "owed", {"customer": True, "amount": False}, "kari", project_dir=project)
+    d = prepare(sales, report_for(sales))
+    assert d.skipped == {"owed": "hidden"} and len(d.report["other_parts"]) == 1
+    assert "other_parts" not in prepare(sales, report_for(sales), ["rev"]).report, "a comment is about its own part"
+    now = ids(d, "s1", value="210", about=None)[:1]
+    ok = {"summary": [said("Omsetningen steg til 210 i november 2026.", *now)], "comments": []}
+    model = Model({**ok, "summary": [*ok["summary"], said("Rapporten har ingen tall for hva kundene skylder.", *now)]}, ok)
+    d.write(model, Model(follows), "Claude")
+    assert [w["sentence"] for w in model.asked[1]["what_was_wrong_with_them"]] == ["Rapporten har ingen tall for hva kundene skylder."]
+
+
+def test_what_is_owed_is_read_for_the_text_as_it_stood_on_the_day_of_the_report(sales, monkeypatch):
+    from havn.engine.wizard import answers, as_it_stood
+
+    project, conn = sales
+    metrics, read = load_metrics(project)[0], []
+    part = on_page_part(sales, "owed")
+    monkeypatch.setattr(meeting_text.explain, "facts", lambda *a, **k: read.append((as_it_stood.day_now(), k["today"])))
+    for of in (part, {**part, "as_of": "2026-10-31", "period_end": True}):
+        meeting_text._figures(conn, answers.load_answer(project, "owed"), of, metrics, USER, periods.parse_period("month:2026-10"),
+                              project_dir=project, locale="nb", names=gate.StandIns())
+    assert read == [(None, None), (dt.date(2026, 10, 31),) * 2]
+
+
+def on_page_part(shop, slug: str) -> dict:  # noqa: F811
+    content = meeting.content(shop[1], shop[0], report_for(shop), load_metrics(shop[0])[0], USER, "nb")
+    return next(s for s in content["sections"] if s["slug"] == slug)

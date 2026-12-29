@@ -5,7 +5,7 @@ import { fileName, saveFile } from "./csv";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import FocusTrap from "./FocusTrap";
-import { clickable, useDismiss } from "./a11y";
+import { clickable, useDismiss, inWindow } from "./a11y";
 import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
 import { useCan } from "./AuthContext";
 
@@ -383,7 +383,7 @@ function DashboardCard({ dashboard, isFavorite, simpleView, onToggleFavorite, on
           ⋯
         </button>
         {showActions && (
-          <div ref={actionsRef} style={st.cardMenu} onClick={(e) => e.stopPropagation()}>
+          <div ref={(el) => { actionsRef.current = el; inWindow(el); }} style={st.cardMenu} onClick={(e) => e.stopPropagation()}>
             <button style={st.cardMenuItem} onClick={() => { setShowActions(false); onOpen(); }}>Open</button>
             {simpleView && (
               <SimpleDashboardLink id={dashboard.id} className="havn-tool-link" style={{ ...st.cardMenuItem, display: "flex", alignItems: "center", textDecoration: "none", boxSizing: "border-box", whiteSpace: "nowrap" }} onClick={() => setShowActions(false)} />

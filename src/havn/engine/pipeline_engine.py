@@ -51,6 +51,8 @@ from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any
 
+import duckdb
+
 from havn.engine.pipeline_plan import (
     RunSpec,
     RunSpecError,
@@ -62,6 +64,7 @@ from havn.engine.pipeline_plan import (
     default_workers,
     stream_spec as stream_spec,
 )
+from havn.engine.run_origin import interrupting
 from havn.engine.write_queue import cursor_for
 
 logger = logging.getLogger("havn.pipeline")
@@ -76,7 +79,7 @@ EventSink = Callable[[str, dict], None]
 # denial, which run_log records as an error and the run history therefore
 # shows as failed.
 FAILED = frozenset({"error", "assertion_failed", "policy_denied"})
-# "cancelled": a script the run's cancel stopped mid-way (run_script).
+# "cancelled": a script or a build that was stopped mid-way.
 SKIPPED = frozenset({"skipped", "skipped_upstream_blocked", "source_stale", "cancelled"})
 
 
@@ -140,7 +143,8 @@ def send_stream_webhook(url: str, stream_name: str, status: str, duration_s: flo
 @dataclass
 class _Tally:
     has_error: bool = False
-    cancelled: bool = False
+    cancelled: bool = False         # the run was stopped
+    stopped: bool = False           # one of its steps was
     gate_failed: bool = False
     completed: int = 0
     failed: int = 0
@@ -166,8 +170,8 @@ def run_pipeline(
 
     ``conn`` is the warehouse connection; every worker builds on its own
     cursor of it (``cursor_for``), so the server passes its shared
-    connection and no second connection is opened. ``cancel`` stops the run
-    between nodes; ``sleep(delay)`` waits between retries (default: wait on
+    connection and no second connection is opened. ``cancel`` stops the run,
+    also in the middle of a node; ``sleep(delay)`` waits between retries (default: wait on
     ``cancel``). ``max_workers`` overrides :func:`default_workers`.
 
     Events, in order (``data`` fields in brackets):
@@ -359,7 +363,8 @@ class _Run:
                     detect_run_anomalies(main, self.run_profiles, self.project_dir)
             crashed = False
 
-            status = "cancelled" if tally.cancelled else ("failed" if tally.has_error else "success")
+            status = ("cancelled" if tally.cancelled else "failed" if tally.has_error
+                      else "cancelled" if tally.stopped else "success")
             error = None
             if status == "failed":
                 if tally.gate_failed:
@@ -471,7 +476,11 @@ class _Run:
                 from havn.engine.seeds import load_seed
 
                 try:
-                    res = load_seed(cur, node.path, "seeds", spec.force)
+                    with interrupting(cur, self.cancel):
+                        res = load_seed(cur, node.path, "seeds", spec.force)
+                except duckdb.InterruptException:
+                    log_run(cur, "seed", node.name, "cancelled", pipeline_run_id=self.run_id)
+                    return {"status": "cancelled"}
                 except Exception as e:
                     log_run(cur, "seed", node.name, "error", error=str(e), pipeline_run_id=self.run_id)
                     return {"status": "error", "error": str(e)}
@@ -486,6 +495,7 @@ class _Run:
                 rewind_config=self.config.rewind if self.rewind_id else None,
                 run_id=self.rewind_id,
                 pipeline_run_id=self.run_id, run_profiles=self.run_profiles, echo=spec.echo,
+                cancel=self.cancel,
             )
             error = outcome.error
             if model.full_name in refused:
@@ -668,7 +678,7 @@ class _Run:
                 active += 1
 
         def stopping() -> bool:
-            """Cancelled: start nothing new, but let what runs finish."""
+            """Cancelled: start nothing new, and wait until what runs has broken off."""
             if self.cancel.is_set() and not tally.cancelled:
                 tally.cancelled = True
                 if active:
@@ -685,8 +695,8 @@ class _Run:
                 if tally.gate_failed and active == 0:
                     tally.has_error = True
                     break
-                # On cancel, drain: running nodes (a script is interrupted
-                # by run_script; a model build finishes) report normally,
+                # On cancel, drain: running nodes break off (run_script and
+                # build_one_model interrupt them) and report normally,
                 # and the run ends only when none is left, so the caller
                 # never frees the warehouse while a node still writes.
                 if stopping() and active == 0:
@@ -731,6 +741,7 @@ class _Run:
                         poisoned[nid] = node.label
                 elif raw in SKIPPED:
                     tally.skipped += 1
+                    tally.stopped = tally.stopped or raw == "cancelled"
                 else:
                     tally.completed += 1
 
@@ -846,7 +857,8 @@ class _Run:
             cur = cursor_for(self.conn)
             try:
                 ensure_job_runs_table(cur)
-                status = "failure" if tally.has_error else ("cancelled" if tally.cancelled else "success")
+                status = "failure" if tally.has_error else (
+                    "cancelled" if tally.cancelled or tally.stopped else "success")
                 cur.execute(
                     "UPDATE _havn.job_runs SET status = ?, finished_at = current_timestamp, "
                     "duration_ms = ?, steps_completed = ?, steps_failed = ?, steps_skipped = ?, "
@@ -883,7 +895,7 @@ class _Run:
             hard = tally.failed - tally.assertion_failed
             status = (
                 "failed" if (hard or crashed or tally.gate_failed)
-                else "partial" if (tally.assertion_failed or tally.cancelled)
+                else "partial" if (tally.assertion_failed or tally.cancelled or tally.stopped)
                 else "success"
             )
             rw = self.config.rewind

@@ -38,6 +38,11 @@ metrics:
 One file can declare many metrics; many files are merged. Invalid
 definitions are reported but don't break loading of the valid ones.
 
+A metric that is called a variance, a deviation or a change, and adds up a column
+that is the difference of two others which are metrics too (or is written as
+`SUM(sales) - SUM(budget)`), is all of the one less all of the other. Rows with only
+one of the two count, in the months that have both.
+
 ## Querying metrics
 
 ```bash

@@ -135,6 +135,7 @@ plan:
     slug: overdue-per-customer
     spec: {metrics: [overdue, days_overdue, overdue_1_30, overdue_31_60, overdue_61_90, overdue_over_90], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [overdue desc], limit: 5000}
     chart: {type: bar, x: customer_name, y: overdue, series: null}
+    opens: names
     labels:
       nb: {customer_name: Kunde, overdue: Forfalt, days_overdue: Dager på overtid, overdue_1_30: 1 til 30 dager, overdue_31_60: 31 til 60 dager, overdue_61_90: 61 til 90 dager, overdue_over_90: Over 90 dager, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, amount_outstanding: Utestående}
       en: {customer_name: Customer, overdue: Overdue, days_overdue: Days overdue, overdue_1_30: 1 to 30 days, overdue_31_60: 31 to 60 days, overdue_61_90: 61 to 90 days, overdue_over_90: Over 90 days, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, amount_outstanding: Outstanding}

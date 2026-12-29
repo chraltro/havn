@@ -49,7 +49,7 @@ export default function Exports() {
         <p>{t(make ? "exports.none" : "exports.none_yet")}</p>
       )}
       <ActionBar note={problem ?? undefined}>
-        <ButtonLink kind={make ? "secondary" : "primary"} href="/simple">
+        <ButtonLink href="/simple">
           {t("action.home")}
         </ButtonLink>
         {make && (

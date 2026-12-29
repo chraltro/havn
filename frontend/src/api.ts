@@ -551,6 +551,18 @@ export interface RunningItem {
   seconds: number;
   can_stop: boolean;
   stopping: boolean;
+  /** A planned run that waits until another one has ended. */
+  waiting?: boolean;
+}
+
+/** One planned time of a stream, a job or a report, and what came of it. */
+export interface ScheduleFire {
+  id: string;
+  kind: string;
+  name: string;
+  scheduled_for: string;
+  status: string;
+  error: string | null;
 }
 
 export interface RunComparison {
@@ -1607,6 +1619,8 @@ export const api = {
     ),
   getSchedulerHistory: (name: string, limit: number = 50) =>
     request(`/scheduler/history?name=${encodeURIComponent(name)}&limit=${limit}`),
+  /** Planned times that no run came of, or not yet: waiting, skipped, missed or stopped before they started. */
+  getPlannedNotRun: () => request<{ history: ScheduleFire[] }>("/scheduler/history?not_run=true&limit=200"),
 
   // Notebooks
   listNotebooks: () => request("/notebooks"),

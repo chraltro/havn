@@ -174,6 +174,11 @@ describe("the lines under a figure", () => {
     });
     const failed = [...checks, { id: "x", label: "Totalen", status: "fail", detail: "Avviker med 10,00" }];
     expect(checksLine("nb", failed, "failed", false)).toEqual({ tone: "fail", text: "Totalen: Avviker med 10,00." });
+    // The number was built again since: the amounts are of the one before it.
+    expect(checksLine("nb", failed, "stale", false)).toEqual({ tone: "warn", text: "Stemte ikke før siste oppdatering, og er ikke kontrollert etterpå." });
+    // Whoever may not read why is not told the opposite of what was found.
+    const unsaid = { id: "sources", label: "Every source is checked", status: "warn" } as any;
+    expect(checksLine("en", [...checks, unsaid], "ok", false).text).toBe("Every source is checked: not all of it.");
     // A second number without a control of its own does not hide that the first one agrees.
     const second = { id: "metric_margin", label: "Dekningsgrad", status: "warn", detail: "ikke kontrollert mot kilden" };
     const partly = checksLine("nb", [...checks, second], "ok", false);
@@ -181,6 +186,10 @@ describe("the lines under a figure", () => {
     expect(partly.text).toContain("Dekningsgrad: ikke kontrollert mot kilden.");
     expect(trustLine("nb", partly, "i dag kl. 12.00")).toBe("Delvis kontrollert, oppdatert i dag kl. 12.00");
     expect(checksLine("nb", checks, "stale", false).tone).toBe("wait");
+    // After a new build the old finding is about another number. A table that lost its values is not an old finding.
+    expect(checksLine("nb", failed, "stale", false)).toEqual({ tone: "wait", text: "Ikke kontrollert etter siste oppdatering." });
+    const lost = { id: "lost_0", label: "En tabell bak tallet har mistet verdier", status: "warn", detail: "a i b er nå tom", left: "" };
+    expect(checksLine("nb", [...checks, lost], "stale", false)).toEqual({ tone: "warn", text: "En tabell bak tallet har mistet verdier: a i b er nå tom." });
     expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
   });
 });

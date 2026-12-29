@@ -507,7 +507,16 @@ def colors_of(cfg: dict, names: list[str]) -> list[str]:
         return [str(c) for c in out]
     # A colour someone gave one of them is not also what another happens to have.
     taken = {c.lower() for c in out if c}
-    wanted = {i: (listed[slot[i]] if slot[i] < len(listed) else None) or (usual[slot[i]] if slot[i] < len(usual) else REST_COLOR) for i in left}
+
+
+    def next_of(at: int) -> str:
+        if at >= len(listed) > 1 and all(listed):
+            # Past the last of those somebody listed they come again, darker and lighter.
+            into, share = ((INK, 0.38), (SURFACE, 0.4), (INK, 0.6), (SURFACE, 0.62))[(at // len(listed) - 1) % 4]
+            return mix(listed[at % len(listed)], into, share)
+        return (listed[at] if at < len(listed) else None) or (usual[at] if at < len(usual) else REST_COLOR)
+
+    wanted = {i: next_of(slot[i]) for i in left}
     free = [c for c in SERIES_COLORS if c.lower() not in taken | {w.lower() for w in wanted.values()}]
     for i, color in wanted.items():
         out[i] = (free.pop(0) if free else REST_COLOR) if color != REST_COLOR and color.lower() in taken else color

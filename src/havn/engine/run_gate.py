@@ -88,7 +88,7 @@ class RunGate:
         self.key = key
         self._cond = threading.Condition(threading.Lock())
         self._holders: list[GateTicket] = []
-        self._waiting: list[str] = []
+        self._waiting: list[GateTicket] = []
 
     # -- state ---------------------------------------------------------------
 
@@ -104,7 +104,7 @@ class RunGate:
         if self._holders:
             return GateBusy(self._kind(), tuple(t.label for t in self._holders))
         if self._waiting:
-            return GateBusy(SHARED, tuple(self._waiting), waiting=True)
+            return GateBusy(SHARED, tuple(t.label for t in self._waiting), waiting=True)
         return None
 
     # -- acquiring -----------------------------------------------------------
@@ -113,6 +113,11 @@ class RunGate:
         """What runs now."""
         with self._cond:
             return list(self._holders)
+
+    def waiting(self) -> list[GateTicket]:
+        """What waits for its turn, since when."""
+        with self._cond:
+            return list(self._waiting)
 
     def try_exclusive(self, label: str, *, origin: Origin | None = None,
                       stoppable: bool = False) -> GateTicket | GateBusy:
@@ -140,19 +145,20 @@ class RunGate:
         ``should_stop`` is checked while waiting; when it returns True the
         wait ends and None is returned (the scheduler stopping).
         """
+        ticket = GateTicket(self, SHARED, label, origin=origin or current() or Origin(SCHEDULED),
+                            stoppable=stoppable)
         with self._cond:
-            self._waiting.append(label)
+            self._waiting.append(ticket)
             try:
                 while self._kind() == EXCLUSIVE:
                     if should_stop is not None and should_stop():
                         return None
                     self._cond.wait(poll)
-                ticket = GateTicket(self, SHARED, label, origin=origin or current() or Origin(SCHEDULED),
-                                    stoppable=stoppable)
+                ticket.since = time.time()
                 self._holders.append(ticket)
                 return ticket
             finally:
-                self._waiting.remove(label)
+                self._waiting.remove(ticket)
                 self._cond.notify_all()
 
     def release(self, ticket: GateTicket) -> None:

@@ -287,3 +287,14 @@ def test_the_page_and_what_is_sent_have_the_same_figures(ledger, comparison):
     assert {("januar til november 2026", "550"), ("januar til november 2025", "660")} <= sent
     assert ("2025", "720") not in sent, "the whole of last year would be held against a part of this"
     assert got.valid_until == "2027-01-01", "and one month more then"
+
+
+def test_a_month_that_is_running_is_not_what_the_answer_is_about():
+    days, today = [date(2026, 12, 1), date(2026, 11, 1), date(2026, 10, 1)], date(2026, 12, 29)
+    assert compare.newest_whole(days, "month", None, today) == 1
+    assert compare.newest_whole(days, "month", None, date(2027, 1, 1)) == 0
+    assert compare.newest_whole(days, "month", "running", today) == 0
+    assert compare.newest_whole(days, "month", "this_year", today) == 1
+    assert compare.newest_whole(days, "month", None, today, stands=True) == 0
+    assert compare.newest_whole([days[0], days[2]], "month", None, today) == 0, "nothing stands right before it"
+    assert compare.newest_whole([date(2026, 1, 1), date(2025, 1, 1)], "year", None, today) == 0

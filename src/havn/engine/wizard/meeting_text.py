@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from havn.engine.governance.viewer import on_page, unmasked
-from havn.engine.wizard import explain, figures, meeting, text_check
+from havn.engine.wizard import as_it_stood, explain, figures, meeting, text_check, within
 from havn.engine.wizard.periods import MONTHS_IN, Period, add_months
 
 PURPOSE = "draft_report"
@@ -38,6 +38,8 @@ SUMMARY = "@summary"
 SUMMARY_SENTENCES, COMMENT_SENTENCES = 5, 3
 
 #: Words that take the report's own months for all there are.
+#: Words that say the report is without something.
+_LACKS = re.compile(r"(?:has|have|shows?|contains?|gives?) no (?:figures|numbers|data)|does not (?:show|have|include|say)|(?:har|viser|inneholder|gir) (?:ingen|ikke) (?:tall|data)|(?:mangler|uten) tall|viser ikke(?! hvorfor)", re.IGNORECASE)
 _OF_ALL = re.compile(r"(?:there are|we have|has) (?:any )?figures for|(?:finnes|har|fins) (?:vi )?tall for|\bnoensinne\b|\bnoen gang\b|\bever\b", re.IGNORECASE)
 
 SYSTEM = """\
@@ -69,6 +71,8 @@ The summary, when "summary" is in "write":
   when a reader would need it. Follow what the report was asked to be about.
 - A sentence with a figure from a section with "stands_as_of" or "stands_for" names that day or period in the same sentence.
   Without it the reader takes the figure for one of the report's period.
+- "other_parts" in "report", when it is there, are parts the reader sees in the report and you were not given. Say nothing
+  about what they show, and never that the report lacks figures: it may have them there.
 - Connect the numbers when they belong together ("Salget falt, men marginen holdt seg"), but only by setting them side by
   side.
 
@@ -137,8 +141,8 @@ def _figures(conn, answer: dict, section: dict, metrics: dict, user: dict, p: Pe
     from havn.engine.dashboards.pictures import units_of
     from havn.engine.wizard.meeting import _within
 
-    def facts(a: dict, until=None):
-        return explain.facts(conn, a, metrics, user, project_dir=project_dir, locale=locale, stand_ins=names, until=until)
+    def facts(a: dict, until=None, today=None):
+        return explain.facts(conn, a, metrics, user, project_dir=project_dir, locale=locale, stand_ins=names, until=until, today=today)
 
     p = meeting.period_of(section, p)
     metric = answer["spec"]["metrics"][0]
@@ -150,7 +154,12 @@ def _figures(conn, answer: dict, section: dict, metrics: dict, user: dict, p: Pe
     step = (section.get("chart") or {}).get("grain") or "month"
     plain = {k: v for k, v in answer.items() if k != "comparison"}
     if section["kind"] == "as_of":
-        got = facts(plain)
+        # What is added up over time is of the report's period, as the number in the section is.
+        read = ({**plain, "spec": {**plain["spec"], **{k: v and str(v) for k, v in _within(answer, p.start, p.end).items()}}}
+                if within.follows(answer, metrics) else plain)
+        # A closed period is read as it stood on its last day, as the page reads it.
+        with as_it_stood.on(project_dir, day := figures.day_of(section["as_of"]) if section.get("period_end") else None):
+            got = facts(read, today=day)
     elif grain:
         # What moved the number is asked of the report's period, whichever one the question was about.
         moved = {"comparison": {**answer["comparison"], "period": p.start.isoformat(), "compared_with": None, "assumed": None, "moves": None}} \
@@ -245,6 +254,8 @@ class Draft:
             own = every if s.box == SUMMARY else next(x.figures for x in self.sections if x.slug == s.box)
             scope = next(x.about.get("scope") for x in self.sections if x.slug == s.box) if first and s.box != SUMMARY else None
             wrong = [*explain.plain_check(s, own, self.locale, scope=scope), *self._undated(s, first, of)]
+            if s.box == SUMMARY and self.report.get("other_parts") and (m := _LACKS.search(s.text)):
+                wrong.append(f'"{m.group(0)}": the report has parts you were not given, and they may show it: leave the sentence out')
             if m := _OF_ALL.search(s.text):
                 wrong.append(f'"{m.group(0)}": there can be later figures than the report has; name the months instead')
             return wrong if s.uses else [*wrong, "it does not say which figures it is from"]
@@ -308,24 +319,32 @@ def prepare(conn, project_dir: Path, report: dict, metrics: dict, user: dict, lo
     from havn.engine.ai.gate import StandIns
     from havn.engine.wizard import answers
     from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.fixed_dates import without_another_time
     from havn.engine.wizard.plan import caveat, scope
 
     content = meeting.content(conn, project_dir, report, metrics, user, locale)
     p, names, now = meeting.report_period(report), StandIns(), digests(content)
     sections: list[_Section] = []
     skipped: dict[str, str] = {}
+    others: list[str] = []
     for s in content["sections"]:
         if s.get("problem") or s.get("value") is None:
-            continue  # the page says itself that there is no figure
+            # The page says itself that there is no figure. A chart from a dashboard has its numbers in the chart.
+            if s.get("kind") == "tile" and not s["problem"]:
+                others.append(s["tile"].get("title") or "")
+            continue
         if s["limited"] or any(c["status"] == "fail" for c in s["checks"]):
             skipped[s["slug"]] = "limited" if s["limited"] else "check"
+            others.append(s["title"])
             continue
         answer = answers.load_answer(project_dir, s["slug"])
         got = _figures(conn, answer, s, metrics, user, p, project_dir=project_dir, locale=locale, names=names)
         if got is None:
             skipped[s["slug"]] = "hidden"
+            others.append(s["title"])
             continue
-        about = {"title": s["title"], "summary": pick(answer.get("summary"), locale), "scope": scope(answer, locale),
+        said = pick(answer.get("summary"), locale)
+        about = {"title": s["title"], "summary": said if s.get("period") else without_another_time(said, answer, p.start, p.end), "scope": scope(answer, locale),
                  "leaves_out": caveat(answer, locale), "assumptions": pick(answer.get("assumptions"), locale)}
         about = {k: v for k, v in about.items() if v}
         extra: dict[str, Any] = {}
@@ -355,7 +374,8 @@ def prepare(conn, project_dir: Path, report: dict, metrics: dict, user: dict, lo
         sections = [s for s in sections if s.slug in boxes]
     boxes = [b for b in boxes if b in have or (b == SUMMARY and sections)]
     asked = (report.get("drafts") or {}).get("asked")
-    return Draft(report={"title": report["title"], "period": period_words(p, locale), **({"asked_for": asked} if asked else {})},
+    return Draft(report={"title": report["title"], "period": period_words(p, locale), **({"asked_for": asked} if asked else {}),
+                         **({"other_parts": [x for x in others if x]} if any(others) and SUMMARY in boxes else {})},
                  sections=sections, boxes=boxes, names=names, locale=locale, digests=now, skipped=skipped, period=p.id)
 
 

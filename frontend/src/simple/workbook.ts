@@ -1,5 +1,7 @@
+import { withoutText } from "../table/differences";
 import { isCode } from "../table/totals";
 import { cell, isNumeric, period } from "./format";
+import { sumsOf } from "./rowsOf";
 import { columnLabel, tr } from "./strings";
 import type { Column, Locale, Table } from "./types";
 
@@ -86,13 +88,19 @@ function sheet(locale: Locale, table: Table, about: string[]): string {
   const last = head + table.rows.length;
   if (table.rows.length > 1 && !table.truncated && at.some((i) => table.columns[i].adds)) {
     const named = at.findIndex((i) => !table.columns[i].adds);
+    const { totals, without, parts: apart } = sumsOf(table, table.rows);
     const sums = at.map((i, k) => {
       const ref = `${letters(k)}${last + 1}`;
+      // A share of all the rows, and a difference that some rows have only one side of, are not the sum of the cells above.
+      if ((apart[i] || !table.columns[i].adds) && totals[i] !== null) return `<c r="${ref}" s="${parts[k] ? STYLE.partsSum : STYLE.wholeSum}"><v>${Math.round(totals[i]! * 1e6) / 1e6}</v></c>`;
       if (!table.columns[i].adds) return k === named ? words(ref, tr(locale, "table.sum"), STYLE.bold) : "";
       const sum = table.rows.reduce((total, r) => total + (numberOf(r[i], table.columns[i]) ?? 0), 0);
       return `<c r="${ref}" s="${parts[k] ? STYLE.partsSum : STYLE.wholeSum}"><f>SUM(${letters(k)}${head + 1}:${letters(k)}${last})</f><v>${Math.round(sum * 1e6) / 1e6}</v></c>`;
     });
     lines.push(`<row r="${last + 1}">${sums.join("")}</row>`);
+    const column = (name: string) => table.columns.find((c) => c.name === name)!;
+    const left = withoutText(without, locale, (c) => columnLabel(locale, c, column(c).label), (c, v) => cell(locale, v, column(c)));
+    if (left) lines.push(`<row r="${last + 2}">${words(`A${last + 2}`, left)}</row>`);
   }
   const widths = at.map((i, k) => Math.min(48, Math.max(11, names[k].length + 2, ...table.rows.slice(0, 500).map((r) => cell(locale, r[i], table.columns[i]).length + 2))));
   return (

@@ -5,7 +5,8 @@ year" about another year in January. Such a question is answered from the
 newest date in the data, and never from a date written into the SQL. A date
 the question names is another matter: October 2026 stays October 2026.
 
-:func:`names_a_time` tells the two apart by the user's own words.
+:func:`names_a_time` finds the dates in the user's own words, and a time without
+one, such as Christmas, the plan tells of in ``answer.fixed_time``.
 :func:`problems` is what the builder is asked to put right in a new plan, and
 :func:`out_of_step` finds a calculation where one part has a year written in
 and another follows the newest one. Those agree until the year is over.
@@ -27,7 +28,6 @@ _NAMED = re.compile(
       | (q|k)[1-4] | [1-4]\.?\s*(kvartal|quarter|tertial) | (first|second|third|fourth|første|andre|tredje|fjerde)\s+(kvartal|quarter|tertial)
       | (uke|week)\s*\d{1,2} | \d{4}-\d{2} | \d{1,2}/\d{1,2} | \d{1,2}\.\s?\d{1,2}(?=\.)
       | (den|per|pr\.?|til|fra|by|on)\s+\d{1,2}\.\s?\d{1,2}
-      | jul(en|a)?|julesalget|christmas|påske(n)?|easter|black\s+(friday|week)
     )(?!\w)""", re.IGNORECASE | re.VERBOSE)
 #: Functions that take a year out of a date: beside one of them, 2026 is a year and not an amount.
 _YEAR_WORDS = re.compile(r"year|aar|år|yyyy", re.IGNORECASE)
@@ -35,7 +35,7 @@ _TIME_WORDS = re.compile(r"date|dato|day|dag|month|maned|måned|year|aar|år|wee
 
 
 def names_a_time(*texts: Any) -> bool:
-    """Whether somebody's own words name a day, a week, a month, a quarter or a year."""
+    """Whether somebody's own words have a day, a week, a month, a quarter or a year in them."""
     said = " ".join(str(t) for t in texts if t)
     return bool(_YEAR.search(said) or _NAMED.search(said))
 
@@ -162,6 +162,18 @@ def without_the_period(text: str) -> str:
         _ANOTHER_LATER.search(s) and _with_a_date(s)))
 
 
+def without_another_time(text: str | None, answer: dict, start: date | None, end: date | None) -> str | None:
+    """``text`` about ``answer`` without its sentences on one month, year or day outside ``start`` up to ``end``.
+
+    "October 2026 is shown first" was written when October was the newest month, and stands wrong over November's
+    number. An answer called by a time is of that one wherever it stands, and keeps every sentence.
+    """
+    title = answer.get("title")
+    if not text or start is None or end is None or names_a_time(*(title.values() if isinstance(title, dict) else [title])):
+        return text
+    return " ".join(s for s in _SENTENCES.split(text) if not (at := the_time(s)) or at[1] < end and start < at[2]) or None
+
+
 #: A year as a planner puts it into a sentence, and how it is said without one: this year, the year before.
 _IN_YEAR = {"nb": (r"\b(?:i|for|i løpet av)\s+", "i år", "i fjor"), "en": (r"\b(?:in|for|during)\s+", "this year", "last year")}
 
@@ -200,7 +212,7 @@ def with_the_data(answer: dict) -> dict:
     figure is of the newest one there is now, and a comparison is between the
     newest period that is over and the one as far before it as when it was made.
     """
-    if not (answer.get("period") or answer.get("comparison")) or not asked_in(answer) or names_a_time(*asked_in(answer)):
+    if not (answer.get("period") or answer.get("comparison")) or not asked_in(answer) or answer.get("fixed_time") or names_a_time(*asked_in(answer)):
         return answer
     out = {k: v for k, v in answer.items() if k != "period"}
     if isinstance(answer.get("comparison"), dict):
@@ -259,6 +271,37 @@ def follows_the_newest(sql: str) -> bool:
             continue
         if all(next(e.find_all(exp.Max), None) is not None for e in shown) and any(
                 _TIME_WORDS.search(e.sql(dialect="duckdb")) for e in shown):
+            return True
+    return False
+
+
+#: A year, a month or the last twelve months. A single day or a week of its own is something else.
+_STRETCH = re.compile(r"\byear\(|\('(year|month)'|\bextract\((year|month)\b|interval '?(12'? months?|1'? years?)\b", re.IGNORECASE)
+
+
+def drops_older(sql: str) -> bool:
+    """Whether ``sql`` keeps only the rows of the newest year, month or twelve months, or of the ones before.
+
+    What is right on the page that asked is empty on a dashboard that is set to another year.
+    """
+    from sqlglot import exp
+
+    tree = _parsed(sql)
+    # Some months of a year, such as those of the summer, are what the question is about and no stretch up to now.
+    if tree is None or any(next(p.find_all(exp.Month), None) and not next(p.find_all(exp.Max), None) for p in tree.find_all(exp.Between, exp.In)):
+        return False
+    newest = {e.alias_or_name.lower() for s in tree.find_all(exp.Select) if s is not tree for e in s.expressions
+              if e.alias_or_name and next(e.find_all(exp.Max), None) is not None}
+
+    def all_of(cond: Any) -> Iterable[Any]:
+        cond = cond.unnest() if isinstance(cond, exp.Paren) else cond
+        return [*all_of(cond.left), *all_of(cond.right)] if isinstance(cond, exp.And) else [cond]
+
+    where = [w.this for w in tree.find_all(exp.Where)] + [j.args["on"] for j in tree.find_all(exp.Join) if j.args.get("on")]
+    for cond in (c for w in where for c in all_of(w)):
+        # Up to the newest day leaves nothing out.
+        if isinstance(cond, (exp.EQ, exp.GT, exp.GTE, exp.Between, exp.In)) and _STRETCH.search(cond.sql(dialect="duckdb")) and (
+                next(cond.find_all(exp.Max, exp.CurrentDate), None) is not None or any(c.name.lower() in newest for c in cond.find_all(exp.Column))):
             return True
     return False
 
@@ -348,14 +391,26 @@ def _as_it_is_now(sql: str) -> bool:
         _NOW.search(c.name) for s in tree.find_all(exp.Sum) for c in s.find_all(exp.Column))
 
 
+def _only_the_newest(plan: dict, queries: dict[str, str]) -> list[str]:
+    """The models that throw away older rows the source has. Which time an answer is of belongs to the answer, and a dashboard may show another."""
+    answer = plan.get("answer") or {}
+    if answer.get("balance") and not (answer.get("spec") or {}).get("grain"):
+        return []
+    own, below, _ = _parts(plan, queries)
+    how = ("answer.comparison picks the periods" if answer.get("comparison") else
+           'say the time the question names in answer.window ("this_year", "last_year", "last12", "this_month", "last_month", "yesterday", "last_week", ...)')
+    return [f"{name} keeps only the newest year or month: let it hold every date there is, and {how}" for name, sql in own.items() if drops_older(sql)] + [
+        f"{name} keeps only the newest year or month, and the plan reads it: read a table that holds every date there is" for name, sql in below.items() if drops_older(sql)]
+
+
 def _listed(years: set[int]) -> str:
     return ", ".join(str(y) for y in sorted(years))
 
 
 def problems(plan: dict, queries: dict[str, str], said: Iterable[str], today: date) -> list[str]:
     """What in a new plan will be wrong when newer rows are loaded, for the builder to put right."""
-    out = out_of_step(plan, queries)
-    if names_a_time(*said):
+    out = out_of_step(plan, queries) + _only_the_newest(plan, queries)
+    if (plan.get("answer") or {}).get("fixed_time") or names_a_time(*said):
         return out
     own, _, checks = _parts(plan, queries)
     recent = {today.year - 1, today.year, today.year + 1}

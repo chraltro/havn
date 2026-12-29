@@ -28,10 +28,12 @@ interface Props {
   mended?: string[];
   /** The page says itself what the checks do not test. */
   limits?: boolean;
+  /** The number is of one stretch of time, and the checks of all of it. */
+  part?: boolean;
 }
 
 /** One line about the checks. Whatever did not pass stands in the open above it. */
-export default function ChecksSummary({ checks: found, against = [], state, mended = [], limits }: Props) {
+export default function ChecksSummary({ checks: found, against = [], state, mended = [], limits, part: ofTime }: Props) {
   const { locale, t } = useCopy();
   const checks = worthSaying(found);
   if (!checks.length || state)
@@ -43,11 +45,13 @@ export default function ChecksSummary({ checks: found, against = [], state, mend
     );
   // A part that is not checked is named; that its source is not, says the same once more.
   const part = checks.some((c) => c.id === "parts" && c.status === "warn");
-  const open = together(checks.filter((c) => c.status !== "pass" && !(part && c.id === "sources")).map((c) => ({ ...c, label: c.label.replace(ACCOUNTS, "") })));
+  // What differs because the calculation was changed is one thing to know, and the rest of it is in the list.
+  const changed = checks.find((c) => c.id === "calculation_changed");
+  const open = changed ? [changed] : together(checks.filter((c) => c.status !== "pass" && !(part && c.id === "sources")).map((c) => ({ ...c, label: c.label.replace(ACCOUNTS, "") })));
   return (
     <>
       {open.length > 0 && <ChecksList checks={open} />}
-      <Disclosure label={[checksSummary(locale, checks, against), mended.length > 0 && t("checks.mended")].filter(Boolean).join(" ")} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
+      <Disclosure label={[checksSummary(locale, checks, against, ofTime), mended.length > 0 && t("checks.mended")].filter(Boolean).join(" ")} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
         <ChecksList checks={checks} />
         {mended.length > 0 && (
           <ul className="sv-moved sv-small">

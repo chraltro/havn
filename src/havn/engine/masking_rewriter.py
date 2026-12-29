@@ -47,7 +47,7 @@ def _sql_hash(col: str, cfg: dict, col_type: str = "") -> str:
 
 
 def _sql_redact(col: str, cfg: dict, col_type: str = "") -> str:
-    return _unless_null(col, "'***'")
+    return "'***'" if cfg.get("always") else _unless_null(col, "'***'")
 
 
 #: Never shown and never stored, so that nobody can work out what a stand-in is of by trying names.

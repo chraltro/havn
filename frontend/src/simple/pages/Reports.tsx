@@ -83,7 +83,7 @@ export default function Reports() {
         </section>
       )}
       <ActionBar note={problem ?? undefined}>
-        <ButtonLink kind={edit ? "secondary" : "primary"} href="/simple">
+        <ButtonLink href="/simple">
           {t("action.home")}
         </ButtonLink>
         {edit && (

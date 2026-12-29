@@ -354,7 +354,7 @@ describe("a prepared report", () => {
     const link = { id: "l1", token_hint: "wxyz", status: "active" as const, created_at: "", created_by: "ed", expires_at: "2027-01-09T06:00:00+00:00", view_count: 3, last_viewed_at: null };
     const { calls, user } = open(ready({ links: [link] }), () => ({ body: {} }));
     expect(await screen.findByRole("link", { name: "Lag en lenke" })).toHaveAttribute("href", "/simple/share?report=m1");
-    expect(screen.getByText(/Virker til 9. jan. 2027. Antall åpninger: 3./)).toBeInTheDocument();
+    expect(screen.getByText(/Virker til 9. jan. 2027/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Trekk tilbake lenken som slutter på wxyz" }));
     await waitFor(() => expect(calls.some((c) => c.at === "DELETE /simple/links/report/l1")).toBe(true));
   });

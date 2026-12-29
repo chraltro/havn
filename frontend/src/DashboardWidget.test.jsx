@@ -75,6 +75,10 @@ describe("DashboardWidget", () => {
     expect(screen.getByText("Not filtered").title).toContain("Customer");
     renderWidget({ id: "v", widget_type: "table", title: "Sales", sql_query: "SELECT 1", config: {}, position: { h: 4 } });
     expect(screen.getAllByText("Not filtered")).toHaveLength(1);
+    const said = screen.getByText("Not filtered").title;
+    expect(screen.getAllByText(said)).toHaveLength(1);
+    fireEvent.click(screen.getAllByTitle(/Expand to fullscreen/)[0]);
+    expect(screen.getAllByText(said)).toHaveLength(2);
   });
 
   it("opens the settings on a double click on the numbers while the page is edited", () => {

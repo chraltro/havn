@@ -5,7 +5,7 @@ import { api } from "./api";
 import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";
 import NumbersFrom from "./NumbersFrom";
 import { useCan } from "./AuthContext";
-import { clickable } from "./a11y";
+import { clickable, inWindow } from "./a11y";
 import { timeAgo, clockText } from "./timeAgo";
 import ChangedFiles, { LayoutChoice, useDiffLayout } from "./ChangedFiles";
 import LineDiff from "./LineDiff";
@@ -334,7 +334,7 @@ export default function GitPanel({ showConfirm }) {
                 <span style={st.chevron}>{"\u25BE"}</span>
               </button>
               {branchDropdown && (
-                <div style={st.dropdown}>
+                <div ref={inWindow} style={st.dropdown}>
                   <div style={st.dropdownHeader}>Branches</div>
                   <div style={st.dropdownNewBranch}>
                     <input

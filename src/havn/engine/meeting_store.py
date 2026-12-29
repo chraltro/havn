@@ -37,7 +37,7 @@ _REPORT = ("id", "title", "company", "period_kind", "period_start", "period_end"
            "created_by", "created_at", "updated_at", "drafts", "choices")
 _VERSION = ("version", "prepared_at", "prepared_by")
 _LINK = ("id", "report_id", "token_hint", "expires_at", "revoked_at", "revoked_by", "created_by", "created_at",
-         "last_viewed_at", "view_count", "names")
+         "last_viewed_at", "view_count", "names", "sent_to")
 _SCHEDULE = ("id", "title", "company", "period_kind", "answers", "day", "hour", "job", "created_by", "created_at",
              "locale")
 _JSON = {"answers", "comments", "content", "drafts", "choices"}
@@ -254,14 +254,14 @@ def _link(link: dict) -> dict:
     return link
 
 
-def create_link(conn, report_id: str, *, days: int, created_by: str, names: bool = False) -> tuple[dict, str]:
+def create_link(conn, report_id: str, *, days: int, created_by: str, names: bool = False, sent_to: str | None = None) -> tuple[dict, str]:
     """``(link, key)``. The key is not stored and cannot be shown again. ``names``: hidden names are shown."""
     key = secrets.token_urlsafe(32)
     now = _now()
     lid = _id("l")
     _insert(conn, "meeting_report_links", {
         "id": lid, "report_id": report_id, "token_hash": hash_token(key), "token_hint": key[-4:],
-        "expires_at": now + _dt.timedelta(days=days), "created_by": created_by, "created_at": now, "names": names})
+        "expires_at": now + _dt.timedelta(days=days), "created_by": created_by, "created_at": now, "names": names, "sent_to": sent_to or None})
     return next(link for link in list_links(conn, report_id) if link["id"] == lid), key
 
 

@@ -140,7 +140,7 @@ export function figureText(locale: Locale, h: Headline): string | null {
 
 /** What an answer to who or which opens with, line by line, for a file. */
 export const openingLines = (of: Opening): string[] =>
-  [of.first, of.about, ...of.rows.map((r) => `${r.label}: ${r.text}`), [of.rest, of.where].filter(Boolean).join(" "), of.said].filter((x): x is string => !!x);
+  [of.about, ...of.rows.map((r) => `${r.label}: ${r.text}`), [of.rest, of.where].filter(Boolean).join(" ")].filter((x): x is string => !!x);
 
 /** "4. kvartal 2026 er ikke ferdig ennå, og går til og med november." */
 export function unfinishedText(locale: Locale, u: Unfinished, grain: string | null | undefined): string {
@@ -153,8 +153,9 @@ export function unfinishedText(locale: Locale, u: Unfinished, grain: string | nu
 export function movedText(locale: Locale, h: Headline): string | null {
   if (h.budget?.deviates) return null;
   if (h.than_usual) return h.than_usual;
-  if (h.value === null || h.impossible || h.comparison || h.lead || !h.period || h.so_far || h.span || h.unfinished || !["month", "quarter"].includes(h.grain ?? "")) return null;
+  if (h.value === null || h.impossible || h.comparison || h.lead || !h.period || h.so_far || h.span || !["month", "quarter"].includes(h.grain ?? "")) return null;
   const at = h.period.slice(0, 10);
+  if (h.unfinished?.at.slice(0, 10) === at) return null;
   const ago = `${Number(at.slice(0, 4)) - 1}${at.slice(4)}`;
   const then = [
     h.previous !== null && h.previous_period ? { when: h.previous_period, value: h.previous } : null,
@@ -208,6 +209,7 @@ export function budgetText(locale: Locale, h: Headline): string | null {
   const share = b.percent === null ? null : percent(locale, b.percent, [b.percent], h.look?.amounts);
   if (!b.deviates) parts.push(tr(locale, share ? "figure.apart" : "figure.apart_only", { value: `${actual > b.value ? "+" : ""}${say(actual - b.value)}`, share: share ?? "" }));
   else if (share) parts.push(tr(locale, "figure.apart_share", { share }));
+  if (b.note) parts.push(b.note);
   return parts.join(" ");
 }
 
@@ -241,10 +243,10 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
     const by = h.top.metric && h.top.metric !== h.metric ? h.top.metric : null;
     // In order by another number than the figure, the sentence says which.
     const of = by ? h.picture?.series.find((s) => s.metric === by) : undefined;
-    const said = { label: h.top.label, value: measured(h.top.value, by ? of?.unit : h.unit) };
+    const said = { label: h.top.label, value: measured(h.top.value, by ? (of?.unit ?? h.top.unit ?? null) : h.unit) };
     parts.push(
       by
-        ? tr(locale, `figure.${way}_in`, { ...said, name: of?.label ?? columnLabel(locale, by) })
+        ? tr(locale, `figure.${way}_in`, { ...said, name: of?.label ?? columnLabel(locale, by, h.top.called ?? undefined) })
         : h.among
           ? tr(locale, `figure.${way}_among`, { ...said, among: h.among })
           : tr(locale, `figure.${way}`, said),
@@ -288,6 +290,10 @@ export function checkSaid(check: Check): { label: string; detail: string | null 
   return { label: detail[0].toUpperCase() + detail.slice(1), detail: null };
 }
 
+/** How a check went, to somebody who may not read why. Only one that compares two amounts can be said to differ. */
+const unsaid = (locale: Locale, check: Check): string =>
+  tr(locale, check.status === "warn" && !/^(control|metric)_/.test(check.id) ? "check.not_all" : `check.${check.status}`);
+
 /** The checks a reader is shown: that there is an answer at all, the page says already. */
 export const worthSaying = (checks: Check[]): Check[] => checks.filter((c) => c.id !== "answer_runs" || c.status !== "pass");
 
@@ -297,21 +303,27 @@ const RANK = { fail: 0, warn: 1, pass: 2 };
 export const worstFirst = (checks: Check[]): Check[] => [...checks].sort((a, b) => RANK[a.status] - RANK[b.status] || Number(!!b.missing) - Number(!!a.missing));
 
 /** What the checks add up to: what the number was compared with, and how many of them agree. */
-export function checksSummary(locale: Locale, checks: Check[], against: string[]): string {
+/** `part` when the number on the page is of one stretch of time: the checks hold the whole tables against each other. */
+export function checksSummary(locale: Locale, checks: Check[], against: string[], part = false): string {
   const passed = checks.filter((c) => c.status === "pass").length;
   const failed = checks.filter((c) => c.status === "fail").length;
   const noted = checks.length - passed - failed;
+  const missing = checks.reduce((sum, c) => sum + (c.missing ?? 0), 0);
   const said = failed || noted
     ? `${[
         !!passed && tr(locale, "checks.passed", { count: passed }),
         !!failed && tr(locale, "checks.failed", { count: failed }),
         !!noted && tr(locale, "checks.noted", { count: noted }),
+        !!missing && tr(locale, "checks.missing", { count: missing }),
       ].filter(Boolean).join(", ")}.`
-    : tr(locale, passed === 1 ? "checks.one" : "checks.all", { count: passed });
-  if (!against.length) return said;
+    : [tr(locale, passed === 1 ? "checks.one" : "checks.all", { count: passed }), !!missing && `${tr(locale, "checks.missing", { count: missing })}.`]
+        .filter(Boolean)
+        .join(" ");
+  const all = part ? ` ${tr(locale, "checks.all_dates")}` : "";
+  if (!against.length) return said + all;
   const last = against[against.length - 1];
   const names = against.length === 1 ? last : tr(locale, "list.and", { first: against.slice(0, -1).join(", "), last });
-  return `${tr(locale, "checks.against", { names })} ${said}`;
+  return `${tr(locale, "checks.against", { names })} ${said}${all}`;
 }
 
 export interface CheckLine {
@@ -327,11 +339,14 @@ export interface CheckLine {
  */
 export function checksLine(locale: Locale, checks: Check[], status: string, checking: boolean): CheckLine {
   if (checking) return { tone: "wait", text: tr(locale, "checks.running") };
-  const bad = checks.find((c) => c.status === "fail") ?? checks.find((c) => c.status === "warn" && !c.id.startsWith("metric_"));
+  // What a check found before the last build is about another number. What the build itself says is not.
+  const now = status === "stale" ? checks.filter((c) => c.id.startsWith("lost_")) : checks;
+  const bad = now.find((c) => c.status === "fail") ?? now.find((c) => c.status === "warn" && !c.id.startsWith("metric_"));
+  if (!bad && status === "stale" && checks.some((c) => c.status === "fail")) return { tone: "warn", text: tr(locale, "checks.stale_failed") };
   if (bad) {
     const tone = bad.status as "warn" | "fail";
     const said = checkSaid(bad);
-    const detail = said.label === bad.label ? (said.detail ?? tr(locale, `check.${tone}`)) : null;
+    const detail = said.label === bad.label ? (said.detail ?? unsaid(locale, bad)) : null;
     return { tone, text: `${[said.label, detail].filter(Boolean).join(": ")}.`.replace(/\.\.$/, ".") };
   }
   if (status === "stale") return { tone: "wait", text: tr(locale, "checks.stale") };
@@ -345,7 +360,7 @@ export function checksLine(locale: Locale, checks: Check[], status: string, chec
     if (!rest.length) return { tone: "pass", text: agrees };
     const byDetail = new Map<string, string[]>();
     for (const c of rest) {
-      const detail = c.detail ?? tr(locale, "check.warn");
+      const detail = c.detail ?? unsaid(locale, c);
       byDetail.set(detail, [...(byDetail.get(detail) ?? []), c.label]);
     }
     const said = [...byDetail].map(([detail, labels]) => `${labels.join(", ")}: ${detail}.`);

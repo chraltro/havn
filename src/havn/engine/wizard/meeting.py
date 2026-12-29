@@ -19,13 +19,12 @@ import hashlib
 import json
 import logging
 import re
-from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from havn.engine.rounding import rounded
-from havn.engine.wizard import answers, as_it_stood, links, openings, report_layout, report_tiles, samples, small_groups, warehouse, whole
+from havn.engine.wizard import answers, as_it_stood, links, openings, report_layout, report_tiles, samples, small_groups, warehouse, whole, within
 from havn.engine.wizard.figures import percent_of, say_span
 from havn.engine.wizard.periods import MONTHS_IN, Period, add_months, aligned, compared_with
 from havn.engine.wizard.reconcile import _fmt
@@ -241,7 +240,7 @@ def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bou
     openings.asked_first(answer, got)
     got["whole"] = whole.shares(conn, answer, metrics, user, spec, got)
     got["by"] = whole.subtotals(answer, got)
-    out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics, got),
+    out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics),
                         money.columns(answer, metrics, locale, project_dir))
     shown = ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
     every = _every(conn, answer, metrics, user, out, cut(list(range(len(out["rows"]))), shown), changes or [], locale)
@@ -254,7 +253,6 @@ def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bou
 
 def _opening(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, spec: Any, got: dict, at: str | None, locale: str) -> dict | None:
     """What the section opens with (:mod:`openings`), over the same dates as its rows."""
-    from havn.engine.ai.spec import compile_spec
     from havn.engine.currency import project_currency
     from havn.engine.dashboards import forms, numbered, pictures
     from havn.engine.wizard import money
@@ -264,10 +262,6 @@ def _opening(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, s
     if not openings.is_list(answer, form) or set(dims) & {m.lower() for m in got["masked"]} or not set(dims) <= set(names):
         return None
 
-    def read(known: dict, wanted: list[str], grain: str | None, whole: bool = False) -> dict:
-        own = {"start": None, "end": None} if whole else {}
-        return answers.read_rows(conn, compile_spec(replace(spec, metrics=wanted, grain=grain, order_by=[], limit=None, **own), known), user)
-
     few = set(got.get("few") or [])
     rows = [r for i, r in enumerate(got["rows"]) if i not in few]
     by = openings.asked_metric(answer)
@@ -276,8 +270,7 @@ def _opening(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, s
             answer, got["columns"], rows, locale, form=form, at=at, by=by, adds=forms.adds_up(answer, metrics, by), more=len(few),
             unit=money.units(answer, metrics, locale, project_currency(project_dir)).get(by),
             about=None if by == spec.metrics[0] else pictures.group_label(by, answer, metrics, locale),
-            names=numbered.names([r[names.index(dims[0])] for r in rows], spec.dimensions[0] in (answer.get("numbered") or []), locale, spec.dimensions[0]),
-            behind=openings.Behind(answer, metrics, lambda sql: answers.read_rows(conn, sql, user), read))
+            names=numbered.names([r[names.index(dims[0])] for r in rows], spec.dimensions[0] in (answer.get("numbered") or []), locale, spec.dimensions[0]))
     except Exception:  # noqa: BLE001 - the figure and the rows still show; the reason is logged for the engineer
         logger.warning("What section %s opens with could not be told", answer.get("slug"), exc_info=True)
         return None
@@ -384,15 +377,21 @@ def current_checks(conn, project_dir: Path, answer: dict, metrics: dict) -> dict
     return answers.save_checks(project_dir, answer["slug"], checks, built=built)
 
 
-def _standing(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, locale: str, last: _dt.date | None = None) -> dict:
-    """The numbers of an answer without a period, with the day or the dates they are of; ``last`` is the day a report takes them at."""
-    own, stands = _within(answer, None, None), answers.standing(conn, project_dir, answer, user, metrics=metrics)
-    about = stands["about"] and Period(stands["about"][0].replace("year", "ytd"), stands["about"][1],
-                                       add_months(stands["about"][1], MONTHS_IN[stands["about"][0]]))
-    table, every = _table(conn, answer, metrics, user, project_dir, own, locale, openings.when({"as_of": last} if last else stands, locale))
+def _standing(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, locale: str, last: _dt.date | None = None,
+              p: Period | None = None) -> dict:
+    """The numbers of an answer without a period, with the day or the dates they are of; ``last`` is the day a report takes
+    them at, and ``p`` the period of the report for one that is added up over it."""
+    if p:
+        own, stands, about = _within(answer, p.start, p.end), {"as_of": None}, p
+    else:
+        own, stands = _within(answer, None, None), answers.standing(conn, project_dir, answer, user, metrics=metrics)
+        about = stands["about"] and Period(stands["about"][0].replace("year", "ytd"), stands["about"][1],
+                                           add_months(stands["about"][1], MONTHS_IN[stands["about"][0]]))
+    table, every = _table(conn, answer, metrics, user, project_dir, own, locale,
+                          say_span(p.start, p.end, locale) if p else openings.when({"as_of": last} if last else stands, locale))
     return {"kind": "as_of", "as_of": stands["as_of"], "held": stands.get("held"), "held_before": stands.get("held_before"), "period": about.to_dict() if about else None,
             "value": _total(conn, answer, metrics, user, own),
-            "picture": _picture(conn, answer, metrics, user, None, None, locale, project_dir), "table": table, "every": every}
+            "picture": _picture(conn, answer, metrics, user, p, None, locale, project_dir), "table": table, "every": every}
 
 
 def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p: Period, locale: str,
@@ -400,9 +399,12 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
     """What the section says in numbers, or ``problem`` for why it cannot."""
     from havn.engine.dashboards import pictures
     from havn.engine.dashboards.forms import adds_up
+    from havn.engine.wizard import budgeted
 
     answer = small_groups.guard(conn, project_dir, answer, user)
     if not answer["spec"].get("grain"):
+        if within.follows(answer, metrics):
+            return _standing(conn, project_dir, answer, metrics, user, locale, p=p)
         if last := stands_then(conn, project_dir, answer, p):
             with as_it_stood.on(project_dir, last):
                 return {**_standing(conn, project_dir, answer, metrics, user, locale, last), "as_of": last, "period_end": True}
@@ -433,6 +435,9 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
     out["picture"] = _picture(conn, answer, metrics, user, p, out.get("chart"), locale, project_dir)
     out["sums"] = [] if small_groups.RULE in answer else [str(m) for m in answer["spec"].get("metrics") or [] if adds_up(answer, metrics, str(m))]
     out["table"], out["every"] = _table(conn, answer, metrics, user, project_dir, bounds, locale, say_span(p.start, p.end, locale), out["changes"])
+    if out["budget"] and out["table"] and not out["table"]["truncated"] and not any(c.get("hidden") for c in out["table"]["columns"]):
+        if said := budgeted.counted(answer, metrics, [c["name"] for c in out["table"]["columns"]], out["table"]["rows"], locale):
+            out["budget"]["note"] = said
     if isinstance(loaded, _dt.datetime):
         out["loaded_early"] = loaded.date() < p.end
     return out
@@ -478,6 +483,14 @@ def stands_then(conn, project_dir: Path, answer: dict, p: Period) -> _dt.date | 
     return last if last < workspace_today(None) and as_it_stood.follows(conn, project_dir, answer) else None
 
 
+def over_the_period(answer: dict, metrics: dict, p: Period, locale: str) -> dict | None:
+    """``answer`` with the rows behind it cut to the report's period, for a number added up over it, else None."""
+    if not within.follows(answer, metrics):
+        return None
+    p = _named(answer) or p
+    return within.between(answer, metrics, p.start, p.end, say_span(p.start, p.end, locale))
+
+
 def opens(answer: dict, section: dict, p: Period) -> dict | None:
     """What a reader who presses a number in the section is shown the rows of, see ``ReportSection.drill`` on the page."""
     drill, grain = answer.get("drill") or {}, answer["spec"].get("grain")
@@ -516,6 +529,7 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
     from havn.engine.masking_rewriter import MaskedColumnAccessError
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard import money
+    from havn.engine.wizard.fixed_dates import without_another_time
     from havn.engine.wizard.plan import caveat_now, column_labels, scope, summary_of
 
     loaded, own = loaded_at(conn, project_dir, answer), _named(answer)
@@ -525,12 +539,12 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
     out: dict[str, Any] = {
         "slug": answer["slug"], "title": pick(answer.get("title"), locale), "metric": metric,
         "label": column_labels(answer, locale).get(metric.lower()), "unit": counts,
-        "caveat": caveat_now(conn, answer, metrics, user, locale, p.start, p.end), "about": report_layout.in_short(summary_of(answer, locale)),
+        "caveat": caveat_now(conn, answer, metrics, user, locale, p.start, p.end), "about": report_layout.in_short(without_another_time(summary_of(answer, locale), answer, p.start, p.end)),
         "asks_which": pictures.asks_which(answer), "called": money.named(pictures.called(answer, locale, metrics) or "", counts) or None,
         "among": scope(answer, locale),
         "kind": "period" if answer["spec"].get("grain") else "as_of",
         "value": None, "changes": [], "chart": None, "picture": None, "look": money.look(of_answer(answer), answer, metrics, locale), "table": None, "problem": None,
-        "every": None, "budget": None,
+        "every": None, "budget": None, "by_model": answer.get("origin") == "model",
         "data_until": None, "as_of": None, "stands": None, "held": None, "held_before": None, "period": own.to_dict() if own else None,
         "loaded_early": False, "later": None, "by_week": False, "limited": False, "checks": [], "checked_at": None,
         "loaded_at": _stamp(loaded), "built_at": _stamp(built_at(conn, answer)),

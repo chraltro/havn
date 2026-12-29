@@ -23,11 +23,12 @@ def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict 
     from havn.engine.semantic import load_metrics
     from havn.engine.wizard import explain
     from havn.engine.wizard.config import load_wizard_config, model_name
+    from havn.engine.dashboards.windows import workspace_today
     from havn.engine.wizard.plan import caveat, scope
 
     wizard = load_wizard_config(ctx.rt.config())
-    if not wizard.share_results or answer.get("drop"):
-        return None  # the second is answered by the numbers themselves (dropping.py)
+    if not wizard.share_results:
+        return None
     try:
         ctx.rt.provider(explain.TIER)
     except (AIConfigError, ValueError):
@@ -39,7 +40,7 @@ def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict 
                  "assumptions": pick(answer.get("assumptions"), ctx.locale)}
         with ctx.rt.read_cursor() as cur:
             draft = explain.prepare(cur, answer, metrics, ctx.user, question=question or str(about["title"] or ""),
-                                    about=about, locale=ctx.locale, project_dir=ctx.rt.project_dir)
+                                    about=about, locale=ctx.locale, project_dir=ctx.rt.project_dir, today=workspace_today(ctx.rt.config()))
         if draft is None:
             return None
         handle.check()

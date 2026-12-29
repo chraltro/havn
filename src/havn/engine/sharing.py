@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import json
 import logging
 import secrets
 import threading
@@ -65,7 +66,7 @@ def hash_token(token: str) -> str:
 def _row_to_share(row: tuple) -> dict:
     (sid, dashboard_id, mode, _token_hash, token_hint, view_as_user, view_as_role,
      label, expires_at, revoked_at, revoked_by, created_by, created_at,
-     last_viewed_at, view_count, answer, names) = row
+     last_viewed_at, view_count, answer, names, sent_to, frozen) = row
     return {
         "id": sid,
         "dashboard_id": dashboard_id,
@@ -73,6 +74,10 @@ def _row_to_share(row: tuple) -> dict:
         "answer": answer,
         #: The sender chose to show the names the simple view shows people.
         "names": bool(names),
+        #: Who the link is for, in the words of the one who made it.
+        "sent_to": sent_to,
+        #: The numbers are those of the day the link was made (:func:`frozen_page`).
+        "frozen": bool(frozen),
         "mode": mode,
         "token_hint": token_hint,
         "view_as_user": view_as_user,
@@ -92,7 +97,7 @@ def _row_to_share(row: tuple) -> dict:
 _SHARE_COLUMNS = (
     "id, dashboard_id, mode, token_hash, token_hint, view_as_user, view_as_role, "
     "label, expires_at, revoked_at, revoked_by, created_by, created_at, "
-    "last_viewed_at, view_count, answer, names"
+    "last_viewed_at, view_count, answer, names, sent_to, frozen_page IS NOT NULL"
 )
 
 
@@ -137,10 +142,13 @@ def create_share(
     max_public_days: int | None = None,
     answer: str | None = None,
     names: bool = False,
+    sent_to: str | None = None,
+    frozen: dict | None = None,
 ) -> tuple[dict, str | None]:
     """Create a share. Returns ``(share, token)``; ``token`` is set for public links only.
 
-    The plaintext token is not stored and cannot be recovered later.
+    The plaintext token is not stored and cannot be recovered later. ``frozen`` is what the link shows, by language,
+    when its numbers are to stay as they are.
     """
     ensure_sharing_tables(conn)
     if mode not in SHARE_MODES:
@@ -177,11 +185,12 @@ def create_share(
         """
         INSERT INTO _havn.dashboard_shares
             (id, dashboard_id, mode, token_hash, token_hint, view_as_user,
-             view_as_role, label, expires_at, created_by, created_at, answer, names)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             view_as_role, label, expires_at, created_by, created_at, answer, names, sent_to, frozen_page)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         [share_id, dashboard_id, mode, token_hash, token_hint, view_as_user,
-         view_as_role, label or "", expires_at, created_by, _now(), answer, names],
+         view_as_role, label or "", expires_at, created_by, _now(), answer, names, sent_to or None,
+         json.dumps(frozen, default=str) if frozen else None],
     )
     return get_share(conn, share_id), token
 
@@ -194,6 +203,13 @@ def get_share(conn: duckdb.DuckDBPyConnection, share_id: str) -> dict | None:
     except duckdb.CatalogException:
         return None
     return _row_to_share(row) if row else None
+
+
+def frozen_page(conn: duckdb.DuckDBPyConnection, share_id: str, locale: str) -> dict | None:
+    """What a link whose numbers stay as they were shows in ``locale``. None for one that follows the data."""
+    row = conn.execute("SELECT frozen_page FROM _havn.dashboard_shares WHERE id = ?", [share_id]).fetchone()
+    pages = json.loads(row[0]) if row and row[0] else {}
+    return pages.get(locale) or next(iter(pages.values()), None)
 
 
 def list_shares(conn: duckdb.DuckDBPyConnection, dashboard_id: str | None = None) -> list[dict]:
@@ -216,7 +232,8 @@ def list_shares(conn: duckdb.DuckDBPyConnection, dashboard_id: str | None = None
 def revoke_share(conn: duckdb.DuckDBPyConnection, share_id: str, revoked_by: str) -> dict | None:
     ensure_sharing_tables(conn)
     conn.execute(
-        "UPDATE _havn.dashboard_shares SET revoked_at = ?, revoked_by = ? "
+        # Numbers that were kept for the link alone go with it.
+        "UPDATE _havn.dashboard_shares SET revoked_at = ?, revoked_by = ?, frozen_page = NULL "
         "WHERE id = ? AND revoked_at IS NULL",
         [_now(), revoked_by, share_id],
     )

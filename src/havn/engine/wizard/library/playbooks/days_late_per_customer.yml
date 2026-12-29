@@ -92,6 +92,7 @@ plan:
     slug: days-late-per-customer
     spec: {metrics: [average_days_late], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [average_days_late desc], limit: 5000}
     chart: {type: bar, x: customer_name, y: average_days_late, series: null}
+    opens: names
     unit: {nb: dager, en: days}
     labels:
       nb: {customer_name: Kunde, average_days_late: Dager for sent i snitt, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, paid_date: Betalt, amount_inc_vat: Beløp med mva, days_late: Dager for sent}

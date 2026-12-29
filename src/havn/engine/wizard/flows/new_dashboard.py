@@ -59,14 +59,36 @@ PLANNERS = 3
 # ---------------------------------------------------------------------------
 
 
+#: A dashboard havn makes by itself has no more on it than somebody can take in.
+MOST_AT_ONCE, FEW = 6, 3
+
+
 def _begin(ctx: Ctx, dashboard_id: str) -> str:
-    """Start with the dashboard the session is to change. The caller has checked that the user sees it."""
+    """Start with the dashboard the session is to change, or with none: then one is made at once of what there is.
+    The caller has checked that the user sees it."""
+    if not dashboard_id:
+        return _at_once(ctx)
     ctx.data["target"] = dashboard_id
     try:
         ctx.data["title"] = _target(ctx)["name"]
     except WizardProblem as e:
         raise Forbidden(e.message) from None
     return "pick"
+
+
+def _at_once(ctx: Ctx) -> str:
+    """The answers there are, filled up from the first ready dashboard while they are few. The choice when there is nothing."""
+    offered = _offered(ctx)
+    own = [{"id": k, "form": v["form"], "size": "small" if v["form"] == "figure" else "wide"} for k, v in offered.items() if k.startswith(SAVED)]
+    items, name = own[:MOST_AT_ONCE], ctx.t("dashboard.own")
+    if len(items) < FEW and (sets := _set_items(ctx, offered)):
+        ready, more = sets[0]
+        name = name if items else pick(ready.title, ctx.locale)
+        items += [i for i in more if i["id"] not in {x["id"] for x in items}]
+    if not items:
+        return "pick"
+    ctx.data.update({"title": name, "items": items, "suggestions": [], "at_once": True})
+    return "building"
 
 
 def _target(ctx: Ctx) -> dict:
@@ -959,7 +981,7 @@ def _done_step(ctx: Ctx) -> dict:
     elif (gone := ctx.data.get("gone")) or ctx.data.get("looks"):
         said = [ctx.t("change.gone_tiles", titles=", ".join(gone))] if gone else [props["text"]]
         props = {"tone": "info", "text": " ".join([*said, *(ctx.data.get("looks") or [])])}
-    elif front is None:
+    elif front is None or ctx.data.get("at_once"):
         # Nothing to read here: the client goes on to the dashboard.
         props["forward"] = href
     if front is not None and not failed:

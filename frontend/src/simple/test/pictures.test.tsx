@@ -139,6 +139,9 @@ describe("an answer", () => {
     expect(plain(headlineSentence("nb", head({ top }), ["customer_name", "margin"]))).toBe("40 kunder. Lavest er Eide med 3,1 %.");
     const other = head({ top: { ...top, metric: "income", value: 50, lowest: false }, picture: lowest });
     expect(plain(headlineSentence("nb", other, ["customer_name", "margin"]))).toContain("Salg: størst er Eide med 50.");
+    // A table has no picture that knows the number: its name and its unit come with it.
+    const listed = head({ unit: "kr", top: { ...top, metric: "margin_percent", called: "Dekningsgrad", unit: "%", value: 12.5 } });
+    expect(plain(headlineSentence("nb", listed, ["customer_name", "margin", "margin_percent"]))).toContain("Dekningsgrad: lavest er Eide med 12,5 %.");
   });
 
   it("says that a period has no numbers instead of showing another", () => {
@@ -166,10 +169,10 @@ describe("an answer someone asked to have as a table", () => {
     const saved: BlobPart[] = [];
     vi.stubGlobal("Blob", function (parts: BlobPart[]) { saved.push(...parts); });
     vi.stubGlobal("URL", Object.assign(() => {}, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
-    show(<ResultView title="Kunder" headline={head({ opening: { rows: [{ label: "Drill 18 V", value: -101482, text: "−101 482 kr" }], about: null, rest: "16 andre går i pluss.", where: null, first: null, said: "Uten Drill 18 V har dere 312 375 kr mindre.", why: [] } })} table={list} chart={{ type: "table", x: "grp", y: "margin", series: null } as never} checks={[]} method={{} as never} drillParams={null} loadDrill={vi.fn()} />);
+    show(<ResultView title="Kunder" headline={head({ opening: { rows: [{ label: "Drill 18 V", value: -101482, text: "−101 482 kr" }], about: null, rest: "16 andre går i pluss.", where: null } })} table={list} chart={{ type: "table", x: "grp", y: "margin", series: null } as never} checks={[]} method={{} as never} drillParams={null} loadDrill={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Last ned som Excel" }));
     const file = new TextDecoder().decode(saved[0] as Uint8Array);
-    for (const line of ["Drill 18 V: −101 482 kr", "16 andre går i pluss.", "Uten Drill 18 V har dere 312 375 kr mindre."]) expect(file).toContain(line);
+    for (const line of ["Drill 18 V: −101 482 kr", "16 andre går i pluss."]) expect(file).toContain(line);
   });
 
   it("begins with the ends the question named, and has the rest on request", async () => {
@@ -300,13 +303,21 @@ describe("a tile", () => {
   });
 
   it("names the periods the data has only a part of", () => {
-    show(<Tile tile={tile({ covers: "Derfor er bare en del av 2024 med." })} />);
+    show(<Tile tile={tile({ covers: "Derfor er bare en del av 2024 med.", unfiltered: ["customer"] })} />);
+    // Under the chart and not in it: a low tile cuts off what is in the part that scrolls.
+    for (const line of [/Derfor er bare/, /customer/i]) expect(screen.getByText(line).closest(".sv-tile-foot")).not.toBeNull();
     expect(screen.getByText("Derfor er bare en del av 2024 med.")).toBeInTheDocument();
   });
 
   it("says beside a number that cannot be cut to the dates chosen how long a time it is of", () => {
     show(<Tile tile={tile({ in_period: true, whole_only: "month", from: "2026-12-01", to: "2027-01-01" })} />);
     expect(screen.getByText("Tallet finnes bare per måned, og gjelder hele desember 2026.")).toBeInTheDocument();
+  });
+
+  it("says how far a month has come where today was chosen and the number is the month's", () => {
+    show(<Tile tile={tile({ in_period: true, whole_only: "month", grain: "month", from: "2026-12-01", to: "2027-01-01", so_far: { day: "2026-12-27" }, unfinished: { at: "2026-12-01", until: null, day: "2026-12-27" } })} />);
+    expect(screen.getByText("Tallet finnes bare per måned, og gjelder desember 2026, hittil til og med 27. desember.")).toBeInTheDocument();
+    expect(screen.queryByText(/hele desember|ikke ferdig ennå/)).toBeNull();
   });
 });
 

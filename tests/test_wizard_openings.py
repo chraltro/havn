@@ -1,4 +1,4 @@
-"""What an answer opens with: the names where the question is who or which, the same in every place, and a reply to an objection."""
+"""What an answer opens with: the names where the question is who or which, the same in every place."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from decimal import Decimal
 import duckdb
 import pytest
 
-from havn.engine.wizard import answers, openings, replying
+from havn.engine.wizard import answers, openings
 from tests.test_simple_api import scaffold, serve
 
 SETUP = """
@@ -37,12 +37,13 @@ def made(slug: str, title: str, spec: dict, goal: str | None = None, model: str 
             "controls": [], "job": None, "created_at": "2026-12-01", "chart": {"type": "bar"}, **more}
 
 
-DROP = {"saves": "kept", "carries": "shared", "about": None}
+#: What answers about losses were saved with once. It is not read any more.
+DROP = {"saves": "kept", "carries": "shared", "about": None, "split": {"month": "m", "sales": "sales", "costs": None, "accounts": "5000-7999", "own": None}}
 ANSWERS = [
     made("loss", "Varene dere taper penger på", {"metrics": ["left_over", "kept", "shared"], "dimensions": ["product"], "order_by": ["left_over asc"]},
-         "hva taper vi penger på", drop=DROP, chart={"type": "table"}),
+         "hva taper vi penger på", drop=DROP, chart={"type": "table"}, opens="names", unit="kr"),
     made("owed", "Utestående per kunde", {"metrics": ["owed"], "dimensions": ["customer"], "order_by": ["owed desc"]}, "hvem skylder oss penger",
-         "gold.debt", unit="kr"),
+         "gold.debt", unit="kr", opens="names"),
     made("each", "Fortjeneste per vare", {"metrics": ["kept"], "dimensions": ["product"], "filters": [{"dimension": "product", "op": "=", "value": "Drill 18 V"}]}, "hva tjener vi på drill", unit="kr"),
     made("sold", "Solgte varer", {"metrics": ["sold"], "dimensions": ["product"]}, "hvor mange varer har vi solgt"),
     made("days", "Salg per dag", {"metrics": ["sales"], "grain": "day"}, "hvordan gikk det i går", "gold.days", unit="kr", chart={"type": "line"}),
@@ -78,25 +79,27 @@ def plain(x):
     return x.replace("\u00a0", " ") if isinstance(x, str) else x
 
 
-@pytest.mark.parametrize("asked, spec, form, wanted", [
-    ("hvem skylder oss penger", {}, "bars", True),
-    ("hvilke varer selger best", {}, "bars", True),
-    ("hvor mye skylder kundene oss", {}, "bars", False),
-    ("how much do the largest customers owe us", {}, "bars", False),
-    ("de tre største kundene", {}, "table", True),
-    ("salg per kunde", {}, "bars", False),
-    ("hvem har kjøpt per måned", {"grain": "month", "order_by": ["month desc"]}, "bars", False),
-    ("hvem kjøper mest", {"dimensions": []}, "figure", False),
+@pytest.mark.parametrize("more, spec, form, wanted", [
+    ({"opens": "names"}, {}, "bars", True),
+    ({"opens": "number"}, {}, "bars", False),
+    ({"opens": "number"}, {"limit": 20}, "table", False),
+    ({"opens": "names"}, {"grain": "month", "order_by": ["month desc"]}, "bars", False),
+    ({"opens": "names"}, {"dimensions": []}, "figure", False),
+    ({"opens": "names", "comparison": {"by": "customer"}}, {}, "bars", False),
+    # Answers from before the plan said it: a list of so many names is one, whatever the question was.
+    ({}, {"limit": 20}, "bars", True),
+    ({"chart": {"top": 3}}, {}, "table", True),
+    ({"goal": "hvem skylder oss penger"}, {}, "bars", False),
 ])
-def test_the_question_decides_whether_names_stand_first(asked, spec, form, wanted):
-    answer = {"goal": asked, "spec": {"metrics": ["owed"], "dimensions": ["customer"], "order_by": ["owed desc"], **spec}}
+def test_the_plan_decides_whether_names_stand_first(more, spec, form, wanted):
+    answer = {"spec": {"metrics": ["owed"], "dimensions": ["customer"], "order_by": ["owed desc"], **spec}, **more}
     assert openings.is_list(answer, form) is wanted
 
 
-@pytest.mark.parametrize("asked, wanted", [("hvilke 3 varer skal vi slutte med", 3), ("de tre største kundene", 3), ("topp 5 kunder", 5), ("which two products sell best", 2),
-                                           ("hvem skylder oss penger", None)])
-def test_as_many_as_were_asked_for(asked, wanted):
-    assert openings.how_many({"goal": asked, "spec": {"metrics": ["owed"], "dimensions": ["customer"]}}) == wanted
+def test_as_many_as_were_asked_for():
+    spec = {"metrics": ["owed"], "dimensions": ["customer"]}
+    assert openings.how_many({"spec": spec, "chart": {"top": 3}}) == 3 and openings.how_many({"spec": {**spec, "limit": 2}}) == 2
+    assert openings.how_many({"spec": {**spec, "limit": 5000}}) is None
 
 
 def test_an_amount_is_whole_and_never_breaks():
@@ -120,15 +123,20 @@ def test_when_is_told_by_the_day_only_for_a_short_time():
 
 def test_the_same_names_and_words_in_every_place(c):
     page = ok(c.get("/api/simple/answers/loss?locale=nb"))["headline"]["opening"]
-    assert [r["label"] for r in page["rows"]] == ["Drill 18 V", "Sag"] and plain(page["rest"]) == "5 andre går i pluss."
-    assert plain(page["rows"][0]["text"]) == "−18 000 kr"
-    assert plain(page["said"]).startswith("Bør dere slutte med dem? Ikke nå. ")
+    assert [(r["label"], plain(r["text"])) for r in page["rows"]][:2] == [("Drill 18 V", "−18 000 kr"), ("Sag", "−12 000 kr")]
+    assert len(page["rows"]) == 5 and set(page) == {"rows", "about", "rest", "where"}
     front = next(a for a in ok(c.get("/api/simple/home?locale=nb"))["answers"] if a["slug"] == "loss")["headline"]["opening"]
     board = ok(c.post("/api/simple/dashboards", json={"title": "Tavle"}))["id"]
     ok(c.post(f"/api/simple/dashboards/{board}/tiles", json={"answer": "loss"}))
     tile = ok(c.get(f"/api/simple/dashboards/{board}?locale=nb"))["tiles"][0]["opening"]
-    for key in ("rows", "rest", "where", "first", "said", "why"):
+    for key in ("rows", "about", "rest", "where"):
         assert front[key] == page[key] == tile[key], key
+
+
+def test_an_answer_saved_with_what_is_no_longer_read_opens_with_its_numbers(c):
+    page = ok(c.get("/api/simple/answers/loss?locale=nb"))
+    assert page["table"]["row_count"] == 7 and page["headline"]["value"] is not None
+    assert ok(c.post("/api/simple/answers/loss/reply?locale=nb", json={"text": "hva må den koste"})) == {"reply": None, "time": None, "change": False}
 
 
 def test_who_owes_is_one_line_a_name_with_the_rest_and_the_whole(c):
@@ -152,44 +160,12 @@ def test_how_many_opens_with_the_number(c):
 
 
 def test_the_number_asked_about_stands_right_after_the_name():
-    answer = {"goal": "hvem selger mest", "spec": {"metrics": ["n", "owed"], "dimensions": ["customer"], "order_by": ["owed desc"]}}
+    answer = {"opens": "names", "spec": {"metrics": ["n", "owed"], "dimensions": ["customer"], "order_by": ["owed desc"]}}
     got = openings.asked_first(answer, {"columns": ["customer", "n", "owed"], "column_types": ["V", "I", "D"], "rows": [["Al", 1, 2.0]]})
     assert got["columns"] == ["customer", "owed", "n"] and got["rows"] == [["Al", 2.0, 1]] and got["column_types"] == ["V", "D", "I"]
 
 
-# -- he argues ---------------------------------------------------------------
-
-
-@pytest.mark.parametrize("text, wanted", [("det kan ikke stemme vi selger masse driller", True), ("hvorfor taper vi på sag", True), ("bør vi slutte med sag", True),
-                                          ("vis per år i stedet", False), ("ta med frakt", False), ("show me only 2025", False)])
-def test_a_doubt_gets_a_reply_and_a_wish_a_new_answer(text, wanted):
-    assert replying.wants_a_reply(text) is wanted
-
-
-def test_the_thing_is_known_by_the_word_he_uses():
-    names = ["Drill 18 V", "Sag", "Vinkelsliper"]
-    assert replying.named("vi selger masse driller", names) == ["Drill 18 V"] and replying.named("er sag så dårlig", names) == ["Sag"]
-    assert replying.named("hva med bilen", names) == []
-
-
-def says(c, slug: str, text: str):
-    return ok(c.post(f"/api/simple/answers/{slug}/reply?locale=nb", json={"text": text}))["reply"]
-
-
-def test_a_reply_is_about_what_he_named_with_the_numbers_of_the_answer(c):
-    got = says(c, "loss", "det kan ikke stemme vi selger masse driller")
-    assert got["first"] is None and got["lines"] and plain(got["lines"][0]).startswith("Drill 18 V") and "−18 000 kr" in plain(got["lines"][0])
-    stop = says(c, "loss", "bør vi slutte med sag")
-    assert stop["first"] == "Ikke nå." and any("Sag" in line for line in stop["lines"])
-    assert says(c, "loss", "vis per år i stedet") is None and says(c, "owed", "stemmer det at bo skylder penger")["lines"]
-
-
-def test_a_product_that_earns_here_and_loses_there_says_both(c):
-    said = plain(ok(c.get("/api/simple/answers/each?locale=nb"))["answer"]["caveat"] or "")
-    assert "Varene dere taper penger på" in said and "−18 000 kr" in said, said
-
-
 def test_rows_that_are_not_numbers_are_left_out():
-    answer = {"goal": "hvem", "spec": {"metrics": ["owed"], "dimensions": ["customer"], "order_by": ["owed desc"]}}
+    answer = {"opens": "names", "spec": {"metrics": ["owed"], "dimensions": ["customer"], "order_by": ["owed desc"]}}
     got = openings.opening(answer, ["customer", "owed"], [["Al", None], ["Bo", Decimal("5")]], "nb", form="bars", unit="kr", at=None, by="owed", adds=True)
     assert [r["label"] for r in got["rows"]] == ["Bo"]

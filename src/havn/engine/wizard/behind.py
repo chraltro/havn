@@ -180,17 +180,16 @@ def read(read_rows: Read, answer: dict, params: dict, locale: str, *, skip: int 
 
 
 def beside(fetch: Callable[[str], dict], answer: dict, metrics: dict, metric: str, params: dict, value: Any) -> dict:
-    """``{"units", "parts"}`` of the number ``metric`` of ``params``, read from the table it is added up in.
+    """``{"parts"}`` of the number ``metric`` of ``params``, read from the table it is added up in.
 
-    The rows behind a result may be its orders with the result alone. How many were sold, and what each part came to,
-    is then in the metric's own table. Empty where that table gives another number than ``value``.
+    The rows behind a result may be its orders with the result alone. What each part came to is then in the metric's own
+    table. Empty where that table gives another number than ``value``.
     """
     from dataclasses import replace
 
     from havn.engine.ai.spec import DimensionFilter, compile_spec
     from havn.engine.wizard import made_of
     from havn.engine.wizard.answers import answer_spec
-    from havn.engine.wizard.openings import SOLD_FOR, UNIT_COLUMNS
 
     spec, m = answer_spec(answer), metrics.get(metric)
     period = params.get("period")
@@ -198,13 +197,11 @@ def beside(fetch: Callable[[str], dict], answer: dict, metrics: dict, metric: st
     if m is None or value is None or not names or not set(names) <= set(m.dimensions) or (period and not spec.grain):
         return {}
     head = fetch(f"SELECT * FROM {m.model} LIMIT 0")
-    has = {c.lower(): c for c in head["columns"]}
-    unit = next((has[c] for c in UNIT_COLUMNS if c in has), None)
     kinds = [str(k).upper() for k in head["column_types"]]
-    amounts = [c for c, k in zip(head["columns"], kinds) if k.startswith(("DECIMAL", "DOUBLE")) and c != unit]
+    amounts = [c for c, k in zip(head["columns"], kinds) if k.startswith(("DECIMAL", "DOUBLE"))]
     if len(amounts) > made_of.MOST_COLUMNS:
         amounts = []
-    named = {f"beside_{i}": c for i, c in enumerate([*([unit] if unit else []), *amounts])}
+    named = {f"beside_{i}": c for i, c in enumerate(amounts)}
     grain = spec.grain if period else "month" if m.time_dimension else None
     known = {**metrics, **{n: replace(m, name=n, measure=f'SUM("{c}")', unit="", label="") for n, c in named.items()}}
     asked = replace(spec, metrics=[*named, metric], dimensions=names, grain=grain, order_by=[], limit=None,
@@ -215,26 +212,9 @@ def beside(fetch: Callable[[str], dict], answer: dict, metrics: dict, metric: st
     if not rows or abs(sum(Decimal(str(r[at[metric.lower()]] or 0)) for r in rows) - Decimal(str(value))) > Decimal("0.01"):
         return {}
 
-    def total(column: str) -> Decimal | None:
-        n = next((n for n, c in named.items() if c == column), None)
-        return sum((Decimal(str(r[at[n]] or 0)) for r in rows), Decimal(0)) if n else None
-
-    columns = [*(named[n] for n in named if named[n] in amounts), metric]
-    parts = made_of.by_columns(columns, [[r[at[n]] for n in named if named[n] in amounts] + [r[at[metric.lower()]]] for r in rows], metric, amounts)
-    return {"units": total(unit) if unit and any(c in has for c in SOLD_FOR) else None, "parts": parts}
-
-
-def sold(units: Any, value: Any, parts: list[dict], unit: str | None, locale: str) -> str | None:
-    """"207 solgt. Dere taper 470 kr på hver.", for a number in money with a count of what was sold."""
-    from havn.engine.wizard.copy import num, t
-    from havn.engine.wizard.openings import amount
-
-    if not units or units < 0 or value is None or not unit:
-        return None
-    each = Decimal(str(value)) / Decimal(str(units))
-    result = any("value" in p and p["value"] < 0 for p in parts)
-    return f"{t('drill.sold', locale, units=num(units, locale))} " + t(
-        "drill.lose" if result and each < 0 else "drill.keep" if result else "drill.each", locale, amount=amount(abs(each) if result else each, unit, locale))
+    columns = [*named.values(), metric]
+    parts = made_of.by_columns(columns, [[r[at[n]] for n in named] + [r[at[metric.lower()]]] for r in rows], metric, amounts)
+    return {"parts": parts}
 
 
 def _opening(every: dict, answer: dict, day: str, period: Any, locale: str) -> dict | None:

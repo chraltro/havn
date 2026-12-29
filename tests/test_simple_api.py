@@ -118,6 +118,20 @@ def test_the_front_page_comes_before_the_numbers_that_have_to_be_worked_out(worl
         assert c.get("/api/simple/home?quick=true", headers=who).json() == full
 
 
+def test_the_menu_leads_to_nothing_that_is_empty(world):
+    with serve(world["project"]) as c:
+        assert c.get("/api/simple/menu").status_code == 401
+        for who in ("admin", "vi"):
+            before = c.get("/api/simple/menu", headers=h(world, who)).json()
+            assert before == {"answers": True, "dashboards": False, "reports": False}
+            assert c.get("/api/simple/home", headers=h(world, who)).json()["made"] == before
+        made = c.post("/api/simple/dashboards", json={"title": "Sales"}, headers=h(world, "admin")).json()["id"]
+        try:
+            assert c.get("/api/simple/menu", headers=h(world, "vi")).json()["dashboards"]
+        finally:
+            assert c.delete(f"/api/simple/dashboards/{made}", headers=h(world, "admin")).status_code == 200
+
+
 def test_home(world):
     with serve(world["project"]) as c:
         assert c.get("/api/simple/home").status_code == 401
@@ -220,7 +234,7 @@ def test_answer_and_check(world):
         assert "landing.demo_invoice" in body["answer"]["sources"]
         assert body["drill_params"] == ["customer_name", "period"]
         assert body["refresh"] == {"running": False, "failed": False}
-        assert body["can"] == {"refresh": False, "delete": False, "rename": False, "ask": False, "reveal": False, "explain": False, "share": False}
+        assert body["can"] == {"refresh": False, "delete": False, "rename": False, "ask": False, "reveal": False, "explain": False, "share": False, "mail": False}
         assert body["freshness"]["last_built_at"] and body["freshness"]["last_sync_at"]
         assert c.get("/api/simple/answers/nope", headers=h(world, "vi")).status_code == 404
         assert c.get("/api/simple/answers/..%2Fx", headers=h(world, "vi")).status_code == 404
@@ -229,6 +243,40 @@ def test_answer_and_check(world):
         assert r.status_code == 200, r.text
         assert {ch["id"] for ch in r.json()["checks"]} == {"answer_runs", "drill_sums_match", "control_ledger_revenue"}
         assert (world["project"] / f".havn/wizard/checks/{SLUG}.json").is_file()
+
+
+def test_a_check_from_before_the_last_build_is_done_again_and_not_told(world):
+    """"Differs by -875,952.66" stood beside the right figure until somebody opened the answer."""
+    import json
+
+    path = world["project"] / f".havn/wizard/checks/{SLUG}.json"
+    before = path.read_text(encoding="utf-8")
+    stored = json.loads(before)
+    stored["checks"][0].update(status="fail", detail="The answer gives 1, the control gives 2")
+    card = lambda c: next(a for a in c.get("/api/simple/home", headers=h(world, "ed")).json()["answers"] if a["slug"] == SLUG)  # noqa: E731
+    try:
+        with serve(world["project"]) as c:
+            path.write_text(json.dumps(stored), encoding="utf-8")
+            assert card(c)["status"] == "failed"
+            path.write_text(json.dumps({**stored, "built_at": "2020-01-01T00:00:00"}), encoding="utf-8")
+            assert card(c)["status"] == "stale", "the front page has a stale answer checked again"
+    finally:
+        path.write_text(before, encoding="utf-8")
+
+
+def test_the_page_says_that_a_year_in_the_text_has_passed(world):
+    path = world["project"] / "simple" / "answers" / f"{SLUG}.yml"
+    before = path.read_text(encoding="utf-8")
+    try:
+        with serve(world["project"]) as c:
+            assert c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "ed")).json()["changed"] is None
+            answer = yaml.safe_load(before)
+            answer.update(created_at="2025-06-01T00:00:00+00:00", changed_at="2025-06-01T00:00:00+00:00", assumptions={"en": ["This year is 2025."]})
+            path.write_text(yaml.safe_dump(answer, allow_unicode=True), encoding="utf-8")
+            told = c.get(f"/api/simple/answers/{SLUG}?locale=en", headers=h(world, "ed")).json()["changed"]
+        assert told["year"] == 2026 and told["models"] == [] and "years that grow old" in told["ask"]
+    finally:
+        path.write_text(before, encoding="utf-8")
 
 
 def test_what_moved_since_a_reader_last_looked(world):
@@ -598,6 +646,12 @@ def test_settings_and_inviting_a_person(world, caplog):
         assert c.post("/api/simple/people", json={"username": "x"}, headers=h(world, "ed")).status_code == 403
         got = c.get("/api/simple/settings", headers=h(world, "admin")).json()
         assert got["logins"] and {p["username"]: p["may"] for p in got["people"]} == {"admin": "connect", "ed": "ask", "vi": "see"}
+        code = lambda who: next(p["code"] for p in c.get("/api/simple/settings", headers=h(world, "admin")).json()["people"] if p["username"] == who)  # noqa: E731
+        assert code("ed") is True, "an editor runs code, and so reads what is hidden"
+        for limit in ("no_python", "simple_only"):
+            assert c.put("/api/users/ed/attributes", json={"attributes": {limit: True}}, headers=h(world, "admin")).status_code == 200
+            assert code("ed") is False
+        assert c.put("/api/users/ed/attributes", json={"attributes": {}}, headers=h(world, "admin")).status_code == 200
         assert got["usage"]["cap"] == 1000 and got["model"]["name"] and "password" not in str(got["people"])
 
         for bad, word in (("", "Write"), ("kåre", "letters"), ("ED", "taken")):

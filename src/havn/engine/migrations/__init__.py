@@ -75,6 +75,7 @@ from . import (
     _0020_schedule_told,
     _0021_mask_people,
     _0022_run_time,
+    _0023_links_for_somebody,
 )
 
 logger = logging.getLogger("havn.migrations")
@@ -117,6 +118,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(20, "schedule_told", _0020_schedule_told.up),
     Migration(21, "mask_people", _0021_mask_people.up),
     Migration(22, "run_time", _0022_run_time.up),
+    Migration(23, "links_for_somebody", _0023_links_for_somebody.up),
 )
 
 CURRENT_VERSION = MIGRATIONS[-1].version

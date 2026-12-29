@@ -110,15 +110,18 @@ def _examples(metrics: list) -> list[str]:
         # "revenue_total" and "costs_by_type_total" are names of files; what they count is said without the rest.
         return name.replace("_", " ").strip().split(" by ")[0].removesuffix(" total").removesuffix(" sum")
 
+    def called(m) -> str:
+        return m.label or words(m.name).capitalize()
+
     out: list[str] = []
     timed = next((m for m in metrics if m.time_dimension), None)
     split = next((m for m in metrics if m.dimensions), None)
     if timed:
-        out.append(f"{words(timed.name).capitalize()} by month this year")
+        out.append(f"{called(timed)} by month this year")
     if split:
-        out.append(f"{words(split.name).capitalize()} by {words(split.dimensions[0])}")
+        out.append(f"{called(split)} by {words(split.dimensions[0])}")
     if timed:
-        out.append(f"{words(timed.name).capitalize()} by quarter this year")
+        out.append(f"{called(timed)} by quarter this year")
     return out
 
 

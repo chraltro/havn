@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useDismiss } from "./a11y";
+import { useDismiss, inWindow } from "./a11y";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import { pickedText } from "./widgetSource";
@@ -113,7 +113,7 @@ export function SavedViews({ showConfirm, buttonStyle }) {
         <span style={{ fontSize: 10, marginLeft: 4 }}>{open ? "\u25B2" : "\u25BC"}</span>
       </button>
       {open && (
-        <div className="havn-menu" style={st.viewsDropdown}>
+        <div ref={inWindow} className="havn-menu" style={st.viewsDropdown}>
           {savedViews.map(v => (
             <div key={v.id} style={st.viewItem}>
               <button
@@ -444,7 +444,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
           <span aria-hidden="true" style={st.arrow}>{open ? "\u25B2" : "\u25BC"}</span>
         </button>
         {open && (
-          <div className="havn-menu" style={st.multiSelectPopover}>
+          <div ref={inWindow} className="havn-menu" style={st.multiSelectPopover}>
             {showSearch && (
               <input
                 type="text"

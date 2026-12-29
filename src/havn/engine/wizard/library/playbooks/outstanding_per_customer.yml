@@ -94,6 +94,7 @@ plan:
     slug: outstanding-per-customer
     spec: {metrics: [outstanding, outstanding_overdue], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [outstanding desc], limit: 5000}
     chart: {type: bar, x: customer_name, y: outstanding, series: null}
+    opens: names
     labels:
       nb: {customer_name: Kunde, outstanding: Utestående, outstanding_overdue: Herav forfalt, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, amount_outstanding: Utestående}
       en: {customer_name: Customer, outstanding: Outstanding, outstanding_overdue: Of which overdue, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, amount_outstanding: Outstanding}

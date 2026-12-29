@@ -6,6 +6,7 @@ import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
 import { checksLine, headlineSentence, trustLine } from "../summary";
 import type { AnswerCard } from "../types";
+import Disclosure from "./Disclosure";
 import Link from "./Link";
 import Mark from "./Mark";
 import Picture, { totalOfAll } from "./Picture";
@@ -99,14 +100,24 @@ export default function AnswerTile({ answer, pending, checking }: { answer: Answ
           <>
             <Figure headline={headline} live />
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [], true)}</p>
+            {headline.left && <p className="sv-cap">{headline.left}</p>}
           </>
         ) : (
-          <p className="sv-cap">{headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
+          <p className="sv-cap">{headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : headline?.covers && headline.value === null && !headline.few && !headline.impossible ? headline.covers : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
-        {!opening?.said && <Caveat text={answer.caveat} short />}
+        <Caveat text={answer.caveat} short />
         {!opening && (
           <ToAnswer href={href}>
-            {isList(answer) ? <SmallList answer={answer} /> : <SmallChart answer={answer} />}
+            {isList(answer) ? (
+              <SmallList answer={answer} />
+            ) : headline?.than_usual ? (
+              // The day is said in words, and the other days are there for whoever wants them.
+              <Disclosure label={t("tile.days")}>
+                <SmallChart answer={answer} />
+              </Disclosure>
+            ) : (
+              <SmallChart answer={answer} />
+            )}
           </ToAnswer>
         )}
         {headline?.covers && <p className="sv-tile-note">{headline.covers}</p>}

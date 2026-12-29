@@ -6,6 +6,7 @@ import { saveHistory } from "./session";
 import { st } from "./styles";
 import { timeAgo } from "../timeAgo";
 import { formatElapsed } from "./format";
+import { inWindow } from "../a11y";
 
 export function HistoryMenu({
   history, setHistory, historyOpen, setHistoryOpen, confirmClear, setConfirmClear, historyRef,
@@ -33,7 +34,7 @@ export function HistoryMenu({
         History {history.length > 0 && <span style={st.historyCount}>{history.length}</span>}
       </button>
       {historyOpen && (
-        <div className="havn-query-history-list" style={st.historyDropdown}>
+        <div ref={inWindow} className="havn-query-history-list" style={st.historyDropdown}>
           <RunningNow />
           <div style={st.historyHeader}>
             {mayAll ? (

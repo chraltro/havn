@@ -182,7 +182,7 @@ def test_going_back_from_a_rejected_answer_shows_it_again(project, provider):  #
         connect_sample(c)
         body = step_to(c, ask_typed(c), "build", expect="result")
         before = body["step"]["props"]["table"]
-        body = step_to(c, body, "wrong", text="no", expect="clarify")
+        body = step_to(c, body, "wrong", text="make it better", expect="clarify")
         body = step_to(c, body, "keep", expect="result")
         assert body["step"]["props"]["table"] == before
 
@@ -339,7 +339,7 @@ def test_an_answer_cut_at_the_cap_says_so():
 
 
 def test_checks_hide_their_figures_from_someone_a_policy_limits(project, provider):  # noqa: F811
-    from havn.engine.wizard.answers import shown_checks
+    from havn.engine.wizard.answers import shown_checks, tell_figures
     from havn.server.deps import _get_shared_conn
 
     checks = [{"id": "a", "label": {"nb": "Alle", "en": "All"}, "status": "pass",
@@ -362,6 +362,13 @@ def test_checks_hide_their_figures_from_someone_a_policy_limits(project, provide
         assert r.status_code == 200, r.text
         assert shown_checks(conn, project, checks, a, viewer, "nb") == [{"id": "a", "label": "Alle", "status": "pass"}]
         assert shown_checks(conn, project, checks, a, admin, "en")[0]["left"] == "5"
+        # A warning's label says the opposite of what was found, so the reason stays, without the name of the source.
+        sources = [{"id": "sources", "label": "Alle kildene er kontrollert", "status": "warn", "detail": "ikke kontrollert mot Lønn 2026.xlsx"}]
+        assert shown_checks(conn, project, sources, a, viewer, "nb") == [{**sources[0], "detail": "ikke kontrollert mot alle kildene"}]
+        assert not tell_figures(shown_checks(conn, project, sources, a, viewer, "nb"), "nb")
+        assert tell_figures(shown_checks(conn, project, sources, a, admin, "nb"), "nb")
+        low = [{"id": "no_lower", "label": "Tallet er mulig", "status": "warn", "detail": "Kari er under 0"}]
+        assert "detail" not in shown_checks(conn, project, low, a, viewer, "nb")[0]
 
 
 def test_checks_are_stored_in_both_languages(project, provider):  # noqa: F811

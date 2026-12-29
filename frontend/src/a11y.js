@@ -28,6 +28,28 @@ export function clickable(onActivate, label) {
   };
 }
 
+const EDGE = 8;
+
+// The ref of a list that opens from a button: `ref={inWindow}`. It moves the
+// list sideways as far as it has to, so that all of it is inside the window and
+// inside whatever cuts it off, wherever on the line the button has wrapped to.
+export function inWindow(el) {
+  if (!el) return;
+  el.style.translate = "";
+  const at = el.getBoundingClientRect();
+  if (!at.width) return;
+  const fixed = getComputedStyle(el).position === "fixed";
+  let [from, to] = [0, document.documentElement.clientWidth];
+  for (let on = fixed ? null : el.parentElement; on && on !== document.body && on !== document.documentElement; on = on.parentElement) {
+    if (getComputedStyle(on).overflowX === "visible") continue;
+    const box = on.getBoundingClientRect();
+    [from, to] = [Math.max(from, box.left), Math.min(to, box.right)];
+  }
+  const aside = Math.max(from + EDGE - at.left, Math.min(0, to - EDGE - at.right));
+  const up = fixed ? Math.max(EDGE - at.top, Math.min(0, window.innerHeight - EDGE - at.bottom)) : 0;
+  if (aside || up) el.style.translate = `${aside}px ${up}px`;
+}
+
 // Close a popover, menu or dropdown on Escape and on a mousedown outside it.
 // `refs` are the elements that count as "inside" (the popover and, usually,
 // the button that opened it, so clicking the trigger toggles instead of

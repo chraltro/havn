@@ -127,7 +127,7 @@ export default function Figure({ to }: { to: string | null }) {
         <Heading name={t("figure.title")} />
         <p className="sv-lead">{t("figure.none")}</p>
         <ActionBar>
-          <ButtonLink kind="primary" href="/simple">
+          <ButtonLink href="/simple">
             {t("action.home")}
           </ButtonLink>
         </ActionBar>

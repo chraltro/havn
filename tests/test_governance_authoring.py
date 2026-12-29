@@ -64,6 +64,10 @@ REFUSED = [
     "SELECT name FROM landing.hr WHERE salary.greatest(1) > 900000",
     "SELECT name FROM landing.hr WHERE somebodys_own(landing.hr.salary)",
     "SELECT name FROM landing.hr h, unnest(range(h.salary)) u(x)",
+    # The rows come out in the order of the window, and the number that is masked was not needed.
+    "SELECT name, row_number() OVER (ORDER BY salary DESC) AS r FROM landing.hr",
+    "SELECT name, count(*) OVER w AS n FROM bronze.pay WINDOW w AS (PARTITION BY pay > 900000)",
+    "WITH a AS (SELECT name, rank() OVER (ORDER BY salary) AS r FROM landing.hr) SELECT name FROM a",
 ]
 
 
@@ -77,6 +81,7 @@ def test_a_filter_on_a_masked_column_is_refused(project, sql):
 @pytest.mark.parametrize("sql", [
     "SELECT dept, avg(salary) AS pay FROM landing.hr WHERE dept <> 'x' GROUP BY dept ORDER BY dept",
     "SELECT name, salary FROM landing.hr",
+    "SELECT name, sum(salary) OVER (PARTITION BY dept ORDER BY id) AS so_far FROM landing.hr",
     "SELECT salary, count(*) AS n FROM landing.hr GROUP BY salary",
     "SELECT name, CASE WHEN salary > 900000 THEN 1 END AS rich FROM landing.hr",
     "SELECT h.name, p.pay FROM landing.hr h JOIN bronze.pay p ON p.id = h.id ORDER BY 1",

@@ -459,9 +459,37 @@ def _multiplicity(table: exp.Table, cte_uses: dict[int, int]) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _merge_masks(sources: list[dict], key: Key, column: str, origins: list[list[str]]) -> dict:
+#: The methods that still hide a value after something was done to it (``Tracer.value``). ``salary || '0000'`` in
+#: steps of 10000 is the salary itself.
+_FITS = {
+    "joined": frozenset({"redact", "hash", "consistent_hash", "first_initial"}),
+    "summed": frozenset({"redact", "hash", "consistent_hash", "noise"}),
+}
+_ALWAYS_THE_SAME = {"noise": "null", "date_shift": "null"}
+
+
+def _cover(policy: dict, entry: dict, origins: list[list[str]]) -> dict:
+    """``policy`` as it holds for a column made of masked ones: as it is when the column holds their value.
+
+    A column worked out from them (``salary > 900000``) shows the same in every row, the empty ones too.
+    Any other way, each row answers the question the author asked. The stand-ins of the simple view's pages
+    are left as they are: there what each comes to must stay right, and who may write such a model is asked
+    when it is saved (:mod:`.authoring`).
+    """
+    if policy["method"] in ("null", "stand_in"):
+        return policy
+    held = entry.get("value")
+    if held is None and entry.get("passthrough"):
+        held = {"of": [entry["passthrough"]], "done": []}
+    if held is not None and sorted(held["of"]) and all(s in origins for s in held["of"]) and all(s in held["of"] for s in origins) \
+            and all(policy["method"] in _FITS.get(done, (policy["method"],)) for done in held["done"]):
+        return policy
+    return {**policy, "method": _ALWAYS_THE_SAME.get(policy["method"], "redact"), "method_config": {"always": True}}
+
+
+def _merge_masks(sources: list[dict], key: Key, column: str, origins: list[list[str]], entry: dict) -> dict:
     """One inherited masking policy from the policies of a column's sources."""
-    strongest = min(sources, key=lambda p: (_method_rank(p["method"]), str(p["id"])))
+    strongest = _cover(min(sources, key=lambda p: (_method_rank(p["method"]), str(p["id"]))), entry, origins)
     each = []
     for p in sources:
         each += p.get("exempt_from_each") or [(list(p.get("exempted_roles") or []), list(p.get("exempted_users") or []))]
@@ -978,6 +1006,7 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
             src_masks: list[dict] = []
             src_classes: list[dict] = []
             origins: list[list[str]] = []
+            masked_from: list[list[str]] = []
             # How many people there are is no hidden value. Only the simple view reads it so.
             tells = not (on_page and entry.get("count"))
             for table, scol in entry.get("sources", []):
@@ -985,12 +1014,13 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
                 if skey in eff_mask and (tells or eff_mask[skey].get("origin") != SIMPLE_VIEW):
                     src_masks.append(eff_mask[skey])
                     origins.append([table, scol])
+                    masked_from.append([table, scol])
                 if skey in eff_class:
                     src_classes.append(eff_class[skey])
                     if [table, scol] not in origins:
                         origins.append([table, scol])
             if ckey not in eff_mask and src_masks:
-                inherited = _merge_masks(src_masks, key, col, origins)
+                inherited = _merge_masks(src_masks, key, col, masked_from, entry)
                 eff_mask[ckey] = inherited
                 inherited_masks.append(inherited)
             if ckey not in eff_class and src_classes:

@@ -1,21 +1,21 @@
-import { useId, useRef, useState, type FormEvent } from "react";
-import { simple } from "../api";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { askAbout } from "../askAbout";
 import { useCopy } from "../context";
 import type { ReplyTo } from "../types";
 import { useStart } from "../pages/useStart";
 import { Waits } from "./AskBox";
 import Button from "./Button";
+import Mark from "./Mark";
 import Sentence from "./Sentence";
 
 interface Props {
   slug: string;
   disabled: boolean;
   onText?: (some: boolean) => void;
-  /** What the numbers on the page say to it, where nothing new has to be worked out. */
+  /** What is said to a question or an objection. The figures stay as they are. */
   onReply?: (reply: ReplyTo | null) => void;
-  /** The stretch of time the page is shown for, and the one that was asked for in words. */
+  /** The stretch of time the page is shown for. */
   time?: string | null;
-  onTime?: (id: string) => void;
   autoFocus?: boolean;
 }
 
@@ -23,12 +23,21 @@ interface Props {
  * Under a saved answer: what to change in it, or what to ask next. The answer itself is not touched until the new one is approved.
  * `onText` is told whether something is written: sending it is then the next thing to do on the page.
  */
-export default function FollowUp({ slug, disabled, onText, onReply, time, onTime, autoFocus }: Props) {
+export default function FollowUp({ slug, disabled, onText, onReply, time, autoFocus }: Props) {
   const { locale, t } = useCopy();
   const [asking, setAsking] = useState(false);
   const id = useId();
   const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("ask") ?? "");
   const field = useRef<HTMLTextAreaElement>(null);
+  const [reading, setReading] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const { start, starting, problem, waiting, takeBack } = useStart(null);
   const off = disabled || starting || asking || !!waiting;
   const submit = async (e: FormEvent) => {
@@ -38,12 +47,16 @@ export default function FollowUp({ slug, disabled, onText, onReply, time, onTime
     if (!said) return field.current?.focus();
     if (onReply) {
       setAsking(true);
-      // When it cannot be read, the question goes on as any other.
-      const got = await simple.reply(slug, said, locale, time).catch(() => null);
+      setNote(null);
+      setReading(true);
+      const told = await askAbout(slug, said, locale, time, () => !here.current).catch(() => null);
+      if (!here.current) return;
+      setReading(false);
       setAsking(false);
-      onReply(got?.reply ?? null);
-      if (got?.time) onTime?.(got.time);
-      if (got?.reply || got?.time) {
+      if (!told?.change && !told?.reply) return setNote(t("reply.none"));
+      onReply(told?.reply ?? null);
+      // The figures only move for an order to change them. Everything else is answered in words over them.
+      if (!told?.change) {
         setText("");
         onText?.(false);
         return;
@@ -73,6 +86,13 @@ export default function FollowUp({ slug, disabled, onText, onReply, time, onTime
           {t("follow.send")}
         </Button>
       </form>
+      {reading && (
+        <p className="sv-line" role="status">
+          <Mark tone="run" />
+          <span>{t("reply.reading")}</span>
+        </p>
+      )}
+      {note && <p role="status">{note}</p>}
       {waiting && <Waits onTakeBack={takeBack} />}
       {problem && (
         <p className="sv-field-error" role="alert">

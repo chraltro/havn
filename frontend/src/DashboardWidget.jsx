@@ -1,6 +1,6 @@
 import React, { useContext, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { useDismiss } from "./a11y";
+import { useDismiss, inWindow } from "./a11y";
 import { filterOf } from "./filters/onPage";
 import Waiting from "./Waiting";
 import { clicksOf, useDashboard } from "./DashboardContext";
@@ -292,7 +292,7 @@ export default function DashboardWidget({
             </button>
           )}
           {showMenu && items.length > 0 && (
-            <div ref={menuRef} style={st.menu}>
+            <div ref={(el) => { menuRef.current = el; inWindow(el); }} style={st.menu}>
               {items.map(([name, act]) => (
                 <button
                   key={name}
@@ -386,6 +386,7 @@ export default function DashboardWidget({
         <div style={st.widgetFullscreenOverlay}>
           <div style={st.widgetFullscreenHeader}>
             <span style={{ fontSize: 16, fontWeight: 600, color: "var(--havn-text)" }}>{name}</span>
+            {stays && <span style={{ fontSize: 13, color: "var(--havn-text-secondary)" }}>{stays}</span>}
             <span ref={setWideSlot} style={{ marginLeft: "auto" }} />
             <button
               style={st.widgetFullscreenClose}

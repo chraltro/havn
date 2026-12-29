@@ -18,15 +18,8 @@ from havn.engine.rounding import rounded
 from havn.engine.wizard import compare
 from havn.engine.wizard.periods import MONTHS_IN, add_months
 
-#: Columns that say who or what a row is about. A date, the number of a voucher and a free text do not.
-_ABOUT = re.compile(
-    r"^(account_name|konto_?navn|account|konto)$"
-    r"|^(customer(_name)?|kunde(_?navn)?|supplier(_name)?|leverand[øo]r(_?navn)?)$"
-    r"|^((product_|item_|cost_|vare)?(group|gruppe|category|kategori)(_name)?|department(_name)?|avdeling|project(_name)?|prosjekt)$"
-    r"|^(product(_name)?|item(_name)?|vare(_?navn)?|produkt(_?navn)?)$", re.IGNORECASE)
-_NUMBERED = re.compile(r"^(account_number|konto(nummer|nr)?)$", re.IGNORECASE)
-MOST_COLUMNS = 3
-MOST_GROUPS = 500
+#: So many columns are tried, and so many values make one that sorts the rows into groups.
+MOST_COLUMNS, MOST_GROUPS = 12, 500
 #: Groups that are told, and how much of the change the first has to be before it says why.
 TOLD = 3
 ENOUGH = Decimal("0.2")
@@ -35,11 +28,13 @@ _CENT = Decimal("0.01")
 Read = Callable[..., Any]
 
 
-def _about(columns: list[str]) -> list[str]:
-    found = [c for c in columns if _ABOUT.match(c)]
-    if not any(re.match(r"account|konto", c, re.IGNORECASE) for c in found):
-        found += [c for c in columns if _NUMBERED.match(c)]
-    return found[:MOST_COLUMNS]
+def _about(columns: list[tuple[str, str]]) -> list[str]:
+    """The columns with text in them. One with the code of a thing is left out where its name stands beside it."""
+    from havn.engine.wizard.plan import _CODE, _NAME
+
+    texts = [c for c, kind in columns if str(kind).upper().startswith(("VARCHAR", "ENUM"))]
+    named = {m[1] for c in texts if (m := _NAME.match(c.lower()))}
+    return [c for c in texts if not ((m := _CODE.match(c.lower())) and m[1] in named)][:MOST_COLUMNS]
 
 
 def _starts(answer: dict, sql: str, day: date, grain: str) -> list[date]:
@@ -52,13 +47,13 @@ def _starts(answer: dict, sql: str, day: date, grain: str) -> list[date]:
     return every[-1:] if answer.get("balance") else every
 
 
-def groups(answer: dict, grain: str, now: tuple[date, Decimal], then: tuple[date, Decimal], columns_of: Callable[[str, dict], list[str]],
+def groups(answer: dict, grain: str, now: tuple[date, Decimal], then: tuple[date, Decimal], columns_of: Callable[[str, dict], list[tuple[str, str]]],
            read: Read) -> tuple[str, list[dict]] | None:
     """``(column, groups)``, the largest first and each with ``label``, ``from``, ``to`` and ``effect``.
 
     None when the rows do not add up to the two numbers, or no group is
     enough of the change to say anything. ``read`` reads for whoever is to
-    have it, and ``columns_of`` gives the names of the rows' columns.
+    have it, and ``columns_of`` gives the names and types of the rows' columns.
     """
     drill = answer.get("drill") or {}
     sql, measure, below, how = (str(drill.get("sql") or "").strip().rstrip(";"), drill.get("measure_column"),
@@ -73,6 +68,7 @@ def groups(answer: dict, grain: str, now: tuple[date, Decimal], then: tuple[date
     comparison = {"scale": drill.get("scale") or 1, "parts": [{"label": "", "numerator": 1, "denominator": 0},
                                                               *([{"label": "", "numerator": 0, "denominator": 1}] if below else [])]}
     best: tuple[Decimal, str, list[dict]] | None = None
+    tried: list[tuple[str, list[list]]] = []
     for column in _about(columns_of(sql, {"period": now[0]})):
         rows: list[list] = []
         for day, _ in (now, then):
@@ -80,15 +76,25 @@ def groups(answer: dict, grain: str, now: tuple[date, Decimal], then: tuple[date
             for start in _starts(answer, sql, day, grain):
                 parts = ", ".join(f"SUM({_q(str(c))})" for c in (measure, below) if c)
                 got = read(f"SELECT {_q(column)}, {parts} FROM ({sql}) AS behind GROUP BY 1 LIMIT {MOST_GROUPS + 1}", params={"period": start})
-                if not got or got.columns[0]["shown"] == "hidden" or any(c["shown"] != "value" for c in got.columns[1:]) \
-                        or got.truncated or len(got.rows) > MOST_GROUPS:
+                if not got or any(c["shown"] != "value" for c in got.columns[1:]):
                     return None
+                if got.columns[0]["shown"] == "hidden" or got.truncated or len(got.rows) > MOST_GROUPS:
+                    sums = {}
+                    break
                 for r in got.rows:
                     values = [Decimal(0) if v is None else compare._number(v) for v in r[1:]]
                     if None in values:
                         return None
                     sums[r[0]] = [a + b for a, b in zip(sums.get(r[0], [Decimal(0)] * len(values)), values)]
+            if not sums:
+                break
             rows += [[day, label, None, *values] for label, values in sums.items()]
+        else:
+            tried.append((column, rows))
+    for column, rows in tried:
+        # A number of its own on every row, such as a voucher's, is in one period only and sorts them into nothing.
+        if not {r[1] for r in rows if r[0] == now[0]} & {r[1] for r in rows if r[0] == then[0]}:
+            continue
         whole = [[sum((r[3 + i] for r in rows if r[0] == day), Decimal(0)) for i in range(len(comparison["parts"]))]
                  for day in (then[0], now[0])]
         shown = [compare.formula(comparison, s) for s in whole]

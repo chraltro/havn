@@ -28,7 +28,38 @@
     "few": false,
     "stands": null,
     "covers": null,
-    "opening": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Kvam Interiør AS",
+       "value": 36.61818181818182,
+       "text": "36,62 dager"
+      },
+      {
+       "label": "Sande Marine AS",
+       "value": 31.26923076923077,
+       "text": "31,27 dager"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 24.186813186813186,
+       "text": "24,19 dager"
+      },
+      {
+       "label": "Lien Eiendom AS",
+       "value": 5.75,
+       "text": "5,75 dager"
+      },
+      {
+       "label": "Myhre Marine AS",
+       "value": 4.875,
+       "text": "4,88 dager"
+      }
+     ],
+     "about": null,
+     "rest": "35 andre.",
+     "where": "Per 1. desember 2026."
+    },
     "span": null,
     "previous_span": null,
     "held": null,
@@ -138,7 +169,38 @@
     "few": false,
     "stands": null,
     "covers": null,
-    "opening": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Kvam Interiør AS",
+       "value": 36.61818181818182,
+       "text": "36.62 days"
+      },
+      {
+       "label": "Sande Marine AS",
+       "value": 31.26923076923077,
+       "text": "31.27 days"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 24.186813186813186,
+       "text": "24.19 days"
+      },
+      {
+       "label": "Lien Eiendom AS",
+       "value": 5.75,
+       "text": "5.75 days"
+      },
+      {
+       "label": "Myhre Marine AS",
+       "value": 4.875,
+       "text": "4.88 days"
+      }
+     ],
+     "about": null,
+     "rest": "35 others.",
+     "where": "As of 1 December 2026."
+    },
     "span": null,
     "previous_span": null,
     "held": null,
@@ -375,7 +437,38 @@
     "few": false,
     "stands": null,
     "covers": null,
-    "opening": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Aasen Landskap AS",
+       "value": 786423.87,
+       "text": "786 424"
+      },
+      {
+       "label": "Bråten Trykkeri AS",
+       "value": 268978.71,
+       "text": "268 979"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 214287.33,
+       "text": "214 287"
+      },
+      {
+       "label": "Tangen Eiendom AS",
+       "value": 143549.08,
+       "text": "143 549"
+      },
+      {
+       "label": "Fjell Trykkeri AS",
+       "value": 126883.95,
+       "text": "126 884"
+      }
+     ],
+     "about": null,
+     "rest": "15 andre: 989 421. Alle til sammen: 2 529 544.",
+     "where": "Per 30. november 2026."
+    },
     "span": null,
     "previous_span": null,
     "held": null,
@@ -512,7 +605,38 @@
     "few": false,
     "stands": null,
     "covers": null,
-    "opening": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Aasen Landskap AS",
+       "value": 786423.87,
+       "text": "786,424"
+      },
+      {
+       "label": "Bråten Trykkeri AS",
+       "value": 268978.71,
+       "text": "268,979"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 214287.33,
+       "text": "214,287"
+      },
+      {
+       "label": "Tangen Eiendom AS",
+       "value": 143549.08,
+       "text": "143,549"
+      },
+      {
+       "label": "Fjell Trykkeri AS",
+       "value": 126883.95,
+       "text": "126,884"
+      }
+     ],
+     "about": null,
+     "rest": "15 others: 989,421. All together: 2,529,544.",
+     "where": "As of 30 November 2026."
+    },
     "span": null,
     "previous_span": null,
     "held": null,
@@ -2735,671 +2859,6 @@
    {
     "metric": "product_group_margin_percent",
     "names": 3
-   }
-  ]
- },
- "cost-growth": {
-  "title": {
-   "nb": "Kostnadene som øker mest",
-   "en": "The costs that grow the most"
-  },
-  "columns": [
-   "account",
-   "cost_increase",
-   "cost_increase_percent"
-  ],
-  "headline": {
-   "nb": {
-    "value": 475154.92,
-    "metric": "cost_increase",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 13,
-    "impossible": false,
-    "share": null,
-    "called": "Økning",
-    "among": "utenom varekostnad",
-    "look": null,
-    "as_of": "2026-12-01",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": null,
-    "covers": null,
-    "opening": {
-     "rows": [
-      {
-       "label": "5000 Lønn",
-       "value": 289615.0,
-       "text": "289 615",
-       "detail": null
-      },
-      {
-       "label": "7320 Reklamekostnad",
-       "value": 72120.15,
-       "text": "72 120",
-       "detail": null
-      },
-      {
-       "label": "5400 Arbeidsgiveravgift",
-       "value": 45736.0,
-       "text": "45 736",
-       "detail": null
-      },
-      {
-       "label": "5180 Feriepenger",
-       "value": 34753.8,
-       "text": "34 754",
-       "detail": null
-      },
-      {
-       "label": "6100 Frakt og transport ved salg",
-       "value": 23321.25,
-       "text": "23 321",
-       "detail": null
-      }
-     ],
-     "about": "Økning",
-     "rest": "7 andre: 9 609. Alle til sammen: 475 155.",
-     "where": "Utenom varekostnad, juni til november 2026 mot juni til november 2025.",
-     "first": null,
-     "said": null,
-     "why": []
-    },
-    "span": null,
-    "previous_span": null,
-    "held": [
-     "2026-06-01",
-     "2026-12-01"
-    ],
-    "held_before": [
-     "2025-06-01",
-     "2025-12-01"
-    ],
-    "also": [
-     {
-      "label": "Økning i prosent",
-      "value": 18.613555243631403,
-      "previous": null,
-      "unit": "%",
-      "of": "one"
-     }
-    ],
-    "comparison": null,
-    "top": {
-     "label": "5000 Lønn",
-     "value": 289615.0,
-     "lowest": false,
-     "metric": "cost_increase"
-    },
-    "periods": [],
-    "unit": null,
-    "picture": {
-     "x": "account",
-     "grain": null,
-     "order": "desc",
-     "by": "cost_increase",
-     "names": 13,
-     "adds": false,
-     "whole": null,
-     "form": "bars",
-     "shown": 13,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "cost_increase",
-       "metric": "cost_increase",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Økning"
-      },
-      {
-       "name": "cost_increase_percent",
-       "metric": "cost_increase_percent",
-       "unit": "%",
-       "panel": 1,
-       "mark": "column",
-       "rest": false,
-       "label": "Økning i prosent"
-      }
-     ],
-     "rows": [
-      [
-       "5000 Lønn",
-       289615.0,
-       20.282795883421983
-      ],
-      [
-       "7320 Reklamekostnad",
-       72120.15,
-       66.06571601364769
-      ],
-      [
-       "5400 Arbeidsgiveravgift",
-       45736.0,
-       20.282795456682198
-      ],
-      [
-       "5180 Feriepenger",
-       34753.8,
-       20.282795883421983
-      ],
-      [
-       "6100 Frakt og transport ved salg",
-       23321.25,
-       18.24502442918509
-      ],
-      [
-       "6340 Lys, varme",
-       17506.32,
-       35.92614854963089
-      ],
-      [
-       "6300 Leie lokale",
-       7879.5,
-       3.0
-      ],
-      [
-       "6705 Regnskapshonorar",
-       0.0,
-       0.0
-      ],
-      [
-       "6800 Kontorrekvisita",
-       -118.02,
-       -0.46088942051414833
-      ],
-      [
-       "7770 Bank- og kortgebyr",
-       -429.0,
-       -9.439982396303224
-      ],
-      [
-       "7140 Reisekostnad",
-       -4132.61,
-       -10.845097293613385
-      ],
-      [
-       "6540 Inventar",
-       -4648.14,
-       -20.9929625109862
-      ],
-      [
-       "7100 Bilgodtgjørelse",
-       -6449.33,
-       -21.18073344841085
-      ]
-     ]
-    },
-    "of": {
-     "kind": "all",
-     "count": 13,
-     "adds": true
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   },
-   "en": {
-    "value": 475154.92,
-    "metric": "cost_increase",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 13,
-    "impossible": false,
-    "share": null,
-    "called": "Increase",
-    "among": "apart from the cost of goods",
-    "look": null,
-    "as_of": "2026-12-01",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": null,
-    "covers": null,
-    "opening": {
-     "rows": [
-      {
-       "label": "Wages",
-       "value": 289615.0,
-       "text": "289,615",
-       "detail": null
-      },
-      {
-       "label": "Advertising",
-       "value": 72120.15,
-       "text": "72,120",
-       "detail": null
-      },
-      {
-       "label": "Employer's national insurance",
-       "value": 45736.0,
-       "text": "45,736",
-       "detail": null
-      },
-      {
-       "label": "Holiday pay",
-       "value": 34753.8,
-       "text": "34,754",
-       "detail": null
-      },
-      {
-       "label": "Freight on sales",
-       "value": 23321.25,
-       "text": "23,321",
-       "detail": null
-      }
-     ],
-     "about": "Increase",
-     "rest": "7 others: 9,609. All together: 475,155.",
-     "where": "Apart from the cost of goods, June to November 2026 against June to November 2025.",
-     "first": null,
-     "said": null,
-     "why": []
-    },
-    "span": null,
-    "previous_span": null,
-    "held": [
-     "2026-06-01",
-     "2026-12-01"
-    ],
-    "held_before": [
-     "2025-06-01",
-     "2025-12-01"
-    ],
-    "also": [
-     {
-      "label": "Increase in percent",
-      "value": 18.613555243631403,
-      "previous": null,
-      "unit": "%",
-      "of": "one"
-     }
-    ],
-    "comparison": null,
-    "top": {
-     "label": "Wages",
-     "value": 289615.0,
-     "lowest": false,
-     "metric": "cost_increase"
-    },
-    "periods": [],
-    "unit": null,
-    "picture": {
-     "x": "account",
-     "grain": null,
-     "order": "desc",
-     "by": "cost_increase",
-     "names": 13,
-     "adds": false,
-     "whole": null,
-     "form": "bars",
-     "shown": 13,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "cost_increase",
-       "metric": "cost_increase",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Increase"
-      },
-      {
-       "name": "cost_increase_percent",
-       "metric": "cost_increase_percent",
-       "unit": "%",
-       "panel": 1,
-       "mark": "column",
-       "rest": false,
-       "label": "Increase in percent"
-      }
-     ],
-     "rows": [
-      [
-       "Wages",
-       289615.0,
-       20.282795883421983
-      ],
-      [
-       "Advertising",
-       72120.15,
-       66.06571601364769
-      ],
-      [
-       "Employer's national insurance",
-       45736.0,
-       20.282795456682198
-      ],
-      [
-       "Holiday pay",
-       34753.8,
-       20.282795883421983
-      ],
-      [
-       "Freight on sales",
-       23321.25,
-       18.24502442918509
-      ],
-      [
-       "Light and heating",
-       17506.32,
-       35.92614854963089
-      ],
-      [
-       "Rent of premises",
-       7879.5,
-       3.0
-      ],
-      [
-       "Accounting fees",
-       0.0,
-       0.0
-      ],
-      [
-       "Office supplies",
-       -118.02,
-       -0.46088942051414833
-      ],
-      [
-       "Bank and card fees",
-       -429.0,
-       -9.439982396303224
-      ],
-      [
-       "Travel expenses",
-       -4132.61,
-       -10.845097293613385
-      ],
-      [
-       "Furniture and fixtures",
-       -4648.14,
-       -20.9929625109862
-      ],
-      [
-       "Car allowance",
-       -6449.33,
-       -21.18073344841085
-      ]
-     ]
-    },
-    "of": {
-     "kind": "all",
-     "count": 13,
-     "adds": true
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   }
-  },
-  "section": {
-   "nb": {
-    "slug": "cost-growth",
-    "title": "Kostnadene som øker mest",
-    "kind": "as_of",
-    "metric": "cost_increase",
-    "label": "Økning",
-    "called": "Økning",
-    "unit": null,
-    "value": 472419.71,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": [
-     "2026-05-01",
-     "2026-11-01"
-    ],
-    "held_before": [
-     "2025-05-01",
-     "2025-11-01"
-    ],
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   },
-   "en": {
-    "slug": "cost-growth",
-    "title": "The costs that grow the most",
-    "kind": "as_of",
-    "metric": "cost_increase",
-    "label": "Increase",
-    "called": "Increase",
-    "unit": null,
-    "value": 472419.71,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": [
-     "2026-05-01",
-     "2026-11-01"
-    ],
-    "held_before": [
-     "2025-05-01",
-     "2025-11-01"
-    ],
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   }
-  },
-  "facts": [
-   {
-    "metric": "cost_increase",
-    "name": null,
-    "period": null,
-    "value": 475154.92
-   },
-   {
-    "metric": "cost_increase",
-    "name": "5000 Lønn",
-    "period": null,
-    "value": 289615.0,
-    "named": "Wages"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "5180 Feriepenger",
-    "period": null,
-    "value": 34753.8,
-    "named": "Holiday pay"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "5400 Arbeidsgiveravgift",
-    "period": null,
-    "value": 45736.0,
-    "named": "Employer's national insurance"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6100 Frakt og transport ved salg",
-    "period": null,
-    "value": 23321.25,
-    "named": "Freight on sales"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6300 Leie lokale",
-    "period": null,
-    "value": 7879.5,
-    "named": "Rent of premises"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6340 Lys, varme",
-    "period": null,
-    "value": 17506.32,
-    "named": "Light and heating"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6540 Inventar",
-    "period": null,
-    "value": -4648.14,
-    "named": "Furniture and fixtures"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6705 Regnskapshonorar",
-    "period": null,
-    "value": 0.0,
-    "named": "Accounting fees"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6800 Kontorrekvisita",
-    "period": null,
-    "value": -118.02,
-    "named": "Office supplies"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7100 Bilgodtgjørelse",
-    "period": null,
-    "value": -6449.33,
-    "named": "Car allowance"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7140 Reisekostnad",
-    "period": null,
-    "value": -4132.61,
-    "named": "Travel expenses"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7320 Reklamekostnad",
-    "period": null,
-    "value": 72120.15,
-    "named": "Advertising"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7770 Bank- og kortgebyr",
-    "period": null,
-    "value": -429.0,
-    "named": "Bank and card fees"
-   },
-   {
-    "metric": "cost_increase",
-    "names": 13
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": null,
-    "period": null,
-    "value": 18.613555243631403
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "5000 Lønn",
-    "period": null,
-    "value": 20.282795883421983,
-    "named": "Wages"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "5180 Feriepenger",
-    "period": null,
-    "value": 20.282795883421983,
-    "named": "Holiday pay"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "5400 Arbeidsgiveravgift",
-    "period": null,
-    "value": 20.282795456682198,
-    "named": "Employer's national insurance"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "6100 Frakt og transport ved salg",
-    "period": null,
-    "value": 18.24502442918509,
-    "named": "Freight on sales"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "6300 Leie lokale",
-    "period": null,
-    "value": 3.0,
-    "named": "Rent of premises"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "6340 Lys, varme",
-    "period": null,
-    "value": 35.92614854963089,
-    "named": "Light and heating"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "6540 Inventar",
-    "period": null,
-    "value": -20.9929625109862,
-    "named": "Furniture and fixtures"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "6705 Regnskapshonorar",
-    "period": null,
-    "value": 0.0,
-    "named": "Accounting fees"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "6800 Kontorrekvisita",
-    "period": null,
-    "value": -0.46088942051414833,
-    "named": "Office supplies"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "7100 Bilgodtgjørelse",
-    "period": null,
-    "value": -21.18073344841085,
-    "named": "Car allowance"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "7140 Reisekostnad",
-    "period": null,
-    "value": -10.845097293613385,
-    "named": "Travel expenses"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "7320 Reklamekostnad",
-    "period": null,
-    "value": 66.06571601364769,
-    "named": "Advertising"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "name": "7770 Bank- og kortgebyr",
-    "period": null,
-    "value": -9.439982396303224,
-    "named": "Bank and card fees"
-   },
-   {
-    "metric": "cost_increase_percent",
-    "names": 13
    }
   ]
  },
@@ -9090,6 +8549,1680 @@
    }
   ]
  },
+ "cost-growth": {
+  "title": {
+   "nb": "Kostnadene som øker mest",
+   "en": "The costs that grow the most"
+  },
+  "columns": [
+   "account",
+   "cost_increase",
+   "cost_increase_percent"
+  ],
+  "headline": {
+   "nb": {
+    "value": 475154.92,
+    "metric": "cost_increase",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 13,
+    "impossible": false,
+    "share": null,
+    "called": "Økning",
+    "among": "utenom varekostnad",
+    "look": null,
+    "as_of": "2026-12-01",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "5000 Lønn",
+       "value": 289615.0,
+       "text": "289 615"
+      },
+      {
+       "label": "7320 Reklamekostnad",
+       "value": 72120.15,
+       "text": "72 120"
+      },
+      {
+       "label": "5400 Arbeidsgiveravgift",
+       "value": 45736.0,
+       "text": "45 736"
+      },
+      {
+       "label": "5180 Feriepenger",
+       "value": 34753.8,
+       "text": "34 754"
+      },
+      {
+       "label": "6100 Frakt og transport ved salg",
+       "value": 23321.25,
+       "text": "23 321"
+      }
+     ],
+     "about": "Økning",
+     "rest": "7 andre: 9 609. Alle til sammen: 475 155.",
+     "where": "Utenom varekostnad, juni til november 2026 mot juni til november 2025."
+    },
+    "span": null,
+    "previous_span": null,
+    "held": [
+     "2026-06-01",
+     "2026-12-01"
+    ],
+    "held_before": [
+     "2025-06-01",
+     "2025-12-01"
+    ],
+    "also": [
+     {
+      "label": "Økning i prosent",
+      "value": 18.613555243631403,
+      "previous": null,
+      "unit": "%",
+      "of": "one"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "5000 Lønn",
+     "value": 289615.0,
+     "lowest": false,
+     "metric": "cost_increase"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "account",
+     "grain": null,
+     "order": "desc",
+     "by": "cost_increase",
+     "names": 13,
+     "adds": false,
+     "whole": null,
+     "form": "bars",
+     "shown": 13,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "cost_increase",
+       "metric": "cost_increase",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Økning"
+      },
+      {
+       "name": "cost_increase_percent",
+       "metric": "cost_increase_percent",
+       "unit": "%",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Økning i prosent"
+      }
+     ],
+     "rows": [
+      [
+       "5000 Lønn",
+       289615.0,
+       20.282795883421983
+      ],
+      [
+       "7320 Reklamekostnad",
+       72120.15,
+       66.06571601364769
+      ],
+      [
+       "5400 Arbeidsgiveravgift",
+       45736.0,
+       20.282795456682198
+      ],
+      [
+       "5180 Feriepenger",
+       34753.8,
+       20.282795883421983
+      ],
+      [
+       "6100 Frakt og transport ved salg",
+       23321.25,
+       18.24502442918509
+      ],
+      [
+       "6340 Lys, varme",
+       17506.32,
+       35.92614854963089
+      ],
+      [
+       "6300 Leie lokale",
+       7879.5,
+       3.0
+      ],
+      [
+       "6705 Regnskapshonorar",
+       0.0,
+       0.0
+      ],
+      [
+       "6800 Kontorrekvisita",
+       -118.02,
+       -0.46088942051414833
+      ],
+      [
+       "7770 Bank- og kortgebyr",
+       -429.0,
+       -9.439982396303224
+      ],
+      [
+       "7140 Reisekostnad",
+       -4132.61,
+       -10.845097293613385
+      ],
+      [
+       "6540 Inventar",
+       -4648.14,
+       -20.9929625109862
+      ],
+      [
+       "7100 Bilgodtgjørelse",
+       -6449.33,
+       -21.18073344841085
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 13,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 475154.92,
+    "metric": "cost_increase",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 13,
+    "impossible": false,
+    "share": null,
+    "called": "Increase",
+    "among": "apart from the cost of goods",
+    "look": null,
+    "as_of": "2026-12-01",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Wages",
+       "value": 289615.0,
+       "text": "289,615"
+      },
+      {
+       "label": "Advertising",
+       "value": 72120.15,
+       "text": "72,120"
+      },
+      {
+       "label": "Employer's national insurance",
+       "value": 45736.0,
+       "text": "45,736"
+      },
+      {
+       "label": "Holiday pay",
+       "value": 34753.8,
+       "text": "34,754"
+      },
+      {
+       "label": "Freight on sales",
+       "value": 23321.25,
+       "text": "23,321"
+      }
+     ],
+     "about": "Increase",
+     "rest": "7 others: 9,609. All together: 475,155.",
+     "where": "Apart from the cost of goods, June to November 2026 against June to November 2025."
+    },
+    "span": null,
+    "previous_span": null,
+    "held": [
+     "2026-06-01",
+     "2026-12-01"
+    ],
+    "held_before": [
+     "2025-06-01",
+     "2025-12-01"
+    ],
+    "also": [
+     {
+      "label": "Increase in percent",
+      "value": 18.613555243631403,
+      "previous": null,
+      "unit": "%",
+      "of": "one"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Wages",
+     "value": 289615.0,
+     "lowest": false,
+     "metric": "cost_increase"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "account",
+     "grain": null,
+     "order": "desc",
+     "by": "cost_increase",
+     "names": 13,
+     "adds": false,
+     "whole": null,
+     "form": "bars",
+     "shown": 13,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "cost_increase",
+       "metric": "cost_increase",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Increase"
+      },
+      {
+       "name": "cost_increase_percent",
+       "metric": "cost_increase_percent",
+       "unit": "%",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Increase in percent"
+      }
+     ],
+     "rows": [
+      [
+       "Wages",
+       289615.0,
+       20.282795883421983
+      ],
+      [
+       "Advertising",
+       72120.15,
+       66.06571601364769
+      ],
+      [
+       "Employer's national insurance",
+       45736.0,
+       20.282795456682198
+      ],
+      [
+       "Holiday pay",
+       34753.8,
+       20.282795883421983
+      ],
+      [
+       "Freight on sales",
+       23321.25,
+       18.24502442918509
+      ],
+      [
+       "Light and heating",
+       17506.32,
+       35.92614854963089
+      ],
+      [
+       "Rent of premises",
+       7879.5,
+       3.0
+      ],
+      [
+       "Accounting fees",
+       0.0,
+       0.0
+      ],
+      [
+       "Office supplies",
+       -118.02,
+       -0.46088942051414833
+      ],
+      [
+       "Bank and card fees",
+       -429.0,
+       -9.439982396303224
+      ],
+      [
+       "Travel expenses",
+       -4132.61,
+       -10.845097293613385
+      ],
+      [
+       "Furniture and fixtures",
+       -4648.14,
+       -20.9929625109862
+      ],
+      [
+       "Car allowance",
+       -6449.33,
+       -21.18073344841085
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 13,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "cost-growth",
+    "title": "Kostnadene som øker mest",
+    "kind": "as_of",
+    "metric": "cost_increase",
+    "label": "Økning",
+    "called": "Økning",
+    "unit": null,
+    "value": 472419.71,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": [
+     "2026-05-01",
+     "2026-11-01"
+    ],
+    "held_before": [
+     "2025-05-01",
+     "2025-11-01"
+    ],
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "cost-growth",
+    "title": "The costs that grow the most",
+    "kind": "as_of",
+    "metric": "cost_increase",
+    "label": "Increase",
+    "called": "Increase",
+    "unit": null,
+    "value": 472419.71,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": [
+     "2026-05-01",
+     "2026-11-01"
+    ],
+    "held_before": [
+     "2025-05-01",
+     "2025-11-01"
+    ],
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "cost_increase",
+    "name": null,
+    "period": null,
+    "value": 475154.92
+   },
+   {
+    "metric": "cost_increase",
+    "name": "5000 Lønn",
+    "period": null,
+    "value": 289615.0,
+    "named": "Wages"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "5180 Feriepenger",
+    "period": null,
+    "value": 34753.8,
+    "named": "Holiday pay"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "5400 Arbeidsgiveravgift",
+    "period": null,
+    "value": 45736.0,
+    "named": "Employer's national insurance"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6100 Frakt og transport ved salg",
+    "period": null,
+    "value": 23321.25,
+    "named": "Freight on sales"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6300 Leie lokale",
+    "period": null,
+    "value": 7879.5,
+    "named": "Rent of premises"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6340 Lys, varme",
+    "period": null,
+    "value": 17506.32,
+    "named": "Light and heating"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6540 Inventar",
+    "period": null,
+    "value": -4648.14,
+    "named": "Furniture and fixtures"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6705 Regnskapshonorar",
+    "period": null,
+    "value": 0.0,
+    "named": "Accounting fees"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6800 Kontorrekvisita",
+    "period": null,
+    "value": -118.02,
+    "named": "Office supplies"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7100 Bilgodtgjørelse",
+    "period": null,
+    "value": -6449.33,
+    "named": "Car allowance"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7140 Reisekostnad",
+    "period": null,
+    "value": -4132.61,
+    "named": "Travel expenses"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7320 Reklamekostnad",
+    "period": null,
+    "value": 72120.15,
+    "named": "Advertising"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7770 Bank- og kortgebyr",
+    "period": null,
+    "value": -429.0,
+    "named": "Bank and card fees"
+   },
+   {
+    "metric": "cost_increase",
+    "names": 13
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": null,
+    "period": null,
+    "value": 18.613555243631403
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "5000 Lønn",
+    "period": null,
+    "value": 20.282795883421983,
+    "named": "Wages"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "5180 Feriepenger",
+    "period": null,
+    "value": 20.282795883421983,
+    "named": "Holiday pay"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "5400 Arbeidsgiveravgift",
+    "period": null,
+    "value": 20.282795456682198,
+    "named": "Employer's national insurance"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6100 Frakt og transport ved salg",
+    "period": null,
+    "value": 18.24502442918509,
+    "named": "Freight on sales"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6300 Leie lokale",
+    "period": null,
+    "value": 3.0,
+    "named": "Rent of premises"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6340 Lys, varme",
+    "period": null,
+    "value": 35.92614854963089,
+    "named": "Light and heating"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6540 Inventar",
+    "period": null,
+    "value": -20.9929625109862,
+    "named": "Furniture and fixtures"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6705 Regnskapshonorar",
+    "period": null,
+    "value": 0.0,
+    "named": "Accounting fees"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6800 Kontorrekvisita",
+    "period": null,
+    "value": -0.46088942051414833,
+    "named": "Office supplies"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7100 Bilgodtgjørelse",
+    "period": null,
+    "value": -21.18073344841085,
+    "named": "Car allowance"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7140 Reisekostnad",
+    "period": null,
+    "value": -10.845097293613385,
+    "named": "Travel expenses"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7320 Reklamekostnad",
+    "period": null,
+    "value": 66.06571601364769,
+    "named": "Advertising"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7770 Bank- og kortgebyr",
+    "period": null,
+    "value": -9.439982396303224,
+    "named": "Bank and card fees"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "names": 13
+   }
+  ]
+ },
+ "overdue-per-customer": {
+  "title": {
+   "nb": "Forfalt per kunde",
+   "en": "Overdue per customer"
+  },
+  "columns": [
+   "customer_name",
+   "overdue",
+   "days_overdue",
+   "overdue_1_30",
+   "overdue_31_60",
+   "overdue_61_90",
+   "overdue_over_90"
+  ],
+  "headline": {
+   "nb": {
+    "value": 2232243.67,
+    "metric": "overdue",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 18,
+    "impossible": false,
+    "share": null,
+    "called": null,
+    "among": null,
+    "look": null,
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Aasen Landskap AS",
+       "value": 683606.88,
+       "text": "683 607"
+      },
+      {
+       "label": "Bråten Trykkeri AS",
+       "value": 268978.71,
+       "text": "268 979"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 185472.02,
+       "text": "185 472"
+      },
+      {
+       "label": "Tangen Eiendom AS",
+       "value": 143549.08,
+       "text": "143 549"
+      },
+      {
+       "label": "Nordvik Revisjon AS",
+       "value": 123967.62,
+       "text": "123 968"
+      }
+     ],
+     "about": null,
+     "rest": "13 andre: 826 669. Alle til sammen: 2 232 244.",
+     "where": "Per 30. november 2026."
+    },
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Dager på overtid",
+      "value": 659,
+      "previous": null,
+      "unit": "",
+      "of": "highest"
+     },
+     {
+      "label": "1 til 30 dager",
+      "value": 1209150.54,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     },
+     {
+      "label": "31 til 60 dager",
+      "value": 345636.0,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     },
+     {
+      "label": "61 til 90 dager",
+      "value": 41271.25,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     },
+     {
+      "label": "Over 90 dager",
+      "value": 636185.88,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Aasen Landskap AS",
+     "value": 683606.88,
+     "lowest": false,
+     "metric": "overdue"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "overdue",
+     "names": 18,
+     "adds": true,
+     "whole": 2232243.67,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "overdue",
+       "metric": "overdue",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Forfalt"
+      },
+      {
+       "name": "days_overdue",
+       "metric": "days_overdue",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Dager på overtid"
+      },
+      {
+       "name": "overdue_1_30",
+       "metric": "overdue_1_30",
+       "unit": "",
+       "panel": 2,
+       "mark": "column",
+       "rest": false,
+       "label": "1 til 30 dager"
+      },
+      {
+       "name": "overdue_31_60",
+       "metric": "overdue_31_60",
+       "unit": "",
+       "panel": 2,
+       "mark": "column",
+       "rest": false,
+       "label": "31 til 60 dager"
+      },
+      {
+       "name": "overdue_61_90",
+       "metric": "overdue_61_90",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "61 til 90 dager"
+      },
+      {
+       "name": "overdue_over_90",
+       "metric": "overdue_over_90",
+       "unit": "",
+       "panel": 2,
+       "mark": "column",
+       "rest": false,
+       "label": "Over 90 dager"
+      }
+     ],
+     "rows": [
+      [
+       "Aasen Landskap AS",
+       683606.88,
+       476,
+       364133.41,
+       144948.72,
+       24037.65,
+       150487.1
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       644,
+       150084.66,
+       34020.85,
+       0.0,
+       84873.2
+      ],
+      [
+       "Sande Revisjon AS",
+       185472.02,
+       100,
+       48874.71,
+       88808.68,
+       0.0,
+       47788.63
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       41,
+       136794.54,
+       6754.54,
+       0.0,
+       0.0
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       605,
+       67975.01,
+       0.0,
+       17233.6,
+       38759.01
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       568,
+       79817.59,
+       0.0,
+       0.0,
+       36770.64
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       550,
+       15414.55,
+       0.0,
+       0.0,
+       88630.09
+      ],
+      [
+       "Haugen Bygg AS",
+       98827.2,
+       22,
+       98827.2,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       20,
+       91518.84,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       "Moen Trykkeri AS",
+       79893.72,
+       594,
+       58444.69,
+       0.0,
+       0.0,
+       21449.03
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 18,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 2232243.67,
+    "metric": "overdue",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 18,
+    "impossible": false,
+    "share": null,
+    "called": null,
+    "among": null,
+    "look": null,
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Aasen Landskap AS",
+       "value": 683606.88,
+       "text": "683,607"
+      },
+      {
+       "label": "Bråten Trykkeri AS",
+       "value": 268978.71,
+       "text": "268,979"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 185472.02,
+       "text": "185,472"
+      },
+      {
+       "label": "Tangen Eiendom AS",
+       "value": 143549.08,
+       "text": "143,549"
+      },
+      {
+       "label": "Nordvik Revisjon AS",
+       "value": 123967.62,
+       "text": "123,968"
+      }
+     ],
+     "about": null,
+     "rest": "13 others: 826,669. All together: 2,232,244.",
+     "where": "As of 30 November 2026."
+    },
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Days overdue",
+      "value": 659,
+      "previous": null,
+      "unit": "",
+      "of": "highest"
+     },
+     {
+      "label": "1 to 30 days",
+      "value": 1209150.54,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     },
+     {
+      "label": "31 to 60 days",
+      "value": 345636.0,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     },
+     {
+      "label": "61 to 90 days",
+      "value": 41271.25,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     },
+     {
+      "label": "Over 90 days",
+      "value": 636185.88,
+      "previous": null,
+      "unit": "",
+      "of": "all"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Aasen Landskap AS",
+     "value": 683606.88,
+     "lowest": false,
+     "metric": "overdue"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "overdue",
+     "names": 18,
+     "adds": true,
+     "whole": 2232243.67,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "overdue",
+       "metric": "overdue",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Overdue"
+      },
+      {
+       "name": "days_overdue",
+       "metric": "days_overdue",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Days overdue"
+      },
+      {
+       "name": "overdue_1_30",
+       "metric": "overdue_1_30",
+       "unit": "",
+       "panel": 2,
+       "mark": "column",
+       "rest": false,
+       "label": "1 to 30 days"
+      },
+      {
+       "name": "overdue_31_60",
+       "metric": "overdue_31_60",
+       "unit": "",
+       "panel": 2,
+       "mark": "column",
+       "rest": false,
+       "label": "31 to 60 days"
+      },
+      {
+       "name": "overdue_61_90",
+       "metric": "overdue_61_90",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "61 to 90 days"
+      },
+      {
+       "name": "overdue_over_90",
+       "metric": "overdue_over_90",
+       "unit": "",
+       "panel": 2,
+       "mark": "column",
+       "rest": false,
+       "label": "Over 90 days"
+      }
+     ],
+     "rows": [
+      [
+       "Aasen Landskap AS",
+       683606.88,
+       476,
+       364133.41,
+       144948.72,
+       24037.65,
+       150487.1
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       644,
+       150084.66,
+       34020.85,
+       0.0,
+       84873.2
+      ],
+      [
+       "Sande Revisjon AS",
+       185472.02,
+       100,
+       48874.71,
+       88808.68,
+       0.0,
+       47788.63
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       41,
+       136794.54,
+       6754.54,
+       0.0,
+       0.0
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       605,
+       67975.01,
+       0.0,
+       17233.6,
+       38759.01
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       568,
+       79817.59,
+       0.0,
+       0.0,
+       36770.64
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       550,
+       15414.55,
+       0.0,
+       0.0,
+       88630.09
+      ],
+      [
+       "Haugen Bygg AS",
+       98827.2,
+       22,
+       98827.2,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       20,
+       91518.84,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       "Moen Trykkeri AS",
+       79893.72,
+       594,
+       58444.69,
+       0.0,
+       0.0,
+       21449.03
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 18,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "overdue-per-customer",
+    "title": "Forfalt per kunde",
+    "kind": "as_of",
+    "metric": "overdue",
+    "label": "Forfalt",
+    "called": null,
+    "unit": null,
+    "value": 1109289.0,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "overdue-per-customer",
+    "title": "Overdue per customer",
+    "kind": "as_of",
+    "metric": "overdue",
+    "label": "Overdue",
+    "called": null,
+    "unit": null,
+    "value": 1109289.0,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "overdue",
+    "name": null,
+    "period": null,
+    "value": 2232243.67
+   },
+   {
+    "metric": "overdue",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 683606.88
+   },
+   {
+    "metric": "overdue",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 116588.23
+   },
+   {
+    "metric": "overdue",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 268978.71
+   },
+   {
+    "metric": "overdue",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 98827.2
+   },
+   {
+    "metric": "overdue",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 104044.64
+   },
+   {
+    "metric": "overdue",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 91518.84
+   },
+   {
+    "metric": "overdue",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 79893.72
+   },
+   {
+    "metric": "overdue",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 123967.62
+   },
+   {
+    "metric": "overdue",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 185472.02
+   },
+   {
+    "metric": "overdue",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 143549.08
+   },
+   {
+    "metric": "overdue",
+    "names": 18
+   },
+   {
+    "metric": "days_overdue",
+    "name": null,
+    "period": null,
+    "value": 659
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 476
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 568
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 644
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 22
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 550
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 20
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 594
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 605
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 100
+   },
+   {
+    "metric": "days_overdue",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 41
+   },
+   {
+    "metric": "days_overdue",
+    "names": 18
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": null,
+    "period": null,
+    "value": 1209150.54
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 364133.41
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 79817.59
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 150084.66
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 98827.2
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 15414.55
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 91518.84
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 58444.69
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 67975.01
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 48874.71
+   },
+   {
+    "metric": "overdue_1_30",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 136794.54
+   },
+   {
+    "metric": "overdue_1_30",
+    "names": 18
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": null,
+    "period": null,
+    "value": 345636.0
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 144948.72
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 34020.85
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 88808.68
+   },
+   {
+    "metric": "overdue_31_60",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 6754.54
+   },
+   {
+    "metric": "overdue_31_60",
+    "names": 18
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": null,
+    "period": null,
+    "value": 41271.25
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 24037.65
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 17233.6
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_61_90",
+    "names": 18
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": null,
+    "period": null,
+    "value": 636185.88
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 150487.1
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 36770.64
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 84873.2
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 88630.09
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 21449.03
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 38759.01
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 47788.63
+   },
+   {
+    "metric": "overdue_over_90",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_over_90",
+    "names": 18
+   }
+  ]
+ },
  "bank-balance-per-month": {
   "title": {
    "nb": "Banksaldo per måned",
@@ -9952,969 +11085,6 @@
     "name": null,
     "period": "2026-11-01",
     "value": 3.1
-   }
-  ]
- },
- "overdue-per-customer": {
-  "title": {
-   "nb": "Forfalt per kunde",
-   "en": "Overdue per customer"
-  },
-  "columns": [
-   "customer_name",
-   "overdue",
-   "days_overdue",
-   "overdue_1_30",
-   "overdue_31_60",
-   "overdue_61_90",
-   "overdue_over_90"
-  ],
-  "headline": {
-   "nb": {
-    "value": 2232243.67,
-    "metric": "overdue",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 18,
-    "impossible": false,
-    "share": null,
-    "called": null,
-    "among": null,
-    "look": null,
-    "as_of": "2026-11-30",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": null,
-    "covers": null,
-    "opening": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Dager på overtid",
-      "value": 659,
-      "previous": null,
-      "unit": "",
-      "of": "highest"
-     },
-     {
-      "label": "1 til 30 dager",
-      "value": 1209150.54,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     },
-     {
-      "label": "31 til 60 dager",
-      "value": 345636.0,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     },
-     {
-      "label": "61 til 90 dager",
-      "value": 41271.25,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     },
-     {
-      "label": "Over 90 dager",
-      "value": 636185.88,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     }
-    ],
-    "comparison": null,
-    "top": {
-     "label": "Aasen Landskap AS",
-     "value": 683606.88,
-     "lowest": false,
-     "metric": "overdue"
-    },
-    "periods": [],
-    "unit": null,
-    "picture": {
-     "x": "customer_name",
-     "grain": null,
-     "order": "desc",
-     "by": "overdue",
-     "names": 18,
-     "adds": true,
-     "whole": 2232243.67,
-     "form": "bars",
-     "shown": 10,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "overdue",
-       "metric": "overdue",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Forfalt"
-      },
-      {
-       "name": "days_overdue",
-       "metric": "days_overdue",
-       "unit": "",
-       "panel": 1,
-       "mark": "column",
-       "rest": false,
-       "label": "Dager på overtid"
-      },
-      {
-       "name": "overdue_1_30",
-       "metric": "overdue_1_30",
-       "unit": "",
-       "panel": 2,
-       "mark": "column",
-       "rest": false,
-       "label": "1 til 30 dager"
-      },
-      {
-       "name": "overdue_31_60",
-       "metric": "overdue_31_60",
-       "unit": "",
-       "panel": 2,
-       "mark": "column",
-       "rest": false,
-       "label": "31 til 60 dager"
-      },
-      {
-       "name": "overdue_61_90",
-       "metric": "overdue_61_90",
-       "unit": "",
-       "panel": 1,
-       "mark": "column",
-       "rest": false,
-       "label": "61 til 90 dager"
-      },
-      {
-       "name": "overdue_over_90",
-       "metric": "overdue_over_90",
-       "unit": "",
-       "panel": 2,
-       "mark": "column",
-       "rest": false,
-       "label": "Over 90 dager"
-      }
-     ],
-     "rows": [
-      [
-       "Aasen Landskap AS",
-       683606.88,
-       476,
-       364133.41,
-       144948.72,
-       24037.65,
-       150487.1
-      ],
-      [
-       "Bråten Trykkeri AS",
-       268978.71,
-       644,
-       150084.66,
-       34020.85,
-       0.0,
-       84873.2
-      ],
-      [
-       "Sande Revisjon AS",
-       185472.02,
-       100,
-       48874.71,
-       88808.68,
-       0.0,
-       47788.63
-      ],
-      [
-       "Tangen Eiendom AS",
-       143549.08,
-       41,
-       136794.54,
-       6754.54,
-       0.0,
-       0.0
-      ],
-      [
-       "Nordvik Revisjon AS",
-       123967.62,
-       605,
-       67975.01,
-       0.0,
-       17233.6,
-       38759.01
-      ],
-      [
-       "Bakke Maling AS",
-       116588.23,
-       568,
-       79817.59,
-       0.0,
-       0.0,
-       36770.64
-      ],
-      [
-       "Kvam Interiør AS",
-       104044.64,
-       550,
-       15414.55,
-       0.0,
-       0.0,
-       88630.09
-      ],
-      [
-       "Haugen Bygg AS",
-       98827.2,
-       22,
-       98827.2,
-       0.0,
-       0.0,
-       0.0
-      ],
-      [
-       "Kvam Landskap AS",
-       91518.84,
-       20,
-       91518.84,
-       0.0,
-       0.0,
-       0.0
-      ],
-      [
-       "Moen Trykkeri AS",
-       79893.72,
-       594,
-       58444.69,
-       0.0,
-       0.0,
-       21449.03
-      ]
-     ]
-    },
-    "of": {
-     "kind": "all",
-     "count": 18,
-     "adds": true
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   },
-   "en": {
-    "value": 2232243.67,
-    "metric": "overdue",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 18,
-    "impossible": false,
-    "share": null,
-    "called": null,
-    "among": null,
-    "look": null,
-    "as_of": "2026-11-30",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": null,
-    "covers": null,
-    "opening": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Days overdue",
-      "value": 659,
-      "previous": null,
-      "unit": "",
-      "of": "highest"
-     },
-     {
-      "label": "1 to 30 days",
-      "value": 1209150.54,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     },
-     {
-      "label": "31 to 60 days",
-      "value": 345636.0,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     },
-     {
-      "label": "61 to 90 days",
-      "value": 41271.25,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     },
-     {
-      "label": "Over 90 days",
-      "value": 636185.88,
-      "previous": null,
-      "unit": "",
-      "of": "all"
-     }
-    ],
-    "comparison": null,
-    "top": {
-     "label": "Aasen Landskap AS",
-     "value": 683606.88,
-     "lowest": false,
-     "metric": "overdue"
-    },
-    "periods": [],
-    "unit": null,
-    "picture": {
-     "x": "customer_name",
-     "grain": null,
-     "order": "desc",
-     "by": "overdue",
-     "names": 18,
-     "adds": true,
-     "whole": 2232243.67,
-     "form": "bars",
-     "shown": 10,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "overdue",
-       "metric": "overdue",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Overdue"
-      },
-      {
-       "name": "days_overdue",
-       "metric": "days_overdue",
-       "unit": "",
-       "panel": 1,
-       "mark": "column",
-       "rest": false,
-       "label": "Days overdue"
-      },
-      {
-       "name": "overdue_1_30",
-       "metric": "overdue_1_30",
-       "unit": "",
-       "panel": 2,
-       "mark": "column",
-       "rest": false,
-       "label": "1 to 30 days"
-      },
-      {
-       "name": "overdue_31_60",
-       "metric": "overdue_31_60",
-       "unit": "",
-       "panel": 2,
-       "mark": "column",
-       "rest": false,
-       "label": "31 to 60 days"
-      },
-      {
-       "name": "overdue_61_90",
-       "metric": "overdue_61_90",
-       "unit": "",
-       "panel": 1,
-       "mark": "column",
-       "rest": false,
-       "label": "61 to 90 days"
-      },
-      {
-       "name": "overdue_over_90",
-       "metric": "overdue_over_90",
-       "unit": "",
-       "panel": 2,
-       "mark": "column",
-       "rest": false,
-       "label": "Over 90 days"
-      }
-     ],
-     "rows": [
-      [
-       "Aasen Landskap AS",
-       683606.88,
-       476,
-       364133.41,
-       144948.72,
-       24037.65,
-       150487.1
-      ],
-      [
-       "Bråten Trykkeri AS",
-       268978.71,
-       644,
-       150084.66,
-       34020.85,
-       0.0,
-       84873.2
-      ],
-      [
-       "Sande Revisjon AS",
-       185472.02,
-       100,
-       48874.71,
-       88808.68,
-       0.0,
-       47788.63
-      ],
-      [
-       "Tangen Eiendom AS",
-       143549.08,
-       41,
-       136794.54,
-       6754.54,
-       0.0,
-       0.0
-      ],
-      [
-       "Nordvik Revisjon AS",
-       123967.62,
-       605,
-       67975.01,
-       0.0,
-       17233.6,
-       38759.01
-      ],
-      [
-       "Bakke Maling AS",
-       116588.23,
-       568,
-       79817.59,
-       0.0,
-       0.0,
-       36770.64
-      ],
-      [
-       "Kvam Interiør AS",
-       104044.64,
-       550,
-       15414.55,
-       0.0,
-       0.0,
-       88630.09
-      ],
-      [
-       "Haugen Bygg AS",
-       98827.2,
-       22,
-       98827.2,
-       0.0,
-       0.0,
-       0.0
-      ],
-      [
-       "Kvam Landskap AS",
-       91518.84,
-       20,
-       91518.84,
-       0.0,
-       0.0,
-       0.0
-      ],
-      [
-       "Moen Trykkeri AS",
-       79893.72,
-       594,
-       58444.69,
-       0.0,
-       0.0,
-       21449.03
-      ]
-     ]
-    },
-    "of": {
-     "kind": "all",
-     "count": 18,
-     "adds": true
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   }
-  },
-  "section": {
-   "nb": {
-    "slug": "overdue-per-customer",
-    "title": "Forfalt per kunde",
-    "kind": "as_of",
-    "metric": "overdue",
-    "label": "Forfalt",
-    "called": null,
-    "unit": null,
-    "value": 1109289.0,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   },
-   "en": {
-    "slug": "overdue-per-customer",
-    "title": "Overdue per customer",
-    "kind": "as_of",
-    "metric": "overdue",
-    "label": "Overdue",
-    "called": null,
-    "unit": null,
-    "value": 1109289.0,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   }
-  },
-  "facts": [
-   {
-    "metric": "overdue",
-    "name": null,
-    "period": null,
-    "value": 2232243.67
-   },
-   {
-    "metric": "overdue",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 683606.88
-   },
-   {
-    "metric": "overdue",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 116588.23
-   },
-   {
-    "metric": "overdue",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 268978.71
-   },
-   {
-    "metric": "overdue",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 98827.2
-   },
-   {
-    "metric": "overdue",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 104044.64
-   },
-   {
-    "metric": "overdue",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 91518.84
-   },
-   {
-    "metric": "overdue",
-    "name": "Moen Trykkeri AS",
-    "period": null,
-    "value": 79893.72
-   },
-   {
-    "metric": "overdue",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 123967.62
-   },
-   {
-    "metric": "overdue",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 185472.02
-   },
-   {
-    "metric": "overdue",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 143549.08
-   },
-   {
-    "metric": "overdue",
-    "names": 18
-   },
-   {
-    "metric": "days_overdue",
-    "name": null,
-    "period": null,
-    "value": 659
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 476
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 568
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 644
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 22
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 550
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 20
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Moen Trykkeri AS",
-    "period": null,
-    "value": 594
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 605
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 100
-   },
-   {
-    "metric": "days_overdue",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 41
-   },
-   {
-    "metric": "days_overdue",
-    "names": 18
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": null,
-    "period": null,
-    "value": 1209150.54
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 364133.41
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 79817.59
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 150084.66
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 98827.2
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 15414.55
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 91518.84
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Moen Trykkeri AS",
-    "period": null,
-    "value": 58444.69
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 67975.01
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 48874.71
-   },
-   {
-    "metric": "overdue_1_30",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 136794.54
-   },
-   {
-    "metric": "overdue_1_30",
-    "names": 18
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": null,
-    "period": null,
-    "value": 345636.0
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 144948.72
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 34020.85
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Moen Trykkeri AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 88808.68
-   },
-   {
-    "metric": "overdue_31_60",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 6754.54
-   },
-   {
-    "metric": "overdue_31_60",
-    "names": 18
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": null,
-    "period": null,
-    "value": 41271.25
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 24037.65
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Moen Trykkeri AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 17233.6
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_61_90",
-    "names": 18
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": null,
-    "period": null,
-    "value": 636185.88
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 150487.1
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 36770.64
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 84873.2
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 88630.09
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Moen Trykkeri AS",
-    "period": null,
-    "value": 21449.03
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 38759.01
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 47788.63
-   },
-   {
-    "metric": "overdue_over_90",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "overdue_over_90",
-    "names": 18
    }
   ]
  },

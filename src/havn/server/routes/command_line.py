@@ -23,7 +23,7 @@ router = APIRouter()
 _HEARTBEAT_S = 10.0
 
 #: Commands that stop when their operation is cancelled.
-_STOPPABLE = {"pipeline.run", "pipeline.stream", "jobs.run", "connectors.connectors_sync"}
+_STOPPABLE = {"pipeline.run", "pipeline.transform", "pipeline.stream", "jobs.run", "connectors.connectors_sync"}
 
 
 class CommandLineRequest(BaseModel):

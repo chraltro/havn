@@ -165,7 +165,7 @@ def test_a_number_without_a_date_is_of_the_days_of_the_rows_behind_it(sql, more,
 
 
 @pytest.mark.parametrize("moved, before, percent", [
-    (50, 100, 50.0), (-100, 100, -100.0), (100, 100, 100.0), (900, 100, None), (5, 0, None), (5, -10, None), (-150, 100, None),
+    (50, 100, 50.0), (-100, 100, -100.0), (100, 100, 100.0), (900, 100, None), (1000, 100, None), (5, 0, None), (5, -10, None), (-150, 100, None),
 ])
 def test_percent_is_left_out_where_it_says_nothing(moved, before, percent):
     from havn.engine.wizard.figures import percent_of
@@ -179,7 +179,7 @@ def test_a_report_says_a_large_percent_too():
     assert percent_of(900, 100, 999) == 900.0 and percent_of(1000, 100, 999) is None
 
 
-def test_the_parts_and_how_many_were_sold_come_from_the_table_of_the_number(db):
+def test_the_parts_come_from_the_table_of_the_number(db):
     from havn.engine.semantic import MetricDef
 
     db.execute("""CREATE TABLE gold.goods AS SELECT * FROM (VALUES
@@ -194,9 +194,6 @@ def test_the_parts_and_how_many_were_sold_come_from_the_table_of_the_number(db):
 
     got = beside(-250, product="Drill")
     assert got["parts"] == [{"name": "sales", "value": 3500.0}, {"name": "cost", "value": -2700.0}, {"name": "shared_costs", "value": -1050.0}]
-    assert behind.sold(got["units"], -250, got["parts"], "kr", "nb") == "7 solgt. Dere taper 36\u00a0kr på hver."
-    assert behind.sold(7, 3500, [], "kr", "en").startswith("7 sold. That is ")
-    assert behind.sold(7, 3500, [], None, "nb") is None
     assert beside(-249, product="Drill") == {}, "another number than the one that was pressed"
 
 

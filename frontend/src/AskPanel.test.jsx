@@ -24,6 +24,8 @@ vi.mock("./api", () => ({
   },
 }));
 
+vi.mock("./simple/entry", () => ({ simpleConfig: () => Promise.resolve({ enabled: true }), rememberView: vi.fn(), simpleDashboardPath: (id) => id }));
+
 // ChartPanel measures the DOM; the panel's own logic is what is under test.
 vi.mock("./ChartPanel", () => ({ default: ({ forcedType }) => <div data-testid="chart">{forcedType}</div> }));
 
@@ -64,6 +66,13 @@ describe("AskPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText(/on this machine/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says what is asked here, in the simple view and in Ship", async () => {
+    render(<AskPanel />);
+    expect(await screen.findByText(/from the 3 metrics/)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "simple view" })).toHaveAttribute("href", "/simple");
+    expect(screen.getByText(/use AI review in Ship/)).toBeInTheDocument();
   });
 
   it("still says how to configure Ask when the server reports it as not configured", async () => {

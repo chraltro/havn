@@ -116,6 +116,44 @@ def test_an_answer_knows_that_its_model_was_changed(tmp_path):
     assert written_for.changed(tmp_path, saved) == ["gold.books"]
 
 
+def test_an_answer_from_before_the_text_was_stamped_is_told_of_from_now_on(tmp_path):
+    from havn.engine.wizard import answers
+
+    path = tmp_path / "transform" / "gold" / "books.sql"
+    path.parent.mkdir(parents=True)
+    path.write_text(QUERIES["gold.books"], encoding="utf-8")
+    plan = {"title": {"nb": "Resultat"}, "answer": {"slug": "books", "spec": BOOKS["spec"]}}
+    slug = answers.write_answer(tmp_path, plan, origin="built", user="a", session_id="ws_1", change_set_id=None, models=["gold.books"], sources=[])
+    file = next((tmp_path / "simple" / "answers").glob("books.yml"))
+    text = file.read_text(encoding="utf-8")
+    at = text.index("written_for:")
+    file.write_text(text[:at] + text[text.index("sources:"):], encoding="utf-8")
+    saved = answers.load_answer(tmp_path, slug)
+    assert "written_for" not in saved and written_for.changed(tmp_path, saved) == []
+    written_for.remember(tmp_path)
+    path.write_text(QUERIES["gold.books"].replace("BETWEEN 4000 AND 4999", "IN (4300, 6100)"), encoding="utf-8")
+    assert written_for.changed(tmp_path, saved) == ["gold.books"]
+    # The next start of the server does not take the change for how it was.
+    written_for.remember(tmp_path)
+    assert written_for.changed(tmp_path, saved) == ["gold.books"]
+
+
+@pytest.mark.parametrize("text, sql, newest, year", [
+    ("This year is the latest year with postings, which is 2026.", "SELECT max(posting_date) AS d FROM bronze.x", date(2027, 1, 1), 2027),
+    ("This year is the latest year with postings, which is 2026.", "SELECT max(posting_date) AS d FROM bronze.x", date(2026, 12, 1), None),
+    ("People employed in 2026.", "SELECT * FROM bronze.x WHERE d >= DATE '2026-01-01'", date(2027, 1, 1), None),
+    ("The figures begin in January 2025.", "SELECT * FROM bronze.x", date(2027, 1, 1), None),
+    ("Account 20260 counts.", "SELECT * FROM bronze.x", date(2027, 1, 1), None),
+    ("Which is 2026.", "SELECT * FROM bronze.x", None, None),
+])
+def test_a_year_in_the_text_grows_old_when_the_data_goes_into_the_next(tmp_path, text, sql, newest, year):
+    path = tmp_path / "transform" / "gold" / "books.sql"
+    path.parent.mkdir(parents=True)
+    path.write_text(sql, encoding="utf-8")
+    saved = {**BOOKS, "created_at": "2026-12-28T12:44:50+00:00"}
+    assert written_for.aged(tmp_path, saved, ["Costs", [text]], newest) == year
+
+
 def test_a_changed_measure_is_told_as_that_and_not_as_an_error(tmp_path):
     from havn.engine.wizard import answers
 
@@ -136,6 +174,23 @@ def test_a_changed_measure_is_told_as_that_and_not_as_an_error(tmp_path):
     path.write_text(text.replace("SUM(profit)", "SUM(profit - freight)"), encoding="utf-8")
     assert written_for.changed(tmp_path, saved) == ["metric:margin"]
     assert told() == [("calculation_changed", "warn"), ("answer_runs", "pass"), ("drill_sums_match", "warn")]
+
+
+def test_an_answer_made_with_a_dashboard_knows_what_its_words_were_written_for(tmp_path):
+    """Several answers of one session, from before each kept it itself: only its change set has the files as they were."""
+    from havn.engine.changesets import apply_change_set, create_change_set
+    from havn.engine.wizard import answers
+
+    model, sql = "transform/silver/books.sql", "SELECT month, SUM(amount) AS cost FROM bronze.ledger WHERE account BETWEEN 4000 AND 4999 GROUP BY 1\n"
+    cs = create_change_set(tmp_path, [{"path": model, "content": sql}], source="wizard", title="Margin", session="ws_1")
+    apply_change_set(tmp_path, cs.id, user="a", force=True)
+    plan = {"title": {"nb": "Margin"}, "answer": {"slug": "margin", "spec": {"metrics": ["margin"], "grain": "month"}}}
+    slug = answers.write_answer(tmp_path, plan, origin="built", user="a", session_id="ws_1", change_set_id=cs.id, models=["silver.books"], sources=[])
+    saved = {k: v for k, v in answers.load_answer(tmp_path, slug).items() if k != "written_for"}
+    assert written_for.changed(tmp_path, saved) == []
+    (tmp_path / model).write_text(sql.replace("BETWEEN 4000 AND 4999", "BETWEEN 4000 AND 4999 OR account = 6100"), encoding="utf-8")
+    assert written_for.changed(tmp_path, saved) == ["silver.books"]
+    assert written_for.changed(tmp_path, {**saved, "change_set_id": "../x"}) == written_for.changed(tmp_path, {**saved, "change_set_id": None}) == []
 
 
 def test_a_table_is_told_by_the_answers_that_show_it(tmp_path):

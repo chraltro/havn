@@ -58,15 +58,18 @@ def _table(table: dict | None, notes: list[str] | None, locale: str) -> list[lis
 
 def _sums(table: dict, kept: list[tuple[int, dict]], rows: list[list], locale: str) -> list[list]:
     """The row the page has under the table: the columns whose numbers add up, over all of the rows."""
+    from havn.engine import differences
     from havn.files import SumAbove
 
     if len(rows) < 2 or table.get("truncated") or not any(c.get("adds") for _, c in kept) or len(rows) < (table.get("row_count") or 0):
         return []
-    out = [SumAbove(len(rows), sum((exact(row[j]) for row in rows if row[j] is not None), Decimal(0))) if c.get("adds") else c.get("total")
-           for j, (_, c) in enumerate(kept)]
+    totals, gaps = differences.of_payload(table)
+    apart = {g["of"] for g in gaps}
+    out = [SumAbove(len(rows), sum((exact(row[j]) for row in rows if row[j] is not None), Decimal(0))) if c.get("adds") and c["name"] not in apart else totals[i]
+           for j, (i, c) in enumerate(kept)]
     if (free := next((j for j, x in enumerate(out) if x is None), None)) is not None:
         out[free] = t("report.file.sum", locale)
-    return [out]
+    return [out, *([[differences.said_of(table, gaps, locale)]] if gaps else [])]
 
 
 def _word(column: dict, locale: str) -> str:

@@ -91,8 +91,8 @@ def test_an_answer_names_what_is_not_whole_and_compares_with_nothing_before_it(c
     assert None not in rows["2026-01-01"]
     drawn = {str(r[0]): r[1:] for r in head["picture"]["rows"]}
     assert drawn["2025-10-01"][1] is None and drawn["2026-07-01"][1] is not None
-    # Two months of a quarter are not held against three.
-    assert head["previous"] is None and head["period"] is not None
+    # Two months of a quarter are not held against three, and one that is running is not what the answer is about.
+    assert (head["previous"] is None) == (str(head["period"])[:10] == "2026-10-01")
 
 
 def test_a_month_that_is_whole_is_compared_and_nothing_is_said(conn):
@@ -153,3 +153,11 @@ def test_months_without_days_are_said_not_to_be_over():
     monthly = coverage.Coverage(D(2026, 1, 1), D(2026, 12, 1), 31, True)
     assert coverage.so_far(monthly, D(2026, 12, 1), D(2027, 1, 1), D(2026, 12, 28)) == {"day": None}
     assert coverage.so_far(None, D(2026, 11, 1), D(2026, 12, 1), D(2026, 12, 28)) is None
+
+
+def test_a_month_without_a_number_is_named_and_not_left_out():
+    months = [(D(2026, m, 1), 1.0) for m in range(1, 9) if m != 6]
+    assert coverage.gaps(months, "month", "nb") == "Det finnes ingen tall for juni 2026."
+    assert coverage.gaps([*months, (D(2026, 6, 1), None)], "month", "en") == "There are no numbers for June 2026."
+    assert coverage.gaps([(D(2026, 1, 1), 1), (D(2026, 8, 1), 1)], "month", "nb") == "6 av månedene har ingen tall."
+    assert coverage.gaps(months[:5], "month", "nb") is None and coverage.gaps(months, "day", "nb") is None

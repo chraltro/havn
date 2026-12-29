@@ -66,10 +66,13 @@ ANSWERS = [
     answer_file("october", "Result October 2026", {"metrics": ["revenue"], "grain": "month"}),
     answer_file("per-month", "Revenue per month", {"metrics": ["revenue"], "grain": "month"}),
     answer_file("margin-per-month", "Margin per month", {"metrics": ["margin"], "grain": "month"}, units={"margin": "%"}),
+    answer_file("this-year", "Sales by month", {"metrics": ["revenue"], "grain": "month"}, chart={"type": "line"}, window="this_year"),
+    answer_file("yesterday", "Sold yesterday", {"metrics": ["revenue"]}, window="yesterday"),
+    answer_file("one-month", "Sold in March", {"metrics": ["revenue"], "grain": "month"}, period="2026-03-01"),
     answer_file("last-year", "Sales last year", {"metrics": ["revenue"], "grain": "month"}),
     answer_file("owed-then", "Owed on 31 October 2026", {"metrics": ["owed"], "dimensions": ["customer"]}, "gold.debt"),
     answer_file("owed-in", "Owed, October 2026", {"metrics": ["owed"], "dimensions": ["customer"]}, "gold.debt"),
-    answer_file("worst", "Who buys the least", {"metrics": ["revenue"], "dimensions": ["customer"], "order_by": ["revenue asc"]}),
+    answer_file("worst", "Who buys the least", {"metrics": ["revenue"], "dimensions": ["customer"], "order_by": ["revenue asc"]}, opens="names"),
     answer_file("per-account", "Costs per account", {"metrics": ["spend"], "dimensions": ["kind", "account"]}, "gold.spend", labels={"nb": {"kind": "Kostnadsgruppe"}, "en": {"kind": "Cost group"}}),
 ]
 CHECKS = [{"id": "answer_runs", "label": "It runs", "status": "pass"},
@@ -716,6 +719,24 @@ def test_a_number_named_after_a_time_stays_at_that_time(c):
     assert seen(c, d, "last12")["tiles"][2]["value"] == revenue(20, 20)
 
 
+def test_per_month_this_year_is_of_this_year_until_another_time_is_picked(c):
+    d = made(c, "this-year")
+    own = seen(c, d)["tiles"][0]
+    assert (own["value"], own["from"], own["to"]) == (revenue(12, 22), "2026-01-01", "2026-12-01")
+    assert {p[0][:4] for p in own["points"]} == {"2026"}
+    # The table behind it holds the year before too, so that year is not empty.
+    before = seen(c, d, "last_year")["tiles"][0]
+    assert before["value"] == revenue(0, 11) and before["in_period"] and {p[0][:4] for p in before["points"]} == {"2025"}
+
+
+def test_a_number_named_after_yesterday_is_of_the_newest_day_and_no_other(c):
+    d = made(c, "yesterday")
+    for period in ("", "this_year", "last_year"):
+        tile = seen(c, d, period)["tiles"][0]
+        assert (tile["value"], tile["from"], tile["to"], tile["in_period"]) == (revenue(22, 22), "2026-11-01", "2026-11-02", False)
+        assert tile["time"] == "Newest day with figures, 1 November 2026"
+
+
 def test_the_highest_of_a_group_is_not_called_all_of_them_together():
     from havn.engine.dashboards import pictures
     from havn.engine.semantic import MetricDef
@@ -972,6 +993,8 @@ def test_yesterday_is_read_day_by_day_and_a_number_per_month_says_it_is_of_the_m
     got = tiles._timed(reader, reader.series("month"), windows.resolve("yesterday", D(2026, 12, 10), None))
     assert (got["whole_only"], got["value"], got["from"], got["to"]) == ("month", 2, D(2026, 12, 1), D(2027, 1, 1))
     assert "change" not in got
+    got = tiles._figures(reader, "line", reader.series("month"), windows.resolve("yesterday", D(2026, 12, 10), None), shop["project"], "en", today=D(2026, 12, 10))
+    assert got["so_far"] == {"day": None}, "the month it is of is not over, and that is said beside the number"
     d = made(c, "revenue")
     assert seen(c, d, "2026-02-01_2026-04-30")["tiles"][0]["whole_only"] is None
     assert seen(c, d, "2026-02-10_2026-04-30")["tiles"][0]["whole_only"] == "month"
@@ -1888,3 +1911,9 @@ def test_the_sums_of_an_answer_are_of_all_its_rows_also_where_few_are_shown(c):
     assert len(table["rows"]) == 5 and table["per"]["sums"] == want
     ok(c.patch(at, json={"look": {"auto": ["subtotals"]}}))
     assert "per" not in seen(c, d)["tiles"][0]["table"]
+
+
+def test_a_question_about_one_month_keeps_that_month_until_another_period_is_picked(c):
+    d = made(c, "one-month")
+    assert float(seen(c, d)["tiles"][0]["value"]) == revenue(14, 14)
+    assert float(seen(c, d, "2026-05")["tiles"][0]["value"]) == revenue(16, 16)

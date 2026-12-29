@@ -15,6 +15,7 @@ from havn.engine.wizard.text_check import Sentence
 
 SEPTEMBER, OCTOBER, JULY = date(2026, 9, 1), date(2026, 10, 1), date(2026, 7, 1)
 SQL = "SELECT day, voucher, customer_name, account_number, amount, sales, profit FROM line WHERE date_trunc('month', day) = $period ORDER BY day"
+HIDDEN = {"seller"}
 
 
 @pytest.fixture
@@ -28,11 +29,11 @@ def rows():
 
     def read(sql, params):
         got = conn.execute(sql, params)
-        return SimpleNamespace(columns=[{"name": d[0], "shown": "value"} for d in got.description], rows=[list(r) for r in got.fetchall()],
+        return SimpleNamespace(columns=[{"name": d[0], "shown": "hidden" if d[0] in HIDDEN else "value"} for d in got.description], rows=[list(r) for r in got.fetchall()],
                                truncated=False)
 
     def columns(sql, params):
-        return [d[0] for d in conn.execute(sql, params).description]
+        return [(d[0], str(d[1])) for d in conn.execute(sql, params).description]
 
     return lambda drill, now, then, grain="month", **answer: driver.groups(
         {"drill": {"sql": SQL, "params": ["period"], "aggregate": "sum", "measure_column": "amount", **drill}, **answer}, grain, now, then, columns, read)
@@ -47,6 +48,15 @@ def test_the_customer_who_moved_a_sum(rows):
 def test_a_quarter_is_all_of_its_months(rows):
     column, groups = rows({}, (OCTOBER, Decimal(450)), (JULY, Decimal(1300)), "quarter")
     assert (groups[0]["label"], groups[0]["effect"]) == ("Aas", -900)
+
+
+def test_any_column_with_text_can_say_it_but_never_a_hidden_one_or_one_that_is_different_in_every_row(rows):
+    by = "CASE customer_name WHEN 'Aas' THEN 'Kai 1' ELSE 'Kai 2' END AS berth, customer_name AS seller"
+    many = "(SELECT string_agg(CAST(n AS VARCHAR)) FROM range(1) t(n)) || uuid() AS note"
+    sql = SQL.replace("customer_name, account_number", f"{by}, {many}")
+    column, groups = rows({"sql": sql}, (OCTOBER, Decimal(450)), (SEPTEMBER, Decimal(800)))
+    assert column == "berth" and (groups[0]["label"], groups[0]["effect"]) == ("Kai 1", -400)
+    assert rows({"sql": sql.replace(by, "customer_name AS seller")}, (OCTOBER, Decimal(450)), (SEPTEMBER, Decimal(800))) is None
 
 
 def test_the_customer_who_moved_a_share(rows):

@@ -2,6 +2,7 @@ import { request, signedFetch, StatusError } from "../api";
 import type { Brand } from "../charts/brand";
 import type { Looks, SavedLook } from "../looks/CompanyBrand";
 import type {
+  MailAccount,
   Morning,
   House,
   Answer,
@@ -18,13 +19,13 @@ import type {
   Home,
   Locale,
   Locked,
+  Made,
   May,
   NumberChoice,
   NumberPreview,
   Payload,
   Report,
   ReportChoices,
-  ReplyTo,
   ReportLink,
   ReportLook,
   SentLink,
@@ -79,7 +80,7 @@ export const simple = {
   /** Done with what somebody asked an administrator for. */
   takeAwayAsked: (id: string) => request<unknown>(`/simple/asked/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** What the session is about, for one that changes or removes something: a connection, a dashboard or a saved answer. */
-  create: (kind: string, locale: Locale, about: { source?: string; dashboard?: string; answer?: string } = {}) =>
+  create: (kind: string, locale: Locale, about: { source?: string; dashboard?: string; at_once?: boolean; answer?: string } = {}) =>
     request<Payload>("/wizard/sessions", { ...body({ kind, locale, ...about }), accept: [403] }),
   // The wizard does its own waiting and retrying, so a dropped poll shows at once.
   session: (id: string) => request<Payload>(at(id), { retryable: false, accept: [404], timeoutMs: 15_000 }),
@@ -105,6 +106,7 @@ export const simple = {
   home: (locale: Locale) => request<Home>(`/simple/home?${lang(locale)}`),
   /** The same, without waiting for the answers' numbers when they have to be worked out. */
   homeQuick: (locale: Locale) => request<Home>(`/simple/home?quick=true&${lang(locale)}`),
+  menu: () => request<Made>("/simple/menu"),
   /** The numbers a figure can be put together from by hand. */
   numbers: (locale: Locale) => request<{ numbers: NumberChoice[] }>(`/simple/numbers?${lang(locale)}`, { accept: [403] }),
   fields: (locale: Locale) => request<{ numbers: NumberChoice[] }>(`/simple/numbers/fields?${lang(locale)}`, { accept: [403] }),
@@ -128,7 +130,9 @@ export const simple = {
   setMorning: (slug: string, to: string, locale: Locale) =>
     request<Morning>(`${answerAt(slug)}/morning?${lang(locale)}`, { ...body({ to }), method: "PUT", accept: [400, 403, 409, 502] }),
   stopMorning: (slug: string) => request(`${answerAt(slug)}/morning`, { method: "DELETE" }),
-  mornings: () => request<{ mail: { slug: string; title: string; to: string; problem?: string | null }[] }>("/simple/morning"),
+  morningNow: (slug: string, to: string, locale: Locale) =>
+    request<{ to: string }>(`${answerAt(slug)}/morning/now?${lang(locale)}`, { ...body({ to }), accept: [400, 403, 409, 502] }),
+  mornings: () => request<{ set_up?: boolean; yesterday?: boolean; mail: { slug: string; title: string; to: string; problem?: string | null }[] }>("/simple/morning"),
   uses: (slug: string) => request<AnswerUses>(`${answerAt(slug)}/uses`),
   rename: (slug: string, title: string, locale: Locale) =>
     request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title }), method: "PATCH" }),
@@ -176,6 +180,14 @@ export const simple = {
   deleteLook: (id: string, locale: Locale) => request<Looks>(`/simple/looks/${encodeURIComponent(id)}?${lang(locale)}`, { method: "DELETE" }),
   readThemeFile: (text: string, locale: Locale) =>
     request<{ look: SavedLook; left_out: string[] }>(`/simple/looks/read?${lang(locale)}`, { ...body({ text }), accept: [400] }),
+  loadYesterday: () => request<{ loading: boolean }>("/simple/yesterday", { method: "POST", accept: [403, 409] }),
+  yesterday: () => request<{ loading: boolean }>("/simple/yesterday"),
+  mailAccount: () => request<MailAccount>("/simple/settings/mail", { accept: [403] }),
+  /** A trial goes out first, and nothing is kept when it is not taken. */
+  setMailAccount: (account: { kind: string; address: string; password: string; host?: string; port?: number }, locale: Locale) =>
+    request<MailAccount>(`/simple/settings/mail?${lang(locale)}`, { ...body(account), method: "PUT", accept: [400, 403, 502] }),
+  tryMailAccount: (locale: Locale) => request<{ to: string }>(`/simple/settings/mail/trial?${lang(locale)}`, { method: "POST", accept: [403, 409, 502] }),
+  forgetMailAccount: () => request<MailAccount>("/simple/settings/mail", { method: "DELETE", accept: [403] }),
   saveHouse: (house: Partial<House>, locale: Locale) =>
     request<House>(`/simple/settings/house?${lang(locale)}`, { ...body(house), method: "PUT", accept: [400] }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),
@@ -221,13 +233,10 @@ export const simple = {
     request<Report>(`${reportAt(id)}/restore?${lang(locale)}`, { method: "POST" }),
   deleteReport: (id: string) => request(reportAt(id), { method: "DELETE" }),
   /** What the reader of a link gets, before there is one. */
-  /** `time` comes back when the sentence only asks for the same answer over another stretch of time. */
-  reply: (slug: string, text: string, locale: Locale, time?: string | null) =>
-    request<{ reply: ReplyTo | null; time?: string | null }>(`/simple/answers/${encodeURIComponent(slug)}/reply?${lang(locale)}`, body({ text, ...(time ? { time } : {}) })),
   shareCopy: (kind: SentLink["kind"], about: string, names: boolean, locale: Locale, time?: string | null) =>
     request<ShareCopy>(`${shareAt(kind, about)}?names=${names}&${lang(locale)}${timed(time)}`),
-  share: (kind: SentLink["kind"], about: string, days: number, names: boolean, time?: string | null) =>
-    request<{ path: string; url: string | null; id?: string; link?: ReportLink }>(shareAt(kind, about), { ...body({ days, names, ...(time ? { time } : {}) }), accept: [403] }),
+  share: (kind: SentLink["kind"], about: string, days: number, names: boolean, time?: string | null, own: { sent_to?: string; frozen?: boolean } = {}) =>
+    request<{ path: string; url: string | null; id?: string; link?: ReportLink }>(shareAt(kind, about), { ...body({ days, names, ...own, ...(time ? { time } : {}) }), accept: [403] }),
   /** Saves the number as an answer, from the same place. */
   followFirstNumber: (locale: Locale) => request<{ slug: string }>(`/simple/first-number?${lang(locale)}`, { ...body({}), accept: [400, 403, 404, 409] }),
   takeAwayFirstNumber: () => request("/simple/first-number", { method: "DELETE" }),

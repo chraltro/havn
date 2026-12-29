@@ -92,7 +92,7 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
     """``{totals, total_by, total_problems, without}`` of a table with the rows ``got``. ``run`` reads a query for whoever looks.
 
     ``totals`` has a number or None for each column, and is of all the rows, also those past the first ``got`` holds.
-    ``without`` says which rows the total of a difference is not of (:mod:`havn.engine.differences`).
+    ``without`` says which rows of a difference have only one of its two numbers (:mod:`havn.engine.differences`).
     """
     from havn.engine.dashboards.look import given_names
     from havn.engine.governed_query import GovernedQueryError
@@ -160,39 +160,48 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
     amounts = [None if n is None or _is_code(names[i], [v for v in n if v is not None]) else n for i, n in enumerate(numbers)]
     labels = [given_names(config).get(c) for c in names]
     if got.get("truncated"):
-        values, without, dropped = _of_all(sql, names, labels, amounts, values, by, read_row=lambda text: (run(text)["rows"] or [[]])[0])
+        values, without, dropped = _of_all(sql, names, labels, got["rows"], amounts, values, by, read_row=lambda text: (run(text)["rows"] or [[]])[0])
     else:
         values, without, dropped = differences.of_table(names, labels, got["rows"], amounts, values, by, hidden)
     problems.update({names[i]: "apart" for i in dropped})
     return {"totals": values, "total_by": by, **({"total_problems": problems} if problems else {}), **({"without": without} if without else {})}
 
 
-def _of_all(sql: str, names: list[str], labels: list, amounts: list, values: list, by: list[str], read_row: Callable[[str], list]) -> tuple[list, list[dict], list[int]]:
-    """:func:`havn.engine.differences.settled` where the page has only the first rows: the others are counted in the database."""
+def _of_all(sql: str, names: list[str], labels: list, rows: list, amounts: list, values: list, by: list[str], read_row: Callable[[str], list]) -> tuple[list, list[dict], list[int]]:
+    """:func:`havn.engine.differences.settled` where the page has only the first rows: all of them are read in the database."""
     from havn.engine.governed_query import GovernedQueryError
 
     out, without, dropped = list(values), [], []
-    quoted = ['"' + c.replace('"', '""') + '"' for c in names]
-    for d, pair in differences.pairs([f"{c}\n{label or ''}" for c, label in zip(names, labels)], amounts).items():
-        if values[d] is None or by[d] != "sum" or (pair and differences.follows(d, pair, values)):
+    quoted, called = ['"' + c.replace('"', '""') + '"' for c in names], [f"{c}\n{label or ''}" for c, label in zip(names, labels)]
+    when = differences.time_columns(called, rows, [i for i, n in enumerate(amounts) if n is None])
+    over = f"OVER (PARTITION BY {', '.join(f'left(CAST({quoted[i]} AS VARCHAR), 7)' for i in when)})" if when else "OVER ()"
+    for d, pair in differences.pairs(called, amounts).items():
+        says = differences.says(called[d])
+        if values[d] is None or by[d] != "sum" or (pair and not says and differences.follows(d, pair, values)):
             continue
         z, (x, y) = quoted[d], (quoted[i] for i in pair) if pair else (None, None)
-        asked = [f"{x} <> 0 AND {y} IS NULL AND {z} IS NULL", f"{y} <> 0 AND {x} IS NULL AND {z} IS NULL", f"{x} <> {y} AND {z} IS NULL"] if pair else [f"{z} IS NULL"]
+        total = f"sum(CASE WHEN {z} IS NOT NULL THEN {z} WHEN _both THEN coalesce({x}, 0) - coalesce({y}, 0) END)"
+        asked = [f"{a} <> 0 AND {b} IS NULL AND {z} IS NULL AND {held}" for held in ("_both", "NOT _both") for a, b in ((x, y), (y, x))] + [f"{x} <> {y} AND {z} IS NULL"] if pair else [f"{z} IS NULL"]
+        both = f"count({x}) {over} > 0 AND count({y}) {over} > 0" if pair and says else "FALSE"
         try:
-            counts = [int(n or 0) for n in read_row(f"SELECT {', '.join(f'count(*) FILTER (WHERE {a})' for a in asked)} FROM ({sql}\n) AS _rows")]
+            found = read_row(f"SELECT {', '.join([total if pair else 'NULL', *(f'count(*) FILTER (WHERE {a})' for a in asked)])} "
+                             f"FROM (SELECT *, {both} AS _both FROM ({sql}\n) AS _rows) AS _held")
+            counts = [int(n or 0) for n in found[1:]]
         except (GovernedQueryError, TypeError, ValueError):
             logger.debug("The rows without one of the two could not be counted", exc_info=True)
-            counts = []
-        if pair is None or not counts or counts[2]:
+            found, counts = [], []
+        if pair is None or not counts or counts[-1]:
             if not counts or counts[-1]:
                 out[d] = None
                 dropped.append(d)
             continue
-        without += [{"of": names[d], "has": names[has], "lacks": names[lacks], "by": [], "names": [], "count": n}
-                    for has, lacks, n in ((pair[0], pair[1], counts[0]), (pair[1], pair[0], counts[1])) if n]
+        if any(counts):
+            out[d] = number(found[0])
+        without += [{"of": names[d], "has": names[has], "lacks": names[lacks], "by": [], "names": [], "count": n, "counted": counted}
+                    for (counted, has, lacks), n in zip([(c, *p) for c in (True, False) for p in (pair, pair[::-1])], counts) if n]
     if without or dropped:
-        # How large a part it is of the rows that have both cannot be told from the first of them.
-        for i in differences.shares_of_difference([f"{c}\n{label or ''}" for c, label in zip(names, labels)], amounts):
+        # How large a part it is of the rows that count cannot be told from the first of them.
+        for i in differences.shares_of_difference(called, amounts):
             if out[i] is not None:
                 out[i] = None
                 dropped.append(i)

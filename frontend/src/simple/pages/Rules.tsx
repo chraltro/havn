@@ -32,6 +32,7 @@ export default function Rules() {
         <>
           <Numbers house={data.house} />
           <Asking house={data.house} />
+          {data.in_git && <InGit house={data.house} />}
         </>
       )}
       <ActionBar>
@@ -265,6 +266,38 @@ function Asking({ house }: { house: House }) {
       />
       {saved && <p role="status">{t("settings.numbers_saved")}</p>}
     </section>
+  );
+}
+
+/** Whether a saved answer is committed by itself. For whoever keeps the project, and folded away for everybody else. */
+function InGit({ house }: { house: House }) {
+  const { locale, t, why } = useCopy();
+  const [kept, setKept] = useState(house);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string>();
+  const choose = async (to: string) => {
+    setError(undefined);
+    try {
+      setKept(await simple.saveHouse({ commit_answers: to === "each" }, locale));
+      setNote(t("settings.numbers_saved"));
+    } catch (e) {
+      setError(why(e));
+    }
+  };
+  const options = [
+    { id: "each", label: t("rules.git_each") },
+    { id: "self", label: t("rules.git_self") },
+  ];
+  return (
+    <Disclosure label={t("rules.maintains")}>
+      <Field
+        field={{ name: "commit_answers", label: t("rules.git"), help: t("rules.git_help"), type: "select", required: true, options }}
+        value={kept.commit_answers === false ? "self" : "each"}
+        onChange={choose}
+        error={error}
+      />
+      {note && <p role="status">{note}</p>}
+    </Disclosure>
   );
 }
 

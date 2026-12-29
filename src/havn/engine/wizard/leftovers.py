@@ -12,9 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
-
-from havn.engine.wizard import answers, library, warehouse
+from havn.engine.wizard import answer_file, answers, library, warehouse
 from havn.engine.wizard.disconnect import _strip_jobs, _wizard_texts, digest
 
 #: Folders whose files may name a table.
@@ -53,7 +51,7 @@ def plan(conn, project_dir: Path, config, slug: str, file: str | None = None) ->
     from havn.engine.semantic import load_metrics
     from havn.engine.transform.discovery import discover_all_models
 
-    answer = (yaml.safe_load(file) or {}) if file is not None else answers.load_answer(project_dir, slug)
+    answer = answer_file.load(file) if file is not None else answers.load_answer(project_dir, slug)
     models = {m.full_name.lower(): m for m in discover_all_models(project_dir, config)}
     rel = {n: Path(m.path).resolve().relative_to(project_dir.resolve()).as_posix() for n, m in models.items()}
     reads = {n: {d.lower() for d in m.depends_on} for n, m in models.items()}

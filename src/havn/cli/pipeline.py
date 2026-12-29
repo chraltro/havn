@@ -645,10 +645,13 @@ def transform(
         policy_denied = sum(1 for s in results.values() if s == "policy_denied")
         source_stale = sum(1 for s in results.values() if s == "source_stale")
         inlined = sum(1 for s in results.values() if s == "inlined")
+        stopped = sum(1 for s in results.values() if s == "cancelled")
         console.print()
         parts = [f"{built} built", f"{skipped} skipped", f"{errors} errors"]
         if inlined:
             parts.append(f"{inlined} inlined")
+        if stopped:
+            parts.append(f"{stopped} stopped")
         if assertions_failed:
             parts.append(f"{assertions_failed} assertion failures")
         if policy_denied:
@@ -659,7 +662,7 @@ def transform(
 
         # Finish the Pipeline Rewind run
         if run_id and config.rewind.enabled:
-            status = "failed" if errors or policy_denied else ("partial" if assertions_failed else "success")
+            status = "failed" if errors or policy_denied else ("partial" if assertions_failed or stopped else "success")
             models_run = list(results.keys())
             finish_run(project_dir, run_id, status, models_run)
             # Run garbage collection

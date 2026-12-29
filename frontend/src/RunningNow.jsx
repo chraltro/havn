@@ -52,11 +52,12 @@ export default function RunningNow({ empty = null, onEnded }) {
           <Elapsed since={r.since} style={s.clock} />
           <span style={s.label} title={r.label}>{r.label}</span>
           <span style={s.who}>
+            {r.waiting && "waits for its turn, "}
             {r.kind === "query" ? r.started_by || "havn" : startedText(r)}
             {r.planned_for && ` (${plannedText({ planned_for: r.planned_for, started_at: r.since })})`}
           </span>
           {r.stopping
-            ? <span style={s.who} title="A script is stopped at once, a model when it is built">Stopping...</span>
+            ? <span style={s.who} title="The table being built stays as it was">Stopping...</span>
             : r.can_stop && <button type="button" style={s.stop} onClick={() => stop(r)} aria-label={`Stop ${r.label}`}>Stop</button>}
         </div>
       ))}

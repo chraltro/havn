@@ -323,6 +323,15 @@ def test_a_branch_beside_a_server_builds_apart(project, monkeypatch, request):
     assert "2 of 2 model(s) built" in havn(project, "branch", "status").output
     assert "changed" in havn(project, "branch", "diff").output
 
+    # A model that is only on the branch is read from the branch's tables, and said to be.
+    (project / "transform" / "silver" / "c.sql").write_text("@config materialized=table, schema=silver\n\nSELECT id + 40 AS id FROM silver.b\n", encoding="utf-8")
+    refused = havn(project, "query", "SELECT id FROM silver.c")
+    assert refused.exit_code == 1 and "not built yet" in refused.output
+    assert havn(project, "transform", "--force").exit_code == 0
+    read = havn(project, "query", "SELECT id FROM silver.c", "--csv")
+    assert read.exit_code == 0 and read.stdout.split() == ["id", "42"], read.output
+    assert "tables of branch mine" in read.stderr
+
     said = havn(project, "transform", "--force", "--shared")
     assert said.exit_code == 0 and "every other branch use too" in said.output
     assert everybody_reads() == "2"

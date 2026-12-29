@@ -23,6 +23,8 @@ logger = logging.getLogger("havn.wizard.morning")
 
 #: A job that runs every hour sends with its first run after this hour.
 FROM_HOUR = 5
+#: What yesterday's sales are called among the slugs of answers. No answer can have it.
+YESTERDAY = "@yesterday"
 _guard = threading.Lock()
 
 
@@ -63,16 +65,32 @@ def _note(project_dir: Path, wish: dict, **said: Any) -> None:
     _keep(project_dir, lambda all_: [{**w, **said} if (w["user"], w["slug"]) == same else w for w in all_])
 
 
-def by_itself(project_dir: Path, answer: dict) -> bool:
-    """Whether something loads the numbers of ``answer`` without anybody asking."""
+def by_itself(project_dir: Path, answer: dict | None) -> bool:
+    """Whether something loads the numbers of ``answer``, or yesterday's sales, without anybody asking."""
     from havn.engine.orchestration import discover_jobs
 
-    return any(j.name in _jobs(answer) and j.enabled and (j.schedules or j.cron) for j in discover_jobs(project_dir, problems=[]))
+    names = _jobs(answer) if answer else _of_yesterday(project_dir)
+    return any(j.name in names and j.enabled and (j.schedules or j.cron) for j in discover_jobs(project_dir, problems=[]))
 
 
 def _jobs(answer: dict) -> list[str]:
     job = answer.get("job")
     return [job] if isinstance(job, str) else list(job or [])
+
+
+def sells_by_the_day(project_dir: Path) -> bool:
+    """Whether there is a web shop, whose sales are there the morning after."""
+    from havn.engine.wizard import yesterday
+
+    return any(kind == yesterday.SHOP for _, _, (kind, _, _) in yesterday.sources_of(project_dir))
+
+
+def _of_yesterday(project_dir: Path) -> list[str]:
+    """The jobs that load the sales a day is told by."""
+    from havn.engine.wizard import yesterday
+
+    first = next(iter(yesterday.sources_of(project_dir)), None)
+    return sorted(yesterday.loading(project_dir, str(first[1].get("script") or ""))) if first else []
 
 
 def is_set_up(config: Any) -> bool:
@@ -83,12 +101,15 @@ def is_set_up(config: Any) -> bool:
 def letter(conn, project_dir: Path, config: Any, slug: str, user: dict, locale: str, *, loaded: bool = True):
     """The e-mail about the answer, as ``user`` may see it now."""
     from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.reports import RenderedReport, _header_text
     from havn.engine.semantic import load_metrics
     from havn.engine.wizard import money, openings, small_groups, within
     from havn.engine.wizard.copy import pick, t
     from havn.engine.wizard.flows.new_report import report_company
 
+    company = report_company(project_dir, getattr(config, "name", None) or Path(project_dir).name)
+    base = str(getattr(config.reports, "base_url", None) or "").rstrip("/")
+    if slug == YESTERDAY:
+        return _yesterday(conn, project_dir, config, user, locale, company, base, loaded)
     metrics, _ = load_metrics(project_dir)
     answer = small_groups.guard(conn, project_dir, answers.load_answer(project_dir, slug), user)
     answer = within.put_on(conn, answer, metrics, user, locale, today=workspace_today(config))
@@ -104,22 +125,64 @@ def letter(conn, project_dir: Path, config: Any, slug: str, user: dict, locale: 
     else:
         value = openings.amount(head["value"], money.first(answer, metrics, locale, project_dir), locale)
         when = openings.when(head, locale)
-        subject = f"{title}: {value}"
+        # Read on a phone that is locked: the number first, of the day it is of.
+        subject = f"{_day(head['period'], workspace_today(config), locale)}: {value}" if head.get("period") and head.get("grain") == "day" else f"{title}: {value}"
         lines = [", ".join(filter(None, [value, when])), head.get("than_usual"), head.get("left")]
     lines = [x for x in lines if x]
-    if not loaded:
-        lines.insert(0, t("morning.not_loaded", locale))
-    base = str(getattr(config.reports, "base_url", None) or "").rstrip("/")
     link = f"{base}/simple/a/{quote(slug)}" if base else None
     name = ", ".join(filter(None, [title, time[:1].lower() + time[1:] if time else None]))
-    company = report_company(project_dir, getattr(config, "name", None) or Path(project_dir).name)
+    return _written(subject, company, name, lines, link, t("morning.open", locale), loaded, locale)
+
+
+def _day(day: Any, today: Any, locale: str) -> str:
+    """"I går", or the date."""
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.figures import day_of
+    from havn.engine.wizard.yesterday import _said
+
+    at = day_of(day)
+    return t("morning.yesterday", locale) if at and (today - at).days == 1 else _said(at, today, locale) if at else str(day)
+
+
+def _yesterday(conn, project_dir: Path, config: Any, user: dict, locale: str, company: str, base: str, loaded: bool):
+    """The e-mail with yesterday's sales, as the front page has them."""
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import first_number, openings
+    from havn.engine.wizard.copy import t
+
+    today, link = workspace_today(config), f"{base}/simple" if base else None
+    got = first_number.shown(conn, project_dir, user, today, locale, wanted=True)
+    name = t("morning.sales_shop", locale)
+    if got is None:
+        return _written(name, company, name, [t("morning.nothing", locale)], link, t("morning.open_front", locale), loaded, locale)
+    value = openings.amount(got["value"], got["unit"], locale)
+    if (day_of := _one_day(got)) is None:
+        subject = f"{name}: {value}"
+    else:
+        subject = f"{_day(day_of, today, locale)}: {value}"
+    return _written(subject, company, name, [x for x in (subject, got["than_usual"], got["left"]) if x], link, t("morning.open_front", locale), loaded, locale)
+
+
+def _one_day(got: dict) -> str | None:
+    from datetime import date
+
+    start, end = date.fromisoformat(got["start"]), date.fromisoformat(got["end"])
+    return got["start"] if (end - start).days == 1 else None
+
+
+def _written(subject: str, company: str, name: str, lines: list[str], link: str | None, opens: str, loaded: bool, locale: str):
+    from havn.engine.reports import RenderedReport, _header_text
+    from havn.engine.wizard.copy import t
+
+    if not loaded:
+        lines = [t("morning.not_loaded", locale), *lines]
     said = "".join(f"<p style=\"margin:0 0 8px\">{html.escape(x)}</p>" for x in lines)
     return RenderedReport(
         subject=_header_text(subject)[:250],
         text="\n".join(filter(None, [company, name, "", *lines, "", link, t("morning.stop", locale)])),
         html=f"<div style=\"font:16px/1.5 sans-serif;max-width:560px\"><p style=\"color:#555;margin:0\">{html.escape(company)}</p>"
              f"<h1 style=\"font-size:20px;margin:0 0 16px\">{html.escape(name)}</h1>{said}"
-             + (f"<p style=\"margin:16px 0\"><a href=\"{html.escape(link, quote=True)}\">{t('morning.open', locale)}</a></p>" if link else "")
+             + (f"<p style=\"margin:16px 0\"><a href=\"{html.escape(link, quote=True)}\">{html.escape(opens)}</a></p>" if link else "")
              + f"<p style=\"color:#555;font-size:13px\">{t('morning.stop', locale)}</p></div>")
 
 
@@ -152,10 +215,10 @@ def after_job(job: Any, trigger: str, result: Any, conn, project_dir: Path) -> N
             if wish.get("sent") == today:
                 continue
             try:
-                answer = answers.load_answer(project_dir, wish["slug"])
+                loads = _of_yesterday(project_dir) if wish["slug"] == YESTERDAY else _jobs(answers.load_answer(project_dir, wish["slug"]))
             except KeyError:
                 continue  # Deleted, and it may be put back.
-            if job.name not in _jobs(answer) or (user := _reader(conn, wish["user"])) is None:
+            if job.name not in loads or (user := _reader(conn, wish["user"])) is None:
                 continue
             try:
                 ready.append((wish, letter(conn, project_dir, config, wish["slug"], user, wish.get("locale") or "nb", loaded=result.status == "success")))

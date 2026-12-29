@@ -45,6 +45,7 @@
     color: var(--havn-text); font-size: 13px; font-weight: 500; white-space: nowrap; text-decoration: none;
   }
   .havn-simple-link svg { width: 16px; height: 16px; }
+  @media (max-width: 420px) { .havn-simple-link { padding: 0 8px; } .havn-simple-link svg { display: none; } }
 
   /* A page whose list would be left a sliver under its own header: the
      whole page scrolls instead. */

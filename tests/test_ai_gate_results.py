@@ -266,3 +266,12 @@ def test_rows_past_the_limit_are_added_up_by_the_server(project):
     assert len(sent["rows"]) == 2 and sent["row_count"] == 5
     assert sent["not_listed"] == {"rows": 3, "sums": {"amount": 600.0}}
     assert "not_listed" not in got.payload(5)
+
+
+def test_a_model_reads_the_rows_the_pages_show(project, monkeypatch):
+    """A locked month, or the books as they stood on a day, hold for what a model is given too."""
+    from havn.engine.wizard import answers
+
+    monkeypatch.setattr(answers, "holding", lambda conn, live=False: lambda sql: f"SELECT * FROM ({sql}) WHERE id < 3")
+    got = gate.result_rows(project[1], "SELECT id, amount FROM silver.orders ORDER BY id", ADMIN, project_dir=project[0], stand_ins=gate.StandIns())
+    assert [r[0] for r in got.rows] == [1, 2]

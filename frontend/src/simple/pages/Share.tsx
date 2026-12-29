@@ -26,6 +26,8 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
   const [names, setNames] = useState(false);
   const [time] = useState(() => new URLSearchParams(window.location.search).get("time"));
   const { data, setData, failure, reload } = useLoad(() => simple.shareCopy(kind, about, names, locale, time), [kind, about, names, locale, time]);
+  const [to, setTo] = useState("");
+  const [frozen, setFrozen] = useState(false);
   const [chosen, setDays] = useState<number | null>(null);
   const [made, setMade] = useState<{ url: string; id: string } | null>(null);
   const [copied, setCopied] = useState<"done" | "refused" | null>(null);
@@ -42,7 +44,7 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
     setBusy(true);
     setProblem(null);
     try {
-      const link = await makeLink(kind, about, days, names, time);
+      const link = await makeLink(kind, about, days, names, time, { sent_to: to.trim(), frozen });
       setMade(link);
       setCopied(null);
       // One press is enough where the phone or the browser lets it be.
@@ -120,6 +122,20 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
             </div>
           )}
           <div className="sv-field">
+            <label htmlFor="sv-share-to">{t("share.to")}</label>
+            <input id="sv-share-to" value={to} maxLength={80} disabled={busy} autoComplete="off" aria-describedby="sv-share-to-hint" onChange={(e) => setTo(e.target.value)} />
+            <p className="sv-small sv-hint" id="sv-share-to-hint">
+              {t("share.to_hint")}
+            </p>
+          </div>
+          {kind !== "report" && (
+            <label className="sv-option">
+              <input type="checkbox" checked={frozen} disabled={busy} onChange={(e) => setFrozen(e.target.checked)} />
+              <span className="sv-option-name">{t("share.freeze")}</span>
+              <span className="sv-option-text">{t("share.freeze_text")}</span>
+            </label>
+          )}
+          <div className="sv-field">
             <label htmlFor="sv-share-days">{t("share.days")}</label>
             <select id="sv-share-days" value={days} disabled={busy} onChange={(e) => setDays(+e.target.value)}>
               {sharing.days.map((d) => (
@@ -154,7 +170,7 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
           <h2>{t("share.copy_title")}</h2>
           <div className="sv-inside" inert>
             <InsideContext.Provider value>
-              <SharedBody page={data.copy} />
+              <SharedBody page={data.copy.kind === "report" ? data.copy : { ...data.copy, kept_from: frozen ? new Date().toISOString() : null }} />
             </InsideContext.Provider>
           </div>
         </section>

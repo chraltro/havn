@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from typing import Callable
 
@@ -13,6 +14,7 @@ from havn.engine.holds import held
 from havn.engine.other_dialects import with_hint
 from havn.engine.unbuilt import not_built_yet
 from havn.engine.perf.capture import run_build_statement
+from havn.engine.run_origin import interrupting
 from havn.engine.sign_in_tables import mentions
 from havn.engine.utils import validate_identifier
 
@@ -44,7 +46,7 @@ from .microbatch import (
     truncate_to_batch as truncate_to_batch,
 )
 from .models import AssertionResult, ModelResult, ProfileResult, SQLModel
-from .quality import _save_assertions, _save_profile, profile_model, run_assertions
+from .quality import _save_assertions, _save_profile, profile_model, run_assertions, tested
 from .schema_change import (
     SchemaChangeError as SchemaChangeError,
     _apply_schema_plan,
@@ -372,6 +374,7 @@ def execute_model(
     run_id: str | None = None,
     query_rewriter: Callable[[str], str] | None = None,
     python_output: list[str] | None = None,
+    cancel: threading.Event | None = None,
 ) -> tuple[int, int]:
     """Execute a single model. Returns (duration_ms, row_count); the count is None for a view.
 
@@ -393,6 +396,9 @@ def execute_model(
     ``query_rewriter`` is the deferred run's redirect table, passed down from
     ``run_transform``. Omitting it means "no defer", including while another
     run in this process is deferring.
+
+    ``cancel`` breaks the build off: the statement in flight is rolled back
+    and ``duckdb.InterruptException`` raised.
     """
     from havn.engine.observability import ROWS_PROCESSED, TRANSFORM_DURATION
     from havn.engine.resource_manager import get_resource_manager
@@ -413,8 +419,8 @@ def execute_model(
     # One build per model at a time across batch runs, jobs and the live
     # runner (see transform/locks.py).
     with model_lock(model.full_name), manager.acquire_sync(
-        "transform", f"model:{model.full_name}", conn=conn
-    ):
+        "transform", f"model:{model.full_name}", conn=conn, cancel=cancel
+    ), interrupting(conn, cancel):
         manager_task_register_cancel(manager, conn)
 
         if model.is_python:
@@ -423,6 +429,7 @@ def execute_model(
                 snapshot_settings=snapshot_settings,
                 query_rewriter=query_rewriter,
                 python_output=python_output,
+                cancel=cancel,
             )
         elif model.materialized == "incremental" and model.live:
             # A live model consumes source watermarks. Every builder -- this
@@ -500,6 +507,7 @@ def _execute_python(
     snapshot_settings: SnapshotSettings | None,
     query_rewriter: Callable[[str], str] | None,
     python_output: list[str] | None,
+    cancel: threading.Event | None = None,
 ) -> tuple[int, int]:
     """Build a Python model: run its function, then write the result as SQL.
 
@@ -515,7 +523,7 @@ def _execute_python(
     conn.execute(f"CREATE SCHEMA IF NOT EXISTS {model.schema}")
     staged = run_python_model(
         conn, model, model_map=model_map, query_rewriter=query_rewriter,
-        output=python_output,
+        output=python_output, cancel=cancel,
     )
     try:
         stand_in = staged_model(model, staged)
@@ -541,6 +549,46 @@ def manager_task_register_cancel(manager, conn: duckdb.DuckDBPyConnection) -> No
     if task is None:
         return
     manager.register_cancel(task.task_id, conn.interrupt)
+
+
+def _stopped(e: BaseException, cancel: threading.Event | None) -> bool:
+    """Whether a build broke off because somebody stopped it, and not over a fault of its own."""
+    if isinstance(e, duckdb.InterruptException) or isinstance(e.__cause__, duckdb.InterruptException):
+        return True
+    return cancel is not None and cancel.is_set() and "INTERRUPT Error" in str(e)
+
+
+def _checked(
+    conn: duckdb.DuckDBPyConnection, model: SQLModel, cancel: threading.Event | None,
+) -> list[AssertionResult]:
+    """Run ``model``'s assertions. Stopped meanwhile, the model stays unchecked, so the next run builds it again."""
+    if not (model.assertions or model.grain):
+        return []
+    with interrupting(conn, cancel):
+        results = run_assertions(conn, model)
+    if cancel is not None and cancel.is_set() and any("INTERRUPT Error" in (ar.detail or "") for ar in results):
+        _invalidate_state(conn, model)
+        raise duckdb.InterruptException("Stopped before its checks had run")
+    return tested(conn, model, results)
+
+
+def _profiled(
+    conn: duckdb.DuckDBPyConnection, model: SQLModel, cancel: threading.Event | None,
+) -> ProfileResult | None:
+    """Profile ``model``, unless the run is stopped meanwhile: the table is good without a profile."""
+    try:
+        with interrupting(conn, cancel):
+            profile = profile_model(conn, model)
+    except duckdb.InterruptException:
+        return None
+    if cancel is not None and cancel.is_set():
+        return None
+    _save_profile(conn, model, profile)
+    return profile
+
+
+#: What the run log says about a model that somebody stopped.
+STOPPED = "Stopped before it was done. What was there before is kept."
 
 
 def _record_ephemeral(
@@ -629,6 +677,7 @@ def _execute_single_model(
     batch_range: BatchRange | None = None,
     query_rewriter: Callable[[str], str] | None = None,
     upstream_built: bool = False,
+    cancel: threading.Event | None = None,
 ) -> tuple[str, ModelResult]:
     """Execute a single model in its own connection (for parallel execution).
 
@@ -650,6 +699,8 @@ def _execute_single_model(
         conn = duckdb.connect(db_path)
     py_output: list[str] = []
     try:
+        if cancel is not None and cancel.is_set():
+            return model.full_name, ModelResult(status="cancelled")
         ensure_meta_table(conn)
         # Before change detection: a model built before its typo was refused
         # would otherwise be skipped as unchanged.
@@ -693,6 +744,7 @@ def _execute_single_model(
                 run_id=pipeline_run_id,
                 query_rewriter=query_rewriter,
                 python_output=py_output,
+                cancel=cancel,
             )
             probe.done(duration_ms, row_count)
         _update_state(conn, model, duration_ms, row_count)
@@ -700,9 +752,8 @@ def _execute_single_model(
         # Run assertions (and the synthesised @grain check, if any). A
         # severity=error failure must surface as "assertion_failed" so the
         # orchestrator blocks descendants — same contract as the sequential path.
-        assertion_results: list[AssertionResult] = []
-        if model.assertions or model.grain:
-            assertion_results = run_assertions(conn, model)
+        assertion_results = _checked(conn, model, cancel)
+        if assertion_results:
             _save_assertions(conn, model, assertion_results)
         _log_build(
             conn, model, duration_ms, row_count, schema_changes,
@@ -729,8 +780,7 @@ def _execute_single_model(
         # Auto-profile
         profile: ProfileResult | None = None
         if model.materialized in ("table", "incremental", "snapshot"):
-            profile = profile_model(conn, model)
-            _save_profile(conn, model, profile)
+            profile = _profiled(conn, model, cancel)
 
         return model.full_name, ModelResult(
             status="built",
@@ -744,6 +794,10 @@ def _execute_single_model(
 
     except Exception as e:
         printed = "".join(py_output)
+        if _stopped(e, cancel):
+            log_run(conn, "transform", model.full_name, "cancelled", error=STOPPED,
+                    log_output=printed or None, pipeline_run_id=pipeline_run_id)
+            return model.full_name, ModelResult(status="cancelled", error=STOPPED, output=printed)
         why = with_file_line(with_hint(not_built_yet(str(e), model.query, model.path), model.query), model.query)
         try:
             log_run(

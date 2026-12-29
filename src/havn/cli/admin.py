@@ -248,7 +248,8 @@ def serve(
     default_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
     server_app.app.state.warm_up = True
     try:
-        uvicorn.run(server_app.app, host=host, port=port, **forwarding)
+        # A browser tab keeps a stream open for as long as it is there.
+        uvicorn.run(server_app.app, host=host, port=port, timeout_graceful_shutdown=_LAST_ANSWERS_S, **forwarding)
     finally:
         # From here a second SIGTERM ends the process at once.
         signal.signal(signal.SIGTERM, default_sigterm)
@@ -263,14 +264,20 @@ def serve(
         # Also when it was turned on in Settings while the server ran.
         pgwire.stop_for_serve()
         if scheduler is not None:
-            # No new runs; cancel queued ones and give running ones the
-            # scheduler's grace period. Its workers are daemon threads, so
-            # a run still going after that ends with the process.
+            # No new runs; cancel queued ones, give running ones the
+            # scheduler's grace period and then stop them. Its workers are
+            # daemon threads, so a run that goes on ends with the process.
+            from havn.engine.scheduler import STOP_SECONDS
+
             scheduler.stop()
-            scheduler.join(timeout=scheduler.shutdown_grace + 5)
+            scheduler.join(timeout=scheduler.shutdown_grace + STOP_SECONDS + 5)
         if terminated:
             # Whoever sent it (systemd, Docker) sees the signal, not an error.
             signal.raise_signal(signal.SIGTERM)
+
+
+#: Seconds a stopping server gives the answers it is still writing.
+_LAST_ANSWERS_S = 5
 
 
 def _is_loopback(host: str) -> bool:

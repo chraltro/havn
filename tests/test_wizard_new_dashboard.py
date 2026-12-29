@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from havn.engine.ai.providers import LLMProvider
-from havn.engine.wizard import library, prompts
+from havn.engine.wizard import library, prompts, text_check
 from havn.engine.wizard.dashboard_sets import (
     MAX_PROPOSED,
     SETS,
@@ -19,7 +19,7 @@ from havn.engine.wizard.dashboard_sets import (
 )
 from havn.engine.wizard.prompts import MAX_NEW_TILES
 from tests.test_wizard_new_question import TestWhatIsThere as Engineered
-from tests.test_wizard_new_question import built_plan, connect_sample, set_often, step_to
+from tests.test_wizard_new_question import built_plan, connect_sample, set_often, settle, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -44,6 +44,8 @@ class Planner(LLMProvider):
     def complete_json(self, *, system, messages, schema=None):
         payload = json.loads(messages[0]["content"])
         self.last_usage = {"input_tokens": 100, "output_tokens": 20}
+        if system == text_check.MISSING:
+            return {"sentences": [{"id": s["id"], "why": "fits", "follows": True} for s in payload["sentences"]]}
         if system in (prompts.PLAN_DASHBOARD, prompts.CHANGE_DASHBOARD):
             self.sent.append(payload)
             out = self.reply
@@ -115,6 +117,28 @@ def test_a_ready_set_is_built_without_a_model(project, provider):
         assert {p: p.stat().st_mtime_ns for p in (project / "transform").rglob("*.sql")} == models
         assert again["step"]["title"] == "Sales and customers"
         assert len({x["title"] for x in c.get("/api/simple/dashboards").json()["dashboards"]}) == 2
+
+
+def test_one_is_made_at_once_of_what_there_is(project, provider):
+    def at_once(c):
+        r = c.post("/api/wizard/sessions", json={"kind": "new_dashboard", "locale": "en", "at_once": True})
+        assert r.status_code == 200, r.text
+        done = settle(c, r.json())
+        assert done["step"]["state"] == "dashboard_done", done["step"]
+        return c.get(f"/api/simple/dashboards/{done['step']['props']['forward'].rsplit('/', 1)[1]}", params={"locale": "en"}).json()
+
+    with client_for(project) as c:
+        nothing = c.post("/api/wizard/sessions", json={"kind": "new_dashboard", "locale": "en", "at_once": True}).json()
+        assert nothing["step"]["state"] == "pick", "with nothing to make it of, it says so"
+        connect_sample(c)
+        d = at_once(c)
+        assert d["title"] == "Profitability" and len(d["tiles"]) >= 2
+        own = saved(project)
+        assert all(t["problem"] is None for t in d["tiles"])
+        # The next time there are answers to take.
+        d = at_once(c)
+        assert d["title"] == "Your numbers" and {t["answer"] for t in d["tiles"]} >= own
+        assert query("SELECT count(*) FROM _havn.ai_calls") == [(0,)]
 
 
 def test_a_set_keeps_the_schedule_someone_chose(project, provider):

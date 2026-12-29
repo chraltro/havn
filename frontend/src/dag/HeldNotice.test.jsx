@@ -16,6 +16,13 @@ const props = {
   snapshotsByRun: { r1: { "gold.pay": { file_path: "x.parquet", row_count: 1, col_count: 1, size_bytes: 10 } } },
 };
 
+describe("a table with no snapshot", () => {
+  it("says that a loaded table is not kept, and what to do", () => {
+    render(<DetailPanel {...props} modelName="landing.employees" />);
+    expect(screen.getByText("Rewind keeps what models build. A loaded table is not kept: load it again, or restore a backup.")).toBeInTheDocument();
+  });
+});
+
 describe("restoring a table", () => {
   beforeEach(() => getModelBuilders.mockReset().mockResolvedValue([{ name: "hr-nightly", next_run: "2026-12-28T14:27:00" }]));
 

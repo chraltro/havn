@@ -44,9 +44,9 @@ def mask_hash(value: Any) -> str:
     return hashlib.sha256(str(value).encode()).hexdigest()[:8]
 
 
-def mask_redact(value: Any) -> str:
-    """Replace with ``***``."""
-    if value is None:
+def mask_redact(value: Any, always: bool = False) -> str:
+    """Replace with ``***``, and an empty value too when ``always``."""
+    if value is None and not always:
         return None
     return "***"
 
@@ -279,6 +279,7 @@ def apply_mask(value: Any, method: str, method_config: dict | None = None) -> An
 
     # Methods with configurable parameters
     _CONFIG_KEYS: dict[str, list[str]] = {
+        "redact": ["always"],
         "partial": ["show_first", "show_last"],
         "phone": ["show_last"],
         "credit_card": ["show_last"],

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -141,6 +142,39 @@ def test_whoever_opens_a_dead_link_is_told_who_took_it_back(c, world):  # noqa: 
     finally:
         assert c.post(f"/api/simple/answers/{SLUG}/put-back", headers=admin).status_code == 200
     assert c.get(f"/api/simple/shared/{plain}").status_code == 200, "and it works again when the answer is back"
+
+
+@pytest.mark.parametrize("kind", ["answer", "dashboard"])
+def test_a_link_says_who_it_is_for_and_can_keep_its_numbers(c, world, board, kind):  # noqa: F811
+    admin = h(world, "admin")
+    about = {"answer": SLUG, "dashboard": board}[kind]
+    key = share(c, admin, kind, about, names=True, sent_to=" Kona ", frozen=True)
+    follows = share(c, admin, kind, about, names=True, sent_to="Styret")
+    path = world["project"] / "simple" / "answers" / f"{SLUG}.yml"
+    was = path.read_text()
+    first = c.get(f"/api/simple/shared/{key}").json()
+    try:
+        path.write_text(was.replace("spec:\n", "spec:\n  limit: 2\n", 1) if "limit:" not in was else re.sub(r"limit: \d+", "limit: 2", was, count=1))
+        kept, now = c.get(f"/api/simple/shared/{key}").json(), c.get(f"/api/simple/shared/{follows}").json()
+        assert kept == first and kept["kept_from"]
+        assert now["kept_from"] is None
+        if kind == "answer":
+            assert len(now["table"]["rows"]) == 2 < len(kept["table"]["rows"])
+    finally:
+        path.write_text(was)
+    listed = {x["sent_to"]: x for x in c.get("/api/simple/links", headers=admin).json()["links"] if x["about"] == about}
+    assert listed["Kona"]["frozen"] and not listed["Styret"]["frozen"]
+    assert (listed["Kona"]["view_count"], listed["Styret"]["view_count"]) == (2, 1)
+    assert listed["Kona"]["last_viewed_at"]
+    # The sender's own look is not one of theirs.
+    assert c.get(f"/api/simple/shared/{key}", params={"own": True}).status_code == 200
+    again = next(x for x in c.get("/api/simple/links", headers=admin).json()["links"] if x["id"] == listed["Kona"]["id"])
+    assert (again["view_count"], again["last_viewed_at"]) == (2, listed["Kona"]["last_viewed_at"])
+    # What was kept goes with the link.
+    assert c.delete(f"/api/simple/links/{kind}/{again['id']}", headers=admin).status_code == 200
+    from havn.server.deps import _get_shared_conn
+
+    assert _get_shared_conn().cursor().execute("SELECT frozen_page FROM _havn.dashboard_shares WHERE id = ?", [again["id"]]).fetchone() == (None,)
 
 
 def test_names_are_found_where_the_two_copies_differ():

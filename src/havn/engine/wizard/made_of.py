@@ -22,7 +22,7 @@ MOST_NAMES = 4
 _NUMBER = ("DECIMAL", "DOUBLE", "FLOAT", "REAL", "INTEGER", "BIGINT", "HUGEINT", "SMALLINT", "TINYINT", "UBIGINT", "UINTEGER")
 _NAMES = "account_name"
 #: A column that is what is left of another one.
-_LEFT = re.compile(r"result|profit|margin|contribution|(^|_)(after|net|left|loss|earnings)(_|$)", re.IGNORECASE)
+_LEFT = re.compile(r"result|profit|margin|contribution|(^|_)(after|net|left|earnings)(_|$)", re.IGNORECASE)
 
 
 def _amount(value: Any) -> float:

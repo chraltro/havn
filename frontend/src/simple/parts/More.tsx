@@ -2,6 +2,7 @@ import { useId, useRef, useState, type Ref } from "react";
 import { useCopy } from "../context";
 import Link from "./Link";
 import { useMenu } from "./useMenu";
+import { inWindow } from "../../a11y";
 
 export interface MoreItem {
   label: string;
@@ -42,7 +43,7 @@ export default function More({ items, button, about }: { items: (MoreItem | fals
         {t("action.more")}
       </button>
       {open && (
-        <span className="sv-menu-list" role="menu" id={id} aria-label={t("action.more")}>
+        <span ref={inWindow} className="sv-menu-list" role="menu" id={id} aria-label={t("action.more")}>
           {all.map((x) =>
             x.href ? (
               <Link key={x.label} role="menuitem" href={x.href}>

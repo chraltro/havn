@@ -45,10 +45,10 @@ export default function Dashboards() {
       setBusy(false);
     }
   };
-  const make = async (what: "new_source" | "new_dashboard") => {
+  const make = async (what: "new_source" | "new_dashboard", known = {}) => {
     setBusy(true);
     try {
-      await start(what, locale);
+      await start(what, locale, known);
     } catch (e) {
       setNote(why(e));
       setBusy(false);
@@ -112,12 +112,17 @@ export default function Dashboards() {
     </Button>
   );
   const madeOne = data.can.build && (
-    <Button kind="primary" disabled={busy} onClick={() => make(bare ? "new_source" : "new_dashboard")}>
+    <Button kind="primary" disabled={busy} onClick={() => (bare ? make("new_source") : make("new_dashboard", { at_once: true }))}>
       {t(bare ? "dash.connect" : "dash.make")}
     </Button>
   );
+  const described = data.can.build && !bare && (
+    <Button disabled={busy} onClick={() => make("new_dashboard")}>
+      {t("dash.describe")}
+    </Button>
+  );
   // In the text the one to press comes first, in the bar it is outermost.
-  const actions = none ? <>{madeOne}{emptyOne}</> : <>{emptyOne}{madeOne}</>;
+  const actions = none ? <>{madeOne}{described}{emptyOne}</> : <>{emptyOne}{described}{madeOne}</>;
   return (
     <div className="sv-page">
       <Heading name={t("dash.title")}>{none ? t("dash.none") : undefined}</Heading>

@@ -24,8 +24,8 @@ from havn.engine.wizard.flows import WizardProblem
 
 logger = logging.getLogger("havn.wizard.llm")
 
-PURPOSES = ("route_source", "route_question", "build_plan", "repair_plan", "plan_dashboard", "explain_answer",
-            "plan_report", "draft_report", "check_text", "write_export")
+PURPOSES = ("route_source", "route_question", "route_reply", "build_plan", "repair_plan", "plan_dashboard", "explain_answer", "answer_about",
+            "plan_report", "draft_report", "check_text", "check_hidden", "write_export")
 
 
 class CapReached(WizardProblem):

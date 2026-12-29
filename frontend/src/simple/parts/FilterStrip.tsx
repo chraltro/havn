@@ -5,7 +5,7 @@ import { readable } from "../../charts/columns";
 import { periodText } from "../../charts/format";
 import Slicer from "../../filters/Slicer";
 import { shownAs } from "../../filters/words";
-import { useDismiss } from "../../a11y";
+import { useDismiss, inWindow } from "../../a11y";
 
 /** The filters of a dashboard, what is pressed in its charts, and the choices somebody has saved. Nothing where it has none of them. */
 export default function FilterStrip({ board, picked, onPick, onView }: {
@@ -176,7 +176,7 @@ function Several({ name, options, chosen, failed, set }: { name: string; options
           {chosen.length === 0 ? t("filter.all") : chosen.length === 1 ? chosen[0] : t("filter.some", { count: chosen.length })}
         </button>
         {open && (
-          <div id={list} className="sv-filter-list" role="group" aria-labelledby={`${list}-of`}>
+          <div ref={inWindow} id={list} className="sv-filter-list" role="group" aria-labelledby={`${list}-of`}>
             {failed && <p className="sv-small">{t("filter.failed")}</p>}
             {options.filter(Boolean).map((o) => (
               <label key={o} className="sv-check">

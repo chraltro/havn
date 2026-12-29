@@ -49,7 +49,7 @@ describe("sending something to a person without a login", () => {
     await user.click(screen.getByRole("button", { name: "Lag en lenke" }));
     expect(await screen.findByLabelText("Ny lenke")).toHaveValue(`${window.location.origin}/r/key-wxyz`);
     expect(screen.getByRole("img", { name: "QR-kode til lenken" })).toBeInTheDocument();
-    expect(calls.find((c) => c.at.startsWith("POST"))!.body).toEqual({ days: 7, names: true });
+    expect(calls.find((c) => c.at.startsWith("POST"))!.body).toEqual({ days: 7, names: true, sent_to: "", frozen: false });
   });
 
   const plain = { ...copy(true), title: "Omsetning", hidden: [], written: [] };
@@ -74,7 +74,8 @@ describe("sending something to a person without a login", () => {
     expect(container).toHaveTextContent("Lenken er klar, og virker til");
     // The one to press now is the only green one.
     expect([...document.querySelectorAll(".sv-btn-primary")].map((b) => b.textContent)).toEqual(["Send"]);
-    expect(screen.getByRole("link", { name: "Se det de ser" })).toHaveAttribute("href", `${window.location.origin}/r/key-wxyz`);
+    // The sender's own look does not count as one of theirs.
+    expect(screen.getByRole("link", { name: "Se det de ser" })).toHaveAttribute("href", `${window.location.origin}/r/key-wxyz#own`);
     expect(screen.getByRole("link", { name: "Dager og navn" })).toHaveAttribute("href", "/simple/share?answer=revenue");
     await user.click(screen.getByRole("button", { name: "Vis til noen" }));
     await waitFor(() => expect(sent).toHaveLength(2));

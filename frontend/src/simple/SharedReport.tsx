@@ -5,6 +5,7 @@ import { BarContext, LocaleContext, useCopy } from "./context";
 import { useCopiedNumbers } from "./copiedNumbers";
 import { useCellSum } from "../table/cellSum";
 import { dateText } from "./format";
+import { OWN_LOOK } from "./keptLinks";
 import ActionBar from "./parts/ActionBar";
 import Button from "./parts/Button";
 import Heading from "./parts/Heading";
@@ -83,8 +84,13 @@ export default function SharedReport({ shareKey }: { shareKey: string }) {
   /** Who took the link back. */
   const [by, setBy] = useState<string | null>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
+  const [own] = useState(() => window.location.hash === OWN_LOOK);
+  // The address is one to copy from, and what is copied is for somebody else.
+  useEffect(() => {
+    if (own) window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [own]);
   const load = useCallback(() => {
-    fetch(`/api/simple/shared/${encodeURIComponent(shareKey)}?locale=${OWN}`, { credentials: "omit", cache: "no-store" }).then(
+    fetch(`/api/simple/shared/${encodeURIComponent(shareKey)}?locale=${OWN}${own ? "&own=true" : ""}`, { credentials: "omit", cache: "no-store" }).then(
       async (res) => {
         const got = await res.json().catch(() => null);
         if (res.ok) setReport(got);
@@ -93,7 +99,7 @@ export default function SharedReport({ shareKey }: { shareKey: string }) {
       },
       () => setRefused(0),
     );
-  }, [shareKey]);
+  }, [shareKey, own]);
   useEffect(load, [load]);
   // Out of reach: it opens by itself when the network is back.
   useAgain(refused === 0 || (refused ?? 0) >= 500, load);

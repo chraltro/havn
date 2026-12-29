@@ -614,7 +614,7 @@ def said(settings: dict, shape: dict, locale: str) -> list[str]:
         elif word == "palette" and len(value) == 1:
             out.append(t("look.shades", locale, color=_colour_word(value[0], locale)))
         elif word == "palette":
-            out.append(t("look.palette", locale, colors=", ".join(_colour_word(c, locale) for c in value)))
+            out.append(t("look.palette", locale, colors=", ".join(_colour_word(c, locale) for c in value), count=len(value)))
         elif word in ("values", "grid", "legend", "one_chart", "figure"):
             out.append(t(f"look.{word}_{'on' if value else 'off'}", locale))
         elif word in ("text", "amounts", "legend_at"):

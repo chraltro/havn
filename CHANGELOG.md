@@ -39,9 +39,11 @@ All notable changes to havn are documented in this file.
 - **Choose how a column of a table is totalled**: a sum, an average, nothing, or
   worked out again for all the rows. A margin or a variance in per cent is worked
   out again by itself, where the cell was empty before.
-- **The total of a difference follows from the two beside it.** When December has a
-  budget but no actual, the variance is added up for the months that have both, and
-  a line under the table says so. Where havn cannot tell which columns belong
+- **The total of a difference follows from the two beside it.** Sales against budget
+  is all sales against the whole budget, also the sales no product group was given
+  for. A month that has only one of the two is left out, and a line says which rows
+  have only one of them. The page of an answer, the front page, a dashboard, a report,
+  a link and Excel have the same total. Where havn cannot tell which columns belong
   together, that total is left out.
 - **Press a customer in one chart, and charts on other tables follow.** The project
   has relations between tables, in `relations.yml`. havn suggests them from your
@@ -68,6 +70,15 @@ All notable changes to havn are documented in this file.
   date there, until the way they are worked out is changed.
 - **The change on a number can be shown** as per cent, percentage points or the
   plain difference, in the settings of a number card.
+- **A saved answer is committed.** Where the project has a Git repository, saving
+  an answer in the simple view commits the files the answer wrote, in the name of
+  whoever saved it, and nothing else that lies there. The page says which commit.
+  An administrator turns it off under "Our rules", "For whoever maintains havn"
+  (`commit_answers: false` in `simple/settings.yml`). A pull in Ship now merges when
+  both sides have commits and Git has not been told how to join them.
+- **An answer names a table that says something else.** When there is a gold table
+  about the same thing with other numbers, the answer says so with its newest
+  number, and "Read it from there instead" uses it.
 - **You decide how many names a chart shows.** A pie of eleven cities showed
   six and "Other", with no way to change it. That is still how it starts. In
   both views you can now choose any number or all of them, whether the others
@@ -129,20 +140,11 @@ All notable changes to havn are documented in this file.
 - **One line for each name** can be chosen in the widget editor for a line or
   an area chart of a saved answer. Before, it drew their sum.
 
-- **What we lose money on, said the same way everywhere.** An answer about what
-  to drop now has a third column, what is left after wages, rent and other
-  shared costs, with the largest loss on top. The text names those that lose
-  money when everything is counted, with their amounts, and says what the
-  company would be without if it dropped them. The name and number in large
-  letters are always the answer's own first ones. The answer page, the front
-  page, dashboards, shared links and reports say the same.
-- **Shared costs are divided one way.** The same question could give the same
-  product a different loss each time, because the language model chose how to
-  divide wages and rent. A product now always carries the month's costs times
-  its share of all income in the books that month. The server gives the
-  calculation, works out every part again and says under the answer how much of
-  the costs the products carry. You can still ask for another way in words, and
-  it is kept with the company's own rules.
+- **Shared costs are divided one way.** The same question could give different
+  results, because the language model chose how to divide costs that belong to no
+  single product, customer or department. The first saved answer that divides
+  them now settles how, in plain words that stand with the company's own rules and
+  under every such answer. Ask for another way in words, or change the rule.
 - **Answers come sooner.** Claude Code is asked to think less, which
   `ai.wizard.builder_effort` and `ai.wizard.router_effort` in `project.yml`
   change. A plan that is put right is no longer written once more from the
@@ -197,8 +199,12 @@ All notable changes to havn are documented in this file.
   not test.
 - **Groups of few people are not shown.** When an answer is about persons, such
   as absence or pay, the number of a group with fewer than five is replaced by
-  "Too few to show" in the simple view, also in reports and downloads. An
-  administrator changes the number under Settings.
+  "Too few to show" in the simple view, also in reports and downloads. The
+  persons are counted through the models, so a table with one row per department
+  is counted by those it is made of. When it cannot be told how many they are, no
+  number is shown. The controls of such an answer say only whether they agree. Power
+  BI, Excel and Tableau get such rows with the hidden columns masked, and the page
+  says so. An administrator changes the number under Settings.
 
 - **Undo and redo for everything on a dashboard in the simple view.** Names,
   order, sizes, colours, tiles and changes made in words can be taken back a
@@ -206,13 +212,6 @@ All notable changes to havn are documented in this file.
   changed since is left alone.
 - **A colour of your own.** It stands last in the list of colours, and one you
   have mixed stays there for every chart on the dashboard.
-- **The simple view has its own arrangement of a page made by hand.** Moving or
-  widening a tile there no longer moves anything in the engineer view. What the
-  page shows is the same in both, and one press takes the arrangement back.
-- **"What do we lose money on" says whether to drop something.** Only what goes
-  away with the product is counted, its purchase price and its freight. The first
-  line gives the advice that follows from the numbers, and what the product
-  carries of rent and wages, which stay whatever you drop.
 - **A tile can be calculated in another way by asking for it**, and keeps its
   name, colours, size and place.
 - **A number says which time it is of.** A card named after a month stays in
@@ -319,7 +318,8 @@ All notable changes to havn are documented in this file.
 - **A check of another date raises no alarm** over a number that is right.
 - **An amount says what it is counted in.** "17 451 245 kr" stands once, after the
   large figure, and never on a count, a number of days or a number havn is unsure
-  about.
+  about. When a table is in order of another number than the large one, the line about
+  its lowest or largest calls that number by its own name and unit.
 - **The others together.** A chart of the ten largest says how many there are and
   what the rest come to. A report has every row, on paper as well.
 - **Sums in more tables.** A table with several amounts has a sum on a dashboard and
@@ -402,7 +402,8 @@ All notable changes to havn are documented in this file.
   and the rest, and what they come to.
 - **A number is held against the period before and the same one last year**, on the
   answer, on dashboards and in reports. Pressing a month in a chart says it for that
-  month. No percentage is given from zero, from a loss, or of a tenfold.
+  month. No percentage is given from zero or from a loss, and a sentence gives the
+  amount alone when something has more than doubled.
 - **While you wait** the page says how long it usually takes, and what a check found
   while havn puts it right.
 - **A number says which day it stands at.** What is in the bank or in stock is as of a
@@ -439,12 +440,8 @@ All notable changes to havn are documented in this file.
 
 - **An answer opens with the answer** in the simple view. A question of who or
   which gives the names, each with its number, and one line for the rest. No
-  total stands over them. Under what you lose money on it says whether to stop
-  selling it. The front page, links, dashboards, reports and downloads say the
-  same.
-- **What a product must cost, in kroner.** Press a product you lose money on to
-  see how many were sold, what each gives, what it sells for now and what it must
-  cost to break even, with and without VAT. Ask "what must they cost" for the list.
+  total stands over them. The front page,
+  links, dashboards, reports and downloads say the same.
 - **This year first.** A question without a time is about this year so far. The
   time stands under the title and is changed there.
 - **What you have asked before** stands under the question box, saved or not, and
@@ -453,24 +450,62 @@ All notable changes to havn are documented in this file.
 - **A source is loaded every morning from the moment it is connected**, and the
   time is changed on the page of the sources. Existing projects are left as they
   are.
-- **An answer by e-mail every morning**, from the menu of the answer, where a mail
-  server is set up. The front page says what has moved since you last looked, and
-  what was left of yesterday's sales after purchase and freight.
+- **An answer by e-mail every morning**, from the menu of the answer or from
+  yesterday's number on the front page. The mail account is filled in on a form in
+  Settings, for Gmail, Microsoft 365 or another, and is kept once a trial has
+  arrived. Whoever cannot set it up is not offered it.
+- **The front page says what has moved** since you last looked, by name and in
+  kroner. A product that sold nothing new is left out, and so is less than a krone.
+- **Yesterday is loaded when you open the page** and it is not there yet, once a
+  day for each source, for those who may load.
 - **Without network the last numbers stay** on the page, with when they are from.
-- **Ask about an answer, or say that it cannot be right.** Is it about a name in
-  the answer, the page says at once what the numbers have on it. Anything else is
-  worked out as a new question. "Something is wrong" and "Ask more" are one field.
+- **Ask about an answer, or say that it cannot be right.** The reply is written by
+  the language model from the answer's own figures, which stay as they are. The
+  model also tells whether you asked for a change, and takes it for a question
+  when it is not sure. You see both sets of figures side by side and choose.
+  "Something is wrong" and "Ask more" are one field.
+- **An answer says that the language model made choices.** Its assumptions stand on
+  the page, with a line that the answer may differ a little if you ask again. A
+  report says it once.
 - **Show an answer to somebody with one press**, also right after it is saved. It
   makes a link that lasts 30 days and opens the phone's own way to send it.
+- **A link can be for somebody.** Give it a name, and see when it was opened last.
+  Your own look does not count. The numbers follow every day, or stay as they are
+  now if you choose that.
+- **The top line leads to what there is.** "Answers" lists every answer by name.
+  "Dashboards" and "Reports" stand there from the first one, and at the foot of the
+  front page until then.
+- **"Make a dashboard for me" makes one at once**, of the answers you have and, when
+  they are few, of ready questions. "Say what it is to show" is the way to choose.
+- **The rows behind a number are a list on a phone**, with who, the day and the
+  amount. All the columns, search and sums are one press away.
+- **What is seldom done is behind "More"**: "Check again", "Update the numbers" and
+  "Add to dashboard" on an answer, and "Disconnect" and the choice of tables and
+  columns on a source.
 - **Saving an answer asks nothing.** The numbers of a source without a schedule
   are updated every morning. The page says so and lets you change it.
 - **The simple view says when yesterday is not loaded yet**, when it will be, and
   loads it when you ask. Sales of a day are compared with a usual one of the same
-  weekday, and say whether they are from the web shop or the books.
+  weekday. When a company has both a web shop and books, a number says which of
+  them it is from.
 - **A question asked without network is kept** and sent once when it is back.
 
 ### Security
 
+- **A masked column cannot be read from the order of the rows.** Somebody who sees a
+  column masked could save a model with `row_number() OVER (ORDER BY salary)`, and the
+  rows came out in the order of the salaries. Windows, `DISTINCT ON`, `ASOF JOIN` and
+  a sort in a subquery, a view, `LATERAL` or a join in brackets are refused now, and
+  the message says why. A column that is worked out from a masked one shows `***` in
+  every row, also where it is empty. A table built before the upgrade follows this
+  when it has been built again.
+- **"Cannot run Python" holds in more ways.** Models from such an editor may not group,
+  deduplicate or key by a masked column, call `error()`, or read the `_havn` schema,
+  which holds sums of the columns that are masked for them. Sums and averages of a
+  masked column, and a new description of an existing model, are saved as before.
+- **The simple view says who can see what is hidden.** Where you invite somebody or
+  change what they can do, it says that a person who can ask questions and open the
+  engineer view, or connect sources, also sees what is hidden from others.
 - **What the preview of a file covers is covered in the list of header rows too.**
   Names and national identity numbers stood in full in the choice of header row on
   the same page. The rows of the preview are no longer kept on the server once the
@@ -524,10 +559,49 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **"Full database" in Diff works again.**
+- **Menus stay on the page.** On a tablet "More" on a dashboard opened outside the
+  left edge. Every menu that opens from a button now moves inside the window.
+- **A number says how much of the month it has** when Today, Yesterday or a week is
+  chosen and it is only there per month.
+- **A report does not talk about another month than its own.** What was written about
+  an answer when October was the newest month stood over the number for November.
+- **The summary of a report knows which parts it was not given**, and does not say
+  that the report lacks them. What customers owed is read as it stood on the last
+  day of the period, as in the report.
+- **A few colours for many lines go on as darker and lighter ones of them.** "Make it
+  all burgundy and pink" coloured two lines of six and kept the others.
+- **The check line of somebody who may not see the figures says what was not
+  checked**, and not "Every source is checked: Differs".
+- **A question about one day or month keeps it on a dashboard.** "What did we
+  invoice on 15 October?" showed the newest day there. It now shows 15 October until somebody picks a period.
+- **What a chart does not follow is said in full screen too**, and under a low tile in
+  the simple view, where it was cut off.
 - **A step in the simple view no longer waits for ever.** When the work behind it
   ended without a result, on a full disk for instance, the page went on waiting
   until the server was restarted. It now says that something went wrong and
   offers to try again.
+- **Stop stops a build.** The model that is being built is broken off within seconds,
+  its table stays as it was, the run is shown as stopped, and the next run starts. A
+  scheduled run that is stopped, or stopped while it waits, says so too.
+- **The server stops while a build runs or a browser is open.** An ordinary stop signal
+  ends the build and the open pages. Before, it could wait for ever.
+- **Runs that wait or were skipped are shown** in Runs and Orchestration, with what they
+  wait for. Before, only the server's log had it.
+- **A join that no longer finds its rows is told of.** When a column is empty in every
+  row and had values in the build before, the build, the front page and every answer
+  built on the table say so. A check that holds only because the column is empty is a
+  warning and not a pass.
+- **An older answer says when its model has changed.** This counts for changes made
+  after the first start with this version. An answer whose text names last year as
+  the newest says so when the data goes into the next.
+- **The front page checks a figure again after a new build** before it says that the
+  figure differs. It showed the finding from before the build beside the new figure.
+- **Runs no longer calls every table new** when the job loads data first, and
+  `havn perf` shows no row count for a view instead of 0.
+- **`havn query` on a branch finds models that only the branch has built.**
+- **Rewind says that loaded tables are not kept**, where it only said that there was no
+  snapshot.
 - **"See what came in" adds up amounts only.** The numbers of employees, orders and
   invoices in a file were added up as if they were money.
 - **Whole kroner add up in one way everywhere.** A change was worked out from
@@ -545,9 +619,8 @@ All notable changes to havn are documented in this file.
   answer that reads a finished table goes on down to the postings or the
   invoices. Where that cannot be done, the panel says so. The same line twice on
   one order is said under the number, and is not corrected.
-- **The same question twice gives the same number.** A new answer names the date
-  it goes by when another answer goes by another one, such as the date of the
-  order or of the invoice.
+- **An answer says which date it goes by** when another answer goes by another one,
+  such as the date of the order or of the invoice.
 - **Shares have a total.** A margin or a deviation in per cent has the one of all
   the rows on the line with the sums, also in Excel, where sums are formulas and
   the headings have filters.
@@ -600,6 +673,17 @@ All notable changes to havn are documented in this file.
 - **The dates in a title are right when a month is pressed** in a chart with SQL of its own.
 - **A line across the page that is moved to the top** pushes the rest down, without a hole.
 - **The preview in the widget editor uses the font and colours of the dashboard.**
+- **A month that is running is not the headline.** "31.1% in December, so far" was
+  the large number of an answer per month. It is now the last whole month, and
+  the chart says that December is not over. A question about the month that is
+  running still gets that month.
+- **A month without data says so.** When one of two sources has nothing for a
+  month, the month stays in the chart and a sentence names it.
+- **A hidden column is not called missing.** A column that is masked was reported to
+  the language model as empty on every row, and the answer then said that it was not
+  there. The model now knows that it is hidden, and says so when it goes round it.
+- **Ask suggests whole questions.** "Now per quarter" is now "Revenue by quarter
+  this year". The page also says when to use the simple view and the AI review.
 - **Amounts such as `196 000,00` in a CSV file come in as numbers** in the engineer
   view too. A column that is text in the table already stays text.
 - **A number chosen for a new widget is added up.** Before, it was shown value by
@@ -966,6 +1050,14 @@ All notable changes to havn are documented in this file.
 - **A tablet gets the layout made for touch.**
 - **A question where one check failed for two numbers no longer stops** with an
   error. It is put right and tried again, as other failed checks are.
+- **Names on a chart with two numbers** no longer shrink to one letter on a phone.
+- **"What did we invoice yesterday" is about yesterday.** The answer could show this
+  year, with a text about everything since the first day. A day or a week the question
+  names is now the time of the number, of the text, of the rows behind it and of a
+  tile, and a plan that cannot be read over that time is put right first. A report
+  shows an answer that is added up over time for its own period, not for all dates.
+- **A question about this year no longer makes a table without the years before.**
+  The time belongs to the answer, so next year's page has last year to show.
 - **A dashboard shows an answer over its own time until a period is picked.** The
   same product had one number on the answer and another on the dashboard.
 - **"Updated" on a number is when its data was loaded**, not when its table was

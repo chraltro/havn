@@ -434,6 +434,10 @@ def get_scheduled_streams(project_dir: Path) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
+#: How long a run that has been told to stop gets to say that it did.
+STOP_SECONDS = 10.0
+
+
 @dataclass
 class _RunTask:
     row_id: str
@@ -442,6 +446,8 @@ class _RunTask:
     scheduled_for: datetime.datetime    # aware UTC
     trigger: str = "schedule"           # "schedule" or "catchup"
     leased: bool = False                # holds the scheduler's WarehouseLease
+    origin: Origin | None = None        # once a worker has it; its ``cancel`` stops the run
+    began: bool = False                 # past the run gate
 
 
 def _trigger_of(task: _RunTask) -> str:
@@ -810,7 +816,7 @@ class SchedulerThread(threading.Thread):
             self.release_lock()
 
     def _shutdown_runs(self) -> None:
-        """Cancel runs that have not started; wait ``shutdown_grace`` for running ones."""
+        """Cancel runs that have not started; wait ``shutdown_grace`` for running ones, and then stop them."""
         from havn.engine.schedule_history import STATUS_CANCELLED
 
         with self._lock:
@@ -836,6 +842,15 @@ class SchedulerThread(threading.Thread):
             return
         pool.close()
         alive = pool.join(self.shutdown_grace)
+        if alive:
+            with self._lock:
+                running = [t for t in self._inflight.values() if t.origin is not None]
+            logger.warning("Scheduler: stopping %s, which took too long to end by itself",
+                           ", ".join(sorted(t.spec.name for t in running)) or "its bookkeeping")
+            for t in running:
+                t.origin.stopped_by = t.origin.stopped_by or "the server, which shut down"
+                t.origin.cancel.set()
+            alive = pool.join(STOP_SECONDS)
         if alive:
             with self._lock:
                 names = ", ".join(sorted(self._inflight)) or "bookkeeping"
@@ -1276,7 +1291,7 @@ class SchedulerThread(threading.Thread):
             running = key in self._inflight
             if waiting or (running and spec.overlap == "skip"):
                 reason = (
-                    "A run of this schedule was already waiting" if waiting
+                    "A run of this schedule was already waiting" if waiting or not self._inflight[key].began
                     else "The previous run was still running"
                 )
                 self._history.insert([self._row(spec, expr, scheduled_for, STATUS_SKIPPED, now,
@@ -1285,7 +1300,8 @@ class SchedulerThread(threading.Thread):
                 return "skipped"
             task.leased = self._lease.try_acquire()
             self._history.insert([self._row(spec, expr, scheduled_for, STATUS_QUEUED, now,
-                                            trigger=trigger, row_id=task.row_id)])
+                                            trigger=trigger, row_id=task.row_id,
+                                            error="Waits for the previous run to end" if running else None)])
             if running:
                 self._deferred[key] = task
                 self._changed.notify_all()
@@ -1318,15 +1334,18 @@ class SchedulerThread(threading.Thread):
         # (`havn serve --schedule`) waits here until it ends, and the wait
         # counts towards its lateness.
         origin = Origin(_trigger_of(task), planned_for=None if task.trigger == "after job" else task.scheduled_for)
+        task.origin = origin
         ticket, waited = self._acquire_gate(task, origin)
         if ticket is None:
             self._history.mark_status([task.row_id], STATUS_CANCELLED,
-                                      "The scheduler stopped before this run started")
+                                      f"Stopped by {origin.stopped_by} before it started" if origin.stopped_by
+                                      else "The scheduler stopped before this run started")
             self._release(task)
         else:
             try:
                 started = self._now()
                 lateness_ms = max(0, int((started - task.scheduled_for).total_seconds() * 1000))
+                task.began = True
                 self._history.mark_started(task.row_id, started, lateness_ms)
                 try:
                     with run_origin.started(origin):
@@ -1336,6 +1355,9 @@ class SchedulerThread(threading.Thread):
                     status, error = STATUS_FAILED, str(e)
                 if status != STATUS_SUCCESS:
                     status = STATUS_FAILED
+                    if origin.cancel.is_set():
+                        status = STATUS_CANCELLED
+                        error = f"Stopped by {origin.stopped_by}" if origin.stopped_by else "Stopped"
                 note = "; ".join(filter(None, (error, waited)))
                 self._history.mark_finished(task.row_id, status, self._now(), note or None)
             finally:
@@ -1373,6 +1395,7 @@ class SchedulerThread(threading.Thread):
         """
         from havn.engine.resource_manager import NOTED_WAIT_S, said_wait
         from havn.engine.run_gate import gate_for
+        from havn.engine.schedule_history import STATUS_QUEUED
 
         if task.spec.kind == "report":
             # A report reads; it neither waits for a build nor keeps anyone
@@ -1382,9 +1405,12 @@ class SchedulerThread(threading.Thread):
         label = f"{task.spec.kind} '{task.spec.name}'"
         busy = gate.busy()
         if busy is not None and busy.kind != "shared":
-            logger.info("Scheduler: %s waits for %s", label, ", ".join(busy.labels) or "a run")
+            behind = ", ".join(busy.labels) or "a run"
+            logger.info("Scheduler: %s waits for %s", label, behind)
+            self._history.mark_status([task.row_id], STATUS_QUEUED, f"Waits for {behind}")
         began = time.monotonic()
-        ticket = gate.acquire_shared(label, should_stop=lambda: self._stopping, origin=origin, stoppable=True)
+        ticket = gate.acquire_shared(label, should_stop=lambda: self._stopping or origin.cancel.is_set(),
+                                     origin=origin, stoppable=True)
         waited = time.monotonic() - began
         said = busy is not None and busy.kind != "shared" and waited >= NOTED_WAIT_S
         return ticket, said_wait(waited, busy.labels) if said else None

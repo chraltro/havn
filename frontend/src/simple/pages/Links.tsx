@@ -19,7 +19,7 @@ export default function Links() {
       <p className="sv-lead">{t(data.links.length ? "links.text" : "links.none")}</p>
       <LinkList links={data.links} named onChange={(gone) => setData((now) => now && { links: now.links.filter((x) => x.id !== gone) })} />
       <ActionBar>
-        <ButtonLink kind="primary" href="/simple">
+        <ButtonLink href="/simple">
           {t("action.home")}
         </ButtonLink>
       </ActionBar>

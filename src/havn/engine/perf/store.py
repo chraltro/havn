@@ -157,7 +157,7 @@ def prune(conn: duckdb.DuckDBPyConnection, retention_days: int, plan_retention: 
 
 _LIGHT_COLUMNS = (
     "id, model_path, pipeline_run_id, status, materialized, strategy, full_refresh, "
-    "started_at, finished_at, duration_ms, rows_before, rows_out, rows_produced, "
+    "started_at, finished_at, duration_ms, rows_before, CASE WHEN materialized IS DISTINCT FROM 'view' THEN rows_out END AS rows_out, rows_produced, "
     "rows_in, rows_scanned, peak_memory_bytes, spill_bytes, bytes_read, bytes_written, "
     "cpu_time_ms, plan_captured, top_operators, error"
 )
@@ -274,7 +274,8 @@ def slowest_models(conn: duckdb.DuckDBPyConnection, days: int = 7, limit: int = 
                max(duration_ms) AS max_ms,
                CAST(sum(duration_ms) AS BIGINT) AS total_ms,
                arg_max(duration_ms, finished_at) AS last_ms,
-               arg_max(rows_out, finished_at) AS last_rows,
+               -- Builds of views from before had 0 here. arg_max skips NULL.
+               arg_max({'rows': CASE WHEN materialized IS DISTINCT FROM 'view' THEN rows_out END}, finished_at)['rows'] AS last_rows,
                max(peak_memory_bytes) AS peak_memory_bytes,
                max(spill_bytes) AS spill_bytes,
                max(finished_at) AS last_built_at,
@@ -303,7 +304,8 @@ def trend(
     rows = _fetch(
         conn,
         f"""
-        SELECT model_path, id, pipeline_run_id, finished_at, duration_ms, rows_out,
+        SELECT model_path, id, pipeline_run_id, finished_at, duration_ms,
+               CASE WHEN materialized IS DISTINCT FROM 'view' THEN rows_out END AS rows_out,
                plan_captured
         FROM (
             SELECT *, row_number() OVER (PARTITION BY model_path ORDER BY finished_at DESC) AS rn

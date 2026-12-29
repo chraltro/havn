@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -49,34 +51,103 @@ def now(project_dir: Path, models: list[str], answer: dict | None = None) -> dic
     return {m: d for m, d in found.items() if d} | (_measures(project_dir, answer) if answer else {})
 
 
+def _planned(project_dir: Path, answer: dict) -> list[dict]:
+    """The files of the plan in the answer's session, when that is the only answer the session made."""
+    session = str(answer.get("session_id") or "")
+    path = Path(project_dir) / ".havn" / "wizard" / "sessions" / f"{session}.json"
+    if not session.isidentifier() or not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")).get("data") or {}
+    except (OSError, ValueError):
+        return []
+    if data.get("answer_slug") != answer.get("slug"):
+        return []
+    return [f for f in (data.get("plan") or {}).get("files") or [] if isinstance(f, dict)]
+
+
+def _written(project_dir: Path, answer: dict) -> list[dict]:
+    """The files as they were written with the answer. A dashboard makes several answers in one session, each with files of its own."""
+    from havn.engine.changesets.store import ChangeSetError, get_change_set, proposed_files
+
+    try:
+        files = proposed_files(get_change_set(Path(project_dir), str(answer.get("change_set_id") or "")))
+    except (ChangeSetError, OSError, ValueError, KeyError, TypeError):
+        return []
+    return [{"path": p, "content": content} for p, content in files.items() if content is not None]
+
+
+def _kept(project_dir: Path) -> Path:
+    return Path(project_dir) / ".havn" / "wizard" / "written_for.json"
+
+
+def _load(project_dir: Path) -> dict[str, dict[str, str]]:
+    try:
+        found = json.loads(_kept(project_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def remember(project_dir: Path) -> None:
+    """Keep what the answers calculate now, for those that say nothing of it themselves: a change from here on is seen.
+
+    Whether such an answer was changed before this is not known, and not said.
+    """
+    from havn.engine.wizard.answers import list_answers
+    from havn.yamlio import atomic_write_text
+
+    kept = _load(project_dir)
+    new = {str(a["slug"]): now(project_dir, a.get("models") or [], a) for a in list_answers(project_dir)
+           if str(a["slug"]) not in kept and not _then(project_dir, a)}
+    if new:
+        _kept(project_dir).parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(_kept(project_dir), json.dumps(kept | new, indent=1))
+
+
 def _then(project_dir: Path, answer: dict) -> dict[str, str]:
-    """What the answer's words were written for. An answer from before this was kept has the plan in its session."""
+    """What the answer's words were written for. An answer from before this was kept has the plan in its session, or its files in the change set."""
+    if found := _from_plan(project_dir, answer):
+        return found
+    # One that is not saved yet has no name to be remembered by.
+    return dict(_load(project_dir).get(str(answer["slug"])) or {}) if answer.get("slug") and project_dir else {}
+
+
+def _from_plan(project_dir: Path, answer: dict) -> dict[str, str]:
     from havn.engine.wizard.changes import _metric_entries
     from havn.engine.wizard.plan import model_name, sql_body
 
     if answer.get("written_for"):
         return dict(answer["written_for"])
-    session = str(answer.get("session_id") or "")
-    if not session.isidentifier():
-        return {}
-    path = Path(project_dir) / ".havn" / "wizard" / "sessions" / f"{session}.json"
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")).get("data") or {}
-    except (OSError, ValueError):
-        return {}
-    if data.get("answer_slug") != answer.get("slug"):
-        return {}
-    files = (data.get("plan") or {}).get("files") or []
-    files = [f for f in files if isinstance(f, dict)]
+    files = _planned(project_dir, answer) or _written(project_dir, answer)
     return {name: digest(sql_body(str(f.get("content") or ""))) for f in files if (name := model_name(str(f.get("path") or "")))} | {
         f"metric:{m['name']}": _measure(m.get("measure"), m.get("filters")) for f in files for m in _metric_entries(f) if m.get("name")}
 
 
-def changed(project_dir: Path, answer: dict) -> list[str]:
+def changed(project_dir: Path | None, answer: dict) -> list[str]:
     """The answer's models and numbers (``metric:NAME``) that calculate something else than when its words were written."""
+    if project_dir is None:
+        return []
     then = {k.lower(): v for k, v in _then(project_dir, answer).items()}
     if not then:
         return []
     return [m for m, d in now(project_dir, answer.get("models") or [], answer).items() if then.get(m.lower(), d) != d]
+
+
+def aged(project_dir: Path, answer: dict, texts: list[Any], newest: date | None) -> int | None:
+    """The year the answer's data has come to, when its words name the year they were written in as the last one.
+
+    "This year is the latest year with postings, which is 2026" stays when January is booked, and the figure
+    beside it is of 2027. An answer that is about 2026 has the year in its calculation, and its words stand.
+    """
+    from havn.engine.wizard.plan import sql_body
+
+    written = str(answer.get("changed_at") or answer.get("created_at") or "")[:4]
+    if newest is None or not written.isdigit() or newest.year <= int(written):
+        return None
+    year = re.compile(rf"(?<!\d){written}(?!\d)")
+    if not any(year.search(str(t)) for t in texts):
+        return None
+    files = [Path(project_dir) / "transform" / f"{str(m).replace('.', '/', 1)}.sql" for m in answer.get("models") or []]
+    counts = [json.dumps(answer.get("spec") or {}, default=str), *(sql_body(f.read_text(encoding="utf-8")) for f in files if f.is_file())]
+    return None if any(year.search(c) for c in counts) else newest.year

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useDismiss } from "./a11y";
+import { useDismiss, inWindow } from "./a11y";
 import Chart from "./charts/Chart";
 import { analyzeColumns, detectBestChart, pivotByColor, splitBy } from "./charts/columns";
 import { png, svgMarkup } from "./charts/export";
@@ -102,7 +102,7 @@ function Menu({ label, button, children, right }) {
         {button}
       </button>
       {open && (
-        <div style={right ? { ...st.dropdown, right: 0, left: "auto" } : st.dropdown}>
+        <div ref={inWindow} style={right ? { ...st.dropdown, right: 0, left: "auto" } : st.dropdown}>
           {children.map(({ name, act }) => (
             <button
               key={name}

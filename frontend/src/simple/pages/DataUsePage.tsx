@@ -11,7 +11,7 @@ export default function DataUsePage() {
       <Heading name={t("datause.title")} />
       <DataUse />
       <ActionBar>
-        <ButtonLink kind="primary" href="/simple">
+        <ButtonLink href="/simple">
           {t("action.home")}
         </ButtonLink>
       </ActionBar>

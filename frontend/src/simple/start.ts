@@ -13,6 +13,8 @@ export interface Known {
   source?: string;
   /** The dashboard to change. */
   dashboard?: string;
+  /** Make a dashboard of what there is, with nothing to choose first. */
+  at_once?: boolean;
   /** The saved answer to go on from. */
   answer?: string;
 }

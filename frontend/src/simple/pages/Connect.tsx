@@ -211,7 +211,7 @@ export default function Connect() {
       )}
       {touch ? <Disclosure label={t("connect.touch_steps")}>{ways}</Disclosure> : ways}
       <ActionBar note={problem ?? undefined}>
-        <ButtonLink kind="primary" href="/simple">
+        <ButtonLink href="/simple">
           {t("action.home")}
         </ButtonLink>
       </ActionBar>

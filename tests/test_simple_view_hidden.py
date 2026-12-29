@@ -107,6 +107,10 @@ def test_an_answer_names_the_hidden_columns_it_uses(db, tmp_path):
 
 
 def test_checks_keep_the_names_out_and_a_starred_name_takes_nothing_else_away(db, tmp_path):
+    # Enough persons that the number itself may be shown to anybody.
+    db.executemany("INSERT INTO landing.vakter VALUES (?, 'x', 7.5, 200)", [[f"Vakt {n}"] for n in range(20)])
+    (tmp_path / "metrics").mkdir()
+    (tmp_path / "metrics" / "m.yml").write_text("metrics:\n  - name: m\n    model: gold.antall\n    measure: SUM(timer)\n")
     page, checks = on_page(ADMIN), [{"id": "drill", "label": "Rader", "status": "pass", "detail": "Ola Nes: 7,5"}]
     shown = lambda sql: answers.shown_checks(  # noqa: E731
         db, tmp_path, checks, {"spec": {"metrics": ["m"]}, "models": ["gold.antall"], "drill": {"sql": sql}}, page, "nb")

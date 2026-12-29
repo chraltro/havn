@@ -157,7 +157,9 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
         </div>
       ) : (
         <div style={ds.panelBody}>
-          <div style={ds.loadingText}>No snapshot for this model at this run.</div>
+          <div style={ds.loadingText}>{/^landing\./i.test(modelName || "")
+            ? "Rewind keeps what models build. A loaded table is not kept: load it again, or restore a backup."
+            : "No snapshot for this model at this run."}</div>
         </div>
       )}
     </div>

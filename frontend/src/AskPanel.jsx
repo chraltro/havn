@@ -8,6 +8,7 @@ import { TYPE_NUMBER } from "./table/columnTypes";
 import { plainName } from "./plainName";
 import LoadError from "./LoadError";
 import Waiting from "./Waiting";
+import { useSimpleViewEnabled } from "./shell/SimpleViewLink";
 import { ask as askInConversation, comeBack, draft, keepDraft, open, showNumbers, startOver, useAskConversation } from "./askStore";
 import { clockText, timeAgo } from "./timeAgo";
 
@@ -248,6 +249,7 @@ function Answer({ turn, onAsk, onAccepted, onNumbers }) {
 }
 
 export default function AskPanel() {
+  const hasSimpleView = useSimpleViewEnabled();
   const [status, setStatus] = useState(null);
   // The status request itself failed: the server is unreachable, which says nothing about the ai: config.
   const [statusError, setStatusError] = useState(null);
@@ -283,6 +285,10 @@ export default function AskPanel() {
           <div style={st.title}>Ask the warehouse</div>
           <div style={st.dim}>
             Answers come from the {status?.metrics ?? "…"} metrics in metrics/*.yml, never from free-form SQL.
+          </div>
+          <div style={st.dim}>
+            {hasSimpleView && <>For a number no metric has, ask in the <a href="/simple" style={st.link}>simple view</a>, which writes a new model. </>}
+            To have a change read, use AI review in Ship.
           </div>
         </div>
         {turns.length > 0 && (
@@ -380,6 +386,7 @@ const st = {
   earlier: { display: "flex", flexDirection: "column", gap: 2, maxWidth: 720 },
   earlierRow: { display: "flex", justifyContent: "space-between", gap: 12, padding: "7px 10px", background: "transparent", border: "none", borderBottom: "1px solid var(--havn-border)", color: "var(--havn-text)", fontSize: 13, textAlign: "left", cursor: "pointer" },
   earlierName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  link: { color: "var(--havn-accent)" },
   linkBtn: { background: "none", border: "none", padding: 0, color: "var(--havn-accent)", cursor: "pointer", fontSize: 12 },
   privacy: { fontSize: 11, color: "var(--havn-text-secondary)" },
 };

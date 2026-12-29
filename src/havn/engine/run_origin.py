@@ -76,6 +76,42 @@ def started(origin: Origin | None = None, **how: Any) -> Iterator[Origin]:
         _origin.reset(token)
 
 
+def stop_asked() -> threading.Event | None:
+    """What is set when somebody stops the operation this thread is part of."""
+    origin = _origin.get()
+    return origin.cancel if origin is not None else None
+
+
+@contextlib.contextmanager
+def interrupting(conn: Any, cancel: threading.Event | None) -> Iterator[None]:
+    """Break off what ``conn`` runs inside the block once ``cancel`` is set.
+
+    DuckDB rolls the statement back and raises ``InterruptException``. An
+    interrupt reaches only the statement in flight, so it is sent until the
+    block ends: a build is several statements.
+    """
+    if cancel is None:
+        yield
+        return
+    ended = threading.Event()
+
+    def watch() -> None:
+        while not ended.wait(0.2):
+            if cancel.is_set():
+                try:
+                    conn.interrupt()
+                except Exception as e:
+                    logger.debug("Could not interrupt: %s", e)
+
+    watcher = threading.Thread(target=watch, daemon=True, name="havn-stop")
+    watcher.start()
+    try:
+        yield
+    finally:
+        ended.set()
+        watcher.join()
+
+
 @contextlib.contextmanager
 def within(run_id: str) -> Iterator[None]:
     """What is logged inside without a run of its own belongs to ``run_id``."""

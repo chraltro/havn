@@ -7,12 +7,13 @@ where a number is of the books, it says so.
 Module map:
 
 - :func:`missing`: that yesterday is not loaded yet, and when it will be.
-- :func:`usual`: "3 200 kr mer enn en vanlig søndag".
+- :func:`loading`: which jobs load a source.
+- :func:`usual`: "3 200 kr mer enn en vanlig søndag. Forrige søndag: 9 400 kr."
+- :func:`basis`: whether an amount is with VAT, by what it is called.
 - :func:`whose`: which of the two an answer is of, when the company has both.
 - :func:`left`: "Igjen etter innkjøp og frakt: 12 400 kr".
 - :func:`newest`: what a load brought, as what was sold on the newest day.
 - :func:`loaded_at`: when the tables behind an answer were last loaded.
-- :func:`for_model`: where the plan of an answer reads the sales of a day.
 """
 
 from __future__ import annotations
@@ -33,8 +34,8 @@ SALES = {"webshop.v1": (SHOP, "bronze.shop_order", "order_date"), "accounting.v1
 _WEEKS, _FEWEST = 8, 4
 #: So near the usual it is as usual.
 _NEAR = 0.1
-_OF_SALES = re.compile(r"salg|solgt|omsetning|inntekt|sale|sold|revenue|turnover", re.IGNORECASE)
-_NAMED = re.compile(r"nettbutikk|nettsalg|web ?shop|online|regnskap|faktur|invoic|books|accounts", re.IGNORECASE)
+_NO_VAT = re.compile(r"\b(?:uten|eks\w*\.?|excl?\w*\.?|before|without) (?:mva|moms|vat)\b", re.IGNORECASE)
+_VAT = re.compile(r"\b(?:med|inkl\w*\.?|incl?\w*\.?|with) (?:mva|moms|vat)\b", re.IGNORECASE)
 
 
 def sources_of(project_dir: Path) -> list[tuple[str, dict, tuple[str, str, str]]]:
@@ -87,17 +88,22 @@ def missing(conn, project_dir: Path, today: date, tables: Iterable[str] | None =
             "at": min(at).astimezone().isoformat(timespec="minutes") if at else None}
 
 
-def _next_load(project_dir: Path, script: str) -> datetime | None:
+def loading(project_dir: Path, script: str) -> set[str]:
+    """The names of the jobs that run ``script``."""
     from havn.engine.orchestration.jobs import discover_jobs
+
+    name = Path(script).name
+    return {job.name for job in discover_jobs(project_dir) if job.enabled and any(Path(str(t)).name == name for t in job.targets or [job.target])}
+
+
+def _next_load(project_dir: Path, script: str) -> datetime | None:
     from havn.engine.scheduler import collect_schedules
     from havn.engine.starts import job_next_run
 
-    name = Path(script).name
-    loading = {job.name for job in discover_jobs(project_dir) if job.enabled and any(Path(str(t)).name == name for t in job.targets or [job.target])}
-    if not loading:
+    if not (jobs := loading(project_dir, script)):
         return None
     specs, _, _ = collect_schedules(project_dir)
-    return min((at for spec in specs if spec.name in loading and (at := job_next_run(spec, None))), default=None)
+    return min((at for spec in specs if spec.name in jobs and (at := job_next_run(spec, None))), default=None)
 
 
 def usual(points: Iterable[tuple[Any, Any]], day: date, unit: str | None, locale: str) -> str | None:
@@ -119,21 +125,29 @@ def usual(points: Iterable[tuple[Any, Any]], day: date, unit: str | None, locale
         return None
     gap = by_day[day] - middle
     name = pick(_WEEKDAYS[day.weekday()], locale)
-    if abs(gap) <= _NEAR * middle:
-        return t("day.as_usual", locale, weekday=name)
-    return t("day.more" if gap > 0 else "day.less", locale, amount=amount(abs(gap), unit, locale), weekday=name)
+    said = (t("day.as_usual", locale, weekday=name) if abs(gap) <= _NEAR * middle
+            else t("day.more" if gap > 0 else "day.less", locale, amount=amount(abs(gap), unit, locale), weekday=name))
+    last = by_day.get(day - timedelta(weeks=1))
+    return " ".join([said, *([t("day.week_before", locale, weekday=name, amount=amount(last, unit, locale))] if last is not None else [])])
+
+
+def basis(label: str, locale: str) -> str | None:
+    """"uten mva" or "med mva" for an amount whose ``label`` says so."""
+    from havn.engine.wizard.copy import t
+
+    return t("day.no_vat", locale) if _NO_VAT.search(label or "") else t("day.with_vat", locale) if _VAT.search(label or "") else None
 
 
 _WEEKDAYS = [{"nb": nb, "en": en} for nb, en in (("mandag", "Monday"), ("tirsdag", "Tuesday"), ("onsdag", "Wednesday"), ("torsdag", "Thursday"),
                                                  ("fredag", "Friday"), ("lørdag", "Saturday"), ("søndag", "Sunday"))]
 
 
-def whose(project_dir: Path, tables: Iterable[str], title: str, locale: str) -> str | None:
-    """"i nettbutikken" or "i regnskapet" for sales that read ``tables`` of one of them, when there are both and the ``title`` does not say."""
+def whose(project_dir: Path, tables: Iterable[str], locale: str) -> str | None:
+    """"i nettbutikken" or "i regnskapet" for a number that reads ``tables`` of one of them, when the company has both."""
     from havn.engine.wizard.copy import t
 
     connected = sources_of(project_dir)
-    if len({kind for _, _, (kind, _, _) in connected}) < 2 or not _OF_SALES.search(title or "") or _NAMED.search(title or ""):
+    if len({kind for _, _, (kind, _, _) in connected}) < 2:
         return None
     tables = list(tables)
     kinds = {kind for _, entry, (kind, _, _) in connected if _reads(entry, tables)}
@@ -160,6 +174,13 @@ def newest(conn, project_dir: Path, user: dict, sources: list[str], today: date,
     if len(said) == 2 and said[SHOP][0] == said[BOOKS][0] and said[BOOKS][1] >= said[SHOP][1] and _all_invoiced(conn, user, said[SHOP][0]):
         return t("day.sold_of_it", locale, day=_said(said[SHOP][0], today, locale), amount=amount(said[BOOKS][1], unit, locale),
                  shop=amount(said[SHOP][1], unit, locale))
+    if len(said) == 2 and said[SHOP][0] >= said[BOOKS][0]:
+        # One number for the day. The books differ, and what they differ by is said.
+        day, sold = said[SHOP]
+        beside = _beside(conn, user, day) if said[BOOKS][0] == day and abs(float(said[BOOKS][1]) - float(sold)) >= 1 else {}
+        parts = [t(f"day.{k}", locale, amount=amount(v, unit, locale)) for k, v in beside.items() if abs(v) >= 1]
+        return " ".join([t("day.sold_shop", locale, day=_said(day, today, locale), amount=amount(sold, unit, locale)),
+                         *([t("day.books_say", locale, amount=amount(said[BOOKS][1], unit, locale), parts=_listed(parts, locale))] if parts else [])])
     return " ".join(t(f"day.sold_{kind}", locale, day=_said(day, today, locale), amount=amount(sold, unit, locale)) for kind, (day, sold) in said.items()) or None
 
 
@@ -175,6 +196,31 @@ def _all_invoiced(conn, user: dict, day: date) -> bool:
     except Exception:  # noqa: BLE001 - then the two stand beside each other
         logger.debug("Whether the books hold the web shop's sales could not be told", exc_info=True)
         return False
+
+
+def _listed(parts: list[str], locale: str) -> str:
+    """"a, b og c"."""
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} {'og' if locale == 'nb' else 'and'} {parts[-1]}"
+
+
+def _beside(conn, user: dict, day: date) -> dict[str, float]:
+    """What the books of ``day`` have that the web shop did not sell that day, and what it sold that is not invoiced yet. Empty when it cannot be told."""
+    from havn.engine.wizard import answers
+
+    try:
+        ((outside, others),) = answers.read_rows(
+            conn, "SELECT COALESCE(SUM(i.amount_ex_vat) FILTER (WHERE o.invoice_number IS NULL), 0), COALESCE(SUM(i.amount_ex_vat) FILTER (WHERE o.order_date <> $day), 0) "
+                  "FROM bronze.acc_invoice AS i LEFT JOIN (SELECT invoice_number, MIN(order_date) AS order_date FROM bronze.shop_order "
+                  "WHERE invoice_number IS NOT NULL GROUP BY 1) AS o ON o.invoice_number = i.invoice_number WHERE i.invoice_date = $day",
+            user, params={"day": day.isoformat()})["rows"]
+        ((waiting,),) = answers.read_rows(
+            conn, "SELECT COALESCE(SUM(o.amount_ex_vat), 0) FROM bronze.shop_order AS o WHERE o.order_date = $day AND NOT EXISTS "
+                  "(SELECT 1 FROM bronze.acc_invoice AS i WHERE i.invoice_number = o.invoice_number AND i.invoice_date = $day)",
+            user, params={"day": day.isoformat()})["rows"]
+        return {"outside": float(outside), "other_day": float(others), "waiting": float(waiting)}
+    except Exception:  # noqa: BLE001 - then the one number stands alone
+        logger.debug("What the books have beside the web shop could not be told", exc_info=True)
+        return {}
 
 
 def left(conn, user: dict, day: date, sold: Any, unit: str | None, locale: str) -> str | None:
@@ -218,12 +264,3 @@ def loaded_at(conn, project_dir: Path, tables: Iterable[str]) -> Any:
     tables = list(tables)
     loads = [warehouse.last_sync(conn, str(entry.get("script") or ""))[0] for entry in project_sources(project_dir).values() if _reads(entry, tables)]
     return min((x for x in loads if x is not None), default=None)
-
-
-def for_model(project_dir: Path, columns: dict[str, set[str]]) -> dict | None:
-    """Where the sales of a day are read when nobody says where, for a company that has them in two places."""
-    kinds = {kind: (table, day) for _, _, (kind, table, day) in sources_of(project_dir) if {day, "amount_ex_vat"} <= set(columns.get(table, ()))}
-    if len(kinds) < 2:
-        return None
-    table, day = kinds[SHOP]
-    return {"table": table, "column": "amount_ex_vat", "date": day, "books": kinds[BOOKS][0]}

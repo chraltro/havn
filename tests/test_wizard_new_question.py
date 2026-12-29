@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import time
 
 import pytest
@@ -11,7 +12,7 @@ import yaml
 
 from havn.engine.ai.providers import LLMProvider, ProviderError
 from havn.engine.wizard import plan as plans
-from havn.engine.wizard import explain, meeting_text, prompts, sessions, text_check
+from havn.engine.wizard import explain, jobs, meeting_text, prompts, sessions, telling, text_check
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -26,6 +27,7 @@ from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_pl
 
 PURPOSE_BY_SYSTEM = {
     prompts.ROUTE_QUESTION: "route_question",
+    prompts.ROUTE_REPLY: "route_reply",
     prompts.BUILD_PLAN: "build_plan",
     prompts.REPAIR_PLAN: "repair_plan",
     prompts.CHANGE_PLAN: "build_plan",
@@ -36,6 +38,9 @@ PURPOSE_BY_SYSTEM = {
     prompts.PLAN_REPORT: "plan_report",
     meeting_text.SYSTEM: "draft_report",
     text_check.SYSTEM: "check_text",
+    text_check.MISSING: "check_hidden",
+    telling.SYSTEM: "answer_about",
+    telling.CHECK: "check_text",
     prompts.WRITE_EXPORT: "write_export",
 }
 
@@ -54,15 +59,21 @@ class Scripted(LLMProvider):
     def __init__(self, **queues):
         self.queues = {k: list(v) for k, v in queues.items()}
         self.calls: list[dict] = []
+        self.read_for_hidden: list[dict] = []
 
     def complete_json(self, *, system, messages, schema=None):
         purpose = PURPOSE_BY_SYSTEM[system]
         if purpose == "explain_answer" and not self.queues.get(purpose):
             raise ProviderError("no text")  # an answer stands without one: not what most tests are about
         payload = json.loads(messages[0]["content"])
+        if system == text_check.MISSING:
+            # Every plan over tables with a hidden column is read once more. It is not what most tests are about.
+            self.read_for_hidden.append(payload)
+            self.last_usage = {"input_tokens": 100, "output_tokens": 20}
+            return follows(payload)
         self.calls.append({"purpose": purpose, "system": system, "payload": payload, "effort": self.effort})
         self.last_usage = {"input_tokens": 100, "output_tokens": 20}
-        queue = self.queues.get(purpose) or ([follows] if purpose == "check_text" else [])
+        queue = self.queues.get(purpose) or {"check_text": [follows], "route_reply": [{"decision": "change"}]}.get(purpose, [])
         if not queue:
             raise AssertionError(f"unexpected {purpose} call")
         out = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -189,8 +200,8 @@ def add_orders() -> None:
 
 
 def ai_calls() -> list[tuple]:
-    """The calls, without the text about an answer that :class:`Scripted` did not write."""
-    return query("SELECT purpose, ok FROM _havn.ai_calls WHERE ok OR purpose <> 'explain_answer' ORDER BY called_at")
+    """The calls, without the text about an answer that :class:`Scripted` did not write, and the reading of a plan for hidden columns."""
+    return query("SELECT purpose, ok FROM _havn.ai_calls WHERE (ok OR purpose <> 'explain_answer') AND purpose <> 'check_hidden' ORDER BY called_at")
 
 
 class TestReady:
@@ -241,6 +252,34 @@ class TestReady:
 
             assert ai_calls() == []
             assert not (project.parent / "registry/inbox/playbooks").exists()
+
+    def test_an_answer_is_committed_with_only_its_own_files(self, project, provider):
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True, check=True).stdout
+
+        with client_for(project) as c:
+            connect_sample(c)
+            (project / ".gitignore").write_text(".havn/\n*.duckdb*\n")
+            git("init", "-b", "main")
+            for key, value in (("user.email", "t@havn.dev"), ("user.name", "T"), ("commit.gpgsign", "false")):
+                git("config", key, value)
+            git("add", "-A")
+            git("commit", "-m", "first")
+            (project / "notes.sql").write_text("SELECT 1\n")
+            body = step_to(c, start_question(c), "continue", {"selected": ["revenue_per_customer_month"]}, expect="plan_review")
+            body = step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="question_done")
+            head = git("rev-parse", "--short=7", "HEAD").strip()
+            assert body["step"]["props"]["files"]["text"].endswith(f"in Git as {head}")
+            assert git("show", "--format=%s", "--name-only").split("\n")[0] == "Answer: Revenue per customer per month"
+            assert set(git("show", "--format=", "--name-only").split()) == set(body["step"]["props"]["files"]["paths"])
+            assert git("status", "--porcelain").split() == ["??", "notes.sql"]
+            # Another time of the day is a change of the same answer.
+            body = set_often(c, body, "weekly")
+            assert git("show", "--format=", "--name-only").split() == ["orchestration/simple-demo-accounting.yml"]
+            assert c.put("/api/simple/settings/house", json={"commit_answers": False}).json()["commit_answers"] is False
+            head = git("rev-parse", "HEAD")
+            body = set_often(c, body, "daily")
+            assert git("rev-parse", "HEAD") == head and body["step"]["props"]["files"]["text"].endswith("not committed to Git")
 
     def test_second_ready_question_reuses_the_shared_silver_model(self, project, provider):
         with client_for(project) as c:
@@ -486,7 +525,7 @@ class TestBuilt:
             assert {ch["status"] for ch in checks.values()} == {"pass"}, checks
             assert {"control_books_revenue", "control_webshop_orders", "parts", "sources", "link_1"} <= set(checks)
             # "Change something" builds on the same choice and does not ask again.
-            body = step_to(c, body, "wrong", text="a shorter title", expect="result")
+            body = step_to(c, body, "wrong", text="make the title shorter", expect="result")
             assert fake.calls[-1]["payload"]["clarifications"][-1]["answer"] == inside
             step_to(c, body, "confirm", expect="question_done")
             again = c.post("/api/simple/answers/nettbutikkens-andel/check").json()["checks"]
@@ -890,7 +929,8 @@ class TestChange:
             # Nobody asked about the rest, so it is there to the letter.
             assert body["step"]["props"]["steps"] == built_plan()["steps"]
             session = sessions.load(project, body["session"]["id"])
-            assert session.data["plan"]["files"][0] == built_plan()["files"][0]
+            first = built_plan()["files"][0]
+            assert session.data["plan"]["files"][0] == {**first, "content": plans.with_grain(first["content"])}
             body = step_to(c, body, "change", text="as a table", expect="plan_review")
             assert fake.calls[-1]["payload"]["feedback"] == ["leave out credit notes"]
             assert fake.calls[-1]["payload"]["previous_plan"]["title"] == "Revenue without credit notes"
@@ -920,7 +960,11 @@ class TestChange:
             assert r.json()["step"]["state"] == "result" and r.json()["step"]["error"]
             body = step_to(c, r.json(), "wrong", text="leave out credit notes", expect="plan_review")
             assert "keep" in [a["id"] for a in body["step"]["actions"]]
-            body = step_to(c, body, "build", expect="result")
+            body = step_to(c, body, "build", expect="proposal")
+            # What it does to the numbers is said before any of them is changed.
+            assert body["step"]["props"]["asked"] == "leave out credit notes" and body["step"]["props"]["rows"]
+            assert all(r["before"] != r["after"] for r in body["step"]["props"]["rows"])
+            body = step_to(c, body, "use", expect="result")
             assert total(body) > before
             assert {"wz_revenue_by_customer", "wz_revenue_by_customer_2"} <= relations("gold")
             assert body["step"]["props"]["table"]["columns"][1]["name"] == "wz_revenue_2"
@@ -940,7 +984,7 @@ class TestChange:
             kept = answer_file(project, "revenue-per-customer")
             assert kept["goal"] == "revenue per customer (leave out credit notes)"
             assert {x["status"] for x in c.post("/api/simple/answers/revenue-per-customer/check").json()["checks"]} == {"pass"}
-        assert fake.purposes() == ["route_question", "build_plan", "build_plan"]
+        assert fake.purposes() == ["route_question", "build_plan", "route_reply", "build_plan"]
 
     def test_a_change_that_does_not_hold_leaves_the_answer(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), breaks_the_control, without_credit_notes],
@@ -956,7 +1000,11 @@ class TestChange:
             kept = step_to(c, body, "keep", expect="result")
             assert total(kept) == pytest.approx(before)
             body = step_to(c, kept, "wrong", text="leave out credit notes", expect="plan_review")
-            step_to(c, body, "build", expect="result")
+            body = step_to(c, body, "build", expect="proposal")
+            # And it can be left at that.
+            body = step_to(c, body, "keep", expect="result")
+            jobs.wait(body["session"]["id"])
+            assert total(body) == pytest.approx(before) and "wz_revenue_by_customer_2" not in relations("gold")
         # The last change is sent on its own again, with the plan that stands and not the one that failed.
         assert fake.calls[-1]["payload"]["change"] == "leave out credit notes"
         assert fake.calls[-1]["payload"]["feedback"] == []
@@ -986,10 +1034,97 @@ class TestChange:
             body = step_to(c, start_question(c), "continue", {"selected": ["revenue_per_customer_month"]}, expect="plan_review")
             body = step_to(c, body, "build", expect="result")
             step_to(c, body, "wrong", text="only the ten largest", expect="result")
-        sent = fake.calls[0]["payload"]
-        assert fake.purposes() == ["build_plan"] and sent["goal"] == "Revenue per customer per month"
+        sent = fake.calls[1]["payload"]
+        assert fake.purposes() == ["route_reply", "build_plan"] and sent["goal"] == "Revenue per customer per month"
         assert "transform/gold/revenue_by_customer_month.sql" in [f["path"] for f in sent["previous_plan"]["files"]]
         assert "controls" in sent["previous_plan"]
+
+
+def test_a_hidden_column_is_not_called_missing(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from havn.engine.ai import gate
+    from havn.engine.wizard.flows import new_question
+    from havn.engine.wizard.flows import WizardProblem
+
+    ctx = SimpleNamespace(rt=SimpleNamespace(read_cursor=lambda: nullcontext(object()), project_dir=None))
+    pctx = SimpleNamespace(sources=SimpleNamespace(columns={"bronze.payslips": {"pay"}, "bronze.orders": {"id"}, "landing.payslips": {"pay"}}))
+    plan = {"summary": {"en": "Pay per month. The payslips leave out the employer's tax."}, "answer": {}}
+    monkeypatch.setattr(gate, "hidden_columns", lambda conn, schema, table, project_dir: {"employer_tax"} if table == "payslips" else set())
+    asked = []
+
+    def reads(ctx, purpose, system, payload, schema, tier):
+        asked.append(payload)
+        return {"sentences": [{"id": s["id"], "why": "bronze.payslips has employer_tax.", "follows": "tax" not in s["text"]} for s in payload["sentences"]]}
+
+    monkeypatch.setattr(new_question, "_call", reads)
+    (said,) = new_question._hidden_called_missing(ctx, plan, pctx)
+    assert "leave out the employer's tax" in said and "bronze.payslips has employer_tax." in said
+    assert asked[0]["hidden"] == {"bronze.payslips": ["employer_tax"]}, "names of columns, and nothing where none is hidden"
+
+    def fails(*args):
+        raise WizardProblem("no answer")
+
+    monkeypatch.setattr(new_question, "_call", fails)
+    assert new_question._hidden_called_missing(ctx, plan, pctx) == []
+    monkeypatch.setattr(gate, "hidden_columns", lambda *a: set())
+    monkeypatch.setattr(new_question, "_call", lambda *a: 1 / 0)
+    assert new_question._hidden_called_missing(ctx, plan, pctx) == []
+
+
+class TestAsked:
+    """A question or an objection is answered in words, and the figures stay."""
+
+    QUESTION = {"decision": "question"}
+    SAID = {"sentences": [{"text": "Credit notes count as less revenue.", "figures": ["about"]}], "not_here": False}
+
+    def test_a_question_about_a_result_leaves_it_as_it_is(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], route_reply=[self.QUESTION], answer_about=[self.SAID])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = built(c)
+            before, tables = body["step"]["props"]["table"], relations("gold")
+            body = step_to(c, body, "wrong", text="why are credit notes in this", expect="result")
+            assert body["step"]["props"]["reply"]["lines"] == ["Credit notes count as less revenue."]
+            assert body["step"]["props"]["reply"]["asked"] == "why are credit notes in this"
+            assert body["step"]["props"]["table"] == before and relations("gold") == tables
+        assert fake.purposes()[-3:] == ["route_reply", "answer_about", "check_text"] and "method" in fake.calls[-2]["payload"]["about"]
+
+    def test_a_question_about_a_saved_answer_does_too(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], route_reply=[self.QUESTION], answer_about=[self.SAID])
+        with client_for(project) as c:
+            connect_sample(c)
+            saved(c)
+            slug = "revenue-per-customer"
+            before = c.get(f"/api/simple/answers/{slug}").json()["table"]
+            for text in ("why are credit notes in this", "leave out credit notes"):
+                assert c.post(f"/api/simple/answers/{slug}/reply", json={"text": text}).json() == {"reply": None, "time": None, "change": False}
+            body = c.post("/api/wizard/sessions", json={"kind": "ask_about", "source": slug}).json()
+            body = step_to(c, body, "continue", text="why are credit notes in this", expect="told")
+            assert body["step"]["props"]["reply"]["lines"] == ["Credit notes count as less revenue."] and body["step"]["props"]["change"] is False
+            fake.queues["route_reply"] = [{"decision": "change"}]
+            body = c.post("/api/wizard/sessions", json={"kind": "ask_about", "source": slug}).json()
+            body = step_to(c, body, "continue", text="leave out credit notes", expect="told")
+            assert body["step"]["props"]["change"] is True and body["step"]["props"]["reply"] is None
+            assert c.get(f"/api/simple/answers/{slug}").json()["table"] == before
+            assert not any(s["kind"] == "ask_about" for s in c.get("/api/simple/home").json()["open_sessions"])
+        assert fake.purposes().count("build_plan") == 1
+
+    def test_when_nobody_can_tell_what_it_is_the_figures_stay(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], route_reply=[{"decision": "maybe"}], answer_about=[self.SAID])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = built(c)
+            props = step_to(c, body, "wrong", text="leave out credit notes", expect="result")["step"]["props"]
+            assert props["reply"]["lines"] == ["Credit notes count as less revenue."] and props["table"] == body["step"]["props"]["table"]
+
+    def test_without_words_it_is_how_it_is_calculated(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], route_reply=[self.QUESTION], answer_about=[{"sentences": [{"text": "It is 12 345.", "figures": ["about"]}], "not_here": False}])
+        with client_for(project) as c:
+            connect_sample(c)
+            reply = step_to(c, built(c), "wrong", text="who said so", expect="result")["step"]["props"]["reply"]
+            assert reply["lines"] == built_plan()["steps"] and "This is how it is calculated" in reply["first"]
 
 
 class TestSaved:
@@ -1007,7 +1142,7 @@ class TestSaved:
 
             body = follow_up(c, slug, "leave out credit notes", expect="plan_review")
             assert next(a for a in body["step"]["actions"] if a["id"] == "keep")["href"] == f"/simple/a/{slug}"
-            body = step_to(c, body, "build", expect="result")
+            body = step_to(c, step_to(c, body, "build", expect="proposal"), "use", expect="result")
             # The green one keeps what is there, and says the same as for a new question.
             assert [(a["id"], a["kind"]) for a in body["step"]["actions"]] == [("confirm", "primary"), ("wrong", "secondary"), ("swap", "quiet")]
             body = step_to(c, body, "swap", expect="swap")
@@ -1050,7 +1185,7 @@ class TestSaved:
             connect_sample(c)
             saved(c)
             body = follow_up(c, "revenue-per-customer", "leave out credit notes", expect="plan_review")
-            body = step_to(c, body, "build", expect="result")
+            body = step_to(c, step_to(c, body, "build", expect="proposal"), "use", expect="result")
             r = c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
             assert r.status_code == 200, r.text
             assert gone("wz_revenue_by_customer_2") and "wz_revenue_by_customer" in relations("gold")

@@ -202,8 +202,10 @@ export default function SortableTable({
 
   const groupTree = useMemo(() => {
     if (!groupColIndices.length) return null;
-    return buildGroupTree(sortedRows, groupColIndices, colTypes);
-  }, [sortedRows, groupColIndices, colTypes]);
+    const numeric = colTypes.map((type) => type === TYPE_NUMBER);
+    const { parts } = ofTable(columns, labels, sortedRows, numeric, columns.map((col, ci) => (numeric[ci] ? totalOf(col, sortedRows.map((row) => row[ci])) : null)));
+    return buildGroupTree(sortedRows, groupColIndices, colTypes, parts);
+  }, [sortedRows, groupColIndices, colTypes, columns, labels]);
 
   /* ─── handlers: multi-column sort ─── */
   const handleSort = useCallback((colIndex, shiftKey) => {

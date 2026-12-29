@@ -230,3 +230,24 @@ def test_what_the_simple_view_builds_is_the_language_models_work(monkeypatch):
         assert runtime.run_script("ingest/a.py", {}) is None and seen["origin"] is None
     finally:
         run_origin.asked_by(None)
+
+
+def test_a_model_is_broken_off_and_keeps_the_rows_it_had(people):
+    eli = people["eli"]
+    gold = people["project"] / "transform" / "gold"
+    (gold / "b.sql").write_text("@config materialized=table\n\nSELECT id FROM gold.a\n", encoding="utf-8")
+    (people["project"] / "orchestration" / "build.yml").write_text("name: build\ntargets: [gold.a, gold.b]\n", encoding="utf-8")
+    assert eli.post("/api/transform/start", json={"force": True}).status_code == 200
+    _idle(eli)
+    (gold / "a.sql").write_text(f"@config materialized=table\n\n{HEAVY.replace('count(*)', 'count(*) AS id')}\n", encoding="utf-8")
+    for begin in ("/api/transform/start", "/api/jobs/build/run"):
+        assert eli.post(begin, json={"targets": None}).status_code == 200
+        [run] = until(lambda: eli.get("/api/running").json())
+        until(lambda: [t for t in eli.get("/api/resources").json()["active"] if t["label"] == "model:gold.a"])
+        began = time.monotonic()
+        assert eli.post(f"/api/running/{run['id']}/stop").json() == {"status": "stopping"}
+        _idle(eli)
+        assert time.monotonic() - began < 8, "the query is broken off"
+        done = eli.get("/api/history/runs").json()[0]
+        assert done["status"] == "cancelled" and done["model_count"] == 1, "gold.b was not begun"
+        assert eli.post("/api/query", json={"sql": "SELECT id FROM gold.a"}).json()["rows"] == [[1]]

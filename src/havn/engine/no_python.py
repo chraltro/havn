@@ -56,7 +56,7 @@ _MAY_CHANGE = tuple(re.compile(pattern + r"\Z", re.IGNORECASE) for pattern in (
     r"PUT /api/(?:auth|simple)/password",
 ))
 #: The simple view's guides that do no more than ask and show.
-WIZARD_KINDS = frozenset({"new_question", "explain_answer", "draft_report", "new_dashboard", "new_report"})
+WIZARD_KINDS = frozenset({"new_question", "explain_answer", "ask_about", "draft_report", "new_dashboard", "new_report"})
 
 
 def is_no_python(user: object) -> bool:

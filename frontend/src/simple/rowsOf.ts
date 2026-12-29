@@ -1,4 +1,6 @@
 import { cell, isNumeric } from "./format";
+import { ofTable } from "../table/differences";
+import { isCode } from "../table/totals";
 import type { Locale, Table } from "./types";
 
 /** By which column, and which way. Null for the table's own order. */
@@ -35,6 +37,17 @@ export function pressed(table: Table, order: Order, at: number): Order {
 }
 
 export const totalOf = (rows: any[][], at: number): number => rows.reduce((n, r) => n + (Number(r[at]) || 0), 0);
+
+/** What stands under `rows` of a table: a sum where they add up, and with `all` of them the share of all. */
+export const sumsOf = ({ columns }: Table, rows: any[][], all = true) =>
+  ofTable(
+    columns.map((c) => c.name),
+    columns.map((c) => c.label),
+    rows,
+    columns.map((c, j) => isNumeric(c.type) && !c.hidden && !isCode(c.name, rows.map((r) => r[j]))),
+    columns.map((c, j) => (c.adds ? totalOf(rows, j) : typeof c.total === "number" && all ? c.total : null)),
+    columns.map((c) => (c.adds ? "sum" : "again")),
+  );
 
 /** The columns a table can have a sum for each value of: words or dates that come again, in two groups or more. */
 export function grouping(table: Table): number[] {

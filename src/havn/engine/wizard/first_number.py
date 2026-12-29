@@ -52,12 +52,13 @@ def _month_before(day: date) -> tuple[date, date]:
     return (end - timedelta(days=1)).replace(day=1), end
 
 
-def shown(conn, project_dir: Path, user: dict, today: date, locale: str = "nb") -> dict | None:
-    """``{"from", "start", "end", "value", "unit", "yesterday", "left", "than_usual"}``, read as ``user``. None when there is nothing to show, or somebody took it away."""
+def shown(conn, project_dir: Path, user: dict, today: date, locale: str = "nb", wanted: bool = False) -> dict | None:
+    """``{"from", "start", "end", "value", "unit", "yesterday", "left", "than_usual"}``, read as ``user``. None when there is nothing to show, or somebody took it away.
+    ``wanted`` is for somebody who has asked for it, wherever it stands."""
     from havn.engine.currency import project_currency
     from havn.engine.wizard import answers, house, money, warehouse, yesterday
 
-    if not house.load(project_dir)["first_number"]:
+    if not wanted and not house.load(project_dir)["first_number"]:
         return None
     columns = warehouse.source_columns(conn)
 

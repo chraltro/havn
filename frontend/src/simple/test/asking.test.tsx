@@ -124,7 +124,7 @@ describe("the first page", () => {
       if (path.startsWith("GET /wizard/sessions/")) return { body: payload((state = "result")) };
       return { status: 404, body: {} };
     });
-    expect(await screen.findByText(/Regner på svaret/)).toBeInTheDocument();
+    expect(await screen.findByText(/Jobber med svaret/)).toBeInTheDocument();
     expect(await screen.findByText("Svaret er klart", undefined, { timeout: 8000 })).toBeInTheDocument();
   }, 12_000);
 
@@ -141,9 +141,11 @@ describe("the first page", () => {
 
 describe("an objection", () => {
   const said = { asked: "det kan ikke stemme", first: null, lines: ["Drill 18 V: 549 solgt."] };
-  const at = async (reply: unknown) => {
+  const at = async (told: unknown) => {
+    const step = (pending: boolean) => ({ ...payload("goal"), step: { ...payload("goal").step, id: "st_told", pending, props: pending ? {} : { reply: told, change: !told } } });
     const { calls, user } = await visit(`/simple/a/${SLUG}`, (path) => {
-      if (path.includes("/reply?")) return { body: { reply } };
+      if (path.startsWith("POST /wizard/sessions/")) return { body: step(true) };
+      if (path.startsWith("GET /wizard/sessions/")) return { body: step(false) };
       if (path.startsWith("GET /simple/answers/")) return { body: { ...structuredClone(fixtures.answer), can: { ...fixtures.answer.can, ask: true } } };
       return path === "POST /wizard/sessions" ? { body: payload("goal") } : { status: 404, body: {} };
     });
@@ -154,15 +156,23 @@ describe("an objection", () => {
 
   it("is answered on the page it is about, and can still become another calculation", async () => {
     const { calls } = await at(said);
-    expect(await screen.findByText("Drill 18 V: 549 solgt.")).toBeInTheDocument();
+    expect(await screen.findByText(/Tallene under står som de er/)).toBeInTheDocument();
+    expect(await screen.findByText("Drill 18 V: 549 solgt.", undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(window.location.pathname).toBe(`/simple/a/${SLUG}`);
-    expect(calls.some((c) => c.at === "POST /wizard/sessions")).toBe(false);
-    expect(screen.getByRole("button", { name: "Få et nytt svar på dette" })).toBeInTheDocument();
+    expect(calls.filter((c) => c.at === "POST /wizard/sessions").map((c) => c.body.kind)).toEqual(["ask_about"]);
+    expect(screen.getByRole("button", { name: "Endre tallene etter det jeg skrev" })).toBeInTheDocument();
   });
 
-  it("goes on as a question where the numbers have no reply", async () => {
+  it("changes the answer only when the server says that is what was asked for", async () => {
     const { calls } = await at(null);
-    await waitFor(() => expect(calls.some((c) => c.at === "POST /wizard/sessions")).toBe(true));
+    await waitFor(() => expect(calls.filter((c) => c.at === "POST /wizard/sessions").map((c) => c.body.kind)).toEqual(["ask_about", "new_question"]), { timeout: 4000 });
+  });
+
+  it("can be asked as a question of its own where the answer does not hold it", async () => {
+    await at({ asked: "det kan ikke stemme", first: null, lines: ["Det er regnet uten mva."], not_here: true });
+    expect(await screen.findByText("Det er regnet uten mva.", undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(window.location.pathname).toBe(`/simple/a/${SLUG}`);
+    expect(screen.getByRole("button", { name: "Still det som et nytt spørsmål" })).toBeInTheDocument();
   });
 });
 

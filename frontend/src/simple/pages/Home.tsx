@@ -24,6 +24,7 @@ import { wasCancelled, wasRead } from "../mine";
 import { navigate } from "../route";
 import type { Home as HomeData } from "../types";
 import { answerKey, homeKey, seen } from "../seen";
+import { useYesterday } from "../useYesterday";
 import { useLoad } from "./useLoad";
 import { isUnused, useStart } from "./useStart";
 
@@ -43,8 +44,8 @@ const MOVED = 8;
 /** Answers that are read before anybody opens them, after the page itself is done. */
 const AHEAD = 4;
 const AHEAD_MS = 1500;
-const ANSWERED = ["result", "swap"];
-const WORKING = ["planning", "building"];
+const ANSWERED = ["proposal", "result", "swap"];
+const WORKING = ["planning", "building", "telling"];
 type Deleted = { deleted: string; title: string; whole: boolean };
 
 const sameWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
@@ -86,6 +87,15 @@ export default function Home() {
       gone = true;
     };
   }, [pending, locale, setData]);
+
+  useYesterday(
+    data?.late,
+    () => setData((now) => now && { ...now, late: now.late && { ...now.late, loading: true } }),
+    () => {
+      reload();
+      reloadFront();
+    },
+  );
 
   // An answer built since its last check shows a number nothing vouches for yet.
   useEffect(() => {
@@ -217,6 +227,7 @@ export default function Home() {
         <AskBox
           ready={(data.ready ?? []).filter((r) => !recent.some((a) => a.text && sameWords(a.text) === sameWords(r.text)))}
           busy={starting}
+          first={data.recent && !recent.length ? data.claude : undefined}
           waiting={waiting}
           onTakeBack={takeBack}
           lead={data.answers.length || data.first_number ? undefined : t("home.no_answers_text")}
@@ -259,6 +270,7 @@ export default function Home() {
         <FirstNumber
           number={data.first_number}
           mayChange={canAsk}
+          mail={data.can_mail}
           onFollowed={() => {
             setFollowed(true);
             reload();
@@ -337,7 +349,7 @@ export default function Home() {
                 </button>
               ),
               canAsk && front?.build && (
-                <button key="dashboard" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard")}>
+                <button key="dashboard" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard", { at_once: true })}>
                   {t("dash.make")}
                 </button>
               ),
@@ -351,6 +363,17 @@ export default function Home() {
           {
             label: "foot.out",
             links: [
+              // At the top of every page once there is one.
+              canAsk && data.made?.dashboards === false && (
+                <Link key="dashboards" className="sv-textlink" href="/simple/d">
+                  {t("nav.dashboards")}
+                </Link>
+              ),
+              canAsk && data.made?.reports === false && (
+                <Link key="reports" className="sv-textlink" href="/simple/reports">
+                  {t("nav.reports")}
+                </Link>
+              ),
               data.sources.length > 0 && (
                 <Link key="exports" className="sv-textlink" href="/simple/exports">
                   {t("exports.title")}

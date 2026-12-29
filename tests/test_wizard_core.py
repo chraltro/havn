@@ -273,6 +273,25 @@ class TestEngine:
         _release.set()
         jobs.wait(s.id)
 
+    @pytest.mark.parametrize("broken", ["ending", "starting"])
+    def test_a_job_that_is_gone_leaves_no_step_that_waits_for_it(self, tmp_path, monkeypatch, broken):
+        """The disk is full when the job ends, or the server has no thread left to start it in: the page asked for ever."""
+        rt = LocalRuntime(tmp_path)
+        s = flows.create(rt, "toy", ADMIN, "en")
+
+        def refuse(*_a, **_k):
+            raise RuntimeError("can't start new thread")
+
+        with monkeypatch.context() as m:
+            m.setattr(*((flows, "_end_job") if broken == "ending" else (jobs, "start")), refuse)
+            s = _answer(rt, s, name="A", mode="ok")
+            jobs.wait(s.id)
+        s = flows.get(rt, s.id, ADMIN)
+        assert s.state == "problem" and s.job["status"] == "failed" and not s.step.get("pending")
+        s = flows.answer(rt, s.id, {"step_id": s.step["id"], "action": "retry", "values": {}}, ADMIN)
+        jobs.wait(s.id)
+        assert flows.get(rt, s.id, ADMIN).state == "done"
+
     def test_cancel_stops_the_job(self, tmp_path):
         rt = LocalRuntime(tmp_path)
         s = flows.create(rt, "toy", ADMIN, "en")

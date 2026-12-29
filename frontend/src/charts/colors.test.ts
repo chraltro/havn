@@ -21,6 +21,15 @@ describe("the colours of several series", () => {
     expect(got.map(inkOn).every(Boolean)).toBe(true);
   });
 
+  it("come again darker and lighter when fewer were listed than there are series", () => {
+    const got = colors({ palette: ["#800020", "#d8528f"] }, ["A", "B", "C", "D", "E", "F"]);
+    expect(got.slice(0, 2)).toEqual(["#800020", "#d8528f"]);
+    expect(new Set(got).size).toBe(6);
+    expect(got.every((c, i) => c.includes(["#800020", "#d8528f"][i % 2]))).toBe(true);
+    // The colours of the page's look were not chosen for this chart.
+    expect(colors({ palette: ["#800020", "#d8528f"], branded: true }, ["A", "B", "C"])[2]).toBe("var(--hv-3)");
+  });
+
   it("are the asked one alone when there is one series", () => {
     expect(colors({ palette: ["var(--hv-7)"] }, ["A"])).toEqual(["var(--hv-7)"]);
   });

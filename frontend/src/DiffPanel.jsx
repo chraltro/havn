@@ -11,7 +11,7 @@ import { UseList, useUsedBy } from "./UsedBy";
 const MODES = [
   { id: "changed", label: "Changed only" },
   { id: "single", label: "Single model" },
-  { id: "full", label: "Full database" },
+  { id: "all", label: "Full database" },
 ];
 
 /** Whether a model belongs in the list of changes. */
@@ -62,7 +62,7 @@ export default function DiffPanel({ api, addOutput }) {
       if (mode === "single" && selectedModel) {
         targets = [selectedModel];
       }
-      const data = await api.runDiff(targets, null, mode === "full", mode);
+      const data = await api.runDiff(targets, null, false, mode);
       setResults(data);
       const changes = data.filter(
         differs
@@ -191,7 +191,7 @@ export default function DiffPanel({ api, addOutput }) {
       <p style={{ color: "var(--havn-text-secondary)", fontSize: 13, marginBottom: 0, padding: "8px 12px" }}>
         {mode === "changed" && "Compare changed models, and every model below them, with the tables as they are now."}
         {mode === "single" && "Diff a single model to see what would change."}
-        {mode === "full" && "Compare every model against the table it last built."}
+        {mode === "all" && "Compare every model against the table it last built."}
       </p>
 
       {results && (

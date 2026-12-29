@@ -23,10 +23,12 @@ class CreateRequest(BaseModel):
     kind: str
     locale: str | None = None
     #: The connection the session is about, for ``remove_source`` or to replace a source's data;
-    #: for ``explain_answer`` the answer, for ``draft_report`` the report and perhaps one box of it.
+    #: for ``explain_answer`` and ``ask_about`` the answer, for ``draft_report`` the report and perhaps one box of it.
     source: str | None = Field(default=None, max_length=200)
     #: The dashboard to change, for ``new_dashboard``.
     dashboard: str | None = Field(default=None, max_length=200)
+    #: Make a ``new_dashboard`` at once from what there is, with nothing to choose first.
+    at_once: bool = False
     #: The slug of the saved answer a ``new_question`` goes on from.
     answer: str | None = Field(default=None, max_length=200)
 
@@ -120,7 +122,7 @@ def create_session(body: CreateRequest, request: Request):
             return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=body.answer))
         except KeyError:
             raise HTTPException(404, "Answer not found") from None
-    if flow.kind == "explain_answer":
+    if flow.kind in ("explain_answer", "ask_about"):
         from havn.server.routes.simple import _answer_or_404
 
         _answer_or_404(body.source or "")
@@ -156,7 +158,7 @@ def create_session(body: CreateRequest, request: Request):
 
         with rt.write_cursor() as cur:
             _dashboard(cur, body.dashboard, user)
-    about = body.source if body.dashboard is None else body.dashboard
+    about = body.dashboard if body.dashboard is not None else "" if body.at_once and flow.kind == "new_dashboard" else body.source
     return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=about))
 
 

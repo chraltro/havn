@@ -77,6 +77,7 @@ function About({ report, ready }: { report: ReportContent; ready: boolean }) {
   const checks = sections.map((s) => (s.checks_off ? [] : s.checks));
   const agreeing = checks.flatMap((c, i) => (agreed(c) ? [i + 1] : []));
   const fine = !agreeing.length || sections.length < 2 ? "" : checks.every((c) => !c.length || agreed(c)) ? t("report.checks_agree", { count: String(checks.reduce((sum, c) => sum + agreed(c), 0)) }) : t("report.checks_agree_in", { parts: agreeing.join(", ") });
+  if (sections.some((s) => s.by_model)) lines.push(t("answer.may_differ"));
   const said = lines.filter(Boolean);
   if (!said.length) return null;
   return (
