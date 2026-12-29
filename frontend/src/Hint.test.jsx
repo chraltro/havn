@@ -1,13 +1,18 @@
 import React, { useEffect } from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, act } from "@testing-library/react";
-import { HintProvider, useHintTriggerFn } from "./HintSystem";
+import { render, screen, act, fireEvent } from "@testing-library/react";
+import { HintProvider, useHintSettings, useHintTriggerFn } from "./HintSystem";
 import Hint from "./Hint";
 
 function Trigger({ name }) {
   const set = useHintTriggerFn();
   useEffect(() => { set(name, true); }, [set, name]);
   return null;
+}
+
+function OnAgain() {
+  const { setTips } = useHintSettings();
+  return <button onClick={() => setTips(true)}>on again</button>;
 }
 
 // jsdom lays nothing out, so the target is given the size it would have on a page.
@@ -19,6 +24,7 @@ const show = (name, target, height = 40) => render(
   <HintProvider>
     <Trigger name={name} />
     {target && <div ref={sized(height)} data-havn-hint={target} data-testid="target">target</div>}
+    <OnAgain />
     <Hint onNavigate={() => {}} />
   </HintProvider>,
 );
@@ -26,9 +32,25 @@ const show = (name, target, height = 40) => render(
 describe("Hint", () => {
   beforeEach(() => { localStorage.clear(); });
 
-  it("shows a hint next to its target", () => {
+  it("shows a hint about something on the page", () => {
     show("dagOpened", "dag-canvas");
     expect(screen.getByRole("status")).toHaveTextContent("double-click it to open its file");
+  });
+
+  it("stands in the page and not over it", () => {
+    show("dagOpened", "dag-canvas");
+    expect(screen.getByRole("status").style.position).toBe("");
+  });
+
+  it("is turned off for good, and on again", () => {
+    const { unmount } = show("dagOpened", "dag-canvas");
+    fireEvent.click(screen.getByRole("button", { name: "Turn off tips" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    unmount();
+    show("connectorStale");
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByText("on again"));
+    expect(screen.getByRole("status")).toHaveTextContent("One or more connectors");
   });
 
   it("does not point at a target that has nothing in it", () => {

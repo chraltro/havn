@@ -139,9 +139,11 @@ def get_history(request: Request, source_name: str, limit: PageLimit = 20) -> li
 def get_sources(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """Get all source tables tracked by sentinel."""
     _require_permission(request, "read")
-    from havn.engine.sentinel import get_source_names_from_models
+    from havn.engine.sentinel import get_source_names_from_models, last_checks
 
     project_dir = _get_project_dir()
+    never = {"checked_at": None, "changes": 0, "breaking": False}
+    checked = last_checks(project_dir)
     source_names = get_source_names_from_models(project_dir)
 
     sources = []
@@ -158,7 +160,7 @@ def get_sources(request: Request, conn: DbConnReadOnly) -> list[dict]:
                 ).fetchone()[0])
             except Exception:
                 pass
-        sources.append({"name": sn, "exists": exists})
+        sources.append({"name": sn, "exists": exists, **checked.get(sn, never)})
 
     return sources
 

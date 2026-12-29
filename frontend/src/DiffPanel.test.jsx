@@ -43,4 +43,36 @@ describe("DiffPanel", () => {
     expect(screen.queryByRole("button", { name: "Diff details for gold.people" })).toBeNull();
     expect(screen.getByText(/Rows not compared for 1 model, because a row policy or mask/).textContent).toContain("gold.people");
   });
+
+  it("names the column that changed, and shows what it held before beside it", async () => {
+    const api = { runDiff: vi.fn().mockResolvedValue([
+      { model: "gold.pay", total_before: 1174, total_after: 1174, added: 0, removed: 0, modified: 1174, schema_changes: [], primary_key: ["employee_id", "month_start"],
+        changed_columns: [{ column: "salary_cost", rows: 1174 }], sample_modified: [{ employee_id: 7, salary_cost: 120, dep: "a" }], sample_before: [{ salary_cost: 100 }] },
+      { model: "gold.loose", total_before: 2, total_after: 2, added: 1, removed: 1, modified: 0, schema_changes: [], key_problem: "The key employee_id is not unique" },
+    ]) };
+    render(<DiffPanel api={api} addOutput={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run diff comparison" }));
+    const row = await screen.findByRole("button", { name: "Diff details for gold.pay" });
+    expect(row.textContent).toContain("Changed in salary_cost (1,174)");
+    expect(screen.getByText("The key employee_id is not unique, so a changed row counts as one removed and one added.")).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(screen.getByText("found by employee_id, month_start")).toBeInTheDocument();
+    const heads = screen.getAllByRole("columnheader").map((h) => h.textContent).join("|");
+    expect(heads).toMatch(/employee_id.*salary_cost \(before\).*salary_cost.*dep/);
+  });
+
+  it("counts the models below a change, and says what moves them", async () => {
+    const row = { total_before: 1, total_after: 1, added: 1, removed: 1, modified: 0, schema_changes: [], because: [] };
+    const api = { runDiff: vi.fn().mockResolvedValue([
+      { ...row, model: "silver.pay" },
+      { ...row, model: "gold.total", because: ["silver.pay"] },
+      { ...row, model: "gold.py", added: 0, removed: 0, because: ["silver.pay"], old_inputs: true },
+      { ...row, model: "gold.other", added: 0, removed: 0, skipped: true },
+    ]) };
+    render(<DiffPanel api={api} addOutput={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run diff comparison" }));
+    expect(await screen.findByText("1 model changes, 2 downstream will change.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Diff details for gold.total" }).textContent).toContain("Reads silver.pay, which changes");
+    expect(screen.getByRole("button", { name: /1 unchanged model$/ })).toBeInTheDocument();
+  });
 });

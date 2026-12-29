@@ -237,7 +237,7 @@ def place(ctx: Ctx, handle, change: Change, *, build: Callable[[], None], commit
         with rt.write_cursor() as cur:
             old = [f"landing.{t}" for t in change.tables] + grown
             note["kept"] = warehouse.copy_out(cur, backup, old)
-            note["visibility"] = _visibility(cur, change)
+            note["visibility"], note["people"] = _visibility(cur, change), _people(cur, change)
             (home / "undo.json").write_text(json.dumps(note), encoding="utf-8")
             warehouse.copy_in(cur, home / "data.duckdb", [f"landing.{t}" for t in change.tables])
             for name in grown:
@@ -286,7 +286,7 @@ def undo(ctx: Ctx) -> bool:
             for name in [f"landing.{t}" for t in note["landing"]] + note["built"]:
                 if name not in kept and (name.startswith("landing.") or name not in models):
                     warehouse.drop_relation(cur, *name.split(".", 1))
-            _restore_visibility(cur, note["visibility"], str(ctx.user.get("username") or "local"))
+            _restore_visibility(cur, note["visibility"], str(ctx.user.get("username") or "local"), note.get("people"))
         return {"status": "success"}
 
     models = _models(rt.project_dir, rt.config())
@@ -371,7 +371,7 @@ def take_over(ctx: Ctx, old: str, new: str) -> None:
     """Point the jobs and answers of connection ``old`` at ``new``, which has taken its place."""
     import yaml
 
-    from havn.engine.orchestration import delete_job, discover_jobs, save_job
+    from havn.engine.orchestration import delete_job, discover_jobs, point_after_at, save_job
     from havn.engine.ai.catalog import lineage_for
     from havn.engine.wizard import answers
     from havn.engine.wizard.flows.new_source import connections
@@ -388,6 +388,7 @@ def take_over(ctx: Ctx, old: str, new: str) -> None:
         save_job(project_dir, {**raw, "name": name, "targets": [scripts.get(t, t) for t in job.targets]})
         if name != job.name:
             delete_job(project_dir, job.name)
+            point_after_at(project_dir, job.name, name)
     models = list(_models(project_dir, ctx.rt.config()).values())
     before = {f"landing.{t}".lower() for t in recorded.get(old, {}).get("tables") or []}
     for a in answers.list_answers(project_dir):
@@ -433,14 +434,24 @@ def _views(change: Change) -> list[str]:
     return [f"bronze.{Path(p).stem}" for p in change.files if p.startswith("transform/bronze/")]
 
 
+def _touched(change: Change) -> list[str]:
+    return [f"landing.{t}" for t in [*change.tables, *change.gone]] + _views(change)
+
+
 def _visibility(cur, change: Change) -> dict[str, dict[str, bool]]:
     from havn.engine.ai.gate import get_visibility
 
-    names = [f"landing.{t}" for t in [*change.tables, *change.gone]] + _views(change)
-    return {n: get_visibility(cur, *n.split(".", 1)) for n in names}
+    return {n: get_visibility(cur, *n.split(".", 1)) for n in _touched(change)}
 
 
-def _restore_visibility(cur, before: dict[str, dict[str, bool]], username: str) -> None:
+def _people(cur, change: Change) -> dict[str, list[str]]:
+    """The hidden columns people may see, by table."""
+    from havn.engine.ai.gate import people_columns
+
+    return {n: sorted(people_columns(cur, *n.split(".", 1))) for n in _touched(change)}
+
+
+def _restore_visibility(cur, before: dict[str, dict[str, bool]], username: str, people: dict[str, list[str]] | None = None) -> None:
     from havn.engine.ai.gate import (
         forget_visibility,
         get_visibility,
@@ -453,4 +464,4 @@ def _restore_visibility(cur, before: dict[str, dict[str, bool]], username: str) 
             continue
         forget_visibility(cur, [(schema, table)], username)
         if decisions:
-            set_visibility(cur, schema, table, decisions, username)
+            set_visibility(cur, schema, table, decisions, username, people=None if people is None else people.get(name, []))

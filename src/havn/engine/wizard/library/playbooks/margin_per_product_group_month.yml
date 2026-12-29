@@ -102,13 +102,14 @@ plan:
           - name: product_group_margin_percent
             description: Profit as a percentage of sales after discount
             model: gold.product_group_margin_by_month
-            measure: ROUND(100 * SUM(profit) / NULLIF(SUM(sales), 0), 1)
+            measure: ROUND(100 * SUM(profit) / CASE WHEN SUM(sales) > 0 THEN SUM(sales) END, 1)
             dimensions: [product_group]
             time_dimension: sales_month
   answer:
     slug: margin-per-product-group-month
     spec: {metrics: [product_group_profit, product_group_margin_percent], dimensions: [product_group], grain: month, filters: [], start: null, end: null, order_by: [month desc, product_group_profit desc], limit: 5000}
     chart: {type: bar, x: month, y: product_group_profit, series: product_group}
+    scope: {nb: i nettbutikken, en: in the web shop}
     labels:
       nb: {month: Måned, product_group: Varegruppe, product_group_profit: Bruttofortjeneste, product_group_margin_percent: Dekningsgrad i prosent, order_number: Ordre, invoice_number: Faktura, product: Vare, quantity: Antall, discount_amount: Rabatt, line_amount: Uten mva, line_cost: Varekostnad, line_profit: Fortjeneste}
       en: {month: Month, product_group: Product group, product_group_profit: Gross profit, product_group_margin_percent: Gross margin in percent, order_number: Order, invoice_number: Invoice, product: Product, quantity: Quantity, discount_amount: Discount, line_amount: Excl. VAT, line_cost: Cost of goods, line_profit: Profit}

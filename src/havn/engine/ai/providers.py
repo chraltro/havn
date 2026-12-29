@@ -30,6 +30,10 @@ logger = logging.getLogger("havn.ai")
 ANTHROPIC_VERSION = "2023-06-01"
 
 
+#: How long a model thinks before it answers, least first, as Claude Code calls the levels.
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
 class ProviderError(RuntimeError):
     """The model could not be reached, refused, or returned no usable JSON."""
 
@@ -50,6 +54,8 @@ class LLMProvider:
     #: Tokens of the last call when the provider reports them:
     #: ``{"input_tokens": int, "output_tokens": int}``, else None.
     last_usage: dict | None = None
+    #: How long the model may think, where the provider can be told: one of :data:`EFFORTS`, or None for its own.
+    effort: str | None = None
 
     def complete_json(
         self,
@@ -314,6 +320,8 @@ class AgentCLIProvider(LLMProvider):
             ]
             if self._model_flag:
                 cmd += ["--model", self._model_flag]
+            if self.effort:
+                cmd += ["--effort", self.effort]
             return cmd, None
         if self.agent == "codex":
             out = os.path.join(workdir, "answer.txt")
@@ -365,6 +373,10 @@ class AgentCLIProvider(LLMProvider):
             if out_file and os.path.exists(out_file):
                 with open(out_file, encoding="utf-8", errors="replace") as f:
                     text = f.read()
+        if proc.returncode != 0 and self.effort and "unknown option '--effort'" in (proc.stderr or ""):
+            # A Claude Code from before the option answers as it always did.
+            self.effort = None
+            return self.complete_json(system=system, messages=messages, schema=schema)
         if proc.returncode != 0 and _NOT_SIGNED_IN.search(f"{text}\n{proc.stderr or ''}"):
             raise AgentNotSignedIn(f"the {self.agent} CLI is not signed in on this machine")
         if proc.returncode != 0 and not text.strip():

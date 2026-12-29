@@ -1,13 +1,14 @@
 import React from "react";
 import { styles } from "./styles";
+import { clockText } from "../timeAgo";
 
 export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }) {
   const sorted = runs.slice().reverse(); // oldest first
   const earliest = new Date(sorted[0].started_at).getTime();
   const latest = new Date(sorted[sorted.length - 1].started_at).getTime();
   const span = latest - earliest || 1;
-  const fmtDate = (s) => s?.slice(0, 10) || "";
-  const fmtTime = (s) => s?.slice(11, 16) || "";
+  const fmtDate = (s) => clockText(s).slice(0, 10);
+  const fmtTime = (s) => clockText(s).slice(11, 16);
   // Map sliderIndex (0=newest in runs[]) to position in sorted array
   const selectedSortedIdx = sorted.length - 1 - sliderIndex;
 
@@ -59,10 +60,10 @@ export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }
               key={r.run_id}
               type="button"
               data-run-index={i}
-              aria-label={`Run ${i + 1} of ${sorted.length}, ${r.status}, ${r.started_at?.slice(0, 16).replace("T", " ")}`}
+              aria-label={`Run ${i + 1} of ${sorted.length}, ${r.status}, ${clockText(r.started_at)}`}
               aria-current={isSelected ? "true" : undefined}
               tabIndex={isSelected ? 0 : -1}
-              title={`${r.started_at?.slice(0, 19)}, ${r.status} (${r.trigger})`}
+              title={`${clockText(r.started_at, true)}, ${r.status} (${r.trigger})`}
               onClick={(e) => { e.stopPropagation(); setSliderIndex(sorted.length - 1 - i); }}
               style={{
                 position: "absolute",
@@ -100,7 +101,7 @@ export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }
       {/* Selected run info */}
       {currentRun && (
         <div style={{ marginLeft: 12, fontSize: 11, whiteSpace: "nowrap", flexShrink: 0 }}>
-          <span style={{ fontWeight: 600 }}>{currentRun.started_at?.slice(11, 19)}</span>
+          <span style={{ fontWeight: 600 }}>{clockText(currentRun.started_at, true).slice(11)}</span>
           <span style={{
             marginLeft: 6, fontSize: 10, fontWeight: 600,
             color: currentRun.status === "success" ? "var(--havn-green)" : currentRun.status === "failed" ? "var(--havn-red)" : "var(--havn-yellow)",

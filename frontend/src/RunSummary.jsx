@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { checksInWords } from "./PipelineContext";
 
 const SUCCESS_AUTO_DISMISS_MS = 12000;
 
@@ -22,6 +23,26 @@ export function failedThings(failures) {
   const all = [...byName.values()];
   const causes = all.filter((f) => !FOLLOWS_ANOTHER.test(f.error));
   return causes.length ? causes : all;
+}
+
+/** Whether a run says something about `model`: it was built in it, or it is what failed. True for a run without models. */
+export function concerns(summary, model) {
+  if (!model) return true;
+  const failed = failedThings(summary?.failures).map((f) => f.name).filter(Boolean);
+  if (summary?.status !== "success" && failed.length) return failed.includes(model);
+  return !summary?.models?.length || summary.models.some((m) => m.name === model);
+}
+
+/** An error with DuckDB's excerpt under it, where the ^ stands under the word it points at. */
+function ErrorText({ text }) {
+  const at = text.search(/^LINE \d+: /m);
+  if (at < 0) return <span style={st.failureText}>{text}</span>;
+  return (
+    <>
+      <span style={st.failureText}>{text.slice(0, at).trim()}</span>
+      <pre style={st.excerpt}>{text.slice(at).trimEnd()}</pre>
+    </>
+  );
 }
 
 export default function RunSummary({ summary, onNavigate, onDismiss, onOpenFailure }) {
@@ -99,6 +120,16 @@ export default function RunSummary({ summary, onNavigate, onDismiss, onOpenFailu
             <span style={st.statLabel}>rows</span>
           </div>
         )}
+        {summary.checks ? (
+          <div style={st.stat}>
+            <button type="button" onClick={() => onNavigate("Quality")} title="Open Quality"
+                    style={{ ...st.checks, color: summary.checks.failed ? "var(--havn-red)" : "var(--havn-green)" }}>
+              {checksInWords(summary.checks)}
+            </button>
+          </div>
+        ) : builtCount > 0 && summary.type !== "script" && (
+          <div style={st.stat}><span style={st.statLabel}>no checks on {builtCount === 1 ? "it" : "them"}</span></div>
+        )}
         {duration > 0 && (
           <div style={st.stat}>
             <span style={st.statValue}>{duration < 1000 ? `${duration}ms` : `${(duration / 1000).toFixed(1)}s`}</span>
@@ -116,7 +147,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss, onOpenFailu
                 {where && (onOpenFailure
                   ? <button type="button" style={st.failureName} onClick={() => onOpenFailure(f)} title={`Open ${f.name}`}>{where}</button>
                   : <span style={{ ...st.failureName, cursor: "default" }}>{where}</span>)}
-                <span style={st.failureText}>{f.error}</span>
+                <ErrorText text={f.error} />
               </li>
             );
           })}
@@ -235,6 +266,24 @@ const st = {
     lineHeight: 1.45,
     overflowWrap: "anywhere",
     minWidth: 0,
+  },
+  excerpt: {
+    margin: 0,
+    flexBasis: "100%",
+    overflowX: "auto",
+    color: "var(--havn-text-secondary)",
+    fontFamily: "var(--havn-font-mono)",
+    fontSize: "12px",
+    lineHeight: 1.4,
+  },
+  checks: {
+    background: "none",
+    border: "none",
+    padding: 0,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "12px",
+    fontWeight: 600,
   },
   failureMore: {
     color: "var(--havn-text-secondary)",

@@ -133,7 +133,7 @@ describe("seeding the column cache from a bind result", () => {
     expect(miss.contents[0].value).toContain("table not found");
     seedColumnsFromBind({ upstream: { "bronze.customers": [{ name: "a", type: "INT" }] } });
     const seeded = await hoverTable();
-    expect(seeded.contents[0].value).toContain("1 columns");
+    expect(seeded.contents[0].value).toContain("1 column");
   });
 
   it("takes a wider schema over a narrower cached one", async () => {

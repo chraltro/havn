@@ -116,6 +116,14 @@ def test_norwegian_numbers(text, want):
     assert parse_number(text) == (None if want is None else Decimal(want))
 
 
+def test_hours_and_minutes(tmp_path):
+    assert [parse_number(v) for v in ("7:30", "-1:15", "07:30:00", "100:00")] == [Decimal("7.5"), Decimal("-1.25"), Decimal("7.5"), 100]
+    assert parse_number("7:75") is None
+    sheet = load(tmp_path, "Timer;Fleks;Oppmøte\n7:30;1:15;07:30\n7:45;2,5;08:00\n")
+    found = {c["header"]: c["kind"] for c in find_columns(sheet, find_header(sheet))}
+    assert found == {"Timer": "number", "Fleks": "number", "Oppmøte": "text"}, "a clock alone is a time of day"
+
+
 def test_a_file_with_decimal_points(tmp_path):
     sheet = load(tmp_path, "item,amount\nx,\"1,234.50\"\ny,12.5\n")
     assert columns(sheet)["amount"] == ("number", "DECIMAL(18,2)")
@@ -268,6 +276,37 @@ def test_xlsx(tmp_path):
                               "Beløp": ("number", "DECIMAL(18,2)"), "Konto 2": ("text", "VARCHAR")}
     with pytest.raises(SheetError):
         read_sheet(tmp_path / "f.csv", "Finnes ikke")
+
+
+def merged(cells: str, *refs: str) -> bytes:
+    data, out = io.BytesIO(xlsx({"Vakter": cells})), io.BytesIO()
+    with zipfile.ZipFile(data) as was, zipfile.ZipFile(out, "w") as z:
+        for name in was.namelist():
+            text = was.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                found = "".join(f'<mergeCell ref="{r}"/>' for r in refs)
+                text = text.replace(b"</worksheet>", f"<mergeCells>{found}</mergeCells></worksheet>".encode())
+            z.writestr(name, text)
+    return out.getvalue()
+
+
+def test_a_merged_cell_counts_for_the_rows_it_covers(tmp_path):
+    def text(ref, value):
+        return f'<c r="{ref}" t="inlineStr"><is><t>{value}</t></is></c>'
+
+    cells = ('<row r="1">' + text("A1", "Vaktliste") + "</row>"
+             '<row r="2">' + text("A2", "Navn") + text("B2", "Avdeling") + text("C2", "Timer") + "</row>"
+             '<row r="3">' + text("A3", "Ola") + text("B3", "Lager") + '<c r="C3"><v>8</v></c></row>'
+             '<row r="4">' + text("A4", "Kari") + "</row>"
+             '<row r="5">' + text("A5", "Per") + '<c r="B5"/><c r="C5"><v>4</v></c></row>'
+             '<row r="9">' + text("A9", "Siri") + text("B9", "Butikk") + "</row>")
+    sheet = load(tmp_path, merged(cells, "A1:H1", "B3:B7", "C3:C4", "C9:XFD1048576", "feil"))
+    assert sheet.rows[0] == ["Vaktliste"], "a title across the columns is one cell"
+    assert [r[1] for r in sheet.rows[2:]] == ["Lager", "Lager", "Lager", "Butikk"]
+    assert sheet.numbers == [1, 2, 3, 4, 5, 9], "the empty rows a merged cell covers are not rows"
+    # A number would be added up once for each row it stands on.
+    assert [r[2] if len(r) > 2 else None for r in sheet.rows[2:]] == [Decimal(8), None, Decimal(4), None]
+    assert (sheet.merged, sheet.merged_numbers) == (2, 1)
 
 
 def test_xlsx_counting_from_1904(tmp_path):

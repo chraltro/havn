@@ -91,7 +91,7 @@ plan:
           - name: gross_margin_percent
             description: Gross profit as a percentage of sales
             model: gold.gross_margin_by_month
-            measure: ROUND(100 * SUM(gross_profit) / NULLIF(SUM(sales), 0), 1)
+            measure: ROUND(100 * SUM(gross_profit) / CASE WHEN SUM(sales) > 0 THEN SUM(sales) END, 1)
             time_dimension: posting_month
   answer:
     slug: gross-margin-per-month

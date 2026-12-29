@@ -8,6 +8,7 @@ import time
 
 from fastapi import APIRouter, Request
 
+from havn.clock import stamp
 from havn.server.deps import (
     DbConnReadOnly,
     DbConnReadOnlyOptional,
@@ -133,12 +134,16 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
 
     # --- Total rows across all tables ---
     total_rows = 0
+    there: set[str] = set()
     try:
+        from havn.engine.transform.presence import tables_in
+
+        there = tables_in(conn)
         withheld = _counts_withheld(user, conn)
         total_rows = sum(
             int(count) for model, count in conn.execute(
                 "SELECT model_path, row_count FROM _havn.model_state WHERE row_count IS NOT NULL"
-            ).fetchall() if not withheld(model)
+            ).fetchall() if not withheld(model) and model.lower() in there
         )
     except Exception:
         pass
@@ -167,8 +172,8 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
                 "run_type": row[0],
                 "target": row[1],
                 "status": row[2],
-                "started_at": str(row[3]) if row[3] else None,
-                "finished_at": str(row[4]) if row[4] else None,
+                "started_at": stamp(row[3]),
+                "finished_at": stamp(row[4]),
                 "duration_ms": row[5],
                 "error": row[6],
             }
@@ -182,16 +187,16 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
             "SELECT model_path, run_duration_ms, last_run_at "
             "FROM _havn.model_state "
             "WHERE run_duration_ms > 0 "
-            "ORDER BY run_duration_ms DESC LIMIT 10"
+            "ORDER BY run_duration_ms DESC"
         ).fetchall()
         slowest_models = [
             {
                 "model": r[0],
                 "run_duration_ms": r[1],
-                "last_run_at": str(r[2]) if r[2] else None,
+                "last_run_at": stamp(r[2]),
             }
-            for r in rows
-        ]
+            for r in rows if r[0].lower() in there
+        ][:10]
     except Exception:
         pass
 
@@ -222,12 +227,16 @@ def get_model_metrics(request: Request, conn: DbConnReadOnly) -> list[dict]:
         "FROM _havn.model_state ORDER BY model_path"
     ).fetchall()
     withheld = _counts_withheld(user, conn)
+    from havn.engine.transform.presence import tables_in
+
+    there = tables_in(conn)
+    rows = [r for r in rows if r[0].lower() in there or r[1] == "ephemeral"]
 
     return [
         {
             "name": r[0],
             "materialized": r[1],
-            "last_run_at": str(r[2]) if r[2] else None,
+            "last_run_at": stamp(r[2]),
             "run_duration_ms": r[3],
             "row_count": None if withheld(r[0]) else r[4],
             "content_hash": r[5],

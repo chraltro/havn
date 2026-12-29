@@ -1,15 +1,22 @@
 import React, { useState, useRef, useEffect } from "react";
+import { useDismiss } from "./a11y";
 import Waiting from "./Waiting";
-import { useDashboard } from "./DashboardContext";
+import { clicksOf, useDashboard } from "./DashboardContext";
 import { api } from "./api";
-import WidgetContent, { isStill } from "./WidgetContent";
-import { surface } from "./charts/style";
+import WidgetContent, { headings, isStill, standsBare } from "./WidgetContent";
+import { TableTools } from "./table/TableToolbar";
+import { plainName } from "./plainName";
+import { surface, unitsNote } from "./charts/style";
+import { clickOf } from "./WidgetInteractions";
+import { drillSteps, openedWidget, stepText } from "./widgetDrill";
+import WidgetFigure, { WidgetNotes } from "./WidgetFigure";
+import { canTakeLook } from "./widgetLook";
 import { csvText, fileName, saveFile } from "./csv";
 import { datesOf, describedBy, hasQuery, drawnInstead, plainError, widgetName } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
-  saveFile(fileName(widget.title || data.tile?.title || "data"), csvText(data.columns, data.rows));
+  saveFile(fileName(widget.title || data.tile?.title || "data"), csvText(headings(data.columns, widget.config), data.rows));
 }
 
 function timeAgo(dateStr) {
@@ -33,24 +40,31 @@ export default function DashboardWidget({
   widget: saved,
   onEdit,
   onDuplicate,
+  onCopyLook,
   onDelete,
   onMoveStart,
   onTitleChange,
   style,
 }) {
-  const { editMode, widgetData, refreshWidget, setCrossFilter, updateWidget, dashboard, showToast, readOnly } = useDashboard();
+  const { editMode, widgetData, refreshWidget, setCrossFilter, crossFilters, updateWidget, dashboard, showToast, readOnly, globalFilters, parameters, period } = useDashboard();
   const widget = describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error);
   const dates = datesOf(widgetData[saved.id]?.tile);
+  const units = widget.widget_type === "table" ? null : unitsNote(widget.config, widgetName(widget, widgetData[saved.id]?.tile?.title));
   const instead = drawnInstead(saved, widgetData[saved.id]?.tile);
   const [showMenu, setShowMenu] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(widget.title || "");
   const [isWidgetFullscreen, setIsWidgetFullscreen] = useState(false);
-  const [drillState, setDrillState] = useState(null); // { column, value, level }
+  const [drillPath, setDrillPath] = useState([]); // the marks that were pressed, one after the other
   const [drillData, setDrillData] = useState(null);
   const menuRef = useRef(null);
+  const menuButtonRef = useRef(null);
+  // The places in the title bars for a table's own button.
+  const [slot, setSlot] = useState(null);
+  const [wideSlot, setWideSlot] = useState(null);
   const rawData = widgetData[widget.id];
-  const data = drillState && drillData ? drillData : rawData;
+  const data = drillPath.length && drillData ? drillData : rawData;
+  const drawn = openedWidget(widget, drillPath.length ? drillData?.drill : null, drillData?.rows?.length);
 
   // Close widget fullscreen on Escape. Capture phase and stopPropagation, so
   // the canvas's own Escape shortcut (leave edit mode) never sees this one.
@@ -65,15 +79,7 @@ export default function DashboardWidget({
     return () => document.removeEventListener("keydown", handler, true);
   }, [isWidgetFullscreen]);
 
-  // Close menu on outside click
-  useEffect(() => {
-    if (!showMenu) return;
-    const handler = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) setShowMenu(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showMenu]);
+  useDismiss(showMenu, () => setShowMenu(false), [menuRef, menuButtonRef], menuButtonRef);
 
   // Refresh on mount if no data. A published page asks for all of its widgets itself.
   useEffect(() => {
@@ -88,30 +94,41 @@ export default function DashboardWidget({
 
   // Published views run only saved queries with declared filters, so chart
   // clicks (drill-down, cross-filter) are an editor feature.
+  const clicked = clickOf(widget);
   const handleChartClick = (column, value) => {
-    if (column && value !== undefined) {
-      if (widget.config?.drill_down?.enabled) {
-        // Enter drill-down mode
-        setDrillState({ column, value, level: 0 });
-        // Fetch drilled-down data
-        if (dashboard) {
-          api.queryWidget(dashboard.id, widget.id, { [column]: value }).then(result => {
-            setDrillData({ ...result, loading: false, error: result.error || null, _fetchedAt: new Date().toISOString(), _queryDuration: rawData?._queryDuration });
-          }).catch((e) => {
-            // Surface the failure — a swallowed error left the drill-down stuck on its spinner
-            setDrillData({ columns: [], rows: [], row_count: 0, loading: false, error: e.message || "Failed to load drill-down data" });
-          });
-        }
+    if (column && value !== undefined && clicked !== "none") {
+      if (clicked === "drill") {
+        if (drillPath.length < Math.max(steps.length, 1)) setDrillPath([...drillPath, { column, value }]);
       } else {
         setCrossFilter(widget.id, column, value);
       }
     }
   };
 
-  const resetDrill = () => {
-    setDrillState(null);
-    setDrillData(null);
-  };
+  // Asked again when the chart itself has new numbers: another filter, another period or a refresh.
+  const steps = drillSteps(widget);
+  const stepKey = JSON.stringify(steps);
+  useEffect(() => {
+    if (!drillPath.length || !dashboard) {
+      setDrillData(null);
+      return undefined;
+    }
+    let gone = false;
+    const click = crossFilters.length ? clicksOf(crossFilters) : undefined;
+    // Without steps to open into, the chart shows only what was pressed.
+    const [{ column, value }] = drillPath;
+    const filters = steps.length ? globalFilters : { ...globalFilters, [column]: value };
+    setDrillData((was) => (was ? { ...was, loading: true } : { loading: true }));
+    api.queryWidget(dashboard.id, widget.id, filters, parameters, period, undefined, { click, drill: steps.length ? drillPath : undefined })
+      .then((result) => { if (!gone) setDrillData({ ...result, loading: false, error: result.error || null, _fetchedAt: result.read_at || new Date().toISOString(), _queryDuration: result.duration_ms }); })
+      .catch((e) => { if (!gone) setDrillData({ columns: [], rows: [], row_count: 0, loading: false, error: e.message || "Failed to load drill-down data" }); });
+    return () => { gone = true; };
+  }, [drillPath, stepKey, rawData?._fetchedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What the viewer has picked that this widget does not follow.
+  const unfiltered = !hasError && (data?.unfiltered?.length ? data.unfiltered : data?.tile?.unfiltered) || [];
+  const label = (column) => dashboard?.filters?.find((f) => f.column === column)?.label || plainName(column);
+  const pressed = crossFilters.some((c) => c.sourceWidgetId === saved.id);
 
   const own = surface(widget.config?.bgColor);
   const name = widgetName(widget, data?.tile?.title);
@@ -122,20 +139,43 @@ export default function DashboardWidget({
     editMode && ["Edit", () => onEdit?.(saved)],
     asks && ["Refresh", () => refreshWidget(widget.id, { fresh: true })],
     editMode && ["Duplicate", () => onDuplicate?.(saved)],
+    editMode && onCopyLook && canTakeLook(widget) && ["Copy the look", () => onCopyLook(saved)],
     editMode && [widget.config?.locked ? "Unlock" : "Lock", () => updateWidget(widget.id, { config: { ...saved.config, locked: !saved.config?.locked } })],
     asks && hasData && !hasError && ["Export CSV", () => { exportWidgetCSV(widget, data); showToast?.("CSV exported", "success"); }],
     editMode && ["Delete", () => onDelete?.(saved)],
   ].filter(Boolean);
 
+  const picture = hasData && (
+    <>
+      <WidgetFigure widget={drawn} tile={data.tile} />
+      <WidgetContent widget={drawn} data={data} onPick={readOnly || editMode || clicked === "none" ? undefined : handleChartClick} />
+      <WidgetNotes widget={drawn} tile={data.tile} />
+    </>
+  );
+  const path = drillPath.length > 0 && (
+    <div style={st.drillBreadcrumb}>
+      <button style={st.drillBreadcrumbBtn} onClick={() => setDrillPath([])}>All</button>
+      {drillPath.map((mark, i) => (
+        <React.Fragment key={i}>
+          <span style={{ color: "var(--havn-text-secondary)", fontSize: 11 }}>&rsaquo;</span>
+          {i < drillPath.length - 1
+            ? <button style={st.drillBreadcrumbBtn} onClick={() => setDrillPath(drillPath.slice(0, i + 1))}>{stepText(mark)}</button>
+            : <span style={{ fontSize: 11, color: "var(--havn-text)", fontWeight: 500 }}>{stepText(mark)}</span>}
+        </React.Fragment>
+      ))}
+    </div>
+  );
+
   return (
     <div
+      className="havn-has-table-tools"
       style={{
         ...st.container,
         ...style,
-        border: hasError ? "1px solid var(--havn-red)" : "1px solid var(--havn-border)",
+        border: hasError ? "1px solid var(--havn-red)" : pressed ? "1px solid var(--havn-accent)" : "1px solid var(--havn-border)",
         "--hv-page": "var(--havn-bg-secondary, var(--havn-bg))",
         ...own,
-        ...(widget.widget_type === "divider" && !editMode ? { border: "none", background: "none" } : {}),
+        ...(standsBare(widget) && !editMode ? { border: "none", boxShadow: "none", ...(own ? {} : { background: "none" }) } : {}),
       }}
     >
       {/* Title bar. A line, a note or a picture without a title has one only while it can be moved and changed. */}
@@ -177,15 +217,20 @@ export default function DashboardWidget({
               {name}
             </span>
           )}
+          {units && !editingTitle && <span style={st.dates}>{units}</span>}
           {dates && !editingTitle && (
             <span style={st.dates} title="The dates this figure is added up over: the dashboard's period, or a date filter above">
               {dates}
             </span>
           )}
+          {unfiltered.length > 0 && !editingTitle && (
+            <span style={st.dates} title={`This one does not follow ${unfiltered.map(label).join(", ")}`}>Not filtered</span>
+          )}
           {widget.config?.locked && <span title="Locked" style={{ fontSize: 12, opacity: 0.5, marginLeft: 4 }}>&#x1F512;</span>}
         </div>
         <div style={st.actions}>
           {isLoading && <span style={st.spinner}>↻</span>}
+          <span ref={setSlot} />
           <button
             style={st.menuBtn}
             onClick={() => setIsWidgetFullscreen(true)}
@@ -197,6 +242,7 @@ export default function DashboardWidget({
           </button>
           {items.length > 0 && (
             <button
+              ref={menuButtonRef}
               style={st.menuBtn}
               onClick={() => setShowMenu(!showMenu)}
               title={`Widget menu: ${items.map(([name]) => name).join(", ")}`}
@@ -227,16 +273,10 @@ export default function DashboardWidget({
       </div>}
 
       {/* Drill-down breadcrumb */}
-      {drillState && (
-        <div style={st.drillBreadcrumb}>
-          <button style={st.drillBreadcrumbBtn} onClick={resetDrill}>All</button>
-          <span style={{ color: "var(--havn-text-secondary)", fontSize: 11 }}>&rsaquo;</span>
-          <span style={{ fontSize: 11, color: "var(--havn-text)", fontWeight: 500 }}>{String(drillState.value)}</span>
-        </div>
-      )}
+      {path}
 
       {/* Content */}
-      <div style={st.content}>
+      <div style={unfiltered.length ? { ...st.content, opacity: 0.55 } : st.content} onDoubleClick={editMode && onEdit ? () => onEdit(saved) : undefined}>
         {isLoading && !hasData && (
           <div style={st.skeleton}>
             <div style={st.skelBar} /><div style={{ ...st.skelBar, width: "60%" }} /><div style={{ ...st.skelBar, width: "80%" }} />
@@ -277,7 +317,8 @@ export default function DashboardWidget({
           </div>
         )}
         {instead && hasData && !hasError && data.rows.length > 0 && <p style={st.instead}>{instead}</p>}
-        {hasData && !hasError && data.rows.length > 0 && <WidgetContent widget={widget} data={data} onPick={readOnly ? undefined : handleChartClick} />}
+        {hasData && !hasError && data.tile?.caveat && <p style={st.instead}>{data.tile.caveat}</p>}
+        {hasData && !hasError && data.rows.length > 0 && <TableTools.Provider value={slot}>{picture}</TableTools.Provider>}
       </div>
 
       {/* Footer — row count + freshness + slow query warning */}
@@ -305,6 +346,7 @@ export default function DashboardWidget({
         <div style={st.widgetFullscreenOverlay}>
           <div style={st.widgetFullscreenHeader}>
             <span style={{ fontSize: 16, fontWeight: 600, color: "var(--havn-text)" }}>{name}</span>
+            <span ref={setWideSlot} style={{ marginLeft: "auto" }} />
             <button
               style={st.widgetFullscreenClose}
               onClick={() => setIsWidgetFullscreen(false)}
@@ -314,13 +356,14 @@ export default function DashboardWidget({
               ×
             </button>
           </div>
+          {path}
           <div style={st.widgetFullscreenContent}>
             {hasData && !hasError && data.rows.length === 0 && (
               <div style={st.center}>
                 <span style={{ opacity: 0.4, fontSize: 14 }}>{widget.config?.emptyStateMessage || "No data available"}</span>
               </div>
             )}
-            {hasData && !hasError && data.rows.length > 0 && <WidgetContent widget={widget} data={data} onPick={readOnly ? undefined : handleChartClick} />}
+            {hasData && !hasError && data.rows.length > 0 && <TableTools.Provider value={wideSlot}>{picture}</TableTools.Provider>}
             {isLoading && !hasData && (
               <div style={st.center}><Waiting /></div>
             )}

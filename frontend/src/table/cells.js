@@ -1,4 +1,5 @@
 import { TYPE_NUMBER, TYPE_DATE, TYPE_BOOL } from "./columnTypes";
+import { periodText } from "../charts/format";
 
 /* ───────────────────────── type helpers ───────────────────────── */
 
@@ -19,6 +20,7 @@ const dateFmtShort = new Intl.DateTimeFormat(undefined, { year: "numeric", month
 
 const MIDNIGHT = /^\d{4}-\d{2}-\d{2}(?:[T ]00:00(?::00(?:\.0+)?)?)?$/;
 const padded = [0, 1, 2].map((n) => new Intl.NumberFormat(undefined, { minimumFractionDigits: n, maximumFractionDigits: 6 }));
+const rounded = Object.fromEntries([2, 4].map((n) => [n, new Intl.NumberFormat(undefined, { minimumFractionDigits: n, maximumFractionDigits: n })]));
 
 /**
  * How the values of a column are written, the same for each: amounts keep their
@@ -37,14 +39,35 @@ export function columnStyle(values, colType) {
   return { digits };
 }
 
-/** A number or its text, in the reader's way of writing them. Text holds more digits than a number can. */
-export const formatNumber = (value, { digits = 0 } = {}) => padded[digits].format(typeof value === "string" ? value.trim() : value);
+const inNorwegian = /^(nb|nn|no)\b/.test(new Intl.DateTimeFormat().resolvedOptions().locale);
+
+/** The language a table writes its cells in. */
+export const cellLocale = inNorwegian ? "nb" : "en";
+
+/**
+ * How a column is written for somebody who reads a report: at most two
+ * decimals, or four for shares below one, and a month as "March 2026".
+ * `grain` is the period the column holds, when it is one.
+ */
+export function reportStyle(values, colType, grain) {
+  const style = columnStyle(values, colType);
+  if (colType === TYPE_DATE && style.days && grain) return { ...style, grain };
+  if (colType !== TYPE_NUMBER || style.digits !== undefined) return style;
+  return { digits: 2, most: values.some((v) => Math.abs(Number(v)) >= 1) ? 2 : 4 };
+}
+
+/** A number or its text, in the reader's way of writing them, or the way `write` has. Text holds more digits than a number can. */
+export const formatNumber = (value, { digits = 0, most, write } = {}) =>
+  write?.(value) || (most ? rounded[most] : padded[digits]).format(typeof value === "string" ? value.trim() : value);
 
 export function formatCell(value, colType, style) {
   if (value === null || value === undefined) return null;
+  const asked = style?.write?.(value);
+  if (asked) return asked;
   if (colType === TYPE_NUMBER && String(value).trim() !== "" && !isNaN(Number(value))) return formatNumber(value, style);
   if (colType === TYPE_DATE) {
     const s = String(value);
+    if (style?.grain) return periodText(inNorwegian ? "nb" : "en", s, style.grain);
     // A day is a day wherever it is read: without a time it would be midnight in Greenwich, and the day before in America.
     const day = !/[T ]/.test(s) || style?.days;
     const d = new Date(day && MIDNIGHT.test(s) ? `${s.slice(0, 10)}T00:00:00` : value);

@@ -1,3 +1,4 @@
+import { many } from "../plural";
 import { useState } from "react";
 import { api } from "../api";
 
@@ -93,7 +94,7 @@ export function useConnectorSetup({ showConfirm, addOutput, onDataChanged, setVi
     const send = (replace) => api.setupConnector(
       selectedType.name, connectionName, configValues,
       selectedResources.length > 0 ? selectedResources : null,
-      connTargetSchema, schedule || null, replace,
+      connTargetSchema, schedule, replace,
     );
     try {
       let result;
@@ -105,7 +106,7 @@ export function useConnectorSetup({ showConfirm, addOutput, onDataChanged, setVi
         if (!(await (showConfirm ? showConfirm("Replace connection", msg, "Replace", true) : confirm(msg)))) return;
         result = await send(true);
       }
-      addOutput("info", `Connector "${result.connection_name}" set up: ${result.tables.length} tables, script: ${result.script_path}`);
+      addOutput("info", `Connector "${result.connection_name}" set up: ${many(result.tables.length, "table")}, script: ${result.script_path}`);
       setHintTrigger("firstConnectorDone", true);
       onDataChanged?.();
       await loadData();

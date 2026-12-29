@@ -108,6 +108,10 @@ class SourceDef:
     requires: dict | None = None
     #: Params the form does not ask for, with the value the simple view uses.
     config: dict = field(default_factory=dict)
+    #: The currency of its amounts, for accounts that are kept in one.
+    currency: str | None = None
+    #: Its rows are invented, for trying havn out.
+    sample: bool = False
 
     def missing_package(self) -> str | None:
         """The package to install before this source works, or None."""
@@ -191,6 +195,8 @@ def _sources() -> dict[str, SourceDef]:
             one_table=bool(raw.get("one_table")),
             requires=raw.get("requires"),
             config=dict(raw.get("config") or {}),
+            currency=raw.get("currency"),
+            sample=bool(raw.get("sample")),
         )
     return out
 

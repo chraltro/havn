@@ -370,6 +370,46 @@ def test_a_new_build_of_the_same_figures_keeps_the_text(shop):
     assert not fresh()
 
 
+def test_a_text_is_kept_when_only_the_way_the_figures_are_told_is_new(shop):
+    """A later version tells the model more, or rounds in another way. The figures are the same, and so is the text."""
+    conn, metrics, root = shop
+    kept = draft(shop).write(Model(said("Det går som før.")), Model(follows))
+    was = json.loads(json.dumps(kept["from"]))
+    dropped = next(k for k, v in was.items() if isinstance(v, list))
+    del was[dropped]
+    old = {**kept, "from": was, "digest": "of another version", "built_at": {"gold.sales": "an earlier build"}}
+
+    def fresh(text):
+        return explain.fresh(conn, answer_of(), metrics, text, USER, project_dir=root, today=date(2026, 12, 26))
+
+    assert fresh(old)
+    # The same facts with another digest are other names.
+    assert not fresh({**old, "from": kept["from"]})
+    # A name in the text is still the one it was, whatever stand-in it gets today.
+    got = draft(shop)
+    first = got.facts["lines"][0]["name"]
+    named = got.write(Model({"sentences": [{"text": f"{first} er størst.", "figures": uses_of(got, first)}]}), Model(follows))
+    assert named["names"]
+    less = {k: v for k, v in json.loads(json.dumps(named["from"])).items() if k != dropped}
+    named = {**named, "from": less, "digest": "of another version", "built_at": {"gold.sales": "an earlier build"}}
+    assert fresh(named)
+    conn.execute("UPDATE gold.sales SET customer = CASE customer WHEN 'Kunde 10' THEN 'Kunde 9' ELSE 'Kunde 10' END "
+                 "WHERE customer IN ('Kunde 9', 'Kunde 10') AND month >= DATE '2026-11-01'")
+    assert not fresh(named)
+    conn.execute("UPDATE gold.sales SET amount = amount * 2")
+    assert not fresh(old)
+
+
+@pytest.mark.parametrize("was, now, same", [
+    ("34,47 %", "34,5 %", True), ("34,5 %", "34,47 %", True), ("34,47 %", "34,6 %", False),
+    ("1 234 567 kr", "1 234 567 kr", True), ("1 234 567 kr", "1 234 568 kr", False), ("1,234", "1,235", False),
+    ("-5 kr", "5 kr", False), ("5 kr", "5 %", False), ("oktober 2026", "november 2026", False),
+    ({"a": "1", "b": "2"}, {"a": "1", "c": "3"}, True), ({"a": "1"}, {"c": "1"}, False), (["1", "2"], ["1"], False),
+])
+def test_figures_are_the_same_when_they_round_to_each_other(was, now, same):
+    assert explain._same_figures(was, now) is same
+
+
 # ---------------------------------------------------------------------------
 # Through the API
 # ---------------------------------------------------------------------------
@@ -428,6 +468,38 @@ def test_a_text_is_written_with_the_answer_and_follows_it(client, provider):  # 
     assert {s["kind"] for s in client.get("/api/simple/home?locale=en").json()["open_sessions"]} <= {"new_question"}
     assert client.post("/api/wizard/sessions", json={"kind": "explain_answer", "locale": "en", "source": "nothing"}).status_code == 404
     assert client.post("/api/wizard/sessions", json={"kind": "explain_answer", "locale": "en"}).status_code == 404
+
+
+def test_a_person_can_write_the_text_and_it_follows_the_same_figures(client, provider):  # noqa: F811
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], explain_answer=[LARGEST])
+    body = build(client)
+    top = max(body["step"]["props"]["table"]["rows"], key=lambda r: r[-1])[0]
+    slug = save(client, body)
+    at = f"/api/simple/answers/{slug}?locale=en"
+    assert client.patch(at, json={"text": f"{top} owes most, and has been called."}).status_code == 200
+    page = client.get(at).json()["explanation"]
+    assert page["text"] == f"{top} owes most, and has been called." and page["own"] is True
+    # A name is kept as the model's is: someone who does not see it on the page does not read it in the text.
+    kept = answers_file(client, slug)
+    assert top not in json.dumps(kept["explanations"])
+    client.post(f"/api/simple/answers/{slug}/check?locale=en")
+    assert client.get(at).json()["explanation"]["own"]
+    query("UPDATE _havn.model_state SET last_run_at = last_run_at + INTERVAL 1 HOUR WHERE model_path = 'gold.wz_revenue_by_customer'")
+    assert client.get(at).json()["explanation"]["own"], "built again with the same figures"
+    query("UPDATE gold.wz_revenue_by_customer SET revenue = revenue + 1000")
+    query("UPDATE _havn.model_state SET last_run_at = last_run_at + INTERVAL 1 HOUR WHERE model_path = 'gold.wz_revenue_by_customer'")
+    assert client.get(at).json()["explanation"] is None
+    # Nothing written is the page's own sentence.
+    client.patch(at, json={"text": "Mine."})
+    assert client.get(at).json()["explanation"]["text"] == "Mine."
+    client.patch(at, json={"text": " "})
+    assert client.get(at).json()["explanation"] is None
+
+
+def answers_file(client, slug) -> dict:
+    from havn.engine.wizard import answers
+
+    return answers.load_checks(client.root, slug)
 
 
 def test_someone_a_policy_limits_gets_the_page_without_the_text(client, provider):  # noqa: F811
@@ -492,3 +564,20 @@ def test_what_moved_a_margin_is_given_as_parts(client, provider):  # noqa: F811
     assert len(made) == 3 and all("direction" in f and f["period"] == "October 2026" for f in made)
     assert "takes a fall for granted" in sent["the_question_is_wrong_about"]
     assert body["step"]["props"]["explanation"]["text"] == text
+
+
+def test_a_month_that_is_not_over_and_goes_beyond_the_highest_is_said(shop):
+    """October is the highest on the page, and the figures of the months that are over do not say so."""
+    got = draft(shop, today=date(2026, 10, 12), spec={"end": "2026-11-01"})
+    assert got.facts["now"][0]["not_over"] is True
+    ends = [f for f in got.figures if ", the highest " in f.what]
+    assert ends and all("not counting oktober 2026, which is higher" in f.what for f in ends)
+    assert all("not counting" not in f.what for f in got.figures if ", the lowest " in f.what)
+    best = Sentence(f"Det høyeste var {ends[0].value}.", [ends[0].id])
+    assert any("oktober 2026, which is higher than that" in w for w in explain.plain_check(best, got.figures, "nb"))
+    best.text = f"Av månedene som er over, var det høyeste {ends[0].value}."
+    assert explain.plain_check(best, got.figures, "nb") == []
+
+
+def test_the_highest_needs_no_more_words_when_nothing_is_higher(shop):
+    assert not any("not counting" in f.what for f in draft(shop, today=date(2026, 12, 25)).figures if f.what.startswith("sales, the highest of all"))

@@ -5,7 +5,7 @@ import { api } from "../api";
 const EMPTY = {};
 
 /** Runs and table snapshots for rewind mode, and the one the slider points at. */
-export function useRewind({ rewindMode }) {
+export function useRewind({ rewindMode, before }) {
   // Rewind state
   const [runs, setRuns] = useState([]);
   const [snapshots, setSnapshots] = useState([]);
@@ -25,12 +25,14 @@ export function useRewind({ rewindMode }) {
       if (cancelled) return;
       setRuns(r);
       setSnapshots(s);
-      if (r.length > 0) setSliderIndex(0);
+      // Newest first. Asked for the way back from a run, it is the last good one before it.
+      const good = before ? r.findIndex((run) => run.status === "success" && new Date(run.started_at).getTime() < before) : -1;
+      if (r.length > 0) setSliderIndex(Math.max(good, 0));
     }).catch((e) => {
       if (!cancelled) setRewindError(e.message || "Request failed");
     });
     return () => { cancelled = true; };
-  }, [rewindMode, rewindReload]);
+  }, [rewindMode, rewindReload, before]);
 
   // Index snapshots by run_id -> model_name
   const snapshotsByRun = useMemo(() => {

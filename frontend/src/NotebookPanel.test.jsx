@@ -11,6 +11,8 @@ vi.mock("@monaco-editor/react", async () => {
   };
 });
 
+vi.mock("./shell/FileCompare", () => ({ default: ({ disk }) => disk }));
+
 vi.mock("./api", () => ({
   api: {
     listNotebooks: vi.fn(),
@@ -164,5 +166,19 @@ describe("unsaved edits", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved"));
     expect(hasUnsavedNotebooks()).toBe(false);
+  });
+});
+
+describe("a notebook that changed on disk", () => {
+  it("is not written over before both versions are shown", async () => {
+    api.getNotebook.mockResolvedValue({ ...NOTEBOOK, file_hash: "h1" });
+    const [editorA] = await openNotebook();
+    fireEvent.change(editorA, { target: { value: "SELECT 10" } });
+    api.saveNotebook.mockRejectedValueOnce(Object.assign(new Error("changed"), { status: 409 }));
+    api.getNotebook.mockResolvedValue({ ...NOTEBOOK, file_hash: "h2" });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Overwrite with mine" }));
+    await waitFor(() => expect(api.saveNotebook).toHaveBeenCalledTimes(2));
+    expect(api.saveNotebook.mock.calls.map((c) => c[2])).toEqual(["h1", "h2"]);
   });
 });

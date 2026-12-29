@@ -52,6 +52,8 @@ from typing import Any, Callable
 
 import duckdb
 
+from havn.clock import to_store
+
 from .capture import iter_nodes
 from .store import _fetch, ensure_perf_tables, latest_builds, local_now, recent_histories
 
@@ -827,7 +829,7 @@ def compute_advice(
             state = states.get((item.model, item.rule))
             if state:
                 until = state.get("until")
-                until_dt = datetime.fromisoformat(until) if isinstance(until, str) and until else None
+                until_dt = to_store(until)
                 if state["status"] == "dismissed":
                     item.status = "dismissed"
                 elif state["status"] == "snoozed" and until_dt and until_dt > now:

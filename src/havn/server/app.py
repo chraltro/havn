@@ -241,10 +241,12 @@ async def simple_only_lock(request, call_next):
     from starlette.responses import JSONResponse
 
     from havn.engine.wizard.access import is_simple_only, simple_only_may_open
-    from havn.server import agent_access
+    from havn.server import agent_access, view_as
     from havn.server.deps import _get_auth_enabled, _get_user
 
     path = request.scope["path"]
+    if view_as.asked(request) and path.startswith("/api/") and not view_as.may_open(request.method, path):
+        return JSONResponse(status_code=403, content={"detail": view_as.CLOSED})
     if agent_access.bearer(request) and not agent_access.may_open(request.method, path):
         return JSONResponse(status_code=403, content={
             "detail": "The assistant cannot open this address. It can read tables, models, metrics, lineage and "
@@ -349,8 +351,12 @@ _checkpoint_running = False
 _CHECKPOINT_INTERVAL = 60  # seconds between checkpoints
 
 
-def _force_checkpoint() -> None:
-    """Run FORCE CHECKPOINT on a cursor of the shared write connection.
+def _checkpoint_when_idle() -> None:
+    """Checkpoint on a cursor of the shared write connection, if nothing else is running.
+
+    Not FORCE: that waits for every query that runs, and until it is done nobody
+    else can start one. While something runs DuckDB refuses, and the next one a
+    minute later gets the chance.
 
     Uses deps.background_write_cursor(), so a connection reset (environment
     switch, backup restore, branch switch, database settings) cannot close
@@ -362,7 +368,7 @@ def _force_checkpoint() -> None:
     with background_write_cursor() as cur:
         if cur is None:
             return
-        cur.execute("FORCE CHECKPOINT")
+        cur.execute("CHECKPOINT")
 
 
 def _run_checkpoint() -> None:
@@ -371,7 +377,7 @@ def _run_checkpoint() -> None:
     from havn.server.deps import checkpoint_finished
 
     try:
-        _force_checkpoint()
+        _checkpoint_when_idle()
     except Exception as e:
         logger.debug("Periodic checkpoint skipped: %s", e)
     finally:
@@ -413,7 +419,7 @@ def _maybe_start_checkpoint() -> bool:
 
 @app.middleware("http")
 async def memory_management_middleware(request, call_next):
-    """Periodically force DuckDB to release buffer memory, off the request path.
+    """Periodically have DuckDB release buffer memory, off the request path.
 
     Request activity sets the cadence (at most one checkpoint a minute); the
     checkpoint runs on its own thread, one at a time, so no response waits.
@@ -466,6 +472,12 @@ async def branch_switch_middleware(request, call_next):
             return await call_next(request)
     finally:
         request_finished()
+
+
+# Last added, so outermost: it must be the one that reads from the connection.
+from havn.server.disconnect import StopReadsWhenClientLeaves  # noqa: E402
+
+app.add_middleware(StopReadsWhenClientLeaves)
 
 # ---------------------------------------------------------------------------
 # Include all route modules
@@ -527,11 +539,15 @@ from havn.server.routes.wizard import router as wizard_router  # noqa: E402
 from havn.server.routes.simple import router as simple_router  # noqa: E402
 from havn.server.routes.simple_dashboards import router as simple_dashboards_router  # noqa: E402
 from havn.server.routes.simple_exports import router as simple_exports_router  # noqa: E402
+from havn.server.routes.simple_links import router as simple_links_router  # noqa: E402
+from havn.server.routes.simple_moved import router as simple_moved_router  # noqa: E402
 from havn.server.routes.simple_reports import router as simple_reports_router  # noqa: E402
 from havn.server.routes.bi import router as bi_router  # noqa: E402
 from havn.server.routes.odata import router as odata_router  # noqa: E402
+from havn.server.routes.command_line import router as command_line_router  # noqa: E402
 
 app.include_router(auth_router)
+app.include_router(command_line_router)
 app.include_router(files_router)
 app.include_router(models_router)
 app.include_router(bind_router)
@@ -581,6 +597,8 @@ app.include_router(wizard_router)
 app.include_router(simple_router)
 app.include_router(simple_dashboards_router)
 app.include_router(simple_exports_router)
+app.include_router(simple_links_router)
+app.include_router(simple_moved_router)
 app.include_router(simple_reports_router)
 app.include_router(bi_router)
 app.include_router(odata_router)

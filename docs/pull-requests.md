@@ -31,15 +31,15 @@ Options:
 | `--branch, -b` | required | The PR's source branch (head) |
 | `--title, -t` | required | Short title |
 | `--description, -d` | `""` | Longer description |
-| `--base` | `"main"` | Branch to merge into |
-| `--author, -a` | `"local"` | Author name |
+| `--base` | `main`, or `master` | Branch to merge into |
+| `--author, -a` | your name in Git | Author name |
 | `--no-approval` | off | Skip the approval requirement |
 
 After creation, commit and push `.havn/prs/<id>.json` to share the PR with teammates.
 
 ### Via Web UI
 
-Open the **Git** tab (under **Build**), choose **Reviews** and click **+ New PR**.
+Open the **Git** tab (under **Build**), choose **Reviews** and click **+ New PR**. The branch you are on and the default branch are filled in, and the author is whoever is signed in. The list there opens each PR on the **Ship** page, which is where it is read, commented, approved and merged.
 
 ## Building a PR
 
@@ -72,6 +72,8 @@ Data diff:
 The worktree directory (`.havn/pr-build/`) is gitignored. It is always cleaned up after the build, even on failure.
 
 ## Reviewing a PR
+
+The **Ship** page shows the models a change touches, how the data moves, and every changed line, side by side or in one column. Click a line number to comment on that line. A comment made before the branch got new commits is shown at the top of its file, as one about an earlier version.
 
 ### Listing and Showing
 
@@ -109,7 +111,7 @@ havn pr review <pr-id>
 havn pr review <pr-id> --ai | claude
 ```
 
-In the web UI, click the **AI Review** button on any PR. The prompt goes to the agent in the sidebar, and its answer stays there. Copy what you want to keep into a comment.
+In the web UI, click **AI review** on the Ship page. The prompt goes to the agent in the sidebar. When it has answered, **Post as comments on the change** keeps the answer there, each remark at the line it is about. Nothing is kept before you press it, since everybody who can see the PR can read its comments.
 
 ### File Diff
 
@@ -117,7 +119,7 @@ In the web UI, click the **AI Review** button on any PR. The prompt goes to the 
 havn pr diff <pr-id>
 ```
 
-Shows the list of files changed between the PR branch and its base branch.
+Shows the list of files changed between the PR branch and its base branch. `--lines` shows what changes in them.
 
 ## Merging a PR
 
@@ -138,6 +140,12 @@ If all checks pass:
 - A pre-merge version snapshot is created (see [Versioning](versioning.md)) for rollback.
 - `git merge` runs and produces a merge commit.
 - The PR status is set to `merged`.
+
+### Undoing a merge
+
+**Undo merge** on the Ship page, or `havn pr undo <pr-id>`, takes the change out of the base branch again with a commit that reverts the merge. What was committed after it stays. If the same lines have changed since, nothing is done and you are told which files. Like the merge, it changes the code and not the tables, so deploy or build afterwards.
+
+Any other commit can be undone the same way under **Build > Git > History**, where each commit opens with its lines.
 
 ### Can-Merge Check
 
@@ -162,7 +170,7 @@ The **Reviews** page of the **Git** tab (under **Build**) shows all PRs with:
 
 Click a PR row to expand the comment thread, build diff, and action buttons (Approve, Request changes, Build, AI Review, Merge, Close).
 
-If the project is not yet a git repository, both the **Status** and **Reviews** sub-tabs show an **Initialize git** button.
+If the project is not yet a git repository, both the **Status** and **Reviews** sub-tabs show an **Initialize git** button. It makes the repository and a first commit, without passwords, warehouses, the `data/` folder and files over 2 MB. `havn init` does the same for a new project.
 
 **Ship** is the page to merge from. For the selected change it draws the changed models and everything downstream of them, shows the build and which tables' data differ, and lists what merging still needs. If the project defines metrics, the build also shows how each affected metric moves. After a merge, **Deploy** builds the base branch in an environment; see [Environments](environments.md#deploying-to-an-environment).
 

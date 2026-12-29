@@ -24,7 +24,8 @@ from havn.engine.semantic import (
     compile_metric,
 )
 
-MAX_METRICS = 5
+#: An ordinary income statement, with its sums and shares, fits in one answer.
+MAX_METRICS = 12
 
 _DATE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$"
@@ -271,7 +272,8 @@ def compile_spec(spec: QuerySpec, metrics: dict[str, MetricDef]) -> str:
     A single metric compiles exactly as ``havn metrics query`` would. Several
     metrics are compiled one by one with the same dimensions, grain, filters
     and range, then joined on those keys with FULL OUTER JOIN, so a region
-    that has revenue but no refunds still shows up.
+    that has revenue but no refunds still shows up. Rows without a value for a
+    key belong together too, so the keys are compared with IS NOT DISTINCT FROM.
     """
     if not spec.metrics:
         raise SemanticError("no metric chosen")
@@ -308,12 +310,16 @@ def compile_spec(spec: QuerySpec, metrics: dict[str, MetricDef]) -> str:
         indented = "\n".join("    " + line for line in inner.splitlines())
         ctes.append(f"{_q('m_' + m.name)} AS (\n{indented}\n)")
 
-    select_cols = [_q(k) for k in keys] + [_q(m.name) for m in chosen]
+    def key(name: str, joined: list[MetricDef]) -> str:
+        found = [f"{_q('m_' + m.name)}.{_q(name)}" for m in joined]
+        return found[0] if len(found) == 1 else f"COALESCE({', '.join(found)})"
+
+    select_cols = [f"{key(k, chosen)} AS {_q(k)}" for k in keys] + [_q(m.name) for m in chosen]
     from_clause = _q("m_" + chosen[0].name)
-    for m in chosen[1:]:
+    for i, m in enumerate(chosen[1:], 1):
         if keys:
-            using = ", ".join(_q(k) for k in keys)
-            from_clause += f"\nFULL OUTER JOIN {_q('m_' + m.name)} USING ({using})"
+            same = " AND ".join(f"{key(k, chosen[:i])} IS NOT DISTINCT FROM {key(k, [m])}" for k in keys)
+            from_clause += f"\nFULL OUTER JOIN {_q('m_' + m.name)} ON {same}"
         else:
             from_clause += f"\nCROSS JOIN {_q('m_' + m.name)}"
 

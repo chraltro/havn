@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from havn.console import HavnConsole
@@ -10,6 +11,7 @@ from rich.table import Table
 from havn.engine.sql_analysis import _META_PREFIXES, strip_config_comments
 
 console = HavnConsole()
+logger = logging.getLogger("havn.lint")
 
 PACKAGES_DIRNAME = "havn_packages"
 
@@ -135,6 +137,115 @@ _CORRECTNESS_RULES = [
     "CV12",  # control flow correctness
 ]
 
+#: Words DuckDB knows that are also what a date column is called in every warehouse. RF04 lets them be names,
+#: unless the project's own .sqlfluff lists the words it lets through.
+_DATE_WORDS = ["date", "day", "week", "month", "quarter", "year", "hour", "minute", "second", "timestamp", "time"]
+
+#: What a fix may change in SQL havn has written itself: spaces, line breaks, capitals, AS and quotes nothing needs.
+_TIDY_RULES = ["LT01", "LT02", "LT04", "LT06", "LT07", "LT08", "LT09", "LT10", "LT11", "LT12", "LT13",
+               "CP01", "CP03", "CP04", "CP05", "AL01", "RF06"]
+
+
+def _project_linter(project_dir: Path, dialect: str, rules: list[str] | None, style: bool):
+    """The linter with the project's own rules: ``.sqlfluff`` if it is there, else havn's."""
+    # Import here to avoid hard dependency at module level
+    from sqlfluff.core import FluffConfig, Linter
+
+    if (project_dir / ".sqlfluff").exists():
+        overrides: dict = {}
+        if rules:
+            overrides["rules"] = ",".join(rules)
+        config = FluffConfig.from_path(path=str(project_dir), overrides=overrides or None)
+        # The file havn writes leaves rules out and names none to run. That must
+        # not turn on every layout rule; a file that says `rules = ...` decides.
+        if not rules and not style and str(config.get("rules") or "").lower() in ("", "none", "all"):
+            config = FluffConfig.from_path(
+                path=str(project_dir), overrides={"rules": ",".join(_CORRECTNESS_RULES)})
+    else:
+        config_kwargs: dict = {"dialect": dialect}
+        if rules:
+            config_kwargs["rules"] = rules
+        elif not style:
+            # Default: correctness-only. Pass the rule allow-list so SQLFluff
+            # skips evaluating layout/naming/capitalisation rules entirely.
+            config_kwargs["rules"] = _CORRECTNESS_RULES
+        # else: style=True and no explicit rules -> use SQLFluff full default.
+        config = FluffConfig.from_kwargs(**config_kwargs)
+    own = (project_dir / ".sqlfluff").read_text(encoding="utf-8", errors="replace") if (project_dir / ".sqlfluff").exists() else ""
+    if "implicit_indents" not in own:
+        # Refused, `JOIN x AS y ON a = b` with an AND on the next line is broken in the middle of the join.
+        config.set_value(["indentation", "implicit_indents"], "allow")
+    keywords = ["rules", "references.keywords", "ignore_words"]
+    if not config.get(keywords[2], section=keywords[:2]):
+        config.set_value(keywords, ",".join(_DATE_WORDS))
+    return Linter(config=config)
+
+
+def _fixed(linter, sql: str) -> tuple[str, int]:
+    """The file after a fix, and how many issues that takes away.
+
+    The directive header is set aside and joined back on afterwards rather
+    than blanked, because fixing rewrites the SQL.
+    """
+    lines = sql.split("\n")
+    header_count = _header_line_count(lines)
+    body = "\n".join(lines[header_count:])
+    before = len(linter.lint_string(body).get_violations())
+    fixed_sql = body
+    # One fix can make room for another; the next save must not find more to do.
+    for _ in range(4):
+        again, changed = linter.lint_string(fixed_sql, fix=True).fix_string()
+        if not changed or again == fixed_sql:
+            break
+        fixed_sql = again
+    if fixed_sql == body:
+        return sql, 0
+    return _rejoin_header(lines, header_count, fixed_sql), before - len(linter.lint_string(fixed_sql).get_violations())
+
+
+def fixed_text(sql: str, project_dir: Path, dialect: str = "duckdb", rules: list[str] | None = None) -> str:
+    """``sql`` with its style set right by the project's rules, or by ``rules`` alone. Writes nothing."""
+    return _fixed(_project_linter(project_dir, dialect, rules, True), sql)[0]
+
+
+def tidied(sql: str, project_dir: Path, dialect: str = "duckdb") -> str:
+    """``sql`` in the style of the project's own ``.sqlfluff``. As it was, when there is no such file or when the
+    tidied text would not be the same query."""
+    if not (project_dir / ".sqlfluff").exists():
+        return sql
+    try:
+        after = fixed_text(sql, project_dir, dialect, _TIDY_RULES)
+        return after if _same_query(sql, after) else sql
+    except Exception:
+        logger.warning("SQL havn wrote could not be tidied", exc_info=True)
+        return sql
+
+
+def _same_query(one: str, other: str) -> bool:
+    import sqlglot
+    from sqlglot import exp
+
+    def read(sql: str) -> str:
+        tree = sqlglot.parse_one(strip_config_comments(sql), dialect="duckdb")
+        for name in tree.find_all(exp.Identifier):
+            name.set("quoted", False)
+        return tree.sql(dialect="duckdb", comments=False)
+
+    return read(one) == read(other)
+
+
+def lint_fixes(transform_dir: Path, dialect: str = "duckdb", rules: list[str] | None = None) -> list[dict]:
+    """What a fix would change, without changing it: ``[{path, before, after}]``."""
+    _refuse_fixing_packages(transform_dir)
+    linter = _project_linter(transform_dir.parent, dialect, rules, False)
+    changes = []
+    for sql_file in sorted(transform_dir.rglob("*.sql")):
+        before = sql_file.read_text(encoding="utf-8")
+        after, _ = _fixed(linter, before)
+        if after != before:
+            changes.append({"path": sql_file.relative_to(transform_dir.parent).as_posix(), "before": before, "after": after})
+    return changes
+
 
 def lint(
     transform_dir: Path,
@@ -157,9 +268,6 @@ def lint(
     Returns:
         Tuple of (violation_count, violations_list, fixed_count)
     """
-    # Import here to avoid hard dependency at module level
-    from sqlfluff.core import FluffConfig, Linter
-
     if fix:
         _refuse_fixing_packages(transform_dir)
 
@@ -168,31 +276,7 @@ def lint(
         console.print("[yellow]No SQL files found in transform/[/yellow]")
         return 0, [], 0
 
-    # Use .sqlfluff config file from project root if it exists,
-    # falling back to kwargs-based config
-    project_dir = transform_dir.parent
-    sqlfluff_file = project_dir / ".sqlfluff"
-    if sqlfluff_file.exists():
-        overrides: dict = {}
-        if rules:
-            overrides["rules"] = ",".join(rules)
-        config = FluffConfig.from_path(path=str(project_dir), overrides=overrides or None)
-        # The file havn writes leaves rules out and names none to run. That must
-        # not turn on every layout rule; a file that says `rules = ...` decides.
-        if not rules and not style and str(config.get("rules") or "").lower() in ("", "none", "all"):
-            config = FluffConfig.from_path(
-                path=str(project_dir), overrides={"rules": ",".join(_CORRECTNESS_RULES)})
-    else:
-        config_kwargs: dict = {"dialect": dialect}
-        if rules:
-            config_kwargs["rules"] = rules
-        elif not style:
-            # Default: correctness-only. Pass the rule allow-list so SQLFluff
-            # skips evaluating layout/naming/capitalisation rules entirely.
-            config_kwargs["rules"] = _CORRECTNESS_RULES
-        # else: style=True and no explicit rules -> use SQLFluff full default.
-        config = FluffConfig.from_kwargs(**config_kwargs)
-    linter = Linter(config=config)
+    linter = _project_linter(transform_dir.parent, dialect, rules, style)
 
     all_violations: list[dict] = []
     total_fixed = 0
@@ -201,20 +285,11 @@ def lint(
         sql = sql_file.read_text(encoding="utf-8")
 
         if fix:
-            # Fixing rewrites the SQL, so the directive header is set aside
-            # and joined back on afterwards rather than blanked.
-            lines = sql.split("\n")
-            header_count = _header_line_count(lines)
-            body = "\n".join(lines[header_count:])
-            fix_result = linter.lint_string(body, fix=True)
-            violations_before = len(fix_result.get_violations())
-            fixed_sql, changed = fix_result.fix_string()
-            if changed:
-                sql = _rejoin_header(lines, header_count, fixed_sql)
+            fixed_sql, gone = _fixed(linter, sql)
+            if fixed_sql != sql:
+                sql = fixed_sql
                 sql_file.write_text(sql, encoding="utf-8")
-                total_fixed += violations_before - len(
-                    linter.lint_string(fixed_sql).get_violations()
-                )
+                total_fixed += gone
 
         result = linter.lint_string(_lint_text(sql))
 
@@ -245,50 +320,26 @@ def lint_file(
 
     If content is provided, lint that instead of reading from disk.
     When fix=True and content is provided, the fixed content is written to disk.
+    What is reported is the same as `havn lint` reports. A fix sets the layout and
+    the capitals right too, since it is also "Format SQL" in the editor.
 
     Returns:
         Tuple of (violation_count, violations_list, fixed_count, file_content)
         file_content is the (possibly fixed) SQL content.
     """
-    from sqlfluff.core import FluffConfig, Linter
-
     if fix:
         _refuse_fixing_packages(sql_file)
 
-    sqlfluff_file = project_dir / ".sqlfluff"
-    if sqlfluff_file.exists():
-        overrides: dict = {}
-        if rules:
-            overrides["rules"] = ",".join(rules)
-        config = FluffConfig.from_path(path=str(project_dir), overrides=overrides or None)
-    else:
-        config_kwargs: dict = {"dialect": dialect}
-        if rules:
-            config_kwargs["rules"] = rules
-        elif not style:
-            config_kwargs["rules"] = _CORRECTNESS_RULES
-        config = FluffConfig.from_kwargs(**config_kwargs)
-    linter = Linter(config=config)
+    linter = _project_linter(project_dir, dialect, rules, style)
 
-    sql = content if content is not None else sql_file.read_text(encoding="utf-8")
+    final_content = content if content is not None else sql_file.read_text(encoding="utf-8")
     total_fixed = 0
-    final_content = sql
 
     if fix:
-        # Only the leading header is set aside for the round-trip; the rest of
-        # the file is what SQLFluff rewrites.
-        lines = sql.split("\n")
-        header_count = _header_line_count(lines)
-        body = "\n".join(lines[header_count:])
-        fix_result = linter.lint_string(body, fix=True)
-        violations_before = len(fix_result.get_violations())
-        fixed_sql, changed = fix_result.fix_string()
-        if changed:
-            final_content = _rejoin_header(lines, header_count, fixed_sql)
+        fixed_sql, total_fixed = _fixed(_project_linter(project_dir, dialect, rules, True), final_content)
+        if fixed_sql != final_content:
+            final_content = fixed_sql
             sql_file.write_text(final_content, encoding="utf-8")
-            total_fixed = violations_before - len(
-                linter.lint_string(fixed_sql).get_violations()
-            )
 
     result = linter.lint_string(_lint_text(final_content))
 

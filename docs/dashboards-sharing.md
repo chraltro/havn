@@ -26,7 +26,7 @@ saved chart looks the same in all of them.
   series. They change with the light and dark theme.
 * **Text size** in the style panel of the widget editor makes the text of a
   chart small or large: the axes, the numbers at the marks, the legend and the
-  names beside lying bars. Figures and tables keep their size.
+  names beside lying bars. A KPI card has its own. Tables keep their size.
 * **Export chart** on the query page saves a PNG or an SVG in the colours of
   the theme.
 
@@ -35,6 +35,38 @@ own; see [Scheduled reports](#scheduled-reports).
 
 The widget editor is in English. For someone who has chosen Norwegian in the
 simple view it is in Norwegian.
+
+**Numbers and dates** are written the same way for a chart, a KPI card and a
+column of a table. Choose a ready format, a currency or a percentage, or "A pattern
+of your own" as in a spreadsheet: `#,##0.0`, `0%`, `#,##0;(#,##0)`. "Shown in"
+writes numbers in thousands, millions or billions and says so in the title, unless
+the title does already. A date can be spelled out: `DD.MM.YYYY`, `MMMM YYYY`,
+`Q YYYY`. A table has this under "Format of the columns".
+
+**Colours stay with their names.** When you save a chart, the names it shows keep
+their colours, also when a filter takes some of them away. Where each bar has a
+name and one number, "All bars" sets one colour, and single bars can have their own.
+
+**The legend** can stand above, below or beside the chart, and shows every name.
+"Data Labels" can put numbers on some of the series only. "Box at the pointer"
+decides what it says at a mark, and can hold columns that are not drawn.
+
+**A KPI card** has a size, a position, a background and a colour of its own. "Lower
+is better" makes a rise red and a fall green.
+
+**A waterfall** starts from the ground with a first bar that is called a total
+or a result, and ends on one the same way. Tick others under "Show as a total" in
+the widget editor, such as gross profit in the middle of a bridge.
+
+**A note** can be plain text on the page: "Without a box around it", with a size,
+a colour and a place of its own. A picture can stand without a box too.
+
+**Click filters add up.** Press March in one chart and a customer in another, and
+the rest shows that customer in March. Each has its own button in the filter bar to
+let go of.
+
+**The colours of a rule** in a table are the ones you pick, one behind the number
+and one for the number itself.
 
 ## The address of a dashboard
 
@@ -137,6 +169,22 @@ The page shows **Data as of**: the oldest last-build time
 is as fresh as its stalest input.
 
 On a phone the widgets stack in reading order, with KPI tiles two to a row.
+
+### See it as somebody else first
+
+An administrator opens **View as...** in the menu of a dashboard and chooses a
+person, or anybody with a role. The page opens in a new tab with the rows and
+the values that person gets, as the simple view shows it. A line at the top says
+whom you look as, and **End** makes you yourself again. **Settings, Governance,
+Preview as user** opens the whole simple view the same way.
+
+Nothing can be started or changed on the way, and only the pages of the simple
+view that are read are open. What the person saw last, and the work they have
+begun, are not touched and not shown. The audit log keeps who looked as whom.
+
+A program can do the same with an administrator's token and the header
+`X-Havn-View-As: user:kari` or `role:viewer` on a GET request under
+`/api/simple/`.
 
 ## Embedding
 

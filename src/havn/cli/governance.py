@@ -9,6 +9,7 @@ import typer
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
 
 
 def _open(project_dir: Optional[Path], env: Optional[str]):
@@ -25,6 +26,7 @@ def _open(project_dir: Optional[Path], env: Optional[str]):
 
 
 @app.command("pii")
+@through_server()
 def pii(
     relation: Annotated[Optional[str], typer.Argument(help="Only this schema.table")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
@@ -74,6 +76,7 @@ def pii(
 
 
 @app.command("rls")
+@through_server()
 def rls(
     action: Annotated[str, typer.Argument(help="Action: list, add, remove")],
     table_name: Annotated[Optional[str], typer.Option("--table", "-t", help="schema.table")] = None,
@@ -93,6 +96,7 @@ def rls(
         havn rls add -t silver.customers -f "region = havn_attr('region')" --roles viewer,editor
         havn rls remove --id <policy-id>
     """
+    from havn.engine.audit import log_from_command_line
     from havn.engine.masking import missing_target
     from havn.engine.row_policies import (
         create_row_policy,
@@ -136,6 +140,7 @@ def rls(
             except ValueError as e:
                 console.print(f"[red]{e}[/red]")
                 raise typer.Exit(1)
+            log_from_command_line(conn, "row_policy_create", f"{schema}.{rel}", f"filter={p['filter_sql'][:200]}")
             console.print(f"[green]Row policy created[/green] {p['id']}")
             missing = missing_target(conn, schema, rel)
             if missing:
@@ -144,10 +149,12 @@ def rls(
             if not policy_id:
                 console.print("[red]remove needs --id[/red]")
                 raise typer.Exit(1)
-            matches = [p["id"] for p in load_row_policies(conn) if p["id"].startswith(policy_id)]
-            if len(matches) != 1 or not delete_row_policy(conn, matches[0]):
+            matches = [p for p in load_row_policies(conn) if p["id"].startswith(policy_id)]
+            if len(matches) != 1 or not delete_row_policy(conn, matches[0]["id"]):
                 console.print(f"[red]No single row policy matches {policy_id}[/red]")
                 raise typer.Exit(1)
+            gone = matches[0]
+            log_from_command_line(conn, "row_policy_delete", f"{gone['schema_name']}.{gone['table_name']}", f"was filter={gone['filter_sql'][:200]}")
             console.print("[green]Row policy removed[/green]")
         else:
             console.print(f"[red]Unknown action {action}: use list, add or remove[/red]")

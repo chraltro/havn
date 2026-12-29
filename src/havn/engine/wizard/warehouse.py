@@ -46,6 +46,11 @@ def columns_of(conn, schema: str, table: str) -> list[tuple[str, str]]:
     return [(str(c), str(t)) for c, t in rows]
 
 
+def widgets_as_text(conn) -> list[tuple]:
+    """Every tile of every dashboard as one JSON text, to see what is named in them."""
+    return conn.execute("SELECT to_json(w) FROM _havn.dashboard_widgets w").fetchall()
+
+
 def source_columns(conn) -> dict[str, set[str]]:
     """``schema.table`` to column names, in lower case, for every bronze and landing relation."""
     rows = conn.execute(
@@ -83,6 +88,12 @@ def row_count(conn, schema: str, table: str) -> int:
     return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)}").fetchall()[0][0])
 
 
+def is_unique(conn, schema: str, table: str, column: str) -> bool:
+    """Whether ``column`` names each row of the table: every value once, and none missing."""
+    row = conn.execute(f"SELECT COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT {_q(column)}) FROM {_q(schema)}.{_q(table)}").fetchall()[0]
+    return bool(row[0])
+
+
 def match_counts(conn, column: tuple[str, str, str], reference: tuple[str, str, str], digits: bool) -> tuple[int, int]:
     """How many distinct values of ``column`` are in ``reference``, and how many there are.
 
@@ -97,6 +108,26 @@ def match_counts(conn, column: tuple[str, str, str], reference: tuple[str, str, 
     found, total = conn.execute(
         f"SELECT count(r.k), count(*) FROM ({keys(*column)}) c LEFT JOIN ({keys(*reference)}) r USING (k)"
     ).fetchall()[0]
+    return int(found), int(total)
+
+
+def distinct_count(conn, relation: str, columns: list[str], where: str = "true") -> int:
+    """How many different rows ``columns``, as SQL over ``t``, have in ``relation``, which is quoted already."""
+    return int(conn.execute(
+        f"SELECT count(*) FROM (SELECT DISTINCT {', '.join(columns)} FROM {relation} AS t WHERE {where})").fetchall()[0][0])
+
+
+def paired_counts(conn, a: str, b: str, on: str, conditions: list[str]) -> list[int]:
+    """How many pairs of rows of ``a`` and ``b`` belong together, and for how many of them each condition holds."""
+    counted = ["count(*)", *(f"count(*) FILTER ({c})" for c in conditions)]
+    return [int(n) for n in conn.execute(f"SELECT {', '.join(counted)} FROM {a} AS a JOIN {b} AS b ON {on}").fetchall()[0]]
+
+
+def values_found(conn, a: str, column: str, b: str, other: str) -> tuple[int, int]:
+    """How many of the different values of ``column`` in ``a`` are in ``other`` in ``b``, and how many there are."""
+    found, total = conn.execute(
+        f"SELECT count(*) FILTER (v IN (SELECT {other} FROM {b} AS b)), count(*) "
+        f"FROM (SELECT DISTINCT {column} AS v FROM {a} AS a)").fetchall()[0]
     return int(found), int(total)
 
 
@@ -365,3 +396,42 @@ def usage_rows(rows: list, *, by_day: bool = False) -> list[dict]:
             out.append({"model": r[0], "calls": r[1], "input_tokens": int(r[2]),
                         "output_tokens": int(r[3]), "estimated": bool(r[4])})
     return out
+
+
+@contextmanager
+def aside(table: str, columns: list[dict]):
+    """An empty ``main.table`` with ``columns`` in a database of its own, in memory and gone after the block."""
+    db = duckdb.connect(":memory:")
+    try:
+        made = ", ".join(f'"{c["name"]}" {c["sql"]}' for c in columns)
+        db.execute(f'CREATE TABLE main."{table}" ({made})')
+        yield db
+    finally:
+        db.close()
+
+
+# --- Which numbers of an answer each person has seen (moved.py) -------------
+
+
+def seen_numbers(conn, username: str, slug: str) -> tuple | None:
+    """``(numbers, seen_at, before, before_at, moved_at)`` as they were kept, or None."""
+    rows = conn.execute(
+        "SELECT numbers, seen_at, before, before_at, moved_at FROM _havn.numbers_seen WHERE username = ? AND slug = ?",
+        [username, slug]).fetchall()
+    return rows[0] if rows else None
+
+
+def keep_seen_numbers(conn, username: str, slug: str, kept: tuple) -> None:
+    changed = conn.execute(
+        "UPDATE _havn.numbers_seen SET numbers = ?, seen_at = ?, before = ?, before_at = ?, moved_at = ? "
+        "WHERE username = ? AND slug = ? RETURNING 1", [*kept, username, slug]).fetchall()
+    if not changed:
+        conn.execute("INSERT INTO _havn.numbers_seen (username, slug, numbers, seen_at, before, before_at, moved_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)", [username, slug, *kept])
+
+
+def forget_seen_numbers(conn, slugs: list[str], *, but_keep: bool = False) -> None:
+    """Forget what everybody has seen of ``slugs``, or with ``but_keep`` of every answer that is not one of them."""
+    which = "NOT list_contains(?, slug)" if but_keep else "list_contains(?, slug)"
+    if conn.execute(f"SELECT 1 FROM _havn.numbers_seen WHERE {which} LIMIT 1", [slugs]).fetchall():
+        conn.execute(f"DELETE FROM _havn.numbers_seen WHERE {which}", [slugs])

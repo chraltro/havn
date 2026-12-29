@@ -9,9 +9,12 @@ import typer
 from rich.table import Table
 
 from havn.cli import _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.clock import said
 
 
 @app.command()
+@through_server()
 def version(
     action: Annotated[str, typer.Argument(help="Action: create, list, diff, restore, timeline, cleanup")] = "list",
     version_id: Annotated[Optional[str], typer.Option("--id", "-i", help="Version ID (for diff, restore, timeline)")] = None,
@@ -76,7 +79,7 @@ def version(
             for v in versions:
                 tbl.add_row(
                     v["version_id"],
-                    v["created_at"][:19],
+                    said(v["created_at"]),
                     v["trigger"],
                     str(v["table_count"]),
                     f"{v['total_rows']:,}",
@@ -124,6 +127,7 @@ def version(
                 console.print(f"[red]{result['error']}[/red]")
                 raise typer.Exit(1)
             console.print(f"[green]Restored {result['tables_restored']} table(s) from {version_id}[/green]")
+            console.print("[yellow]The next build writes over the models among them. `havn restore` puts back one model and holds it.[/yellow]")
             for d in result["details"]:
                 status = "[green]ok[/green]" if d["status"] == "success" else "[red]fail[/red]"
                 rows = f" ({d.get('rows_restored', 0):,} rows)" if d["status"] == "success" else ""
@@ -146,7 +150,7 @@ def version(
             for t in timeline:
                 tbl.add_row(
                     t["version_id"],
-                    t["created_at"][:19],
+                    said(t["created_at"]),
                     t["trigger"],
                     f"{t['row_count']:,}",
                     t["description"][:40] if t["description"] else "",

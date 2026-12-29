@@ -181,6 +181,14 @@ class BaseConnector:
         """Return the contents of a Python ingest script."""
         raise NotImplementedError
 
+    def carried_over(self, script: str) -> dict[str, Any]:
+        """Settings that only ``script`` knows, for when it is made anew."""
+        return {}
+
+    def has_own_copy(self, script: str) -> bool:
+        """Whether ``script`` carries the connector's code as it was once, and gets no corrections."""
+        return False
+
 
 # ---------------------------------------------------------------------------
 # Registry
@@ -290,6 +298,13 @@ def _filled(connector: BaseConnector, config: dict[str, Any]) -> dict[str, Any]:
     return {**defaults, **given}
 
 
+def _placed(connector: BaseConnector, config: dict[str, Any], project_dir: Path | None) -> dict[str, Any]:
+    """``config`` with the project's folder as ``root``, for a connector that reads a file."""
+    if not any(p.param_type == "path" for p in connector.params):
+        return config
+    return {**config, "root": str(project_dir or ".")}
+
+
 def _discover(connector: BaseConnector, config: dict[str, Any]) -> list[DiscoveredResource]:
     """What the source has. Raises ValueError with a message for the reader when it cannot say."""
     from havn.engine.secrets import redact
@@ -354,10 +369,13 @@ def setup_connector(
         return {"status": "error", "error": str(e)}
 
     from havn.config import read_raw_project
-    from havn.engine.cron import is_valid_cron
+    from havn.engine.cron import CronError, parse_cron
 
-    if schedule and not is_valid_cron(schedule):
-        return {"status": "error", "error": f"{schedule!r} is not a valid cron expression, such as 0 6 * * *"}
+    if schedule and schedule.strip():
+        try:
+            parse_cron(schedule)
+        except CronError as e:
+            return {"status": "error", "error": f"{schedule!r} is not a valid cron expression, such as 0 6 * * *: {e}"}
     project_file = project_dir / "project.yml"
     raw = read_raw_project(project_file) if project_file.exists() else {}
     for other in raw.get("connections") or {}:
@@ -378,7 +396,10 @@ def setup_connector(
             "validation_errors": validation_errors,
         }
 
-    asked, config = config, _filled(connector, config)
+    asked, config = config, _placed(connector, _filled(connector, config), project_dir)
+
+    # The connector's own schedule holds when none is given; an empty one means none.
+    schedule = (connector.default_schedule if schedule is None else schedule.strip()) or None
 
     # 1. Test connection
     test_result = _test(connector, config)
@@ -460,7 +481,8 @@ def setup_connector(
             connection_name=connection_name,
             connection_params=yml_params,
             script_filename=script_filename,
-            schedule=schedule or connector.default_schedule,
+            schedule=schedule,
+            loads=[f"{target_schema}.{t}" for t in tables],
         )
     except YamlLoadError as e:
         return {"status": "error", "error": f"Could not add the connection to project.yml: {e}"}
@@ -471,15 +493,16 @@ def setup_connector(
         "connector_type": connector_type,
         "script_path": script_path.relative_to(project_dir).as_posix(),
         "tables": tables,
-        "schedule": schedule or connector.default_schedule,
+        "schedule": schedule,
     }
 
 
 def test_connector(
     connector_type: str,
     config: dict[str, Any],
+    project_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Test a connector without setting anything up."""
+    """Test a connector without setting anything up. A relative path is from ``project_dir``."""
     connector = get_connector(connector_type)
     validation_errors = validate_connector_config(connector, config)
     if validation_errors:
@@ -488,16 +511,17 @@ def test_connector(
             "error": "Configuration validation failed:\n" + "\n".join(f"  - {e}" for e in validation_errors),
             "validation_errors": validation_errors,
         }
-    return _test(connector, _filled(connector, config))
+    return _test(connector, _placed(connector, _filled(connector, config), project_dir))
 
 
 def discover_connector(
     connector_type: str,
     config: dict[str, Any],
+    project_dir: Path | None = None,
 ) -> list[dict[str, str]]:
-    """Discover available resources for a connector."""
+    """Discover available resources for a connector. A relative path is from ``project_dir``."""
     connector = get_connector(connector_type)
-    resources = _discover(connector, _filled(connector, config))
+    resources = _discover(connector, _placed(connector, _filled(connector, config), project_dir))
     return [
         {"name": r.name, "schema": r.schema, "description": r.description}
         for r in resources
@@ -525,9 +549,31 @@ def sync_connector(
 
     conn = open_warehouse(config, project_dir)
     try:
-        return run_script(conn, script_path, "ingest")
+        result = run_script(conn, script_path, "ingest")
+        if result.get("status") == "success":
+            result["tables"] = _what_came(conn, script_path)
+        return result
     finally:
         conn.close()
+
+
+def _what_came(conn, script_path: Path) -> list[dict[str, Any]]:
+    """Rows and columns of each table a script loads, and how many lines were left out where that is known."""
+    import duckdb
+
+    script = read_project_text(script_path)
+    tables, schema = _tables_in(script, here=True)
+    out = []
+    for table in tables:
+        try:
+            got = conn.execute(f'SELECT count(*) FROM "{schema}"."{table}"').fetchall()[0][0]
+            columns = len(conn.execute(f'DESCRIBE "{schema}"."{table}"').fetchall())
+        except duckdb.Error:
+            continue  # the script names a table it does not make
+        # A line of a CSV file that cannot be read stops the whole load, so one that went well left none out.
+        out.append({"table": f"{schema}.{table}", "rows": got, "columns": columns,
+                    **({"rejected": 0} if "write_csv(" in script else {})})
+    return out
 
 
 def _loaded_by(script_path: Path) -> tuple[list[str], str]:
@@ -581,16 +627,70 @@ def _tables_in(text: str, here: bool = False) -> tuple[list[str], str]:
     return created or ([one.group(2)] if one else []), schema
 
 
+def _written_from(
+    project_dir: Path, connection_name: str, entry: dict[str, Any], env: dict[str, str], changes: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The ingest script that the settings in ``entry`` give, with ``changes`` to them, and what it takes to test them.
+
+    ``{"path", "text", "tables", "connector", "resolved"}``, or an answer with ``status`` "error". The tables and the
+    schema chosen at setup are in the script that is there, and nowhere else.
+    """
+    try:
+        connector = get_connector(str(entry.get("type", "")))
+    except ValueError as e:
+        return {"status": "error", "error": str(e)}
+
+    path = project_dir / "ingest" / f"connector_{_sanitize_name(connection_name)}.py"
+    config: dict[str, Any] = {k: v for k, v in entry.items() if k != "type"}
+    if path.is_file():
+        config.update(connector.carried_over(read_project_text(path)))
+    config.update(changes or {})
+    config = _placed(connector, _filled(connector, config), project_dir)
+    resolved = {
+        key: env.get(val[2:-1], val) if isinstance(val, str) and val.startswith("${") and val.endswith("}") else val
+        for key, val in config.items()
+    }
+
+    tables, target_schema = _loaded_by(path)
+    if (changes or {}).get("table_name"):
+        tables = [str(changes["table_name"])]
+    if not tables:
+        try:
+            tables = [r.name for r in _discover(connector, resolved)]
+        except ValueError as e:
+            return {"status": "error", "error": f"The script was left as it was. The source could not be read: {e}"}
+    if not tables:
+        return {"status": "error", "error": "The script was left as it was: the source has no tables."}
+    try:
+        validate_identifier(target_schema, "target schema")
+        tables = _checked_names(connector, tables)
+        text = connector.generate_script(config, tables, target_schema)
+    except ValueError as e:
+        return {"status": "error", "error": str(e)}
+    return {"path": path, "text": text, "tables": tables, "connector": connector, "resolved": resolved}
+
+
+def _change_to(project_dir: Path, path: Path, text: str) -> dict[str, Any] | None:
+    """The lines of ``path`` that go and come when ``text`` takes its place; None when it is the same already."""
+    from havn.engine.git_changes import text_change
+
+    old = read_project_text(path) if path.is_file() else None
+    return None if old == text else text_change(path.relative_to(project_dir).as_posix(), old, text)
+
+
 def regenerate_connector(
     project_dir: Path,
     connection_name: str,
     config_overrides: dict[str, Any] | None = None,
+    *,
+    dry_run: bool = False,
 ) -> dict[str, Any]:
     """Re-generate the ingest script for an existing connector.
 
     Reads the current config from project.yml, applies any overrides,
     and rewrites the ingest script.  Useful after connector code is
-    updated or when config values change.
+    updated or when config values change. ``change`` in the answer is what is
+    different from the script that was there; with ``dry_run`` nothing is written.
     """
     from havn.config import read_raw_project
     from havn.engine.secrets import load_env
@@ -600,56 +700,136 @@ def regenerate_connector(
     entry = (raw.get("connections") or {}).get(connection_name)
     if not isinstance(entry, dict):
         return {"status": "error", "error": f"Connection '{connection_name}' not found in project.yml"}
-
-    connector_type = str(entry.get("type", ""))
-    try:
-        connector = get_connector(connector_type)
-    except ValueError as e:
-        return {"status": "error", "error": str(e)}
-
-    config: dict[str, Any] = {k: v for k, v in entry.items() if k != "type"}
-    config.update(config_overrides or {})
-    config = _filled(connector, config)
-
-    env_vars = load_env(project_dir)
-    resolved_config = {
-        key: env_vars.get(val[2:-1], val) if isinstance(val, str) and val.startswith("${") and val.endswith("}") else val
-        for key, val in config.items()
-    }
-
-    # The tables and the schema chosen at setup are in the script and nowhere else.
-    safe_name = _sanitize_name(connection_name)
-    tables, target_schema = _loaded_by(project_dir / "ingest" / f"connector_{safe_name}.py")
-    if not tables:
-        try:
-            tables = [r.name for r in _discover(connector, resolved_config)]
-        except ValueError as e:
-            return {"status": "error", "error": f"The script was left as it was. The source could not be read: {e}"}
-    if not tables:
-        return {"status": "error", "error": "The script was left as it was: the source has no tables."}
-    try:
-        validate_identifier(target_schema, "target schema")
-        tables = _checked_names(connector, tables)
-    except ValueError as e:
-        return {"status": "error", "error": str(e)}
-
-    # Generate new script
-    try:
-        script_content = connector.generate_script(config, tables, target_schema)
-    except ValueError as e:
-        return {"status": "error", "error": str(e)}
-    script_filename = f"connector_{safe_name}.py"
-    script_path = project_dir / "ingest" / script_filename
-    script_path.parent.mkdir(parents=True, exist_ok=True)
-    script_path.write_text(script_content, encoding="utf-8")
-
+    made = _written_from(project_dir, connection_name, entry, load_env(project_dir), config_overrides)
+    if "error" in made:
+        return made
+    path = made["path"]
+    change = _change_to(project_dir, path, made["text"])
+    if not dry_run:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(made["text"], encoding="utf-8")
     return {
         "status": "success",
         "connection_name": connection_name,
-        "connector_type": connector_type,
-        "script_path": script_path.relative_to(project_dir).as_posix(),
-        "tables": tables,
+        "connector_type": str(entry.get("type", "")),
+        "script_path": path.relative_to(project_dir).as_posix(),
+        "tables": made["tables"],
+        "change": change,
     }
+
+
+def edit_connector(
+    project_dir: Path,
+    connection_name: str,
+    config: dict[str, Any] | None = None,
+    schedule: str | None = None,
+    *,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Change some of the settings of a connection, or when it runs.
+
+    ``config`` holds only what changes; ``schedule`` is None to leave it and
+    empty for none. The connection is tested with the new settings first. A
+    script that somebody has edited is not written over: the answer then has
+    ``status`` "edited" with the ``change``, and nothing is saved until the
+    call comes again with ``overwrite``.
+    """
+    from havn import yamlio
+    from havn.config import read_raw_project
+    from havn.engine.cron import CronError, parse_cron
+    from havn.engine.secrets import load_env, one_line, set_secret
+
+    raw = read_raw_project(project_dir / "project.yml")
+    entry = (raw.get("connections") or {}).get(connection_name)
+    if not isinstance(entry, dict):
+        return {"status": "error", "error": f"Connection '{connection_name}' not found in project.yml"}
+    if schedule is not None and schedule.strip():
+        try:
+            parse_cron(schedule)
+        except CronError as e:
+            return {"status": "error", "error": f"{schedule!r} is not a valid cron expression, such as 0 6 * * *: {e}"}
+
+    changes, secrets, script, tables = dict(config or {}), {}, None, None
+    if changes:
+        env = load_env(project_dir)
+        now = _written_from(project_dir, connection_name, entry, env)
+        if "error" in now:
+            return now
+        connector = now["connector"]
+        specs = {p.name: p for p in connector.params}
+        unknown = sorted(set(changes) - set(specs))
+        if unknown:
+            return {"status": "error", "error": f"A {entry.get('type')} connection has no setting named {', '.join(unknown)}"}
+        for key in [k for k, p in specs.items() if p.secret and changes.get(k)]:
+            name = f"{_sanitize_name(connection_name).upper()}_{key.upper()}"
+            try:
+                secrets[name] = one_line(str(changes[key]))
+            except ValueError as e:
+                return {"status": "error", "error": f"{key}: {e}"}
+            changes[key] = f"${{{name}}}"
+        then = _written_from(project_dir, connection_name, entry, {**env, **secrets}, changes)
+        if "error" in then:
+            return then
+        problems = validate_connector_config(connector, {**entry, **changes})
+        if problems:
+            return {"status": "error", "error": "\n".join(problems), "validation_errors": problems}
+        tested = _test(connector, then["resolved"])
+        if not tested.get("success"):
+            return {"status": "error", "error": tested.get("error", "Connection test failed")}
+        taken = _taken_by_another(project_dir, raw.get("connections") or {}, connection_name, then["text"])
+        if taken:
+            return {"status": "error", "error": taken}
+        by_hand = now["path"].is_file() and _change_to(project_dir, now["path"], now["text"]) is not None
+        change = _change_to(project_dir, then["path"], then["text"])
+        if by_hand and change and not overwrite:
+            return {"status": "edited", "connection_name": connection_name, "change": change,
+                    "script_path": then["path"].relative_to(project_dir).as_posix()}
+        script, tables = (then["path"], then["text"]), then["tables"]
+        loaded, loads = ([f"{schema}.{t}" for t in names] for names, schema in
+                         (_tables_in(text, here=True) for text in (now["text"], then["text"])))
+
+    try:
+        with yamlio.edit_yaml(project_dir / "project.yml") as doc:
+            saved = doc["connections"][connection_name]
+            for key, value in changes.items():
+                if value is None or value == "":
+                    yamlio.delete_key(doc, "connections", connection_name, key)
+                else:
+                    yamlio.set_value(saved, key, value)
+            if script and loaded != loads:
+                _build_from(doc, connection_name, loaded, loads)
+            if schedule is not None:
+                _schedule_sync(doc, connection_name, schedule.strip() or None, project_dir)
+    except yamlio.YamlLoadError as e:
+        return {"status": "error", "error": f"Could not change project.yml: {e}"}
+    for name, value in secrets.items():
+        set_secret(project_dir, name, value)
+    if script:
+        script[0].parent.mkdir(parents=True, exist_ok=True)
+        script[0].write_text(script[1], encoding="utf-8")
+    return {"status": "success", "connection_name": connection_name, "tables": tables}
+
+
+def _build_from(doc: Any, connection_name: str, loaded: list[str], loads: list[str]) -> None:
+    """Let the connection's own stream build what reads the tables it loads now, where it named those it loaded before."""
+    before, after = [f"source:{t}+" for t in loaded], [f"source:{t}+" for t in loads]
+    stream = (doc.get("streams") or {}).get(f"sync-{_sanitize_name(connection_name)}")
+    for step in (stream.get("steps") if isinstance(stream, dict) else None) or []:
+        if isinstance(step, dict) and step.get("transform") == before:
+            step["transform"] = after
+
+
+def _schedule_sync(doc: Any, connection_name: str, schedule: str | None, project_dir: Path) -> None:
+    """Set when the connection's own stream runs. One that somebody has taken away comes back when it gets a time."""
+    from havn import yamlio
+
+    name, script = f"sync-{_sanitize_name(connection_name)}", f"connector_{_sanitize_name(connection_name)}"
+    streams = yamlio.ensure_map(doc, "streams")
+    if isinstance(streams.get(name), dict):
+        yamlio.set_value(streams[name], "schedule", schedule)
+    elif schedule:
+        tables, schema = _tables_in(read_project_text(project_dir / "ingest" / f"{script}.py"), here=True)
+        yamlio.set_value(streams, name, _sync_stream(connection_name, script, [f"{schema}.{t}" for t in tables], schedule))
 
 
 def remove_connector(
@@ -774,6 +954,13 @@ def mask_connection_params(connector_type: str, params: dict[str, Any]) -> dict[
     return {k: _mask_param(k, v, secret_names, known) for k, v in params.items()}
 
 
+def _has_own_copy(connector_type: str, script_path: Path) -> bool:
+    try:
+        return script_path.is_file() and get_connector(connector_type).has_own_copy(read_project_text(script_path))
+    except (ValueError, OSError, UnicodeDecodeError):
+        return False
+
+
 def list_configured_connectors(project_dir: Path) -> list[dict[str, Any]]:
     """List connectors that are configured in project.yml."""
     from havn.config import load_project
@@ -789,6 +976,9 @@ def list_configured_connectors(project_dir: Path) -> list[dict[str, Any]]:
             "has_script": script_path.exists(),
             "script_path": f"ingest/connector_{safe_name}.py",
             "params": mask_connection_params(conn_config.type, conn_config.params),
+            "own_copy": _has_own_copy(conn_config.type, script_path),
+            "stream": f"sync-{safe_name}",
+            "schedule": getattr(config.streams.get(f"sync-{safe_name}"), "schedule", None),
         })
     return results
 
@@ -804,8 +994,9 @@ def _update_project_yml(
     connection_params: dict[str, Any],
     script_filename: str,
     schedule: str | None = None,
+    loads: list[str] | None = None,
 ) -> None:
-    """Add a connection and sync stream to project.yml.
+    """Add a connection and sync stream to project.yml. The stream builds what reads the tables it ``loads``.
 
     The file is edited in place: the user's comments and formatting stay.
     """
@@ -823,14 +1014,19 @@ def _update_project_yml(
 
         # Add sync stream
         streams = yamlio.ensure_map(raw, "streams")
-        yamlio.set_value(streams, stream_name, {
-            "description": f"Sync data from {connection_name}",
-            "steps": [
-                {"ingest": [script_filename.replace(".py", "")]},
-                {"transform": ["all"]},
-            ],
-            "schedule": schedule,
-        })
+        yamlio.set_value(streams, stream_name,
+                         _sync_stream(connection_name, script_filename.replace(".py", ""), loads, schedule))
+
+
+def _sync_stream(connection_name: str, script: str, loads: list[str] | None, schedule: str | None) -> dict[str, Any]:
+    return {
+        "description": f"Sync data from {connection_name}",
+        "steps": [
+            {"ingest": [script]},
+            {"transform": [f"source:{table}+" for table in loads] if loads else ["all"]},
+        ],
+        "schedule": schedule,
+    }
 
 
 def _remove_from_project_yml(project_dir: Path, connection_name: str) -> bool:

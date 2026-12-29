@@ -20,7 +20,9 @@ server:
     key: certs/privkey.pem
 ```
 
-Without `--pg-port` (or `server.postgres.port`) the endpoint is off. The OData feed needs no setting: it is at `/odata/` on the web server.
+An administrator can also turn it on and off while the server runs: **Settings > Power BI and Tableau**. It opens the port at once and writes the port, and the certificate if there is one, to `server.postgres` in `project.yml`, so it is on after a restart too. Turning it off closes the port and ends the connections that are open. Where the port was given with `--pg-port` or `HAVN_PG_PORT`, that decides and the page only shows it.
+
+The endpoint is off from the start, because it opens a port. Without `--pg-port`, `server.postgres.port` or the switch it stays off. The OData feed needs no setting: it is at `/odata/` on the web server.
 
 | Option | Environment | `server.postgres` | Meaning |
 |---|---|---|---|

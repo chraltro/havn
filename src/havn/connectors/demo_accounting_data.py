@@ -6,10 +6,8 @@ two thirds of it through a webshop. :func:`build` gives the books and
 so an order's lines add up to its invoice, and what the goods cost adds up to
 the ledger's cost of goods.
 
-This module is copied verbatim into the ingest scripts that the
-``demo_accounting`` and ``demo_webshop`` connectors write, so it uses the
-standard library only, must stay self-contained, and never names a table: a
-job takes a script that names a table for one that loads it.
+Older ingest scripts of the ``demo_accounting`` and ``demo_webshop`` connectors
+carry a copy of this module.
 
 Customers and invoices are drawn from ``random.Random(SEED)``. Everything else
 has generators of its own, so changing it leaves customers, invoices and

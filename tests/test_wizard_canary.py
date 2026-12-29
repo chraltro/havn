@@ -82,6 +82,7 @@ def largest(found: list[dict]) -> dict:
 
 def draft(payload: dict) -> dict:
     said = largest(payload["sections"][0]["figures"])
+    said["text"] = said["text"].replace("largest.", f"largest as of {payload['sections'][0]['stands_as_of']}.")
     return {"summary": [said], "comments": [{"section": "s1", "sentences": [said]}]}
 
 

@@ -89,11 +89,14 @@ def list_changesets(request: Request, open: bool = False, limit: PageLimit = 50)
 
 @router.get("/api/changesets/{cs_id}")
 def get_changeset(request: Request, cs_id: str) -> dict:
+    """One change set with its report, and in ``changes`` the lines each file gets."""
     _require_permission(request, "write")
     from havn.engine.changesets import get_change_set
+    from havn.engine.git_changes import text_change
 
     project_dir = _get_project_dir()
-    return _store_errors(get_change_set, project_dir, cs_id).to_dict(project_dir)
+    cs = _store_errors(get_change_set, project_dir, cs_id)
+    return {**cs.to_dict(project_dir), "changes": [text_change(f.path, f.base, f.content) for f in cs.files]}
 
 
 @router.post("/api/changesets")
@@ -136,6 +139,12 @@ def apply_changeset(request: Request, cs_id: str, req: ApplyRequest | None = Non
 
     project_dir = _get_project_dir()
     force = bool(req and req.force)
+    from havn.engine.changesets import get_change_set
+    from havn.engine.changesets.store import proposed_files
+    from havn.server.routes.files import check_authoring
+
+    proposed = proposed_files(_store_errors(get_change_set, project_dir, cs_id))
+    check_authoring(user, {(project_dir / path).resolve(): text for path, text in proposed.items()})
     cs = _store_errors(apply_change_set, project_dir, cs_id, force=force,
                        user=user.get("username"))
     _audit(request, user, "changeset_apply", cs_id,

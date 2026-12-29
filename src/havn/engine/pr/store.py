@@ -11,6 +11,7 @@ from pathlib import Path
 
 import duckdb
 
+from havn.clock import stamp, to_store
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.pr")
@@ -30,6 +31,7 @@ class PRComment:
     comment_type: str = "human"  # "human" or "ai_review"
     file: str | None = None      # optional file anchor
     line: int | None = None      # optional line anchor
+    commit: str | None = None    # what the branch was at, for the line to be found in
 
     def to_dict(self) -> dict:
         return {
@@ -40,6 +42,7 @@ class PRComment:
             "comment_type": self.comment_type,
             "file": self.file,
             "line": self.line,
+            "commit": self.commit,
         }
 
     @classmethod
@@ -52,6 +55,7 @@ class PRComment:
             comment_type=data.get("comment_type", "human"),
             file=data.get("file"),
             line=data.get("line"),
+            commit=data.get("commit"),
         )
 
 
@@ -78,6 +82,9 @@ class PullRequest:
     merge_commit: str | None = None
     closed_by: str | None = None
     closed_at: str | None = None
+    undone_by: str | None = None
+    undone_at: str | None = None
+    undo_commit: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -100,6 +107,9 @@ class PullRequest:
             "merge_commit": self.merge_commit,
             "closed_by": self.closed_by,
             "closed_at": self.closed_at,
+            "undone_by": self.undone_by,
+            "undone_at": self.undone_at,
+            "undo_commit": self.undo_commit,
         }
 
     @classmethod
@@ -124,6 +134,9 @@ class PullRequest:
             merge_commit=data.get("merge_commit"),
             closed_by=data.get("closed_by"),
             closed_at=data.get("closed_at"),
+            undone_by=data.get("undone_by"),
+            undone_at=data.get("undone_at"),
+            undo_commit=data.get("undo_commit"),
         )
 
 
@@ -202,7 +215,7 @@ def _save_build_record(conn: duckdb.DuckDBPyConnection, record: dict) -> None:
             [
                 record.get("branch_head"),
                 record.get("status", "running"),
-                record.get("finished_at"),
+                to_store(record.get("finished_at")),
                 record.get("duration_ms"),
                 json.dumps(record["data_diff"]) if record.get("data_diff") is not None else None,
                 json.dumps(record["lineage_impact"]) if record.get("lineage_impact") is not None else None,
@@ -223,8 +236,8 @@ def _save_build_record(conn: duckdb.DuckDBPyConnection, record: dict) -> None:
             record["pr_id"],
             record.get("branch_head"),
             record.get("status", "running"),
-            record.get("started_at"),
-            record.get("finished_at"),
+            to_store(record.get("started_at")),
+            to_store(record.get("finished_at")),
             record.get("duration_ms"),
             json.dumps(record["data_diff"]) if record.get("data_diff") is not None else None,
             json.dumps(record["lineage_impact"]) if record.get("lineage_impact") is not None else None,
@@ -256,8 +269,8 @@ def _fetch_build_record(
         "pr_id": row[1],
         "branch_head": row[2],
         "status": row[3],
-        "started_at": str(row[4]) if row[4] else None,
-        "finished_at": str(row[5]) if row[5] else None,
+        "started_at": stamp(row[4]),
+        "finished_at": stamp(row[5]),
         "duration_ms": row[6],
         "data_diff": json.loads(row[7]) if isinstance(row[7], str) else row[7],
         "lineage_impact": json.loads(row[8]) if isinstance(row[8], str) else row[8],

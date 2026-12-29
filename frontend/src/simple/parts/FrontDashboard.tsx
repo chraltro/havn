@@ -4,6 +4,7 @@ import { useCopy, useEngineerLink } from "../context";
 import {
   chosenPeriod,
   choosePeriod,
+  forgetPeriod,
   dashboardKey,
   dashboards,
   lastFront,
@@ -17,13 +18,19 @@ import { covered, measured, when } from "../format";
 import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
 import { useProgress } from "../pages/useProgress";
-import { checksLine, figureOf, trustLine } from "../summary";
+import { checksLine, largest, trustLine, afterFigure } from "../summary";
+import { hasBackground, themed } from "../themes";
 import type { AnswerCard, Headline, Locale } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
-import PeriodPicker from "./PeriodPicker";
-import { settled } from "./Tile";
+import OneName from "./OneName";
+import Samples from "./Samples";
+import PeriodPicker, { OwnChoice } from "./PeriodPicker";
+import { useAllChecked } from "./Tile";
 import TileGrid from "./TileGrid";
+
+/** How many saved answers stand under the dashboard. A list with one or two more is shown whole. */
+const SAVED = 5;
 
 type Front = { dashboard: Dashboard | null; build: boolean };
 
@@ -72,13 +79,13 @@ function CheckLine({ answer, checking }: { answer: AnswerCard; checking: boolean
 
 /** An answer's number in a line of its own, with what it is of. */
 function SmallFigure({ headline: h }: { headline: Headline }) {
-  const { locale, t } = useCopy();
-  const shown = h.value === null ? null : figureOf(locale, h.value, h.of);
+  const { locale } = useCopy();
+  const shown = h.value === null ? null : largest(locale, h, (v) => measured(locale, v, h.unit));
   if (!shown) return null;
-  const said = [shown.said, h.period && t("figure.in", { period: covered(locale, h.period, h.grain, h.span) })].filter(Boolean).join(" ");
+  const said = afterFigure(locale, h, shown, true);
   return (
     <span className="sv-num">
-      {measured(locale, shown.value, h.unit)}
+      {shown.text}
       {said && <span className="sv-small"> {said}</span>}
     </span>
   );
@@ -107,25 +114,27 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, period.id, refresh.running, locale]);
   const href = `/simple/d/${encodeURIComponent(dashboard.id)}`;
+  const [allSaved, setAllSaved] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   // The same choice as on the dashboard's own page.
   const pick = async (next: string) => {
-    choosePeriod(dashboard.id, next);
+    if (next === dashboard.usual_period) forgetPeriod(dashboard.id);
+    else choosePeriod(dashboard.id, next);
     setChosen(next);
     await reload();
     setChosen(null);
   };
   const others = answers.filter((a) => !dashboard.tiles.some((x) => x.answer === a.slug));
+  // One with something to say about its checks is never among those left out.
+  const listed = allSaved || others.length <= SAVED + 2 ? others : others.filter((a, i) => i < SAVED || (a.preview && !passed(locale, a, checking.includes(a.slug))));
   // Said once for the figures where every check passed; one with more to say says it itself.
-  const fine = [
-    ...dashboard.tiles.filter((x) => settled(locale, x)).map((x) => x.trust!.updated_at),
-    ...others.filter((a) => a.preview && passed(locale, a, checking.includes(a.slug))).map((a) => a.updated_at),
-  ];
-  const figures = dashboard.tiles.filter((x) => x.form !== "text").length + others.filter((a) => a.preview).length;
-  const oldest = fine.filter(Boolean).sort()[0];
+  const allChecked = useAllChecked();
   const checked =
     !pending &&
-    fine.length > 0 && (oldest ? t(fine.length === figures ? "front.all_checked" : "front.rest_checked", { when: when(locale, oldest) }) : t("trust.checked_only"));
+    allChecked(dashboard.tiles, {
+      fine: others.filter((a) => a.preview && passed(locale, a, checking.includes(a.slug))).map((a) => a.updated_at),
+      figures: others.filter((a) => a.preview).length,
+    });
   const edit = engineer && dashboard.can.change;
   return (
     <div className="sv-front">
@@ -136,9 +145,11 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
           </h2>
         </div>
         <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} onPick={pick} />
+        <OwnChoice period={dashboard.period} usual={dashboard.usual_period} onPick={pick} />
       </div>
-      <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined}>
+      <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined} className={hasBackground(dashboard.theme) ? "sv-themed" : undefined} style={themed(dashboard.theme)}>
         <TileGrid tiles={dashboard.tiles} links plain />
+        <OneName names={dashboard.names} />
       </div>
       {edit && (
         <p className="sv-front-foot sv-small">
@@ -151,7 +162,7 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
         <section className="sv-section">
           <h2>{t("home.others")}</h2>
           <ul className="sv-rows sv-others">
-            {others.map((a) => (
+            {listed.map((a) => (
               <li key={a.slug}>
                 <Link href={`/simple/a/${encodeURIComponent(a.slug)}`}>{a.title}</Link>
                 {a.headline && <SmallFigure headline={a.headline} />}
@@ -159,9 +170,15 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
               </li>
             ))}
           </ul>
+          {(allSaved || listed.length < others.length) && (
+            <button type="button" className="sv-textlink sv-small" aria-expanded={allSaved} onClick={() => setAllSaved(!allSaved)}>
+              {allSaved ? t("home.open_fewer") : t("home.open_more", { count: others.length - listed.length })}
+            </button>
+          )}
         </section>
       )}
       {checked && <p className="sv-front-checked sv-small">{checked}</p>}
+      <Samples names={dashboard.samples} />
     </div>
   );
 }

@@ -11,9 +11,9 @@ havn sorts heavy work into four categories. Each has a limit on how many tasks r
 | `streaming` | Ingest scripts, webhook batches, changes from Postgres | 1 GB | 2 | 4 |
 | `system` | Export scripts, DuckLake maintenance, export to a DuckDB file | 1 GB | 2 | 2 |
 
-The numbers are the defaults. When a category is full, new tasks wait for a free place.
+The numbers are the defaults. When a category is full, new tasks wait for a free place. A step of a job that waited says so in its log: "Waited 2m 32s for transform:gold.orders".
 
-Only **At once** is a firm limit. Memory and threads are set on DuckDB when a task starts, and DuckDB has one such setting for the whole process, so the task that started last decides for everything that is running. When DuckDB reaches the memory limit it writes to disk where it can.
+Only **At once** is a firm limit. DuckDB has one setting for memory and one for threads in the whole process. Memory is set to the largest of what the running categories have. The number of threads is set when a task starts and nothing else is running: changing it would wait for every running query, and hold everybody else up meanwhile. When DuckDB reaches the memory limit it writes to disk where it can.
 
 ## Changing the Limits
 
@@ -45,8 +45,10 @@ The **Settings** page has a memory limit and a thread count of its own under **R
 | `GET /api/resources/stream` | read | The same as server-sent events, every 2 seconds |
 | `POST /api/resources/cancel/{task_id}` | execute | Cancel a running task |
 | `PUT /api/resources/allocation` | write | Change the limits of a category |
+| `GET /api/running` | read | What runs now: runs and queries, who started each, for how long |
+| `POST /api/running/{run_id}/stop` | read | Stop one of them: your own query with read, anything else with execute |
 
-Cancelling interrupts the statement in DuckDB. It works for model builds. Queries, notebooks, scripts and statements from the SQL API are listed too, but cancelling them does not stop them yet.
+**Observe > Runs** has the same list on top, with a clock and **Stop**. The list is also in **History** on the Query page. Stopping a query interrupts it in DuckDB, and whoever ran it reads who stopped it. A script is stopped at once. A run that is building a model finishes that model first and starts no other. The text of a query can hold a value from the data, so only the person who ran it and administrators see it; others see that a query runs and whose it is.
 
 ## Related Pages
 

@@ -165,6 +165,8 @@ def _rename_metric(plan: dict, old: str, new: str) -> dict:
 
     answer = dict(plan["answer"])
     answer["spec"] = {**answer["spec"], **{k: swap(answer["spec"][k]) for k in ("metrics", "order_by") if k in answer["spec"]}}
+    if isinstance(answer.get("drop"), dict):
+        answer["drop"] = {k: swap(v) if k not in ("about", "split") else v for k, v in answer["drop"].items()}
     if isinstance(answer.get("chart"), dict):
         answer["chart"] = {k: swap(v) if k != "type" else v for k, v in answer["chart"].items()}
     def keys(value: Any) -> Any:

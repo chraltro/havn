@@ -42,13 +42,9 @@ def _is_production(name: str) -> bool:
 
 
 def _default_ref(project_dir: Path) -> str:
-    from havn.engine.git import _run_git
+    from havn.engine.git import default_branch
 
-    for ref in ("main", "master"):
-        if _run_git(project_dir, "rev-parse", "--verify", f"{ref}^{{commit}}").returncode == 0:
-            return ref
-    res = _run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
-    return res.stdout.strip() if res.returncode == 0 else "main"
+    return default_branch(project_dir)
 
 
 def _target(env: str) -> tuple[object, Path, bool]:

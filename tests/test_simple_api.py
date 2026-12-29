@@ -48,11 +48,15 @@ def scaffold(root: Path) -> Path:
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
     """A workspace with the sample company, one confirmed answer with a job, and three users."""
+    import havn.server.deps as deps
+
     base = tmp_path_factory.mktemp("simple")
     saved = {k: os.environ.get(k) for k in ("HAVN_DEMO_END_MONTH", "HAVN_REGISTRY_DIR")}
     os.environ["HAVN_DEMO_END_MONTH"] = "2026-11"
     os.environ["HAVN_REGISTRY_DIR"] = str(base / "registry")
     project = scaffold(base / "proj")
+    (project / "simple").mkdir(exist_ok=True)
+    (project / "simple" / "settings.yml").write_text("plan_first: true\n")
     sessions.forget_scan()
     tokens = {}
     with serve(project) as c:
@@ -70,6 +74,8 @@ def world(tmp_path_factory):
         body = step_to(c, body, "build", expect="result")
         body = step_to(c, body, "confirm", expect="schedule")
         step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+    # These logins are not the ones a test makes, also when it is the first to run.
+    deps._login_attempts.clear()
     yield {"project": project, "tokens": tokens}
     for k, v in saved.items():
         if v is None:
@@ -155,13 +161,36 @@ def test_unfinished_work_is_listed_with_what_it_was_about(world):
     from havn.engine.wizard import sessions
 
     asked = "How   have sales\ndeveloped month by month?"
-    for sid, data in (("ws_" + "a" * 12, {"goal": asked}), ("ws_" + "b" * 12, {"goal": "x" * 200}), ("ws_" + "c" * 12, {})):
+    for sid, data in (("ws_" + "a" * 12, {"goal": asked}), ("ws_" + "b" * 12, {"goal": "x" * 200}), ("ws_" + "c" * 12, {}),
+                      ("ws_" + "d" * 12, {"goal": "Hvem har flest vakter med fravær? Vis navn"})):
         sessions.save(world["project"], sessions.Session(id=sid, kind="new_question", user="ed", locale="en", data=data))
     with serve(world["project"]) as c:
         about = {s["id"]: s["about"] for s in c.get("/api/simple/home", headers=h(world, "ed")).json()["open_sessions"]}
     assert about["ws_" + "a" * 12] == "How have sales developed month by month?"
     assert len(about["ws_" + "b" * 12]) == 80 and about["ws_" + "b" * 12].endswith("…")
     assert about["ws_" + "c" * 12] is None
+    assert about["ws_" + "d" * 12] is None, "what is hidden about people is not on the front page"
+
+
+def test_unfinished_work_about_hidden_columns_does_not_say_what(world):
+    from havn.engine.ai.gate import forget_visibility, set_visibility
+    from havn.engine.wizard import sessions
+
+    with duckdb.connect(str(world["project"] / "warehouse.duckdb")) as conn:
+        conn.execute("CREATE SCHEMA IF NOT EXISTS landing; CREATE TABLE landing.vakter AS SELECT 'Ola' AS navn, 'Syk' AS aarsak, 7.5 AS timer")
+        set_visibility(conn, "landing", "vakter", {"navn": False, "aarsak": False, "timer": True}, "ed", people=[])
+    reads = {"answer": {}, "files": [{"path": "transform/gold/x.sql", "content": "SELECT aarsak, count(*) FROM landing.vakter GROUP BY 1"}]}
+    for sid, data in (("ws_" + "a" * 12, {"goal": "Hvem var borte? Vis navn, takk"}), ("ws_" + "b" * 12, {"goal": "Hvor mange var borte", "plan": reads}),
+                      ("ws_" + "c" * 12, {"goal": "Hvor mange timer per uke?"})):
+        sessions.save(world["project"], sessions.Session(id=sid, kind="new_question", user="ed", locale="nb", data=data))
+    with serve(world["project"]) as c:
+        there = {s["id"]: s for s in c.get("/api/simple/home", headers=h(world, "ed")).json()["open_sessions"]}
+    for sid in ("ws_" + "a" * 12, "ws_" + "b" * 12):
+        assert there[sid]["about"] is None and there[sid]["private"]
+    assert there["ws_" + "c" * 12]["about"] == "Hvor mange timer per uke?"
+    with duckdb.connect(str(world["project"] / "warehouse.duckdb")) as conn:  # the other tests share the warehouse
+        conn.execute("DROP TABLE landing.vakter")
+        forget_visibility(conn, [("landing", "vakter")], "ed")
 
 
 def test_a_ready_question_whose_file_name_is_taken_is_not_offered(world):
@@ -192,7 +221,7 @@ def test_answer_and_check(world):
         assert "landing.demo_invoice" in body["answer"]["sources"]
         assert body["drill_params"] == ["customer_name", "period"]
         assert body["refresh"] == {"running": False, "failed": False}
-        assert body["can"] == {"refresh": False, "delete": False, "rename": False, "ask": False, "explain": False}
+        assert body["can"] == {"refresh": False, "delete": False, "rename": False, "ask": False, "reveal": False, "explain": False, "share": False}
         assert body["freshness"]["last_built_at"] and body["freshness"]["last_sync_at"]
         assert c.get("/api/simple/answers/nope", headers=h(world, "vi")).status_code == 404
         assert c.get("/api/simple/answers/..%2Fx", headers=h(world, "vi")).status_code == 404
@@ -201,6 +230,123 @@ def test_answer_and_check(world):
         assert r.status_code == 200, r.text
         assert {ch["id"] for ch in r.json()["checks"]} == {"answer_runs", "drill_sums_match", "control_ledger_revenue"}
         assert (world["project"] / f".havn/wizard/checks/{SLUG}.json").is_file()
+
+
+def test_what_moved_since_a_reader_last_looked(world):
+    from havn.server.deps import _get_shared_conn
+
+    with serve(world["project"]) as c:
+        def look(who, **more):
+            r = c.get("/api/simple/moved", params={"answer": [SLUG, "not-there"], "locale": "en", **more}, headers=h(world, who))
+            assert r.status_code == 200, r.text
+            return r.json()["moved"]
+
+        assert look("vi") == [] and look("vi", new=True) == []
+        before = _get_shared_conn().cursor().execute(
+            "SELECT customer_name, invoice_month, revenue FROM gold.revenue_by_customer_month ORDER BY 2, 1 LIMIT 1").fetchone()
+        change = "UPDATE gold.revenue_by_customer_month SET revenue = revenue + ? WHERE customer_name = ? AND invoice_month = ?"
+        _get_shared_conn().cursor().execute(change, [1000, before[0], before[1]])
+        try:
+            (found,) = look("vi", new=True)
+            (row,) = found["rows"]
+            assert str(row[0]).startswith(str(before[1])[:10]) and row[1] == before[0] and round(row[3] - row[2], 2) == 1000
+            assert found["total"] is None, "the newest month is as it was"
+            assert [col["name"] for col in found["columns"]] == ["month", "customer_name"]
+            assert look("vi", new=True) == [] and look("vi") == [found]
+            assert look("ed") == [], "it was not there before"
+        finally:
+            _get_shared_conn().cursor().execute(change, [-1000, before[0], before[1]])
+        assert c.get("/api/simple/moved", params={"answer": SLUG}).status_code == 401
+
+
+def test_what_was_seen_goes_with_the_answer(world):
+    """A new answer can get the name of one that was deleted, and nobody has seen that one."""
+    from havn.server.deps import _get_shared_conn
+
+    folder = world["project"] / "simple" / "answers"
+    (folder / "copy-of-it.yml").write_text((folder / f"{SLUG}.yml").read_text(encoding="utf-8"), encoding="utf-8")
+    with serve(world["project"]) as c:
+        run = _get_shared_conn().cursor().execute
+        seen = lambda: {r[0] for r in run("SELECT slug FROM _havn.numbers_seen").fetchall()}  # noqa: E731
+        c.get("/api/simple/moved", params={"answer": [SLUG, "copy-of-it"]}, headers=h(world, "ed"))
+        assert {SLUG, "copy-of-it"} <= seen()
+        assert c.delete("/api/simple/answers/copy-of-it", headers=h(world, "ed")).status_code == 200
+        assert SLUG in seen() and "copy-of-it" not in seen()
+        # One that went away together with its source.
+        run("INSERT INTO _havn.numbers_seen (username, slug, numbers) VALUES ('ed', 'gone', '{}')")
+        c.get("/api/simple/moved", params={"answer": [SLUG]}, headers=h(world, "vi"))
+        assert SLUG in seen() and "gone" not in seen()
+
+
+def test_an_administrator_sees_a_page_as_its_reader_does(world):
+    """With the reader's rows, and with nothing that can be changed on the way."""
+    from havn.server import view_as
+    from havn.server.deps import _get_shared_conn
+
+    def seen_as(who, said):
+        return {**h(world, who), view_as.HEADER: said}
+
+    view_as._logged.clear()
+    page = f"/api/simple/answers/{SLUG}"
+    with serve(world["project"]) as c:
+        rows = lambda headers: c.get(page, headers=headers).json()["table"]["rows"]  # noqa: E731
+        name = rows(h(world, "admin"))[0][1]
+        made = c.post("/api/governance/row-policies", headers=h(world, "admin"), json={
+            "name": "one customer", "schema_name": "gold", "table_name": "revenue_by_customer_month",
+            "filter_sql": "customer_name = '" + name.replace("'", "''") + "'", "applies_to_users": ["vi"]})
+        assert made.status_code == 200, made.text
+        try:
+            as_vi = rows(seen_as("admin", "user:vi"))
+            assert as_vi == rows(h(world, "vi")) and {r[1] for r in as_vi} == {name}
+            assert len(rows(seen_as("admin", "role:viewer"))) == len(rows(h(world, "admin"))) > len(as_vi)
+        finally:
+            c.delete(f"/api/governance/row-policies/{made.json()['id']}", headers=h(world, "admin"))
+
+        me = c.get("/api/auth/me", headers=seen_as("admin", "user:vi")).json()
+        assert (me["username"], me["role"], me["viewed_by"]) == ("vi", "viewer", "admin")
+        home = c.get("/api/simple/home", headers=seen_as("admin", "role%3Aviewer")).json()
+        assert not home["can_ask"] and not home["can_connect"] and home["open_sessions"] == []
+
+        # What a person saw last is theirs, and stays as it was.
+        kept = "SELECT * FROM _havn.numbers_seen WHERE username = 'vi' ORDER BY ALL"
+        before = _get_shared_conn().cursor().execute(kept).fetchall()
+        _get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue + 7")
+        assert c.get("/api/simple/moved", params={"answer": SLUG}, headers=seen_as("admin", "user:vi")).json() == {"moved": []}
+        _get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue - 7")
+        assert _get_shared_conn().cursor().execute(kept).fetchall() == before
+
+        logged = c.get("/api/audit", params={"action": "view_as"}, headers=h(world, "admin")).json()
+        entries = logged["entries"] if isinstance(logged, dict) else logged
+        assert sorted(e["resource"] for e in entries) == ["role:viewer", "user:vi"] and {e["user"] for e in entries} == {"admin"}
+
+
+@pytest.mark.parametrize("method,path", [
+    ("DELETE", f"/api/simple/answers/{SLUG}"), ("POST", f"/api/simple/answers/{SLUG}/refresh"), ("POST", "/api/query"),
+    ("PUT", "/api/simple/password"), ("POST", "/api/auth/users"), ("GET", "/api/users"), ("GET", "/api/simple/settings"),
+    ("GET", "/api/secrets"), ("GET", "/api/simple/exports"), ("POST", "/api/wizard/sessions"),
+])
+def test_nothing_else_is_open_while_looking_as_somebody_else(world, method, path):
+    from havn.server import view_as
+
+    with serve(world["project"]) as c:
+        r = c.request(method, path, json={}, headers={**h(world, "admin"), view_as.HEADER: "user:ed"})
+        assert r.status_code == 403 and r.json()["detail"] == view_as.CLOSED
+
+
+def test_only_an_administrator_looks_as_somebody_else(world):
+    """The header can take away and never give."""
+    from havn.engine.governance.viewer import AGENT_HEADER
+    from havn.server import view_as
+
+    page = f"/api/simple/answers/{SLUG}"
+    with serve(world["project"]) as c:
+        for who in ("ed", "vi"):
+            for said in ("user:admin", "role:editor", "user:vi"):
+                assert c.get(page, headers={**h(world, who), view_as.HEADER: said}).status_code == 403
+        assert c.get(page, headers={view_as.HEADER: "user:admin"}).status_code == 401
+        assert c.get(page, headers={**h(world, "admin"), AGENT_HEADER: "1", view_as.HEADER: "user:vi"}).status_code == 403
+        for said in ("role:admin", "user:nobody", "vi", "user:"):
+            assert c.get(page, headers={**h(world, "admin"), view_as.HEADER: said}).status_code == 404
 
 
 def test_answer_says_where_it_is_found_outside_the_simple_view(world):
@@ -296,9 +442,38 @@ def test_viewer_sees_masked_values(world):
             cur.close()
             r = c.get(f"/api/simple/answers/{SLUG}/drill", headers=h(world, "vi"),
                       params={"customer_name": "***", "period": row["month"]})
-            assert r.status_code == 403 and "masked" in r.json()["detail"]
+            assert r.status_code == 403 and "a column that is hidden" in r.json()["detail"]
         finally:
             query("DELETE FROM _havn.masking_policies")
+
+
+def test_what_is_hidden_from_everybody_is_stars_until_an_administrator_asks_for_this_page(world):
+    at = "/api/simple/sources/demo_accounting/visibility"
+    with serve(world["project"]) as c:
+        name = _first_row(c, world)["customer_name"]
+        before = c.get(at, headers=h(world, "admin")).json()["tables"]
+        choice = {"decisions": {f"{t['schema']}.{t['name']}": {col["name"]: col["visible"] for col in t["columns"]} for t in before}}
+        seen = {f"{t['schema']}.{t['name']}": [col["name"] for col in t["columns"] if col.get("people")] for t in before}
+        assert any("name" in cols for cols in seen.values()), "a customer's name is for people from the start"
+        try:
+            assert c.put(at, json={**choice, "people": {}}, headers=h(world, "admin")).status_code == 200
+            for who in ("admin", "ed", "vi"):
+                r = c.get(f"/api/simple/answers/{SLUG}", headers=h(world, who))
+                assert name not in r.text and len({row[1] for row in r.json()["table"]["rows"]}) > 1
+                body = r.json()
+                assert body["hidden"] and body["can"]["reveal"] is (who == "admin")
+                home = c.get("/api/simple/home", headers=h(world, who))
+                assert home.status_code == 200 and name not in home.text
+            assert c.get(f"/api/simple/answers/{SLUG}?reveal=1", headers=h(world, "ed")).status_code == 403
+            assert query("SELECT count(*) FROM _havn.audit_log WHERE action = 'hidden_values_shown'") == [(0,)]
+            shown = c.get(f"/api/simple/answers/{SLUG}?reveal=1", headers=h(world, "admin"))
+            assert name in shown.text
+            assert query("SELECT \"user\", resource FROM _havn.audit_log WHERE action = 'hidden_values_shown'") == [("admin", f"answer:{SLUG}")]
+            # For that reading only.
+            assert name not in c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "admin")).text
+        finally:
+            assert c.put(at, json={**choice, "people": seen}, headers=h(world, "admin")).status_code == 200
+        assert name in c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "vi")).text
 
 
 def settled() -> None:
@@ -380,6 +555,13 @@ def test_tables_loaded_outside_the_wizard(world):
             assert {col["name"]: col["visible"] for col in table["columns"]} == {"kontaktperson": False, "belop": True}
             # What is shown is a suggestion until it is saved, and hidden from the model meanwhile.
             assert all(col["undecided"] for col in table["columns"])
+            # A masked column is not a choice, on the page as in the list.
+            mask = c.post("/api/masking/policies", headers=h(world, "admin"), json={
+                "schema_name": "landing", "table_name": "Budsjett 2026", "column_name": "belop", "method": "null"})
+            assert mask.status_code == 200, mask.text
+            (masked,) = c.get(at, headers=h(world, "admin")).json()["tables"]
+            assert sum("undecided" in col for col in masked["columns"]) == tables("admin")[0]["landing.Budsjett 2026"]["undecided"] == 1
+            assert c.delete(f"/api/masking/policies/{mask.json()['id']}", headers=h(world, "admin")).status_code == 200
             assert c.put(at, json={"decisions": {}}, headers=h(world, "admin")).status_code == 400
             chosen = {"landing.Budsjett 2026": {"kontaktperson": False, "belop": True}}
             r = c.put(at, json={"decisions": chosen}, headers=h(world, "admin"))
@@ -408,6 +590,12 @@ def test_usage(world):
 def test_settings_and_inviting_a_person(world, caplog):
     with serve(world["project"]) as c:
         assert c.get("/api/simple/settings", headers=h(world, "ed")).json() == {"can_manage": False, "logins": True}
+        group = "/api/simple/settings/house?locale=nb"
+        assert c.put(group, json={"smallest_group": 3}, headers=h(world, "ed")).status_code == 403
+        assert c.put(group, json={"smallest_group": 3}, headers=h(world, "admin")).json()["smallest_group"] == 3
+        r = c.put(group, json={"smallest_group": 900}, headers=h(world, "admin"))
+        assert r.status_code == 400 and r.json()["field_errors"] == {"smallest_group": "Skriv et helt tall fra 0 til 100."}
+        assert c.get("/api/simple/rules", headers=h(world, "admin")).json()["house"]["smallest_group"] == 3
         assert c.post("/api/simple/people", json={"username": "x"}, headers=h(world, "ed")).status_code == 403
         got = c.get("/api/simple/settings", headers=h(world, "admin")).json()
         assert got["logins"] and {p["username"]: p["may"] for p in got["people"]} == {"admin": "connect", "ed": "ask", "vi": "see"}
@@ -423,12 +611,23 @@ def test_settings_and_inviting_a_person(world, caplog):
         password = r.json()["password"]
         token = c.post("/api/auth/login", json={"username": "ola", "password": password}).json()["token"]
         mine = {"Authorization": f"Bearer {token}"}
-        assert c.get("/api/simple/home", headers=mine).json()["can_ask"] is True
+        home = c.get("/api/simple/home", headers=mine).json()
+        assert home["can_ask"] is True and home["given_password"] is True
         assert c.get("/api/tables", headers=mine).status_code == 403, "the engineer view is closed to them"
         assert password not in c.get("/api/simple/settings", headers=h(world, "admin")).text + caplog.text
         log = query("SELECT detail FROM _havn.audit_log WHERE action = 'user_create' AND resource = 'ola'")
         assert log == [("role=editor simple_only=true",)]
         assert password not in str(query("SELECT * FROM _havn.users")) + str(query("SELECT * FROM _havn.audit_log"))
+
+        # Another administrator changes what a person may do, from the same page, and it applies at once.
+        may = lambda who, what, by: c.put(f"/api/simple/people/{who}", json={"may": what}, headers=h(world, by))  # noqa: E731
+        assert may("ola", "see", "ed").status_code == 403 and may("nobody", "see", "admin").status_code == 404
+        assert may("ola", "see", "admin").status_code == 200
+        assert c.get("/api/simple/home", headers=mine).json()["can_ask"] is False
+        assert c.get("/api/tables", headers=mine).status_code == 403, "still kept to the simple view"
+        assert may("ola", "ask", "admin").status_code == 200 and may("admin", "see", "admin").status_code == 409
+        assert query("SELECT \"user\", detail FROM _havn.audit_log WHERE action = 'user_update' AND resource = 'ola' ORDER BY id") == [
+            ("admin", "role=viewer (was editor)"), ("admin", "role=editor (was viewer)")]
 
         def change(current, new):
             return c.put("/api/simple/password?locale=en", json={"current": current, "new": new}, headers=mine)
@@ -437,13 +636,18 @@ def test_settings_and_inviting_a_person(world, caplog):
         assert "not the password" in change("guess", "a better password").json()["field_errors"]["current"]
         assert "at least 8" in change(password, "short").json()["field_errors"]["new"]
         assert change(password, "a better password").status_code == 200
-        assert c.get("/api/simple/home", headers=mine).status_code == 200
+        assert "given_password" not in c.get("/api/simple/home", headers=mine).json(), "it is their own now"
+        assert c.get("/api/tables", headers=mine).status_code == 403, "and the limit is as it was"
         assert c.get("/api/simple/home", headers=other).status_code == 401, "their other sessions end"
         assert c.post("/api/auth/login", json={"username": "ola", "password": password}).status_code == 401
         assert c.post("/api/auth/login", json={"username": "ola", "password": "a better password"}).status_code == 200
         assert "a better password" not in str(query("SELECT * FROM _havn.audit_log")) + caplog.text
         guesses = [change("guess", "yet another one").status_code for _ in range(30)]
         assert guesses[0] == 400 and guesses[-1] == 429, "a borrowed session cannot try passwords for ever"
+
+        remove = lambda who, by: c.delete(f"/api/simple/people/{who}", headers=h(world, by)).status_code  # noqa: E731
+        assert (remove("ola", "ed"), remove("nobody", "admin"), remove("admin", "admin"), remove("ola", "admin")) == (403, 404, 409, 200)
+        assert c.get("/api/simple/home", headers=mine).status_code == 401, "a login that is taken away ends at once"
     # The first login of a server is its administrator's, made at setup.
     with serve(world["project"], auth=False) as c:
         assert c.get("/api/simple/settings").json()["logins"] is False

@@ -20,6 +20,12 @@
 .havn-waiting > span:nth-child(3n) {
   width: 58%;
 }
+/* A long wait says what it is for. */
+.havn-waiting-for {
+  font-size: 12px;
+  color: var(--havn-text-secondary, inherit);
+  animation: havn-waiting-in 240ms ease-out 3s backwards;
+}
 @keyframes havn-waiting-in {
   from {
     opacity: 0;

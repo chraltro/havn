@@ -10,10 +10,12 @@ requires:
 examples:
   nb:
     - Forfalt og ikke betalt per kunde
+    - Hvor gamle er de ubetalte fakturaene?
     - Hvem har ikke betalt i tide?
     - Hvilke kunder bør vi purre på?
   en:
     - Overdue per customer
+    - How old are the unpaid invoices?
     - Who has not paid on time?
     - Which customers should we remind?
 plan:
@@ -26,11 +28,13 @@ plan:
       - Finner den siste fakturadatoen i dataene og bruker den som dagens dato.
       - Plukker ut fakturaer med utestående beløp som forfalt før den datoen.
       - Summerer beløpet per kunde og teller dager siden den eldste fakturaen forfalt.
+      - Deler beløpet i 1 til 30, 31 til 60, 61 til 90 og over 90 dager etter forfall.
       - Sammenligner totalen med de samme fakturaene i kilden.
     en:
       - Finds the latest invoice date in the data and uses it as today's date.
       - Picks the invoices with an amount outstanding that fell due before that date.
       - Adds up the amount per customer and counts the days since the oldest invoice fell due.
+      - Splits the amount into 1 to 30, 31 to 60, 61 to 90 and over 90 days after the due date.
       - Compares the total with the same invoices in the source.
   assumptions:
     nb:
@@ -75,6 +79,10 @@ plan:
         @col overdue: Sum of the unpaid amounts past their due date, including VAT
         @col overdue_invoices: Number of invoices past their due date
         @col days_overdue: Days since the oldest of them fell due
+        @col overdue_1_30: The part of overdue that fell due 1 to 30 days before the latest invoice date
+        @col overdue_31_60: The part of overdue that fell due 31 to 60 days before the latest invoice date
+        @col overdue_61_90: The part of overdue that fell due 61 to 90 days before the latest invoice date
+        @col overdue_over_90: The part of overdue that fell due more than 90 days before the latest invoice date
         @assert row_count > 0
         @assert unique(customer_id)
 
@@ -83,7 +91,11 @@ plan:
             customer_name,
             SUM(amount_outstanding) AS overdue,
             COUNT(*) AS overdue_invoices,
-            MAX(days_overdue) AS days_overdue
+            MAX(days_overdue) AS days_overdue,
+            SUM(CASE WHEN days_overdue BETWEEN 1 AND 30 THEN amount_outstanding ELSE 0 END) AS overdue_1_30,
+            SUM(CASE WHEN days_overdue BETWEEN 31 AND 60 THEN amount_outstanding ELSE 0 END) AS overdue_31_60,
+            SUM(CASE WHEN days_overdue BETWEEN 61 AND 90 THEN amount_outstanding ELSE 0 END) AS overdue_61_90,
+            SUM(CASE WHEN days_overdue > 90 THEN amount_outstanding ELSE 0 END) AS overdue_over_90
         FROM silver.overdue_invoices
         GROUP BY customer_id, customer_name
     - path: metrics/overdue.yml
@@ -99,13 +111,33 @@ plan:
             model: gold.overdue_by_customer
             measure: MAX(days_overdue)
             dimensions: [customer_name]
+          - name: overdue_1_30
+            description: Unpaid amount that fell due 1 to 30 days ago, including VAT
+            model: gold.overdue_by_customer
+            measure: SUM(overdue_1_30)
+            dimensions: [customer_name]
+          - name: overdue_31_60
+            description: Unpaid amount that fell due 31 to 60 days ago, including VAT
+            model: gold.overdue_by_customer
+            measure: SUM(overdue_31_60)
+            dimensions: [customer_name]
+          - name: overdue_61_90
+            description: Unpaid amount that fell due 61 to 90 days ago, including VAT
+            model: gold.overdue_by_customer
+            measure: SUM(overdue_61_90)
+            dimensions: [customer_name]
+          - name: overdue_over_90
+            description: Unpaid amount that fell due more than 90 days ago, including VAT
+            model: gold.overdue_by_customer
+            measure: SUM(overdue_over_90)
+            dimensions: [customer_name]
   answer:
     slug: overdue-per-customer
-    spec: {metrics: [overdue, days_overdue], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [overdue desc], limit: 5000}
+    spec: {metrics: [overdue, days_overdue, overdue_1_30, overdue_31_60, overdue_61_90, overdue_over_90], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [overdue desc], limit: 5000}
     chart: {type: bar, x: customer_name, y: overdue, series: null}
     labels:
-      nb: {customer_name: Kunde, overdue: Forfalt, days_overdue: Dager på overtid, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, amount_outstanding: Utestående}
-      en: {customer_name: Customer, overdue: Overdue, days_overdue: Days overdue, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, amount_outstanding: Outstanding}
+      nb: {customer_name: Kunde, overdue: Forfalt, days_overdue: Dager på overtid, overdue_1_30: 1 til 30 dager, overdue_31_60: 31 til 60 dager, overdue_61_90: 61 til 90 dager, overdue_over_90: Over 90 dager, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, amount_outstanding: Utestående}
+      en: {customer_name: Customer, overdue: Overdue, days_overdue: Days overdue, overdue_1_30: 1 to 30 days, overdue_31_60: 31 to 60 days, overdue_61_90: 61 to 90 days, overdue_over_90: Over 90 days, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, amount_outstanding: Outstanding}
   drill:
     sql: >-
       SELECT invoice_number, invoice_date, due_date, days_overdue, amount_outstanding
@@ -117,6 +149,30 @@ plan:
     aggregate: sum
     also:
       - {metric: days_overdue, measure_column: days_overdue, aggregate: max}
+      - metric: overdue_1_30
+        sql: >-
+          SELECT CASE WHEN days_overdue BETWEEN 1 AND 30 THEN amount_outstanding ELSE 0 END AS part
+          FROM silver.overdue_invoices WHERE customer_name IS NOT DISTINCT FROM $customer_name
+        measure_column: part
+        aggregate: sum
+      - metric: overdue_31_60
+        sql: >-
+          SELECT CASE WHEN days_overdue BETWEEN 31 AND 60 THEN amount_outstanding ELSE 0 END AS part
+          FROM silver.overdue_invoices WHERE customer_name IS NOT DISTINCT FROM $customer_name
+        measure_column: part
+        aggregate: sum
+      - metric: overdue_61_90
+        sql: >-
+          SELECT CASE WHEN days_overdue BETWEEN 61 AND 90 THEN amount_outstanding ELSE 0 END AS part
+          FROM silver.overdue_invoices WHERE customer_name IS NOT DISTINCT FROM $customer_name
+        measure_column: part
+        aggregate: sum
+      - metric: overdue_over_90
+        sql: >-
+          SELECT CASE WHEN days_overdue > 90 THEN amount_outstanding ELSE 0 END AS part
+          FROM silver.overdue_invoices WHERE customer_name IS NOT DISTINCT FROM $customer_name
+        measure_column: part
+        aggregate: sum
   controls:
     - id: invoices_overdue
       label:
@@ -136,3 +192,43 @@ plan:
         WHERE amount_outstanding <> 0 AND due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
       metric: days_overdue
       strict: true
+    - id: invoices_overdue_1_30
+      label:
+        nb: Forfalt 1 til 30 dager på alle fakturaer
+        en: Overdue 1 to 30 days over all invoices
+      sql: >-
+        SELECT SUM(CASE WHEN date_diff('day', due_date, (SELECT MAX(invoice_date) FROM bronze.acc_invoice)) BETWEEN 1 AND 30
+        THEN amount_outstanding ELSE 0 END) AS value FROM bronze.acc_invoice
+      metric: overdue_1_30
+      strict: true
+      may_be_zero: true
+    - id: invoices_overdue_31_60
+      label:
+        nb: Forfalt 31 til 60 dager på alle fakturaer
+        en: Overdue 31 to 60 days over all invoices
+      sql: >-
+        SELECT SUM(CASE WHEN date_diff('day', due_date, (SELECT MAX(invoice_date) FROM bronze.acc_invoice)) BETWEEN 31 AND 60
+        THEN amount_outstanding ELSE 0 END) AS value FROM bronze.acc_invoice
+      metric: overdue_31_60
+      strict: true
+      may_be_zero: true
+    - id: invoices_overdue_61_90
+      label:
+        nb: Forfalt 61 til 90 dager på alle fakturaer
+        en: Overdue 61 to 90 days over all invoices
+      sql: >-
+        SELECT SUM(CASE WHEN date_diff('day', due_date, (SELECT MAX(invoice_date) FROM bronze.acc_invoice)) BETWEEN 61 AND 90
+        THEN amount_outstanding ELSE 0 END) AS value FROM bronze.acc_invoice
+      metric: overdue_61_90
+      strict: true
+      may_be_zero: true
+    - id: invoices_overdue_over_90
+      label:
+        nb: Forfalt over 90 dager på alle fakturaer
+        en: Overdue over 90 days over all invoices
+      sql: >-
+        SELECT SUM(CASE WHEN date_diff('day', due_date, (SELECT MAX(invoice_date) FROM bronze.acc_invoice)) > 90
+        THEN amount_outstanding ELSE 0 END) AS value FROM bronze.acc_invoice
+      metric: overdue_over_90
+      strict: true
+      may_be_zero: true

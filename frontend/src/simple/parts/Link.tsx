@@ -7,7 +7,7 @@ import { navigate, readAhead } from "../route";
  * is a different application: that link is an ordinary one, and following it
  * makes it the view "/" opens from then on.
  */
-export default function Link({ href, onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+export default function Link({ href, onClick, state, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; state?: unknown }) {
   const click = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e);
     if (e.defaultPrevented) return;
@@ -15,7 +15,7 @@ export default function Link({ href, onClick, ...rest }: AnchorHTMLAttributes<HT
     if (!inside) rememberView("engineer");
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !inside) return;
     e.preventDefault();
-    navigate(href, { top: true });
+    navigate(href, { top: true, state });
   };
   // What the page needs is asked for when somebody reaches for the link, not when they have pressed it.
   const reach = () => void readAhead(href);

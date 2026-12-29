@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from havn.engine.wizard import disconnect, jobs
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow, spreadsheet
-from havn.engine.wizard.flows.new_source import connections, source_label
+from havn.engine.wizard.access import is_own_file
+from havn.engine.wizard.flows.new_source import connections, may_change, source_label
 from havn.engine.wizard.steps import action, make_step
 
 
@@ -16,6 +17,7 @@ def _begin(ctx: Ctx, source: str) -> str:
     entry = connections(ctx.rt.project_dir)[source]
     ctx.data["connection"] = source
     ctx.data["label"] = source_label(source, entry, ctx.locale)
+    ctx.data["mine"] = is_own_file(entry, ctx.user)
     ctx.data["is_file"] = entry.get("connector") == spreadsheet.CONNECTOR
     return "confirm"
 
@@ -78,7 +80,7 @@ FLOW = register_flow(Flow(
     kind="remove_source",
     start="confirm",
     total=2,
-    permissions=("write", "execute", "manage_secrets", "manage_users"),
+    allowed=may_change,
     forbidden_key="needs_admin",
     identifiers=lambda ctx: [ctx.data.get("connection") or ""],
     begin=_begin,

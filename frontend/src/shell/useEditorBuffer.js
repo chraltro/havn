@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { api } from "../api";
 import { hasUnsavedNotebooks } from "../notebookDrafts";
+import { useFileTabs } from "./useFileTabs";
 
 /** The file open in the editor and its unsaved text. */
 export function useEditorBuffer() {
@@ -22,11 +23,15 @@ export function useEditorBuffer() {
   dirtyRef.current = dirty;
   fileContentRef.current = fileContent;
 
+  const tabs = useFileTabs({ activeFile, activeFileRef, dirty, dirtyRef, fileHashRef, fileContentRef, fileLang });
+  const hasUnsavedRef = useRef(tabs.hasUnsaved);
+  hasUnsavedRef.current = tabs.hasUnsaved;
+
   // Reloading or closing the tab threw away unsaved editor and notebook
   // changes without a word. The browser asks first now.
   useEffect(() => {
     function onBeforeUnload(e) {
-      if (!dirtyRef.current && !hasUnsavedNotebooks()) return;
+      if (!dirtyRef.current && !hasUnsavedRef.current() && !hasUnsavedNotebooks()) return;
       e.preventDefault();
       e.returnValue = "";
     }
@@ -46,6 +51,6 @@ export function useEditorBuffer() {
 
   return {
     activeFile, setActiveFile, activeFileRef, fileContent, setFileContent, fileLang, setFileLang,
-    dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash,
+    dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs,
   };
 }

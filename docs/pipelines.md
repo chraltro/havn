@@ -250,6 +250,8 @@ another system. It gets three names besides `db`:
 - `preview` is `True` when the script runs as a preview and `False` in a real
   run. Send to another system only when it is `False`, and print what would
   have been sent when it is `True`.
+- `company` is the name of the company in the books that are connected, or the
+  name of the project.
 - `havn.files` writes the usual files with the standard library alone:
 
 ```python
@@ -267,7 +269,10 @@ write_csv(out / "revenue.csv", ["Customer", "Revenue"], rows)   # semicolons, de
 print(f"{len(rows)} customers")
 ```
 
-`write_xlsx` also takes `{sheet name: (columns, rows)}` for several sheets.
+`write_xlsx` also takes `{sheet name: (columns, rows)}` for several sheets, and
+`above=[f"{company}. Revenue per customer, 2026", "From the invoices"]` for lines
+of text over the table. The first of them stands at the foot of every printed
+page. The column names are printed on every page.
 `write_csv` writes what Excel opens in Norway; `delimiter=","` with
 `decimal="."` is the file other programs expect. `write_pdf` writes an A4 page
 with the title over one table, numbers to the right, the column names on every
@@ -358,7 +363,7 @@ Rewind is on by default: every `havn transform`, every stream and every run star
 havn history
 ```
 
-Shows all pipeline runs with type, target, status, duration, and row counts. The **Runs** tab (under **Observe**) shows the same log in the web UI, with the error of each failed run.
+Shows all pipeline runs with type, target, status, duration, and row counts. The **Runs** tab (under **Observe**) shows the same log in the web UI, with the error of each failed run, the job it was, who or what started it and when it was planned. On top is what runs now, with **Stop**.
 
 ### Freshness
 

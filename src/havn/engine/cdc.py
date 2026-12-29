@@ -27,6 +27,7 @@ from pathlib import Path
 
 import duckdb
 
+from havn.clock import stamp
 from havn.engine.csv_reader import csv_problem, csv_reader
 from havn.engine.secrets import redact
 from havn.engine.database import ensure_meta_table
@@ -402,7 +403,7 @@ def get_cdc_status(
             "cdc_mode": r[2],
             "watermark": r[3],
             "file_mtime": r[4],
-            "last_sync_at": str(r[5]) if r[5] else None,
+            "last_sync_at": stamp(r[5]),
             "rows_synced": r[6],
         }
         for r in rows

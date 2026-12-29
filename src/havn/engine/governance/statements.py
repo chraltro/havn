@@ -21,7 +21,6 @@ The SQL statement API (``/v1/sql``) uses the same session for governed callers.
 from __future__ import annotations
 
 import logging
-import os
 import re
 import threading
 import uuid
@@ -33,6 +32,9 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
+from havn.engine.no_python import is_no_python
+
+from .named_files import WAREHOUSE, check_names, fixed_names, string_literals, without_comments
 from .rewrite import GovernanceError, govern_query, verify_plan, viewer_policies
 from .viewer import Viewer
 
@@ -50,12 +52,12 @@ _SETTABLE_PREFIXES = (
 )
 _ATTACH_TYPES = frozenset({"postgres", "postgres_scanner", "mysql", "mysql_scanner", "sqlite", "sqlite_scanner"})
 _INTERNAL_WRITABLE = frozenset({"cdc_state"})  # connector watermarks
-_PROTECTED_SUFFIXES = (".duckdb", ".duckdb.wal", ".duckdb.tmp", ".ddb", ".wal")
-_PROTECTED_SEGMENTS = (".havn", "_backups")
 _BARE_EXTENSION_RE = re.compile(
     r"^\s*(?:force\s+)?(install|load)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:from\s+(core|community|core_nightly))?\s*;?\s*$",
     re.IGNORECASE,
 )
+_ATTACH_RE = re.compile(
+    r"\s*attach\s+(?:or\s+replace\s+)?(?:database\s+)?(?:if\s+not\s+exists\s+)?'(?:[^']|'')*'\s*(?:as\b|\(|;|$)", re.IGNORECASE)
 _SET_RE = re.compile(r"^\s*(?:set|reset)\s+(?:(?:session|local|global)\s+)?([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
 
 
@@ -82,58 +84,15 @@ def protected_paths(project_dir: Path | None, warehouse: Path | None) -> list[Pa
     return [p.resolve() if p.exists() else p.absolute() for p in out]
 
 
-def _string_literals(sql: str) -> list[str]:
-    """Every string constant and double-quoted identifier in ``sql``."""
-    out: list[str] = []
-    try:
-        tokens = duckdb.tokenize(sql)
-    except Exception:
-        return re.findall(r"'((?:[^']|'')*)'", sql) + re.findall(r'"((?:[^"]|"")*)"', sql)
-    for k, (offset, kind) in enumerate(tokens):
-        end = tokens[k + 1][0] if k + 1 < len(tokens) else len(sql)
-        text = sql[offset:end].strip()
-        if kind == duckdb.token_type.string_const:
-            out.append(text[1:-1].replace("''", "'") if text.startswith("'") else text.strip("'$"))
-        elif text.startswith('"'):
-            out.append(text.strip('"'))
-    return out
+RAW_FILE = (
+    "A table with a column masked for you was loaded from this file, and the file holds the real values. "
+    "Read the table instead, or ask an administrator to run the script."
+)
 
 
-def check_paths(sql: str, protected: list[Path], cwd: Path | None = None) -> None:
+def check_paths(sql: str, protected: list[Path], cwd: Path | None = None, message: str = WAREHOUSE) -> None:
     """Refuse a statement that names the warehouse, its WAL, snapshots or backups."""
-    import glob as _glob
-
-    # A name that is not whole is looked for from the project folder and from where the server
-    # runs: the database reads it from the second, whatever the first is.
-    bases = list(dict.fromkeys([Path(cwd or os.getcwd()), Path(os.getcwd())]))
-    prot = [str(p).replace("\\", "/").lower() for p in protected]
-    for literal in _string_literals(sql):
-        text = literal.strip()
-        if not text or "://" in text:
-            continue
-        norm = text.replace("\\", "/").lower()
-        if any(norm.endswith(s) or (s + "/") in norm for s in _PROTECTED_SUFFIXES):
-            raise GovernanceError("Reading or attaching DuckDB database files is not available to you.")
-        if any(f"/{seg}/" in f"/{norm}/" or norm.startswith(seg) for seg in _PROTECTED_SEGMENTS):
-            raise GovernanceError("Pipeline Rewind snapshots and backups are not available to you.")
-        candidates = [text]
-        if any(ch in text for ch in "*?["):
-            try:
-                for start in ([None] if os.path.isabs(text) else bases):
-                    pattern = text if start is None else str(start / text)
-                    candidates += _glob.glob(pattern, recursive=True)[:5000]
-            except Exception:
-                pass
-        for cand in candidates:
-            for start in ([None] if os.path.isabs(cand) else bases):
-                try:
-                    p = Path(cand) if start is None else start / cand
-                    resolved = str(p.resolve()).replace("\\", "/").lower()
-                except (OSError, ValueError):
-                    continue
-                for root in prot:
-                    if resolved == root or resolved.startswith(root + "/"):
-                        raise GovernanceError("That path is part of the warehouse and is not available to you.")
+    check_names(string_literals(sql), protected, cwd, message)
 
 
 _parser_local = threading.local()
@@ -173,6 +132,8 @@ class GovernedSession:
         self.project_dir = project_dir
         self.cwd = cwd
         self.protected = protected_paths(project_dir, warehouse)
+        #: Files with the values of the masked columns, as they were before they were loaded.
+        self.raw_files = self._raw_files()
         #: Set while a script is run as a preview: where its files go instead of into the project.
         self.preview_dir: Path | None = None
         #: What a preview would have done elsewhere, in words for the person looking at it.
@@ -188,6 +149,15 @@ class GovernedSession:
             self.cursor.execute("SET python_enable_replacements = false")
         except duckdb.Error:
             pass
+
+    def _raw_files(self) -> list[Path]:
+        from .raw_files import raw_files
+
+        try:
+            return raw_files(viewer_policies(self.cursor, self.viewer, self.project_dir), self.project_dir)
+        except Exception:
+            logger.warning("Could not tell which files the masked tables were loaded from", exc_info=True)
+            return []
 
     # -- registration ----------------------------------------------------
 
@@ -261,7 +231,12 @@ class GovernedSession:
             raise GovernanceError(
                 "This statement (a dynamic PIVOT) cannot be governed. List the pivot values with IN (...)."
             )
-        check_paths(text, self.protected, self.cwd)
+        text, given = fixed_names(text, params)
+        named = string_literals(text) + given
+        check_names(named, self.protected, self.cwd)
+        check_names(named, self.raw_files, self.cwd, RAW_FILE)
+        if is_no_python(self.viewer):
+            self._refuse_outside(kind, text, registered)
         # DuckDB 2.0 runs INSERT/UPDATE/DELETE/COPY as a CTE body, and the
         # statement still reports as a SELECT (or as the outer write). Routed
         # by type, the nested write would skip _write: its governance, the
@@ -309,6 +284,23 @@ class GovernedSession:
         if kind in (st.INSERT, st.UPDATE, st.DELETE, st.CREATE, st.COPY, st.DROP, st.ALTER, st.MERGE_INTO):
             return self._write(text, params, registered)
         raise GovernanceError(f"{kind.name} statements are not available in governed sessions.")
+
+    def _refuse_outside(self, kind, text: str, registered: frozenset[str]) -> None:
+        """Somebody who may not run Python writes no file, which could be a script, and reads none."""
+        from .authoring import reads_outside
+
+        st = duckdb.StatementType
+        if kind in (st.COPY, st.ATTACH, st.DETACH, st.LOAD, st.EXPORT):
+            raise GovernanceError("This account cannot run Python, and cannot read or write files with SQL either.")
+        if kind in (st.TRANSACTION, st.SET):
+            return
+        try:
+            tree = sqlglot.parse_one(text, read="duckdb")
+        except sqlglot.errors.SqlglotError:
+            tree = None
+        catalog = viewer_policies(self.cursor, self.viewer, self.project_dir).snapshot.catalog
+        if tree is None or reads_outside(tree, catalog, registered):
+            raise GovernanceError("This account cannot run Python, and cannot read or write files with SQL either.")
 
     def begin_preview(self, scratch: Path) -> None:
         """Everything from here on is undone by :meth:`close`, and files go under ``scratch``."""
@@ -392,6 +384,8 @@ class GovernedSession:
         return self._collect(gq)
 
     def _attach(self, sql: str) -> StatementResult:
+        if not _ATTACH_RE.match(without_comments(sql)):
+            raise GovernanceError("ATTACH needs the name of the database written out as one text.")
         m = re.search(r"\(\s*(?:[^()]*,\s*)?type\s*[= ]?\s*'?([A-Za-z_]+)'?", sql, re.IGNORECASE)
         kind = m.group(1).lower() if m else ""
         if kind not in _ATTACH_TYPES:
@@ -421,12 +415,14 @@ class GovernedSession:
         if isinstance(tree, exp.Create) and (tree.args.get("kind") or "").upper() == "VIEW":
             # A view's body is stored, not run; every read of it is governed.
             vp = viewer_policies(self.cursor, self.viewer, self.project_dir)
+            from .authoring import check_view
             from .rewrite import _check_references
 
             catalog = vp.snapshot.catalog
             catalog.canonicalize(tree.expression, skip=registered) if tree.expression is not None else None
             if tree.expression is not None:
                 _check_references(tree.expression, vp, catalog, set())
+                check_view(self.cursor, vp, tree.expression)
             return self._run(sql, params)
 
         query = None

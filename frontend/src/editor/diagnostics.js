@@ -69,6 +69,7 @@ export function lintViolationsToMarkers(violations, warningSeverity) {
     return {
       severity: warningSeverity,
       message: v.code ? `[${v.code}] ${v.description}` : v.description,
+      ...(v.code && v.fixable ? { code: v.code } : {}),
       source: "havn lint",
       startLineNumber: line,
       startColumn: col,

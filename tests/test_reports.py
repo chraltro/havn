@@ -761,3 +761,13 @@ def test_cli_list_preview_send(project, dashboard, client, smtp, tmp_path):
     assert len(smtp.messages) == 1
     r = runner.invoke(app, ["reports", "send", "nope", "--project", str(project)])
     assert r.exit_code != 0
+
+
+def test_a_note_is_written_in_a_report_as_it_was_set():
+    from havn.engine.report_render import note_look, render_html
+
+    note = {"id": "n", "widget_type": "text", "title": "", "config": {"content": "Goals", "noteSize": "huge", "noteAlign": "center", "noteColor": "#e4572e"}}
+    page = render_html({**_data(), "widgets": [note]})
+    assert "font-size:32px" in page and "text-align:center" in page and "color:#e4572e" in page
+    # A color goes into the page as it is, so nothing but a color gets there.
+    assert note_look({"config": {"noteSize": [], "noteAlign": "x;", "noteColor": 'red"><script>'}}) == (1, "left", None)

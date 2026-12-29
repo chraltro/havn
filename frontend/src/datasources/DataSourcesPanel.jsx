@@ -1,3 +1,4 @@
+import { many } from "../plural";
 import React, { useState, useEffect } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
@@ -10,9 +11,25 @@ import { useConnectorSetup } from "./useConnectorSetup";
 import { ConnectorSetupWizard } from "./ConnectorSetupWizard";
 import { tableName } from "../csv";
 import { FileImportForm, FilePreview } from "./FileImport";
+import { describeCron } from "../orchestration/cron";
 import { DatabaseImportForm } from "./DatabaseImportForm";
 import { NoConnectors, ConnectorList, ActiveConnectors } from "./ConnectorList";
 import { MethodGrid } from "./MethodGrid";
+
+/** What a sync brought, a line for each table. */
+export function syncedLines(name, { tables = [], duration_ms: ms }) {
+  if (!tables.length) return [`Synced "${name}" (${ms}ms)`];
+  const what = tables.map((t) => [
+    `${t.table}: ${t.rows} ${t.rows === 1 ? "row" : "rows"}`,
+    `${t.columns} ${t.columns === 1 ? "column" : "columns"}`,
+    ...(t.rejected === undefined ? [] : [`${t.rejected} rejected`]),
+  ].join(", "));
+  return tables.length === 1 ? [`Synced "${name}", ${what[0]} (${ms}ms)`] : [`Synced "${name}" (${ms}ms)`, ...what.map((w) => `  ${w}`)];
+}
+
+/** Why a new column is masked, and what to do about it. */
+export const heldLine = (h) =>
+  `Held back: ${h.table}.${h.column} ${h.why}. Only administrators can read it. Decide who else may under Masking.`;
 
 /**
  * Unified Data Sources panel — merges the old Import and Connectors panels
@@ -36,6 +53,9 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   const [importing, setImporting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadedFile, setUploadedFile] = useState(null);
+  // An Excel file's sheets, known once it has been looked into, and the one that is read.
+  const [sheets, setSheets] = useState([]);
+  const [sheet, setSheet] = useState("");
   // What went wrong last, told next to the button that was pressed.
   const [problem, setProblem] = useState(null);
 
@@ -55,9 +75,9 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
 
   useEffect(() => { loadData(); }, []);
 
-  // Auto-dismiss success banner after 8 seconds
+  // Auto-dismiss success banner after 8 seconds. One that tells of masked columns waits to be read.
   useEffect(() => {
-    if (!successBanner) return;
+    if (!successBanner || successBanner.held?.length) return;
     const timer = setTimeout(() => setSuccessBanner(null), 8000);
     return () => clearTimeout(timer);
   }, [successBanner]);
@@ -97,6 +117,11 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     }
   }
 
+  /** The connections again, without taking the page away while they are read. */
+  async function refresh() {
+    try { setConfigured(await api.listConfiguredConnectors()); } catch (e) { addOutput("error", e.message); }
+  }
+
   function fail(message) {
     setProblem(message);
     addOutput("error", message);
@@ -120,9 +145,10 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     try {
       const result = await api.uploadFile(file);
       setUploadedFile(result);
-      setFilePath(result.path);
+      setPath(result.path);
       setTargetTable(tableName(file.name));
       addOutput("info", `Uploaded ${result.name} (${(result.size / 1024).toFixed(1)}KB)`);
+      if (/\.xlsx$/i.test(file.name)) await doPreview("", result.path);
     } catch (e) {
       fail(`Upload failed: ${e.message}`);
     } finally {
@@ -130,12 +156,22 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     }
   }
 
-  async function doPreview() {
+  function setPath(path) {
+    setFilePath(path);
+    setSheets([]);
+    setSheet("");
+  }
+
+  async function doPreview(of = sheet, path = filePath) {
     setProblem(null);
     try {
-      const data = await api.previewFile(filePath, targetSchema, targetTable);
+      const data = await api.previewFile(path, targetSchema, targetTable, of || undefined);
       setPreview(data);
-      addOutput("info", `Preview: ${data.total_preview} rows, ${data.columns.length} columns`);
+      if (data.sheets?.length && !of) {
+        setSheets(data.sheets);
+        setSheet(data.sheets[0]);
+      }
+      addOutput("info", `Preview: ${many(data.total_preview, "row")}, ${many(data.columns.length, "column")}`);
     } catch (e) {
       setPreview(null);
       fail(`Preview failed: ${e.message}`);
@@ -148,10 +184,11 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     if (!(await mayReplace(into))) return;
     setImporting(true);
     try {
-      const result = await api.importFile(filePath, targetSchema, into);
+      const result = await api.importFile(filePath, targetSchema, into, sheet || undefined);
       if (result.status === "success") {
-        addOutput("info", `Imported ${result.rows} rows into ${result.table} (${result.duration_ms}ms)`);
-        setSuccessBanner({ rows: result.rows, table: result.table });
+        addOutput("info", `Imported ${many(result.rows, "row")} into ${result.table} (${result.duration_ms}ms)`);
+        for (const h of result.held || []) addOutput("warn", heldLine(h));
+        setSuccessBanner({ rows: result.rows, table: result.table, held: result.held });
         onDataChanged?.();
         goHome();
       } else {
@@ -172,7 +209,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
       if (result.success) {
         setConnTested(true);
         setConnTables(result.tables || []);
-        addOutput("info", `Connected! Found ${result.tables.length} tables.`);
+        addOutput("info", `Connected! Found ${many(result.tables.length, "table")}.`);
       } else {
         fail(`Connection failed: ${result.error}`);
       }
@@ -189,8 +226,9 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
       const params = { ...connParams, port: parseInt(connParams.port) || 5432 };
       const result = await api.importFromConnection(connType, params, sourceTable, targetSchema, targetTable || undefined);
       if (result.status === "success") {
-        addOutput("info", `Imported ${result.rows} rows into ${result.table} (${result.duration_ms}ms)`);
-        setSuccessBanner({ rows: result.rows, table: result.table });
+        addOutput("info", `Imported ${many(result.rows, "row")} into ${result.table} (${result.duration_ms}ms)`);
+        for (const h of result.held || []) addOutput("warn", heldLine(h));
+        setSuccessBanner({ rows: result.rows, table: result.table, held: result.held });
         onDataChanged?.();
         goHome();
       } else {
@@ -208,7 +246,8 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     try {
       const result = await api.syncConnector(name);
       if (result.status === "success") {
-        addOutput("info", `Synced "${name}" (${result.duration_ms}ms)`);
+        for (const line of syncedLines(name, result)) addOutput("info", line);
+        for (const h of result.held || []) addOutput("warn", heldLine(h));
         onDataChanged?.();
       } else {
         addOutput("error", `Sync failed for "${name}": ${result.error}`);
@@ -235,12 +274,6 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   }
 
   async function doRegenerate(name) {
-    // Regenerating rewrites the script from the connector config, so any hand
-    // edits to it are lost.
-    const path = configured.find((c) => c.name === name)?.script_path || `ingest/connector_${name}.py`;
-    const msg = `Regenerate ${path} from the connector config? Any edits you made to that script will be overwritten.`;
-    if (showConfirm && !(await showConfirm("Regenerate Script", msg, "Regenerate", true))) return;
-    if (!showConfirm && !confirm(msg)) return;
     try {
       const result = await api.regenerateConnector(name);
       if (result.status === "success") {
@@ -258,14 +291,14 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     setProblem(null);
     setPreview(null);
     setUploadedFile(null);
-    setFilePath("");
+    setPath("");
     setTargetTable("");
     setConnTested(false);
     setSourceTable("");
   }
 
   if (loading) {
-    return <div style={st.container}><div style={st.center}><Waiting /></div></div>;
+    return <div style={st.container}><div style={st.center}><Waiting label="Loading data sources" /></div></div>;
   }
 
   // --- Connector setup wizard ---
@@ -304,7 +337,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
                 <div style={st.cardDesc}>{c.description}</div>
                 <div style={st.cardMeta}>
                   <span style={st.cardType}>{c.name}</span>
-                  {c.default_schedule && <span style={st.cardSchedule}>{c.default_schedule}</span>}
+                  {c.default_schedule && <span style={st.cardSchedule} title={c.default_schedule}>Unless you choose otherwise: {describeCron(c.default_schedule)}</span>}
                 </div>
               </div>
             ))}
@@ -324,11 +357,12 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
         </div>
         <div style={st.content}>
           <FileImportForm
-            filePath={filePath} setFilePath={setFilePath} targetSchema={targetSchema}
+            filePath={filePath} setFilePath={setPath} targetSchema={targetSchema}
             setTargetSchema={setTargetSchema} targetTable={targetTable}
             setTargetTable={setTargetTable} importing={importing} uploading={uploading}
             uploadedFile={uploadedFile} handleUpload={handleUpload} doPreview={doPreview}
-            doFileImport={doFileImport}
+            doFileImport={doFileImport} sheets={sheets} sheet={sheet}
+            setSheet={(name) => { setSheet(name); doPreview(name); }}
           />
           {problem && <p role="alert" style={st.problem}>{problem}</p>}
 
@@ -355,7 +389,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
             setConnType={setConnType} connParams={connParams} setConnParams={setConnParams}
             connTables={connTables} connTested={connTested} setConnTested={setConnTested}
             sourceTable={sourceTable} setSourceTable={setSourceTable}
-            testConnection={testConnection} doDbImport={doDbImport}
+            testConnection={testConnection} doDbImport={doDbImport} available={available} startSetup={setup.startSetup}
           />
           {problem && <p role="alert" style={st.problem}>{problem}</p>}
         </div>
@@ -378,8 +412,9 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
             <NoConnectors goHome={goHome} />
           ) : (
             <ConnectorList
-              configured={configured} syncing={syncing} health={health} doSync={doSync}
+              configured={configured} available={available} syncing={syncing} health={health} doSync={doSync}
               doRemove={doRemove} doRegenerate={doRegenerate}
+              onChanged={(name) => { addOutput("info", `Saved the connection "${name}".`); onDataChanged?.(); refresh(); }}
             />
           )}
           <CDCSection addOutput={addOutput} />
@@ -403,7 +438,8 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
         {/* Success banner after import */}
         {successBanner && (
           <div style={st.successBanner} onClick={() => setSuccessBanner(null)} {...clickable(() => setSuccessBanner(null), "Dismiss import success message")}>
-            Imported {successBanner.rows.toLocaleString()} rows into <strong>{successBanner.table}</strong>
+            Imported {many(successBanner.rows, "row")} into <strong>{successBanner.table}</strong>
+            {successBanner.held?.map((h) => <div key={h.column}>{heldLine(h)}</div>)}
           </div>
         )}
         <div style={st.homeDesc}>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from havn.clock import stamp
 from havn.textio import read_project_text
 
 import json
@@ -21,6 +22,7 @@ from havn.server.deps import (
     _validate_identifier,
     _without_withheld_counts,
 )
+from havn.server.routes.pipeline import exclusive_run
 
 logger = logging.getLogger("havn.server")
 
@@ -42,6 +44,8 @@ class ImportFileRequest(BaseModel):
     file_path: str = Field(..., min_length=1, max_length=1000)
     target_schema: str = Field(default="landing", min_length=1, max_length=100)
     target_table: str | None = Field(default=None, max_length=100)
+    #: Of an Excel file: which sheet. The first with something in it when left out.
+    sheet: str | None = Field(default=None, max_length=100)
 
     _validate_schema = field_validator("target_schema")(_check_target_schema)
 
@@ -91,17 +95,21 @@ class ConnectorDiscoverRequest(BaseModel):
 
 def _validate_import_path(file_path: str) -> Path:
     """Validate that an import file path is within the project directory."""
-    from pathlib import Path
 
     project_dir = _get_project_dir()
-    resolved = Path(file_path).resolve()
-    # Allow absolute paths only if within project dir
+    # A relative path is from the project's folder; an absolute one has to be inside it.
+    resolved = (project_dir / file_path).resolve()
     if not resolved.is_relative_to(project_dir.resolve()):
-        # Also try relative to project dir
-        resolved = (project_dir / file_path).resolve()
-        if not resolved.is_relative_to(project_dir.resolve()):
-            raise HTTPException(400, "File path must be within the project directory")
+        raise HTTPException(400, "File path must be within the project directory")
     return resolved
+
+
+def _without_disk(text: str) -> str:
+    """``text`` with the files named from the project folder on, not from the server's root."""
+    root = _get_project_dir()
+    for start in {str(root), str(root.resolve())}:
+        text = text.replace(f"{start}/", "").replace(f"{start}\\", "")
+    return text
 
 
 @router.post("/api/import/preview-file")
@@ -112,9 +120,9 @@ def preview_file_endpoint(request: Request, req: ImportFileRequest) -> dict:
 
     validated_path = _validate_import_path(req.file_path)
     try:
-        return preview_file(str(validated_path))
+        return {**preview_file(str(validated_path), sheet=req.sheet), "source": _without_disk(str(validated_path))}
     except Exception as e:
-        raise HTTPException(400, told(e)) from e
+        raise HTTPException(400, _without_disk(told(e))) from e
 
 
 @router.post("/api/import/file")
@@ -127,9 +135,10 @@ def import_file_endpoint(
 
     validated_path = _validate_import_path(req.file_path)
     try:
-        return import_file(conn, str(validated_path), req.target_schema, req.target_table)
+        got = import_file(conn, str(validated_path), req.target_schema, req.target_table, sheet=req.sheet)
+        return {**got, "error": _without_disk(str(got["error"]))} if got.get("error") else got
     except FileNotFoundError as e:
-        raise HTTPException(404, str(e)) from e
+        raise HTTPException(404, _without_disk(str(e))) from e
     except ValueError as e:  # a schema or table name SQL cannot use
         raise HTTPException(400, str(e)) from e
 
@@ -197,7 +206,8 @@ async def upload_file(request: Request) -> dict:
     content = await file.read()
     file_path.write_bytes(content)
 
-    return {"path": str(file_path), "name": safe_name, "size": len(content)}
+    # The way to it from the project folder: where the server keeps its files is nobody else's business.
+    return {"path": file_path.relative_to(_get_project_dir()).as_posix(), "name": safe_name, "size": len(content)}
 
 
 # --- Connector endpoints ---
@@ -233,7 +243,7 @@ def test_connector_endpoint(
     from havn.engine.connector import test_connector
 
     try:
-        return test_connector(req.connector_type, req.config)
+        return test_connector(req.connector_type, req.config, _get_project_dir())
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -248,7 +258,7 @@ def discover_connector_endpoint(
     from havn.engine.connector import discover_connector
 
     try:
-        return discover_connector(req.connector_type, req.config)
+        return discover_connector(req.connector_type, req.config, _get_project_dir())
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -296,17 +306,45 @@ def setup_connector_endpoint(
         raise HTTPException(400, str(e))
 
 
+class ConnectorEditRequest(BaseModel):
+    #: Only what changes.
+    config: dict = Field(default_factory=dict)
+    #: None leaves it as it is; empty is no schedule.
+    schedule: str | None = Field(default=None, max_length=200)
+    #: Write over a script somebody has edited.
+    overwrite: bool = False
+
+
+@router.put("/api/connectors/{connection_name}")
+def edit_connector_endpoint(request: Request, connection_name: str, req: ConnectorEditRequest, conn: DbConnAutoCreate) -> dict:
+    """Change the settings or the schedule of a connection. ``status`` "edited": the script has edits that would be lost."""
+    user = _require_permission(request, "execute")
+    _validate_identifier(connection_name, "connection name")
+    import havn.connectors  # noqa: F401
+    from havn.engine.audit import log_audit
+    from havn.engine.connector import edit_connector
+
+    result = edit_connector(_get_project_dir(), connection_name, req.config, req.schedule, overwrite=req.overwrite)
+    if result["status"] == "error":
+        raise HTTPException(400, result["error"])
+    if result["status"] == "success":
+        changed = [*sorted(req.config), *(["schedule"] if req.schedule is not None else [])]
+        log_audit(conn, user=user["username"], action="connector_setup", resource=connection_name,
+                  detail=f"changed: {', '.join(changed)}", ip_address=request.client.host if request.client else None)
+    return result
+
+
 @router.post("/api/connectors/regenerate/{connection_name}")
 def regenerate_connector_endpoint(
-    request: Request, connection_name: str, body: dict = {}
+    request: Request, connection_name: str, body: dict = {}, dry_run: bool = False
 ) -> dict:
-    """Regenerate the ingest script for an existing connector."""
+    """Regenerate the ingest script for an existing connector. ``dry_run`` only says what would change in it."""
     _require_permission(request, "execute")
     _validate_identifier(connection_name, "connection name")
     import havn.connectors  # noqa: F401
     from havn.engine.connector import regenerate_connector
 
-    result = regenerate_connector(_get_project_dir(), connection_name, body or None)
+    result = regenerate_connector(_get_project_dir(), connection_name, body or None, dry_run=dry_run)
     if result["status"] == "error":
         raise HTTPException(400, result.get("error", "Regeneration failed"))
     return result
@@ -320,7 +358,8 @@ def sync_connector_endpoint(request: Request, connection_name: str, conn: DbConn
     import havn.connectors  # noqa: F401
     from havn.engine.connector import sync_connector
 
-    result = sync_connector(_get_project_dir(), connection_name)
+    with exclusive_run(f"connection '{connection_name}'", stoppable=True):
+        result = sync_connector(_get_project_dir(), connection_name)
     if result.get("status") == "error":
         # Include log output so the user can see per-table errors
         error_msg = result.get("error", "Sync failed")
@@ -387,7 +426,7 @@ def connector_health_endpoint(
             seen[target] = {
                 "target": target,
                 "status": status,
-                "started_at": str(started_at) if started_at else None,
+                "started_at": stamp(started_at),
                 "duration_ms": duration_ms,
                 "error": error,
             }

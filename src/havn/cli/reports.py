@@ -8,6 +8,7 @@ from typing import Annotated, Optional
 import typer
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.clock import said
 
 reports_app = typer.Typer(
     name="reports",
@@ -24,23 +25,14 @@ def _server(project_dir: Path) -> tuple[str, dict] | None:
     """(base URL, headers) of a running `havn serve` for this project, or None.
 
     The server holds the warehouse lock, so commands go through its API
-    instead. With auth enabled, set HAVN_TOKEN to an API token.
+    instead.
     """
-    import os
-
     from havn.engine import server_client
-    from havn.textio import read_project_text
 
     base = server_client.find(project_dir)
     if base is None:
         return None
-    if not os.environ.get("HAVN_TOKEN") and not server_client.agent_server():
-        import json
-
-        if json.loads(read_project_text(project_dir / ".havn" / "serve.json")).get("auth"):
-            console.print("[red]The running server has auth enabled: set HAVN_TOKEN to an API token.[/red]")
-            raise typer.Exit(1)
-    return base, server_client.headers()
+    return base, server_client.headers(project_dir)
 
 
 def _http(base: str, headers: dict, method: str, path: str) -> tuple[bytes, str]:
@@ -126,7 +118,7 @@ def _print_list(reports: list[dict]) -> None:
             (r.get("schedule") or "manual") + ("" if r.get("enabled", True) else " (off)"),
             r.get("owner") or "",
             who or "none",
-            (r.get("last_run_at") or "-")[:16].replace("T", " "),
+            said(r.get("last_run_at"), seconds=False) or "-",
             f"[{colour}]{status}[/{colour}]",
         )
     console.print(table)

@@ -1,8 +1,9 @@
 import { cleanup, render } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { coloured, uses, type Setting } from "./settings";
+import { analyzeColumns } from "./columns";
+import { coloured, rolesOf, uses, type Setting } from "./settings";
 import { CHART_TYPES, type Row } from "./types";
-import type { SavedConfig } from "./SavedChart";
+import SavedChart, { type SavedConfig } from "./SavedChart";
 import WidgetChart from "./WidgetChart";
 
 const months = Array.from({ length: 8 }, (_, i) => `2026-0${i + 1}-01`);
@@ -34,8 +35,11 @@ const TRIED: Record<Setting | "textSize" | "currency", [SavedConfig, SavedConfig
   hideY: [[{ hideYLabels: true }]],
   grid: [[{ showGridlines: false }]],
   legend: [[{ showLegend: false }]],
+  legendPlace: [[{ legendPosition: "bottom" }]],
+  labelSeries: [[{ ...labels, labelSeries: ["b"] }, labels]],
   dates: [[{ dateFormat: "YYYY-MM-DD" }]],
-  labels: [[labels]],
+  // Lying bars have their numbers from the start.
+  labels: [[labels, { showDataLabels: false }]],
   labelPlace: [[{ ...labels, dataLabelPosition: "center" }, labels]],
   labelFormat: [
     [
@@ -49,6 +53,7 @@ const TRIED: Record<Setting | "textSize" | "currency", [SavedConfig, SavedConfig
   high: [[{ max: 5000 }]],
   target: [[{ target: 5000 }]],
   columns: [[{ comboBarColumns: ["b"] }]],
+  right: [[{ rightColumns: ["b"] }]],
 };
 
 const draw = (type: string, [columns, rows]: [string[], Row[]], config: SavedConfig) => {
@@ -91,4 +96,38 @@ describe("what the editor offers for a chart type", () => {
       expect({ i, dull }).toEqual({ i, dull: [] });
     });
   });
+});
+
+describe("how a column is read", () => {
+  const YEARS = { columns: ["year", "sales"], rows: [[2024, 10], [2025, 12]] as Row[] };
+
+  test("takes a year for a name when somebody says so", () => {
+    expect(analyzeColumns(YEARS.columns, YEARS.rows)[0].isNumeric).toBe(true);
+    const [year, sales] = analyzeColumns(YEARS.columns, YEARS.rows, { year: "category" });
+    expect([year.isNumeric, sales.isNumeric]).toEqual([false, true]);
+  });
+
+  test("puts the columns somebody has chosen on the axes, without a colour", () => {
+    const columns = ["region", "city", "sales", "cost"];
+    const rows: Row[] = [["North", "Oslo", 10, 4], ["South", "Bergen", 12, 5]];
+    const { container } = render(<SavedChart type="bar" columns={columns} rows={rows} config={{ columnEncoding: { x: "city", y: "cost" } } as SavedConfig} name="Cost" />);
+    const text = container.textContent ?? "";
+    expect(text).toContain("Bergen");
+    expect(text).not.toContain("North");
+    expect(container.querySelectorAll(".hv-mark")).toHaveLength(2);
+  });
+
+  test("asks only for what the chart uses", () => {
+    expect(rolesOf("bubble")).toContain("size");
+    expect(rolesOf("bar")).not.toContain("size");
+  });
+});
+
+test("numbers on lines that lie close do not stand on each other, and are short", () => {
+  const at = months.map((m, i): Row => [m, 39.057 + (i % 2), 38.4 + (i % 3) / 2]);
+  const { container } = render(<WidgetChart type="line" data={{ columns: ["month", "a", "b"], rows: at }} name="n" print={600} height={300} config={labels} />);
+  const said = [...container.querySelectorAll<SVGTextElement>("svg text.hv-halo")].map((t) => ({ x: Number(t.getAttribute("x")), y: Number(t.getAttribute("y")), text: t.textContent! }));
+  expect(said.length).toBeGreaterThan(months.length);
+  expect(said.map((t) => t.text)).toContain("39.1");
+  said.forEach((a, i) => said.slice(i + 1).forEach((b) => expect(Math.abs(a.y - b.y) >= 9 || Math.abs(a.x - b.x) >= 15, `${JSON.stringify([a, b])}`).toBe(true)));
 });

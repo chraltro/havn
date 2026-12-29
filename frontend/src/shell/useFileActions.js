@@ -12,8 +12,15 @@ function notebookTemplate(path) {
   return JSON.stringify({ title, cells }, null, 2) + "\n";
 }
 
+/** The first lines of a new .sql file: a model says how it is built and in which schema. */
+function modelHeading(path) {
+  const parts = path.split("/");
+  if (parts[0] !== "transform") return "";
+  return `@config materialized=table${parts.length > 2 ? `, schema=${parts[1]}` : ""}\n\n`;
+}
+
 /** Creating, deleting and moving files from the sidebar. */
-export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile, setFileContent, setDirty, openFile }) {
+export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile, setFileContent, setDirty, openFile, tabs }) {
   // Delete confirmation dialog state
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const deleteResolveRef = useRef(null);
@@ -28,7 +35,7 @@ export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile
       : path.endsWith(".dpnb")
       ? notebookTemplate(path)
       : path.endsWith(".sql")
-      ? `-- config: materialized=table\n\nSELECT 1\n`
+      ? `${modelHeading(path)}SELECT 1\n`
       : "";
     try {
       // createOnly: a PUT also overwrites, so a "new" file named after an
@@ -45,6 +52,14 @@ export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile
       }
       addOutput("error", `Failed to create: ${e.message}`);
     }
+  }
+
+  /** What the New dialog has made: in the tree, in Output and open in front of the one who made it. */
+  async function openCreated(path) {
+    if (!path) return loadFiles();
+    addOutput("info", `Created ${path}`);
+    await loadFiles();
+    return openFile(path);
   }
 
   async function deleteFile(path) {
@@ -79,6 +94,7 @@ export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile
       if (result.dropped) {
         addOutput("info", `Dropped ${result.dropped} from warehouse`);
       }
+      tabs.forget(path);
       if (activeFile === path) {
         setActiveFile(null);
         setFileContent("");
@@ -94,6 +110,7 @@ export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile
     try {
       await api.moveFile(source, destination);
       addOutput("info", `Moved ${source} → ${destination}`);
+      tabs.renamed(source, destination);
       if (activeFile === source) {
         setActiveFile(destination);
       }
@@ -111,5 +128,5 @@ export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile
     }
   }
 
-  return { deleteConfirm, createFile, deleteFile, moveFile, resolveDeleteConfirm };
+  return { deleteConfirm, createFile, openCreated, deleteFile, moveFile, resolveDeleteConfirm };
 }

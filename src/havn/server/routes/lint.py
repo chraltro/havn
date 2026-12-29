@@ -44,6 +44,20 @@ def lint_endpoint(request: Request, fix: bool = False) -> dict:
     return {"count": count, "violations": violations, "fixed": fixed}
 
 
+@router.get("/api/lint/fixes")
+def lint_fixes_endpoint(request: Request) -> dict:
+    """What a fix would change in each file. Changes nothing."""
+    _require_permission(request, "write")
+    from havn.lint.linter import LintRefused, lint_fixes
+
+    config = _get_config()
+    try:
+        return {"files": lint_fixes(
+            _get_project_dir() / "transform", dialect=config.lint.dialect, rules=config.lint.rules or None)}
+    except LintRefused as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
 @router.post("/api/lint/file")
 def lint_file_endpoint(request: Request, req: LintFileRequest) -> dict:
     """Run SQLFluff on a single SQL file.
@@ -94,40 +108,22 @@ def lint_file_endpoint(request: Request, req: LintFileRequest) -> dict:
 
 class FormatSqlRequest(BaseModel):
     sql: str = Field(..., min_length=1, max_length=1_000_000)
+    rules: list[str] | None = Field(None, max_length=50)
 
 
 @router.post("/api/format-sql")
 def format_sql_endpoint(request: Request, req: FormatSqlRequest) -> dict:
-    """Format SQL using SQLFluff (DuckDB dialect)."""
+    """Format SQL with the project's rules, or fix what breaks the rules in ``rules`` only. Writes nothing."""
     _require_permission(request, "read")
-    from havn.lint.linter import lint_file
-    import tempfile
-    from pathlib import Path
+    from havn.lint.linter import fixed_text
 
     config = _get_config()
-    project_dir = _get_project_dir()
-
-    # Write SQL to a temp file for SQLFluff to process
-    with tempfile.NamedTemporaryFile(suffix=".sql", dir=str(project_dir), delete=False, mode="w") as f:
-        f.write(req.sql)
-        tmp_path = Path(f.name)
     try:
-        _, _, _, formatted = lint_file(
-            tmp_path,
-            project_dir=project_dir,
-            fix=True,
-            dialect=config.lint.dialect,
-            rules=config.lint.rules or None,
-            content=req.sql,
-        )
-        return {"formatted": (formatted or req.sql).strip()}
+        formatted = fixed_text(
+            req.sql, _get_project_dir(), dialect=config.lint.dialect, rules=req.rules or config.lint.rules or None)
     except Exception:
         return {"formatted": req.sql}
-    finally:
-        try:
-            tmp_path.unlink()
-        except Exception:
-            pass
+    return {"formatted": formatted if req.rules else (formatted or req.sql).strip()}
 
 
 @router.get("/api/lint/config")

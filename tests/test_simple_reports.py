@@ -13,7 +13,8 @@ from havn.engine.masking import create_policy
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 
 MONTH = "month:2026-11"
-KEYS_SHARED = {"title", "company", "period", "summary", "locale", "refresh_failed", "sections", "prepared_at", "expires_at"}
+KEYS_SHARED = {"logo", "title", "company", "period", "summary", "locale", "later", "refresh_failed", "sections", "prepared_at", "expires_at", "kind", "starred",
+               "appendix", "author", "wrote", "samples"}
 
 
 @pytest.fixture(scope="module")
@@ -91,10 +92,25 @@ def test_a_draft_shows_the_figures_of_the_answer(c, team):
     (s,) = body["sections"]
     assert s["value"] == pytest.approx(1230111.78)
     assert {ch["kind"] for ch in s["changes"]} == {"previous", "year_ago"}
-    assert len(s["table"]["rows"]) == 10 and s["table"]["row_count"] == 17
+    assert s["table"]["ends"] == [10, 0] and len(s["table"]["rows"]) == s["table"]["row_count"] == 17
     assert len(s["chart"]["points"]) == 24 and s["checks"] and s["checked_at"]
     assert "relations" not in s
     assert body["can"] == {"edit": True, "schedule": True, "draft": False} and body["sharing"] == {"enabled": True, "days": [7, 30, 90]}
+
+
+def test_a_report_says_which_later_months_there_are_figures_for(c, team):
+    ed = h(team, "ed")
+    newest = read(c, ed, make(c, ed))
+    assert newest["later"] is None or newest["later"]["start"] > "2026-11-30"
+    rid = make(c, ed, period="month:2026-08")
+    seen = read(c, ed, rid)
+    assert seen["later"]["start"] == "2026-09-01" and seen["later"]["end"] >= "2026-12-01"
+    assert all("later" not in s for s in seen["sections"])
+    assert seen["sections"][0]["chart"]["points"][-1][0] == "2026-08-01"
+    ready = prepare(c, ed, rid)
+    _, token = share(c, ed, rid)
+    shared = c.get(f"/api/simple/shared/{token}").json()
+    assert ready["later"] == seen["later"] and shared["later"] == seen["later"]
 
 
 def test_what_cannot_be_asked_for(c, team):
@@ -187,7 +203,7 @@ def test_a_link_shows_the_frozen_report_without_a_login(c, team):
     assert set(r.json()) == KEYS_SHARED
     (shown,), (own,) = r.json()["sections"], ready["sections"]
     # The names were turned off for the model, and are masked outside the simple view.
-    changed = ("table", "picture", "look")
+    changed = ("table", "picture", "look", "numbers")
     assert {k: v for k, v in shown.items() if k not in changed} == {k: v for k, v in own.items() if k not in changed}
     names = [row[0] for row in own["table"]["rows"]]
     assert names[0] in json.dumps(own["picture"], ensure_ascii=False), "the chart has the names too"
@@ -270,7 +286,14 @@ def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
     assert ready["summary"] == saved["summary"] and ready["sections"][0]["comment"] == ""
     assert SLUG + " nb" not in json.dumps(ready) and "named" not in ready["sections"][0]
     _, key = share(c, ed, rid)
-    # The name is masked outside the simple view, in the words as in the table.
+    # The name is masked in the figures. What a person wrote stands, and whoever sends it is told beforehand.
+    assert c.get(f"/api/simple/shared/{key}").json()["summary"] == saved["summary"]
+    before = c.get(f"/api/simple/share/report/{rid}", headers=ed).json()
+    assert before["written"] == [{"text": saved["summary"], "names": [top]}] and top in before["hidden"]
+    assert top not in json.dumps(before["copy"]["sections"], ensure_ascii=False)
+    # A link made before there was a choice goes on masking the words too.
+    cur = _get_shared_conn().cursor()
+    cur.execute("UPDATE _havn.meeting_report_links SET names = NULL")
     assert c.get(f"/api/simple/shared/{key}").json()["summary"] == "*** var størst."
 
     cur = _get_shared_conn().cursor()

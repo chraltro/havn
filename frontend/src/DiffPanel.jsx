@@ -1,9 +1,12 @@
+import { many } from "./plural";
 import React, { useState, useMemo } from "react";
 import SortableTable from "./SortableTable";
 import { useHintTriggerFn } from "./HintSystem";
 import { useWarehouse } from "./WarehouseContext";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
+import { beforeAndAfter, keyProblem, sayChanged } from "./changedRows";
+import { UseList, useUsedBy } from "./UsedBy";
 
 const MODES = [
   { id: "changed", label: "Changed only" },
@@ -13,10 +16,16 @@ const MODES = [
 
 /** Whether a model belongs in the list of changes. */
 const differs = (r) =>
-  r.added || r.removed || r.modified || r.is_new || r.error || r.schema_changes?.length > 0;
+  r.added || r.removed || r.modified || r.is_new || r.error || r.schema_changes?.length > 0 || r.old_inputs;
+const models = (n) => `${n} model${n === 1 ? "" : "s"}`;
+/** "1 model changes, 2 downstream will change" */
+function sayChanges(changes) {
+  const below = changes.filter((r) => r.because?.length).length;
+  const own = changes.length - below;
+  return [own && `${models(own)} change${own === 1 ? "s" : ""}`, below && `${own ? below : models(below)} downstream will change`].filter(Boolean).join(", ");
+}
 /** Whether nothing is known of a model's rows, because some of them are not this reader's to count. */
 const unknown = (r) => r.counts_withheld && !differs(r);
-const models = (n) => `${n} model${n === 1 ? "" : "s"}`;
 
 export default function DiffPanel({ api, addOutput }) {
   const [results, setResults] = useState(null);
@@ -62,9 +71,9 @@ export default function DiffPanel({ api, addOutput }) {
       const kept = data.filter(unknown);
       if (kept.length) addOutput("info", `Rows not compared for ${kept.map((r) => r.model).join(", ")}: a row policy or mask keeps some of them from you.`);
       if (changes.length === 0) {
-        addOutput("info", `Diff complete: no changes detected${skipped.length ? ` (${skipped.length} model(s) unchanged)` : ""}.`);
+        addOutput("info", `Diff complete: no changes detected${skipped.length ? ` (${many(skipped.length, "model")} unchanged)` : ""}.`);
       } else {
-        addOutput("info", `Diff complete: ${changes.length} model(s) with changes${skipped.length ? `, ${skipped.length} unchanged` : ""}.`);
+        addOutput("info", `Diff complete: ${sayChanges(changes)}${skipped.length ? `, ${skipped.length} unchanged` : ""}.`);
         setHintTrigger("hasDiffChanges", true);
       }
     } catch (err) {
@@ -180,13 +189,16 @@ export default function DiffPanel({ api, addOutput }) {
       </div>
 
       <p style={{ color: "var(--havn-text-secondary)", fontSize: 13, marginBottom: 0, padding: "8px 12px" }}>
-        {mode === "changed" && "Compare changed model SQL output against currently materialized tables."}
+        {mode === "changed" && "Compare changed models, and every model below them, with the tables as they are now."}
         {mode === "single" && "Diff a single model to see what would change."}
         {mode === "full" && "Compare every model against the table it last built."}
       </p>
 
       {results && (
         <div style={{ flex: 1, overflow: "auto" }} data-havn-hint="diff-results">
+          {changedResults.length > 0 && (
+            <div style={{ padding: "4px 12px 8px", fontSize: 13, color: "var(--havn-text)" }}>{sayChanges(changedResults)}.</div>
+          )}
           {/* Changed models */}
           {changedResults.length > 0 && (
             <WideTable style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -224,6 +236,15 @@ export default function DiffPanel({ api, addOutput }) {
                     >
                       <td style={tdStyle}>
                         <strong>{r.model}</strong>
+                        {r.because?.length > 0 && (
+                          <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>
+                            Reads {r.because.join(", ")}, which changes{r.old_inputs ? ". A Python model is compared with the rows as they are now, so more may change." : ""}
+                          </div>
+                        )}
+                        {r.changed_columns?.length > 0 && (
+                          <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>Changed in {sayChanged(r.changed_columns)}</div>
+                        )}
+                        {keyProblem(r) && <div style={{ fontSize: 12, color: "var(--havn-yellow)" }}>{keyProblem(r)}</div>}
                       </td>
                       <td style={{ ...tdStyle, textAlign: "right" }}>
                         {r.error ? "" : r.is_new ? "NEW" : (r.total_before?.toLocaleString() ?? "–")}
@@ -238,7 +259,7 @@ export default function DiffPanel({ api, addOutput }) {
                           color: r.added ? "var(--havn-green)" : undefined,
                         }}
                       >
-                        {r.error ? "" : r.counts_withheld ? "–" : r.added ? `+${r.added}` : "0"}
+                        {r.error ? "" : r.counts_withheld ? "–" : r.added ? `+${r.added.toLocaleString()}` : "0"}
                       </td>
                       <td
                         style={{
@@ -247,7 +268,7 @@ export default function DiffPanel({ api, addOutput }) {
                           color: r.removed ? "var(--havn-red)" : undefined,
                         }}
                       >
-                        {r.error ? "" : r.counts_withheld ? "–" : r.removed || "0"}
+                        {r.error ? "" : r.counts_withheld ? "–" : (r.removed || 0).toLocaleString()}
                       </td>
                       <td
                         style={{
@@ -256,7 +277,7 @@ export default function DiffPanel({ api, addOutput }) {
                           color: r.modified ? "var(--havn-yellow)" : undefined,
                         }}
                       >
-                        {r.error ? "" : r.counts_withheld ? "–" : r.modified || "0"}
+                        {r.error ? "" : r.counts_withheld ? "–" : (r.modified || 0).toLocaleString()}
                       </td>
                       <td style={tdStyle}>
                         {r.error ? (
@@ -329,6 +350,8 @@ export default function DiffPanel({ api, addOutput }) {
 }
 
 function ExpandedDiff({ result }) {
+  const used = useUsedBy(result.error ? [] : [result.model]);
+  const modified = beforeAndAfter(result.sample_modified, result.sample_before);
   if (result.error) {
     return (
       <div style={{ color: "var(--havn-red)", padding: 8 }}>
@@ -339,6 +362,12 @@ function ExpandedDiff({ result }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {used?.uses.length > 0 && (
+        <div>
+          <h4 style={{ margin: "0 0 8px 0", fontSize: 13 }}>Used by</h4>
+          <UseList uses={used.uses} />
+        </div>
+      )}
       {result.schema_changes && result.schema_changes.length > 0 && (
         <div>
           <h4 style={{ margin: "0 0 8px 0", fontSize: 13 }}>Schema Changes</h4>
@@ -391,11 +420,11 @@ function ExpandedDiff({ result }) {
       {result.sample_modified && result.sample_modified.length > 0 && (
         <div>
           <h4 style={{ margin: "0 0 8px 0", fontSize: 13, color: "var(--havn-yellow)" }}>
-            Modified Rows ({result.modified})
+            Modified Rows ({result.modified}){result.primary_key && <span style={{ fontWeight: 400, color: "var(--havn-text-secondary)" }}> found by {result.primary_key.join(", ")}</span>}
           </h4>
           <SortableTable
-            columns={Object.keys(result.sample_modified[0])}
-            rows={result.sample_modified.map((r) => Object.values(r))}
+            columns={Object.keys(modified[0])}
+            rows={modified.map((r) => Object.values(r))}
           />
         </div>
       )}

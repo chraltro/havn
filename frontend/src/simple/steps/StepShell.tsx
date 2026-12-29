@@ -7,13 +7,16 @@ import Field from "../parts/Field";
 import Heading from "../parts/Heading";
 import Mark from "../parts/Mark";
 import { LeavingContext } from "../parts/StepFrame";
+import type { Tell } from "../tellWhenReady";
 import type { Send } from "../useWizard";
-import { useDraft } from "./drafts";
+import { answeredStep, leaveStep, useDraft } from "./drafts";
 
 export interface StepProps {
   step: Step;
   session: Session;
   sending: boolean;
+  /** The server cannot be reached, so what the step says is from before that. */
+  offline?: boolean;
   fieldErrors: Record<string, string>;
   send: Send;
   cancel: () => void;
@@ -21,6 +24,8 @@ export interface StepProps {
   note?: ReactNode;
   /** A line under the step that belongs to the page around it. */
   after?: ReactNode;
+  /** Whether the browser may say when the work is done, for somebody who has waited long. */
+  tell?: Tell | null;
 }
 
 export const FORM_ID = "sv-step";
@@ -43,7 +48,7 @@ interface ShellProps extends StepProps {
 
 /** What every step shares: title, place in the flow, error, form and the actions in the bar. */
 export default function StepShell(props: ShellProps) {
-  const { step, sending, send, children, left, note, after, answer, notReady, onNotReady, asks, flat } = props;
+  const { step, session, sending, send, children, left, note, after, answer, notReady, onNotReady, asks, flat } = props;
   const { t } = useCopy();
   const leaving = useContext(LeavingContext);
   const [asking, setAsking] = useState(false);
@@ -84,8 +89,15 @@ export default function StepShell(props: ShellProps) {
       form.current?.querySelector<HTMLElement>("input[type=text], textarea")?.focus();
       onNotReady?.();
     } else if (primary) {
+      answeredStep(session.id, step);
       send(primary.id, () => now.current.answer?.() ?? {});
     }
+  };
+
+  const act = (action: string) => {
+    if (action === asks?.action) return setAsking(true);
+    if (action === "back") leaveStep(session.id, step, answer?.());
+    send(action);
   };
 
   return (
@@ -101,8 +113,9 @@ export default function StepShell(props: ShellProps) {
         </p>
       )}
       {step.body && <p className="sv-lead">{step.body}</p>}
-      {ask ? (
-        <div className="sv-panel">
+      {flat ? children : <div className="sv-panel">{children}</div>}
+      {ask && (
+        <div className="sv-panel sv-asks">
           <Field
             field={{ name: "text", type: "sentence", label: ask.label, placeholder: step.free_text.placeholder ?? undefined }}
             value={text}
@@ -111,10 +124,6 @@ export default function StepShell(props: ShellProps) {
             autoFocus
           />
         </div>
-      ) : flat ? (
-        children
-      ) : (
-        <div className="sv-panel">{children}</div>
       )}
       {after}
       {ask ? (
@@ -140,7 +149,7 @@ export default function StepShell(props: ShellProps) {
                   {a.label}
                 </Button>
               ) : (
-                <Button key={a.id} kind={a.kind} disabled={off} data-sv-action={a.id} onClick={() => (a.id === asks?.action ? setAsking(true) : send(a.id))}>
+                <Button key={a.id} kind={a.kind} disabled={off} data-sv-action={a.id} onClick={() => act(a.id)}>
                   {a.label}
                 </Button>
               ),

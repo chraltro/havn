@@ -153,19 +153,39 @@ describe("SortableTable keyboard and clipboard", () => {
 });
 
 describe("conditional formatting", () => {
-  it("tints a matching cell and mixes the rule's colour into the theme's text colour", () => {
+  it("shows the colours that were picked, as they are", () => {
     render(
       <SortableTable
         columns={["region", "sales"]}
-        rows={[["north", 10], ["south", 900]]}
-        conditionalRules={[{ column: "sales", op: ">", value: 100, bgColor: "#22c55e" }]}
+        rows={[["north", 10], ["south", 900], ["east", 50], ["west", -5]]}
+        conditionalRules={[
+          { column: "sales", op: ">", value: 100, bgColor: "#e4572e" },
+          { column: "sales", op: ">", value: 40, bgColor: "#1e293b" },
+          { column: "sales", op: "<", value: 0, bgColor: null, color: "#e4572e" },
+        ]}
       />,
     );
     const hit = screen.getByText("900").closest("td");
-    expect(hit.style.backgroundColor).not.toBe("transparent");
-    expect(hit.style.color).toContain("color-mix");
-    expect(hit.style.color).toContain("var(--havn-text)");
-    expect(screen.getByText("10").closest("td").style.color).not.toContain("color-mix");
+    expect(hit).toHaveStyle({ backgroundColor: "#e4572e", color: "#000000" });
+    expect(screen.getByText("50").closest("td")).toHaveStyle({ backgroundColor: "#1e293b", color: "#ffffff" });
+    const own = screen.getByText("-5").closest("td");
+    expect(own).toHaveStyle({ color: "#e4572e" });
+    expect(own.style.backgroundColor).not.toContain("228");
+    expect(screen.getByText("10").closest("td").style.fontWeight).toBe("");
+  });
+});
+
+describe("the format of a column", () => {
+  it("is the same in its cells and its total, and the heading says what the numbers are in", () => {
+    render(
+      <SortableTable
+        columns={["day", "sales", "share"]}
+        rows={[["2026-03-05", 1033412, 0.25], ["2026-04-01", 2000400, 0.5]]}
+        columnFormats={{ day: { date: "DD.MM.YYYY" }, sales: { units: "thousands", decimals: 1 }, share: { format: "0.0%" } }}
+        showSummary
+      />,
+    );
+    for (const text of ["05.03.2026", "1,033.4", "2,000.4", "3,033.8", "25.0%", "sales (in thousands)"]) expect(screen.getByText(text)).toBeInTheDocument();
   });
 });
 

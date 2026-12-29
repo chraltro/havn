@@ -9,8 +9,8 @@ import { useCan } from "../AuthContext";
 /** Top bar: where you are, the omnibox, run status, actions, environment, user. */
 export function AppHeader({
   currentUser, handleLogout, running, cancelPipeline, runContracts, runPipeline, handleBranchChange,
-  showConfirm, activeTab, currentSectionDef, subTabs, recentStatus, setPaletteOpen,
-  rememberFocusForPalette, handleRunLintWithReload,
+  showConfirm, activeTab, currentSectionDef, subTabs, recentStatus, setPaletteOpen, steps,
+  rememberFocusForPalette, handleRunLintWithReload, navigateToTab,
 }) {
   const phone = usePhone();
   const can = useCan();
@@ -30,14 +30,14 @@ export function AppHeader({
         onClick={() => { rememberFocusForPalette(); setPaletteOpen(true); }}
         className="havn-omnibox"
         style={styles.omnibox}
-        aria-label="Search models, tables, files and commands"
+        aria-label="Search models, tables, files, dashboards and commands"
         aria-keyshortcuts="Control+K Meta+K"
         data-havn-guide="omnibox"
       >
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
           <circle cx="6.5" cy="6.5" r="5"/><path d="M10.5 10.5L14.5 14.5"/>
         </svg>
-        <span className="havn-omnibox-text" style={styles.omniboxText}>{phone ? "Search" : "Jump to a model, table, file or command…"}</span>
+        <span className="havn-omnibox-text" style={styles.omniboxText}>{phone ? "Search" : "Jump to anything by its name…"}</span>
         <kbd className="havn-omnibox-kbd" style={styles.omniboxKbd}>{/Mac|iPhone|iPad/.test(navigator.platform || "") ? "\u2318K" : "Ctrl K"}</kbd>
       </button>
 
@@ -72,6 +72,7 @@ export function AppHeader({
         {can("execute") && (
           <PipelineMenu
             running={running}
+            steps={steps}
             onRunPipeline={runPipeline}
             onLint={handleRunLintWithReload}
             onContracts={runContracts}
@@ -81,7 +82,9 @@ export function AppHeader({
         <EnvironmentSwitcher showConfirm={showConfirm} onBranchChange={handleBranchChange} />
         {currentUser && (
           <div className="havn-userinfo" style={styles.userInfo}>
-            <span style={styles.userName}>{currentUser.display_name || currentUser.username}</span>
+            <button type="button" style={styles.userName} onClick={() => navigateToTab("Settings:password")} title="Your password and settings">
+              {currentUser.display_name || currentUser.username}
+            </button>
             <span style={styles.userRole}>{currentUser.role}</span>
             {currentUser.username !== "local" && (
               <button onClick={handleLogout} style={styles.logoutBtn} aria-label="Logout">Logout</button>

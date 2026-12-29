@@ -109,6 +109,14 @@ def say(value: Any, unit: str | None = None, locale: str = "nb", *, signed: bool
     return sign + text + (("" if unit == "%" and locale == "en" else " ") + unit if unit else "")
 
 
+def percent_of(moved: Any, before: Any) -> float | None:
+    """``moved`` in percent of ``before``, or None where that says nothing: from zero or a loss, down to a loss, or ten times as much."""
+    if before <= 0 or before + moved < 0:
+        return None
+    percent = float(moved) / float(before) * 100
+    return percent if abs(percent) < 1000 else None
+
+
 def day_of(value: Any) -> date | None:
     if isinstance(value, datetime):
         return value.date()

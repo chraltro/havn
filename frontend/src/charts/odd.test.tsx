@@ -13,6 +13,22 @@ const draw = (type: string, columns: string[], rows: Row[], extra: object = {}) 
   return { box: container, texts: [...container.querySelectorAll("svg text")].map((t) => t.textContent ?? "") };
 };
 
+describe("a waterfall", () => {
+  const rows: Row[] = [["Result 2025", 805.6], ["More sales", 300], ["Gross profit", 1105.6], ["Wages", -200], ["Result 2026", 905.6]];
+  const said = (rows: Row[], config: object = {}) => [...draw("waterfall", ["what", "n"], rows, { config }).box.querySelectorAll("tbody tr")].map((r) => r.lastElementChild!.textContent);
+  test("starts from last year's result, and is added to and not an addition itself", () => {
+    expect(said([...rows.slice(0, 2), ...rows.slice(3)])).toEqual(["805.60", "+300", "-200", "905.60"]);
+  });
+  test("pauses at a total in the middle, and goes on from there", () => {
+    expect(said(rows, { totalBars: ["Gross profit"] })).toEqual(["805.60", "+300", "1,106", "-200", "905.60"]);
+    // Without a last row that is one, what it comes to is counted from the last total.
+    expect(said(rows.slice(2, 4), { totalBars: ["Gross profit"] })).toEqual(["1,106", "-200", "905.60"]);
+  });
+  test("counts a first row that is called something else as an addition", () => {
+    expect(said([["Sales", 10], ["Wages", -4]])).toEqual(["+10", "-4", "6"]);
+  });
+});
+
 describe("numbers far from the usual", () => {
   test("a trillion is written short beside a bar, and in full in the table", () => {
     const { box, texts } = draw("hbar", ["who", "amount"], [["a", 123456789012345], ["b", 98765432109876]], { text: 24 });
@@ -27,7 +43,7 @@ describe("numbers far from the usual", () => {
       own.mockRestore();
       return texts.filter((t) => /^[\d.]+[KM]?$/.test(t));
     };
-    expect(at(800)).toEqual(["0", "500K", "1M", "1.5M", "2M"]);
+    expect(at(800)).toEqual(["0", "0.5M", "1.0M", "1.5M", "2.0M"]);
     expect(at(130)[0]).toBe("0");
     expect(at(130).length).toBeLessThan(4);
   });
@@ -160,8 +176,8 @@ describe("a currency someone chose", () => {
 
   test("is on lying bars too, whose percentage stands beside", () => {
     const { container } = render(<WidgetChart type="hbar" data={{ ...data, grain: null }} config={config} />);
-    expect([...container.querySelectorAll(".hv-bar-value")].map((t) => t.textContent)).toEqual(["€12,000", "€15,000"]);
-    expect([...container.querySelectorAll(".hv-bar-aside")].map((t) => t.textContent)).toEqual(["34.5%", "36.0%"]);
+    expect([...container.querySelectorAll(".hv-bar-value")].map((t) => t.textContent)).toEqual(["income", "€12,000", "€15,000"]);
+    expect([...container.querySelectorAll(".hv-bar-aside")].map((t) => t.textContent)).toEqual(["margin", "34.5%", "36.0%"]);
   });
 });
 
@@ -185,6 +201,16 @@ describe("a key figure", () => {
     expect(said(["month", "sales"], ["2026-01-01", null])).toBe("\u2013");
     expect(said(["month", "sales"], ["2026-01-01", 5])).toBe("5");
     expect(said(["best", "since"], ["Nord AS", null])).toBe("Nord AS");
+  });
+  test("that is a percentage moves by points", () => {
+    const moved = (columns: string[], row: number[], more: object = {}) =>
+      render(<Kpi columns={columns} rows={[row]} locale="en" {...more} />).container.querySelector(".hv-kpi-change")?.textContent;
+    expect(moved(["margin", "before"], [39.8, 40.4], { unit: "%" })).toBe("\u25BC -0.6 percentage points");
+    expect(moved(["margin", "before"], [0.398, 0.404], { config: { kpiValueFormat: "percent" } })).toBe("\u25BC -0.6 percentage points");
+    expect(moved(["margin_pct", "before"], [39.8, 40.4])).toBe("\u25BC -0.6 percentage points");
+    // 40% to one and 0.4% to another: how far it moved is not said.
+    expect(moved(["margin_pct", "before"], [0.398, 0.404])).toBeUndefined();
+    expect(moved(["sales", "before"], [90, 100])).toBe("\u25BC -10%");
   });
   test("that is a date is written as one", () => {
     expect(said(["last"], ["2026-01-05"])).toBe("5. jan. 2026");

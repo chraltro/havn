@@ -131,7 +131,7 @@ class SpreadsheetConnector(BaseConnector):
             f"FILE = Path(__file__).resolve().parent.parent / {str(config['file'])!r}",
             f'db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")',
         ]
-        keep = ("at", "header", "name", "kind", "sql", "style")
+        keep = ("at", "header", "name", "kind", "sql", "style", "also")
         for part in self._parts(config, tables):
             columns, name_of_sheet = part["columns"], part.get("sheet_column")
             for name in [*(c["name"] for c in columns), *([name_of_sheet] if name_of_sheet else [])]:
@@ -139,7 +139,7 @@ class SpreadsheetConnector(BaseConnector):
             table = f"{target_schema}.{part['table']}"
             # Written out in full: the DAG finds the tables a script creates by reading its text.
             ddl = ", ".join(f"{c['name']} {c['sql']}" for c in columns)
-            lines += ["", "COLUMNS = [", *(f"    {({k: c[k] for k in keep})!r}," for c in columns), "]"]
+            lines += ["", "COLUMNS = [", *(f"    {({k: c[k] for k in keep if k != 'also' or c.get(k)})!r}," for c in columns), "]"]
             (sheet, header), *more = [tuple(s) for s in part["sheets"]]
             if name_of_sheet:
                 pairs = ", ".join(f"({s!r}, {h})" for s, h in [(sheet, header), *more])

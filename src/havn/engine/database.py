@@ -14,6 +14,8 @@ Two entry points into the warehouse:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 
 import duckdb
@@ -91,6 +93,11 @@ def result_to_arrow(cur):
         return to_arrow()
 
 
+#: Set while the server runs a command for the command line: ``(database config, project) -> connection``,
+#: a cursor of the warehouse it has open, or None for another warehouse.
+lender: ContextVar[Callable | None] = ContextVar("havn_warehouse_lender", default=None)
+
+
 def open_warehouse(
     config,
     project_dir: str | Path | None = None,
@@ -122,6 +129,10 @@ def open_warehouse(
             f"open_warehouse expects ProjectConfig or DatabaseConfig, got {type(config).__name__}"
         )
 
+    lend = lender.get()
+    lent = lend(db_config, project_dir) if lend is not None else None
+    if lent is not None:
+        return lent
     backend = create_backend(db_config, project_dir=project_dir)
     return backend.connect(read_only=read_only)
 
@@ -329,7 +340,7 @@ def log_run(
     target: str,
     status: str,
     duration_ms: int = 0,
-    rows_affected: int = 0,
+    rows_affected: int | None = 0,
     error: str | None = None,
     log_output: str | None = None,
     pipeline_run_id: str | None = None,
@@ -345,9 +356,17 @@ def log_run(
     minus ``duration_ms``. Stamping it with now made a slow step look as if
     it started after the steps that followed it, and a pipeline's span came
     out wrong on Home.
+
+    A step of no run belongs to the operation it is part of, if one was started
+    (:mod:`havn.engine.run_origin`).
     """
+    from havn.engine.run_origin import current, note_run
     from havn.engine.secrets import redact
 
+    origin = current()
+    if pipeline_run_id is None and origin is not None:
+        pipeline_run_id = origin.run_id
+        note_run(conn, pipeline_run_id, run_type)
     error, log_output = (text and redact(text) for text in (error, log_output))
     conn.execute(
         """

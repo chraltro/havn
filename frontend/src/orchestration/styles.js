@@ -134,7 +134,8 @@ export const s = {
     padding: "1px 5px",
     borderRadius: 3,
   },
-  table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
+  // Not collapsed: a line that belongs to the row is not drawn on a cell that stays while the rest scrolls.
+  table: { width: "100%", borderCollapse: "separate", borderSpacing: 0, fontSize: 13 },
   // Both job tables sit in `content`, which scrolls and has 20px padding; a
   // sticky box stays inside that padding, so top -20 pins the header to the
   // scroller's visible top edge instead of leaving a gap above it.

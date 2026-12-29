@@ -5,6 +5,8 @@ import { useAuth } from './AuthContext';
 import { schemaCompare } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
 import WideTable from './WideTable';
+import { clockText } from "./timeAgo";
+import Name from "./Name";
 
 const ROLES = ['admin', 'editor', 'viewer'];
 
@@ -24,10 +26,30 @@ function emptyPolicy(authEnabled) {
   // only user who exists. Default to no exemption in no-auth mode so the
   // policy actually masks for the caller.
   return {
-    schema_name: '', table_name: '', column_name: '', method: 'hash',
+    schema_name: '', table_name: '', column_name: '', method: 'redact',
     method_config: {}, condition_column: '', condition_value: '',
     exempted_roles: authEnabled ? ['admin'] : [],
   };
+}
+
+// A value with few possibilities is found by trying them all: a hash of a salary, or of a birth number, hides little.
+const CODES = ['hash', 'consistent_hash'];
+const A_NUMBER = /INT|DOUBLE|FLOAT|REAL|DECIMAL|NUMERIC|DATE|BOOL/i;
+const NAMED_NUMBER = /ssn|fnr|f(ø|o|oe)dsel|personn|birth|orgnr|org_?n|phone|mobil|telefon|salary|l(ø|o|oe)nn|pin\b/i;
+export function guessable(method, column) {
+  return CODES.includes(method) && Boolean(column) && (A_NUMBER.test(column.type || '') || NAMED_NUMBER.test(column.name));
+}
+
+/** The other columns and tables a policy works on, since it follows its column into the models built on it. */
+function Reach({ policy }) {
+  const covers = policy.covers || [];
+  const closed = policy.closed || [];
+  return (
+    <>
+      {covers.length > 0 && <div style={s.reach}>Also hides: {covers.map((c, i) => <React.Fragment key={c}>{i > 0 && ', '}<Name>{c}</Name></React.Fragment>)}</div>}
+      {closed.length > 0 && <div style={s.reach}>Closed to those it hides from, since their columns could not be traced: {closed.join(', ')}</div>}
+    </>
+  );
 }
 
 function formatConfig(method, config) {
@@ -125,7 +147,7 @@ function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) 
     if (!form.schema_name || !form.table_name) { setColumnsForTable([]); return; }
     let cancelled = false;
     api.describeTable(form.schema_name, form.table_name).then(desc => {
-      if (!cancelled) setColumnsForTable((desc.columns || []).map(c => c.name).sort());
+      if (!cancelled) setColumnsForTable([...(desc.columns || [])].sort((a, b) => (a.name < b.name ? -1 : 1)));
     }).catch(() => { if (!cancelled) setColumnsForTable([]); });
     return () => { cancelled = true; };
   }, [form.schema_name, form.table_name]);
@@ -221,7 +243,7 @@ function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) 
                 <label style={s.label}>Column</label>
                 <select aria-label="Column" style={s.select} value={form.column_name} onChange={e => updateForm('column_name', e.target.value)} disabled={!form.table_name}>
                   <option value="">Select...</option>
-                  {columnsForTable.map(c => <option key={c} value={c}>{c}</option>)}
+                  {columnsForTable.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                 </select>
               </div>
               <div style={{ ...s.formField, flex: 1.5 }}>
@@ -251,6 +273,12 @@ function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) 
                     <code style={s.exampleCode}>{selectedMethod.example.output}</code>
                   </span>
                 )}
+              </div>
+            )}
+
+            {guessable(form.method, columnsForTable.find(c => c.name === form.column_name)) && (
+              <div role="status" style={s.warning}>
+                {form.column_name} has few possible values. Anyone can hash them all and read this column back. Full Redact or Nullify hides it for good.
               </div>
             )}
 
@@ -576,6 +604,7 @@ export default function MaskingPanel({ showConfirm }) {
                           Set in the simple view
                         </div>
                       )}
+                      <Reach policy={p} />
                     </td>
                     <td style={s.td}>
                       <MethodBadge method={p.method} methods={methods} />
@@ -591,7 +620,7 @@ export default function MaskingPanel({ showConfirm }) {
                     </td>
                     <td style={s.td}>
                       <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>
-                        {p.created_at ? p.created_at.slice(0, 16).replace('T', ' ') : '–'}
+                        {clockText(p.created_at) || '–'}
                       </span>
                     </td>
                     <td style={{ ...s.td, ...s.stays }}>
@@ -627,7 +656,10 @@ const s = {
   count: { fontSize: 12, color: 'var(--havn-text-dim)', marginLeft: 'auto' },
 
   // Table
-  table: { width: '100%', borderCollapse: 'collapse', fontSize: 13 },
+  // Not collapsed: a line that belongs to the row is not drawn on a cell that stays while the rest scrolls.
+  table: { width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 13 },
+  reach: { fontSize: 12, color: 'var(--havn-text-secondary)', marginTop: 4, maxWidth: 420, overflowWrap: 'anywhere' },
+  warning: { fontSize: 12, color: 'var(--havn-yellow)' },
   // Sticky inside `content`, which scrolls and has 20px padding: top -20 pins
   // the header to the scroller's visible top edge rather than 20px below it.
   th: { textAlign: 'left', padding: '8px 12px', borderBottom: '1px solid var(--havn-border-light)', color: 'var(--havn-text-secondary)', fontSize: 11, textTransform: 'uppercase', position: 'sticky', top: -20, zIndex: 1, background: 'var(--havn-bg)' },

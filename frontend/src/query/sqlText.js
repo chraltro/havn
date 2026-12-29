@@ -20,6 +20,30 @@ export function hasLimitClause(sql) {
   return /\bLIMIT\b/i.test(stripSqlLiterals(sql));
 }
 
+// A string, a quoted name, a dollar-quoted text or a comment: a semicolon in one ends nothing.
+// An escape string (E'it\'s') takes a backslash before a quote.
+const QUOTED = /\$([A-Za-z_]\w*)?\$[\s\S]*?(?:\$\1\$|$)|\b[eE]'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|;/g;
+
+// The statements of a text, each with where it starts and ends. One that is only comments is not a statement.
+export function statementsIn(sql) {
+  const found = [];
+  let start = 0;
+  const add = (end) => {
+    const text = sql.slice(start, end);
+    if (text.replace(QUOTED, (m) => (/^(--|\/\*)/.test(m) ? "" : m)).trim()) found.push({ start, end, text: text.trim() });
+    start = end + 1;
+  };
+  for (const m of sql.matchAll(QUOTED)) if (m[0] === ";") add(m.index);
+  add(sql.length);
+  return found;
+}
+
+// The place in `statements` of the one the cursor is in. Right after its semicolon still counts.
+export function statementAt(statements, cursor) {
+  const at = statements.findIndex((s) => cursor <= s.end + 1);
+  return at === -1 ? statements.length - 1 : at;
+}
+
 // Blank out strings/comments so param detection can't be fooled by $tokens inside them
 function stripSqlLiterals(sql) {
   return sql

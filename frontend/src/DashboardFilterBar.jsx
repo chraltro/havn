@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useDismiss } from "./a11y";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
+import { pickedText } from "./widgetSource";
+import { displayNames } from "./charts/SavedChart";
+import { plainName } from "./plainName";
 
 /**
  * Global filter bar rendered above the dashboard canvas.
@@ -14,16 +18,20 @@ const _optionsSqlCache = new Map();
 const OPTIONS_TTL_MS = 60 * 1000;
 
 export default function DashboardFilterBar({ showConfirm }) {
-  const { dashboard, globalFilters, setFilter, parameters, setParameter, clearCrossFilter, crossFilter, savedViews, saveView, loadView, deleteView, readOnly, loadFilterOptions } = useDashboard();
+  const { dashboard, globalFilters, setFilter, parameters, setParameter, clearCrossFilter, crossFilters, savedViews, saveView, loadView, deleteView, readOnly, loadFilterOptions } = useDashboard();
 
   const filters = dashboard?.filters || [];
   const params = dashboard?.settings?.parameters || [];
 
+  // What the column that was pressed is called: its filter's label, or its name in the chart.
+  const clickedName = (pressed) => filters.find((f) => f.column === pressed.column)?.label
+    || plainName(displayNames([pressed.column], dashboard?.widgets?.find((w) => w.id === pressed.sourceWidgetId)?.config)[0]);
+
   // Determine if any filter is active
   const hasActiveFilters = useMemo(() => {
     const hasGlobal = Object.values(globalFilters).some(v => v !== null && v !== undefined && v !== "");
-    return hasGlobal || !!crossFilter;
-  }, [globalFilters, crossFilter]);
+    return hasGlobal || crossFilters.length > 0;
+  }, [globalFilters, crossFilters]);
 
   const handleResetAll = useCallback(() => {
     // Clear all global filters
@@ -33,7 +41,7 @@ export default function DashboardFilterBar({ showConfirm }) {
     clearCrossFilter();
   }, [globalFilters, setFilter, clearCrossFilter]);
 
-  if (filters.length === 0 && params.length === 0 && !crossFilter && (!savedViews || savedViews.length === 0)) return null;
+  if (filters.length === 0 && params.length === 0 && !crossFilters.length && (!savedViews || savedViews.length === 0)) return null;
 
   return (
     <div style={st.bar}>
@@ -48,14 +56,14 @@ export default function DashboardFilterBar({ showConfirm }) {
       ))}
 
       {/* Cross-filter indicator */}
-      {crossFilter && (
-        <div style={st.crossIndicator}>
+      {crossFilters.map((pressed) => (
+        <div key={pressed.sourceWidgetId} style={st.crossIndicator} title="Pressed in a chart. Everything else follows it">
           <span style={{ fontSize: 11 }}>
-            Filtered: {crossFilter.column} = {String(crossFilter.value)}
+            {clickedName(pressed)}: {pickedText(pressed.column, pressed.value)}
           </span>
-          <button style={st.clearBtn} onClick={clearCrossFilter} title="Clear cross-filter">×</button>
+          <button style={st.clearBtn} onClick={() => clearCrossFilter(pressed.sourceWidgetId)} title="Clear cross-filter">×</button>
         </div>
-      )}
+      ))}
 
       {/* Reset all filters */}
       {hasActiveFilters && (
@@ -80,14 +88,7 @@ function SavedViewsDropdown({ savedViews, onSave, onLoad, onDelete, showConfirm 
   const [viewName, setViewName] = useState("");
   const ref = useRef(null);
 
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e) {
-      if (ref.current && !ref.current.contains(e.target)) { setOpen(false); setNaming(false); }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [open]);
+  useDismiss(open, () => { setOpen(false); setNaming(false); }, [ref]);
 
   const handleSave = () => {
     if (viewName.trim()) {
@@ -244,15 +245,18 @@ function FilterControl({ filter, value, onChange, loadOptions }) {
       return (
         <div style={st.filterGroup}>
           <label style={st.filterLabel}>{filter.label}</label>
-          <select
-            style={st.filterSelect}
-            value={value || ""}
-            onChange={(e) => onChange(e.target.value || null)}
-            aria-label={filter.label}
-          >
-            <option value="">All</option>
-            {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-          </select>
+          <span style={{ position: "relative", display: "inline-flex" }}>
+            <select
+              style={st.filterSelect}
+              value={value || ""}
+              onChange={(e) => onChange(e.target.value || null)}
+              aria-label={filter.label}
+            >
+              <option value="">All</option>
+              {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+            </select>
+            <span aria-hidden="true" style={st.arrow}>{"\u25BC"}</span>
+          </span>
           {optionsNote}
         </div>
       );
@@ -396,15 +400,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
     ? options.filter(o => String(o).toLowerCase().includes(search.toLowerCase()))
     : options;
 
-  // Close popover on outside click
-  useEffect(() => {
-    if (!open) return;
-    function handleClick(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [open]);
+  useDismiss(open, () => setOpen(false), [ref]);
 
   const toggle = useCallback((opt) => {
     let next;
@@ -437,7 +433,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
           title={selected.join(", ") || "All"}
         >
           <span style={st.multiSelectLabel}>{label}</span>
-          <span style={{ fontSize: 10, marginLeft: 4 }}>{open ? "\u25B2" : "\u25BC"}</span>
+          <span aria-hidden="true" style={st.arrow}>{open ? "\u25B2" : "\u25BC"}</span>
         </button>
         {open && (
           <div className="havn-menu" style={st.multiSelectPopover}>
@@ -566,8 +562,13 @@ const st = {
     textTransform: "uppercase",
     letterSpacing: 0.3,
   },
+  // Every control in the bar is as high, and the two that open a list have the same arrow.
+  arrow: { position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 9, pointerEvents: "none", color: "var(--havn-text-secondary)" },
   filterSelect: {
-    padding: "4px 8px",
+    height: 28,
+    boxSizing: "border-box",
+    appearance: "none",
+    padding: "4px 24px 4px 8px",
     border: "1px solid var(--havn-border)",
     borderRadius: 4,
     background: "var(--havn-bg-secondary, var(--havn-bg))",
@@ -577,6 +578,8 @@ const st = {
     minWidth: 100,
   },
   filterInput: {
+    height: 28,
+    boxSizing: "border-box",
     padding: "4px 8px",
     border: "1px solid var(--havn-border)",
     borderRadius: 4,
@@ -660,7 +663,9 @@ const st = {
   multiSelectBtn: {
     display: "flex",
     alignItems: "center",
-    padding: "4px 8px",
+    height: 28,
+    boxSizing: "border-box",
+    padding: "4px 24px 4px 8px",
     border: "1px solid var(--havn-border)",
     borderRadius: 4,
     background: "var(--havn-bg-secondary, var(--havn-bg))",

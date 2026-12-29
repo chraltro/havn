@@ -1,16 +1,20 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
-import { useCopy } from "../context";
-import { amount, when, whole } from "../format";
-import type { Drill, DrillParams } from "../types";
+import { useCopy, useEngineerLink } from "../context";
+import { amount, cell, when, whole } from "../format";
+import { columnLabel } from "../strings";
+import type { Drill, DrillParams, Locale } from "../types";
 import Button from "./Button";
 import DataTable from "./DataTable";
+import Download from "./Download";
 import Waiting from "../../Waiting";
 import Mark from "./Mark";
 
 export interface DrillAt {
   params: DrillParams;
+  /** The metric the number is of, when it is not the first one. */
+  of?: string;
   value: number;
   /** The number's column type: a count has no decimals. */
   type?: string;
@@ -22,7 +26,7 @@ export interface DrillAt {
 
 interface Props {
   at: DrillAt;
-  load: (params: DrillParams) => Promise<Drill>;
+  load: (params: DrillParams, skip?: number, of?: string) => Promise<Drill>;
   onClose: () => void;
 }
 
@@ -32,10 +36,26 @@ function without(table: Drill, names: string[]): Drill {
   return { ...table, columns: keep.map((i) => table.columns[i]), rows: table.rows.map((r) => keep.map((i) => r[i])) };
 }
 
+/** The columns with one value on every row say it once, over the table: `[the table without them, "label: value" of each]`. */
+function once(locale: Locale, table: Drill): [Drill, string] {
+  const at = table.columns.map((c, i) => {
+    const first = table.rows[0]?.[i];
+    return table.rows.length > 2 && !c.adds && !c.hidden && first !== null && table.rows.every((r) => r[i] === first);
+  });
+  // Something has to be left to tell the rows apart by.
+  if (!at.includes(true) || at.filter((same) => !same).length < 2) return [table, ""];
+  const said = table.columns.flatMap((c, i) => (at[i] ? [`${columnLabel(locale, c.name, c.label)}: ${cell(locale, table.rows[0][i], c)}`] : []));
+  return [without(table, table.columns.filter((_, i) => at[i]).map((c) => c.name)), said.join(", ")];
+}
+
+/** What a page can sort and look through without standing still. */
+const MOST_ROWS = 10_000;
+
 let sheets = 0;
 
 export default function DrillPanel({ at, load, onClose }: Props) {
   const { locale, t, why } = useCopy();
+  const engineer = useEngineerLink();
   const title = useId();
   const [got, setGot] = useState<Drill | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +64,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
   useEffect(() => {
     let stopped = false;
     setError(null);
-    load(at.params).then(
+    load(at.params, 0, at.of).then(
       (d) => !stopped && setGot(d),
       (e) => !stopped && setError(why(e)),
     );
@@ -74,7 +94,29 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     };
   }, []);
 
+  const more = async () => {
+    if (!got) return;
+    const next = await load(at.params, got.rows.length, at.of);
+    setGot({ ...got, rows: [...got.rows, ...next.rows], truncated: next.truncated });
+  };
+
+  const every = async (): Promise<Drill> => {
+    if (!got) throw new Error("no rows");
+    if (got.rows.length >= got.row_count) return got;
+    const rows = [...got.rows];
+    let last = got;
+    while (rows.length < got.row_count && rows.length < MOST_ROWS) {
+      last = await load(at.params, rows.length, at.of);
+      if (!last.rows.length) break;
+      rows.push(...last.rows);
+    }
+    const all = { ...got, rows, truncated: rows.length < got.row_count };
+    setGot(all);
+    return all;
+  };
+
   const shown = amount(locale, at.value, at.type, at.places);
+  const [table, everywhere] = got ? once(locale, without(got, Object.keys(at.params))) : [null, ""];
   const sum = got?.aggregate_value ?? null;
   const same = sum !== null && Math.abs(sum - at.value) < 0.005;
   return createPortal(
@@ -114,18 +156,53 @@ export default function DrillPanel({ at, load, onClose }: Props) {
                 </span>
               </p>
             )}
-            <DataTable table={without(got, Object.keys(at.params))} label={t("drill.title", { value: shown })} />
+            {got.opening && <p>{got.opening.text}</p>}
+            {got.ages && <p>{got.ages}</p>}
+            {!!got.parts?.length && (
+              <dl className="sv-made-of" aria-label={t("drill.parts")}>
+                {got.parts.map((p, i) => (
+                  <div key={i}>
+                    <dt>{p.rest ? t("drill.parts_rest", { count: p.rest }) : p.name ? columnLabel(locale, p.name, p.label ?? undefined) : p.label}</dt>
+                    <dd>{whole(locale, p.value)}</dd>
+                  </div>
+                ))}
+                <div>
+                  <dt>{t("drill.parts_sum")}</dt>
+                  <dd>{whole(locale, at.value)}</dd>
+                </div>
+              </dl>
+            )}
+            {sum === null && got.truncated && <p className="sv-small">{t("drill.not_added")}</p>}
+            {everywhere && <p className="sv-small">{t("drill.every", { values: everywhere })}</p>}
+            <DataTable
+              inFull
+              table={table!}
+              label={t("drill.title", { value: shown })}
+              asked={got.opening ? { top: got.opening.rows } : null}
+              onMore={got.rows.length < got.row_count ? more : undefined}
+              onAll={async () => void (await every())}
+            />
+            <Download
+              title={[t("drill.title", { value: shown }), at.where].filter(Boolean).join(", ")}
+              table={without(got, Object.keys(at.params))}
+              about={[got.opening?.text, got.ages]}
+              all={async () => without(await every(), Object.keys(at.params))}
+            />
             {got.chain.length > 0 && (
               <section className="sv-section">
                 <h3>{t("drill.chain")}</h3>
                 <ol className="sv-rows sv-chain">
                   {[...got.chain].reverse().map((n) => (
                     <li key={n.name}>
-                      <span>{n.label}</span>
+                      <span>{n.words ?? n.label}</span>
                       <span className="sv-small">
-                        {n.name}
-                        {n.row_count !== null && `, ${t("drill.chain_rows", { rows: whole(locale, n.row_count) })}`}
-                        {n.last_built_at && `, ${when(locale, n.last_built_at)}`}
+                        {[
+                          (engineer || !n.words) && n.name,
+                          n.row_count !== null && t("drill.chain_rows", { rows: whole(locale, n.row_count) }),
+                          n.last_built_at && when(locale, n.last_built_at),
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
                       </span>
                     </li>
                   ))}

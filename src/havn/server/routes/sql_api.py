@@ -274,11 +274,12 @@ def _owned(statement_id: str, user: dict) -> StatementState:
 def _governed_viewer(user: dict):
     """A Viewer when masking or row policies apply to ``user``, else None."""
     from havn.engine.governance import viewer_from_user
+    from havn.engine.no_python import is_no_python
     from havn.server.deps import _is_governed
 
     cur = cursor_for(_get_write_queue().conn)
     try:
-        return viewer_from_user(user) if _is_governed(user, cur) else None
+        return viewer_from_user(user) if is_no_python(user) or _is_governed(user, cur) else None
     finally:
         try:
             cur.close()

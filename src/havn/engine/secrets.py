@@ -216,14 +216,12 @@ def delete_secret(project_dir: Path, key: str) -> bool:
 def _mask(value: str) -> str:
     """Mask a secret value for display.
 
-    Reveals nothing but the length. The previous form kept the first and last
-    two characters, which for short or structured secrets (prefixed API keys,
-    PINs, four-character tokens) is a meaningful chunk of the plaintext -- and
-    it is returned by GET /api/secrets.
+    Says only that there is one: GET /api/secrets returns this, and the length
+    of a password or a PIN is already part of it.
     """
     if not value:
         return "(empty)"
-    return "*" * 8 + f" ({len(value)} chars)"
+    return "*" * 8
 
 
 def mask_output(text: str, project_dir: Path) -> str:

@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "./api";
 
@@ -33,6 +34,13 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
     api.getDeployTargets()
       .then((t) => { setTargets(t); setEnv((cur) => cur || pickDefault(t.environments)); })
       .catch((e) => setError(e.message));
+  }, []);
+
+  // Up to date says that nothing in the ref is waiting. What this server's
+  // tables hold beside that is another question, and is answered with it.
+  const [unlike, setUnlike] = useState([]);
+  useEffect(() => {
+    Promise.resolve(api.getBranchNumbers?.()).then((n) => setUnlike(n?.unlike || [])).catch(() => setUnlike([]));
   }, []);
 
   const ref = refName || targets?.default_ref;
@@ -153,7 +161,9 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
       {!planError && !plan && <div style={s.dim}>Working out what would change…</div>}
       {plan && !running && (
         n === 0
-          ? <div style={s.dim}><span style={s.ok}>{"✓"}</span> {env} is up to date with {ref}.</div>
+          ? target?.active && unlike.length > 0
+            ? <div style={s.dim}>Every model of {ref} is built in {env}, but {unlike.length} table{unlike.length === 1 ? " there comes" : "s there come"} from other work.</div>
+            : <div style={s.dim}><span style={s.ok}>{"✓"}</span> {env} is up to date with {ref}.</div>
           : (
             <div style={s.dim}>
               {n} model{n === 1 ? "" : "s"} will rebuild{target && !target.exists ? " (new warehouse)" : ""}:
@@ -165,7 +175,7 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
           )
       )}
 
-      {running && <div style={s.dim}>Deploying {deploy.models ? `${deploy.models.length} models` : ""} to {env}…</div>}
+      {running && <div style={s.dim}>Deploying {deploy.models ? many(deploy.models.length, "model") : ""} to {env}…</div>}
       {error && targets && <div style={s.bad}>{error}</div>}
 
       <button

@@ -10,6 +10,8 @@ from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.clock import said
 
 jobs_app = typer.Typer(
     name="jobs",
@@ -56,6 +58,7 @@ def list_jobs(
 
 
 @jobs_app.command("list")
+@through_server()
 def list_command(
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
@@ -138,6 +141,7 @@ def _show_jobs(project_dir: Path | None) -> None:
 
 
 @jobs_app.command()
+@through_server()
 def preview(
     name: str = typer.Argument(..., help="Job name or filename stem"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
@@ -186,6 +190,7 @@ def preview(
 
 
 @jobs_app.command()
+@through_server(writes=True)
 def run(
     name: str = typer.Argument(..., help="Job name or filename stem"),
     force: bool = typer.Option(False, "--force", "-f", help="Rebuild every model, changed or not"),
@@ -242,6 +247,7 @@ def run(
 
 
 @jobs_app.command()
+@through_server()
 def history(
     job: Optional[str] = typer.Option(None, "--job", "-j", help="Filter by job name"),
     limit: int = typer.Option(20, "--limit", "-n"),
@@ -250,6 +256,7 @@ def history(
     """Show recent job runs."""
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.orchestration import ensure_job_runs_table
+    from havn.engine.run_origin import origins
 
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir)
@@ -262,7 +269,7 @@ def history(
     try:
         query = (
             "SELECT job_name, status, steps_completed, steps_total, duration_ms, "
-            "trigger, started_at FROM _havn.job_runs"
+            "trigger, started_at, id FROM _havn.job_runs"
         )
         params: list = []
         if job:
@@ -271,6 +278,7 @@ def history(
         query += " ORDER BY started_at DESC LIMIT ?"
         params.append(limit)
         rows = conn.execute(query, params).fetchall()
+        started = origins(conn, [r[7] for r in rows])
     finally:
         conn.close()
     if not rows:
@@ -292,13 +300,14 @@ def history(
             else "yellow"
         )
         dur = f"{r[4]}ms" if r[4] else "-"
+        how = started.get(r[7], {})
         table.add_row(
             r[0],
             f"[{color}]{r[1]}[/{color}]",
             f"{r[2]}/{r[3]}",
             dur,
-            r[5] or "-",
-            str(r[6]) if r[6] else "-",
+            ", ".join(x for x in (how.get("trigger") or r[5], how.get("started_by")) if x) or "-",
+            (str(r[6])[:19] if r[6] else "-") + (f" (planned {said(how['planned_for'])[11:16]})" if how.get("planned_for") else ""),
         )
     console.print(table)
 

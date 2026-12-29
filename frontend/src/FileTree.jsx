@@ -3,6 +3,8 @@ import { schemaCompare } from "./schemaOrder";
 import { isPythonModelPath } from "./modelFiles";
 import { clickable } from "./a11y";
 import Waiting from "./Waiting";
+import { revealRow } from "./revealRow";
+import Name, { FOLDS } from "./Name";
 
 // Files under havn_packages/ come from `havn packages install` and are
 // replaced wholesale by the next one, so the tree marks them and the editor
@@ -45,9 +47,7 @@ function FileNode({ node, depth, onSelect, activeFile, onNewFile, onDeleteFile, 
 
   // Scroll into view when this node becomes active
   useEffect(() => {
-    if (isActive && activeRef.current) {
-      activeRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
+    if (isActive) revealRow(activeRef.current);
   }, [isActive]);
 
   const pkg = node.package !== undefined && node.package !== null
@@ -115,7 +115,7 @@ function FileNode({ node, depth, onSelect, activeFile, onNewFile, onDeleteFile, 
           )}
         </div>
         {expanded && creating && (
-          <div style={{ ...styles.newFileRow, paddingLeft: 24 + depth * 16 }}>
+          <div style={{ position: "relative" }}><div style={{ ...styles.newFileRow, paddingLeft: 24 + depth * 16 }}>
             <input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
@@ -132,7 +132,7 @@ function FileNode({ node, depth, onSelect, activeFile, onNewFile, onDeleteFile, 
               }}
               onBlur={() => { setCreating(false); setNewName(""); }}
             />
-          </div>
+          </div></div>
         )}
         {expanded &&
           [...(node.children || [])].sort((a, b) => {
@@ -194,7 +194,7 @@ function FileNode({ node, depth, onSelect, activeFile, onNewFile, onDeleteFile, 
       {...focusHandlers}
     >
       <span style={{ ...styles.dot, background: iconColor }} />
-      <span style={isActive ? styles.activeFileName : styles.fileName}>{node.name}</span>
+      <span style={isActive ? styles.activeFileName : styles.fileName}><Name>{node.name}</Name></span>
       {isPythonModelPath(node.path) && (
         // A Python model, as opposed to a helper module or a script: it is a
         // node in the DAG like the .sql files beside it.
@@ -355,15 +355,16 @@ const styles = {
   filterRow: { display: "flex", alignItems: "center", gap: "6px", padding: "4px 8px", margin: "4px 4px 2px" },
   filterInput: { flex: 1, padding: "3px 6px", background: "var(--havn-bg)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "11px", fontFamily: "var(--havn-font-mono)", outline: "none", minWidth: 0 },
   filterClear: { background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "14px", padding: "0 2px", lineHeight: 1, flexShrink: 0 },
-  item: { display: "flex", alignItems: "center", gap: "6px", padding: "5px 8px", cursor: "pointer", fontSize: "12px", whiteSpace: "nowrap", margin: "0 4px", borderRadius: "var(--havn-radius)" },
+  item: { display: "flex", alignItems: "center", gap: "6px", padding: "5px 8px", cursor: "pointer", fontSize: "12px", margin: "0 4px", borderRadius: "var(--havn-radius)" },
   modelTag: { fontSize: "9px", fontFamily: "var(--havn-font-mono)", color: "var(--havn-green)", border: "1px solid color-mix(in srgb, var(--havn-green) 40%, transparent)", borderRadius: "3px", padding: "0 3px", lineHeight: "13px", flexShrink: 0 },
   icon: { fontSize: "10px", color: "var(--havn-text-dim)", width: "12px", display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "transform 0.12s ease", flexShrink: 0 },
-  dirName: { color: "var(--havn-text)", fontWeight: 600, fontFamily: "var(--havn-font-mono)", fontSize: "11px", letterSpacing: "0.01em", textTransform: "lowercase" },
-  addBtn: { marginLeft: "auto", width: "18px", height: "18px", background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "14px", lineHeight: "18px", textAlign: "center", padding: 0, flexShrink: 0, borderRadius: "var(--havn-radius)", transition: "color 0.1s ease" },
-  newFileRow: { display: "flex", padding: "2px 8px 4px", margin: "0 4px" },
+  dirName: { ...FOLDS, color: "var(--havn-text)", fontWeight: 600, fontFamily: "var(--havn-font-mono)", fontSize: "11px", letterSpacing: "0.01em", textTransform: "lowercase" },
+  addBtn: { margin: "-4px -4px -4px auto", width: "28px", height: "26px", background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "14px", lineHeight: "18px", textAlign: "center", padding: 0, flexShrink: 0, borderRadius: "var(--havn-radius)", transition: "color 0.1s ease" },
+  // Over the first row and not above it: the rows below stay where they are when the box comes and goes.
+  newFileRow: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, display: "flex", padding: "2px 8px 4px", margin: "0 4px", background: "var(--havn-bg)" },
   newFileInput: { flex: 1, padding: "3px 6px", background: "var(--havn-bg)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "11px", fontFamily: "var(--havn-font-mono)", outline: "none" },
-  fileName: { color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)", fontSize: "11.5px", letterSpacing: "0.005em" },
-  activeFileName: { color: "var(--havn-text)", fontWeight: 500, fontFamily: "var(--havn-font-mono)", fontSize: "11.5px", letterSpacing: "0.005em" },
+  fileName: { ...FOLDS, color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)", fontSize: "11.5px", letterSpacing: "0.005em" },
+  activeFileName: { ...FOLDS, color: "var(--havn-text)", fontWeight: 500, fontFamily: "var(--havn-font-mono)", fontSize: "11.5px", letterSpacing: "0.005em" },
   dot: { width: "5px", height: "5px", borderRadius: "50%", flexShrink: 0 },
   deleteBtn: { marginLeft: "auto", width: "18px", height: "18px", background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "14px", lineHeight: "18px", textAlign: "center", padding: 0, flexShrink: 0, borderRadius: "var(--havn-radius)", transition: "color 0.1s ease" },
   packageTag: { marginLeft: "auto", color: "var(--havn-text-dim)", fontFamily: "var(--havn-font-mono)", fontSize: "9px", letterSpacing: "0.04em", textTransform: "uppercase", flexShrink: 0 },

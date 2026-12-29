@@ -189,6 +189,14 @@ that keeps its files in a folder of its own is not affected after its first
 run. A notebook kernel is sealed when it starts: if a file at the top of the
 project is replaced while it runs, restart the kernel to read the new one.
 
+A file that a masked table was loaded from holds the same values, so a governed
+script and `/v1/sql` cannot read it, and the file API neither shows nor moves
+it. havn knows such a file from the scripts in `ingest/`: one that names the
+table, or a table it was made from, and the file, a folder or a pattern. A name
+a script puts together from parts it reads elsewhere is not seen. While a script
+is governed, a file it makes in the folder of such a file cannot be read back in
+the same run, as in the folder of the warehouse.
+
 Notebook code cells run in a per-user, per-notebook governed kernel (idle
 kernels stop after 30 minutes); SQL and ingest cells run governed on the
 server. A governed user's notebook outputs are not saved into the `.dpnb`
@@ -246,11 +254,13 @@ can run Python.
 - Python files in `macros/` run inside the server process. An editor who can
   write them can run code as the server.
 - Model authors (editors) are trusted with what their models compute:
-  declassification, and SQL that hides a dependency from lineage (a model
+  declassification (not by one who [cannot run Python](auth.md#roles) and sees
+  the column masked), and SQL that hides a dependency from lineage (a model
   whose lineage cannot be traced is refused to governed readers when it reads
   masked columns, but row inheritance relies on its recorded reads).
 - Scheduled jobs run as the system; anyone who can edit job files and scripts
-  can schedule code that runs unrestricted.
+  can schedule code that runs unrestricted. An editor who should not is given
+  "Cannot run Python".
 - Lines a script prints are visible in run history and the pipeline event
   stream to readers, as before.
 - Other closed paths: raw warehouse export (`/v1/export/duckdb`) and the AI

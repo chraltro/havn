@@ -16,6 +16,9 @@ interface WarehouseState {
   refreshAll: () => void;
 }
 
+/** How often the file tree looks at the disk, for files made in a terminal or another editor. */
+export const FILES_EVERY_MS = 10_000;
+
 const WarehouseContext = createContext<WarehouseState | null>(null);
 
 export function WarehouseProvider({ children, enabled }: { children: React.ReactNode; enabled: boolean }) {
@@ -43,9 +46,14 @@ export function WarehouseProvider({ children, enabled }: { children: React.React
     }
   }, [setLoadError]);
 
+  const lastFiles = useRef("");
   const loadFiles = useCallback(async () => {
     try {
       const data = await api.listFiles();
+      setLoadError("files", undefined);
+      const text = JSON.stringify(data);
+      if (text === lastFiles.current) return;
+      lastFiles.current = text;
       setFiles(
         data.map((f: FileEntry | string) =>
           typeof f === "string"
@@ -53,7 +61,6 @@ export function WarehouseProvider({ children, enabled }: { children: React.React
             : { ...f, path: f.path?.replace(/\\/g, "/") }
         )
       );
-      setLoadError("files", undefined);
     } catch (e: unknown) {
       console.warn("Failed to load files:", (e as Error).message);
       setLoadError("files", (e as Error).message || "Failed to load files");
@@ -82,9 +89,19 @@ export function WarehouseProvider({ children, enabled }: { children: React.React
     }
   }, [enabled, refreshAll]);
 
+  // What a terminal, another editor or a git pull has changed shows up by itself.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const timer = setInterval(() => { if (!document.hidden) loadFiles(); }, FILES_EVERY_MS);
+    const onFocus = () => { loadFiles(); loadTables(); };
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(timer); window.removeEventListener("focus", onFocus); };
+  }, [enabled, loadFiles, loadTables]);
+
   // Reset when disabled (logout)
   useEffect(() => {
     if (!enabled) {
+      lastFiles.current = "";
       initialLoadDone.current = false;
     }
   }, [enabled]);

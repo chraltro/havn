@@ -60,7 +60,7 @@ class Scripted(LLMProvider):
         if purpose == "explain_answer" and not self.queues.get(purpose):
             raise ProviderError("no text")  # an answer stands without one: not what most tests are about
         payload = json.loads(messages[0]["content"])
-        self.calls.append({"purpose": purpose, "system": system, "payload": payload})
+        self.calls.append({"purpose": purpose, "system": system, "payload": payload, "effort": self.effort})
         self.last_usage = {"input_tokens": 100, "output_tokens": 20}
         queue = self.queues.get(purpose) or ([follows] if purpose == "check_text" else [])
         if not queue:
@@ -519,6 +519,25 @@ class TestBuilt:
             step_to(c, body, "continue", {"selected": ["o1"]}, expect="plan_review")
         assert fake.purposes() == ["route_question", "route_question", "build_plan"]
 
+    def test_the_schedule_takes_in_what_an_engineer_loads(self, project, provider):
+        asks = {"decision": "clarify", "playbook_id": None, "question": "Are webshop orders invoiced too?",
+                "options": ["Yes", "No"], "about": "overlap"}
+        provider["p"] = Scripted(route_question=[asks, ROUTE_BUILD], build_plan=[webshop_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            add_orders()
+            (project / "ingest/webshop_orders.py").write_text('db.execute("CREATE OR REPLACE TABLE landing.nettbutikk_ordre AS SELECT 1")\n')
+            body = step_to(c, ask_typed(c, "share from the webshop"), "continue", {"selected": ["o1"]}, expect="plan_review")
+            body = step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="schedule")
+            assert "webshop orders" in body["step"]["title"] and "webshop orders" in body["step"]["body"]
+            step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+        from havn.engine.orchestration import preview_plan
+        from havn.engine.transform.discovery import build_dag, discover_all_models
+
+        job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
+        steps = preview_plan(job["targets"], build_dag(discover_all_models(project)), project, resolve="upstream")["steps"]
+        assert [s["target"] for s in steps if s["type"] == "ingest"] == ["ingest/connector_demo_accounting.py", "ingest/webshop_orders.py"]
+
     def test_routing_to_a_playbook_uses_it(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[
             {"decision": "playbook", "playbook_id": "revenue_per_month", "question": None, "options": []}])
@@ -542,15 +561,19 @@ class TestBuilt:
         bad = built_plan()
         bad["files"][1]["content"] = bad["files"][1]["content"].replace("@assert row_count > 0\n", "")
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[bad, built_plan()],
-                                        repair_plan=[bad, bad, CLOSE])
+                                        repair_plan=[bad, bad, {"alternatives": ["Revenue per customer?", *CLOSE["alternatives"]]}])
         with client_for(project) as c:
             connect_sample(c)
             body = ask_typed(c)
             step = body["step"]
+            # What was refused is kept for whoever looks into it, by the names of the checks.
+            kept = json.loads((project / ".havn/wizard/sessions" / f"{body['session']['id']}.json").read_text())["data"]["refused"]
+            assert [r["at"] for r in kept] == ["plan", "repair", "repair"] and kept[0]["why"][0]["check"] == "plan_gold_asserts"
             assert step["state"] == "clarify" and step["title"] == "It could not be calculated"
             # The checks' own words are for the model and the log.
             assert "row_count" not in json.dumps(step) and "plan_gold_asserts" not in json.dumps(step)
             labels = [o["label"] for o in step["props"]["options"]]
+            # Nor is what was asked offered as something else to ask.
             assert labels == [*CLOSE["alternatives"], "Try the same once more"] and step["free_text"]["enabled"]
             body = step_to(c, body, "continue", {"selected": ["o3"]}, expect="plan_review")
         assert fake.purposes() == ["route_question", "build_plan", "repair_plan", "repair_plan", "repair_plan", "build_plan"]
@@ -581,6 +604,27 @@ class TestRepair:
         for name in names:
             assert name not in sent
         assert all(set(f) == {"check", "summary"} for f in repair["failures"])
+
+    def test_a_repair_gives_only_what_changes(self, project, provider):
+        """The model writes one file, and the rest of the plan stays as it was."""
+        part = {"files": [f for f in built_plan()["files"] if f["path"].startswith("transform/silver/")]}
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[CAST_FAILS], repair_plan=[part])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="result")
+            assert body["step"]["props"]["answer"]["title"] == "Revenue per customer"
+            assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
+        assert fake.purposes() == ["route_question", "build_plan", "repair_plan"]
+
+    def test_the_last_try_thinks_longer(self, project, provider):
+        bad = built_plan()
+        bad["files"][1]["content"] = bad["files"][1]["content"].replace("@assert row_count > 0\n", "")
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[bad], repair_plan=[bad, bad, CLOSE])
+        fake.effort = "low"
+        with client_for(project) as c:
+            connect_sample(c)
+            ask_typed(c)
+        assert [call["effort"] for call in fake.calls][:4] == ["low", "low", "low", "medium"]
 
     def test_fan_out_fails_on_the_control_and_is_undone(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[FAN_OUT],
@@ -1029,7 +1073,7 @@ class TestSchedule:
             assert "every morning at 06:00" in body["step"]["props"]["text"] and "Sample company" in body["step"]["props"]["text"]
 
             body = step_to(c, body, "often", expect="schedule")
-            assert body["step"]["props"]["selected"] == "daily" and "every number from Sample company" in body["step"]["body"]
+            assert body["step"]["props"]["selected"] == "daily" and "every answer and dashboard with numbers from Sample company" in body["step"]["body"]
             step_to(c, body, "save", {"selected": "hourly"}, expect="question_done")
             assert yaml.safe_load(path.read_text())["schedules"] == ["0 * * * *"]
 

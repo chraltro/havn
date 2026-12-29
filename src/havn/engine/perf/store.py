@@ -24,6 +24,8 @@ from typing import Any
 
 import duckdb
 
+from havn.clock import stamp
+
 from .capture import BuildCapture, top_operators
 
 logger = logging.getLogger("havn.perf")
@@ -170,7 +172,7 @@ def _row_to_dict(cols: list[str], row: tuple) -> dict[str, Any]:
             except ValueError:
                 pass
         elif isinstance(v, datetime):
-            v = v.isoformat()
+            v = stamp(v)
         out[c] = v
     return out
 

@@ -54,8 +54,9 @@ def second_workspace(project: Path) -> Path:  # noqa: F811
     root = project.parent / "second"
     root.mkdir()
     shutil.copy(project / "project.yml", root / "project.yml")
-    for d in ("ingest", "transform/bronze", "transform/silver", "transform/gold", "metrics", "export"):
+    for d in ("ingest", "transform/bronze", "transform/silver", "transform/gold", "metrics", "export", "simple"):
         (root / d).mkdir(parents=True)
+    shutil.copy(project / "simple" / "settings.yml", root / "simple" / "settings.yml")
     sessions.forget_scan()
     return root
 

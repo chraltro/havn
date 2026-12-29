@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
@@ -78,7 +79,7 @@ function StatusCell({ m, nowMs }) {
   let sub = null;
   if (m.status === "failing") {
     const s = secondsUntil(m.next_retry_at, nowMs);
-    sub = s === null ? `${m.consecutive_failures || 1} failure(s)` : `retry in ${fmtLag(s)}`;
+    sub = s === null ? many(m.consecutive_failures || 1, "failure") : `retry in ${fmtLag(s)}`;
   } else if (m.status === "waiting" && m.waiting_on) {
     sub = `on ${m.waiting_on}`;
   } else if (m.refreshing) {
@@ -253,7 +254,7 @@ export default function LivePanel() {
 
       <div style={st.body}>
         {!status ? (
-          <div style={st.dim}><Waiting /></div>
+          <div style={st.dim}><Waiting label="Loading live models" /></div>
         ) : models.length === 0 ? (
           <EmptyState runner={runner} />
         ) : (
@@ -358,7 +359,7 @@ export default function LivePanel() {
                         <tr key={s.source}>
                           <td style={st.td}>
                             <div style={st.modelName}>{s.source}</div>
-                            <div style={st.sub}>{s.kind === "model" ? s.rows_total == null ? "live model" : `live model · ${s.rows_total.toLocaleString()} events applied` : s.rows_total == null ? "landing" : `landing · ${s.rows_total.toLocaleString()} rows`}</div>
+                            <div style={st.sub}>{s.kind === "model" ? s.rows_total == null ? "live model" : `live model · ${many(s.rows_total, "event")} applied` : s.rows_total == null ? "landing" : `landing · ${many(s.rows_total, "row")}`}</div>
                           </td>
                           <td style={{ ...st.td, ...st.num, ...st.mono }}>{s.watermark?.toLocaleString() ?? "–"}</td>
                           <td style={{ ...st.td, ...st.num, ...st.mono }}>{s.events_per_second.toLocaleString()}</td>

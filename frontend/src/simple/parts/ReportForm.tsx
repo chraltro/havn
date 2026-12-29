@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useCopy } from "../context";
 import { sentence, span } from "../format";
-import type { ReportChoices } from "../types";
+import type { ReportChoices, ReportLook } from "../types";
 import Button from "./Button";
+import Disclosure from "./Disclosure";
 import Field from "./Field";
 import Mark from "./Mark";
 
@@ -55,6 +56,7 @@ function Order({ answers, disabled, onChange }: { answers: Choice[]; disabled?: 
               />
               <span className="sv-option-name">{a.title}</span>
               {a.kind === "as_of" && <span className="sv-option-text">{t("setup.as_of")}</span>}
+              {a.kind === "tile" && <span className="sv-option-text">{t("setup.tile")}</span>}
               {a.how && <span className="sv-option-text">{t("setup.made", { how: a.how })}</span>}
               {a.failed && <span className="sv-option-text">{t("setup.failed")}</span>}
             </label>
@@ -91,6 +93,17 @@ export const chosen = (r: ReportChoices) => ({
   answers: r.answers.filter((a) => a.selected).map((a) => a.slug),
 });
 
+/** What was changed of how the report looks, and the names a dashboard had for what is on it; nothing when it is the usual. */
+export function looksOf(r: ReportChoices, first: ReportChoices): ReportLook | null {
+  const named = r.answers.filter((a) => a.selected && a.named);
+  const looks: ReportLook = {
+    ...((r.author ?? "") !== (first.author ?? "") ? { author: r.author ?? "" } : {}),
+    ...(r.appendix && r.appendix !== first.appendix ? { appendix: r.appendix } : {}),
+    ...(named.length ? { sections: Object.fromEntries(named.map((a) => [a.slug, { title: a.title.slice(0, 120) }])) } : {}),
+  };
+  return Object.keys(looks).length ? looks : null;
+}
+
 interface Props {
   value: ReportChoices;
   onChange: (value: ReportChoices) => void;
@@ -103,6 +116,7 @@ interface Props {
 export default function ReportForm({ value, onChange, disabled, periodNote }: Props) {
   const { locale, t } = useCopy();
   const id = useId();
+  const at_end = value.appendix ?? { figures: true, checks: false };
   const set = (part: Partial<ReportChoices>) => onChange({ ...value, ...part });
   return (
     <>
@@ -150,6 +164,32 @@ export default function ReportForm({ value, onChange, disabled, periodNote }: Pr
         <p>{t("setup.answers_help")}</p>
         <Order answers={value.answers} disabled={disabled} onChange={(answers) => set({ answers })} />
       </section>
+      {/* The report a language model suggested has none of this yet: it is there when the draft is. */}
+      {value.author !== undefined && (
+        <Disclosure label={t("tune.title")} openLabel={t("tune.close")}>
+          <Field
+            field={{ name: "author", label: t("setup.author"), help: t("setup.author_help") }}
+            value={value.author ?? ""}
+            maxLength={120}
+            disabled={disabled}
+            onChange={(author) => set({ author })}
+          />
+          <fieldset className="sv-tune-shown">
+            <legend>{t("setup.at_end")}</legend>
+            {(["figures", "checks"] as const).map((k) => (
+              <label key={k} className="sv-option">
+                <input
+                  type="checkbox"
+                  checked={at_end[k]}
+                  disabled={disabled}
+                  onChange={(e) => set({ appendix: { ...at_end, [k]: e.target.checked } })}
+                />
+                <span className="sv-option-name">{t(`setup.at_end_${k}`)}</span>
+              </label>
+            ))}
+          </fieldset>
+        </Disclosure>
+      )}
     </>
   );
 }

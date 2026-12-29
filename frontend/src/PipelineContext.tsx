@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
 import { api, type OutputEntry, type RunFailure, type RunSummary } from "./api";
 
@@ -29,6 +30,13 @@ interface PipelineProviderProps {
   onPipelineComplete?: () => void;
 }
 
+/** "9 checks passed", "2 of 9 checks failed". */
+export function checksInWords({ passed, failed }: { passed: number; failed: number }): string {
+  const n = passed + failed;
+  const word = n === 1 ? "check" : "checks";
+  return failed ? `${failed} of ${n} ${word} failed` : `${n} ${word} passed`;
+}
+
 interface EventProcessor {
   (event: string, data: Record<string, unknown>): void;
   gotComplete: () => boolean;
@@ -51,6 +59,7 @@ export function createEventProcessor(
   const models: { name: string; result: string }[] = [];
   const failures: RunFailure[] = [];
   let totalRows = 0;
+  const checks = { passed: 0, failed: 0 };
   let hasError = false;
   let totalItems = 0;
   let completedItems = 0;
@@ -58,6 +67,8 @@ export function createEventProcessor(
   const nodeStartTimes: Record<string, number> = {};
 
   let pipelineRunId: string | null = null;
+  // The last line a traceback names in each file, so the card can open the script where it failed.
+  const tracebackLines: Record<string, number> = {};
 
   const processor = (event: string, data: Record<string, unknown>) => {
     const serverTs = data.ts as number | undefined;
@@ -114,8 +125,10 @@ export function createEventProcessor(
         }
         const verb = action === "ingest" ? "Ingested" : action === "export" ? "Exported" : "Built";
         const rowCount = rows || rowsAff || 0;
-        const rowStr = rowCount ? `${rowCount.toLocaleString()} rows` : "";
-        const details = [rowStr, durStr].filter(Boolean).join(" ");
+        const rowStr = rowCount ? many(rowCount, "row") : "";
+        const held = data.checks as { passed: number; failed: number } | null | undefined;
+        if (held) { checks.passed += held.passed; checks.failed += held.failed; }
+        const details = [rowStr, durStr].filter(Boolean).join(" ") + (held ? `, ${checksInWords(held)}` : "");
         const displayName = (action === "ingest" || action === "export") && !mName.includes("/") ? `${action}/${mName}` : mName;
 
         // A skip that carries a reason was held back, not unchanged: its
@@ -150,10 +163,12 @@ export function createEventProcessor(
         if (status === "error" || status === "assertion_failed") {
           hasError = true;
           const script = action === "ingest" || action === "export";
+          const at = /^LINE (\d+): /m.exec(err || "");
           failures.push({
             name: displayName,
             error: (err || "").replace(/[\x00]/g, ".").replace(/\.+/g, ".") || (status === "assertion_failed" ? "an assertion failed" : "failed"),
             ...(script ? { file: displayName } : {}),
+            ...(at && !script ? { line: Number(at[1]) } : {}),
           });
         }
         break;
@@ -207,11 +222,20 @@ export function createEventProcessor(
           }
           if (crError) addOutput("error", `       Error: ${crError}`, serverTs);
         }
-        if (!passed) hasError = true;
+        if (!passed) {
+          hasError = true;
+          failures.push({
+            name: contractName,
+            error: assertions.filter((a) => !a.passed).map((a) => `${a.expression}: ${a.detail || "failed"}`).join("; ") || crError || "failed",
+          });
+        }
         break;
       }
       case "script_output": {
-        addOutput("log", data.line as string, serverTs);
+        const line = data.line as string;
+        const at = /^\s*File "([^"]+)", line (\d+)/.exec(line);
+        if (at) tracebackLines[at[1]] = Number(at[2]);
+        addOutput("log", line, serverTs);
         break;
       }
       case "complete": {
@@ -220,7 +244,11 @@ export function createEventProcessor(
         const pipelineStatus = data.status as string;
         const op = (data.operation as string) || "stream";
         const isCancelled = pipelineStatus === "cancelled";
-        const level = isCancelled ? "warn" : pipelineStatus === "failed" || pipelineStatus === "error" ? "error" : "info";
+        // Each part of havn has its own word for a failure ("failed", "error", "failure", "timeout"),
+        // so only what is known to have gone well is taken as that. A skip with a reason did not run.
+        const skipped = pipelineStatus === "skipped";
+        if (!isCancelled && pipelineStatus !== "success" && !(skipped && !data.error)) hasError = true;
+        const level = isCancelled ? "warn" : hasError ? "error" : "info";
 
         // Operation-specific completion messages
         if (op === "lint") {
@@ -234,10 +262,10 @@ export function createEventProcessor(
             if (isFix) {
               const parts: string[] = [];
               if (fixed > 0) parts.push(`${fixed} fixed`);
-              if (count > 0) parts.push(`${count} violation(s) remain (unfixable by SQLFluff)`);
+              if (count > 0) parts.push(`${many(count, "violation")} remain (unfixable by SQLFluff)`);
               addOutput("info", parts.length > 0 ? parts.join(", ") + "." : "All fixable violations resolved.", serverTs);
             } else {
-              addOutput("info", count === 0 ? "No lint violations found." : `${count} violation(s) found.`, serverTs);
+              addOutput("info", count === 0 ? "No lint violations found." : `${many(count, "violation")} found.`, serverTs);
             }
           }
           addOutput(level as OutputEntry["type"], `Lint completed in ${durS}s`, serverTs);
@@ -264,10 +292,12 @@ export function createEventProcessor(
           const rowsAff = data.rows_affected as number || 0;
           if (scriptErr) {
             addOutput("error", scriptErr, serverTs);
-            failures.push({ name: scriptPath, error: scriptErr, file: scriptPath });
+            const line = tracebackLines[scriptPath];
+            failures.push({ name: scriptPath, error: scriptErr, file: scriptPath, ...(line ? { line } : {}) });
           }
-          const details = [rowsAff ? `${rowsAff.toLocaleString()} rows` : "", `${durS}s`].filter(Boolean).join(", ");
-          const verb = scriptPath.includes("ingest") ? "Ingested" : scriptPath.includes("export") ? "Exported" : "Ran";
+          const details = [rowsAff ? many(rowsAff, "row") : "", `${durS}s`].filter(Boolean).join(", ");
+          const verb = isCancelled ? "Cancelled" : hasError ? "Failed" : skipped ? "Skipped"
+            : scriptPath.includes("ingest") ? "Ingested" : scriptPath.includes("export") ? "Exported" : "Ran";
           const name = scriptPath.split("/").pop() || scriptPath;
           addOutput(level as OutputEntry["type"], `${verb} ${name}: ${details}`, serverTs);
         } else {
@@ -290,11 +320,12 @@ export function createEventProcessor(
         if (data.pipeline_run_id) pipelineRunId = data.pipeline_run_id as string;
         const summary: RunSummary = {
           type: summaryType as RunSummary["type"],
-          status: isCancelled ? "failed" : hasError ? "failed" : pipelineStatus === "failed" ? "failed" : "success",
+          status: isCancelled || hasError ? "failed" : "success",
           models,
           totalRows,
+          ...(checks.passed + checks.failed ? { checks } : {}),
           duration: Math.round(durS * 1000),
-          errors: models.filter((m) => m.result === "error").length,
+          errors: new Set(failures.map((f) => f.name)).size,
           failures,
           pipelineRunId: pipelineRunId || null,
         };
@@ -453,7 +484,7 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
             if (active.finished && !active.running) {
               // Pipeline finished but we missed the complete event — synthesize it
               const durS = active.duration_seconds ?? 0;
-              const status = active.status ?? "success";
+              const status = active.status ?? "failed";
               processor("complete", {
                 operation: active.operation ?? "stream",
                 stream: active.stream_name,
@@ -545,7 +576,7 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
                 processor("complete", {
                   operation: active.operation ?? "stream",
                   stream: active.stream_name,
-                  status: active.status ?? "success",
+                  status: active.status ?? "failed",
                   duration_seconds: active.duration_seconds ?? 0,
                   ts: Date.now() / 1000,
                 });

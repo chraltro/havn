@@ -44,6 +44,7 @@ class RunSpec:
     retries: int = 0                    # per failed node
     retry_delay: float = 0.0
     gate: bool = True                   # the pre-build validation gate
+    unit_tests: bool | None = None      # before a model is built; None: the project's setting
     job: tuple[str, str, str] | None = None   # a job_runs row: (job_name, job_file, target)
     job_trigger: str = "manual"
     audit_resource: str | None = None
@@ -82,6 +83,7 @@ def stream_spec(
         ordered=True,
         force=force,
         user=user,
+        unit_tests=getattr(stream_config, "unit_tests", None),
         retries=max(0, int(stream_config.retries or 0)),
         retry_delay=float(stream_config.retry_delay or 0),
         job=(f"stream ({name})", "stream", name),

@@ -1,7 +1,42 @@
-export const NODE_W = 160;
+export const NODE_W = 190;
 export const NODE_H = 56;
-const LAYER_GAP_X = 220;
+const LAYER_GAP_X = 250;
 const NODE_GAP_Y = 78;
+
+// Where a kind of table stands from left to right, also when nothing between them is there.
+const ORDER = { ingest: 0, import: 0, landing: 1, source: 1, seed: 1, seeds: 1, bronze: 2, silver: 3, gold: 4, exposure: 5 };
+
+/**
+ * A column for each node, with the columns of one layer beside each other: every bronze model is left of every silver one.
+ * Null when the project does not have layers, or a table reads from one that belongs further to the right.
+ */
+function layerColumns(nodes, edges) {
+  const rank = {};
+  for (const n of nodes) {
+    const at = ORDER[n.schema] ?? ORDER[n.type];
+    if (at === undefined) return null;
+    rank[n.id] = at;
+  }
+  const inside = {};
+  const into = {};
+  for (const e of edges) {
+    if (rank[e.source] === undefined || rank[e.target] === undefined) continue;
+    if (rank[e.source] > rank[e.target]) return null;
+    if (rank[e.source] === rank[e.target]) (into[e.target] ||= []).push(e.source);
+  }
+  const deep = (id, seen = new Set()) => {
+    if (inside[id] !== undefined) return inside[id];
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    return (inside[id] = Math.max(-1, ...(into[id] || []).map((s) => deep(s, seen))) + 1);
+  };
+  const width = [];
+  for (const n of nodes) width[rank[n.id]] = Math.max(width[rank[n.id]] || 0, deep(n.id) + 1);
+  const start = [];
+  let x = 0;
+  for (let r = 0; r < width.length; r++) { start[r] = x; x += width[r] || 0; }
+  return Object.fromEntries(nodes.map((n) => [n.id, start[rank[n.id]] + inside[n.id]]));
+}
 
 export function layoutDAG(nodes, edges) {
   const adj = {};
@@ -34,6 +69,8 @@ export function layoutDAG(nodes, edges) {
       if (inDeg[next] === 0) stack.push(next);
     }
   }
+
+  Object.assign(layer, layerColumns(nodes, edges));
 
   const layers = {};
   for (const n of nodes) {

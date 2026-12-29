@@ -4,6 +4,7 @@
  */
 
 import { CHART_TYPES } from "./charts/types";
+import { periodText } from "./charts/format";
 
 /** True for a widget that shows a saved answer or a metric instead of its own SQL. */
 export const isLinked = (widget) => !!widget?.source && widget.source !== "sql";
@@ -96,3 +97,10 @@ export function describedBy(widget, tile, failed = false) {
 
 /** What the database said went wrong, without the piece of SQL it points at. */
 export const plainError = (error) => String(error ?? "").replace(/\s*\n\s*LINE \d+:[\s\S]*$/, "");
+
+/** What was pressed in a chart, to read: "March 2026" for the month that is stored as 2026-03-01 00:00:00. */
+export function pickedText(column, value) {
+  const text = String(value);
+  if (!/^\d{4}-\d{2}-\d{2}([ T]00:00(:00(\.0+)?)?)?$/.test(text)) return text;
+  return periodText("en", text, /(?:^|_)(year|quarter|month|week|day)$/i.exec(column)?.[1].toLowerCase());
+}

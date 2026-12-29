@@ -131,6 +131,11 @@ def build_review_prompt(
 
     lines.append("")
     lines.append(
+        "Start every finding on a line of its own with the file and the line in the new"
+        " version, like `transform/gold/sales.sql:12: what is wrong`, so that it can be"
+        " kept at that line of the change."
+    )
+    lines.append(
         "Respond with specific, actionable feedback. Do not just praise the"
         " changes — flag any risks, missing tests, or assumptions you would"
         " challenge in code review."

@@ -119,7 +119,7 @@ export default function WikiPanel() {
           <input style={s.search} placeholder="Search pages..." aria-label="Search wiki pages" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div style={s.sidebarContent}>
-          {loading ? <p style={{ color: 'var(--havn-text-secondary)', padding: 16 }}><Waiting /></p> :
+          {loading ? <p style={{ color: 'var(--havn-text-secondary)', padding: 16 }}><Waiting label="Loading the list of pages" /></p> :
             pagesError ? <LoadError what="pages" error={pagesError} onRetry={loadPages} style={{ margin: 8 }} /> :
             // The server lists the pages in the order of the docs navigation.
             Object.keys(grouped).map(cat => (
@@ -143,7 +143,7 @@ export default function WikiPanel() {
       </div>}
       {(!phone || reading) && <div className="havn-doc" style={s.main} ref={mainRef}>
         {phone && <button className="havn-back" type="button" onClick={() => { setActivePage(null); setContent(null); setContentError(null); }}>All pages</button>}
-        {contentLoading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting /></p> : contentError ? (
+        {contentLoading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label="Loading the page" /></p> : contentError ? (
           <div role="alert" style={{ color: 'var(--havn-text-secondary)', textAlign: 'center', marginTop: 60 }}>
             <p style={{ fontSize: 16, color: 'var(--havn-red)' }}>Couldn't load this page</p>
             <p style={{ fontSize: 13 }}>{contentError.message}</p>

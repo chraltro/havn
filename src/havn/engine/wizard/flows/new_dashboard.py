@@ -25,9 +25,9 @@ import threading
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Any
 
-from havn.engine.dashboards import forms, look, store
+from havn.engine.dashboards import forms, history, look, store
 from havn.engine.dashboards.tiles import Reader
-from havn.engine.dashboards.windows import valid_period
+from havn.engine.dashboards.windows import ROLLING, resolve, valid_period, workspace_today
 from havn.engine.wizard import dashboard_change, dashboard_sets, jobs
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import (
@@ -74,7 +74,7 @@ def _target(ctx: Ctx) -> dict:
     from havn.engine.sharing import published_run_as_rank, role_rank
 
     with ctx.rt.write_cursor() as cur:
-        d = store.load_dashboard(cur, ctx.data["target"])
+        d = store.in_simple_view(store.load_dashboard(cur, ctx.data["target"]))
         if d is None:
             raise WizardProblem(ctx.t("change.gone"), final=True)
         if published_run_as_rank(cur, d["id"])[0] > role_rank(ctx.user.get("role")):
@@ -187,7 +187,8 @@ def _pick_step(ctx: Ctx) -> dict:
     if ctx.data.get("target"):
         return make_step(
             "pick", "choice", ctx.t("change.ask"),
-            props={"options": [], "multiple": False, "selected": [], "text": ctx.data.get("typed")},
+            props={"options": [], "multiple": False, "selected": [], "text": ctx.data.get("typed"),
+                   **({"tries": _tries(ctx)} if ctx.data.get("notice") else {})},
             actions=[_leave(ctx), action("continue", ctx.t("change.propose"), "primary")],
             free_text={"enabled": True, "placeholder": ctx.t("change.placeholder")},
             error=ctx.data.pop("notice", None),
@@ -207,11 +208,24 @@ def _pick_step(ctx: Ctx) -> dict:
                         "description": ctx.t("dashboard.set_holds", titles=", ".join(titles))})
     return make_step(
         "pick", "choice", ctx.t("dashboard.title"),
+        body=ctx.t("dashboard.ready_or_own") if options else None,
         props={"options": options, "multiple": False, "selected": [], "text": ctx.data.get("typed")},
         actions=[action("continue", ctx.t("dashboard.propose"), "primary")],
         free_text={"enabled": True, "placeholder": ctx.t("dashboard.placeholder")},
         error=ctx.data.pop("notice", None),
     )
+
+
+def _tries(ctx: Ctx) -> list[str]:
+    """What can be written instead, after something that could not be done: about this dashboard, ready to be sent."""
+    d = _target(ctx)
+    tiles = [t for t in dashboard_change.tiles_of(d, ctx.rt.project_dir, ctx.locale).values() if t.get("title")]
+    timed = next((t for t in tiles if "line" in (t.get("forms") or ()) and t.get("form") != "line"), None)
+    return [x for x in (
+        ctx.t("change.try_colour"),
+        timed and ctx.t("change.try_line", title=timed["title"]),
+        len(tiles) > 1 and ctx.t("change.try_first", title=tiles[-1]["title"]),
+        ctx.t("change.try_text")) if x]
 
 
 def _leave(ctx: Ctx) -> dict:
@@ -269,8 +283,8 @@ def _proposing_step(ctx: Ctx) -> dict:
 
 def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     """What the dashboard is to show, then a plan for each number that is not there yet."""
-    from havn.engine.dashboards.windows import workspace_today
     from havn.engine.wizard import prompts
+    from havn.engine.wizard.fixed_dates import without_the_year
     from havn.engine.wizard.llm import CapReached
 
     handle.task("propose", "running")
@@ -299,9 +313,11 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     handle.task("propose", "done")
     if raw.get("period") and not valid_period(raw["period"]):
         raw["note"] = " ".join(str(x) for x in (raw.get("note"), ctx.t("dashboard.no_period")) if x)
+    without_the_year(raw, payload["text"], workspace_today(ctx.rt.config()))
     _dated(ctx, raw)
     if d:
-        change, items, ideas = dashboard_change.read_change(raw, d, tiles, offered, prompts.MAX_NEW_TILES, ctx.locale)
+        change, items, ideas = dashboard_change.read_change(raw, d, tiles, offered, prompts.MAX_NEW_TILES, ctx.locale,
+                                                                   payload["text"])
         change["looks"] = dashboard_change.settle_looks(change, lambda tile, raw, form: _look(ctx, raw, tile, form, tile["answer"]))
         ctx.data.update({"title": d["name"], "change": change, "items": items, "suggestions": ideas})
         return _plan_new(ctx, handle, columns)
@@ -316,11 +332,12 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 
 def _dated(ctx: Ctx, raw: dict) -> None:
-    """The period the whole dashboard opens with is what each tile has to show, unless it has one of its own."""
-    from havn.engine.dashboards.windows import resolve, workspace_today
+    """The period the whole dashboard opens with is what each tile has to show, unless it has one of its own.
+
+    One that follows the calendar gives no dates: a tile made for them would show the same days tomorrow."""
 
     period = raw.get("period")
-    if not valid_period(period) or period in ("all", "last12"):
+    if not valid_period(period) or period in ("all", "last12", *ROLLING):
         return
     r = resolve(period, workspace_today(ctx.rt.config()), None).range
     for tile in raw.get("tiles") or []:
@@ -367,7 +384,8 @@ class _Part(Ctx):
 def _question_data(item: dict) -> dict:
     """What ``new_question`` keeps in a session, for the question of ``item``."""
     return {"goal": item["question"], "clarifications": list(item.get("clarifications") or []), "feedback": [],
-            "overlap_settled": bool(item.get("settled")), "asked_instead": False, "own_name": item["name"],
+            "overlap_settled": bool(item.get("settled")), "twice_settled": "read_from" in item, "read_from": item.get("read_from"),
+            "asked_instead": False, "own_name": item["name"],
             # What was said of how it is to look is told to whoever plans the numbers: a pie takes parts, and a colour a name.
             "shown_as": item["form"] if item.get("form") in forms.NAMED else None,
             "called": [c["of"] for c in ((item.get("look") or {}).get("colors") or []) if c.get("of")],
@@ -395,6 +413,13 @@ def write_plans(ctx: Ctx, handle: jobs.JobHandle, columns: dict[str, set[str]]) 
     offered = _offered(ctx)
     for item in _standing(ctx, offered):
         item["settings"], item["looks"] = _look_of(ctx, item, offered)
+    shown = {i["id"] for i in ctx.data["items"]}
+    for item in ctx.data["items"]:
+        other = item.pop("or", None)
+        # Both on the board is no choice to make.
+        if other not in shown and all(x in offered and x.startswith(SAVED) for x in (other, item["id"])):
+            item["ask"] = {"question": ctx.t("dashboard.two_ways"), "about": other, "title": "dashboard.which",
+                           "options": [offered[item["id"]]["title"], offered[other]["title"], ctx.t("dashboard.both")]}
 
 
 def _look_of(ctx: Ctx, item: dict, offered: dict[str, dict]) -> tuple[dict, list[str]]:
@@ -486,10 +511,32 @@ def _clarify_handle(ctx: Ctx, answer: Answer) -> Go:
     reply = q["options"][int(selected[0][1:]) - 1] if selected else answer.text
     if not reply:
         return Go("clarify", error=ctx.t("clarify.needs_text"))
+    if q.get("title") == "dashboard.which":
+        return _which(ctx, q, str(reply))
     for item in ctx.data["items"]:
         if (item.get("ask") or {}).get("question") == q.get("question"):
             item.pop("ask")
-            item.update(settled=True, clarifications=[{"question": q.get("question"), "answer": reply}])
+            item.update(settled=True, clarifications=[*(item.get("clarifications") or []),
+                                                      {"question": q.get("told") or q.get("question"), "answer": reply}])
+            if q.get("about") == "twice":
+                item["read_from"] = q["table"] if reply == ctx.t("twice.read") else None
+                if reply == ctx.t("twice.own"):
+                    item["plan"] = q["own_plan"]
+    return Go("clarify" if _next_state(ctx) == "clarify" else "planning")
+
+
+def _which(ctx: Ctx, q: dict, reply: str) -> Go:
+    """One of two saved answers to the same question, or both of them."""
+    if reply not in q["options"]:
+        return Go("clarify", error=ctx.t("dashboard.which_one"))
+    items = ctx.data["items"]
+    at = next(i for i, item in enumerate(items) if item.get("ask") == q)
+    item, known = items[at], _offered(ctx).get(q["about"])
+    item.pop("ask")
+    if known and reply != q["options"][0]:
+        other = {**item, "id": q["about"], "form": item["form"] if item["form"] in known["forms"] else known["form"],
+                 "step": item["step"] if item["step"] in known["steps"][1:] else None}
+        items[at:at + 1] = [item, other] if reply == q["options"][2] else [other]
     return Go("clarify" if _next_state(ctx) == "clarify" else "planning")
 
 
@@ -648,8 +695,9 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     change = ctx.data.get("change")
     known = sum(1 for i in ctx.data["items"] if i.get("why"))
     _note_saved(ctx)
-    if change and not dashboard_change.has_room(_target(ctx), change, len(_standing(ctx, _offered(ctx)))):
-        raise WizardProblem(ctx.t("change.full", most=store.MAX_ANSWER_TILES), final=True)
+    if change and not dashboard_change.has_room(_target(ctx), change, sum(
+            _ref(i) not in change.get("instead", {}) for i in _standing(ctx, _offered(ctx)))):
+        raise WizardProblem(ctx.t("change.no_room", most=store.MAX_ANSWER_TILES), final=True)
     items, failed = build_missing(ctx, handle, {"arrange": "change.arrange" if change else "task.arrange"})
     if any(i.get("ask") for i in ctx.data["items"]) or (change and len(failed) > known):
         # The user has something to say first, or approved more than there is. What was made is kept until then.
@@ -716,7 +764,6 @@ def _below_zero(ctx: Ctx, title: str, form: str, saved: dict, metrics: dict) -> 
 
 def _about_this_year(ctx: Ctx, tiles: list[dict]) -> bool:
     """Whether a tile is of this year alone, or holds it against the one before."""
-    from havn.engine.dashboards.windows import workspace_today
     from havn.engine.semantic import load_metrics
 
     metrics, year = load_metrics(ctx.rt.project_dir)[0], workspace_today(ctx.rt.config()).year
@@ -749,11 +796,16 @@ def _make_dashboard(ctx: Ctx, tiles: list[dict]) -> None:
     elif _about_this_year(ctx, tiles):
         settings["period"] = "this_year"
     widgets = [store.answer_widget(i["answer"], i["form"], i["size"], step=i["step"], rows=i["rows"], settings=i["look"]) for i in tiles]
-    slugs = {a["slug"] for a in answers.list_answers(ctx.rt.project_dir)}
+    saved = answers.list_answers(ctx.rt.project_dir)
+    slugs = {a["slug"] for a in saved}
+    had = any(str(a.get("created_at") or "") < ctx.session.created_at for a in saved)
     with ctx.rt.write_cursor() as cur:
-        front = store.front_of([d for d in store.list_dashboards(cur) if may_open_dashboard(d, ctx.user)], slugs)
+        seen = [d for d in store.list_dashboards(cur) if may_open_dashboard(d, ctx.user)]
+        front = store.front_of(seen, slugs, workspace_today(ctx.rt.config()))
+        if had and not front:
+            settings.update(store.NOT_ON_FRONT)
         made = store.create_from_answers(cur, ctx.data["title"], widgets, user=new_question._username(ctx), settings=settings)
-    ctx.data.update({"dashboard": made, "front": front["name"] if front else None})
+    ctx.data.update({"dashboard": made, "front": front["name"] if front else "" if had else None})
 
 
 def _change_dashboard(ctx: Ctx, change: dict, tiles: list[dict]) -> None:
@@ -761,12 +813,13 @@ def _change_dashboard(ctx: Ctx, change: dict, tiles: list[dict]) -> None:
     asked = [i["asked"] for i in ctx.data["items"] if i.get("asked") and not i.get("why")]
     try:
         with ctx.rt.write_cursor() as cur:
-            gone = dashboard_change.carry_out(cur, ctx.rt.project_dir, d["id"], change, tiles, asked=asked,
-                                              ideas=ctx.data.get("suggestions") or [], user=new_question._username(ctx))
+            with history.step(cur, d["id"], new_question._username(ctx)):
+                gone = dashboard_change.carry_out(cur, ctx.rt.project_dir, d["id"], change, tiles, asked=asked,
+                                                  ideas=ctx.data.get("suggestions") or [], user=new_question._username(ctx))
     except KeyError:
         raise WizardProblem(ctx.t("change.gone"), final=True) from None
     except store.DashboardError:
-        raise WizardProblem(ctx.t("change.full", most=store.MAX_ANSWER_TILES), final=True) from None
+        raise WizardProblem(ctx.t("change.no_room", most=store.MAX_ANSWER_TILES), final=True) from None
     ctx.data.update({"dashboard": d["id"], "gone": gone})
 
 
@@ -833,9 +886,9 @@ def _build_new(ctx: Ctx, handle: jobs.JobHandle, item: dict) -> str:
     """Build, check and save a number planned for this dashboard, repaired as a question's plan is; returns the slug."""
     ctx.data.update({"build": None, "pending_question": None, **_question_data(item)})
     new_question._remember_names(ctx, new_question._workspace(ctx), item["plan"])
-    if new_question._building_job(ctx, handle) != "result":
+    if new_question._building_job(ctx, handle, confirmed=False) != "result":
         asked = ctx.data.get("pending_question") or {}
-        if asked.get("about") == "overlap":
+        if asked.get("about") in ("overlap", "twice"):
             raise _Asks(asked)
         raise WizardProblem(asked.get("reason") or asked.get("question") or ctx.t("problem.unexpected"))
     return _save(ctx)
@@ -900,18 +953,18 @@ def _done_step(ctx: Ctx) -> dict:
     elif (gone := ctx.data.get("gone")) or ctx.data.get("looks"):
         said = [ctx.t("change.gone_tiles", titles=", ".join(gone))] if gone else [props["text"]]
         props = {"tone": "info", "text": " ".join([*said, *(ctx.data.get("looks") or [])])}
-    elif not front:
+    elif front is None:
         # Nothing to read here: the client goes on to the dashboard.
         props["forward"] = href
-    if front and not failed:
-        props["text"] += " " + ctx.t("dashboard.on_front", title=front)
+    if front is not None and not failed:
+        props["text"] += " " + (ctx.t("dashboard.on_front", title=front) if front else ctx.t("dashboard.front_answers"))
     if change and change["period"]:
         # Whoever asked for a period sees it, also when they had chosen another one here before.
         props["period"] = {"dashboard": dashboard, "id": change["period"]}
     return make_step("dashboard_done", "message", ctx.data["title"], props=props,
                      actions=[action("home", ctx.t("action.home"), "quiet", href="/simple"),
                               *([action("retry", ctx.t("dashboard.retry"), "secondary")] if any(map(_can_retry, failed)) else []),
-                              *([action("front", ctx.t("dashboard.to_front"), "secondary")] if front else []),
+                              *([action("front", ctx.t("dashboard.to_front"), "secondary")] if front is not None else []),
                               action("open", ctx.t("dashboard.open"), "primary", href=href)])
 
 

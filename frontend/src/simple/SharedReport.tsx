@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import { useAgain } from "./useAgain";
 import { BarContext, LocaleContext, useCopy } from "./context";
+import { useCopiedNumbers } from "./copiedNumbers";
 import { dateText } from "./format";
 import ActionBar from "./parts/ActionBar";
 import Button from "./parts/Button";
 import Heading from "./parts/Heading";
-import ReportBody from "./parts/ReportBody";
+import SharedBody, { type Shared } from "./parts/SharedBody";
 import type { StringId } from "./strings";
-import type { Locale, SharedReportData } from "./types";
+import { useTextSizes, useZoom } from "./textSize";
+import type { Locale } from "./types";
 import "./simple.css";
 
 const REFUSED: Record<number, { title: StringId; text?: StringId; again?: boolean }> = {
@@ -15,6 +18,8 @@ const REFUSED: Record<number, { title: StringId; text?: StringId; again?: boolea
   410: { title: "shared.gone", text: "shared.gone_text" },
   429: { title: "shared.busy", text: "shared.busy_text", again: true },
 };
+/** The reader's own language. A report has one of its own. */
+const OWN: Locale = /^(nb|nn|no|da|sv)\b/i.test(navigator.language) ? "nb" : "en";
 const FAILED = { title: "state.load_failed_title", text: "state.load_failed", again: true } as const;
 
 function Refused({ status, retry }: { status: number; retry: () => void }) {
@@ -35,12 +40,21 @@ function Refused({ status, retry }: { status: number; retry: () => void }) {
   );
 }
 
-function Report({ report }: { report: SharedReportData }) {
+/** What the link shows, with what was taken out of it said in plain words. */
+type Opened = Shared & { locale: Locale; expires_at: string | null; starred: boolean };
+
+function Page({ page, file }: { page: Opened; file: string }) {
   const { locale, t } = useCopy();
   return (
     <div className="sv-page">
-      <ReportBody report={report} ready />
-      <ActionBar left={<span>{t("shared.until", { date: dateText(locale, report.expires_at) })}</span>}>
+      <SharedBody page={page} />
+      {page.starred && <p className="sv-small sv-starred">{t("shared.starred")}</p>}
+      <ActionBar left={page.expires_at ? <span>{t("shared.until", { date: dateText(locale, page.expires_at) })}</span> : undefined}>
+        {page.kind === "report" && (
+          <a className="sv-btn sv-btn-secondary" href={file} download>
+            {t("report.excel")}
+          </a>
+        )}
         <Button kind="primary" onClick={() => window.print()}>
           {t("report.print")}
         </Button>
@@ -50,25 +64,33 @@ function Report({ report }: { report: SharedReportData }) {
 }
 
 /**
- * What a share link opens: the prepared report and nothing around it. It is
+ * What a link opens: the answer, the dashboard or the prepared report, and nothing around it. It is
  * light in every theme, and it asks without the reader's login, which has no
  * bearing on what the link shows.
  */
 export default function SharedReport({ shareKey }: { shareKey: string }) {
-  const [report, setReport] = useState<SharedReportData | null>(null);
+  const [report, setReport] = useState<Opened | null>(null);
   const [refused, setRefused] = useState<number | null>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const load = useCallback(() => {
-    setRefused(null);
-    fetch(`/api/simple/shared/${encodeURIComponent(shareKey)}`, { credentials: "omit", cache: "no-store" }).then(
-      async (res) => (res.ok ? setReport(await res.json()) : setRefused(res.status)),
+    fetch(`/api/simple/shared/${encodeURIComponent(shareKey)}?locale=${OWN}`, { credentials: "omit", cache: "no-store" }).then(
+      async (res) => {
+        if (res.ok) setReport(await res.json());
+        setRefused(res.ok ? null : res.status);
+      },
       () => setRefused(0),
     );
   }, [shareKey]);
   useEffect(load, [load]);
+  // Out of reach: it opens by itself when the network is back.
+  useAgain(refused === 0 || (refused ?? 0) >= 500, load);
+
+  useTextSizes();
+  useZoom();
+  useCopiedNumbers();
 
   // The report's own language, once there is one; until then the browser's.
-  const locale: Locale = report?.locale ?? (/^(nb|nn|no|da|sv)\b/i.test(navigator.language) ? "nb" : "en");
+  const locale: Locale = report?.locale ?? OWN;
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add("sv-root", "sv-paper");
@@ -80,7 +102,7 @@ export default function SharedReport({ shareKey }: { shareKey: string }) {
     <LocaleContext.Provider value={locale}>
       <div className="sv sv-shared">
         <BarContext.Provider value={bar}>
-          <main>{bar && (report ? <Report report={report} /> : refused !== null && <Refused status={refused} retry={load} />)}</main>
+          <main>{bar && (report ? <Page page={report} file={`/api/simple/shared/${encodeURIComponent(shareKey)}/excel`} /> : refused !== null && <Refused status={refused} retry={load} />)}</main>
         </BarContext.Provider>
         <div className="sv-bar" ref={setBar} />
       </div>

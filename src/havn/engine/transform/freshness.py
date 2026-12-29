@@ -7,6 +7,8 @@ from pathlib import Path
 
 import duckdb
 
+from havn.clock import stamp
+
 logger = logging.getLogger("havn.transform")
 
 
@@ -17,6 +19,7 @@ def check_freshness(
     include_sources: bool = False,
     source_min_rows: int = 0,
     transform_dir: Path | None = None,
+    project_dir: Path | None = None,
 ) -> list[dict]:
     """Check freshness of all models. Returns stale models.
 
@@ -26,6 +29,10 @@ def check_freshness(
     contracts are joined into the result. ``source_min_rows > 0``
     additionally flips a model to stale if any source has fewer than
     that many rows (the "0 rows ≠ fresh" guarantee).
+
+    With ``project_dir`` every entry says what the name is (``kind``: model,
+    seed or gone), models that were never built are listed as well, and names
+    with neither file nor table are left out.
     """
     try:
         rows = conn.execute(
@@ -78,7 +85,7 @@ def check_freshness(
     for model_path, last_run, duration_ms, row_count, hours_since in rows:
         entry: dict = {
             "model": model_path,
-            "last_run_at": str(last_run) if last_run else None,
+            "last_run_at": stamp(last_run),
             "hours_since_run": round(hours_since, 1) if hours_since is not None else None,
             "is_stale": hours_since is not None and hours_since > max_age_hours,
             "row_count": row_count,
@@ -135,4 +142,20 @@ def check_freshness(
             entry["sources"] = sources_out
         results.append(entry)
 
+    if project_dir is None:
+        return results
+    from .discovery import discover_all_models
+    from .presence import presence
+
+    kinds = presence(conn, project_dir, [r["model"] for r in results])
+    results = [{**r, "kind": kinds[r["model"]]} for r in results if r["model"] in kinds]
+    for r in results:
+        if r["kind"] == "gone":
+            r["is_stale"] = False  # nothing builds it, so it is not late
+    seen = {r["model"] for r in results}
+    results += [
+        {"model": m.full_name, "last_run_at": None, "hours_since_run": None, "is_stale": False, "row_count": None,
+         "kind": "model", "inlined": m.materialized == "ephemeral", **({"sources": []} if include_sources else {})}
+        for m in discover_all_models(project_dir) if m.full_name not in seen
+    ]
     return results

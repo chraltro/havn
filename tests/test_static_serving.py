@@ -636,7 +636,7 @@ def test_checkpoint_runs_off_the_request_path(client, monkeypatch):
         started.set()
         release.wait(timeout=30)
 
-    monkeypatch.setattr(server_app, "_force_checkpoint", slow_checkpoint)
+    monkeypatch.setattr(server_app, "_checkpoint_when_idle", slow_checkpoint)
     monkeypatch.setattr(server_app, "_last_checkpoint", 0.0)
     import time
 
@@ -670,13 +670,13 @@ def test_checkpoint_not_due_does_nothing(client, monkeypatch):
     import havn.server.app as server_app
 
     calls = []
-    monkeypatch.setattr(server_app, "_force_checkpoint", lambda: calls.append(1))
+    monkeypatch.setattr(server_app, "_checkpoint_when_idle", lambda: calls.append(1))
     monkeypatch.setattr(server_app, "_last_checkpoint", time.time())
     client.get("/api/x")
     assert calls == []
 
 
-def test_force_checkpoint_on_real_warehouse(client):
+def test_checkpoint_when_idle_on_real_warehouse(client):
     """The real checkpoint runs on a cursor, leaves the shared connection
     usable and does not leave the in-flight counter raised."""
     import havn.server.app as server_app
@@ -696,7 +696,7 @@ def test_force_checkpoint_on_real_warehouse(client):
 
     deps.background_write_cursor = watching
     try:
-        server_app._force_checkpoint()
+        server_app._checkpoint_when_idle()
     finally:
         deps.background_write_cursor = real
     assert calls and calls[0] is not None
@@ -709,7 +709,7 @@ def test_checkpoint_never_opens_the_warehouse(client):
     from havn.server import deps
 
     deps.reset_shared_conn()
-    server_app._force_checkpoint()
+    server_app._checkpoint_when_idle()
     assert deps._write_queue is None
 
 
@@ -726,7 +726,7 @@ def test_running_checkpoint_counts_as_in_flight(client, monkeypatch):
         started.set()
         release.wait(timeout=30)
 
-    monkeypatch.setattr(server_app, "_force_checkpoint", blocked_checkpoint)
+    monkeypatch.setattr(server_app, "_checkpoint_when_idle", blocked_checkpoint)
     monkeypatch.setattr(server_app, "_last_checkpoint", 0.0)
     try:
         assert client.get("/api/x").status_code == 404
@@ -816,7 +816,7 @@ class _InterruptSpy:
 def _late_checkpoint(server_app, started: threading.Event):
     """A checkpoint thread that is still on its way to the connection when a
     reset or shutdown runs."""
-    real = server_app._force_checkpoint
+    real = server_app._checkpoint_when_idle
 
     def late():
         started.set()
@@ -831,7 +831,7 @@ def test_reset_leaves_no_checkpoint_thread_running(client, monkeypatch):
     from havn.server import deps
 
     started = threading.Event()
-    monkeypatch.setattr(server_app, "_force_checkpoint", _late_checkpoint(server_app, started))
+    monkeypatch.setattr(server_app, "_checkpoint_when_idle", _late_checkpoint(server_app, started))
     monkeypatch.setattr(server_app, "_last_checkpoint", 0.0)
     assert client.get("/api/tables").status_code == 200  # opens the warehouse, starts a checkpoint
     assert started.wait(timeout=5)
@@ -908,7 +908,7 @@ def test_checkpoint_is_recorded_before_its_thread_starts(client, monkeypatch):
             super().start()
 
     monkeypatch.setattr(server_app._threading, "Thread", RecordingThread)
-    monkeypatch.setattr(server_app, "_force_checkpoint", lambda: None)
+    monkeypatch.setattr(server_app, "_checkpoint_when_idle", lambda: None)
     monkeypatch.setattr(server_app, "_last_checkpoint", 0.0)
     assert server_app._maybe_start_checkpoint() is True
     deps._checkpoint_thread.join(timeout=5)
@@ -945,7 +945,7 @@ def test_server_shutdown_closes_the_connection_and_stops_its_threads(project, fr
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     started = threading.Event()
-    monkeypatch.setattr(server_app, "_force_checkpoint", _late_checkpoint(server_app, started))
+    monkeypatch.setattr(server_app, "_checkpoint_when_idle", _late_checkpoint(server_app, started))
     monkeypatch.setattr(server_app, "_last_checkpoint", 0.0)
     with TestClient(server_app.app) as c:  # runs the lifespan, shutdown included
         assert c.get("/api/tables").status_code == 200

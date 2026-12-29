@@ -17,8 +17,9 @@ def get_audit_log(
     user: str | None = None,
     action: str | None = None,
     resource: str | None = None,
+    access: bool = False,
 ) -> list[dict]:
-    """Return recent audit log entries with optional filters."""
+    """Return recent audit log entries with optional filters. ``access``: only who may do or see what, and who changed it."""
     # Who signed in from where, what each person asked the warehouse, which secrets changed.
     _require_permission(request, "manage_users")
     from havn.engine.audit import query_audit_log
@@ -29,4 +30,5 @@ def get_audit_log(
         user=user,
         action=action,
         resource=resource,
+        access=access,
     )

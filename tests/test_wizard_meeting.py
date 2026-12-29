@@ -156,6 +156,24 @@ def test_quarter_and_year_so_far(shop):
     assert [(c["kind"], c["value"]) for c in y["changes"]] == [("year_ago", 11 * 110)]
 
 
+def test_a_section_named_after_a_time_is_of_that_time(shop):
+    answer(shop[0], "october", "revenue", title={"nb": "Resultat oktober 2026", "en": "Result October 2026"})
+    answer(shop[0], "costs", "owed", grain=None, title={"nb": "Kostnader oktober 2026", "en": "Costs October 2026"}, models=["gold.owed"])
+    answer(shop[0], "owed", "owed", grain=None, title={"nb": "Utest\u00e5ende 31. oktober 2026", "en": "Owed 31 October 2026"}, models=["gold.owed"])
+    s = one(shop, "october", "month:2026-11")
+    assert s["value"] == 110 and s["period"]["id"] == "month:2026-10"
+    assert one(shop, "october", "month:2026-10")["period"] is None
+    s = one(shop, "costs", "month:2026-11")
+    assert s["as_of"] is None and s["period"]["id"] == "month:2026-10"
+    s = one(shop, "owed", "month:2026-11")
+    assert s["as_of"] == "2026-10-31" and s["period"] is None
+
+
+def test_what_a_number_leaves_out_goes_with_it(shop):
+    answer(shop[0], "rev", "revenue", caveat={"nb": "Bare nettbutikken.", "en": "Only the web shop."})
+    assert one(shop, "rev", "month:2026-10")["caveat"] == "Only the web shop."
+
+
 def test_a_balance_is_not_added_up_over_the_months(shop):
     from havn.engine.dashboards.tiles import Reader
     from havn.engine.dashboards.windows import Range
@@ -188,12 +206,28 @@ def test_the_table_holds_the_period_only_largest_first(shop):
     assert s["table"]["row_count"] == 2
 
 
+def test_an_answer_about_what_to_drop_says_it_over_its_table(shop):
+    project, conn = shop
+    conn.execute("CREATE TABLE gold.products AS SELECT * FROM (VALUES ('Drill', 300, 400), ('Lamp', 200, 150)) t(product, kept, shared)")
+    metrics = yaml.safe_load((project / "metrics" / "m.yml").read_text())["metrics"]
+    metrics += [{"name": n, "model": "gold.products", "measure": m, "dimensions": ["product"]}
+                for n, m in (("kept", "SUM(kept)"), ("shared", "SUM(shared)"), ("loss", "SUM(shared) - SUM(kept)"))]
+    (project / "metrics" / "m.yml").write_text(yaml.safe_dump({"metrics": metrics}))
+    drop = {"saves": "kept", "carries": "shared", "about": None}
+    answer(project, "kept", "kept", grain=None, dims=("product",), spec={"metrics": ["kept", "shared"], "order_by": ["kept asc"]}, drop=drop)
+    answer(project, "loss", "loss", grain=None, dims=("product",), spec={"metrics": ["loss", "kept", "shared"], "order_by": ["loss desc"]}, drop=drop)
+    kept, loss = one(shop, "kept", "month:2026-11"), one(shop, "loss", "month:2026-11")
+    assert not kept["asks_which"] and kept["said"].startswith("None of the 2 loses money before wages and rent")
+    assert loss["asks_which"] and loss["table"]["rows"][0][:2] == ["Drill", 100]
+    assert loss["said"].replace("\u00a0", " ").startswith("Drill loses 100 NOK when wages and rent are divided")
+
+
 def test_the_table_is_cut_and_says_how_many_rows_there_are(shop):
     project, conn = shop
     conn.execute("INSERT INTO gold.sales SELECT DATE '2026-11-02', 'C' || i, i FROM range(20) t(i)")
     answer(project, "by", "revenue", dims=("customer",))
     table = one(shop, "by", "month:2026-11")["table"]
-    assert len(table["rows"]) == meeting.TABLE_ROWS and table["row_count"] == 22
+    assert table["ends"] == [meeting.TABLE_ROWS, 0] and table["row_count"] == 22
 
 
 def test_a_number_the_question_named_is_the_length_of_the_table(shop):
@@ -201,7 +235,7 @@ def test_a_number_the_question_named_is_the_length_of_the_table(shop):
     conn.execute("INSERT INTO gold.sales SELECT DATE '2026-11-02', 'C' || i, i FROM range(20) t(i)")
     answer(project, "by", "revenue", dims=("customer",), chart={"type": "bar", "x": "customer", "y": "revenue", "top": 15})
     table = one(shop, "by", "month:2026-11")["table"]
-    assert len(table["rows"]) == 15 and table["row_count"] == 22
+    assert table["ends"] == [15, 0] and table["row_count"] == 22
 
 
 def test_several_numbers_and_splits_are_drawn(shop):
@@ -220,6 +254,21 @@ def test_an_answer_without_time_is_as_of_a_date(shop):
     s = one(shop, "owed", "month:2026-11")
     assert (s["kind"], s["value"], s["changes"], s["chart"]) == ("as_of", 10, [], None)
     assert s["table"]["rows"] == [["A", 7.5], ["B", 2.5]]
+
+
+def test_what_is_counted_to_the_newest_date_in_its_model_says_that_date(shop):
+    """An age is counted to the newest invoice, which can be older than the day the data was loaded."""
+    project, conn = shop
+    file = project / "transform" / "gold" / "owed.sql"
+    file.parent.mkdir(parents=True)
+    file.write_text("@config materialized=table\nWITH newest AS (SELECT MAX(day) AS as_of FROM gold.sales)\n"
+                    "SELECT customer, SUM(amount) AS amount FROM gold.sales, newest WHERE day < as_of GROUP BY customer\n")
+    answer(project, "owed", "owed", grain=None, dims=("customer",), models=["gold.owed"])
+    owed = answers.load_answer(project, "owed")
+    assert str(answers.standing(conn, project, owed, ADMIN)["as_of"]) == "2026-12-05"
+    # The newest date per customer is not one date for the number.
+    file.write_text("SELECT o.customer, o.amount FROM gold.owed o JOIN (SELECT MAX(day) FROM gold.sales GROUP BY customer) ON true\n")
+    assert answers.as_of(conn, owed, ADMIN, project) is None
 
 
 def test_a_quarterly_table_has_no_figure_for_a_month(shop):
@@ -508,3 +557,16 @@ def test_an_unknown_after_entry_fails_the_job_and_names_itself(scheduled):
     got = _run(project, made["job"])
     assert got["status"] == "failure" and "os.system" in got["error"]
     assert _reports(project) == []
+
+
+def test_a_section_has_every_row_and_says_how_many_come_first(shop):
+    """The names a chart leaves out are there for paper, and for the one who asks for them."""
+    project, conn = shop
+    conn.execute("INSERT INTO gold.sales SELECT DATE '2026-11-05', 'C' || i, i FROM range(20) t(i)")
+    answer(project, "by", "revenue", dims=("customer",))
+    table = one(shop, "by", "month:2026-11")["table"]
+    assert (table["row_count"], len(table["rows"]), table["ends"]) == (22, 22, [10, 0])
+    adding = [c["name"] for c in table["columns"] if c.get("adds")]
+    assert adding == ["revenue"] and sum(r[-1] for r in table["rows"]) == one(shop, "by", "month:2026-11")["value"]
+    answer(project, "few", "revenue", dims=("customer",), spec={"filters": [{"dimension": "customer", "op": "in", "value": ["A", "B"]}]})
+    assert "ends" not in one(shop, "few", "month:2026-11")["table"]

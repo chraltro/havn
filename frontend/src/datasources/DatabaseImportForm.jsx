@@ -1,19 +1,34 @@
 import React from "react";
 import { st } from "./styles";
 
+/** Databases that are read by a connector, which can also be run again on a schedule. */
+export const WAREHOUSES = ["snowflake", "bigquery", "databricks", "redshift"];
+
 export function DatabaseImportForm({
   targetSchema, setTargetSchema, targetTable, setTargetTable, importing, connType, setConnType,
   connParams, setConnParams, connTables, connTested, setConnTested, sourceTable, setSourceTable,
-  testConnection, doDbImport,
+  testConnection, doDbImport, available = [], startSetup,
 }) {
+  const others = available.filter((c) => WAREHOUSES.includes(c.name));
   return (
     <div style={st.wizard}>
       <div style={st.formGroup}>
         <label style={st.label}>Connection Type</label>
-        <select value={connType} onChange={(e) => { setConnType(e.target.value); setConnTested(false); }} style={st.select}>
-          <option value="postgres">PostgreSQL</option>
-          <option value="mysql">MySQL</option>
-          <option value="sqlite">SQLite</option>
+        <select value={connType} onChange={(e) => {
+          const other = others.find((c) => c.name === e.target.value);
+          if (other) return startSetup(other);
+          setConnType(e.target.value); setConnTested(false);
+        }} style={st.select}>
+          <optgroup label="Import one table now">
+            <option value="postgres">PostgreSQL</option>
+            <option value="mysql">MySQL</option>
+            <option value="sqlite">SQLite</option>
+          </optgroup>
+          {others.length > 0 && (
+            <optgroup label="Set up as a connector">
+              {others.map((c) => <option key={c.name} value={c.name}>{c.display_name}</option>)}
+            </optgroup>
+          )}
         </select>
       </div>
       {connType !== "sqlite" ? (

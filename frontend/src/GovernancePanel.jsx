@@ -4,6 +4,10 @@ import { useAuth } from './AuthContext';
 import LoadError from './LoadError';
 import WideTable from './WideTable';
 import Waiting from "./Waiting";
+import SqlBox from "./query/SqlBox";
+import { useSimpleViewEnabled } from './shell/SimpleViewLink';
+import { useMayViewAs } from './ViewAsDialog';
+import { asSeenBy } from './viewAs';
 
 const ROLES = ['admin', 'editor', 'viewer'];
 const csv = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -132,6 +136,18 @@ function PolicyForm({ initial, tables, onSave, onCancel, saving, error }) {
   );
 }
 
+/** The models a row policy is carried into, and those that show nobody anything because they drop its column. */
+function Follows({ rows }) {
+  const filtered = rows.filter((r) => !r.deny).map((r) => r.relation);
+  const shut = rows.filter((r) => r.deny).map((r) => r.relation);
+  return (
+    <>
+      {filtered.length > 0 && <div style={{ ...s.dim, overflowWrap: 'anywhere' }}>Also filters: {filtered.join(', ')}</div>}
+      {shut.length > 0 && <div style={{ ...s.dim, overflowWrap: 'anywhere' }}>Shows no rows of: {shut.join(', ')}</div>}
+    </>
+  );
+}
+
 function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
   const [policies, setPolicies] = useState([]);
   const [tables, setTables] = useState([]);
@@ -200,7 +216,10 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
           <tbody>
             {policies.map((p) => (
               <tr key={p.id}>
-                <td style={s.td}><strong>{p.schema_name}.{p.table_name}</strong>{p.name ? <div style={s.dim}>{p.name}</div> : null}</td>
+                <td style={s.td}>
+                  <strong>{p.schema_name}.{p.table_name}</strong>{p.name ? <div style={s.dim}>{p.name}</div> : null}
+                  <Follows rows={(summary?.row_policies || []).filter((r) => r.source_policy_id === p.id)} />
+                </td>
                 <td style={s.td}><code style={s.code}>{p.filter_sql}</code></td>
                 <td style={s.td}>
                   {(p.applies_to_roles || []).length + (p.applies_to_users || []).length === 0
@@ -251,6 +270,8 @@ export function policiesFor(policies, user) {
 }
 
 function Preview({ canManage, summary }) {
+  const pages = useSimpleViewEnabled();
+  const mayViewAs = useMayViewAs();
   const [users, setUsers] = useState([]);
   const [tables, setTables] = useState([]);
   const [policies, setPolicies] = useState([]);
@@ -301,9 +322,15 @@ function Preview({ canManage, summary }) {
           </select>
         </div>
       </div>
+      {pages && mayViewAs && username && (
+        <div style={{ ...s.desc, marginTop: 4 }}>
+          <a style={{ color: 'var(--havn-accent)' }} href={asSeenBy('/simple', `user:${username}`)} target="_blank" rel="noopener noreferrer">Open the simple view as {username}</a>
+          {' '}to see answers and dashboards the way they look for that person. One dashboard: "View as..." in its menu.
+        </div>
+      )}
       <label style={s.label} htmlFor="pv-sql">Query</label>
-      <textarea id="pv-sql" style={{ ...s.input, fontFamily: 'var(--havn-font-mono)', minHeight: 70, resize: 'vertical' }}
-        value={sql} onChange={(e) => setSql(e.target.value)} placeholder="SELECT * FROM silver.customers" />
+      <SqlBox id="pv-sql" style={{ height: 110, minHeight: 70, resize: 'vertical', border: '1px solid var(--havn-border)', borderRadius: 'var(--havn-radius)' }}
+        text={sql} value={sql} onChange={(e) => setSql(e.target.value)} placeholder="SELECT * FROM silver.customers" />
       <div style={{ margin: '8px 0 12px' }}>
         <button style={s.btnPrimary} onClick={run} disabled={!username || !sql.trim() || running}>{running ? 'Running...' : 'Run as user'}</button>
       </div>

@@ -117,9 +117,12 @@ def test_data_driven_models_always_run(tmp_path, materialized, expected):
         unique_key="id" if materialized == "incremental" else None,
     )
     model.content_hash, model.upstream_hash = "abc", "def"
+    conn.execute("CREATE SCHEMA silver; CREATE TABLE silver.m AS SELECT 1 AS id")
     _update_state(conn, model, 1, 1)
     # Without a key there is nothing to replace by: running again would add the rows again.
     assert _needs_build(conn, model) is expected
+    conn.execute("DROP TABLE silver.m")
+    assert _needs_build(conn, model) is True, "what it built is gone"
     conn.close()
 
 

@@ -9,13 +9,14 @@ as a filter on a masked column.
 from __future__ import annotations
 
 import logging
+import secrets
 from typing import Any
 
 import duckdb
 import sqlglot
 from sqlglot import exp
 
-from havn.engine.masking import load_policies
+from havn.engine.masking import STAND_IN, load_policies
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,16 @@ def _sql_hash(col: str, cfg: dict, col_type: str = "") -> str:
 
 def _sql_redact(col: str, cfg: dict, col_type: str = "") -> str:
     return _unless_null(col, "'***'")
+
+
+#: Never shown and never stored, so that nobody can work out what a stand-in is of by trying names.
+_STAND_IN_KEY = secrets.token_hex(16)
+
+
+def _sql_stand_in(col: str, cfg: dict, col_type: str = "") -> str:
+    if col_type.upper() != "VARCHAR":
+        return "NULL"  # worked out from a hidden text: a length, an age, a yes or no
+    return _unless_null(col, f"'*** ' || LEFT(MD5('{_STAND_IN_KEY}' || {_text(col)}), 8)")
 
 
 def _sql_null(col: str, cfg: dict, col_type: str = "") -> str:
@@ -159,6 +170,7 @@ def _sql_consistent_hash(col: str, cfg: dict, col_type: str = "") -> str:
 _SQL_BUILDERS: dict[str, Any] = {
     "hash": _sql_hash,
     "redact": _sql_redact,
+    STAND_IN: _sql_stand_in,
     "null": _sql_null,
     "partial": _sql_partial,
     "email": _sql_email,
@@ -174,7 +186,7 @@ _SQL_BUILDERS: dict[str, Any] = {
 }
 
 #: Methods whose result is not text.
-_KEEPS_TYPE = frozenset({"null", "noise", "date_shift"})
+_KEEPS_TYPE = frozenset({"null", STAND_IN, "noise", "date_shift"})
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +341,9 @@ def _check_masked_column_access(
     reference masked columns.
 
     Non-exempt users must not filter, sort, or join on masked columns
-    because that allows confirmation/enumeration of hidden values.
+    because that allows confirmation/enumeration of hidden values. A
+    stand-in can be sorted by, counted, looked for by itself and asked
+    whether it is there: that tells nothing of the value.
     """
     # Clauses to check: WHERE, HAVING, JOIN ON conditions, ORDER BY
     nodes_to_check: list[exp.Expression] = []
@@ -383,6 +397,17 @@ def _check_masked_column_access(
         if on_clause:
             nodes_to_check.append(on_clause)
 
+    def tells_nothing(column: exp.Column, node: exp.Expression) -> bool:
+        above = column.parent
+        if isinstance(above, exp.Distinct):
+            above = above.parent
+        if isinstance(above, exp.Count) or isinstance(node, (exp.Order, exp.Ordered)):
+            return True
+        if isinstance(above, exp.Is) and isinstance(above.expression, exp.Null):
+            return True
+        other = above.expression if above is not None and above.args.get("this") is column else getattr(above, "this", None)
+        return isinstance(above, exp.EQ) and isinstance(other, (exp.Placeholder, exp.Parameter))
+
     for node in nodes_to_check:
         for column in node.find_all(exp.Column):
             if isinstance(column.this, exp.Star):
@@ -390,7 +415,8 @@ def _check_masked_column_access(
             col_name = column.name.lower()
             fqn = _resolve_column_table(column, alias_map, cte_names)
 
-            if _match_policy(fqn, col_name, lookup) is not None:
+            policy = _match_policy(fqn, col_name, lookup)
+            if policy is not None and not (policy["method"] == STAND_IN and tells_nothing(column, node)):
                 raise MaskedColumnAccessError(
                     f"Column '{col_name}' is masked. "
                     f"Filtering, sorting, or joining on masked columns "

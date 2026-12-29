@@ -263,6 +263,36 @@ def test_pay_absence_and_health_of_employees_are_suggested_hidden(conn):
     assert _reasons(conn, "landing", "timer") == {"employee_id": None, "kind": None, "hours": None, "art": "value_health"}
 
 
+def test_absence_in_a_list_of_shifts_that_only_names_people(conn):
+    conn.execute('CREATE TABLE landing.sheet_vaktliste_og_fravar_jul (Dato DATE, Navn VARCHAR, Avdeling VARCHAR, Timer DOUBLE, "Fravær" VARCHAR, '
+                 '"Årsak til fravær" VARCHAR, merke VARCHAR)')
+    conn.execute("INSERT INTO landing.sheet_vaktliste_og_fravar_jul VALUES (NULL, 'Ola', 'Lager', 8, 'Ja', 'x', 'Sykemelding')")
+    conn.execute('CREATE TABLE landing.sheet_vaktliste_og_fravar_okt ("Ansatt" VARCHAR, "Ant. timer" DOUBLE, "Årsak fravær" VARCHAR)')
+    july = _reasons(conn, "landing", "sheet_vaktliste_og_fravar_jul")
+    assert july == {"Dato": None, "Navn": "name_person", "Avdeling": None, "Timer": None, "Fravær": "name_health",
+                    "Årsak til fravær": "name_health", "merke": "value_health"}
+    # The hours of a shift are not absence, though the list has absence in its name.
+    assert _reasons(conn, "landing", "sheet_vaktliste_og_fravar_okt")["Ant. timer"] is None
+    # Customers are persons too. What they are called and sell is not illness.
+    conn.execute("CREATE TABLE landing.kunder (Navn VARCHAR, Bransje VARCHAR, Sted VARCHAR)")
+    conn.execute("INSERT INTO landing.kunder VALUES ('A', 'Helse', 'Sykehuset Vest')")
+    assert _reasons(conn, "landing", "kunder") == {"Navn": "name_person", "Bransje": None, "Sted": None}
+
+
+def test_columns_of_nearly_the_same_name_are_treated_alike():
+    def column(name, reason=None):
+        return {"column": name, "type": "VARCHAR", "suggested": "hide" if reason else "show", "reason": reason}
+
+    found = {"jul": [column("Årsak til fravær"), column("Navn"), column("Timer")],
+             "okt": [column("Årsak fravær", "name_health"), column("Navn", "name_person"), column("Ant. timer")]}
+    gate.treated_alike(found)
+    assert [c["reason"] for c in found["jul"]] == ["name_health", None, None], "a name is told by its table, as with products and customers"
+    # Next month's file calls it something else. What somebody hid stays hidden, and a column still there keeps its choice.
+    found = {"okt": [column("Merknader til vakten"), column("Skift")]}
+    gate.treated_alike(found, {"okt": {"merknader vakten": False, "skift": False}})
+    assert [(c["suggested"], c["reason"]) for c in found["okt"]] == [("hide", "alike"), ("show", None)]
+
+
 def test_what_only_sounds_like_pay_or_health_stays_visible(conn):
     conn.execute('CREATE TABLE landing.nokkeltall ("Lønnsomhet" DOUBLE, Timesats DOUBLE, health_score DOUBLE, "type" VARCHAR, '
                  'payment DOUBLE, "Sykkeltype" VARCHAR)')

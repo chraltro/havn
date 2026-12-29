@@ -9,6 +9,9 @@ const api = {
   getContracts: vi.fn(),
   getContractHistory: vi.fn(),
   getAnomalies: vi.fn(),
+  getUnitTests: () => Promise.resolve({ tests: [] }),
+  getSentinelSources: () => Promise.resolve([]),
+  getWatchedNumbers: () => Promise.reject(new Error("down")),
 };
 vi.mock("./api", () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
 vi.mock("./PipelineContext", () => ({ usePipeline: () => ({ addOutput: vi.fn(), runContracts: vi.fn() }) }));
@@ -55,6 +58,7 @@ describe("QualityPanel load errors", () => {
   it("leaves the other tabs alone and recovers on Retry", async () => {
     api.getAnomalies.mockRejectedValueOnce(new Error("down"));
     render(<QualityPanel addOutput={vi.fn()} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Freshness" }));
     await screen.findByText("silver.a");
     expect(screen.queryByRole("alert")).toBeNull();
 

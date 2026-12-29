@@ -364,3 +364,60 @@ def test_report_worker_result_escapes_everything(capsys):
     out = capsys.readouterr().out
     for tag in ("[/a]", "[/b]", "[/c]", "[/d]", "[/e]", "[/f]"):
         assert tag in out
+
+
+def _pay(conn, factor=1.0):
+    conn.execute(f"CREATE OR REPLACE TABLE landing.pay AS SELECT range AS employee_id, 50000 * {factor} AS salary_cost, 2026 AS year FROM range(40)")
+
+
+def test_a_jump_in_a_sum_is_told(project):
+    """The rows are as many as before, and every build before held the same sum."""
+    tmp, conn, db_path = project
+    (tmp / "transform" / "silver" / "pay.sql").write_text("@config materialized=table, schema=silver\n@grain employee_id\n\nSELECT * FROM landing.pay\n")
+    for factor in (1.0, 1.0, 1.0, 1.04):
+        _pay(conn, factor)
+        run_transform(conn, tmp / "transform", db_path=db_path, force=True)
+    assert _anomalies(conn) == {}
+    _pay(conn, 1.2)
+    run_transform(conn, tmp / "transform", db_path=db_path, force=True)
+    assert _anomalies(conn) == {"silver.pay": {"sum(salary_cost)"}}
+
+
+def test_the_settings_of_the_watch_are_used(project):
+    tmp, conn, db_path = project
+    (tmp / "transform" / "silver" / "pay.sql").write_text("@config materialized=table, schema=silver\n\nSELECT * FROM landing.pay\n")
+    (tmp / "project.yml").write_text("name: x\nquality:\n  anomaly_detection: {enabled: false}\n")
+    for factor in (1.0, 1.0, 1.0, 2.0):
+        _pay(conn, factor)
+        run_transform(conn, tmp / "transform", db_path=db_path, force=True, project_dir=tmp)
+    assert _anomalies(conn) == {}
+    (tmp / "project.yml").write_text("name: x\nquality:\n  anomaly_detection: {threshold: 500}\n")
+    _pay(conn, 3.0)
+    run_transform(conn, tmp / "transform", db_path=db_path, force=True, project_dir=tmp)
+    assert _anomalies(conn) == {}
+
+
+def test_figures_of_a_masked_table_are_not_sent(project):
+    from havn.engine.anomaly import AnomalyResult, without_figures
+    from havn.engine.masking import create_policy
+
+    tmp, conn, _db_path = project
+    conn.execute("CREATE SCHEMA IF NOT EXISTS gold; CREATE TABLE gold.pay AS SELECT 1 AS id, 50000 AS cost; CREATE TABLE gold.open AS SELECT 1 AS cost")
+    create_policy(conn, schema_name="gold", table_name="pay", column_name="cost", method="redact")
+    found = [AnomalyResult(m, "sum(cost)", 60000.0, 50000.0, 1.0, 9.0, True, "increase", "sum(cost) up 20% (60.0K vs mean 50.0K)") for m in ("gold.pay", "gold.open")]
+    said = [a.message for a in without_figures(conn, found, tmp)]
+    assert "60.0K" not in said[0] and "20%" not in said[0] and "sum(cost)" in said[0]
+    assert said[1] == found[1].message
+
+
+@pytest.mark.parametrize("name, summed", [
+    ("salary_cost", True), ("belop", True), ("hours", True), ("customer_id", False), ("customerId", False), ("id", False),
+    ("year", False), ("order_nr", False), ("paid", True), ("birthday", True),
+])
+def test_a_key_or_a_code_is_not_summed(project, name, summed):
+    from havn.engine.transform.quality import summed_columns
+
+    _tmp, conn, _db_path = project
+    conn.execute(f'CREATE SCHEMA IF NOT EXISTS gold; CREATE TABLE gold.t AS SELECT 1 AS "{name}", true AS yes, \'x\' AS word')
+    model = SQLModel(path=Path("t.sql"), name="t", schema="gold", full_name="gold.t", sql="", query="SELECT 1", materialized="table")
+    assert summed_columns(conn, model) == (([name], []) if summed else ([], [name]))

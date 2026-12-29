@@ -49,3 +49,23 @@ def may_open_dashboard(d: dict, user: dict | None) -> bool:
     settings = d["settings"]
     return not is_simple_only(user) or bool(settings.get("simple")) or settings.get(SHOWN_SETTING) is True or any(
         (w.get("source") or "sql") == "answer" for w in d["widgets"])
+
+
+#: Connecting a system stores a password or a key for it on the server.
+CONNECT_PERMISSIONS = ("write", "execute", "manage_secrets", "manage_users")
+
+
+def may_connect(user: dict | None) -> bool:
+    """Whether ``user`` may connect systems, and change every source. Others may upload files of their own."""
+    from havn.engine.auth import has_permission
+
+    return all(has_permission((user or {}).get("role", ""), p) for p in CONNECT_PERMISSIONS)
+
+
+def is_own_file(entry: dict | None, user: dict | None) -> bool:
+    """Whether the source ``entry`` is a file that ``user`` uploaded, and may replace or take away again."""
+    from havn.engine.auth import has_permission
+
+    user = user or {}
+    return bool(entry) and entry.get("connector") == "spreadsheet" and bool(entry.get("added_by")) and \
+        entry["added_by"] == user.get("username") and all(has_permission(user.get("role", ""), p) for p in ("write", "execute"))

@@ -8,6 +8,8 @@ interface Props {
   /** One line above the actions: a lost connection, a failed update. */
   note?: ReactNode;
   children?: ReactNode;
+  /** The page is there for what is in the bar, so it does not leave while somebody reads on a phone held upright. */
+  stays?: boolean;
 }
 
 /**
@@ -15,10 +17,10 @@ interface Props {
  * The bar itself belongs to SimpleApp: a step moves while it enters, and a
  * fixed element inside a moving one would move with it.
  */
-export default function ActionBar({ left, note, children }: Props) {
+export default function ActionBar({ left, note, children, stays }: Props) {
   const slot = useContext(BarContext);
   const bar = (
-    <div className="sv-bar-in">
+    <div className={`sv-bar-in${stays ? " sv-bar-stays" : ""}`}>
       {note && (
         <div className="sv-bar-note" role="alert">
           {note}

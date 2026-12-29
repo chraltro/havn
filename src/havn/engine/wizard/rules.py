@@ -1,0 +1,171 @@
+"""The company's own rules, in ``simple/rules.yml``: what a word means here, and which accounts a group holds.
+
+Whoever may change answers writes them, and the language model gets them with each
+question (:func:`for_model`). A ready question that counts something a rule is
+about is planned anew, so that the rule holds there too (:func:`about`).
+Answers that are saved already are not changed.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import uuid
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from havn.engine.wizard import house
+
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MAX_WORDS, MAX_GROUPS = 40, 60
+MAX_NAME, MAX_MEANING, MAX_ACCOUNTS = 60, 400, 400
+_RANGE = re.compile(r"^(\d{3,8})(?:\s*(?:-|–|til|to)\s*(\d{3,8}))?$", re.IGNORECASE)
+
+
+class RulesError(ValueError):
+    """What cannot be kept: ``fields`` is ``{"words.0.means": (copy key, values)}``."""
+
+    def __init__(self, fields: dict[str, tuple[str, dict]]) -> None:
+        super().__init__(", ".join(fields))
+        self.fields = fields
+
+
+def path(project_dir: Path) -> Path:
+    return Path(project_dir) / "simple" / "rules.yml"
+
+
+def ranges(text: str) -> list[tuple[int, int]] | None:
+    """``"5000-5999, 7100"`` as pairs, both included. None when it is something else."""
+    out = []
+    for part in filter(None, (p.strip() for p in re.split(r"[,;\n]", str(text or "")))):
+        m = _RANGE.match(part)
+        if not m or int(m[2] or m[1]) < int(m[1]):
+            return None
+        out.append((int(m[1]), int(m[2] or m[1])))
+    return sorted(out)
+
+
+def _written(found: list[tuple[int, int]]) -> str:
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in found)
+
+
+def _line(value: Any, most: int) -> str:
+    return " ".join(str(value or "").split())[:most]
+
+
+def _items(raw: Any) -> list[dict]:
+    return [x for x in raw if isinstance(x, dict)] if isinstance(raw, list) else []
+
+
+def load(project_dir: Path | None) -> dict[str, list[dict]]:
+    """``{"words": [{"word", "means"}], "groups": [{"name", "accounts"}]}``. What makes no sense in the file is left out."""
+    raw: Any = {}
+    if project_dir is not None and path(project_dir).is_file():
+        try:
+            raw = yaml.safe_load(path(project_dir).read_text(encoding="utf-8"))
+        except yaml.YAMLError:
+            raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    words = [{"word": _line(x.get("word"), MAX_NAME), "means": _line(x.get("means"), MAX_MEANING)} for x in _items(raw.get("words"))]
+    groups = [{"name": _line(x.get("name"), MAX_NAME), "accounts": _written(found)} for x in _items(raw.get("groups"))
+              if (found := ranges(x.get("accounts") or ""))]
+    return {"words": [w for w in words if w["word"] and w["means"]][:MAX_WORDS], "groups": [g for g in groups if g["name"]][:MAX_GROUPS]}
+
+
+def save(project_dir: Path, words: list[dict], groups: list[dict]) -> dict[str, list[dict]]:
+    """Keep all the rules as given. A line that is empty altogether is left out."""
+    wrong: dict[str, tuple[str, dict]] = {}
+    kept: dict[str, list[dict]] = {"words": [], "groups": []}
+    seen: set[str] = set()
+    for i, w in enumerate(words):
+        word, means = _line(w.get("word"), MAX_NAME), _line(w.get("means"), MAX_MEANING)
+        if not word and not means:
+            continue
+        if not word or not means:
+            wrong[f"words.{i}.{'means' if word else 'word'}"] = ("rules.missing", {})
+        elif word.casefold() in seen:
+            wrong[f"words.{i}.word"] = ("rules.twice", {"name": word})
+        seen.add(word.casefold())
+        kept["words"].append({"word": word, "means": means})
+    held: list[tuple[int, int, str]] = []
+    seen = set()
+    for i, g in enumerate(groups):
+        name, text = _line(g.get("name"), MAX_NAME), str(g.get("accounts") or "")[:MAX_ACCOUNTS]
+        if not name and not text.strip():
+            continue
+        found = ranges(text)
+        if not name:
+            wrong[f"groups.{i}.name"] = ("rules.missing", {})
+        elif name.casefold() in seen:
+            wrong[f"groups.{i}.name"] = ("rules.twice", {"name": name})
+        seen.add(name.casefold())
+        if not found:
+            wrong[f"groups.{i}.accounts"] = ("rules.accounts" if text.strip() else "rules.missing", {})
+            continue
+        for a, b in found:
+            if also := next(((max(a, x), n) for x, y, n in held if a <= y and x <= b), None):
+                wrong[f"groups.{i}.accounts"] = ("rules.in_two", {"account": also[0], "name": also[1]})
+        held += [(a, b, name) for a, b in found]
+        kept["groups"].append({"name": name, "accounts": _written(found)})
+    if len(kept["words"]) > MAX_WORDS or len(kept["groups"]) > MAX_GROUPS:
+        wrong.setdefault("words.0.word" if len(kept["words"]) > MAX_WORDS else "groups.0.name", ("rules.many", {}))
+    if wrong:
+        raise RulesError(wrong)
+    at = path(project_dir)
+    at.parent.mkdir(parents=True, exist_ok=True)
+    tmp = at.with_name(f".{at.name}.{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_text(yaml.safe_dump(kept, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    os.replace(tmp, at)
+    return load(project_dir)
+
+
+def for_model(project_dir: Path | None) -> str:
+    """The rules as they stand in a prompt, or nothing."""
+    rules = load(project_dir)
+    lines = [f"- “{w['word']}” means: {w['means']}" for w in rules["words"]]
+    if project_dir is not None and (starts := house.load(project_dir)["week_starts"]):
+        ahead, day = 7 - starts, _DAYS[starts]
+        lines.append(
+            f"- A week begins on {day}, everywhere a week is meant: write date_trunc('week', d + INTERVAL {ahead} DAY) - INTERVAL {ahead} DAY, "
+            f"in the drill too. Weekdays are numbered from there, \"1 {day}\".")
+    lines += [f"- The group “{g['name']}” holds the accounts {g['accounts']} and no others." for g in rules["groups"]]
+    return "\n".join(lines)
+
+
+def other_weeks(project_dir: Path, locale: str) -> list[dict[str, str]]:
+    """The saved answers whose own calculation begins a week on another day than the company does now."""
+    from havn.engine.semantic import week_in
+    from havn.engine.wizard import answers
+    from havn.engine.wizard.copy import pick
+
+    starts, out = house.load(project_dir)["week_starts"], []
+    for a in answers.list_answers(project_dir):
+        for model in a.get("models") or []:
+            file = Path(project_dir) / "transform" / f"{str(model).replace('.', '/', 1)}.sql"
+            if file.is_file() and week_in(file.read_text(encoding="utf-8")) not in (None, starts):
+                out.append({"slug": a["slug"], "title": pick(a.get("title"), locale)})
+                break
+    return out
+
+
+def about(project_dir: Path | None, *texts: str | None) -> bool:
+    """Whether one of the rules is about a word that is in ``texts``."""
+    said = " ".join(t for t in texts if t).casefold()
+    rules = load(project_dir)
+    names = [w["word"] for w in rules["words"]] + [g["name"] for g in rules["groups"]]
+    # "forfalt" is the rule for "forfalte" too.
+    return any(re.search(rf"\b{re.escape(n.casefold())}", said) for n in names)
+
+
+def accounts(conn, project_dir: Path, user: dict) -> list[dict]:
+    """The chart of accounts the books have, ``[{"number", "name"}]``, as ``user`` may read it. Empty without books."""
+    from havn.engine.wizard import answers
+
+    try:
+        got = answers.read_rows(conn, "SELECT account_number, any_value(account_name) FROM bronze.acc_ledger_account "
+                                      "WHERE account_number IS NOT NULL GROUP BY 1 ORDER BY 1", user)
+    except Exception:  # noqa: BLE001 - a company without books has no accounts to show
+        return []
+    return [{"number": int(n), "name": str(name or "")} for n, name in got["rows"] if str(n).isdigit()]

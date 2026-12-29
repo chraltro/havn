@@ -73,6 +73,32 @@ export default function StillForm({ type, config, setConfig, title, setTitle, st
             onChange={(e) => upd({ content: e.target.value })}
             placeholder={tr("# Heading\n\nWrite your text here.\n\n- A list\n- **Bold** and [a link](https://example.com)")}
           />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+            <label style={st.fieldLabel}>
+              {tr("Text size")}
+              <select style={st.select} value={config.noteSize || ""} onChange={(e) => upd({ noteSize: e.target.value || undefined })}>
+                <option value="small">{tr("Small")}</option>
+                <option value="">{tr("Normal")}</option>
+                <option value="large">{tr("Large")}</option>
+                <option value="huge">{tr("Extra large")}</option>
+              </select>
+            </label>
+            <label style={st.fieldLabel}>
+              {tr("Placed")}
+              <select style={st.select} value={config.noteAlign || ""} onChange={(e) => upd({ noteAlign: e.target.value || undefined })}>
+                <option value="">{tr("Left")}</option>
+                <option value="center">{tr("In the middle")}</option>
+                <option value="right">{tr("Right")}</option>
+              </select>
+            </label>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <label style={st.check}>
+                <input type="checkbox" checked={!!config.noteColor} onChange={(e) => upd({ noteColor: e.target.checked ? "#1e293b" : undefined })} />
+                <span>{tr("Own text color")}</span>
+              </label>
+              {config.noteColor && <input type="color" aria-label={tr("Own text color")} style={st.swatch} value={config.noteColor} onChange={(e) => upd({ noteColor: e.target.value })} />}
+            </span>
+          </div>
         </div>
       )}
       {type === "image" && (
@@ -101,6 +127,12 @@ export default function StillForm({ type, config, setConfig, title, setTitle, st
           </select>
         </div>
       )}
+      <div style={st.section}>
+        <label style={st.check}>
+          <input type="checkbox" checked={!!config.plain} onChange={(e) => upd({ plain: e.target.checked || undefined })} />
+          <span>{tr("Without a box around it")}</span>
+        </label>
+      </div>
     </>
   );
 }

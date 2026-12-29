@@ -26,7 +26,7 @@ async function open(config, status, answers = {}) {
   function Gate() {
     const auth = useAuth();
     if (!auth.authChecked) return null;
-    return auth.authRequired ? <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} /> : <p>inside as {auth.currentUser.role}</p>;
+    return auth.authRequired ? <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} left={auth.left} /> : <p>inside as {auth.currentUser.role}<button onClick={auth.handleLogout}>Leave</button></p>;
   }
   render(<AuthProvider><Gate /></AuthProvider>);
   await screen.findByRole("form");
@@ -53,8 +53,19 @@ describe("the login page", () => {
     await user.type(screen.getByLabelText("Username"), "kari");
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText("inside as editor")).toBeInTheDocument();
+    expect(await screen.findByText(/inside as editor/)).toBeInTheDocument();
     expect(calls.find((c) => c.at === "POST /auth/setup").body).toEqual({ username: "kari", password: "a-long-password", display_name: "kari" });
+  });
+
+  it("says that one is signed out, to whoever just left", async () => {
+    await open(PLAIN, { needs_setup: false }, { "POST /auth/login": token, "POST /auth/logout": { body: {} } });
+    expect(screen.queryByText("You are signed out.")).toBeNull();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Username"), "kari");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Leave" }));
+    expect(await screen.findByText("You are signed out.")).toBeInTheDocument();
   });
 
   it.each([
@@ -83,7 +94,7 @@ describe("the login page", () => {
     expect(calls.at(-1).body.setup_code).toBe("feil-kode");
     answers["POST /auth/setup"] = token;
     await user.click(create);
-    expect(await screen.findByText("inside as editor")).toBeInTheDocument();
+    expect(await screen.findByText(/inside as editor/)).toBeInTheDocument();
   });
 
   it("is in Norwegian on an address in the simple view, whichever view the server opens with", async () => {
@@ -103,6 +114,20 @@ describe("the login page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong username or password.");
     expect(ended).not.toHaveBeenCalled();
     window.removeEventListener("havn_auth_required", ended);
+  });
+
+  it("shows what is typed when asked, and says what to do with a forgotten password", async () => {
+    await open(SIMPLE_NB, { needs_setup: false });
+    const user = userEvent.setup();
+    const field = screen.getByLabelText("Passord");
+    await user.type(field, "hemmelig");
+    expect(field).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Vis passordet" }));
+    expect(field).toHaveAttribute("type", "text");
+    expect(field).toHaveValue("hemmelig");
+    await user.click(screen.getByRole("button", { name: "Skjul passordet" }));
+    expect(field).toHaveAttribute("type", "password");
+    expect(screen.getByText("Glemt passordet? En administrator kan gi deg et nytt.")).toBeInTheDocument();
   });
 
   it("says in Norwegian that the password is wrong", async () => {

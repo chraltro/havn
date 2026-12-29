@@ -17,7 +17,7 @@ import logging
 from typing import Any, Callable, Iterable
 
 from havn.engine.ai.metering import billed_tokens
-from havn.engine.ai.providers import LLMProvider
+from havn.engine.ai.providers import EFFORTS, LLMProvider
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.flows import WizardProblem
@@ -139,13 +139,15 @@ def call(
     provider: Callable[[str], LLMProvider],
     cap: int = 0,
     columns: Iterable[str] = (),
+    effort: str | None = None,
 ) -> dict:
     """Ask the model for one object. Raises CapReached or a WizardProblem.
 
     ``conn`` is a cursor on the server's shared write path: the cap is read
     and the call is recorded through it. ``provider`` builds the provider for
     ``tier``. ``columns`` are those a result in ``payload`` came from; the ones
-    with sample rows are found in it.
+    with sample rows are found in it. ``effort`` is the least the model is to
+    think, where the provider can be told.
     """
     if purpose not in PURPOSES:
         raise ValueError(f"unknown model call purpose {purpose!r}")
@@ -174,6 +176,8 @@ def call(
         row["provider"] = getattr(prov, "name", "unknown")
         row["model"] = getattr(prov, "model", "") or "unknown"
         prov.last_usage = None
+        if effort and prov.effort and EFFORTS.index(prov.effort) < EFFORTS.index(effort):
+            prov.effort = effort
         result = prov.complete_json(
             system=system, messages=[{"role": "user", "content": message}], schema=schema
         )

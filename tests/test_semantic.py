@@ -259,3 +259,15 @@ def test_reserved_word_dimensions_are_quoted():
     for dims in (["group"], ["order"]):
         sql = compile_metric(metric, dimensions=dims, grain="year")
         assert conn.execute(sql).fetchall()
+
+
+def test_a_metric_can_say_what_it_is_called(project):
+    (project / "metrics" / "named.yml").write_text(
+        "metrics:\n  - {name: margin_pct, model: gold.orders, measure: SUM(amount), label: Gross margin, unit: '%'}\n")
+    metric = load_metrics(project)[0]["margin_pct"].to_dict()
+    assert (metric["label"], metric["unit"]) == ("Gross margin", "%")
+
+    from havn.engine.dashboards.tiles import resolve_source
+
+    shown = resolve_source({"source": "metric", "source_ref": "margin_pct"}, project, load_metrics(project)[0])
+    assert (shown["title"], shown["unit"], shown["labels"]) == ("Gross margin", "%", {"en": {"margin_pct": "Gross margin"}})

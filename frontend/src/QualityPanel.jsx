@@ -7,8 +7,10 @@ import { sortData, useSortable } from './sorting';
 import { usePipeline } from './PipelineContext';
 import LoadError, { loadErrorMessage } from './LoadError';
 import WideTable from './WideTable';
+import AllChecks from './AllChecks';
+import { clockText } from "./timeAgo";
 
-const SUB_TABS = ['Freshness', 'Profiles', 'Assertions', 'Contracts', 'Anomalies'];
+const SUB_TABS = ['All checks', 'Freshness', 'Profiles', 'Assertions', 'Contracts', 'Anomalies'];
 
 function SortTh({ label, sortKey, current, dir, onToggle, style }) {
   const active = current === sortKey;
@@ -24,17 +26,27 @@ function SortTh({ label, sortKey, current, dir, onToggle, style }) {
   );
 }
 
-export default function QualityPanel({ addOutput: addOutputProp } = {}) {
+/** What the page calls a model's state. A model whose file is deleted is not fresh, whenever it was built. */
+function freshLabel(m) {
+  if (m.kind === "gone") return "File gone";
+  if (m.is_stale) return "STALE";
+  if (!m.last_run_at) return m.inlined ? "Inlined" : "Not built";
+  return "FRESH";
+}
+
+export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = {}) {
   const pipeline = usePipeline();
   const canRun = useCan()('execute');
   const addOutput = addOutputProp || pipeline.addOutput;
-  const [tab, setTab] = useState('Freshness');
+  const [tab, setTab] = useState('All checks');
   const [freshness, setFreshness] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [assertions, setAssertions] = useState([]);
   const [contracts, setContracts] = useState([]);
   const [contractHistory, setContractHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  // What is still on its way, for the one who waits.
+  const [awaited, setAwaited] = useState([]);
   // The figures on top stand while they are read again; before the first answer there are none.
   const [known, setKnown] = useState(false);
   // Section -> message for each load that failed. A failed load leaves its list empty, which must not read as no data.
@@ -47,6 +59,11 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   const [anomalies, setAnomalies] = useState([]);
   const [anomalyProfileHistory, setAnomalyProfileHistory] = useState({});
   const [expandedAnomaly, setExpandedAnomaly] = useState(null);
+  const [watched, setWatched] = useState(null);
+
+  useEffect(() => {
+    if (tab === 'Anomalies' || tab === 'All checks') api.getWatchedNumbers().then(setWatched).catch(() => setWatched(null));
+  }, [tab, anomalies]);
 
   // Filters
   const [freshnessFilter, setFreshnessFilter] = useState('');
@@ -100,14 +117,14 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [f, p, a, c, ch, an] = await Promise.allSettled([
-        api.getFreshness(24),
-        api.getProfiles(),
-        api.getAssertions(100),
-        api.getContracts(),
-        api.getContractHistory(),
-        api.getAnomalies(100)
-      ]);
+      const asked = {
+        freshness: api.getFreshness(24), profiles: api.getProfiles(), assertions: api.getAssertions(10000),
+        contracts: api.getContracts(), "earlier contracts": api.getContractHistory(), anomalies: api.getAnomalies(100),
+      };
+      setAwaited(Object.keys(asked));
+      const settled = (name) => () => setAwaited((names) => names.filter((n) => n !== name));
+      for (const [name, answer] of Object.entries(asked)) answer.then(settled(name), settled(name));
+      const [f, p, a, c, ch, an] = await Promise.allSettled(Object.values(asked));
       setFreshness(f.status === 'fulfilled' ? (Array.isArray(f.value) ? f.value : []) : []);
       setProfiles(p.status === 'fulfilled' ? (p.value || []) : []);
       setAssertions(a.status === 'fulfilled' ? (a.value || []) : []);
@@ -137,9 +154,11 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   };
 
   // Stats
-  const totalModels = freshness.length;
+  // The same models as on Home: those with a file, built or not, and no seeds.
+  const totalModels = freshness.filter(m => (m.kind || "model") === "model").length;
   const staleModels = freshness.filter(m => m.is_stale).length;
   const passedAssertions = assertions.filter(a => a.passed === true).length;
+  const waitingAssertions = assertions.filter(a => a.passed == null).length;
   const assertionRate = assertions.length > 0 && loadErrors.assertions === undefined ? Math.round((passedAssertions / assertions.length) * 100) : null;
   const passedContracts = contractHistory.filter(c => c.passed === true).length;
   const contractRate = contractHistory.length > 0 && loadErrors.history === undefined ? Math.round((passedContracts / contractHistory.length) * 100) : null;
@@ -147,6 +166,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
 
   // Each tab shows the errors of the loads it depends on in place of its table.
   const tabLoads = {
+    'All checks': [['freshness data', loadErrors.freshness], ['assertions', loadErrors.assertions], ['contracts', loadErrors.contracts], ['contract run history', loadErrors.history], ['anomalies', loadErrors.anomalies]],
     Freshness: [['freshness data', loadErrors.freshness]],
     Profiles: [['profiles', loadErrors.profiles]],
     Assertions: [['assertions', loadErrors.assertions]],
@@ -183,7 +203,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
     let data = freshness;
     if (freshnessFilter) data = data.filter(m => (m.model || '').toLowerCase().includes(freshnessFilter.toLowerCase()));
     if (freshnessStatus === 'stale') data = data.filter(m => m.is_stale);
-    if (freshnessStatus === 'fresh') data = data.filter(m => !m.is_stale);
+    if (freshnessStatus === 'fresh') data = data.filter(m => freshLabel(m) === 'FRESH');
     data = data.slice().sort((a, b) => {
       const sa = (a.model || '').split('.')[0];
       const sb = (b.model || '').split('.')[0];
@@ -225,6 +245,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
     if (assertionFilter) data = data.filter(a => (a.model || '').toLowerCase().includes(assertionFilter.toLowerCase()) || (a.expression || '').toLowerCase().includes(assertionFilter.toLowerCase()));
     if (assertionStatus === 'pass') data = data.filter(a => a.passed === true);
     if (assertionStatus === 'fail') data = data.filter(a => a.passed === false);
+    if (assertionStatus === 'not_run') data = data.filter(a => a.passed == null);
     data = data.slice().sort((a, b) => {
       const sa = (a.model || '').split('.')[0];
       const sb = (b.model || '').split('.')[0];
@@ -234,7 +255,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
     });
     return sortData(data, assertionSort.sortKey, assertionSort.sortDir, (item, key) => {
       if (key === 'model') return item.model || '';
-      if (key === 'passed') return item.passed ? 0 : 1;
+      if (key === 'passed') return item.passed == null ? 1 : item.passed ? 0 : 2;
       if (key === 'checked_at') return item.checked_at || '';
       return item[key];
     });
@@ -245,9 +266,10 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
     const groups = {};
     for (const a of filteredAssertions) {
       const model = a.model || 'unknown';
-      if (!groups[model]) groups[model] = { model, assertions: [], passed: 0, failed: 0, latest: null };
+      if (!groups[model]) groups[model] = { model, assertions: [], passed: 0, failed: 0, waiting: 0, latest: null };
       groups[model].assertions.push(a);
-      if (a.passed) groups[model].passed++;
+      if (a.passed == null) groups[model].waiting++;
+      else if (a.passed) groups[model].passed++;
       else groups[model].failed++;
       if (!groups[model].latest || (a.checked_at || '') > (groups[model].latest || '')) groups[model].latest = a.checked_at;
     }
@@ -334,7 +356,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
             <div style={{ ...s.cardValue, color: assertionRate == null ? 'var(--havn-text-dim)' : assertionRate === 100 ? 'var(--havn-green)' : assertionRate >= 80 ? 'var(--havn-yellow)' : 'var(--havn-red)' }}>
               {assertionRate != null ? `${assertionRate}%` : '–'}
             </div>
-            {assertionRate != null && <div style={s.cardDetail}>{passedAssertions}/{assertions.length} passed</div>}
+            {assertionRate != null && <div style={s.cardDetail}>{passedAssertions}/{assertions.length} passed{waitingAssertions ? `, ${waitingAssertions} not run` : ''}</div>}
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Contracts</div>
@@ -355,11 +377,16 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
         </div>
       </div>
       <div style={s.content}>
-        {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label="Loading quality data" /></p> : (
+        {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label={`Loading ${awaited.join(", ") || "quality data"}`} /></p> : (
           <>
             {tabFailures.map(([what, message]) => (
               <LoadError key={what} what={what} error={message} onRetry={loadAll} style={{ marginBottom: 12 }} />
             ))}
+
+            {tab === 'All checks' && (
+              <AllChecks assertions={assertions} contracts={mergedContracts} watched={watched} anomalies={anomalies} freshness={freshness} onNavigate={onNavigate} styles={s}
+                failures={[['fresh', loadErrors.freshness], ['assertion', loadErrors.assertions], ['contract', loadErrors.contracts ?? loadErrors.history], ['anomaly', loadErrors.anomalies]].filter(([, m]) => m !== undefined).map(([k]) => k)} />
+            )}
 
             {/* ─── FRESHNESS ─── */}
             {tab === 'Freshness' && !tabFailed && (
@@ -391,10 +418,10 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                     filteredFreshness.map((m, i) => (
                       <tr key={i}>
                         <td style={s.td}>{m.model}</td>
-                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{m.last_run_at ? m.last_run_at.slice(0, 16).replace('T', ' ') : '–'}</td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{clockText(m.last_run_at) || '–'}</td>
                         <td style={s.td}>{m.hours_since_run != null ? m.hours_since_run.toFixed(1) : '–'}</td>
                         <td style={s.td}>{m.row_count != null ? m.row_count.toLocaleString() : '–'}</td>
-                        <td style={s.td}><span style={s.badge(!m.is_stale)}>{m.is_stale ? 'STALE' : 'FRESH'}</span></td>
+                        <td style={s.td}><span style={freshLabel(m) === 'FRESH' || m.is_stale ? s.badge(!m.is_stale) : { fontSize: 12, color: 'var(--havn-text-secondary)' }}>{freshLabel(m)}</span></td>
                       </tr>
                     ))}
                   </tbody>
@@ -437,7 +464,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                             </td>
                             <td style={s.td}>{p.row_count != null ? p.row_count.toLocaleString() : '–'}</td>
                             <td style={s.td}>{p.column_count || '–'}</td>
-                            <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{p.profiled_at || '–'}</td>
+                            <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{clockText(p.profiled_at) || '–'}</td>
                           </tr>
                           {expandedProfile === i && (
                             <tr>
@@ -476,6 +503,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                     <option value="all">All</option>
                     <option value="pass">Pass Only</option>
                     <option value="fail">Fail Only</option>
+                    <option value="not_run">Not Run Only</option>
                   </select>
                   <span style={s.count}>{groupedAssertions.length} model{groupedAssertions.length !== 1 ? 's' : ''}, {filteredAssertions.length} assertion{filteredAssertions.length !== 1 ? 's' : ''}</span>
                 </div>
@@ -495,7 +523,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                     </div></td></tr> :
                     groupedAssertions.map((g) => {
                       const isExpanded = expandedAssertionModel === g.model;
-                      const allPassed = g.failed === 0;
+                      const allPassed = g.failed === 0 && g.waiting === 0;
                       return (
                         <React.Fragment key={g.model}>
                           <tr>
@@ -505,16 +533,18 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                               </button>
                             </td>
                             <td style={s.td}>
-                              <span style={s.badge(allPassed)}>{allPassed ? 'PASS' : 'FAIL'}</span>
+                              {allPassed || g.failed > 0 ? <span style={s.badge(allPassed)}>{allPassed ? 'PASS' : 'FAIL'}</span> : <span style={s.badgeWait}>NOT RUN</span>}
                             </td>
                             <td style={s.td}>
                               {allPassed ? (
                                 <span style={{ fontSize: 12, color: 'var(--havn-green)' }}>{g.passed} of {g.passed} passed</span>
+                              ) : g.failed > 0 ? (
+                                <span style={{ fontSize: 12, color: 'var(--havn-red)' }}>{g.failed} of {g.assertions.length} failed{g.waiting > 0 ? `, ${g.waiting} not run` : ''}</span>
                               ) : (
-                                <span style={{ fontSize: 12, color: 'var(--havn-red)' }}>{g.failed} of {g.passed + g.failed} failed</span>
+                                <span style={{ fontSize: 12, color: 'var(--havn-yellow)' }}>{g.waiting} of {g.assertions.length} not run</span>
                               )}
                             </td>
-                            <td style={s.td}>{g.latest || '–'}</td>
+                            <td style={s.td}>{clockText(g.latest) || '–'}</td>
                           </tr>
                           {isExpanded && (
                             <tr>
@@ -525,10 +555,10 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                       {g.assertions.map((a, ai) => (
                                         <tr key={ai}>
                                           <td style={{ ...s.td, paddingLeft: 32, width: 60 }}>
-                                            <span style={s.badge(a.passed)}>{a.passed ? 'PASS' : 'FAIL'}</span>
+                                            {a.passed == null ? <span style={s.badgeWait}>NOT RUN</span> : <span style={s.badge(a.passed)}>{a.passed ? 'PASS' : 'FAIL'}</span>}
                                           </td>
                                           <td style={{ ...s.td, fontFamily: 'var(--havn-font-mono)', fontSize: 12 }}>{a.expression}</td>
-                                          <td style={{ ...s.td, fontSize: 12, color: a.passed ? 'var(--havn-text-dim)' : 'var(--havn-red)' }}>{a.detail || '–'}</td>
+                                          <td style={{ ...s.td, fontSize: 12, color: a.passed === false ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{(a.passed == null ? a.not_run : a.detail) || '–'}</td>
                                         </tr>
                                       ))}
                                     </tbody>
@@ -623,7 +653,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                   </span>
                                 )}
                               </td>
-                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{c.checked_at || '–'}</td>
+                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{clockText(c.checked_at) || '–'}</td>
                             </tr>
                             {isExpanded && hasDetail && (
                               <tr>
@@ -774,7 +804,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                 {filteredAnomalies.length === 0 ? (
                   <div style={s.emptyState}>
                     <div style={s.emptyTitle}>No anomalies detected</div>
-                    <div style={s.emptyText}>Anomalies surface when model metrics deviate significantly from their historical baselines. At least 3 profiling runs are needed to establish a baseline.</div>
+                    <div style={s.emptyText}>Each build is compared with the ones before it, and a number that is far from the usual stands here.</div>
                   </div>
                 ) : (
                   <WideTable style={s.table}>
@@ -800,7 +830,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                               </td>
                               <td style={s.td}>
                                 <span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: 'var(--havn-bg-tertiary)', color: 'var(--havn-text-secondary)' }}>
-                                  {a.metric === 'row_count' ? 'Row Count' : a.metric === 'null_percentage' ? 'Null %' : a.metric === 'distinct_count' ? 'Distinct Count' : a.metric}
+                                  {a.metric === 'row_count' ? 'Row Count' : a.metric === 'null_percentage' ? 'Null %' : a.metric === 'distinct_count' ? 'Distinct Count' : a.metric.replace(/^sum\((.+)\)$/, 'Sum of $1').replace(/^avg\((.+)\)$/, 'Average of $1')}
                                 </span>
                               </td>
                               <td style={s.td}>
@@ -818,7 +848,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                   {a.direction === 'increase' ? '\u25B2' : '\u25BC'}
                                 </span>
                               </td>
-                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{a.detected_at || '–'}</td>
+                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{clockText(a.detected_at) || '–'}</td>
                             </tr>
                             {isExpanded && (
                               <tr>
@@ -838,12 +868,46 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                     </tbody>
                   </WideTable>
                 )}
+                <WatchedNumbers watched={watched} filter={anomalyFilter} />
               </>
             )}
           </>
         )}
       </div>
     </div>
+  );
+}
+
+const _named = (columns) => columns.length ? <span style={{ fontFamily: 'var(--havn-font-mono)', fontSize: 12 }}>{columns.join(', ')}</span> : '–';
+
+/** What the watch on strange numbers looks at, and what it does not. */
+function WatchedNumbers({ watched, filter }) {
+  if (!watched) return null;
+  if (!watched.enabled) return <p style={s.emptyText}>The watch is off: <code style={s.emptyCode}>quality.anomaly_detection.enabled</code> in project.yml is false.</p>;
+  const models = watched.models.filter(m => m.model.toLowerCase().includes(filter.toLowerCase()));
+  return (
+    <section aria-label="What is watched" style={{ marginTop: 24 }}>
+      <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>What is watched</h3>
+      <p style={{ ...s.emptyText, maxWidth: 760, margin: '0 0 12px' }}>
+        In every model: the row count, the share of empty cells and the number of distinct values, as an average of the columns. In number columns: the sum and the average too.
+        A build is compared with the last {watched.lookback} builds, from the {watched.builds_needed}th build on, and told when it is more than {watched.threshold} standard deviations from the mean.
+      </p>
+      {models.length > 0 && (
+        <WideTable style={s.table}>
+          <thead><tr><th style={s.th}>Model</th><th style={s.th}>Builds</th><th style={s.th}>Sum and average watched</th><th style={s.th}>Number columns not summed</th></tr></thead>
+          <tbody>
+            {models.map(m => (
+              <tr key={m.model}>
+                <td style={s.td}>{m.model}</td>
+                <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{m.builds.toLocaleString()}{m.builds < watched.builds_needed && <span style={{ color: 'var(--havn-text-dim)' }}> of {watched.builds_needed} needed</span>}</td>
+                <td style={s.td}>{_named(m.summed)}</td>
+                <td style={s.td}>{_named(m.not_summed)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </WideTable>
+      )}
+    </section>
   );
 }
 
@@ -873,7 +937,8 @@ function AnomalySparkline({ data, metric, currentValue, meanValue, stddevValue }
       const vals = Object.values(cts);
       return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
     }
-    return null;
+    const [, figure, column] = /^(sum|avg)\((.+)\)$/.exec(metric) || [];
+    return d.number_totals?.[column]?.[figure] ?? null;
   }).filter(v => v != null);
 
   // Add current value at the end
@@ -971,6 +1036,7 @@ const s = {
   // leaving a 20px strip where rows show through above it.
   th: { textAlign: 'left', padding: '8px 12px', borderBottom: '1px solid var(--havn-border-light)', color: 'var(--havn-text-secondary)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.3px', position: 'sticky', top: -20, zIndex: 1, background: 'var(--havn-bg)' },
   td: { padding: '8px 12px', borderBottom: '1px solid var(--havn-border)', color: 'var(--havn-text)' },
+  badgeWait: { padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap', background: 'color-mix(in srgb, var(--havn-yellow) 15%, transparent)', color: 'var(--havn-yellow)' },
   badge: (ok) => ({ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: ok ? 'color-mix(in srgb, var(--havn-green) 15%, transparent)' : 'color-mix(in srgb, var(--havn-red) 15%, transparent)', color: ok ? 'var(--havn-green)' : 'var(--havn-red)' }),
   severityBadge: () => ({ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: 'var(--havn-bg-tertiary)', color: 'var(--havn-text-secondary)' }),
   btn: { padding: '4px 12px', background: 'var(--havn-btn-bg)', color: 'var(--havn-text)', border: '1px solid var(--havn-btn-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },

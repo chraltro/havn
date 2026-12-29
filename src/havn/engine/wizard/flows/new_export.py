@@ -1,6 +1,6 @@
 """Flow ``new_export``: an export someone describes in a sentence.
 
-describe → writing (→ clarify) → preview (→ writing) → keys → saving → schedule → export_done.
+describe → writing (→ clarify) → preview (→ writing) → keys → saving → export_done.
 
 The model writes one ordinary script for ``export/``. Before anybody sees it, it is tried as a
 preview (:func:`havn.engine.exports.preview`): in a process of its own with the network closed,
@@ -8,7 +8,9 @@ with its files kept in a scratch folder and what it does to the warehouse rolled
 that stops there goes back to the model with the class of the error, twice at most. The user then
 sees what the export would make, file by file with the first rows, and what it would send. The
 script itself is not shown here: it is an ordinary file in the engineer view. They change the
-export in words or save it. Only then is the file written and run for real.
+export in words or save it. Only then is the file written and run for real, and its page
+opens with the file on its way down. How often it is made is chosen there; the step ``schedule`` is for
+conversations that were on it already.
 
 The model is given names only: tables, columns, the names of the stored keys. A key the script
 needs is asked for in a form and goes straight to the project's secrets.
@@ -249,7 +251,8 @@ def _clarify_step(ctx: Ctx) -> dict:
     return make_step(
         "clarify", "choice", ctx.data.get("pending_question") or ctx.t("export.describe"),
         props={"options": [], "multiple": False, "selected": []},
-        actions=[action("continue", ctx.t("action.continue"), "primary")],
+        actions=[action("home", ctx.t("action.cancel"), "quiet", href="/simple/exports"),
+                 action("continue", ctx.t("action.continue"), "primary")],
         free_text={"enabled": True, "placeholder": None},
     )
 
@@ -266,7 +269,7 @@ def _clarify_handle(ctx: Ctx, answer: Answer) -> Go:
 # ---------------------------------------------------------------------------
 
 
-def shown_children(locale: str, shown: dict, export: str) -> list[dict]:
+def shown_children(locale: str, shown: dict, export: str, *, trial: bool = False) -> list[dict]:
     """What a preview found, as it stands on a page: each file by name with its first rows, then what would be sent.
 
     A file in the export's own folder goes by its name alone, one somewhere else by where it is.
@@ -281,6 +284,8 @@ def shown_children(locale: str, shown: dict, export: str) -> list[dict]:
         if "columns" in f:
             more = f["row_count"] - len(f["rows"])
             caption = t("export.rows", locale, n=f["row_count"])
+            if f.get("above"):
+                caption = f"{'. '.join(line.rstrip('.') for line in f['above'])}. {caption}"
             if more > 0:
                 caption += " " + t("export.first", locale, n=len(f["rows"]))
             out.append({"kind": "table", "title": name, "caption": caption, "columns": f["columns"], "rows": f["rows"]})
@@ -295,6 +300,9 @@ def shown_children(locale: str, shown: dict, export: str) -> list[dict]:
         else:
             out.append({"kind": "note", "tone": "info", "value": t("export.other_file", locale, name=name, size=_size(f["size"]))})
     said = [line for line in shown["output"].splitlines() if line.strip() and not line.startswith(("Traceback", "  File ", "    "))][-8:]
+    if trial and said:
+        # "Saved costs.xlsx" is not so yet: it is what the trial run wrote.
+        said[0] = t("export.trial_said", locale, line=said[0])
     out += [{"kind": "note", "tone": "info", "value": line[:300]} for line in [*shown["notes"], *said]]
     return out
 
@@ -321,7 +329,7 @@ def _size(n: int) -> str:
 
 def _preview_step(ctx: Ctx) -> dict:
     children: list[dict] = [{"kind": "text", "value": ctx.data.get("summary") or ctx.t("export.preview_lead")}]
-    children += shown_children(ctx.locale, ctx.data["shown"], ctx.data["name"])
+    children += shown_children(ctx.locale, ctx.data["shown"], ctx.data["name"], trial=True)
     for s in ctx.data.get("secrets") or []:
         children.append({"kind": "note", "tone": "warn", "value": ctx.t("export.needs_key", label=s["label"])})
     children.append({"kind": "note", "tone": "success", "value": ctx.t("export.nothing_done")})
@@ -399,7 +407,7 @@ def _saving_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     why = mask_output(str(result.get("error") or ""), ctx.rt.project_dir)[:400] if not ok else None
     handle.task("run", "done" if ok else "failed", why)
     ctx.data["ran"] = {"ok": ok, "error": why}
-    return "schedule"
+    return "export_done"
 
 
 def _cron_now(ctx: Ctx) -> str | None:
@@ -446,7 +454,7 @@ def _schedule_handle(ctx: Ctx, answer: Answer) -> Go:
 def _done_step(ctx: Ctx) -> dict:
     ran = ctx.data.get("ran") or {}
     href = f"/simple/exports/{ctx.data['name']}"
-    props = {"tone": "success", "text": ctx.t("export.done"), "forward": href}
+    props = {"tone": "success", "text": ctx.t("export.done"), "forward": f"{href}?made=1"}
     if not ran.get("ok", True):
         props = {"tone": "problem", "text": ctx.t("export.done_failed"), "details": ran.get("error")}
     return make_step("export_done", "message", ctx.data["title"], props=props,

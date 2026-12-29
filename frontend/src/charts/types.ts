@@ -34,22 +34,45 @@ export interface ChartConfig {
   /** One of PALETTES, or colours of its own in the order of the series. */
   palette?: string | string[] | null;
   seriesColors?: Record<string, string> | null;
+  /** The numbers are earnings: one below zero is a loss, and has a colour of its own. */
+  losses?: boolean | null;
+  /** The names there were when the colours were settled, so that each keeps its own when a filter takes some of them away. */
+  colorNames?: string[] | null;
+  /** Columns that are not drawn, and are said in the box at a mark. */
+  tipColumns?: string[] | null;
+  /** False leaves how much of the whole a mark is, or what a stack comes to, out of that box. */
+  tipShare?: boolean | null;
+  tipTotal?: boolean | null;
+  /** The series are names in the data, and not columns. */
+  byName?: boolean;
+  /** The rows of a waterfall that stand on the ground as a total. */
+  totalBars?: string[] | null;
+  /** What a column is read as where its cells say something else: "category", "numeric" or "temporal". */
+  readAs?: Record<string, string> | null;
   bgColor?: string | null;
   showGridlines?: boolean | null;
   /** The key to the colours of several series. It is there unless this is false. */
   showLegend?: boolean | null;
+  /** "bottom", "left" or "right". Above the chart, or to the right of a pie, when left out. */
+  legendPosition?: string | null;
   gridlineStyle?: string | null;
   gridlineColor?: string | null;
   numberFormat?: string | null;
   decimalPrecision?: number | null;
+  /** What one of the numbers stands for: "thousands" writes 1,033,412 as 1,033. */
+  displayUnits?: string | null;
   currency?: string | null;
   dateFormat?: string | null;
   showDataLabels?: boolean | null;
   dataLabelFormat?: string | null;
   dataLabelPosition?: string | null;
+  /** The series with their numbers written on them. All of them when left out. */
+  labelSeries?: string[] | null;
   referenceLines?: { value?: number | string | null; label?: string; color?: string; style?: string }[] | null;
   referenceBands?: { from?: number | string | null; to?: number | string | null; label?: string; color?: string }[] | null;
   comboBarColumns?: string[] | null;
+  /** The numbers read against a scale of their own on the right. */
+  rightColumns?: string[] | null;
   min?: number | string | null;
   max?: number | string | null;
   target?: number | string | null;
@@ -61,7 +84,9 @@ export interface ChartConfig {
   xAxisLabel?: string | null;
   yAxisLabel?: string | null;
   /** The text of the chart smaller or larger than it usually is. */
-  textSize?: "small" | "large" | null;
+  textSize?: "small" | "large" | "huge" | null;
+  /** How amounts are written on a page for people: whole from a thousand up, always with two decimals, or in thousands. */
+  amounts?: "whole" | "ore" | "thousand" | null;
   /** The rows are periods that follow each other, so the axis starts at 0 and columns there is no room for become a line. */
   overTime?: boolean;
   /** How many names it shows, how many along the axis of a chart that splits them too, and what becomes of the others. */
@@ -73,6 +98,8 @@ export interface ChartConfig {
   /** The numbers are parts of a whole, which is `whole` when it is more than what is drawn. */
   adds?: boolean;
   whole?: number | null;
+  /** The first of the series is the sum of the others. Bars that lie down draw them after one another, with the sum past the end. */
+  summed?: boolean;
   [key: string]: unknown;
 }
 

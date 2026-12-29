@@ -30,7 +30,7 @@
   [role="dialog"] button:not(.havn-tight) { min-width: 40px; }
 
   .havn-icon-btn { min-width: 40px !important; }
-  .havn-wide-only { display: none !important; }
+  .havn-wide-only, .havn-settings-menu { display: none !important; }
   .havn-phone-only { display: inline !important; }
 
   /* Header */

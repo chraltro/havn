@@ -8,12 +8,15 @@ from typing import Annotated, Optional
 import typer
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
 
 
 @app.command("test")
+@through_server()
 def test_cmd(
     model: Annotated[Optional[str], typer.Option("--model", "-m", help="Only run tests for this model")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show the differing rows for failing tests")] = False,
+    example: Annotated[bool, typer.Option("--example", help="Print a test to start from. With --model, one with that model's own tables and columns")] = False,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -22,12 +25,51 @@ def test_cmd(
     Each test runs the model against its declared fixtures on a throwaway
     in-memory database. Nothing is read from or written to the warehouse,
     so a test can neither pass nor fail because of what is currently built.
+
+    A test is a file such as tests/unit/customers.yml:
+
+        model: silver.customers
+        tests:
+          - name: counts orders per customer
+            given:
+              bronze.customers:
+                rows:
+                  - {customer_id: 1, name: "Ann"}
+              bronze.orders:
+                rows:
+                  - {order_id: 7, customer_id: 1}
+            expect:
+              rows:
+                - {customer_id: 1, order_count: 1}
+
+    havn test --example --model silver.customers prints one with the model's
+    own tables and columns, to fill in.
     """
+    if example and not model:
+        from havn.engine.unit_tests import EXAMPLE
+
+        typer.echo(EXAMPLE, nl=False)
+        return
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)
+    if example:
+        _print_example(project_dir, config, model)
+        return
     ok = run_and_report(project_dir, config, model=model, verbose=verbose)
     if not ok:
         raise typer.Exit(1)
+
+
+def _print_example(project_dir: Path, config, name: str) -> None:
+    from havn.cli import _exit_model_not_found
+    from havn.engine.transform import discover_all_models
+    from havn.engine.unit_tests import example_for
+
+    models = discover_all_models(project_dir, config)
+    model = next((m for m in models if name.lower() in (m.full_name.lower(), m.name.lower())), None)
+    if model is None:
+        _exit_model_not_found(name, models)
+    typer.echo(example_for(model, _warehouse_catalog(project_dir, config)), nl=False)
 
 
 def run_and_report(
@@ -53,10 +95,12 @@ def run_and_report(
         catalog = catalog_from_connection(conn)
     else:
         catalog = _warehouse_catalog(project_dir, config)
-    result = run_unit_tests(project_dir, model=model, catalog=catalog)
+    result = run_unit_tests(project_dir, model=model, catalog=catalog, keep=True)
 
     for err in result.load_errors:
         console.print(f"  [red]error[/red]  definition: {err}")
+    if result.load_errors:
+        console.print("[dim]havn test --example shows how a test is written.[/dim]")
 
     if not result.results:
         if not quiet_when_empty and not result.load_errors:
@@ -71,7 +115,7 @@ def run_and_report(
             console.print(f"[yellow]No unit tests found{target}.[/yellow]")
             console.print(
                 "Add [bold]tests/unit/<name>.yml[/bold] with a [bold]model:[/bold] and "
-                "[bold]tests:[/bold] block. See the unit test docs."
+                "[bold]tests:[/bold] block. [bold]havn test --example[/bold] prints one to start from."
             )
         return not result.load_errors
 

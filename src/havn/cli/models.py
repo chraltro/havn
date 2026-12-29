@@ -11,6 +11,8 @@ from typing import Annotated, Optional
 import typer
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.console import plain
 
 
 # --- promote ---
@@ -104,6 +106,7 @@ def promote(
 
 
 @app.command()
+@through_server()
 def debug(
     model_name: Annotated[str, typer.Argument(help="Model to debug (e.g. silver.customers)")],
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -209,6 +212,7 @@ def _known_columns(conn, model: str) -> list[str]:
 
 
 @app.command()
+@through_server()
 def impact(
     model: Annotated[str, typer.Argument(help="Model name (e.g. silver.customers)")],
     column: Annotated[Optional[str], typer.Option("--column", "-c", help="Specific column to trace")] = None,
@@ -256,10 +260,13 @@ def impact(
                 console.print(f"[red]Column '{escape(column)}' is not in {model}.[/red]")
                 console.print(f"[dim]Columns: {escape(', '.join(known))}[/dim]")
                 raise typer.Exit(1)
+        from havn.engine.used_by import in_words, used_by
+
         result = impact_analysis(models, model, column=column, conn=conn)
+        result["uses"] = used_by(project_dir, config, conn, [model], models=models)["uses"]
 
         if json_output:
-            typer.echo(json_mod.dumps(result, indent=2))
+            plain(json_mod.dumps(result, indent=2))
             return
 
         console.print(f"[bold]Impact analysis for {model}[/bold]")
@@ -270,11 +277,17 @@ def impact(
         downstream = result["downstream_models"]
         if not downstream:
             console.print("  [green]No downstream models affected.[/green]")
-            return
+        else:
+            console.print(f"  [yellow]{len(downstream)} downstream model(s) affected:[/yellow]")
+            for ds in downstream:
+                console.print(f"    {ds}")
 
-        console.print(f"  [yellow]{len(downstream)} downstream model(s) affected:[/yellow]")
-        for ds in downstream:
-            console.print(f"    {ds}")
+        if result["uses"]:
+            console.print()
+            console.print(f"  [yellow]Used by {in_words(result['uses'])}:[/yellow]")
+            for use in result["uses"]:
+                through = f"  [dim]through {escape(use['through'])}[/dim]" if use["through"] else ""
+                console.print(f"    {use['kind']}: {escape(use['name'])}{through}")
 
         if result.get("affected_columns"):
             console.print()
@@ -298,6 +311,7 @@ def impact(
 
 
 @app.command()
+@through_server()
 def lineage(
     model: Annotated[str, typer.Argument(help="Model name (e.g. gold.earthquake_summary)")],
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -347,7 +361,7 @@ def lineage(
             conn.close()
 
     if json_output:
-        typer.echo(json_mod.dumps(lineage_map, indent=2))
+        plain(json_mod.dumps(lineage_map, indent=2))
         return
 
     console.print(f"[bold]Column lineage for {target.full_name}:[/bold]\n")
@@ -363,6 +377,7 @@ def lineage(
 
 
 @app.command()
+@through_server()
 def explain(
     model: Annotated[str, typer.Argument(help="Model name (e.g. silver.fact_transactions)")],
     analyze: Annotated[bool, typer.Option("--analyze", "-a", help="Run EXPLAIN ANALYZE (executes the query)")] = False,
@@ -438,7 +453,7 @@ def explain(
         plan_dict = enrich_plan_dict(plan_dict)
 
     if json_output:
-        typer.echo(json_mod.dumps(plan_dict, indent=2))
+        plain(json_mod.dumps(plan_dict, indent=2))
         return
 
     from rich.tree import Tree

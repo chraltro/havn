@@ -29,7 +29,7 @@ logger = logging.getLogger("havn.governance")
 
 # record = {"columns": {out: {"sources": [[table, col], ...], "passthrough": [t, c] | None}},
 #           "reads": [table, ...], "traced": bool, "calls": [function, ...],
-#           "rows": [[table, col], ...], "v": VERSION}
+#           "rows": [[table, col], ...], "v": VERSION}. A column that only counts has "count": True.
 
 #: Of the rules a record was written by. What an older havn wrote may leave out a column it did not recognise.
 VERSION = 2
@@ -84,6 +84,8 @@ def trace_columns(
             origin = tracer.output(root, index)
             through = tracer.passed_on(root, select) if isinstance(root.expression, exp.Select) else None
             entry: dict[str, Any] = {"sources": sorted(map(list, origin.sources)), "passthrough": list(through) if through else None}
+            if isinstance(root.expression, exp.Select) and tracer.counts(root, select):
+                entry["count"] = True
             if not origin.known:
                 entry["unresolved"] = True
                 record["traced"] = False

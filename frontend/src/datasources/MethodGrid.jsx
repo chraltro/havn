@@ -17,7 +17,7 @@ export function MethodGrid({ setView }) {
         </div>
         <div style={st.methodName}>Upload file</div>
         <div style={st.methodDesc}>
-          Import a CSV, Parquet, or JSON file as a one-time load.
+          Import an Excel, CSV, Parquet, or JSON file as a one-time load.
         </div>
       </div>
       <div style={st.methodCard} onClick={() => setView("database")} {...clickable(() => setView("database"), "Database Import")}
@@ -32,7 +32,7 @@ export function MethodGrid({ setView }) {
         </div>
         <div style={st.methodName}>Database Import</div>
         <div style={st.methodDesc}>
-          Connect to PostgreSQL, MySQL, or SQLite and import a table.
+          Import a table from PostgreSQL, MySQL or SQLite, or go on to Snowflake, BigQuery, Databricks or Redshift.
         </div>
       </div>
       <div style={st.methodCard} onClick={() => setView("connector-catalog")} {...clickable(() => setView("connector-catalog"), "Recurring Connector")}

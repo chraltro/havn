@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
 import re
 import uuid
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
+from havn.clock import stamp
 from havn.engine.parquet_copy import select_copy, stored_types, table_columns, write_copy
 from havn.engine.utils import validate_identifier
 
@@ -246,6 +250,72 @@ def finish_run(
         )
     finally:
         _close_meta_db(conn)
+
+
+class RewindRun:
+    """One run in Rewind's timeline while it goes on. ``run_id`` is None when Rewind is off."""
+
+    def __init__(self, project_dir: Path, config: RewindConfig, run_id: str | None):
+        self.project_dir = project_dir
+        self.config = config
+        self.run_id = run_id
+        #: What the run did with each model: the statuses of ``build_one_model``.
+        self.results: dict[str, str] = {}
+        #: Whether it broke off before its last step.
+        self.cut_short = False
+
+    def capture(self, conn: duckdb.DuckDBPyConnection, models: Iterable[str]) -> None:
+        """Keep what ``models`` hold now, for a run that built them from another folder than the project's."""
+        from havn.engine.pipeline_engine import rewind_lock
+
+        if self.run_id is None:
+            return
+        for name in models:
+            try:
+                rows = conn.execute(f"SELECT count(*) FROM {_safe_model_fqn(name)}").fetchone()[0]
+                with rewind_lock():
+                    capture_snapshot(self.project_dir, conn, name, self.run_id, rows, self.config)
+            except Exception as e:
+                logger.warning("Snapshot capture failed for %s: %s", name, e)
+
+    def _status(self) -> str:
+        said = set(self.results.values())
+        if said & {"error", "policy_denied"}:
+            return "failed"
+        return "partial" if "assertion_failed" in said or self.cut_short else "success"
+
+
+@contextlib.contextmanager
+def rewind_run(project_dir: Path, settings: Any, trigger: str) -> Iterator[RewindRun]:
+    """Record a run in Rewind: start it, finish it with how it went, and delete what has expired.
+
+    ``settings`` is ``rewind:`` in project.yml. The caller hands ``run.run_id``
+    to the builds and puts their results in ``run.results``. Rewind never
+    stops a run: what goes wrong here is logged.
+    """
+    from havn.engine.pipeline_engine import rewind_lock
+
+    config = RewindConfig(enabled=settings.enabled, retention=settings.retention,
+                          max_storage=settings.max_storage, dedup=settings.dedup, exclude=settings.exclude)
+    run = RewindRun(project_dir, config, None)
+    if config.enabled:
+        try:
+            with rewind_lock():
+                run.run_id = start_run(project_dir, trigger=trigger)
+        except Exception as e:
+            logger.warning("Could not start a Rewind run: %s", e)
+    crashed = True
+    try:
+        yield run
+        crashed = False
+    finally:
+        if run.run_id is not None:
+            try:
+                with rewind_lock():
+                    finish_run(project_dir, run.run_id, "failed" if crashed else run._status(), list(run.results))
+                    run_gc(project_dir, config)
+            except Exception as e:
+                logger.warning("Rewind bookkeeping failed: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -524,8 +594,8 @@ def get_runs(
         return [
             RunInfo(
                 run_id=r[0],
-                started_at=str(r[1]) if r[1] else "",
-                finished_at=str(r[2]) if r[2] else None,
+                started_at=stamp(r[1]) or "",
+                finished_at=stamp(r[2]),
                 status=r[3],
                 trigger=r[4],
                 models_run=r[5] if r[5] else [],
@@ -556,7 +626,7 @@ def get_snapshots_for_run(
             SnapshotInfo(
                 run_id=r[0], model_name=r[1], row_count=r[2], col_count=r[3],
                 schema_hash=r[4], size_bytes=r[5], checksum=r[6],
-                file_path=r[7], created_at=str(r[8]) if r[8] else "",
+                file_path=r[7], created_at=stamp(r[8]) or "",
             )
             for r in rows
         ]
@@ -586,7 +656,7 @@ def get_all_snapshots(
             SnapshotInfo(
                 run_id=r[0], model_name=r[1], row_count=r[2], col_count=r[3],
                 schema_hash=r[4], size_bytes=r[5], checksum=r[6],
-                file_path=r[7], created_at=str(r[8]) if r[8] else "",
+                file_path=r[7], created_at=stamp(r[8]) or "",
             )
             for r in rows
         ]
@@ -696,6 +766,8 @@ def restore_snapshot(
     warehouse_conn: duckdb.DuckDBPyConnection,
     run_id: str,
     model_name: str,
+    *,
+    hold_for: str | None = None,
 ) -> dict:
     """Restore a model to a snapshot state.
 
@@ -757,6 +829,10 @@ def restore_snapshot(
             message += ". It is a view, so the rows are in a table until the model is built again"
         else:
             warehouse_conn.execute(f"CREATE OR REPLACE TABLE {fqn} AS {select}")
+        if hold_for is not None:
+            from havn.engine.holds import hold
+
+            hold(warehouse_conn, [model_name], by=hold_for, reason=f"Restored from run {run_id[:8]}")
 
         return {
             "status": "success",
@@ -809,15 +885,19 @@ def restore_with_cascade(
     transform_dir: Path,
     db_path: str | None = None,
     db_config: object | None = None,
+    hold_for: str | None = None,
 ) -> dict:
     """Restore a snapshot and re-run downstream models.
+
+    ``hold_for`` is who puts it back and wants it kept until it is released
+    (:mod:`havn.engine.holds`); None leaves it to the next build.
 
     Returns summary of restore + cascade execution.
     """
     from havn.engine.transform import run_transform
 
     # 1. Restore the snapshot
-    restore_result = restore_snapshot(project_dir, warehouse_conn, run_id, model_name)
+    restore_result = restore_snapshot(project_dir, warehouse_conn, run_id, model_name, hold_for=hold_for)
     if restore_result["status"] == "error":
         return restore_result
 

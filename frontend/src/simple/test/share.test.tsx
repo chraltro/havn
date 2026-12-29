@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import Links from "../pages/Links";
+import Share from "../pages/Share";
+import { qrCode } from "../qr";
+import { matchRoute } from "../route";
+import type { SentLink, ShareCopy } from "../types";
+import { serve, show } from "./helpers";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const link: SentLink = {
+  kind: "answer", id: "s1", about: "revenue", title: "Omsetning", token_hint: "wxyz", names: false, created_by: "kari",
+  created_at: "2026-12-10T06:00:00+00:00", expires_at: "2027-01-09T06:00:00+00:00", view_count: 3, can_revoke: true,
+};
+const copy = (names: boolean): ShareCopy => ({
+  title: "Omsetning for Fjord",
+  sharing: { enabled: true, days: [7, 30, 90] },
+  may: true,
+  administrators: "",
+  copy: {
+    kind: "answer", title: "Omsetning for Fjord", caveat: null, explanation: null, headline: null, chart: null, updated_at: null,
+    table: { columns: [{ name: "customer_name", type: "VARCHAR" }], rows: [[names ? "Fjord" : "***"]], row_count: 1, truncated: false },
+  },
+  hidden: names ? [] : ["Aasen", "Bakke", "Fjord", "Haugen"],
+  written: names ? [] : [{ text: "Omsetning for Fjord", names: ["Fjord"] }],
+  links: [],
+});
+
+describe("sending something to a person without a login", () => {
+  it("shows what the reader gets first, and lets the sender choose the names", async () => {
+    const calls = serve((at) => ({ body: at.startsWith("POST") ? { path: "/r/key-wxyz", url: null, id: "s1" } : copy(at.includes("names=true")) }));
+    const user = userEvent.setup();
+    show(<Share kind="answer" about="revenue" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Del «Omsetning for Fjord»" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    // The button does not leave while the sender reads what the reader gets.
+    expect(screen.getByRole("button", { name: "Lag en lenke" }).closest(".sv-bar-stays")).not.toBeNull();
+    expect(screen.getByText("Nå står disse som stjerner: Aasen, Bakke, Fjord og 1 til.")).toBeInTheDocument();
+    expect(screen.getByText(/Fjord står i noe som er skrevet/)).toBeInTheDocument();
+    expect(document.querySelector(".sv-inside")).toHaveTextContent("***");
+    await user.click(screen.getByRole("checkbox", { name: /Vis navnene/ }));
+    await waitFor(() => expect(document.querySelector(".sv-inside table")).toHaveTextContent("Fjord"));
+    await user.selectOptions(screen.getByLabelText("Lenken virker i"), "7");
+    await user.click(screen.getByRole("button", { name: "Lag en lenke" }));
+    expect(await screen.findByLabelText("Ny lenke")).toHaveValue(`${window.location.origin}/r/key-wxyz`);
+    expect(screen.getByRole("img", { name: "QR-kode til lenken" })).toBeInTheDocument();
+    expect(calls.find((c) => c.at.startsWith("POST"))!.body).toEqual({ days: 7, names: true });
+  });
+
+  it("asks an administrator for whoever may not make a link", async () => {
+    const calls = serve((at) => ({ body: at.startsWith("POST") ? {} : { ...copy(false), may: false, administrators: "Kari Nordmann" } }));
+    const user = userEvent.setup();
+    show(<Share kind="dashboard" about="d1" />);
+    expect(await screen.findByText("En administrator lager lenken: Kari Nordmann.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Be om en lenke" }));
+    expect(await screen.findByText(/Forespørselen er sendt/)).toBeInTheDocument();
+    expect(calls.some((c) => c.at.startsWith("POST /simple/share/dashboard/d1/ask"))).toBe(true);
+  });
+
+  it("lists every link in one place, with a way to take it back", async () => {
+    const calls = serve((at) => ({ body: at.startsWith("DELETE") ? {} : { links: [link, { ...link, id: "s2", kind: "report", about: "m1", title: "Møterapport", token_hint: "abcd", can_revoke: false }] } }));
+    const user = userEvent.setup();
+    show(<Links />);
+    expect(await screen.findByRole("link", { name: "Omsetning" })).toHaveAttribute("href", "/simple/a/revenue");
+    expect(screen.getByRole("link", { name: "Møterapport" })).toHaveAttribute("href", "/simple/reports/m1");
+    await user.click(screen.getByRole("button"));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Omsetning" })).toBeNull());
+    expect(calls.map((c) => c.at)).toContain("DELETE /simple/links/answer/s1");
+  });
+
+  it("has a page for each kind", () => {
+    expect(matchRoute("/simple/share", "?dashboard=d1")).toEqual({ page: "share", kind: "dashboard", about: "d1" });
+    expect(matchRoute("/simple/share")).toEqual({ page: "missing" });
+    expect(matchRoute("/simple/links")).toEqual({ page: "links" });
+  });
+});
+
+describe("the QR code", () => {
+  // Read back with a decoder when it was written.
+  it("draws the text it is given", () => {
+    const code = qrCode("https://havn.example.no/r/abc")!;
+    expect(code).toHaveLength(29);
+    const rows = code.map((row) => parseInt(row.map(Number).join(""), 2).toString(16));
+    expect(rows).toEqual(
+      [
+        "1fc03f7f 10470841 175b535d 175f1e5d 1755ef5d 1056f841 1fd5557f 10a300 17c06a7c 142d32d1",
+        "11410d40 11ae55ea 147f1c0c 1835eff1 5eaf80c 170ca132 f736a2c 5b23775 176804f4 c075092",
+        "97d19f7 16e71f 1fc9ff5c 1054a710 175369f5 175f360c 17598ffe 1046519a 1fdf0604",
+      ].join(" ").split(" "),
+    );
+  });
+
+  it("gives up on a text that is too long", () => {
+    expect(qrCode("x".repeat(213))).toHaveLength(57);
+    expect(qrCode("x".repeat(214))).toBeNull();
+  });
+});

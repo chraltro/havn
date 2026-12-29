@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from havn.engine.changesets.store import ChangeSet, get_change_set, set_status
+from havn.engine.diff_words import say_changed
 
 logger = logging.getLogger("havn.changesets")
 
-_SAMPLES = ("sample_added", "sample_removed", "sample_modified")
+_SAMPLES = ("sample_added", "sample_removed", "sample_modified", "sample_before")
 
 
 def _kept_from(role: str, conn: Any, project_dir: Path | None, files: Iterable[Any]) -> Callable[[str], bool]:
@@ -75,6 +76,23 @@ def mask_report(report: dict, role: str, conn: Any, project_dir: Path | None = N
     return report
 
 
+def _check_masks(report: dict, role: str, conn: Any, project_dir: Path, cs: ChangeSet) -> None:
+    """A change that would tell ``role`` of a masked column fails, whoever or whatever wrote it."""
+    from havn.engine.changesets.store import proposed_files
+    from havn.engine.governance import GovernanceError
+    from havn.engine.governance.authoring import check_models
+
+    if role == "admin" or conn is None:
+        return
+    # What the simple view keeps from a language model is no secret from the person.
+    viewer = {"username": "", "role": role, "simple_view": True}
+    try:
+        check_models(conn, viewer, project_dir, {Path(project_dir) / p: text for p, text in proposed_files(cs).items()})
+    except GovernanceError as e:
+        report.update(ok=False, status="failed")
+        report.setdefault("checks", []).append({"name": "masking", "status": "fail", "summary": str(e), "details": []})
+
+
 def verify_and_store(
     project_dir: Path,
     cs_id: str,
@@ -106,6 +124,7 @@ def verify_and_store(
             "error": f"verification crashed: {e}",
             "checks": [{"name": "verify", "status": "fail", "summary": str(e), "details": []}],
         }
+    _check_masks(report, role, conn, project_dir, cs)
     report = mask_report(report, role, conn, project_dir, cs.files)
     # A revision submitted while this one ran must not get this report.
     current = get_change_set(project_dir, cs_id)
@@ -155,5 +174,6 @@ def report_text(cs: ChangeSet) -> str:
             lines.append(
                 f"    diff {d['model']}: {d['total_before']} -> {d['total_after']} rows "
                 f"(+{d['added']} -{d['removed']} ~{d['modified']})"
+                + (f", changed: {say_changed(d['changed_columns'])}" if d.get("changed_columns") else "")
             )
     return "\n".join(lines)

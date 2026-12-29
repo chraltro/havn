@@ -7,6 +7,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine import query_store
 from havn.server.deps import (
     DbConnReadOnlyOptional,
     _discover_models_cached,
@@ -30,6 +31,8 @@ class AskRequest(BaseModel):
     history: list[AskHistoryTurn] = Field(default_factory=list, max_length=10)
     exploratory: bool = False
     summarize: bool = False
+    #: The conversation it belongs to, which is kept for the person who asks. None keeps nothing.
+    conversation: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
 
 class AcceptMetricRequest(BaseModel):
@@ -162,13 +165,37 @@ def ask_endpoint(request: Request, req: AskRequest, conn: DbConnReadOnlyOptional
     except Exception:
         logger.debug("Failed to write audit log for ask", exc_info=True)
 
-    return ask(
+    answer = ask(
         req.question,
         ctx,
         history=[t.model_dump() for t in req.history],
         exploratory=req.exploratory,
         summarize=req.summarize,
     )
+    if req.conversation and not user.get("agent") and answer.get("status") != "error":
+        try:
+            query_store.remember_turn(_get_project_dir(), _person(user), req.conversation, req.question, answer)
+        except (OSError, TypeError, ValueError):
+            logger.warning("The conversation could not be kept", exc_info=True)
+    return answer
+
+
+def _person(user: dict) -> str:
+    return str(user.get("username") or "anonymous")
+
+
+@router.get("/api/ask/conversations")
+def list_conversations(request: Request) -> dict:
+    """What you asked in the last days, without the numbers. Nobody else's."""
+    person = _person(_require_permission(request, "read"))
+    return {"conversations": query_store.conversations(_get_project_dir(), person), "days": query_store.KEEP_DAYS}
+
+
+@router.delete("/api/ask/conversations")
+def clear_conversations(request: Request) -> dict:
+    """Forget what you asked."""
+    query_store.forget_conversations(_get_project_dir(), _person(_require_permission(request, "read")))
+    return {"status": "cleared"}
 
 
 @router.post("/api/ask/accept-metric")

@@ -7,9 +7,12 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _resolve_project, app, console
+from havn.cli.through_server import through_server
+from havn.console import plain
 
 branch_app = typer.Typer(
     name="branch",
@@ -80,6 +83,7 @@ def _branch_error(e: Exception) -> None:
 
 
 @branch_app.command("status")
+@through_server()
 def status(
     name: NameOpt = None,
     base: BaseOpt = None,
@@ -87,19 +91,25 @@ def status(
     project_dir: ProjectOpt = None,
 ) -> None:
     """Which branch and warehouse are active, what is built locally, what is deferred."""
-    from havn.engine.branches import branch_status, branch_summary
+    from havn.engine.branches import branch_status, branch_summary, numbers_from, shared_sentence
     from havn.engine.defer import DeferError
 
     config = _config(project_dir, name, base)
     if not config.branch.active:
         info = branch_summary(config)
         if as_json:
-            print(json.dumps(info, indent=2, default=str))
+            plain(json.dumps(info, indent=2, default=str))
             return
         console.print(f"Branch warehouse: [bold]off[/bold] [dim]({config.branch.reason})[/dim]")
         if config.branch.git_branch:
             console.print(f"Git branch: [bold]{config.branch.git_branch}[/bold]")
         console.print(f"Warehouse: {config.database.path}")
+        numbers = numbers_from(config)
+        said = shared_sentence(numbers, config.database.path)
+        if said:
+            console.print(f"[yellow]{escape(said)}[/yellow]")
+        if numbers["undecided"]:
+            console.print("Run [bold]havn branch enable[/bold] to give each branch a warehouse of its own.")
         return
 
     conn = _open(config, read_only=True)
@@ -111,7 +121,7 @@ def status(
         conn.close()
 
     if as_json:
-        print(json.dumps(info, indent=2, default=str))
+        plain(json.dumps(info, indent=2, default=str))
         return
 
     wh = info["warehouse"] or {}
@@ -161,7 +171,33 @@ def status(
         console.print("\n[green]Up to date.[/green] [dim]havn branch diff shows how the data moved.[/dim]")
 
 
+def _choose(project_dir: Path | None, enabled: bool) -> None:
+    from havn.engine.branches import choose
+
+    project = _resolve_project(project_dir)
+    try:
+        choose(project, enabled)
+    except (OSError, ValueError) as e:
+        _branch_error(e)
+
+
+@branch_app.command("enable")
+def enable(project_dir: ProjectOpt = None) -> None:
+    """Give each git branch a warehouse of its own (`branches.enabled` in project.yml)."""
+    _choose(project_dir, True)
+    console.print("[green]Each branch now builds into a warehouse of its own.[/green] What it has not built is read from the main one.")
+    console.print("[dim]A server started with --auth keeps one warehouse for all branches.[/dim]")
+
+
+@branch_app.command("disable")
+def disable(project_dir: ProjectOpt = None) -> None:
+    """Let every git branch build into one warehouse. Warehouses that exist are kept."""
+    _choose(project_dir, False)
+    console.print("Every branch now builds into one warehouse.")
+
+
 @branch_app.command("build")
+@through_server(writes=True)
 def build(
     name: NameOpt = None,
     base: BaseOpt = None,
@@ -219,6 +255,7 @@ def build(
 
 
 @branch_app.command("diff")
+@through_server()
 def diff(
     models: Annotated[Optional[list[str]], typer.Argument(help="Only these models (default: everything the branch built or changed)")] = None,
     name: NameOpt = None,
@@ -250,7 +287,7 @@ def diff(
             output.write_text(text, encoding="utf-8")
             console.print(f"[green]Wrote {output}[/green]")
         else:
-            print(text)
+            plain(text)
     else:
         _print_report(report)
         if output is not None:
@@ -261,6 +298,8 @@ def diff(
 
 
 def _print_report(report: dict) -> None:
+    from havn.engine.diff_words import say_changed
+
     entries = report["models"]
     console.print(f"[bold]{report['branch']}[/bold] vs [bold]{report['base']}[/bold]")
     if not entries:
@@ -293,6 +332,10 @@ def _print_report(report: dict) -> None:
     for e in entries:
         if e.get("error"):
             console.print(f"  [red]{e['model']}[/red]: {e['error']}")
+        if e.get("changed_columns"):
+            console.print(f"  [bold]{e['model']}[/bold] changed in {escape(say_changed(e['changed_columns']))}")
+        if e.get("key_problem") and (e["added"] or e["removed"]):
+            console.print(f"  [yellow]{e['model']}: {escape(e['key_problem'])}, so a changed row counts as one removed and one added.[/yellow]")
         if e["status"] == "not_built":
             console.print(f"  [magenta]{e['model']}[/magenta] is not built yet: run [bold]havn branch build[/bold]")
 
@@ -308,7 +351,7 @@ def list_cmd(
     config = _config(project_dir, None, None)
     entries = list_branch_warehouses(config)
     if as_json:
-        print(json.dumps(entries, indent=2))
+        plain(json.dumps(entries, indent=2))
         return
     if not entries:
         console.print("[dim]No branch warehouses.[/dim]")

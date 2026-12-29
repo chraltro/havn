@@ -45,10 +45,21 @@ class DiffResult:
     sample_added: list[dict] = field(default_factory=list)
     sample_removed: list[dict] = field(default_factory=list)
     sample_modified: list[dict] = field(default_factory=list)
+    # What the changed columns of each of those rows held before, under their own names.
+    sample_before: list[dict] = field(default_factory=list)
     schema_changes: list[SchemaChange] = field(default_factory=list)
     error: str | None = None
     is_new: bool = False
     skipped: bool = False
+    # Models this one reads whose own rows change, so its rows move with them.
+    because: list[str] = field(default_factory=list)
+    # The rows read were the ones there now, not the changed ones.
+    old_inputs: bool = False
+    # What the rows were paired by, and the columns that differ in the pairs: {"column", "rows"}, most rows first.
+    primary_key: list[str] | None = None
+    changed_columns: list[dict] = field(default_factory=list)
+    # Why a key that is given could not be used: a changed row then counts as one removed and one added.
+    key_problem: str | None = None
 
 
 def parse_primary_key_from_sql(sql: str) -> list[str] | None:
@@ -89,6 +100,23 @@ def get_primary_key(sql: str, project_config=None, model_full_name: str = "") ->
     if pk is not None:
         return pk
     return get_primary_key_from_config(project_config, model_full_name)
+
+
+def model_key(model, project_config=None) -> list[str] | None:
+    """The columns that tell a model's rows apart, wherever the project says so.
+
+    A ``havn:primary_key`` comment, then project.yml, then what the model
+    itself promises: ``@grain``, ``unique_key``, or a ``unique(...)`` check.
+    """
+    from havn.engine.sql_analysis import parse_grain
+
+    named = get_primary_key(model.sql or "", project_config, model.full_name) or model.grain or parse_grain(model.sql or "")
+    if not named and model.unique_key:
+        named = [k.strip() for k in str(model.unique_key).split(",")]
+    if not named:
+        promised = (re.fullmatch(r"unique\((.+)\)", a.strip()) for a in model.assertions)
+        named = next(([c.strip() for c in p.group(1).split(",")] for p in promised if p), None)
+    return [c.strip('" ') for c in named if c.strip('" ')] or None if named else None
 
 
 def _get_column_info(
@@ -229,6 +257,7 @@ def diff_model(
     primary_key: list[str] | None = None,
     full: bool = False,
     target_catalog: str | None = None,
+    keep_as: str | None = None,
 ) -> DiffResult:
     """Compare a model's SELECT output against its currently materialized table.
 
@@ -240,8 +269,9 @@ def diff_model(
         model_sql: The SELECT statement for the model
         target_schema: Schema of the target table (e.g., "gold")
         target_table: Name of the target table (e.g., "earthquake_summary")
-        primary_key: Optional list of primary key columns for modified row detection
+        primary_key: The columns that pair a row with what it was, so that a changed row is one that changed
         full: If True, return all changed rows instead of capped samples
+        keep_as: Leave the model's new rows behind in a temp table of this name
 
     Returns:
         DiffResult with row counts and sample data
@@ -250,14 +280,15 @@ def diff_model(
     sample_limit = 1_000_000 if full else 20
 
     # Step 1: Run the model SQL into a temp table
+    new = keep_as or "_havn_diff_new"
     try:
-        conn.execute(f"CREATE OR REPLACE TEMP TABLE _havn_diff_new AS\n{model_sql}")
+        conn.execute(f"CREATE OR REPLACE TEMP TABLE {new} AS\n{model_sql}")
     except Exception as e:
         return DiffResult(model=model_name, error=f"Model SQL failed: {e}")
 
     # Step 2: Get new table info
-    new_columns = _get_temp_column_info(conn, "_havn_diff_new")
-    total_after = conn.execute("SELECT COUNT(*) FROM _havn_diff_new").fetchone()[0]
+    new_columns = _get_temp_column_info(conn, new)
+    total_after = conn.execute(f"SELECT COUNT(*) FROM {new}").fetchone()[0]
 
     # Step 3: Check if target exists
     target_exists = _table_exists(conn, target_schema, target_table, target_catalog)
@@ -267,8 +298,9 @@ def diff_model(
 
     if not target_exists:
         # Everything is new
-        sample_added = _rows_to_dicts(conn, "SELECT * FROM _havn_diff_new", sample_limit)
-        conn.execute("DROP TABLE IF EXISTS _havn_diff_new")
+        sample_added = _rows_to_dicts(conn, f"SELECT * FROM {new}", sample_limit)
+        if not keep_as:
+            conn.execute(f"DROP TABLE IF EXISTS {new}")
         return DiffResult(
             model=model_name,
             added=total_after,
@@ -293,7 +325,8 @@ def diff_model(
 
     if not common_cols:
         # No common columns — can't compare rows
-        conn.execute("DROP TABLE IF EXISTS _havn_diff_new")
+        if not keep_as:
+            conn.execute(f"DROP TABLE IF EXISTS {new}")
         return DiffResult(
             model=model_name,
             total_before=total_before,
@@ -309,7 +342,7 @@ def diff_model(
     # match the materialised ones (precision drift on DECIMAL/DOUBLE
     # aggregates, etc.) it reports rows as different even though their values
     # are the same. Hashing on the VARCHAR projection sidesteps that.
-    new_hashes_sql = f"SELECT {quoted_common}, {row_hash} AS _havn_h FROM _havn_diff_new"
+    new_hashes_sql = f"SELECT {quoted_common}, {row_hash} AS _havn_h FROM {new}"
     old_hashes_sql = f"SELECT {quoted_common}, {row_hash} AS _havn_h FROM {target_ref}"
 
     # Added rows: hash present in new, absent from old.
@@ -328,60 +361,45 @@ def diff_model(
     removed_count = conn.execute(f"SELECT COUNT(*) FROM ({removed_sql}) AS _r").fetchone()[0]
     sample_removed = _rows_to_dicts(conn, removed_sql, sample_limit)
 
-    # Modified rows: if PK is defined, join on PK and compare non-key columns
+    # Changed rows: found by the key, when there is one that tells the rows apart.
     modified_count = 0
     sample_modified: list[dict] = []
+    sample_before: list[dict] = []
+    changed_columns: list[dict] = []
+    key, key_problem = _usable_key(conn, primary_key, {new: new_columns, target_ref: old_columns})
+    if key:
+        others = [c for c in new_columns if c in old_columns and c not in key]
+        joined = f"{new} AS _new JOIN {target_ref} AS _old ON " + " AND ".join(f'_old."{c}" = _new."{c}"' for c in key)
+        # As text, as in the hashes above, so that the counts agree.
+        differs = {c: f'_old."{c}"::VARCHAR IS DISTINCT FROM _new."{c}"::VARCHAR' for c in others}
+        if differs:
+            counted = ", ".join(["count(*)", *(f"count(*) FILTER ({d})" for d in differs.values())])
+            any_of = " OR ".join(differs.values())
+            modified_count, *each = conn.execute(f"SELECT {counted} FROM {joined} WHERE {any_of}").fetchone()
+            changed_columns = sorted(({"column": c, "rows": n} for c, n in zip(differs, each) if n), key=lambda x: -x["rows"])
+        if modified_count:
+            moved = [x["column"] for x in changed_columns]
+            # The key, what changed, and then the rest.
+            shown = [*key, *moved, *(c for c in new_columns if c not in key and c not in moved)]
+            both = conn.execute(
+                f"SELECT {', '.join([f'_new.{_quote_columns([c])}' for c in shown] + [f'_old.{_quote_columns([c])}' for c in moved])} "
+                f"FROM {joined} WHERE {any_of} LIMIT {sample_limit}").fetchall()
+            for row in both:
+                values = [serialize_value(v) for v in row]
+                sample_modified.append(dict(zip(shown, values)))
+                sample_before.append(dict(zip(moved, values[len(shown):])))
 
-    if primary_key:
-        # Validate PK columns exist in both
-        pk_valid = all(c in old_columns and c in new_columns for c in primary_key)
-        if pk_valid:
-            non_key_cols = [c for c in common_cols if c not in primary_key]
-            if non_key_cols:
-                join_cond = " AND ".join(
-                    f'_old."{c}" = _new."{c}"' for c in primary_key
-                )
-                # Rows where PK matches but at least one non-key column differs
-                diff_conditions = " OR ".join(
-                    f'_old."{c}" IS DISTINCT FROM _new."{c}"' for c in non_key_cols
-                )
-                modified_sql = (
-                    f"SELECT _new.* FROM _havn_diff_new AS _new "
-                    f"INNER JOIN {target_ref} AS _old ON {join_cond} "
-                    f"WHERE {diff_conditions}"
-                )
-                try:
-                    modified_count = conn.execute(
-                        f"SELECT COUNT(*) FROM ({modified_sql}) AS _m"
-                    ).fetchone()[0]
-                    sample_modified = _rows_to_dicts(conn, modified_sql, sample_limit)
-
-                    # Adjust added/removed counts to exclude modified rows
-                    # Modified rows appear in both EXCEPT results, so subtract them
-                    added_count = max(0, added_count - modified_count)
-                    removed_count = max(0, removed_count - modified_count)
-                    # Re-sample added/removed excluding modified PKs if we have modified rows
-                    if modified_count > 0:
-                        pk_quoted = _quote_columns(primary_key)
-                        modified_pks_sql = (
-                            f"SELECT {pk_quoted} FROM ({modified_sql}) AS _mod"
-                        )
-                        added_excl_sql = (
-                            f"SELECT * FROM ({added_sql}) AS _a "
-                            f"WHERE ({pk_quoted}) NOT IN ({modified_pks_sql})"
-                        )
-                        removed_excl_sql = (
-                            f"SELECT * FROM ({removed_sql}) AS _r "
-                            f"WHERE ({pk_quoted}) NOT IN ({modified_pks_sql})"
-                        )
-                        sample_added = _rows_to_dicts(conn, added_excl_sql, sample_limit)
-                        sample_removed = _rows_to_dicts(conn, removed_excl_sql, sample_limit)
-                except Exception as e:
-                    # If modified detection fails, fall back to added/removed only
-                    logger.debug("Modified row detection failed: %s", e)
+            # A changed row is in both of the others too, under its old and its new values.
+            added_count = max(0, added_count - modified_count)
+            removed_count = max(0, removed_count - modified_count)
+            keys = _quote_columns(key)
+            changed_keys = "SELECT " + ", ".join(f'_new."{c}"' for c in key) + f" FROM {joined} WHERE {any_of}"
+            sample_added = _rows_to_dicts(conn, f"SELECT * FROM ({added_sql}) AS _a WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
+            sample_removed = _rows_to_dicts(conn, f"SELECT * FROM ({removed_sql}) AS _r WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
 
     # Cleanup
-    conn.execute("DROP TABLE IF EXISTS _havn_diff_new")
+    if not keep_as:
+        conn.execute(f"DROP TABLE IF EXISTS {new}")
 
     return DiffResult(
         model=model_name,
@@ -393,8 +411,32 @@ def diff_model(
         sample_added=sample_added,
         sample_removed=sample_removed,
         sample_modified=sample_modified,
+        sample_before=sample_before,
         schema_changes=schema_changes,
+        primary_key=key,
+        changed_columns=changed_columns,
+        key_problem=key_problem,
     )
+
+
+def _usable_key(
+    conn: duckdb.DuckDBPyConnection, key: list[str] | None, sides: dict[str, dict[str, str]],
+) -> tuple[list[str] | None, str | None]:
+    """The key as the tables spell it, or None and why it cannot pair the rows of the two ``sides``."""
+    if not key:
+        return None, None
+    named = ", ".join(key)
+    spelled = None
+    for ref, columns in sides.items():
+        found = {c.lower(): c for c in columns}
+        spelled = [found.get(c.lower()) for c in key]
+        if None in spelled:
+            return None, f"The key {named} is not in both versions"
+        quoted = _quote_columns(spelled)
+        twice = conn.execute(f"SELECT 1 FROM {ref} GROUP BY {quoted} HAVING count(*) > 1 LIMIT 1").fetchone()
+        if twice:
+            return None, f"The key {named} is not unique"
+    return spelled, None
 
 
 def _diff_python_model(
@@ -403,13 +445,13 @@ def _diff_python_model(
     all_models: list,
     project_config,
     full: bool,
+    keep_as: str | None = None,
 ) -> DiffResult:
     """Diff a Python model: run its function, then diff the staged result.
 
     The function runs exactly as a SQL model's query does here, as a full
     (non-incremental) build into a temp table; nothing is written to the
-    model's own table. The primary key comes from project.yml, else from
-    the model's ``unique_key``.
+    model's own table.
     """
     from havn.engine.transform.python_models import (
         PythonModelError,
@@ -426,12 +468,10 @@ def _diff_python_model(
     except PythonModelError as e:
         return DiffResult(model=model.full_name, error=f"Model function failed: {e}")
     try:
-        pk = get_primary_key_from_config(project_config, model.full_name)
-        if pk is None and model.unique_key:
-            pk = [k.strip() for k in model.unique_key.split(",") if k.strip()]
+        pk = model_key(model, project_config)
         return diff_model(
             conn, f"SELECT * FROM {staged}", model.schema, model.name,
-            primary_key=pk, full=full,
+            primary_key=pk, full=full, keep_as=keep_as,
         )
     finally:
         drop_staged(conn, staged)
@@ -448,6 +488,11 @@ def diff_models(
 ) -> list[DiffResult]:
     """Diff multiple models.
 
+    A model below a changed one is compared as it will be once that one is
+    built: it reads the changed rows, not the table as it is now. Reading the
+    table as it is now, it came out the same as before, and a reviewer was
+    told that nothing below the change moves.
+
     Args:
         conn: DuckDB connection
         transform_dir: Path to the transform/ directory
@@ -460,57 +505,97 @@ def diff_models(
     Returns:
         List of DiffResult objects
     """
-    from havn.engine.transform import build_dag, discover_all_models
+    from havn.engine.sql_rewrite import rewrite_table_refs
+    from havn.engine.transform import build_dag, discover_all_models, resolve_query
 
     all_models = discover_all_models(transform_dir.parent)
     if not all_models:
         return []
 
-    models = all_models
+    ordered = build_dag(all_models)
+    by_name = {m.full_name: m for m in ordered}
 
-    # Filter to targets if specified (single mode)
+    # Models whose SQL or upstream changed, plus everything downstream of
+    # them. That is exactly ``state:modified+``, so it goes through the
+    # shared selector rather than a fourth hand-rolled downstream closure.
+    from havn.engine.selectors import select_models
+
+    pending = set(select_models(["state:modified+"], ordered, conn=conn).selected)
+
+    wanted = ordered
     if targets:
         target_set = set(targets)
-        models = [m for m in models if m.full_name in target_set or m.name in target_set]
-
-    # Filter by schema
+        wanted = [m for m in wanted if m.full_name in target_set or m.name in target_set]
     if target_schema:
-        models = [m for m in models if m.schema == target_schema]
+        wanted = [m for m in wanted if m.schema == target_schema]
+    shown = {m.full_name for m in wanted}
+    skipped = shown - pending if mode == "changed" and not targets else set()
 
-    # Sort by DAG order
-    ordered = build_dag(models)
+    # What has to be worked out to answer for `shown`: those models, and the
+    # pending ones above them.
+    needed: set[str] = set()
+    stack = [n for n in shown if n not in skipped]
+    while stack:
+        name = stack.pop()
+        if name in needed:
+            continue
+        needed.add(name)
+        stack += [d for d in by_name[name].depends_on if d in pending]
 
-    # Changed mode: only diff models whose SQL or upstream changed, plus
-    # everything downstream of them. That is exactly ``state:modified+``, so
-    # it goes through the shared selector rather than a fourth hand-rolled
-    # downstream closure.
-    changed_set = None
-    if mode == "changed" and not targets:
-        from havn.engine.selectors import select_models
-
-        changed_set = set(
-            select_models(["state:modified+"], ordered, conn=conn).selected
-        )
-
+    staged: dict[str, str] = {}  # changed model -> temp table with its new rows
+    kept: list[str | None] = []
+    failed: set[str] = set()
+    moved: set[str] = set()  # changed models, ephemeral ones included
     results: list[DiffResult] = []
-    for model in ordered:
-        if changed_set is not None and model.full_name not in changed_set:
-            results.append(DiffResult(model=model.full_name, skipped=True))
-            continue
-        if model.is_python:
-            results.append(
-                _diff_python_model(conn, model, all_models, project_config, full)
-            )
-            continue
-        pk = get_primary_key(model.sql, project_config, model.full_name)
-        result = diff_model(
-            conn,
-            model.query,
-            model.schema,
-            model.name,
-            primary_key=pk,
-            full=full,
-        )
-        results.append(result)
-
+    try:
+        for model in ordered:
+            name = model.full_name
+            if name in skipped:
+                results.append(DiffResult(model=name, skipped=True))
+                continue
+            if name not in needed:
+                continue
+            because = [d for d in model.depends_on if d in moved]
+            broken = [d for d in model.depends_on if d in failed]
+            keep_as = f"_havn_diff_{len(kept)}" if name in pending else None
+            kept.append(keep_as)
+            if broken:
+                result = DiffResult(model=name, error=f"Not compared: {', '.join(broken)} cannot be built")
+            elif model.materialized == "ephemeral":
+                # Never a table of its own; the models that read it carry it.
+                if because or name in pending:
+                    moved.add(name)
+                if name in shown:
+                    results.append(DiffResult(model=name, skipped=True, because=because))
+                continue
+            elif model.is_python:
+                result = _diff_python_model(conn, model, all_models, project_config, full, keep_as)
+                result.old_inputs = bool(because)
+            else:
+                try:
+                    query = resolve_query(
+                        model, by_name, (lambda sql: rewrite_table_refs(sql, staged)) if staged else None
+                    )
+                except Exception as e:
+                    logger.debug("Could not resolve %s for a diff: %s", name, e)
+                    query, because = model.query, []
+                result = diff_model(
+                    conn, query, model.schema, model.name,
+                    primary_key=model_key(model, project_config),
+                    full=full, keep_as=keep_as,
+                )
+            result.because = because
+            if result.error:
+                failed.add(name)
+            elif keep_as:
+                if result.added or result.removed or result.modified or result.is_new or result.schema_changes:
+                    staged[name] = f"temp.main.{keep_as}"
+                    moved.add(name)
+                else:
+                    conn.execute(f"DROP TABLE IF EXISTS temp.main.{keep_as}")
+            if name in shown:
+                results.append(result)
+    finally:
+        for table in staged.values():
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
     return results

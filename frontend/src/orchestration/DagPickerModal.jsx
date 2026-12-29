@@ -1,3 +1,4 @@
+import { many } from "../plural";
 import React, { useState, useEffect, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
@@ -24,7 +25,7 @@ function schemaColor(schema) {
   return SCHEMA_COLORS[schema] || "var(--havn-accent)";
 }
 
-export function DagPickerModal({ initialTargets, onCancel, onSave }) {
+export function DagPickerModal({ initialTargets, resolve = "none", onCancel, onSave }) {
   const [dag, setDag] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -196,8 +197,22 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
     return affected;
   }, [selection, upstreamOf, downstreamOf]);
 
-  // Live plan preview: count selected nodes per kind. The backend will
-  // expand selector markers (+/+) at run time.
+  // What the selection runs, from the server: it reads which models a script feeds, which the edges here may lack.
+  const asked = JSON.stringify([...selection].map(([id, m]) => buildSelector(id, m.up, m.down)));
+  const [plan, setPlan] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setPlan(null);
+    const targets = JSON.parse(asked);
+    if (!targets.length || !api.planJob) return undefined;
+    const later = setTimeout(() => {
+      api.planJob({ targets, resolve }).then((p) => { if (alive) setPlan(p); }).catch(() => { /* the counts below stand */ });
+    }, 200);
+    return () => { alive = false; clearTimeout(later); };
+  }, [asked, resolve]);
+  const willRun = useMemo(() => new Set(plan ? plan.steps.map((step) => step.target) : affectedNodes), [plan, affectedNodes]);
+
+  // Until the plan is here: the boxes selected, by kind.
   useEffect(() => {
     if (selection.size === 0) {
       setPlanPreview(null);
@@ -263,7 +278,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
                         const markers = selection.get(n.id);
                         const selected = markers != null;
                         const isHover = hover === n.id;
-                        const isAffected = !selected && affectedNodes.has(n.id);
+                        const isAffected = !selected && willRun.has(n.id);
                         return (
                           <div
                             key={n.id}
@@ -307,6 +322,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
                               {...clickable(() => toggleNode(n.id), n.id)}
                               aria-pressed={selected}
                             >
+                              {isAffected && <div style={{ float: "right", fontSize: 10, color: col.color }}>runs too</div>}
                               <div style={{ fontSize: 11, fontWeight: 600, color: col.color }}>
                                 {n.kind === "ingest" ? "ING" : n.kind === "export" ? "EXP" : n.schema.toUpperCase()}
                               </div>
@@ -315,7 +331,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
                               </div>
                               {n.row_count != null && (
                                 <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 2 }}>
-                                  {n.row_count.toLocaleString()} rows
+                                  {many(n.row_count, "row")}
                                 </div>
                               )}
                               {n.kind === "transform" && n.last_run_at && (
@@ -385,11 +401,12 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
               </div>
             </div>
             {planPreview && (
-              <div style={{ fontSize: 11, color: "var(--havn-text-dim)", alignSelf: "flex-start", textAlign: "right" }}>
-                <div>{planPreview.ingest || 0} ingest {MID_DOT} {planPreview.transform || 0} transform {MID_DOT} {planPreview.export || 0} export</div>
-                <div style={{ marginTop: 2 }}>
-                  (selectors expand upstream/downstream at run time)
+              <div role="status" style={{ fontSize: 11, color: "var(--havn-text-dim)", alignSelf: "flex-start", textAlign: "right" }}>
+                <div>
+                  {plan ? "Runs " : ""}
+                  {plan ? plan.ingest_count : planPreview.ingest || 0} ingest {MID_DOT} {plan ? plan.transform_count : planPreview.transform || 0} transform {MID_DOT} {plan ? plan.export_count : planPreview.export || 0} export
                 </div>
+                <div style={{ marginTop: 2 }}>The boxes marked "runs too" come along</div>
               </div>
             )}
           </div>

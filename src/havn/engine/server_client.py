@@ -1,9 +1,9 @@
 """How a ``havn`` command talks to the ``havn serve`` that has the warehouse open.
 
 The server is found through ``.havn/serve.json``, or, for a command run by the
-sidebar's agent, through the environment that agent was given. With sign-in on,
-a person's command sends the API token in ``HAVN_TOKEN``; the agent's sends its
-own credential, and says that an agent is asking (which turns off every
+sidebar's agent, through the environment that agent was given. A person's
+command sends the API token in ``HAVN_TOKEN``, or else the key the server left
+for the user who runs it (server_key.py); the agent's sends its own credential, and says that an agent is asking (which turns off every
 exemption from masking).
 """
 
@@ -17,7 +17,10 @@ from pathlib import Path
 from havn.engine.governance.viewer import AGENT_HEADER, AGENT_TOKEN_ENV, AGENT_URL_ENV, run_by_agent
 from havn.textio import read_project_text
 
-SIGN_IN_HINT = "The running server has sign-in on: set HAVN_TOKEN to an API token."
+SIGN_IN_HINT = (
+    "The running server has sign-in on. Run the command as the user who started the server, or make a token "
+    "in the web UI under Settings > Tokens and set HAVN_TOKEN to it."
+)
 
 
 def agent_server() -> str:
@@ -75,12 +78,17 @@ def find(project_dir: Path) -> str | None:
     return base_url(*found) if found else None
 
 
-def headers(*, agent: bool | None = None) -> dict[str, str]:
+def headers(project_dir: Path, *, agent: bool | None = None) -> dict[str, str]:
     """What to send with a request. ``agent`` says who asks; None: whoever runs this process."""
+    from havn.engine import server_key
+
     out = {"Content-Type": "application/json"}
     if run_by_agent() if agent is None else agent:
         out[AGENT_HEADER] = "1"
-    token = os.environ.get(AGENT_TOKEN_ENV, "") if run_by_agent() else os.environ.get("HAVN_TOKEN", "")
+    if run_by_agent():
+        token = os.environ.get(AGENT_TOKEN_ENV, "")
+    else:
+        token = os.environ.get("HAVN_TOKEN", "") or server_key.read(project_dir)
     if token:
         out["Authorization"] = f"Bearer {token}"
     return out

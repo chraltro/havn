@@ -27,7 +27,8 @@ def test_the_rules_are_there_when_the_first_visitor_comes(project, monkeypatch):
     monkeypatch.setattr(catalog, "compute_snapshot", lambda *a, **k: asked.append(a) or real(*a, **k))
     warm.warm_up()
     warm.warm_up()
-    assert len(asked) == 2  # one for each view
+    # Once each: the simple view, a link into it, and the engineer view.
+    assert len(asked) == 3
 
 
 def test_a_project_without_a_warehouse_is_left_without_one(project):

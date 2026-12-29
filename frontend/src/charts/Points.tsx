@@ -3,7 +3,7 @@ import { cartesian, References, scaleFor, without } from "./Cartesian";
 import type { Drawing, Key } from "./Frame";
 import { cut, gridStyle, height as heightIn, nearest, roles, Values, wide, widest, type Box, type Input } from "./plot";
 import type { Scale } from "./scale";
-import { named } from "./style";
+import { named, topOf } from "./style";
 import { word } from "./words";
 
 /*
@@ -32,8 +32,8 @@ function plane(input: Input, width: number, height: number, dots: Dot[], xName: 
   const { config, text, num } = input;
   const xs: Scale = scaleFor(dots.map((d) => d.x), without(config), width * 0.6, false);
   const ys: Scale = scaleFor(dots.map((d) => d.y), config, height, false);
-  const xLabels = xs.ticks.map((v) => num.axis(v, xs.step));
-  const yLabels = ys.ticks.map((v) => num.axis(v, ys.step));
+  const xLabels = xs.ticks.map((v) => num.axis(v, xs.step, topOf(xs.ticks)));
+  const yLabels = ys.ticks.map((v) => num.axis(v, ys.step, topOf(ys.ticks)));
   const left = config.hideYLabels ? 2 : Math.ceil(widest(yLabels, text)) + 12;
   const top = Math.ceil(text * 2.2);
   const right = Math.ceil(wide(xLabels[xLabels.length - 1], text) / 2) + 2;
@@ -113,7 +113,7 @@ export function bubble(input: Input, width: number, height: number): Drawing | s
   const { columns, rows, num, locale } = input;
   const { numeric, other } = roles(input);
   if (numeric.length < 3) return numeric.length === 2 ? scatter({ ...input, x: numeric[0], y: [numeric[1]] }, width, height) : word(locale, "need", { what: word(locale, "need_three") });
-  const [xi, yi, si] = numeric;
+  const [xi, yi, si] = input.y.length === 2 && ![input.x, ...input.y].some((i) => !numeric.includes(i)) && input.y[0] !== input.x && input.y[1] !== input.x ? [input.x, ...input.y] : numeric;
   const label = other[0] ?? numeric[3];
   const color = input.paint([columns[yi]])(columns[yi]);
   const all: Dot[] = rows.flatMap((r) => {

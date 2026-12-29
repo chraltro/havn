@@ -12,6 +12,7 @@ from .jobs import (
     match_job,
     save_job,
     _find_job as _find_job,
+    point_after_at,
 )
 from .plan import (
     ExecutionPlan,
@@ -21,6 +22,8 @@ from .plan import (
     _parse_selector as _parse_selector,
 )
 from .schedules import (
+    after_problem,
+    after_which,
     get_earliest_next_run,
     get_next_run,
     is_interval_schedule,
@@ -40,6 +43,8 @@ __all__ = [
     "discover_jobs",
     "ensure_job_runs_table",
     "execute_job",
+    "after_problem",
+    "after_which",
     "get_earliest_next_run",
     "get_next_run",
     "is_interval_schedule",
@@ -47,6 +52,7 @@ __all__ = [
     "mark_stale_runs_failed",
     "match_job",
     "parse_interval",
+    "point_after_at",
     "preview_plan",
     "resolve_execution_plan",
     "run_after_job",

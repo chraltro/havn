@@ -1,8 +1,13 @@
-import React, { useState, useEffect, useRef } from "react";
+import { many } from "./plural";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
+import { clockText } from "./timeAgo";
+import RunningNow from "./RunningNow";
+import { plannedText, runName, startedText } from "./runOrigin";
+import Name, { FOLDS } from "./Name";
 
 const PAGE_SIZE = 50;
 
@@ -55,7 +60,12 @@ function statusIcon(status) {
   return "\u2013";
 }
 
-export default function HistoryPanel({ onOpenFile }) {
+/** Its job or stream, else what it touched ("gold.orders + 2 more"). */
+function runTitle(run) {
+  return run.name || run.target || runName(run);
+}
+
+export default function HistoryPanel({ onOpenFile, onNavigate }) {
   // Grouped runs view
   const [runs, setRuns] = useState([]);
   const [expandedRun, setExpandedRun] = useState(null);
@@ -115,8 +125,10 @@ export default function HistoryPanel({ onOpenFile }) {
     return () => window.removeEventListener("havn-data-changed", handler);
   }, []);
 
-  async function loadRuns() {
-    setLoading(true);
+  const runEnded = useCallback(() => { loadRuns(true); }, []);
+
+  async function loadRuns(quiet = false) {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const data = await api.getPipelineRuns(100);
@@ -202,10 +214,11 @@ export default function HistoryPanel({ onOpenFile }) {
   const filteredRuns = runs.filter((run) => {
     if (statusFilter === "success" && run.status !== "success") return false;
     if (statusFilter === "failed" && run.status !== "error" && run.status !== "failed") return false;
+    if (statusFilter === "cancelled" && run.status !== "cancelled") return false;
     if (targetFilter) {
-      // A run's label names only its first model; search every model it built.
+      // A run's label names only its job or first model; search every model it built, and who started it.
       const needle = targetFilter.toLowerCase();
-      const names = run.targets && run.targets.length ? run.targets : [run.target || ""];
+      const names = [run.name, startedText(run), ...(run.targets && run.targets.length ? run.targets : [run.target])];
       if (!names.some((n) => (n || "").toLowerCase().includes(needle))) return false;
     }
     return true;
@@ -215,6 +228,7 @@ export default function HistoryPanel({ onOpenFile }) {
   const filteredFlat = flatHistory.filter((row) => {
     if (statusFilter === "success" && row.status !== "success") return false;
     if (statusFilter === "failed" && row.status !== "error" && row.status !== "failed") return false;
+    if (statusFilter === "cancelled" && row.status !== "cancelled") return false;
     if (targetFilter && !(row.target || "").toLowerCase().includes(targetFilter.toLowerCase())) return false;
     return true;
   });
@@ -273,11 +287,12 @@ export default function HistoryPanel({ onOpenFile }) {
             <option value="all">All Statuses</option>
             <option value="success">Success</option>
             <option value="failed">Failed</option>
+            <option value="cancelled">Cancelled</option>
           </select>
           <input
             style={styles.filterInput}
-            placeholder="Search target..."
-            aria-label="Search target"
+            placeholder="Search job, target, person..."
+            aria-label="Search job, target or person"
             value={targetFilter}
             onChange={(e) => { setTargetFilter(e.target.value); setVisibleCount(PAGE_SIZE); }}
           />
@@ -294,8 +309,10 @@ export default function HistoryPanel({ onOpenFile }) {
         </div>
       </div>
 
+      <RunningNow empty={<div style={styles.idle}>Nothing is running now.</div>} onEnded={runEnded} />
+
       {/* Loading */}
-      {isLoading && <div style={styles.loadingMsg}><Waiting /></div>}
+      {isLoading && <div style={styles.loadingMsg}><Waiting label="Loading runs" /></div>}
 
       {/* Error */}
       {!isLoading && error && <div style={styles.errorMsg}>{error}</div>}
@@ -326,11 +343,12 @@ export default function HistoryPanel({ onOpenFile }) {
           <div className="havn-run-sort" style={styles.sortHeader}>
             {[
               { key: "run_type", label: "Type", flex: "0 0 80px" },
-              { key: "target", label: "Target", flex: "1 1 auto" },
-              { key: "model_count", label: "Models", flex: "0 0 70px" },
+              { key: "called", label: "Job or target", flex: "1 1 auto" },
+              { key: "started", label: "Started by", flex: "0 1 150px" },
+              { key: "model_count", label: "Steps", flex: "0 0 60px" },
               { key: "total_duration_ms", label: "Duration", flex: "0 0 70px" },
               { key: "status", label: "Status", flex: "0 0 80px" },
-              { key: "started_at", label: "Time", flex: "0 0 80px" },
+              { key: "started_at", label: "Started", flex: "0 0 190px" },
             ].map((col) => (
               <React.Fragment key={col.key}>
                 {/* Rows carry a 44px error-count cell before Time. Without
@@ -351,7 +369,7 @@ export default function HistoryPanel({ onOpenFile }) {
               </React.Fragment>
             ))}
           </div>
-          {sortItems(filteredRuns, sortKey, sortDir).map((run) => {
+          {sortItems(filteredRuns.map((r) => ({ ...r, called: runTitle(r), started: startedText(r) })), sortKey, sortDir).map((run) => {
             const isExpanded = expandedRun === run.pipeline_run_id;
             const hasErrors = run.error_count > 0;
 
@@ -368,8 +386,9 @@ export default function HistoryPanel({ onOpenFile }) {
                 >
                   <span style={styles.expandArrow} aria-hidden="true">{isExpanded ? "\u25BC" : "\u25B6"}</span>
                   <span style={styles.runTypeBadge}>{run.run_type}</span>
-                  <span style={styles.runTarget} title={run.target || undefined}>{run.target || ""}</span>
-                  <span style={styles.runModels}>{run.model_count} model{run.model_count !== 1 ? "s" : ""}</span>
+                  <span style={styles.runTarget} title={run.name && run.target ? `${run.name}: ${run.target}` : run.called || undefined}><Name>{run.called}</Name></span>
+                  <span style={styles.runStarted} title={run.started || undefined}>{run.started}</span>
+                  <span style={styles.runModels}>{run.model_count} step{run.model_count !== 1 ? "s" : ""}</span>
                   <span style={styles.runDuration}>{formatDuration(run.total_duration_ms)}</span>
                   <span style={{
                     ...styles.statusBadge,
@@ -380,17 +399,25 @@ export default function HistoryPanel({ onOpenFile }) {
                   {/* Always rendered, so the columns line up whether or not
                       a run has errors. */}
                   <span style={styles.errorCount}>{hasErrors ? `${run.error_count} err` : ""}</span>
-                  <span
-                    style={styles.timeAgo}
-                    title={run.started_at ? run.started_at.slice(0, 19).replace("T", " ") : ""}
-                  >{timeAgo(run.started_at)}</span>
+                  <span style={styles.startedAt} title={timeAgo(run.started_at)}>
+                    {clockText(run.started_at, true)}
+                    {run.planned_for && <span style={styles.planned}>{plannedText(run)}</span>}
+                  </span>
                 </div>
 
                 {/* Expanded detail */}
                 {isExpanded && (
                   <div style={styles.detailContainer}>
+                    {hasErrors && onNavigate && run.started_at && (
+                      <div style={styles.wayBack}>
+                        <button type="button" style={styles.wayBackBtn} onClick={() => onNavigate(`DAG:Rewind:${new Date(run.started_at).getTime()}`)}>
+                          Go back to before this run
+                        </button>
+                        <span>Shows the tables as they were, and you choose what to put back.</span>
+                      </div>
+                    )}
                     {!runDetail && !runDetailError && (
-                      <div style={{ padding: "8px 16px 8px 40px", color: "var(--havn-text-dim)", fontSize: "11px" }}><Waiting /></div>
+                      <div style={{ padding: "8px 16px 8px 40px", color: "var(--havn-text-dim)", fontSize: "11px" }}><Waiting label="Loading the run" /></div>
                     )}
                     {runDetailError && (
                       <div role="alert" style={{ padding: "8px 16px 8px 40px", color: "var(--havn-red)", fontSize: "11px" }}>
@@ -411,7 +438,7 @@ export default function HistoryPanel({ onOpenFile }) {
                       let durDelta = null;
                       let isNew = comp?.is_new || false;
 
-                      if (comp && !isNew) {
+                      if (comp && !isNew && rowSuccess) {
                         if (row.rows_affected != null && comp.prev_rows_affected != null) {
                           rowDelta = row.rows_affected - comp.prev_rows_affected;
                         }
@@ -431,7 +458,7 @@ export default function HistoryPanel({ onOpenFile }) {
                             onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.textDecoration = ""; }}
                             title={`Open ${row.target}`}
                           >
-                            {row.target}
+                            <Name>{row.target}</Name>
                           </span>
                           <span style={{
                             ...styles.detailStatus,
@@ -443,7 +470,7 @@ export default function HistoryPanel({ onOpenFile }) {
                             {formatDuration(row.duration_ms)}
                           </span>
                           <span style={styles.detailRows}>
-                            {row.rows_affected ? `${formatRows(row.rows_affected)} rows` : ""}
+                            {rowSuccess && row.rows_affected != null ? many(row.rows_affected, "row") : ""}
                           </span>
 
                           {/* Deltas */}
@@ -559,7 +586,7 @@ export default function HistoryPanel({ onOpenFile }) {
                             onMouseLeave={(e) => { e.currentTarget.style.color = "inherit"; e.currentTarget.style.textDecoration = ""; }}
                             title={`Open ${row.target}`}
                           >
-                            {row.target}
+                            <Name>{row.target}</Name>
                           </button>
                         ) : row.target}
                       </td>
@@ -571,15 +598,15 @@ export default function HistoryPanel({ onOpenFile }) {
                       </td>
                       <td
                         style={{ ...styles.td, color: "var(--havn-text-secondary)" }}
-                        title={row.started_at ? row.started_at.slice(0, 19).replace("T", " ") : ""}
+                        title={timeAgo(row.started_at)}
                       >
-                        {timeAgo(row.started_at)}
+                        {clockText(row.started_at, true)}
                       </td>
                       <td style={{ ...styles.td, textAlign: "right", fontFamily: "var(--havn-font-mono)" }}>
                         {formatDuration(row.duration_ms)}
                       </td>
                       <td style={{ ...styles.td, textAlign: "right", fontFamily: "var(--havn-font-mono)" }}>
-                        {formatRows(row.rows_affected)}
+                        {row.status === "success" && row.rows_affected === 0 ? "0" : formatRows(row.rows_affected)}
                       </td>
                       <td style={{ ...styles.td, color: "var(--havn-red)", maxWidth: "300px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={row.error || undefined}>
                         {row.error || ""}
@@ -646,21 +673,26 @@ const styles = {
   },
   expandArrow: { fontSize: "9px", color: "var(--havn-text-dim)", width: "12px", flexShrink: 0 },
   runTypeBadge: { flex: "0 0 80px", background: "var(--havn-btn-bg)", padding: "2px 8px", borderRadius: "var(--havn-radius)", fontSize: "11px", fontWeight: 500, textTransform: "capitalize", boxSizing: "border-box" },
-  runTarget: { flex: "1 1 auto", fontFamily: "var(--havn-font-mono)", fontWeight: 500, color: "var(--havn-text)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  runModels: { flex: "0 0 70px", color: "var(--havn-text-secondary)", fontSize: "11px", whiteSpace: "nowrap" },
+  runTarget: { flex: "1 1 auto", fontFamily: "var(--havn-font-mono)", fontWeight: 500, color: "var(--havn-text)", ...FOLDS },
+  runStarted: { flex: "0 1 150px", color: "var(--havn-text-secondary)", fontSize: "11px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  runModels: { flex: "0 0 60px", color: "var(--havn-text-secondary)", fontSize: "11px", whiteSpace: "nowrap" },
   runDuration: { flex: "0 0 70px", fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)", fontSize: "11px" },
   statusBadge: { flex: "0 0 80px", padding: "2px 8px", borderRadius: "var(--havn-radius)", fontSize: "11px", fontWeight: 600, whiteSpace: "nowrap", boxSizing: "border-box" },
   errorCount: { fontSize: "11px", color: "var(--havn-red)", fontWeight: 600, flexShrink: 0, width: "44px" },
-  timeAgo: { flex: "0 0 80px", textAlign: "right", color: "var(--havn-text-dim)", fontSize: "11px", whiteSpace: "nowrap" },
+  startedAt: { flex: "0 0 190px", color: "var(--havn-text-secondary)", fontSize: "11px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" },
+  planned: { display: "block", color: "var(--havn-text-dim)" },
+  idle: { padding: "7px 12px", fontSize: "11px", color: "var(--havn-text-dim)", borderBottom: "1px solid var(--havn-border)" },
 
   // Expanded detail rows
+  wayBack: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 12px 4px 28px", fontSize: 12, color: "var(--havn-text-secondary)" },
+  wayBackBtn: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", cursor: "pointer", fontSize: 12, fontWeight: 500 },
   detailContainer: { background: "color-mix(in srgb, var(--havn-bg-tertiary) 50%, transparent)", borderBottom: "1px solid var(--havn-border)" },
   detailRow: {
     display: "flex", alignItems: "center", gap: "8px", padding: "5px 12px 5px 28px",
     fontSize: "12px",
   },
   treeLine: { color: "var(--havn-text-dim)", fontFamily: "var(--havn-font-mono)", fontSize: "12px", width: "14px", flexShrink: 0 },
-  detailTarget: { fontFamily: "var(--havn-font-mono)", fontWeight: 500, cursor: "pointer", transition: "color 0.15s", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  detailTarget: { fontFamily: "var(--havn-font-mono)", fontWeight: 500, cursor: "pointer", transition: "color 0.15s", ...FOLDS },
   detailStatus: { fontSize: "12px", flexShrink: 0, width: "14px", textAlign: "center" },
   detailDuration: { fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)", fontSize: "11px", flexShrink: 0, minWidth: "40px" },
   detailRows: { fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)", fontSize: "11px", flexShrink: 0, minWidth: "60px" },

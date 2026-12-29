@@ -20,6 +20,17 @@ export function formatAbsolute(dateStr) {
   });
 }
 
+/** `iso` on the clock of `zone`, so that it reads like the schedule does. */
+export function onItsClock(iso, zone) {
+  if (!iso) return null;
+  const look = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  try {
+    return new Date(iso).toLocaleString("en-GB", zone && !zone.startsWith("server") ? { ...look, timeZone: zone } : look);
+  } catch {
+    return new Date(iso).toLocaleString("en-GB", look);
+  }
+}
+
 export function formatIn(dateStr) {
   if (!dateStr) return "";
   const then = new Date(dateStr).getTime();

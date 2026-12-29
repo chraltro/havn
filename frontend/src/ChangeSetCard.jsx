@@ -1,5 +1,8 @@
+import { many } from "./plural";
 import React, { useState, useEffect } from "react";
+import { sayChanged } from "./changedRows";
 import { api } from "./api";
+import ChangedFiles from "./ChangedFiles";
 import { clickable } from "./a11y";
 
 /*
@@ -33,7 +36,7 @@ function detailText(d) {
   if (d.contract) return `${d.contract} (${d.where}): ${d.passed ? "pass" : d.error || (d.results || []).filter((r) => !r.passed).map((r) => `${r.expression}: ${r.detail}`).join("; ")}`;
   if (d.expression) return `${d.model}: ${d.expression} ${d.passed ? "passed" : `failed: ${d.detail}`}`;
   if (d.status && d.name) return `${d.model} · ${d.name}: ${d.status}${d.message ? ` (${d.message})` : ""}`;
-  if (d.status) return `${d.model}: ${d.status}${d.error ? ` (${d.error})` : d.rows != null ? ` (${d.rows} rows)` : ""}`;
+  if (d.status) return `${d.model}: ${d.status}${d.error ? ` (${d.error})` : d.rows != null ? ` (${many(d.rows, "row")})` : ""}`;
   return JSON.stringify(d);
 }
 
@@ -60,6 +63,27 @@ function Check({ check }) {
           {details.slice(0, 12).map((d, i) => <li key={i}>{detailText(d)}</li>)}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** The lines that applying writes, read from the server when asked for. */
+function Lines({ id }) {
+  const [open, setOpen] = useState(false);
+  const [files, setFiles] = useState(null);
+  const [error, setError] = useState(null);
+  const toggle = () => {
+    setOpen(!open);
+    if (open || files) return;
+    setError(null);
+    api.getChangeSet(id).then((cs) => setFiles(cs.changes || [])).catch((e) => setError(e.message || "Request failed"));
+  };
+  return (
+    <div>
+      <button type="button" style={st.fileLink} aria-expanded={open} onClick={toggle}>{open ? "Hide the lines" : "Show the lines"}</button>
+      {open && error && <div style={st.err}>Could not load the lines: {error}</div>}
+      {/* The card is as narrow as the agent's column, so always one column. */}
+      {open && files && <div style={{ marginTop: 6 }}><ChangedFiles files={files} layout={{ split: false }} /></div>}
     </div>
   );
 }
@@ -117,13 +141,14 @@ export default function ChangeSetCard({ changeset, onChanged, onOpenFile, showCo
         {(cs.files || []).map((f) => (
           <div key={f.path} style={st.file}>
             <span style={st.action}>{f.action}</span>
-            <button style={st.fileLink} onClick={() => onOpenFile?.(f.path)} disabled={f.action === "delete"}>{f.path}</button>
+            <button style={st.fileLink} onClick={() => onOpenFile?.(f.path)} disabled={f.action === "delete"} title="Open the file as it is now">{f.path}</button>
           </div>
         ))}
         {(cs.ignored || []).map((p) => (
           <div key={p} style={{ ...st.file, ...st.dim }}>not carried over: {p}</div>
         ))}
       </div>
+      {(cs.files || []).length > 0 && <Lines key={cs.revision} id={cs.id} />}
       {(report.checks || []).map((c) => <Check key={c.name} check={c} />)}
       {(report.diffs || []).length > 0 && (
         <div style={st.diffs}>
@@ -134,10 +159,11 @@ export default function ChangeSetCard({ changeset, onChanged, onOpenFile, showCo
                 : d.error ? <span style={{ color: "var(--havn-red)" }}>{d.error}</span>
                 : (
                   <span style={st.dim}>
-                    {d.is_new ? "new, " : ""}{d.total_before} → {d.total_after} rows
+                    {d.is_new ? "new, " : ""}{d.total_before} → {many(d.total_after, "row")}
                     <span style={{ color: "var(--havn-green)" }}> +{d.added}</span>
                     <span style={{ color: "var(--havn-red)" }}> −{d.removed}</span>
                     {d.modified ? <span style={{ color: "var(--havn-yellow)" }}> ~{d.modified}</span> : null}
+                    {d.changed_columns?.length ? ` · changed in ${sayChanged(d.changed_columns)}` : ""}
                     {d.schema_changes?.length ? ` · ${d.schema_changes.map((s) => `${s.change_type} ${s.column}`).join(", ")}` : ""}
                   </span>
                 )}

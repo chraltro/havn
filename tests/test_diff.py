@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import duckdb
+import pytest
 
 from havn.engine.database import ensure_meta_table
 from havn.engine.diff import (
@@ -779,3 +780,114 @@ def test_snapshot_sees_change_that_moves_a_separator(tmp_path):
     versions = conn.execute("SELECT count(*) FROM silver.c_hist").fetchone()[0]
     conn.close()
     assert versions == 2
+
+
+def _chain(tmp_path):
+    from havn.engine.transform import run_transform
+
+    (tmp_path / "project.yml").write_text("name: t\n")
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    conn.execute("CREATE SCHEMA landing")
+    conn.execute("CREATE TABLE landing.pay AS SELECT i AS id, 100 AS amount FROM range(3) r(i)")
+    head = "@config materialized=table\n"
+    _create_model(tmp_path, "silver", "pay", head + "SELECT id, amount FROM landing.pay\n")
+    _create_model(tmp_path, "silver", "half", "@config materialized=ephemeral\nSELECT id, amount / 2 AS amount FROM silver.pay\n")
+    _create_model(tmp_path, "gold", "total", head + "SELECT sum(amount) AS amount FROM silver.pay\n")
+    _create_model(tmp_path, "gold", "half_total", head + "SELECT sum(amount) AS amount FROM silver.half\n")
+    _create_model(tmp_path, "gold", "ids", head + "SELECT count(id) AS n FROM silver.pay\n")
+    _create_model(tmp_path, "gold", "other", head + "SELECT 1 AS n\n")
+    run_transform(conn, tmp_path / "transform", project_dir=tmp_path)
+    _create_model(tmp_path, "silver", "pay", head + "SELECT id, amount * 2 AS amount FROM landing.pay\n")
+    return conn, tmp_path / "transform"
+
+
+def test_a_table_below_the_change_is_compared_with_the_changed_rows(tmp_path):
+    from havn.engine.diff import diff_models
+
+    conn, transform = _chain(tmp_path)
+    by = {r.model: r for r in diff_models(conn, transform, mode="changed")}
+    assert by["silver.pay"].added == 3 and by["silver.pay"].because == []
+    assert (by["gold.total"].added, by["gold.total"].because) == (1, ["silver.pay"])
+    assert by["gold.total"].sample_added == [{"amount": 600}]
+    assert by["gold.half_total"].sample_added == [{"amount": 300.0}]
+    # Below the change, and its own number does not move.
+    assert (by["gold.ids"].added, by["gold.ids"].skipped) == (0, False)
+    assert by["gold.other"].skipped
+    # One model asked for by name answers the same, and nothing is left behind or built.
+    (only,) = diff_models(conn, transform, targets=["gold.total"], mode="single")
+    assert only.sample_added == [{"amount": 600}]
+    assert conn.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name LIKE '_havn_diff%'").fetchone()[0] == 0
+    assert conn.execute("SELECT amount FROM gold.total").fetchone()[0] == 300
+
+
+def test_a_table_below_a_change_that_fails_is_not_called_unchanged(tmp_path):
+    from havn.engine.diff import diff_models
+
+    conn, transform = _chain(tmp_path)
+    _create_model(tmp_path, "silver", "pay", "@config materialized=table\nSELECT nope FROM landing.pay\n")
+    by = {r.model: r for r in diff_models(conn, transform, mode="changed")}
+    assert "silver.pay cannot be built" in by["gold.total"].error
+
+
+def _pay(rows):
+    return "SELECT * FROM (VALUES " + ", ".join(map(str, rows)) + ") t(employee, month, cost, name)"
+
+
+def test_a_change_in_one_column_is_told_as_that(tmp_path):
+    """What the model says tells its rows apart pairs them, and a row of numbers as text is not a change."""
+    conn = _setup_db(tmp_path)
+    conn.execute(f"CREATE TABLE gold.pay AS {_pay([(1, 1, 10.0, 'a'), (1, 2, 20.0, 'a'), (2, 1, 30.0, 'b')])}")
+    r = diff_model(conn, _pay([(1, 1, 12.0, "a"), (1, 2, 24.0, "c"), (3, 1, 30.0, "b")]), "gold", "pay", primary_key=["Employee", "month"])
+    assert (r.added, r.removed, r.modified) == (1, 1, 2)
+    assert r.changed_columns == [{"column": "cost", "rows": 2}, {"column": "name", "rows": 1}]
+    assert [list(x) for x in r.sample_modified][0] == ["employee", "month", "cost", "name"]
+    assert sorted(b["cost"] for b in r.sample_before) in ([10.0, 20.0], ["10.0", "20.0"])
+    assert [x["employee"] for x in r.sample_added] == [3] and [x["employee"] for x in r.sample_removed] == [2]
+    assert (r.primary_key, r.key_problem) == (["employee", "month"], None)
+
+
+def test_a_key_that_is_not_unique_is_not_used_and_that_is_said(tmp_path):
+    conn = _setup_db(tmp_path)
+    conn.execute(f"CREATE TABLE gold.pay AS {_pay([(1, 1, 10.0, 'a'), (1, 2, 20.0, 'a')])}")
+    r = diff_model(conn, _pay([(1, 1, 12.0, "a"), (1, 2, 20.0, "a")]), "gold", "pay", primary_key=["employee"])
+    assert (r.added, r.removed, r.modified) == (1, 1, 0)
+    assert r.key_problem == "The key employee is not unique"
+    r = diff_model(conn, "SELECT 1 AS person, 1 AS month, 12.0 AS cost", "gold", "pay", primary_key=["employee"])
+    assert r.key_problem == "The key employee is not in both versions"
+
+
+@pytest.mark.parametrize("said, key", [
+    ("@grain employee_id, month_start", ["employee_id", "month_start"]),
+    ("@config materialized=incremental, unique_key=id", ["id"]),
+    ("@assert row_count > 0\n@assert unique(order_id)", ["order_id"]),
+    ("-- havn:primary_key = a\n@grain b", ["a"]),
+    ("@assert row_count > 0", None),
+])
+def test_the_key_is_what_the_model_promises(tmp_path, said, key):
+    from havn.engine.diff import model_key
+    from havn.engine.transform import discover_models
+
+    (tmp_path / "transform" / "gold").mkdir(parents=True)
+    (tmp_path / "transform" / "gold" / "pay.sql").write_text(f"{said}\n\nSELECT 1 AS id\n")
+    (model,) = discover_models(tmp_path / "transform")
+    assert model_key(model) == key
+
+
+def test_changed_rows_are_printed_with_what_they_were():
+    from havn.engine.diff_words import before_and_after, say_changed
+
+    assert before_and_after([{"id": 1, "cost": 12, "name": "a"}], [{"cost": 10}]) == [{"id": 1, "cost (before)": 10, "cost": 12, "name": "a"}]
+    assert say_changed([{"column": c, "rows": 1174} for c in "abcde"]) == "a (1,174), b (1,174), c (1,174), d (1,174), 1 more"
+
+
+def test_what_a_column_held_before_is_masked_as_the_column_is(tmp_path):
+    from havn.engine.changesets.service import mask_report
+    from havn.engine.masking import create_policy
+
+    conn = _setup_db(tmp_path)
+    conn.execute("CREATE TABLE gold.pay AS SELECT 1 AS id, 50000 AS cost")
+    create_policy(conn, schema_name="gold", table_name="pay", column_name="cost", method="redact")
+    r = diff_model(conn, "SELECT 1 AS id, 60000 AS cost", "gold", "pay", primary_key=["id"])
+    report = {"diffs": [{"model": "gold.pay", "sample_modified": r.sample_modified, "sample_before": r.sample_before}]}
+    said = str(mask_report(report, "viewer", conn, tmp_path))
+    assert "50000" not in said and "60000" not in said

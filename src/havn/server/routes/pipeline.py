@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.clock import stamp
 from havn.server.deps import (
     PageLimit,
     DbConn,
@@ -16,6 +17,7 @@ from havn.server.deps import (
     _checks_without_details,
     _counts_withheld,
     _details_withheld,
+    DbConnReadOnlyOptional,
     _get_config,
     _get_project_dir,
     _is_governed,
@@ -23,6 +25,7 @@ from havn.server.deps import (
     _without_withheld_counts,
     ensure_meta_table,
 )
+from havn.engine.run_origin import RUN_KEY, with_origins
 from havn.engine.write_queue import cursor_for
 
 logger = logging.getLogger("havn.server")
@@ -58,17 +61,23 @@ class PipelineStartRequest(BaseModel):
 
 
 @contextmanager
-def exclusive_run(label: str):
-    """Hold the run gate for a blocking endpoint's run; HTTP 409 when busy."""
-    from havn.engine.run_gate import GateBusy, gate_for
+def exclusive_run(label: str, *, stoppable: bool = False):
+    """Hold the run gate for a blocking endpoint's run; HTTP 409 when busy.
 
-    taken = gate_for(_get_project_dir()).try_exclusive(label)
-    if isinstance(taken, GateBusy):
-        raise HTTPException(409, taken.message)
-    try:
-        yield
-    finally:
-        taken.release()
+    ``stoppable`` for a run that looks at its operation's ``cancel``
+    (:mod:`havn.engine.run_origin`), as a script does.
+    """
+    from havn.engine.run_gate import GateBusy, gate_for
+    from havn.engine.run_origin import started
+
+    with started() as origin:
+        taken = gate_for(_get_project_dir()).try_exclusive(label, origin=origin, stoppable=stoppable)
+        if isinstance(taken, GateBusy):
+            raise HTTPException(409, taken.message)
+        try:
+            yield
+        finally:
+            taken.release()
 
 
 def _busy_response(busy) -> dict:
@@ -111,7 +120,7 @@ def run_script_endpoint(
     if not script_path.exists():
         raise HTTPException(404, f"Script not found: {req.script_path}")
     script_type = "ingest" if "ingest" in req.script_path else "export"
-    with exclusive_run(f"script '{req.script_path}'"):
+    with exclusive_run(f"script '{req.script_path}'", stoppable=True):
         result = run_script(conn, script_path, script_type, force=req.force, run_as=user)
     from havn.engine.secrets import mask_output
 
@@ -177,6 +186,9 @@ _pipeline_cond = threading.Condition(_pipeline_lock)
 
 _STALE_TIMEOUT = 600  # 10 minutes
 
+#: Operations that look at the cancel flag while they run.
+_STOPPABLE = {"job", "script", "transform", "pipeline", "stream"}
+
 
 def _start_operation(operation: str, label: str, target_fn, args: tuple, *, gated: bool = True) -> dict:
     """Start a background operation. Returns status dict.
@@ -189,7 +201,9 @@ def _start_operation(operation: str, label: str, target_fn, args: tuple, *, gate
     the worker thread. ``_finish_operation`` gives the gate back.
     """
     from havn.engine.run_gate import GateBusy, gate_for
+    from havn.engine.run_origin import Origin, started, who
 
+    origin = Origin(by=who(), cancel=_cancel_flag)
     with _pipeline_cond:
         if _pipeline_state["running"]:
             return {
@@ -201,7 +215,8 @@ def _start_operation(operation: str, label: str, target_fn, args: tuple, *, gate
             }
         ticket = None
         if gated:
-            taken = gate_for(_get_project_dir()).try_exclusive(f"{operation} '{label}'")
+            taken = gate_for(_get_project_dir()).try_exclusive(
+                f"{operation} '{label.removeprefix('Job: ')}'", origin=origin, stoppable=operation in _STOPPABLE)
             if isinstance(taken, GateBusy):
                 return _busy_response(taken)
             ticket = taken
@@ -216,7 +231,11 @@ def _start_operation(operation: str, label: str, target_fn, args: tuple, *, gate
         _pipeline_state["finished"] = False
         _pipeline_cond.notify_all()
 
-    t = threading.Thread(target=target_fn, args=args, daemon=True)
+    def run() -> None:
+        with started(origin):
+            target_fn(*args)
+
+    t = threading.Thread(target=run, daemon=True)
     try:
         t.start()
     except BaseException:
@@ -238,11 +257,10 @@ def _finish_operation():
 
     An operation that held the run gate wrote to the warehouse: it is
     checkpointed while the gate is still held, so no scheduled run can be
-    mid-transaction. One that did not (lint) is not: FORCE CHECKPOINT does
-    not abort an open transaction, but with uncommitted catalog changes in
-    one (a scheduled run creating tables) it waits for that transaction to
-    end, and the finished lint would show as running until then (measured
-    on DuckDB 1.5 and 2.0).
+    mid-transaction. One that did not (lint) is not. DuckDB refuses the
+    checkpoint while anything else runs, and the periodic one (app.py) does
+    it later. FORCE CHECKPOINT would wait for the longest query of anybody,
+    and nothing else could start meanwhile (measured on DuckDB 1.5 and 2.0).
     """
     with _pipeline_cond:
         held = _pipeline_state.get("gate_ticket") is not None
@@ -256,7 +274,7 @@ def _finish_operation():
             # waiting for it.
             cur = cursor_for(_get_shared_conn())
             try:
-                cur.execute("FORCE CHECKPOINT")
+                cur.execute("CHECKPOINT")
             finally:
                 cur.close()
         except Exception:
@@ -932,7 +950,7 @@ def run_stream_endpoint(
     from havn.engine.stream_runner import run_stream
     from havn.server.deps import _get_shared_conn
 
-    with exclusive_run(f"stream '{stream_name}'"):
+    with exclusive_run(f"stream '{stream_name}'", stoppable=True):
         result = run_stream(
             config, _get_project_dir(), stream_name, force=force, trigger="ui",
             conn=_get_shared_conn(), user=user,
@@ -990,7 +1008,7 @@ def get_history(request: Request, conn: DbConn, limit: PageLimit = 50, skipped: 
             "run_type": r[1],
             "target": r[2],
             "status": r[3],
-            "started_at": str(r[4]) if r[4] else None,
+            "started_at": stamp(r[4]),
             "duration_ms": r[5],
             "rows_affected": r[6],
             "error": r[7],
@@ -1012,13 +1030,13 @@ def _run_label(first: str | None, targets: list[str] | None) -> str | None:
 
 @router.get("/api/history/runs")
 def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> list[dict]:
-    """Get pipeline runs grouped by pipeline_run_id."""
+    """The runs, each with what started it, who, and when it was planned (:mod:`havn.engine.run_origin`)."""
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
-        """
+        f"""
         SELECT
-            pipeline_run_id,
+            {RUN_KEY} AS run_key,
             -- A run of more than one kind of step is a pipeline run: MIN() over
             -- the names called it "export", the first in the alphabet.
             CASE WHEN COUNT(DISTINCT run_type) > 1 THEN 'pipeline' ELSE MIN(run_type) END AS run_type,
@@ -1034,6 +1052,8 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> 
             CASE
                 WHEN SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END) > 0
                 THEN 'failed'
+                WHEN SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) > 0
+                THEN 'cancelled'
                 ELSE 'success'
             END AS status,
             -- Wall-clock time, not the sum of each model's time. The sum was
@@ -1048,21 +1068,21 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> 
             SUM(rows_affected) AS total_rows,
             list(DISTINCT target ORDER BY target) AS targets
         FROM _havn.run_log
-        WHERE pipeline_run_id IS NOT NULL
-        GROUP BY pipeline_run_id
+        WHERE run_key IS NOT NULL
+        GROUP BY run_key
         ORDER BY MIN(started_at) DESC
         LIMIT ?
         """,
         [limit],
     ).fetchall()
 
-    return _without_withheld_counts(user, conn, [
+    return _without_withheld_counts(user, conn, with_origins(conn, [
         {
             "pipeline_run_id": r[0],
             "run_type": r[1],
             "target": _run_label(r[2], r[11]),
             "targets": list(r[11] or []),
-            "started_at": str(r[3]) if r[3] else None,
+            "started_at": stamp(r[3]),
             "status": r[4],
             "total_duration_ms": r[5],
             "model_count": r[6],
@@ -1072,7 +1092,7 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> 
             "total_rows": r[10],
         }
         for r in rows
-    ], name=None, counts=("total_rows",))
+    ], user), name=None, counts=("total_rows",))
 
 
 @router.get("/api/history/runs/{pipeline_run_id}")
@@ -1081,10 +1101,10 @@ def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
-        """
+        f"""
         SELECT run_id, run_type, target, status, started_at, duration_ms, rows_affected, error
         FROM _havn.run_log
-        WHERE pipeline_run_id = ?
+        WHERE {RUN_KEY} = ?
         ORDER BY started_at ASC
         """,
         [pipeline_run_id],
@@ -1096,7 +1116,7 @@ def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn
             "run_type": r[1],
             "target": r[2],
             "status": r[3],
-            "started_at": str(r[4]) if r[4] else None,
+            "started_at": stamp(r[4]),
             "duration_ms": r[5],
             "rows_affected": r[6],
             "error": r[7],
@@ -1107,7 +1127,11 @@ def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn
 
 @router.get("/api/history/runs/{pipeline_run_id}/comparison")
 def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> dict:
-    """Compare a pipeline run with the previous run of the same type."""
+    """Compare each target of a run with the last time it was built, whichever run that was.
+
+    Comparing with the run just before called a table new, or grown from
+    nothing, when that run had failed or had not built it.
+    """
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
 
@@ -1170,11 +1194,27 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
         r[0]: {"duration_ms": r[1], "rows_affected": r[2], "status": r[3]}
         for r in prev_models
     }
+    last_built = {
+        r[0]: {"duration_ms": r[1], "rows_affected": r[2], "status": "success"}
+        for r in conn.execute(
+            """
+            SELECT target, arg_max(duration_ms, started_at),
+                   -- arg_max skips NULL, and the count of a view is NULL.
+                   arg_max({'rows': rows_affected}, started_at)['rows']
+            FROM _havn.run_log
+            WHERE status = 'success' AND started_at < ? AND run_type = ?
+              AND pipeline_run_id IS DISTINCT FROM ?
+              AND target IN (SELECT target FROM _havn.run_log WHERE pipeline_run_id = ?)
+            GROUP BY target
+            """,
+            [current[2], current[0], pipeline_run_id, pipeline_run_id],
+        ).fetchall()
+    }
 
     comparisons = []
     for m in current_models:
         target = m[0]
-        prev_data = prev_map.get(target)
+        prev_data = last_built.get(target)
         comparisons.append({
             "target": target,
             "duration_ms": m[1],
@@ -1183,7 +1223,7 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
             "prev_duration_ms": prev_data["duration_ms"] if prev_data else None,
             "prev_rows_affected": prev_data["rows_affected"] if prev_data else None,
             "prev_status": prev_data["status"] if prev_data else None,
-            "is_new": prev_data is None,
+            "is_new": prev_data is None and m[3] == "success",
         })
 
     # Check for removed models (in prev but not in current)
@@ -1213,9 +1253,31 @@ def get_scheduler_status(request: Request) -> dict:
     """Get scheduler status and scheduled streams."""
     _require_permission(request, "read")
     from havn.engine.scheduler import get_scheduled_streams
+    from havn.engine.starts import zone_text
 
     streams = get_scheduled_streams(_get_project_dir())
-    return {"scheduled_streams": streams}
+    return {"scheduled_streams": streams, "timezone": zone_text(_get_config().scheduler.timezone)}
+
+
+@router.get("/api/scheduler/starts")
+def get_everything_that_starts(request: Request, conn: DbConnReadOnlyOptional) -> dict:
+    """Everything in the project that starts by itself: streams, jobs, reports, backup, live models."""
+    user = _require_permission(request, "read")
+    from havn.engine.auth import has_permission
+    from havn.engine.schedule_cover import standing_still
+    from havn.engine.starts import everything_that_starts
+    from havn.server import nightly_backup
+    from havn.server.routes import live
+
+    runner = live._runner
+    found = everything_that_starts(
+        _get_project_dir(), _get_config(), conn,
+        reports=has_permission(user["role"], "write"),
+        backup=nightly_backup.status(),
+        live=sorted(m.full_name for m in live._models() if m.live),
+        live_running=runner is not None and runner.running,
+    )
+    return {**found, "standing_still": standing_still(_get_project_dir(), _get_config(), conn)}
 
 
 @router.get("/api/scheduler/history")

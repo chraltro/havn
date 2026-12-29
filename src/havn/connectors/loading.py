@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
-from havn.engine.csv_reader import csv_problem, csv_reader, engine_errors
+from havn.engine.csv_reader import csv_problem, csv_rows, engine_errors
 from havn.engine.secrets import redact
 
 _NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
@@ -161,9 +161,13 @@ def write_rows(
 
 
 def write_csv(db: Any, path: str, schema: str, table: str, **how: Any) -> int:
-    """:func:`write_rows` for a CSV file. Raises ValueError with what is wrong with the file."""
+    """:func:`write_rows` for a CSV file. Raises ValueError with what is wrong with the file.
+
+    A column that is text in the table already stays text, since models may count on it.
+    """
+    text = tuple(name for name, kind in columns_of(db, schema, table).items() if kind == "VARCHAR")
     try:
-        return write_rows(db, f"SELECT * FROM {csv_reader(db, path)}", schema, table, **how)
+        return write_rows(db, csv_rows(db, path, text=text), schema, table, **how)
     except engine_errors() as e:
         raise ValueError(csv_problem(e)) from e
 

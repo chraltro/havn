@@ -31,8 +31,8 @@ def warm_up() -> None:
     conns = get_db_readonly()
     try:
         conn = next(conns)
-        for simple_view in (True, False):
-            catalog.get_snapshot(conn, project_dir, simple_view=simple_view)
+        for simple_view, on_page in ((True, True), (True, False), (False, False)):
+            catalog.get_snapshot(conn, project_dir, simple_view=simple_view, on_page=on_page)
     except Exception as e:
         logger.debug("The rules were not read ahead: %s", e)
     finally:

@@ -9,7 +9,7 @@ describe("a table as a CSV file", () => {
   });
 
   it("has a name every browser keeps", () => {
-    expect(fileName("Salg / øst")).toBe("Salg ost.csv");
+    expect(fileName("Salg / øst")).toBe("Salg øst.csv");
     expect(fileName("Salg", "json")).toBe("Salg.json");
   });
 });

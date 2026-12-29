@@ -94,7 +94,7 @@ A value that is not in the list for `materialized`, `incremental_strategy`, `on_
 
 `live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models.md).
 
-Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` on a table does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment, and uses `unique_key` only for Python models; snapshots require `unique_key`.
+Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` on a table does not change how it is built. `havn diff` finds changed rows by it, by `@grain`, or by a `-- havn:primary_key = col` comment; snapshots require `unique_key`.
 
 `tags` labels a model for the `tag:` selector:
 
@@ -332,6 +332,8 @@ The operators combine with wildcards and methods: `+gold.*`, `tag:daily+`,
 | `config.unique_key:customer_id` | ... including the incremental settings |
 | `package:crm` | models that came from the installed [package](packages.md) `crm` |
 | `package:` | the project's own models, without any package's |
+| `source:landing.orders` | models that read a table no model builds, such as one a connector loads |
+| `source:landing.orders+` | ... plus everything downstream of them |
 | `state:modified` | models whose SQL or upstream hash changed since the last run |
 | `state:modified+` | ... plus everything downstream of them |
 
@@ -640,7 +642,7 @@ havn transform silver.dim_customer
 
 - **Replaying is free.** A run whose source has not changed writes nothing. A to B and back to A produces three versions, because coming back is a change like any other.
 - **Duplicate keys are refused before any write.** If the query returns a key more than once, the run fails, names the key, and leaves history exactly as it was. DuckDB's `UPDATE ... FROM` picks an arbitrary row when the source matches more than once, so the alternative is silently storing whichever version the scan reached first. The usual fix is a `QUALIFY row_number() OVER (PARTITION BY key ORDER BY ...) = 1` in the query.
-- **`--force` re-runs the merge; it never drops history.** Forcing a rebuild must not be a way to lose years of versions by accident. If you really do want to start over, drop the table: `havn query "DROP TABLE silver.dim_customer"`, then run the model again.
+- **`--force` re-runs the merge; it never drops history.** Forcing a rebuild must not be a way to lose years of versions by accident. If you really do want to start over, drop the table: **Drop...** under the table on the **Query** page (administrators), then run the model again.
 - **New source columns are appended**, `NULL` for every row already in history, exactly as an incremental model does it. A removed or retyped column is an error, because a snapshot cannot rewrite what it already wrote.
 - **`@assert`, `@grain` and profiling work** the same as for a `table` model; they run against the history table after the merge, so an assertion can talk about `is_current` directly.
 - **`incremental_filter` and `watermark` are rejected.** A snapshot has to read the source's current state in full: filtering the read would look exactly like a hard delete of every filtered-out row.

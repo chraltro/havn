@@ -1,4 +1,4 @@
-import { calendarDate, date, periodText, tickText, type Locale } from "./format";
+import { calendarDate, date, periodText, spelledDate, tickText, type Locale } from "./format";
 import { word } from "./words";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 
@@ -20,14 +20,20 @@ export interface Column {
   uniqueValues: number;
 }
 
-/** What each column holds, from the first hundred rows. */
-export function analyzeColumns(columns: string[], rows: Row[]): Column[] {
+/** What someone has said a column is to be read as, by its name. */
+export type ReadAs = Record<string, string> | null | undefined;
+
+/** What each column holds, from the first hundred rows, or what somebody has said it is. */
+export function analyzeColumns(columns: string[], rows: Row[], readAs?: ReadAs): Column[] {
   const sample = rows.slice(0, 100);
   return columns.map((name, index) => {
     const known = sample.map((r) => r[index]).filter((v) => v !== null && v !== undefined && v !== "");
     const most = known.length * 0.7;
-    const isNumeric = known.length > 0 && known.filter((v) => numberIn(typeof v === "string" ? v.trim() : v) !== null).length > most;
-    const isTemporal = known.length > 0 && known.filter(isDate).length > most;
+    const numbers = known.filter((v) => numberIn(typeof v === "string" ? v.trim() : v) !== null).length;
+    const dates = known.filter(isDate).length;
+    const said = readAs?.[name];
+    const isTemporal = said === "temporal" && dates ? true : said !== "category" && said !== "numeric" && known.length > 0 && dates > most;
+    const isNumeric = !isTemporal && (said === "numeric" && numbers ? true : said !== "category" && known.length > 0 && numbers > most);
     return { name, index, isNumeric, isTemporal, isText: !isNumeric && !isTemporal, uniqueValues: new Set(known).size };
   });
 }
@@ -60,6 +66,13 @@ export function plotted(columns: Column[]): { x: number; y: number[] } {
   return { x: 0, y: [numeric[0] ?? Math.min(1, columns.length - 1)] };
 }
 
+/** Where the column that somebody named stands. The query builder names a date column after how it is grouped: event_date_month. */
+export function placeOf(columns: string[], name?: string | null): number {
+  if (!name) return -1;
+  const exact = columns.indexOf(name);
+  return exact >= 0 ? exact : columns.findIndex((c) => c.startsWith(`${name}_`));
+}
+
 /** The charts that can draw a series per name. */
 const BY_NAME = new Set(["bar", "grouped", "hbar", "line", "area", "stacked", "stacked100", "stacked_area"]);
 
@@ -69,20 +82,22 @@ const AS_THEY_ARE = new Set(["pie", "donut", "treemap", "funnel", "waterfall", "
 /**
  * The encoding with the column that names a series filled in, where the widget says nothing of it and the rows can
  * only be read that way: a row per month and category would otherwise be drawn as one line that jumps between them.
+ * The names in `known` have been series here before, so a filter that leaves one of them does not make it something else.
  */
-export function splitBy<E extends { x?: string; y?: string; color?: string }>(type: string, columns: string[], rows: Row[], encoding?: E | null): E | null {
+export function splitBy<E extends { x?: string; y?: string; color?: string }>(type: string, columns: string[], rows: Row[], encoding?: E | null, readAs?: ReadAs, known?: string[] | null): E | null {
   const given = AS_THEY_ARE.has(type) ? null : (encoding ?? null);
   if (given?.color || !BY_NAME.has(type) || columns.length < 3) return given;
-  const cols = analyzeColumns(columns, rows);
-  const x = given?.x ? columns.indexOf(given.x) : plotted(cols).x;
+  const cols = analyzeColumns(columns, rows, readAs);
+  const x = given?.x ? placeOf(columns, given.x) : plotted(cols).x;
   const numbers = cols.filter((c) => c.isNumeric && c.index !== x);
-  const y = given?.y ? columns.indexOf(given.y) : numbers.length === 1 ? numbers[0].index : -1;
+  const y = given?.y ? placeOf(columns, given.y) : numbers.length === 1 ? numbers[0].index : -1;
   const names = cols.filter((c) => !c.isNumeric && c.index !== x && c.index !== y);
   if (x < 0 || y < 0 || names.length !== 1 || cols[x].isNumeric) return given;
   const color = names[0].index;
   const places = new Set(rows.map((r) => String(r[x])));
   const pairs = new Set(rows.map((r) => JSON.stringify([String(r[x]), String(r[color] ?? "")])));
-  if (places.size === rows.length || pairs.size < rows.length) return given;
+  const before = !!known?.length && rows.length > 0 && rows.every((r) => known.includes(String(r[color] ?? "")));
+  if ((places.size === rows.length && !before) || pairs.size < rows.length) return given;
   return { ...given, x: columns[x], y: columns[y], color: columns[color] } as E;
 }
 
@@ -94,12 +109,7 @@ const MANY = 8;
 /** One column per value of the `color` column. Null when the encoding does not fit the result. */
 export function pivotByColor(columns: string[], rows: Row[], encoding?: { x?: string; y?: string; color?: string } | null) {
   if (!encoding?.color) return null;
-  // The query builder names a date column after how it is grouped: event_date_month.
-  const find = (name?: string) => {
-    if (!name) return -1;
-    const exact = columns.indexOf(name);
-    return exact >= 0 ? exact : columns.findIndex((c) => c.startsWith(`${name}_`));
-  };
+  const find = (name?: string) => placeOf(columns, name);
   const color = find(encoding.color);
   if (color < 0) return null;
   const x = encoding.x ? find(encoding.x) : columns.findIndex((_, i) => i !== color);
@@ -138,14 +148,20 @@ export function grainOf(values: Cell[]): string {
 }
 
 const SAVED_FORMATS: Record<string, (l: Locale, d: Date) => string> = {
-  "YYYY-MM-DD": (_, d) => d.toISOString().slice(0, 10),
   "MMM DD": (l, d) => date(l, d, { day: "numeric", month: "short" }),
   "MMM YYYY": (l, d) => date(l, d, { month: "short", year: "numeric" }),
-  "DD/MM/YYYY": (_, d) => d.toISOString().slice(0, 10).split("-").reverse().join("/"),
-  "MM/DD/YYYY": (_, d) => d.toISOString().slice(0, 10).replace(/(\d+)-(\d+)-(\d+)/, "$2/$3/$1"),
-  YYYY: (_, d) => String(d.getUTCFullYear()),
   "Q YYYY": (_, d) => `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`,
 };
+
+/** How a date is written where somebody has chosen it, or null where nobody has. */
+export function dateWriter(locale: Locale, format: string | null | undefined): ((v: Cell) => string | null) | null {
+  if (!format || format === "auto") return null;
+  const write = SAVED_FORMATS[format] ?? ((l: Locale, d: Date) => spelledDate(l, d, format));
+  return (v) => {
+    const d = calendarDate(String(v ?? ""));
+    return d && write(locale, d);
+  };
+}
 
 export interface Along {
   /** The cells as they came, for whoever asks what was clicked. */
@@ -158,16 +174,28 @@ export interface Along {
   ordered: boolean;
 }
 
+/**
+ * Groups that carry a number to be sorted by ("1 Not yet due", "2 1–30 days", "3 31–60 days") without it.
+ * Only where every name has one, they count from 0 or 1, and the names are as many without them.
+ * `rest` is the name of what the others come to, which has none.
+ */
+export function withoutOrder(names: string[], rest?: string | null): string[] {
+  const found = new Map(names.filter((n) => n !== rest).map((n) => [n, /^(\d{1,2})[.):]?\s+(\S.*)$/.exec(n)]));
+  const marks = [...found.values()];
+  if (marks.length < 3 || marks.some((m) => !m)) return names;
+  const numbers = marks.map((m) => Number(m![1])).sort((a, b) => a - b);
+  const counts = numbers[0] < 2 && numbers.every((n, i) => n === numbers[0] + i);
+  if (!counts || new Set(marks.map((m) => m![2])).size < marks.length) return names;
+  return names.map((n) => found.get(n)?.[2] ?? n);
+}
+
 /** The column along the axis as text. */
-export function along(locale: Locale, column: Column | undefined, rows: Row[], config: ChartConfig, empty: string): Along {
+export function along(locale: Locale, column: Column | undefined, rows: Row[], config: ChartConfig, empty: string, rest?: string | null): Along {
   const raw = rows.map((r) => r[column?.index ?? 0]);
   if (column?.isTemporal) {
-    const saved = SAVED_FORMATS[config.dateFormat ?? ""];
+    const saved = dateWriter(locale, config.dateFormat);
     if (saved) {
-      const text = raw.map((v) => {
-        const d = calendarDate(String(v ?? ""));
-        return d ? saved(locale, d) : String(v ?? empty);
-      });
+      const text = raw.map((v) => saved(v) ?? String(v ?? empty));
       return { raw, full: text, tick: (i) => text[i], ordered: true };
     }
     const grain = grainOf(raw);
@@ -179,7 +207,9 @@ export function along(locale: Locale, column: Column | undefined, rows: Row[], c
       ordered: true,
     };
   }
-  const text = raw.map((v) => (v === null || v === undefined || v === "" ? empty : String(v)));
+  const own = withoutOrder(raw.filter((v) => v !== null && v !== undefined && v !== "").map(String), rest);
+  let k = 0;
+  const text = raw.map((v) => (v === null || v === undefined || v === "" ? empty : own[k++]));
   return { raw, full: text, tick: (i) => text[i], ordered: !!column?.isNumeric };
 }
 

@@ -25,6 +25,7 @@ Everything is read through :class:`.tiles.Reader`, so masks and row policies hol
 
 from __future__ import annotations
 
+import datetime as _dt
 import re
 from decimal import Decimal
 from typing import Any
@@ -38,6 +39,8 @@ COLOURS = 8
 MOST = 6
 #: Names along the axis of a chart that also splits them, when the question named no number.
 ALONG = 12
+#: A part of a stack that is less than this share of all of it is a thread nobody can follow.
+THREAD = 0.05
 #: Bars on an answer's own page, when the question named no number.
 BARS = 10
 #: Names in the rest that are listed when someone opens it, and the most numbers they may come to.
@@ -48,7 +51,8 @@ FAR_APART = 50
 #: Rows read to split an answer; more than this is no chart.
 READ = 100_000
 
-_PERCENT = re.compile(r"%|\bprosent|\bpercent|\bpct\b|_percent|_pct|_prosent", re.IGNORECASE)
+#: A name that says itself that the number is the highest, the lowest or an average.
+_EXTREME = re.compile(r"eldst|nyest|høyest|lavest|størst|minst|lengst|\bmaks|oldest|newest|latest|highest|lowest|largest|smallest|longest|\bmax|\bmin|snitt|average|\bavg|\bmean|\bper\b", re.IGNORECASE)
 #: Words of a number that counts something else than money. They have no unit to write after it.
 _COUNTED = re.compile(r"\b(antall|number of|count|dager|days|måneder|months)\b", re.IGNORECASE)
 
@@ -56,7 +60,7 @@ _COUNTED = re.compile(r"\b(antall|number of|count|dager|days|måneder|months)\b"
 def units_of(answer: dict, metrics: dict, locale: str) -> dict[str, str | None]:
     """What each of the answer's metrics counts: a unit, a blank for a plain count, None where nothing says it."""
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.plan import column_labels, unit
+    from havn.engine.wizard.plan import PERCENT, column_labels, unit
 
     named = [str(m) for m in (answer.get("spec") or {}).get("metrics") or []]
     given, labels, out = answer.get("units") or {}, column_labels(answer, locale), {}
@@ -64,7 +68,7 @@ def units_of(answer: dict, metrics: dict, locale: str) -> dict[str, str | None]:
         own = str(pick(given.get(name), locale) or "").strip() if isinstance(given, dict) else ""
         if not own and i == 0:
             own = unit(answer, locale) or ""
-        if not own and _PERCENT.search(f"{name} {labels.get(name.lower(), '')}"):
+        if not own and PERCENT.search(f"{name} {labels.get(name.lower(), '')}"):
             own = "%"
         if not own and (_is_count(metrics.get(name)) or _COUNTED.search(labels.get(name.lower(), ""))):
             own = " "
@@ -157,6 +161,85 @@ def figure_of(answer: dict, metrics: dict, total: int | None, drawn: dict | None
     return {"kind": "all", "count": total, "adds": adds}
 
 
+def asks_which(answer: dict) -> bool:
+    """Whether the question is which of the names it is ("the best seller", "what do we lose the most on").
+
+    The answer is then a name: the first in the answer's order, and what stands
+    large. All of them together is another number, and is said after it.
+    """
+    from havn.engine.ai.spec import QuerySpec
+
+    spec = QuerySpec.from_dict(answer["spec"])
+    first = next(iter(spec.order_by), None)
+    if len(spec.dimensions) != 1 or first is None or first.field != spec.metrics[0]:
+        return False
+    return asked_rows(answer) == 1 or first.direction == "asc" or bool(answer.get("drop"))
+
+
+def nature(metric: Any, answer: dict, locale: str) -> str | None:
+    """``"max"``, ``"min"`` or ``"avg"`` for a number that is the highest, the lowest or the average of its rows and not
+    all of them together, where its own name does not say so."""
+    from sqlglot import exp
+
+    from havn.engine.wizard import parts
+
+    if metric is None or _EXTREME.search(metric_label(metric.name, answer, locale)):
+        return None
+    tree = parts.expression(metric.measure)
+    found = parts.aggregates(tree) if tree is not None else []
+    for kind, word in ((exp.Max, "max"), (exp.Min, "min"), (exp.Avg, "avg")):
+        if found and all(isinstance(a, kind) for a in found):
+            return word
+    return None
+
+
+_PER_TIME = re.compile(r"\bper (dag|uke|måned|kvartal|år|day|week|month|quarter|year)\b|\b(daily|weekly|monthly|quarterly|yearly)\b|ved (måneds|kvartals|års)slutt|(month|quarter|year)[- ]end", re.IGNORECASE)
+_LAST = re.compile(r"\b(arg_max|max_by|last|last_value)\s*\(", re.IGNORECASE)
+
+
+def over_all(title: str, answer: dict, metrics: dict, name: str) -> str | None:
+    """What one number for several months is of them, where ``title`` says "per month": their ``sum``, all of them
+    taken as ``one``, such as a margin, or how things stood after the ``last``."""
+    if not _PER_TIME.search(title) or name not in metrics:
+        return None
+    return "last" if _LAST.search(metrics[name].measure) else "sum" if adds_up(answer, metrics, name) else "one"
+
+
+def stands_at(answer: dict, metric: Any, day: Any, grain: str | None) -> _dt.date | None:
+    """The day after ``grain`` from ``day``, for a number that is how things stood at the end of it, such as money in the bank."""
+    from havn.engine.wizard.periods import MONTHS_IN, add_months
+
+    if metric is None or grain not in MONTHS_IN or not day or not (answer.get("balance") or _LAST.search(metric.measure)):
+        return None
+    return add_months(_dt.date.fromisoformat(str(day)[:10]), MONTHS_IN[grain])
+
+
+def group_label(name: str, answer: dict, metrics: dict, locale: str) -> str:
+    """What a number is called where it stands for a whole group: one that is no sum says so."""
+    from havn.engine.wizard.copy import t
+
+    label, kind = metric_label(name, answer, locale), nature(metrics.get(name), answer, locale)
+    return t(f"figure.{kind}", locale, label=label) if kind else label
+
+
+def called(answer: dict, locale: str, metrics: dict | None = None) -> str | None:
+    """The first metric's own name, where the answer has several and its title does not say which one it is, or
+    where it is the highest or the lowest of its rows and nothing says so."""
+    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.plan import unit
+
+    named = [str(m) for m in (answer.get("spec") or {}).get("metrics") or []]
+    if metrics and named and nature(metrics.get(named[0]), answer, locale):
+        return group_label(named[0], answer, metrics, locale)
+    if len(named) < 2:
+        return None
+    # The unit stands after the number already.
+    said = metric_label(named[0], answer, locale).removesuffix(f"({unit(answer, locale)})").strip()
+    # "Tap" is not said by "taper penger", and "omsetning" is by "omsetningen".
+    title = str(pick(answer.get("title"), locale) or "")
+    return None if re.search(rf"(?<!\w){re.escape(said)}(en|et|n|a|s)?(?!\w)", title, re.IGNORECASE) else said
+
+
 def all_or_none(value: Any, answer: dict) -> str | None:
     """``"all"`` or ``"none"`` for a share that is the whole or nothing of it: 100 % looks like a number and says none."""
     from havn.engine.wizard.plan import bounds
@@ -167,7 +250,10 @@ def all_or_none(value: Any, answer: dict) -> str | None:
 
 
 def shown_unit(reader, name: str) -> str | None:
-    return (reader.units.get(name) or "").strip() or None
+    """What stands after a number of ``name``: what it counts, or the currency of an amount."""
+    from havn.engine.wizard import money
+
+    return money.units(reader.answer, reader.metrics, reader.locale, reader.currency).get(name)
 
 
 def _metric(reader, metric: str, **more: Any) -> dict:
@@ -334,7 +420,7 @@ def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = N
     if not kept:
         return None
     labels = [row[0] for row in got["rows"]]
-    shown_as = numbered.names(labels, dim in (reader.answer.get("numbered") or []))
+    shown_as = numbered.names(labels, dim in (reader.answer.get("numbered") or []), reader.locale, dim)
     labels = [shown_as.get(v, v) for v in labels]
     asked = rows or asked_rows(reader.answer)
     first = values[names[0]]
@@ -434,11 +520,18 @@ def split(reader, form: str, r, grain: str | None, most: int | None = None, plac
     else:
         names, held = ranked(by)
         total, asked = len(names), asked_rows(reader.answer) if timed else None
+        chosen = most or asked
         most = most or (min(asked, COLOURS) if asked else total if total <= COLOURS else MOST)
         if held == "own" and total > most:
             big = {k for k, _ in sorted(read([by], None, []), key=lambda p: -(p[1] or 0))[:most]}
             names = [k for k in names if k in big]
         names = names[:most]
+        if form in ("stacked", "stacked100") and adds and held == "desc" and not chosen and others != "out":
+            sizes = {k: abs(v) for k, v in read([by], None, []) if v is not None}
+            thick = [n for n in names if sizes.get(n, 0) >= THREAD * float(sum(sizes.values()))]
+            # Two threads are still told apart, and one colour is no split.
+            if len(thick) > 1 and len(names) - len(thick) > 2:
+                names = thick
     cells: dict[tuple, Any] = {}
     for k, name, v in read(dims, grain, []):
         if (k, name) in cells:
@@ -454,8 +547,8 @@ def split(reader, form: str, r, grain: str | None, most: int | None = None, plac
             keys, first_last, picked = [k for k in every if k in wanted], (0, 0), True
     rest = adds and not over and total > len(names) and others != "out"
     whole = dict(read([d for d in dims if d != by], grain if timed else None, [])) if rest else {}
-    along_as = {} if timed else numbered.names(every, along in (reader.answer.get("numbered") or []))
-    names_as = {} if over else numbered.names({n for _, n in cells}, by in (reader.answer.get("numbered") or []))
+    along_as = {} if timed else numbered.names(every, along in (reader.answer.get("numbered") or []), reader.locale, along)
+    names_as = {} if over else numbered.names({n for _, n in cells}, by in (reader.answer.get("numbered") or []), reader.locale, by)
     rows = []
     for k in keys:
         row = [cells.get((k, n)) for n in names]

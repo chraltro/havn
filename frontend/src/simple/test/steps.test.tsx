@@ -102,9 +102,10 @@ describe("choice", () => {
 
   it("sends the free text on Enter, and nothing while it is empty", async () => {
     const { user, send } = open(recorded("choose_source"));
-    await user.click(button("Fortsett"));
+    // Pressing a choice is the answer. The button that sends the text comes with the text.
+    expect(screen.queryByRole("button", { name: "Fortsett" })).toBeNull();
+    await user.type(screen.getByLabelText("Med egne ord"), "{Enter}");
     expect(send).not.toHaveBeenCalled();
-    expect(screen.getByRole("textbox")).toHaveFocus();
     expect(screen.getByRole("alert")).toHaveTextContent("Velg et av valgene over, eller skriv ditt eget her.");
     await user.type(screen.getByLabelText("Med egne ord"), " Fiken {Enter}");
     expect(send).toHaveBeenCalledExactlyOnceWith("continue", { selected: [] }, "Fiken");
@@ -205,6 +206,35 @@ describe("progress", () => {
     await user.click(button("Avbryt"));
     expect(cancel).toHaveBeenCalledOnce();
   });
+
+  it("shows what was asked, and does not count while nobody knows whether it runs", async () => {
+    const { step, session } = payload("loading_mid");
+    const props = { step, session: { ...session, asked: "Ukens bestselger" }, sending: false, fieldErrors: {}, send: vi.fn(), cancel: vi.fn() };
+    const ProgressStep = STEPS.progress;
+    const { rerender } = show(<ProgressStep {...props} />);
+    expect(screen.getByText("Ukens bestselger")).toBeInTheDocument();
+    rerender(<ProgressStep {...props} offline />);
+    expect(screen.getByText("Venter på nett")).toBeInTheDocument();
+    expect(screen.queryByText(/Pågår/)).toBeNull();
+    expect(button("Avbryt")).toBeEnabled();
+  });
+});
+
+describe("how long it takes", () => {
+  const wait = (usual_s: number | null) => {
+    const step = recorded("loading_mid");
+    return { ...step, props: { ...step.props, usual_s } };
+  };
+
+  it("says how long the same work took before, and that the page can be left", () => {
+    open(wait(170));
+    expect(screen.getByText("Tar som regel omtrent 3 minutter. Du kan gå fra siden, det fortsetter.")).toBeInTheDocument();
+  });
+
+  it("says nothing about work that is soon over", () => {
+    open(wait(4));
+    expect(screen.queryByText(/Tar som regel/)).toBeNull();
+  });
 });
 
 describe("column_review", () => {
@@ -218,11 +248,40 @@ describe("column_review", () => {
     // The keyboard stays in the list being worked in.
     expect(button("Skjul is_inactive i demo_customer")).toHaveFocus();
     await user.click(button("Gjør synlig email i demo_customer"));
+    await user.click(button("Ja, vis den"));
     await user.click(button("Lagre og fortsett"));
     const { decisions } = send.mock.calls[0][1];
     expect(decisions["landing.demo_customer"]).toMatchObject({ city: false, email: true, name: false, id: true });
     for (const t of step.props.tables)
       expect(Object.keys(decisions[`${t.schema}.${t.name}`])).toEqual(t.columns.map((c: any) => c.name));
+  });
+
+  it("asks before a column that looks private is shown, and a press too many opens nothing", async () => {
+    const { user } = open(recorded("column_review"));
+    await user.click(button("Gjør synlig email i demo_customer"));
+    expect(screen.getByRole("group", { name: "Vis email for språkmodellen?" })).toBeInTheDocument();
+    expect(screen.getByText("6 av 29 kolonner er skjult")).toBeInTheDocument();
+    expect(button("Avbryt")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("group", { name: /språkmodellen/ })).toBeNull();
+    expect(button("Gjør synlig email i demo_customer")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await user.click(button("Ja, vis den"));
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("5 av 29 kolonner er skjult"), "the next one asks for itself").toBeInTheDocument();
+  });
+
+  it("says of each hidden column whether people see it, and lets the person choose", async () => {
+    const step = recorded("column_review");
+    const col = step.props.tables.flatMap((t: any) => t.columns).find((c: any) => c.name === "email");
+    col.people = true;
+    const { user, send } = open(step);
+    expect(screen.getByText(/Folk ser den\./)).toBeInTheDocument();
+    await user.click(button("Skjul den for alle: email"));
+    expect(screen.queryByText(/Folk ser den\./)).toBeNull();
+    await user.click(button("La folk se den: phone"));
+    await user.click(button("Lagre og fortsett"));
+    expect(send.mock.calls[0][1].people["landing.demo_customer"]).toEqual(["phone"]);
   });
 
   it("offers no choice for a column an engineer has masked", () => {
@@ -287,6 +346,39 @@ describe("a spreadsheet", () => {
     expect(await screen.findByText("Filen kom ikke fram. Velg den på nytt.")).toBeInTheDocument();
   });
 
+  it("follows the file with its name until somebody has typed one", async () => {
+    let name = "Vaktliste.xlsx";
+    serve(() => ({ body: { name, size: 3 } }));
+    const { user } = open(form());
+    const pick = async (file: string) => {
+      name = file;
+      await user.upload(screen.getByLabelText(/^Fil/), new File(["a"], "a.csv"));
+      await screen.findByText(file);
+    };
+    await pick("Vaktliste.xlsx");
+    await pick("Vaktliste fra Arne.xlsx");
+    expect(screen.getByLabelText("Navn")).toHaveValue("Vaktliste fra Arne");
+    await user.clear(screen.getByLabelText("Navn"));
+    await user.type(screen.getByLabelText("Navn"), "Vakter");
+    await pick("Vaktliste.xlsx");
+    expect(screen.getByLabelText("Navn")).toHaveValue("Vakter");
+  });
+
+  it("is as it was left after one step back and forward again", async () => {
+    const back = { actions: [{ id: "back", label: "Gå tilbake", kind: "quiet" }, { id: "continue", label: "Fortsett", kind: "primary" }] } as const;
+    const step = () => ({ ...form(), ...back, state: "upload", title: "Last opp" }) as unknown as Step;
+    const first = open({ ...step(), id: "a first" });
+    await first.user.type(screen.getByLabelText("Navn"), "Vakter");
+    await first.user.click(button("Gå tilbake"));
+    first.unmount();
+    const again = open({ ...step(), id: "another" });
+    expect(screen.getByLabelText("Navn")).toHaveValue("Vakter");
+    await again.user.click(button("Fortsett"));
+    again.unmount();
+    open({ ...step(), id: "a third" });
+    expect(screen.getByLabelText("Navn"), "an answer that was sent is the server's").toHaveValue("");
+  });
+
   const preview = () =>
     makeStep(
       "table_preview",
@@ -314,6 +406,27 @@ describe("a spreadsheet", () => {
     expect(screen.getByText("3 av 40 rader har noe som ikke er tall her. De cellene blir tomme.")).toBeInTheDocument();
     await user.click(button("Hent inn"));
     expect(send).toHaveBeenCalledWith("load", { kinds: { Kode: "number", Beløp: "number" } }, null);
+  });
+
+  it("covers private columns until they are asked for, and says what it read", async () => {
+    const step = preview();
+    step.props.columns[0].private = true;
+    Object.assign(step.props.choices[0], { kind: "skip", birth: true, unread: { number: [{ row: 4, text: null }, { row: 9, text: null }] } });
+    Object.assign(step.props.choices[1], { filled: 38, ways: { number: 2 }, hours: ["7:30", 7.5], without: [{ row: 17 }, { row: 43 }],
+      unread: { date: [{ row: 4, text: "7:30" }] } });
+    const { user } = open(step);
+    expect(screen.queryByText("A1")).toBeNull();
+    expect(screen.getByText("Dekket til på skjermen: Kode.")).toBeInTheDocument();
+    expect(screen.getByText(/^Ser ut som fødselsnumre, og blir ikke med/)).toBeInTheDocument();
+    expect(screen.getByText("Skrevet på 2 måter, alle 38 forstått. 7:30 leses som 7,5. Mangler i 2 rader. Rad 17, 43.")).toBeInTheDocument();
+    await user.click(button("Vis"));
+    expect(screen.getByText("A1")).toBeInTheDocument();
+    await user.click(button("Dekk til"));
+    expect(screen.queryByText("A1")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Innhold i Kode"), "number");
+    expect(screen.getByText(/De cellene blir tomme\. Rad 4, 9 …/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Innhold i Beløp"), "date");
+    expect(screen.getByText(/De cellene blir tomme\. Rad 4: 7:30 …/)).toBeInTheDocument();
   });
 
   it("is read again when another row has the headers", async () => {
@@ -360,6 +473,8 @@ describe("plan_review", () => {
     expect(send).not.toHaveBeenCalled();
     const field = screen.getByLabelText("Endre noe");
     expect(field).toHaveFocus();
+    // What is being corrected is still there to read.
+    expect(screen.getByText("Måned, Kunde, Omsetning")).toBeInTheDocument();
     await user.type(field, "Bare 2026{Enter}");
     expect(send).toHaveBeenCalledExactlyOnceWith("change", {}, "Bare 2026");
     await user.click(button("Tilbake til planen"));
@@ -372,7 +487,7 @@ describe("result", () => {
     const calls = serve(() => ({ body: fixtures.drill }));
     const { user } = open(recorded("result"));
     await user.click(button("Vis tallene"));
-    const number = button(/^293.333,74, vis radene bak$/);
+    const number = button(/^293.334, vis radene bak$/);
     await user.click(number);
     const panel = await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
     await within(panel).findByText(/det samme som tallet du trykket på/);
@@ -385,12 +500,37 @@ describe("result", () => {
     expect(number).toHaveFocus();
   });
 
+  it("says how many rows there are in all, shows the month first and fetches the rest", async () => {
+    const row = (i: number) => [String(i), "2026-11-03", "Aasen Landskap AS", false, 1];
+    const drill = { ...fixtures.drill, row_count: 520, truncated: true, opening: { rows: 2, text: "Før november 2026 var saldoen 1,00." } };
+    const calls = serve((at) => ({
+      body: at.includes("skip=500")
+        ? { ...drill, opening: null, chain: [], truncated: false, rows: Array.from({ length: 20 }, (_, i) => row(500 + i)) }
+        : { ...drill, rows: Array.from({ length: 500 }, (_, i) => row(i)) },
+    }));
+    const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
+    await user.click(button(/^293.334, vis radene bak$/));
+    const panel = await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
+    expect(await within(panel).findByText("Før november 2026 var saldoen 1,00.")).toBeInTheDocument();
+    expect(within(panel).getAllByRole("row")).toHaveLength(3);
+    expect(within(panel).getByText("Viser 2 av 520 rader.")).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Vis alle 520" }));
+    for (;;) {
+      const more = within(panel).queryByRole("button", { name: /^Vis \d+ til$/ });
+      if (!more) break;
+      await user.click(more);
+    }
+    await waitFor(() => expect(within(panel).getAllByRole("row")).toHaveLength(521));
+    expect(calls.filter((c) => c.at.includes("skip="))).toHaveLength(1);
+  });
+
   it("closes the rows behind a number on the browser's Back, and stays on the page", async () => {
     serve(() => ({ body: fixtures.drill }));
     const { user } = open(recorded("result"));
     const before = window.location.pathname;
     await user.click(button("Vis tallene"));
-    await user.click(button(/^293.333,74, vis radene bak$/));
+    await user.click(button(/^293.334, vis radene bak$/));
     await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
     expect(window.history.state).toEqual({ sheet: true });
     act(() => {
@@ -482,8 +622,36 @@ describe("result", () => {
     serve(() => ({ body: { ...fixtures.drill, aggregate_value: 1 } }));
     const { user } = open(recorded("result"));
     await user.click(button("Vis tallene"));
-    await user.click(button(/^293.333,74/));
+    await user.click(button(/^293.334/));
     expect(await screen.findByText(/men tallet du trykket på er/)).toBeInTheDocument();
+  });
+
+  it("says once what is the same on every row behind a number", async () => {
+    const step = recorded("result");
+    const { columns, rows } = fixtures.drill as any;
+    const more = { columns: [...columns, { name: "account_number", type: "INTEGER", label: "Konto" }], rows: [0, 1, 2].map((i) => [...rows[i % rows.length], 1920]) };
+    serve(() => ({ body: { ...fixtures.drill, ...more, row_count: 3 } }));
+    const { user } = open(step);
+    await user.click(button("Vis tallene"));
+    await user.click(screen.getAllByRole("button", { name: /vis radene bak/ })[0]);
+    expect(await screen.findByText(/På alle radene her: .*Konto: 1920/)).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByRole("columnheader", { name: /Konto/ })).toBeNull();
+  });
+
+  it("opens the rows behind every number that has some, and no other looks pressed", async () => {
+    const step = recorded("result");
+    const { table } = step.props;
+    table.columns.push({ name: "budget", type: "DECIMAL(18,2)", label: "Budsjett" }, { name: "share", type: "DOUBLE", label: "Andel" });
+    table.rows.forEach((r: any[], i: number) => r.push(1000 + i, 5));
+    step.props.opens = [step.props.headline.metric, "budget"];
+    const calls = serve(() => ({ body: { ...fixtures.drill, aggregate_value: 1000 } }));
+    const { user } = open(step);
+    await user.click(button("Vis tallene"));
+    expect(screen.getAllByRole("button", { name: /vis radene bak/ })).toHaveLength(2 * table.rows.length);
+    await user.click(button(/^1.000.*vis radene bak/));
+    expect(await screen.findByText(/det samme som tallet du trykket på/)).toBeInTheDocument();
+    expect(calls[calls.length - 1].at).toContain("of=budget");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Budsjett");
   });
 
   it("does not open rows by a value the reader cannot see", async () => {
@@ -492,7 +660,7 @@ describe("result", () => {
     const { user } = open(step);
     await user.click(button("Vis tallene"));
     expect(screen.queryByRole("button", { name: /vis radene bak/ })).toBeNull();
-    expect(screen.getByRole("columnheader", { name: /Kunde/ })).toHaveTextContent("skjult for deg");
+    expect(screen.getByRole("columnheader", { name: /Kunde/ })).toHaveTextContent("skjult");
   });
 
   it("confirms, or asks what is wrong", async () => {

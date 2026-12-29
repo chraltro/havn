@@ -1,8 +1,10 @@
 """Reads customers, invoices and the general ledger from the Tripletex API.
 
 Written from Tripletex's OpenAPI document, version 2.75.25. Only GET is sent,
-apart from the one POST that creates a session. The generated ingest script
-carries this file, so it uses the standard library only.
+apart from the one POST that creates a session.
+
+A connection's ingest script calls :func:`load`. Scripts made by an older havn
+carry a copy of this file instead, and get no corrections from here.
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ PAGE = 1000
 MATCH_LIMIT = 10_000
 TOO_LARGE = 23000
 SESSION_SECONDS = 3600
+#: The tables Tripletex gives by date, and which of our columns that date is.
+DATED = {"tripletex_invoice": "invoice_date", "tripletex_ledger_posting": "date"}
 RETRIES = 5
 
 TABLES = {
@@ -77,6 +81,11 @@ class Tripletex:
 
     def __init__(self, base: str, api_token: str = "", consumer_token: str = "", employee_token: str = "",
                  max_wait: float = 120, send=None, sleep=time.sleep, company_id: str | int = 0) -> None:
+        if base == "${HAVN_TRIPLETEX_URL}":
+            # The script of a source connected to a stand-in. It asks at every load, and never turns to Tripletex instead.
+            from havn.connectors.tripletex import test_server
+
+            base = str(test_server(required=True))
         self.base = base.rstrip("/")
         self.api_token = api_token.strip()
         self.consumer_token = consumer_token.strip()
@@ -129,6 +138,8 @@ class Tripletex:
                 wait = 2**attempt
             if attempt == RETRIES - 1:
                 break
+            if wait > self.max_wait and error.reason != "busy":
+                break  # nobody asked to wait: what is wrong is that it does not answer
             if wait > self.max_wait:
                 raise TripletexError(f"Tripletex asks to wait {wait:.0f} seconds before the next request", "busy", error.status)
             self._sleep(wait)
@@ -306,3 +317,91 @@ def fill(db, table: str, rows: list[tuple]) -> None:
         marks = "(" + ", ".join("?" for _ in chunk[0]) + ")"
         db.execute(f"INSERT INTO {table} VALUES " + ", ".join([marks] * len(chunk)), [v for r in chunk for v in r])
     print(f"Loaded {len(rows)} rows into {table}")
+
+
+def load(db, tables: list[str], schema: str, client: Tripletex, start: date, *,
+         recent_months: int = 3, everything_every_days: int = 7) -> None:
+    """Bring ``tables`` in ``schema`` up to date with everything dated from ``start``.
+
+    Tripletex does not say what has changed in the ledger. So the last months
+    are fetched again each time, with every older month that has an unpaid
+    invoice, and all of it once a week, which finds what somebody has corrected
+    further back. All of it is also fetched when the table, the company or the
+    start date is another than last time, and when something that was there has
+    gone or got another date.
+
+    Everything is fetched before anything is written, so a load that fails
+    leaves the last one in place.
+    """
+    from havn.connectors.loading import _positions, _transaction, columns_of
+
+    try:
+        positions = _positions()
+    except PermissionError:
+        # Whoever runs this may not see how far the last load came.
+        positions = None
+    today = datetime.now(timezone.utc).date()
+    end = today + timedelta(days=1)
+    recent = _months_back(today, recent_months)
+    whose = f"{client.base}|{client.company()['id']}|{client.company_id}|{start.isoformat()}" if positions else ""
+
+    fetched = {}
+    for name in tables:
+        target, spans, last_full = f"{schema}.{name}", None, today
+        if positions and name in DATED and list(columns_of(db, schema, name)) == [c for c, _ in TABLES[name]]:
+            full, _, same = (positions.get_watermark(db, "tripletex", target) or "").partition(" ")
+            if same == whose and 0 <= (today - date.fromisoformat(full)).days < everything_every_days and recent > start:
+                last_full, spans = date.fromisoformat(full), _to_refresh(db, target, name, start, recent, end)
+        rows = None
+        if spans is not None:
+            rows = [row for first, last in spans for row in client.rows(name, first, last)]
+            if _ids_between(db, target, DATED[name], spans) - {row[0] for row in rows}:
+                rows, last_full = None, today
+        if rows is None:
+            spans, rows = None, client.rows(name, start, end)
+        fetched[name] = (spans, rows, last_full)
+
+    db.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+    with _transaction(db):
+        for name, (spans, rows, last_full) in fetched.items():
+            target = f"{schema}.{name}"
+            if spans is None:
+                db.execute(f"CREATE OR REPLACE TABLE {target} ({', '.join(f'{c} {t}' for c, t in TABLES[name])})")
+            else:
+                for first, last in spans:
+                    db.execute(f"DELETE FROM {target} WHERE {DATED[name]} >= ? AND {DATED[name]} < ?", [first, last])
+                ids = [row[0] for row in rows]
+                for at in range(0, len(ids), 500):
+                    some = ids[at:at + 500]
+                    db.execute(f"DELETE FROM {target} WHERE id IN ({', '.join('?' for _ in some)})", some)
+            fill(db, target, rows)
+            if positions and name in DATED:
+                positions.update_watermark(db, "tripletex", target, "recent_months",
+                                           f"{last_full.isoformat()} {whose}", rows_synced=len(rows))
+
+
+def _months_back(day: date, months: int) -> date:
+    at = day.year * 12 + day.month - 1 - months
+    return date(at // 12, at % 12 + 1, 1)
+
+
+def _to_refresh(db, target: str, name: str, start: date, recent: date, end: date) -> list[tuple[date, date]]:
+    """The stretches of time to fetch again: what is recent, and the months with an unpaid invoice."""
+    spans = [(recent, end)]
+    if name == "tripletex_invoice":
+        unpaid = db.execute(
+            f"SELECT DISTINCT year(invoice_date), month(invoice_date) FROM {target} "
+            "WHERE amount_currency_outstanding <> 0 AND invoice_date >= ? AND invoice_date < ?", [start, recent]
+        ).fetchall()
+        for year, month in sorted(unpaid):
+            first = date(year, month, 1)
+            spans.append((max(first, start), _months_back(first, -1)))
+    return spans
+
+
+def _ids_between(db, target: str, column: str, spans: list[tuple[date, date]]) -> set:
+    found = set()
+    for first, last in spans:
+        found |= {r[0] for r in db.execute(
+            f"SELECT id FROM {target} WHERE {column} >= ? AND {column} < ?", [first, last]).fetchall()}
+    return found

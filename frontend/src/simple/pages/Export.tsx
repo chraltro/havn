@@ -49,6 +49,23 @@ export default function Export({ name }: { name: string }) {
 
   // A run goes on in the background, and the page asks how it stands until it is over.
   const running = !!data?.running;
+
+  // Straight from being made: its file is fetched without another press, once.
+  const files = data?.files ?? [];
+  const only = data?.can.fetch && files.length === 1 ? files[0].name : null;
+  const fetched = useRef(false);
+  useEffect(() => {
+    if (!only || fetched.current || new URLSearchParams(window.location.search).get("made") !== "1") return;
+    fetched.current = true;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    simple.exportFile(name, only).then(
+      (file) => {
+        save(only, file);
+        setSaid(t("exports.fetched"));
+      },
+      (e) => setSaid(why(e)),
+    );
+  }, [only, name, t, why]);
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(reload, POLL_MS);

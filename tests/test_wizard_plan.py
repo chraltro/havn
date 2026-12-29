@@ -17,6 +17,10 @@ from havn.engine.wizard.plan import (
     plan_models,
     source_tables_read,
     table_refs,
+    names_left_out,
+    nothing_strict,
+    with_links,
+    without_unread_controls,
 )
 from tests.test_wizard_new_question import built_plan
 from tests.wizard_plans import margin_plan, webshop_plan
@@ -89,6 +93,59 @@ def test_what_a_number_is_calculated_from(two_sources):
     assert combined(plan, known) == {}
     assert known.with_plan(plan).joins_sources("silver.wz_invoices") == {"books", "landing.nettbutikk_ordre"}
     assert known.with_plan(plan).joins_sources("gold.wz_revenue_by_customer") == set()
+
+
+MONTHS = """@config materialized=table, schema=gold
+@description Shop sales per month beside the books
+@assert row_count > 0
+WITH shop AS (SELECT CAST(date_trunc('month', ordredato) AS DATE) AS m, SUM(belop_eks_mva) AS sales FROM landing.nettbutikk_ordre GROUP BY 1),
+books AS (SELECT CAST(date_trunc('month', invoice_date) AS DATE) AS m, SUM(amount_ex_vat) AS revenue FROM bronze.acc_invoice GROUP BY 1)
+SELECT shop.m, shop.sales, books.revenue FROM shop LEFT JOIN books ON <ON>
+"""
+
+
+def _linked(two_sources, content):
+    two_sources.sources.columns["bronze.acc_invoice"].add("invoice_date")
+    plan = {"files": [{"path": "transform/gold/x.sql", "content": content}]}
+    return with_links(plan, two_sources, "nb").get("links")
+
+
+def test_how_two_sources_find_each_other_is_read_from_the_join(two_sources):
+    (link,) = _linked(two_sources, MONTHS.replace("<ON>", "books.m = shop.m"))
+    assert link == {"left": "landing.nettbutikk_ordre", "left_column": "ordredato", "left_amount": None, "right": "bronze.acc_invoice",
+                    "right_column": "invoice_date", "right_amount": None, "normalise": ["month"], "rows": "rader fra nettbutikk", "finds": "treff i Regnskap"}
+    # Anything but column = column is for the language model to say.
+    assert _linked(two_sources, MONTHS.replace("<ON>", "books.m = shop.m + INTERVAL 1 MONTH")) is None
+    assert _linked(two_sources, MONTHS.replace("<ON>", "books.m = shop.m AND books.revenue > 0")) is None
+
+
+def test_a_total_beside_every_row_pairs_no_rows(two_sources):
+    known = two_sources.sources
+    plan = {"files": [{"path": "transform/silver/x.sql", "content": "@config materialized=table, schema=silver\n"
+                       "SELECT i.invoice_id, c.customer_name, i.amount_ex_vat / t.total AS part FROM bronze.acc_invoice i "
+                       "JOIN bronze.acc_customer c ON c.customer_id = i.customer_id "
+                       "CROSS JOIN (SELECT SUM(belop_eks_mva) AS total FROM landing.nettbutikk_ordre) t"}]}
+    assert known.with_plan(plan).joins_sources("silver.x") == set()
+
+
+def test_something_holds_the_number_to_the_cent():
+    plan = built_plan()
+    assert nothing_strict(plan) == []
+    loose = {**plan, "controls": [{**c, "strict": False} for c in plan["controls"]]}
+    assert "no control of wz_revenue is strict" in nothing_strict(loose)[0]
+    assert nothing_strict({**loose, "controls": [*loose["controls"], {**plan["controls"][0], "metric": "another"}]}), "that is another number"
+
+
+def test_a_list_of_customers_has_their_names(two_sources):
+    two_sources.sources.columns["bronze.acc_invoice"].add("invoice_date")
+    plan = built_plan()
+    assert names_left_out(plan, two_sources) == []
+    plan["files"] = [{**f, "content": f["content"].replace("c.customer_name", "c.customer_id AS customer_number").replace("customer_name", "customer_number")}
+                     for f in plan["files"]]
+    plan["answer"]["spec"]["dimensions"] = ["customer_number"]
+    (said,) = names_left_out(plan, two_sources)
+    assert "leaves out customer_name, which bronze.acc_customer has" in said
+    assert names_left_out(plan, two_sources, {("bronze.acc_customer", "customer_name")}) == [], "nobody may see it"
 
 
 @pytest.mark.parametrize("name", ["Budsjett 2026", "Budget", "Salgsprognose", "Forecast Q4"])
@@ -351,6 +408,20 @@ def test_a_control_may_pick_its_rows_by_another_table(ctx):
     assert "bronze or landing" in run(plan, ctx)[0]["summary"]
 
 
+def test_a_control_of_two_sources_is_left_out_while_another_checks_the_number(ctx):
+    plan = built_plan()
+    joined = {**copy.deepcopy(plan["controls"][0]), "id": "shared", "sql": "SELECT SUM(i.amount_ex_vat) AS value FROM bronze.acc_invoice i "
+              "JOIN bronze.acc_customer c ON c.customer_id = i.customer_id"}
+    whole = {**plan, "controls": [*plan["controls"], joined, {**plan["controls"][0], "id": "other", "metric": "gone"}]}
+    assert run(whole, ctx), "it was sent back to the language model for this"
+    kept = without_unread_controls(whole, ctx)
+    assert kept["controls"] == plan["controls"] and run(kept, ctx) == []
+    # Nothing else checks the number: the plan has to say something better.
+    assert without_unread_controls({**plan, "controls": [joined]}, ctx)["controls"] == [joined]
+    loose = {**plan["controls"][0], "strict": False}
+    assert without_unread_controls({**plan, "controls": [loose, joined]}, ctx)["controls"] == [loose, joined], "nor the only strict one"
+
+
 @pytest.mark.parametrize("name,mutate,check,fragment", _mutations(), ids=[m[0] for m in _mutations()])
 def test_each_rule_fails_with_its_sentence(ctx, name, mutate, check, fragment):
     found = run(mutate(built_plan()), ctx)
@@ -377,6 +448,35 @@ def test_a_playbook_may_reuse_an_identical_file(tmp_path):
     assert run(plan, ctx) == []
     (tmp_path / plan["files"][0]["path"]).write_text("-- changed\n" + plan["files"][0]["content"])
     assert [f["check"] for f in run(plan, ctx)] == ["plan_new_files"]
+
+
+def test_group_names_are_typed_in_one_model(ctx):
+    case = "CASE WHEN days <= 0 THEN '1 Early' WHEN days <= 30 THEN '2 Late' ELSE '3 Lost' END AS age_group"
+    plan = built_plan()
+    plan["files"].append(sql_file("transform/silver/aged.sql", f"SELECT {case} FROM bronze.acc_invoice"))
+    assert not [f for f in run(plan, ctx) if f["check"] == "plan_groups"]
+    plan["files"].append(sql_file("transform/gold/by_age.sql", "WITH g AS (SELECT '1 Early' AS age_group UNION ALL SELECT '2 Late' "
+                                  "UNION ALL SELECT '3 Lots') SELECT g.age_group FROM g LEFT JOIN silver.aged USING (age_group)"))
+    found = [f["summary"] for f in run(plan, ctx) if f["check"] == "plan_groups"]
+    assert len(found) == 1 and "transform/gold/by_age.sql" in found[0] and "'1 Early', '2 Late'" in found[0]
+
+
+def test_a_stray_blank_does_not_part_an_order_from_its_invoice():
+    import duckdb
+
+    from havn.engine.wizard.plan import sql_body
+
+    packs = library.sources()
+    content = {f["path"]: f["content"] for c in ("demo_webshop", "tripletex", "demo_accounting") for f in packs[c].pack_files
+               if "invoice_number" in f["content"]}
+    assert set(content) == {"transform/bronze/shop_order.sql", "transform/bronze/acc_invoice.sql"}
+    for connector in ("demo_webshop", "tripletex", "demo_accounting"):
+        for f in packs[connector].pack_files:
+            if "invoice_number" not in f["content"]:
+                continue
+            column = next(ln for ln in sql_body(f["content"]).splitlines() if ln.strip().endswith("AS invoice_number,"))
+            got = duckdb.sql(f"SELECT {column.strip().rstrip(',')} FROM (VALUES (' 1001 '), (' ')) t(invoice_number)").fetchall()
+            assert got == [("1001",), (None,)], connector
 
 
 def test_messages_carry_no_data(ctx):

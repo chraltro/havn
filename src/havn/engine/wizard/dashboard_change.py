@@ -18,7 +18,7 @@ from typing import Any
 import duckdb
 
 from havn.engine.dashboards import forms, look, store
-from havn.engine.dashboards.windows import PERIODS, valid_period
+from havn.engine.dashboards.windows import PERIODS, ROLLING, valid_period
 from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.dashboard_sets import clean_proposal
 
@@ -104,17 +104,37 @@ def unchanged(d: dict, tiles: dict[str, dict]) -> dict:
     """A change that does nothing yet. ``was`` is what the user was shown."""
     shown = [tile["widget"] for tile in tiles.values()]
     return {"was": {tile["widget"]: tile for tile in tiles.values()}, "order": shown, "remove": [], "edits": {},
-            "title": None, "period": None, "note": "", "refused": []}
+            "title": None, "period": None, "note": "", "refused": [], "instead": {}}
 
 
 def read_change(raw: dict, d: dict, tiles: dict[str, dict], offered: dict[str, dict], max_new: int,
-                locale: str) -> tuple[dict, list[dict], list[str]]:
-    """What the model answered as ``(change, tiles to add, questions there was no room for)``."""
+                locale: str, text: str = "") -> tuple[dict, list[dict], list[str]]:
+    """What the model answered as ``(change, tiles to add, questions there was no room for)``.
+
+    ``text`` is what the person wrote. A tile that is to be worked out in another way loses its name only for one that is in it.
+    """
     got = clean_proposal(raw, offered, max_new, present=tiles)
     change = {**unchanged(d, tiles), "order": [], "note": got["note"]}
     added = []
+    # A tile that only gets another calculation is listed once, whether or not the model names it as staying too.
+    taken: set[str] = set()
     for item in got["items"]:
+        if "instead" in item and item["instead"] not in taken:
+            taken.add(item["instead"])
+            tile = tiles[item.pop("instead")]
+            change["instead"][item["id"]] = tile["widget"]
+            if item.get("own_title") and item["own_title"] != tile["title"] and item["own_title"].lower() in text.lower():
+                change["edits"].setdefault(tile["widget"], {})["title"] = item["own_title"]
+            # What was not asked for is as on the tile, as far as the new number can be shown so.
+            item["form"] = item.get("form") or (tile["form"] if tile["form"] in forms.FORMS else None)
+            item["step"] = item.get("step") or tile["step"]
+            change["order"].append(tile["widget"])
+            added.append(item)
+            continue
+        if "tile" in item and item["tile"] in taken:
+            continue
         if "tile" not in item:
+            item.pop("instead", None)
             change["order"].append(item["id"])
             added.append(item)
             continue
@@ -144,6 +164,7 @@ def read_change(raw: dict, d: dict, tiles: dict[str, dict], offered: dict[str, d
             edit.update({"title": title} if title != tile["title"] else {})
         if edit:
             change["edits"][tile["widget"]] = edit
+    change["order"] = list(dict.fromkeys(change["order"]))
     named = {str(i) for i in raw.get("remove") or []}
     # One that is named both ways stays: the user can ask again, and a tile that is gone is gone.
     change["remove"] = [tile["widget"] for k, tile in tiles.items() if k in named and tile["widget"] not in change["order"]]
@@ -198,13 +219,17 @@ def said(change: dict, added: dict[str, tuple[str, str]], locale: str) -> list[l
 
     ``added`` has the title of each tile to come by its id, and how it is shown.
     """
-    rows, order, away = [], order_after(change, list(added)), moved(change)
+    instead = change.get("instead") or {}
+    rows, order, away = [], order_after(change, [i for i in added if i not in instead]), moved(change)
+    anew = {w: added[i] for i, w in instead.items() if i in added}
+    added = {i: v for i, v in added.items() if i not in instead}
     for at, w in enumerate(order):
         if w in added:
             title, what = added[w][0], [added[w][1]]
         else:
             title, edit = change["was"][w]["title"], change["edits"].get(w) or {}
-            what = [t("change.form", locale, form=t(f"form.{edit['form']}", locale).lower())] if "form" in edit else []
+            what = [t("change.anew", locale, title=anew[w][0])] if w in anew else []
+            what += [t("change.form", locale, form=t(f"form.{edit['form']}", locale).lower())] if "form" in edit else []
             if "step" in edit:
                 what.append(t("change.step", locale, step=t(f"step.{edit['step']}", locale)))
             if "size" in edit:
@@ -234,7 +259,7 @@ def month_name(day: _dt.date, locale: str) -> str:
 
 
 def period_words(period: str, locale: str) -> str:
-    if period in PERIODS:
+    if period in PERIODS or period in ROLLING:
         return t(f"period.{period}", locale)
     months = _MONTHS.get(locale, _MONTHS["en"])
     if m := re.fullmatch(r"(\d{4})-(\d{2})", period):
@@ -254,6 +279,7 @@ def period_words(period: str, locale: str) -> str:
 
 
 def has_room(d: dict, change: dict, adding: int) -> bool:
+    """Whether ``adding`` more answers fit, besides those that take the place of one that is there."""
     stays = [w for w in d["widgets"] if store.source_of(w) == "answer" and w["id"] not in change["remove"]]
     return len(stays) + adding <= store.MAX_ANSWER_TILES
 
@@ -272,11 +298,13 @@ def carry_out(conn: duckdb.DuckDBPyConnection, project_dir: Path, dashboard_id: 
 
 def _write(conn, project_dir: Path, dashboard_id: str, change: dict, added: list[dict], asked: list[str],
            ideas: list[str], user: str) -> list[str]:
-    d = store.load_dashboard(conn, dashboard_id)
+    d = store.in_simple_view(store.load_dashboard(conn, dashboard_id))
     if d is None:
         raise KeyError(dashboard_id)
     here = {w["id"]: w for w in d["widgets"]}
-    if not has_room(d, change, len(added)):
+    # A tile somebody has taken away meanwhile gets its new number as a tile of its own.
+    instead = {i: w for i, w in (change.get("instead") or {}).items() if w in here}
+    if not has_room(d, change, sum(item["id"] not in instead for item in added)):
         raise store.DashboardError("full")
     gone = [change["was"][w]["title"] for w in change["edits"] if w not in here]
     # The size goes with the places, and those are written once, at the end.
@@ -293,14 +321,18 @@ def _write(conn, project_dir: Path, dashboard_id: str, change: dict, added: list
         if widget_id in here:
             store.delete_widget(conn, dashboard_id, widget_id)
             # A page an engineer laid out keeps the places it has.
-            lay_out_again |= bool(d["settings"].get("simple"))
+            lay_out_again |= not d["apart"] or store.PLACES in d["settings"]
     ids = {}
     for item in added:
-        now = store.load_dashboard(conn, dashboard_id)
+        if item["id"] in instead:
+            widget = next(w for w in store.load_dashboard(conn, dashboard_id)["widgets"] if w["id"] == instead[item["id"]])
+            store.update_widget(conn, dashboard_id, widget["id"], _anew(project_dir, widget, item))
+            continue
+        now = store.in_simple_view(store.load_dashboard(conn, dashboard_id))
         ids[item["id"]] = store.add_answer(conn, now, item["answer"], form=item["form"], size=item["size"], step=item["step"],
                                               rows=item.get("rows"), settings=item.get("look"))
 
-    now = store.load_dashboard(conn, dashboard_id)
+    now = {**store.in_simple_view(store.load_dashboard(conn, dashboard_id)), "apart": d["apart"]}
     standing = {w["id"]: w for w in store.in_reading_order(now)}
     for widget_id, edit in change["edits"].items():
         if widget_id in standing and "size" in edit:
@@ -308,7 +340,7 @@ def _write(conn, project_dir: Path, dashboard_id: str, change: dict, added: list
             standing[widget_id]["position"] = {**place, "w": forms.WIDTH[edit["size"]]}
     order = store.placed(list(standing), [ids.get(i, i) for i in change["order"]])
     if lay_out_again or order != list(standing):
-        store.save_order(conn, dashboard_id, [standing[i] for i in order])
+        store.arrange(conn, now, [standing[i] for i in order])
 
     if change["title"]:
         store.rename(conn, dashboard_id, change["title"])
@@ -320,6 +352,24 @@ def _write(conn, project_dir: Path, dashboard_id: str, change: dict, added: list
     store.update_settings(conn, dashboard_id, settings)
     store.touch(conn, dashboard_id, user)
     return gone
+
+
+def _anew(project_dir: Path, widget: dict, item: dict) -> dict:
+    """The stored columns of ``widget`` when it shows ``item``'s answer in place of its own, and looks as it did."""
+    answer, was = item["answer"], _answer(project_dir, widget)
+    config = dict(widget.get("config") or {})
+    now = forms.metrics_of(answer)
+    names = dict(zip(forms.metrics_of(was), now)) if was else {}
+    if colours := config.get("seriesColors"):
+        # A colour given to the number itself is kept under the number's name.
+        config["seriesColors"] = {names.get(n, n): c for n, c in colours.items()}
+    config = store.with_step(config, answer, item.get("step"))
+    if item.get("rows"):
+        config = store.with_rows(config, item["rows"])
+    config = look.merged(config, item.get("look") or {})
+    kind, chart = forms.stored_as(item["form"])
+    return {"source": "answer", "source_ref": answer["slug"], "widget_type": kind, "chart_type": chart,
+            "config": forms.with_form(config, item["form"])}
 
 
 def _columns(project_dir: Path, widget: dict, edit: dict) -> dict:

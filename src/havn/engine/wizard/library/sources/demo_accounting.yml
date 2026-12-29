@@ -1,4 +1,6 @@
 connector: demo_accounting
+currency: NOK
+sample: true
 label: {nb: Eksempelfirma, en: Sample company}
 description:
   nb: Oppdiktet regnskap for et norsk handelsfirma, med kunder, fakturaer og hovedbok. Fint for å prøve uten å koble til noe ekte.
@@ -31,6 +33,8 @@ provides: accounting.v1
 pack:
   files:
     - path: transform/bronze/acc_customer.sql
+      # What earlier versions wrote, which connecting again may replace.
+      replaces: [713fa88adc3b1885cd4281b59edd0ef11656f8fd74417a4f804f83b9be9067d1]
       content: |
         @config materialized=view, schema=bronze
         @description Customers of the sample company in the shared accounting shape (accounting.v1)
@@ -39,15 +43,15 @@ pack:
         SELECT
             CAST(id AS VARCHAR) AS customer_id,
             CAST(name AS VARCHAR) AS customer_name,
-            CAST(organization_number AS VARCHAR) AS org_number,
+            NULLIF(trim(CAST(organization_number AS VARCHAR)), '') AS org_number,
             CAST(email AS VARCHAR) AS email,
             CAST(phone AS VARCHAR) AS phone,
             CAST(city AS VARCHAR) AS city,
             CAST(NOT is_inactive AS BOOLEAN) AS is_active
         FROM landing.demo_customer
     - path: transform/bronze/acc_invoice.sql
-      # What version 0.5.0 wrote, which connecting again may replace.
-      replaces: [aea8f5c8c9ce4afa39795af6a86c74587ddc006cf9f64bf6e19971dc9d7eb8f7]
+      # What earlier versions wrote, which connecting again may replace.
+      replaces: [4818f811421b31b1e4127531ec4fc8bed1cb116feb60a86cdfaada7e9ee8a40f, aea8f5c8c9ce4afa39795af6a86c74587ddc006cf9f64bf6e19971dc9d7eb8f7]
       content: |
         @config materialized=view, schema=bronze
         @description Invoices and credit notes of the sample company in the shared accounting shape (accounting.v1)
@@ -56,7 +60,7 @@ pack:
 
         SELECT
             CAST(id AS VARCHAR) AS invoice_id,
-            CAST(invoice_number AS VARCHAR) AS invoice_number,
+            NULLIF(trim(CAST(invoice_number AS VARCHAR)), '') AS invoice_number,
             CAST(customer_id AS VARCHAR) AS customer_id,
             CAST(invoice_date AS DATE) AS invoice_date,
             CAST(due_date AS DATE) AS due_date,

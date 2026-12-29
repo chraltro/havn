@@ -26,6 +26,7 @@ nav:
       - getting-started.md
       - configuration.md
       - limitations.md
+      - from-snowflake.md
       - upgrading.md
   - Core Concepts:
       - transforms.md

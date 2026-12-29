@@ -59,6 +59,15 @@ ANSWERS = [
                 chart={"type": "stacked", "x": "month", "y": "revenue", "series": "customer"}),
     answer_file("by-customer", "Revenue by customer", {"metrics": ["revenue"], "dimensions": ["customer"]}),
     answer_file("standing", "Standing by customer", {"metrics": ["revenue"], "dimensions": ["customer"]}, balance=True),
+    answer_file("best", "Our best customer", {"metrics": ["revenue"], "dimensions": ["customer"], "order_by": ["revenue desc"]},
+                chart={"type": "bar", "x": "customer", "y": "revenue", "top": 1}, caveat={"en": "Only the web shop."}),
+    answer_file("october", "Result October 2026", {"metrics": ["revenue"], "grain": "month"}),
+    answer_file("per-month", "Revenue per month", {"metrics": ["revenue"], "grain": "month"}),
+    answer_file("margin-per-month", "Margin per month", {"metrics": ["margin"], "grain": "month"}, units={"margin": "%"}),
+    answer_file("last-year", "Sales last year", {"metrics": ["revenue"], "grain": "month"}),
+    answer_file("owed-then", "Owed on 31 October 2026", {"metrics": ["owed"], "dimensions": ["customer"]}, "gold.debt"),
+    answer_file("owed-in", "Owed, October 2026", {"metrics": ["owed"], "dimensions": ["customer"]}, "gold.debt"),
+    answer_file("worst", "Who buys the least", {"metrics": ["revenue"], "dimensions": ["customer"], "order_by": ["revenue asc"]}),
 ]
 CHECKS = [{"id": "answer_runs", "label": "It runs", "status": "pass"},
           {"id": "control_ledger", "label": "The ledger", "status": "pass"}]
@@ -143,6 +152,36 @@ def revenue(first: int, last: int, customers=(1, 2, 3)) -> float:
 def test_what_a_period_holds_and_is_held_against(period, last, want):
     p = windows.resolve(period, TODAY, last)
     assert (p.now.start, p.now.end, p.then.start, p.then.end) == want
+
+
+def test_the_running_month_is_added_to_the_last_twelve_and_not_to_what_they_are_held_against():
+    usual, more = (windows.resolve(p, TODAY, D(2026, 12, 3)) for p in ("last12", "last12_now"))
+    assert (usual.range.end, more.range.start, more.range.end) == (D(2026, 12, 1), usual.range.start, D(2027, 1, 1))
+    assert (more.now, more.then, more.kind) == (usual.now, usual.then, "last12") and windows.valid_period("last12_now")
+
+
+@pytest.mark.parametrize("period,today,want", [
+    # Yesterday is another day tomorrow, held against the same weekday.
+    ("yesterday", D(2026, 12, 10), (D(2026, 12, 9), D(2026, 12, 10), D(2026, 12, 2), D(2026, 12, 3))),
+    ("yesterday", D(2026, 12, 11), (D(2026, 12, 10), D(2026, 12, 11), D(2026, 12, 3), D(2026, 12, 4))),
+    # A week that is not over is held against as many days of the one before.
+    ("this_week", D(2026, 12, 10), (D(2026, 12, 7), D(2026, 12, 10), D(2026, 11, 30), D(2026, 12, 3))),
+    ("last_week", D(2026, 12, 10), (D(2026, 11, 30), D(2026, 12, 7), D(2026, 11, 23), D(2026, 11, 30))),
+    ("last7", D(2026, 12, 10), (D(2026, 12, 3), D(2026, 12, 10), D(2026, 11, 26), D(2026, 12, 3))),
+])
+def test_days_and_weeks_follow_the_calendar(period, today, want):
+    p = windows.resolve(period, today, D(2026, 12, 31))
+    assert (p.now.start, p.now.end, p.then.start, p.then.end) == want and p.kind == "custom"
+    assert windows.valid_period(period)
+
+
+def test_a_day_that_has_just_begun_is_held_against_nothing():
+    today = D(2026, 12, 10)
+    assert windows.resolve("today", today, today).then is None
+    # The week follows the company's first day, and months by name are whole months.
+    assert windows.resolve("this_week", today, today, 5).range == windows.Range(D(2026, 12, 5), D(2026, 12, 11))
+    assert windows.resolve("last_month", today, today).range == windows.Range(D(2026, 11, 1), D(2026, 12, 1))
+    assert windows.resolve("this_month", today, today).kind == "month"
 
 
 def test_periods_without_a_comparison():
@@ -246,6 +285,109 @@ def test_a_removed_tile_comes_back_as_it_was(c):
     back = {w["id"]: w for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"]}[tile["id"]]
     assert (back["config"], back["position"]) == (raw["config"], raw["position"])
     assert c.post(f"{at}/restore").status_code == 404
+
+
+def test_everything_done_to_a_dashboard_can_be_taken_back_and_done_again(c):
+    d = made(c, "margin", "revenue", "owed")
+    at = f"/api/simple/dashboards/{d}"
+
+    def board():
+        now = seen(c, d)
+        return (now["title"], [(t["id"], t["form"], t["size"], t["title"], t.get("look")) for t in now["tiles"]],
+                {w["id"]: (w["config"], w["position"]) for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"]})
+
+    a, b, o = (t["id"] for t in seen(c, d)["tiles"])
+    steps = seen(c, d)["steps"]["undo"]
+    was = [board()]
+    for change in (lambda: c.patch(at, json={"title": "Cash"}), lambda: c.patch(at, json={"order": [o, a, b]}),
+                   lambda: c.patch(f"{at}/tiles/{a}", json={"form": "line", "size": "small", "title": "Ours"}),
+                   lambda: c.patch(f"{at}/tiles/{b}", json={"look": {"colors": [{"color": "#ff8800"}]}}),
+                   lambda: c.delete(f"{at}/tiles/{b}"), lambda: c.post(f"{at}/tiles", json={"answer": "revenue", "at": 0})):
+        ok(change())
+        was.append(board())
+    # What changed nothing is no step.
+    ok(c.patch(at, json={"title": "Cash"}))
+    assert seen(c, d)["steps"] == {"undo": steps + 6, "redo": 0}
+    for back in reversed(was[:-1]):
+        ok(c.post(f"{at}/undo"))
+        assert board() == back
+    assert seen(c, d)["steps"] == {"undo": steps, "redo": 6}
+    for on in was[1:]:
+        ok(c.post(f"{at}/redo"))
+        assert board() == on
+    assert c.post(f"{at}/redo").status_code == 409
+
+    # Something new after an undo: there is nothing more to do again.
+    ok(c.post(f"{at}/undo"))
+    assert ok(c.patch(at, json={"title": "Money"}))["steps"]["redo"] == 0
+
+
+def test_undo_leaves_what_somebody_else_has_done_since(c, shop):
+    d = made(c, "margin", "revenue")
+    at = f"/api/simple/dashboards/{d}"
+    a, b = (t["id"] for t in seen(c, d)["tiles"])
+    ok(c.patch(f"{at}/tiles/{a}", json={"title": "Mine", "form": "line"}))
+    other = h(shop, "ed")
+    assert ok(c.get(at, headers=other))["steps"] == {"undo": 0, "redo": 0}
+    assert c.post(f"{at}/undo", headers=other).status_code == 409
+    ok(c.patch(f"{at}/tiles/{a}", json={"title": "Theirs"}, headers=other))
+    ok(c.patch(f"{at}/tiles/{b}", json={"title": "Theirs too"}, headers=other))
+    ok(c.post(f"{at}/undo"))
+    assert [(t["title"], t["form"]) for t in seen(c, d)["tiles"]] == [("Theirs", "column"), ("Theirs too", "line")]
+
+
+def test_a_colour_somebody_mixed_can_be_chosen_again(c):
+    d = made(c, "margin", "revenue")
+    at = f"/api/simple/dashboards/{d}"
+    a, b = (t["id"] for t in seen(c, d)["tiles"])
+    assert seen(c, d)["own_colours"] == []
+    ok(c.patch(f"{at}/tiles/{a}", json={"look": {"colors": [{"color": "#ffee00"}]}}))
+    [mixed] = seen(c, d)["own_colours"]
+    ok(c.patch(f"{at}/tiles/{a}", json={"look": {"colors": [{"color": "red"}]}}))
+    assert seen(c, d)["own_colours"] == [mixed]
+    # On another tile, as the list gives it.
+    ok(c.patch(f"{at}/tiles/{b}", json={"look": {"colors": [{"color": mixed}]}}))
+    assert mixed in str(seen(c, d)["tiles"][1]["look"])
+    ok(c.delete(f"{at}/tiles/{b}"))
+    assert seen(c, d)["own_colours"] == [mixed]
+
+
+def test_a_page_laid_out_by_hand_keeps_its_places_when_tiles_are_moved_in_the_simple_view(c):
+    d = made(c, "margin", "revenue", "owed")
+    at, there = f"/api/simple/dashboards/{d}", f"/api/dashboards/{d}"
+
+    def places():
+        return {w["id"]: {k: w["position"][k] for k in "xywh"} for w in ok(c.get(there))["widgets"]}
+
+    a, b, o = (t["id"] for t in seen(c, d)["tiles"])
+    by_hand = {a: {"x": 9, "y": 1, "w": 16, "h": 9}, b: {"x": 1, "y": 1, "w": 8, "h": 4}, o: {"x": 1, "y": 5, "w": 8, "h": 5}}
+    for i, place in by_hand.items():
+        ok(c.put(f"{there}/widgets/{i}", json={"position": place}))
+    # Until somebody moves something it is the engineer view's own arrangement.
+    assert [t["id"] for t in seen(c, d)["tiles"]] == [b, a, o] and not seen(c, d)["own_places"]
+
+    ok(c.patch(at, json={"order": [o, b, a]}))
+    assert places() == by_hand
+    now = seen(c, d)
+    assert [t["id"] for t in now["tiles"]] == [o, b, a] and now["own_places"]
+    # What a tile is, is one thing in both views; how wide it is belongs to the arrangement.
+    ok(c.patch(f"{at}/tiles/{b}", json={"title": "In", "form": "column", "size": "wide"}))
+    assert places() == by_hand
+    assert [(w["title"], w["chart_type"]) for w in ok(c.get(there))["widgets"] if w["id"] == b] == [("In", "bar")]
+    assert seen(c, d)["tiles"][1]["size"] == "wide"
+
+    # A new tile finds a free place in both, and one taken away leaves both.
+    new = ok(c.post(f"{at}/tiles", json={"answer": "revenue", "at": 0}))["added"]
+    assert [t["id"] for t in seen(c, d)["tiles"]] == [new, o, b, a]
+    assert {i: p for i, p in places().items() if i != new} == by_hand and places()[new]["y"] >= 10
+    ok(c.delete(f"{at}/tiles/{new}"))
+    assert places() == by_hand
+
+    ok(c.patch(at, json={"as_engineer": True}))
+    now = seen(c, d)
+    assert [t["id"] for t in now["tiles"]] == [b, a, o] and not now["own_places"] and now["tiles"][0]["title"] == "In"
+    ok(c.post(f"{at}/undo"))
+    assert [t["id"] for t in seen(c, d)["tiles"]] == [o, b, a]
 
 
 def test_the_editor_puts_a_deleted_widget_back_under_its_id(c):
@@ -399,6 +541,103 @@ def test_a_split_with_no_step_of_time_is_added_up_over_the_period(c):
     table = ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{by['id']}", json={"form": "table"}))
     rows = seen(c, d, "2026-03")["tiles"][0]["table"]["rows"]
     assert sorted(r[-1] for r in rows) == sorted(revenue(14, 14, [k]) for k in (1, 2, 3)) and table
+
+
+def test_a_question_about_which_one_is_answered_with_its_name(c, shop, policies):
+    from havn.engine.masking import create_policy
+
+    d = made(c, "best", "worst", "by-customer", "both")
+    best, worst, every, both = seen(c, d, "all")["tiles"]
+    assert best["lead"]["label"] == "Cy" and best["lead"]["value"] == best["bars"][0][1] and best["called"] is None
+    assert worst["lead"]["label"] == "Al" and "lead" not in every
+    # What the number leaves out goes with it, also to those who see the dashboard in the engineer view or by a link.
+    assert best["caveat"] == "Only the web shop."
+    at = f"/api/dashboards/{d}"
+    first = ok(c.get(at))["widgets"][0]
+    assert ok(c.post(f"{at}/widgets/{first['id']}/query", json={}))["tile"]["caveat"] == "Only the web shop."
+    # All of them together is said beside it, in every form it can take.
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{best['id']}", json={"form": "figure"}))
+    figure = seen(c, d, "all")["tiles"][0]
+    assert figure["lead"] == best["lead"] and figure["of"] == {"kind": "all", "count": 3, "adds": True}
+    # The first of several numbers has its name with it, unless the title says it.
+    assert both["called"] is None
+    page = ok(c.get("/api/simple/answers/worst"))["headline"]
+    assert page["lead"]["label"] == "Al"
+    cur = policies().cursor()
+    create_policy(cur, schema_name="gold", table_name="sales", column_name="customer", method="redact", exempted_roles=["admin"])
+    cur.close()
+    assert not any("lead" in t for t in seen(c, d, headers=h(shop, "vi"))["tiles"])
+    assert ok(c.get("/api/simple/answers/worst", headers=h(shop, "vi")))["headline"]["lead"] is None
+
+
+def test_a_month_is_held_against_the_one_before_and_the_same_one_a_year_ago(c):
+    d = made(c, "revenue")
+    tile = seen(c, d, "2026-10")["tiles"][0]
+    assert tile["change"]["difference"] == revenue(21, 21) - revenue(20, 20)
+    assert tile["year_change"]["difference"] == revenue(21, 21) - revenue(9, 9)
+    assert not tile.get("begins")
+    # Before the data began there is nothing to hold it against, and the tile says from when there is.
+    first = seen(c, d, "2025-01")["tiles"][0]
+    assert not first.get("change") and not first.get("year_change") and first["begins"] == "2025-01-01"
+
+
+def test_what_stands_at_the_end_of_a_month_is_not_of_the_month():
+    from types import SimpleNamespace
+
+    from havn.engine.dashboards.pictures import stands_at
+
+    flow = SimpleNamespace(measure="SUM(amount)")
+    assert stands_at({"balance": True}, flow, "2026-10-01", "month") == dt.date(2026, 11, 1)
+    assert stands_at({"balance": True}, flow, "2026-10-01T00:00:00", "quarter") == dt.date(2027, 1, 1)
+    assert stands_at({}, flow, "2026-10-01", "month") is None
+    assert stands_at({"balance": True}, flow, "2026-10-01", "day") is None
+
+
+def test_a_number_named_after_a_time_stays_at_that_time(c):
+    d = made(c, "october", "last-year", "per-month", "margin-per-month")
+    for period in ("last12", "2026-11", "all"):
+        october, last_year, *_ = seen(c, d, period)["tiles"]
+        assert (october["value"], october["from"], october["to"]) == (revenue(21, 21), "2026-10-01", "2026-11-01"), period
+        assert october["fixed"] and not october["in_period"]
+        # Only the figure is of the month in the name. The rows are the page's, or the year up to that month.
+        months = [r[0][:7] for r in october["table"]["rows"]] if october.get("table") else [p[0][:7] for p in october["points"]]
+        assert "2026-10" in months and len(months) >= 10, (period, months)
+        assert (last_year["from"], last_year["to"]) == ("2025-01-01", "2026-01-01") and last_year["fixed"]
+    # The period on the page is its own: then there is nothing to say.
+    assert seen(c, d, "2026-10")["tiles"][0]["in_period"]
+    # A name somebody gave the tile counts the same.
+    w = ok(c.get(f"/api/dashboards/{d}"))["widgets"][2]
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{w['id']}", json={"title": "Revenue in September 2026"}))
+    assert seen(c, d, "last12")["tiles"][2]["value"] == revenue(20, 20)
+
+
+def test_the_highest_of_a_group_is_not_called_all_of_them_together():
+    from havn.engine.dashboards import pictures
+    from havn.engine.semantic import MetricDef
+
+    metrics = {"days_overdue": MetricDef(name="days_overdue", model="gold.owed", measure="MAX(days)"),
+               "oldest": MetricDef(name="oldest", model="gold.owed", measure="MAX(days)"),
+               "owed": MetricDef(name="owed", model="gold.owed", measure="SUM(owed)")}
+    a = {"spec": {"metrics": ["owed", "days_overdue"]}, "labels": {"en": {"oldest": "Days the oldest is overdue"}}}
+    assert pictures.group_label("days_overdue", a, metrics, "en") == "Days overdue, the highest"
+    assert pictures.group_label("oldest", a, metrics, "en") == "Days the oldest is overdue" and pictures.group_label("owed", a, metrics, "en") == "Owed"
+    assert pictures.called({"spec": {"metrics": ["days_overdue"]}, "title": {"en": "Overdue"}}, "en", metrics) == "Days overdue, the highest"
+
+
+def test_twelve_months_under_a_name_that_says_per_month(c):
+    d = made(c, "per-month", "margin-per-month", "revenue")
+    total, share, plain = seen(c, d, "last12")["tiles"]
+    assert (total["over"], share["over"], plain["over"]) == ("sum", "one", None) and share["unit"] == "%"
+    assert "over" not in seen(c, d, "2026-10")["tiles"][0], "one month is what the name says"
+
+
+def test_a_balance_says_which_day_it_is_of(c):
+    d = made(c, "owed-then", "owed-in")
+    then, inside = seen(c, d)["tiles"]
+    assert (then["as_of"], then["about"], then["in_period"]) == ("2026-10-31", None, False)
+    assert (inside["as_of"], inside["about"]) == (None, ["month", "2026-10-01"])
+    page = ok(c.get("/api/simple/answers/owed-then"))["headline"]
+    assert (page["as_of"], page["about"]) == ("2026-10-31", None)
 
 
 def test_the_order_of_the_names_is_chosen_by_hand(c):
@@ -610,6 +849,37 @@ def test_own_dates_are_exact_where_a_row_has_a_day(shop):
     assert (got["from"], got["to"]) == (D(2026, 1, 15), D(2026, 2, 4))
 
 
+def test_yesterday_is_read_day_by_day_and_a_number_per_month_says_it_is_of_the_month(c, shop):
+    from havn.engine.dashboards import tiles
+    from havn.engine.semantic import load_metrics
+
+    conn = duckdb.connect()
+    conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.sales AS SELECT DATE '2026-11-01' + INTERVAL (i) DAY AS month, "
+                 "'Al' AS customer, i AS revenue, 0 AS cost FROM range(39) t(i)")
+    reader = tiles.Reader(conn, ANSWERS[0], load_metrics(shop["project"])[0], {"username": "x", "role": "admin"})
+    rows = reader.series("month")
+    # The data is of 1 November to 9 December.
+    for today, value, before in ((D(2026, 12, 10), 38, 31), (D(2026, 12, 9), 37, 30)):
+        got = tiles._timed(reader, rows, windows.resolve("yesterday", today, None))
+        assert (got["value"], got["change"]["previous"], got["whole_only"]) == (value, before, None)
+    conn.execute("CREATE OR REPLACE TABLE gold.sales AS SELECT DATE '2026-10-01' + INTERVAL (i) MONTH AS month, "
+                 "'Al' AS customer, i AS revenue, 0 AS cost FROM range(3) t(i)")
+    got = tiles._timed(reader, reader.series("month"), windows.resolve("yesterday", D(2026, 12, 10), None))
+    assert (got["whole_only"], got["value"], got["from"], got["to"]) == ("month", 2, D(2026, 12, 1), D(2027, 1, 1))
+    assert "change" not in got
+    d = made(c, "revenue")
+    assert seen(c, d, "2026-02-01_2026-04-30")["tiles"][0]["whole_only"] is None
+    assert seen(c, d, "2026-02-10_2026-04-30")["tiles"][0]["whole_only"] == "month"
+
+
+def test_what_is_added_up_over_all_dates_says_which(c):
+    whole = ok(c.get("/api/simple/answers/by-customer?locale=en"))["headline"]
+    assert [d[:10] for d in whole["held"]] == ["2025-01-01", "2026-12-01"]
+    # What is owed now is no sum over dates.
+    assert ok(c.get("/api/simple/answers/standing?locale=en"))["headline"]["held"] is None
+    assert ok(c.get("/api/simple/answers/revenue?locale=en"))["headline"]["held"] is None
+
+
 def test_a_period_finer_than_the_answer(c):
     d = made(c, "per-year", "budget")
     year, budget = seen(c, d, "2026-03")["tiles"]
@@ -662,7 +932,7 @@ def test_other_lengths_of_time(c):
     assert got["grain"] == "quarter" and got["points"][-1] == ["2026-10-01", revenue(21, 22)]
     assert len(got["points"]) == 4 and got["value"] == revenue(12, 22)
     # It says how far that one has come, and holds the same months of the two years against each other.
-    assert got["unfinished"] == {"at": "2026-10-01", "until": "2026-12-01"} and (got["from"], got["to"]) == ("2026-01-01", "2026-12-01")
+    assert got["unfinished"] == {"at": "2026-10-01", "until": "2026-12-01", "day": None} and (got["from"], got["to"]) == ("2026-01-01", "2026-12-01")
     assert (got["change"]["previous"], got["change"]["then"]) == (revenue(0, 10), ["2025-01-01", "2025-12-01"])
     assert seen(c, d, "2026-Q2")["tiles"][0]["unfinished"] is None
     assert seen(c, d, "all")["tiles"][0]["points"][-1] == ["2026-10-01", revenue(21, 22)]
@@ -808,10 +1078,15 @@ def test_the_simple_view_shows_what_engineers_made(c):
     assert text["text"] == "## Hello" and bad["problem"] == "failed"
     assert metric["form"] == "figure" and metric["value"] and metric["trust"]["checks"] == []
     assert c.patch(f"/api/simple/dashboards/{d}/tiles/{chart['id']}", json={"form": "table"}).status_code == 400
+    before = {w["id"]: w["position"] for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"]}
     # Moving a tile keeps the divider after the text it stood behind.
     ok(c.patch(f"/api/simple/dashboards/{d}", json={"order": [bad["id"], text["id"], chart["id"], metric["id"]]}))
-    order = sorted(ok(c.get(f"/api/dashboards/{d}"))["widgets"], key=lambda w: (w["position"]["y"], w["position"]["x"]))
+    now = ok(c.get(f"/api/dashboards/{d}"))
+    places = now["settings"][store.PLACES]
+    order = sorted(now["widgets"], key=lambda w: (places[w["id"]]["y"], places[w["id"]]["x"]))
     assert [w["widget_type"] for w in order] == ["table", "text", "divider", "chart", "kpi"]
+    # The page somebody laid out in the engineer view is as they left it there.
+    assert {w["id"]: w["position"] for w in now["widgets"]} == before
 
 
 def test_a_chart_an_engineer_made_follows_the_period_on_its_date_column(c):
@@ -908,7 +1183,7 @@ def test_reading_and_changing_need_their_permission(c, shop):
     at = f"/api/simple/dashboards/{d}"
     for who in ("vi", "lo"):
         me = h(shop, who)
-        assert seen(c, d, headers=me)["can"] == {"change": False, "ask": False, "refresh": False}
+        assert seen(c, d, headers=me)["can"] == {"change": False, "ask": False, "refresh": False, "share": False}
         assert not ok(c.get("/api/simple/dashboards", headers=me))["can"]["change"]
         for r in (c.post("/api/simple/dashboards", json={"title": "x"}, headers=me),
                   c.patch(at, json={"title": "x"}, headers=me), c.delete(at, headers=me),
@@ -916,7 +1191,7 @@ def test_reading_and_changing_need_their_permission(c, shop):
                   c.patch(f"{at}/tiles/{tile}", json={"size": "small"}, headers=me),
                   c.delete(f"{at}/tiles/{tile}", headers=me)):
             assert r.status_code == 403
-    assert seen(c, d, headers=h(shop, "ed"))["can"] == {"change": True, "ask": True, "refresh": True}
+    assert seen(c, d, headers=h(shop, "ed"))["can"] == {"change": True, "ask": True, "refresh": True, "share": True}
     c.headers.pop("Authorization")
     assert c.get(at).status_code == 401 and c.get("/api/simple/dashboards").status_code == 401
 
@@ -953,7 +1228,7 @@ def test_an_engineer_shows_a_dashboard_to_a_locked_user(c, shop):
     # It is still the engineer's page: nothing here lays it out again, and the engineer view stays closed to them.
     assert "simple" not in ok(c.get(f"/api/dashboards/{d}"))["settings"]
     assert c.get(f"/api/dashboards/{d}", headers=lo).status_code == 403
-    assert seen(c, d, headers=lo)["can"] == {"change": False, "ask": False, "refresh": False}
+    assert seen(c, d, headers=lo)["can"] == {"change": False, "ask": False, "refresh": False, "share": False}
 
     # What is changed in the editor is what they see next.
     ok(c.put(f"/api/dashboards/{d}/widgets/{w['id']}", json={
@@ -1080,9 +1355,9 @@ def test_a_report_holds_the_answers(c):
 
 
 def test_one_dashboard_is_chosen_for_the_front_page(c, shop):
-    first = next(d["id"] for d in ok(c.get("/api/simple/dashboards"))["dashboards"] if d["answers"])
-    assert ok(c.get("/api/simple/dashboards"))["front"] == first
     a, b = made(c, "revenue", title="A"), made(c, "margin", title="B")
+    first = ok(c.get("/api/simple/dashboards"))["front"]
+    assert first not in (a, b)
     assert c.patch(f"/api/simple/dashboards/{a}", json={"front": True}, headers=h(shop, "vi")).status_code == 403
     for chosen in (a, b, a):
         ok(c.patch(f"/api/simple/dashboards/{chosen}", json={"front": True}, headers=h(shop, "ed")))
@@ -1094,6 +1369,28 @@ def test_one_dashboard_is_chosen_for_the_front_page(c, shop):
     assert ok(c.get("/api/simple/dashboards"))["front"] == b
     ok(c.delete(f"/api/simple/dashboards/{b}"))
     assert ok(c.get("/api/simple/dashboards"))["front"] == first
+
+
+def test_the_front_page_changes_only_when_somebody_says_so(c, shop):
+    def front():
+        return ok(c.get("/api/simple/dashboards"))["front"]
+
+    for d in ok(c.get("/api/simple/dashboards"))["dashboards"]:
+        ok(c.delete(f"/api/simple/dashboards/{d['id']}"))
+    # The answers are there already, so a new dashboard waits, with its first tile and with the next one.
+    a, b = made(c, "revenue", title="A"), made(c, "margin", title="B")
+    assert front() is None and seen(c, a)["front"] is False
+    assert front() is None and ok(c.post(f"/api/simple/dashboards/{a}/copy", json={})) and front() is None
+    for chosen in (a, b):
+        ok(c.patch(f"/api/simple/dashboards/{chosen}", json={"front": True}))
+    # Taken away, the one before it is back, and then the answers.
+    ok(c.patch(f"/api/simple/dashboards/{b}", json={"front": False}))
+    assert front() == a
+    ok(c.patch(f"/api/simple/dashboards/{a}", json={"front": False}))
+    assert front() is None
+    ok(c.delete(f"/api/simple/dashboards/{a}"))
+    ok(c.post(f"/api/simple/dashboards/{a}/take-out"))
+    assert front() is None
 
 
 JOB = """name: {name}
@@ -1222,3 +1519,53 @@ def test_a_chart_adds_up_as_many_rows_here_as_in_the_engineer_view(c):
     chart, table = seen(c, d)["tiles"]
     assert (len(chart["result"]["rows"]), chart["result"]["truncated"]) == (2500, False)
     assert (len(table["result"]["rows"]), table["result"]["truncated"]) == (1000, True)
+
+
+@pytest.mark.parametrize("change", [{"look": {"colors": [{"of": "Al", "color": "pink"}]}}, {"form": "pie"}, {"order": "asc"}, {"order": "name"},
+                                    {"look": {"values": False}}, {"look": {"max": 5}}])
+def test_the_looks_of_a_tile_change_nothing_it_says(c, change):
+    """A colour, an order or another chart leaves the number and the name that stands largest as they were."""
+    d = made(c, "best")
+    said = ("value", "lead", "as_of", "about", "held", "among", "unit", "over")
+    before = seen(c, d)["tiles"][0]
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{before['id']}", json=change))
+    after = seen(c, d)["tiles"][0]
+    assert {k: after.get(k) for k in said} == {k: before.get(k) for k in said} and after["value"] is not None and after["lead"]
+
+
+def test_amounts_have_their_currency_once_the_accounts_or_the_project_say_which(c, shop):
+    d = made(c, "by-customer", "margin-per-month")
+    assert [t["unit"] for t in seen(c, d)["tiles"]] == [None, "%"]
+    file = shop["project"] / "project.yml"
+    before = file.read_text()
+    try:
+        file.write_text(before + "\ncurrency: nok\n")
+        amount, share = seen(c, d)["tiles"]
+        assert (amount["unit"], share["unit"]) == ("kr", "%")
+        assert ok(c.get("/api/simple/answers/by-customer"))["headline"]["unit"] == "kr"
+    finally:
+        file.write_text(before)
+
+
+def test_a_table_of_several_amounts_has_the_sum_of_each_over_all_rows(c):
+    d = made(c, "by-customer")
+    tile = seen(c, d)["tiles"][0]
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json={"form": "table"}))
+    assert "sums" not in seen(c, d)["tiles"][0]["table"], "one number has its sum in the figure"
+    both = made(c, "both")
+    tile = seen(c, both)["tiles"][0]
+    ok(c.patch(f"/api/simple/dashboards/{both}/tiles/{tile['id']}", json={"form": "table"}))
+    tile = seen(c, both)["tiles"][0]
+    sums = tile["table"]["sums"]
+    assert sums[0] is None and tile["value"] in sums
+
+
+def test_the_query_behind_an_answer_is_shown_to_those_who_can_change_it(shop, c):
+    d = made(c, "revenue")
+    w = ok(c.get(f"/api/dashboards/{d}"))["widgets"][0]
+    behind = ok(c.get(f"/api/dashboards/{d}/widgets/{w['id']}/source", headers=h(shop, "ed")))
+    assert 'FROM "gold"."sales"' in behind["sql"]
+    assert [m["name"] for m in behind["models"]] == ["gold.sales"]
+    assert ok(c.post("/api/query", json={"sql": behind["sql"]}))["columns"], "the query runs as it stands"
+    assert c.get(f"/api/dashboards/{d}/widgets/{w['id']}/source", headers=h(shop, "vi")).status_code == 403
+    assert c.get(f"/api/dashboards/{d}/widgets/nowhere/source").status_code == 404

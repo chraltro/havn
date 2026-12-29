@@ -344,6 +344,8 @@ def test_scheduled_run_waits_for_a_ui_run_and_records_the_wait(tmp_path, client_
     conn = duckdb.connect(str(project / "warehouse.duckdb"))
     try:
         assert conn.execute("SELECT count(*) FROM landing.ticks").fetchone()[0] == 1
+        said = conn.execute("SELECT error FROM _havn.schedule_history WHERE schedule_name = 'nightly'").fetchone()[0]
+        assert said.startswith("Waited ") and said.endswith(" for stream 'manual'")
     finally:
         conn.close()
 

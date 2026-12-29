@@ -20,6 +20,7 @@ let gridWidth = 1400;
 class FakeResizeObserver {
   constructor(cb) { this.cb = cb; }
   observe() { this.cb([{ contentRect: { width: gridWidth } }]); }
+  unobserve() {}
   disconnect() {}
 }
 
@@ -45,9 +46,9 @@ function makeCtx(dashboard) {
     canRedo: false,
     saving: false,
     lastSavedAt: null,
-    widgetData: {},
+    widgetData: {}, globalFilters: {}, parameters: {},
     refreshWidget: vi.fn(),
-    setCrossFilter: vi.fn(),
+    setCrossFilter: vi.fn(), crossFilters: [],
     showToast: vi.fn(),
   };
 }
@@ -94,6 +95,46 @@ describe("DashboardCanvas", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(ctx.setEditMode).not.toHaveBeenCalled();
+  });
+
+  const CHART = { id: "a", widget_type: "chart", chart_type: "bar", title: "", config: {}, position: { x: 1, y: 1, w: 6, h: 3 }, source: "answer", source_ref: "revenue" };
+
+  it("asks about a widget by the name on the screen", async () => {
+    const showConfirm = vi.fn(() => Promise.resolve(false));
+    ctx.dashboard.settings = {};
+    ctx.dashboard.widgets = [CHART];
+    ctx.widgetData = { a: { columns: ["m", "r"], rows: [["a", 1]], tile: { title: "Revenue per month" } } };
+    renderCanvas({ showConfirm });
+    fireEvent.click(screen.getByTitle(/^Widget menu/));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete" })); });
+    expect(showConfirm.mock.calls[0].join(" ")).toContain('Delete "Revenue per month"?');
+    expect(ctx.removeWidget).not.toHaveBeenCalled();
+  });
+
+  it("gives a locked widget nothing to take hold of, and marks no text while things are moved", () => {
+    ctx.dashboard.settings = {};
+    ctx.dashboard.widgets = [CHART, { ...CHART, id: "b", config: { locked: true }, position: { x: 7, y: 1, w: 6, h: 3 } }];
+    const { container } = renderCanvas();
+    expect(screen.getAllByTitle("Drag to resize")).toHaveLength(1);
+    expect(screen.getAllByTitle("Drag to move")).toHaveLength(1);
+    expect(container.querySelector("[data-dashboard-columns]").style.userSelect).toBe("none");
+  });
+
+  it("opens the filters with one to fill in from Add widget, and says that settings are saved at once", async () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole("button", { name: /Add widget/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: "Manage Filters" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Column:/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await act(async () => {});
+    expect(ctx.addWidget).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect(screen.getByText(/Every change is saved as you make it/)).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" })).toBeInTheDocument();
   });
 
   it("says who edited the dashboard last on its name, and that changes are saved as they are made", () => {
@@ -299,5 +340,21 @@ describe("DashboardCanvas", () => {
     const { container } = renderCanvas({ embedMode: true });
     expect(container.firstChild.style.position).toBe("");
     expect(container.firstChild.style.flex).toMatch(/^1/);
+  });
+});
+
+describe("places of its own in the simple view", () => {
+  it("says so beside the way there, and only then", () => {
+    simpleView = true;
+    renderCanvas().unmount();
+    renderCanvas();
+    expect(screen.queryByText("Arranged differently there")).toBeNull();
+    // Those of a widget that is gone say nothing.
+    ctx.dashboard = { ...ctx.dashboard, settings: { pages: PAGES, simple_places: { gone: { x: 1, y: 1, w: 4, h: 4 } } } };
+    renderCanvas().unmount();
+    expect(screen.queryByText("Arranged differently there")).toBeNull();
+    ctx.dashboard = { ...ctx.dashboard, settings: { pages: PAGES, simple_places: { w1: { x: 1, y: 1, w: 4, h: 4 } } } };
+    renderCanvas();
+    expect(screen.getByText("Arranged differently there")).toBeInTheDocument();
   });
 });

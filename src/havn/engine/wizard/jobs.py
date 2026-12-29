@@ -8,10 +8,12 @@ ends, moves the session to its next state itself.
 
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from typing import Callable
 
+from havn.engine.client_gone import current_reads
 from havn.engine.wizard import sessions
 
 #: How long a job waits for a busy run gate before giving up, and how often it retries.
@@ -121,11 +123,14 @@ def start(session_id: str, target: Callable[[], None], *, after: bool = False) -
             ev.clear()
 
         def run() -> None:
+            # The job goes on when the page that started it is closed.
+            current_reads.set(None)
             if busy:
                 running.join()
             target()
 
-        thread = threading.Thread(target=run, daemon=True, name=f"havn-wizard-{session_id}")
+        # In the caller's context, so a run it starts knows who asked for it.
+        thread = threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True, name=f"havn-wizard-{session_id}")
         _threads[session_id] = thread
     thread.start()
     return thread

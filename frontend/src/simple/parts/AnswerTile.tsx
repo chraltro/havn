@@ -1,30 +1,31 @@
 import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
-import { when } from "../format";
+import { measured, when } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
 import { checksLine, headlineSentence, trustLine } from "../summary";
 import type { AnswerCard } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
-import Picture from "./Picture";
+import Picture, { totalOfAll } from "./Picture";
 import { openTile } from "./openTile";
 import { Figure } from "./ResultView";
-import TileCaveat from "./TileCaveat";
+import { Caveat } from "./Basis";
 import ToAnswer from "./ToAnswer";
 
 /** Room for a year, and for the month the figure is about when that is further back. */
 const POINTS = 13;
 
-function SmallChart({ answer }: { answer: AnswerCard }) {
+/** The chart of a saved answer in small; nothing for one without. */
+export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; height?: number }) {
   const { locale } = useCopy();
   const { headline, chart } = answer;
   if (!headline || headline.impossible) return null;
   if (headline.picture) {
     const { picture } = headline;
     if (!picture.rows.length) return null;
-    return <Picture picture={picture} look={headline.look} name={answer.title} height={130} fill={picture.form !== "bars"} />;
+    return <Picture picture={picture} look={headline.look} name={answer.title} height={height} fill={picture.form !== "bars"} total={headline.lead ? null : totalOfAll(headline.of, headline.value)} />;
   }
   if (headline.periods.length > 1) {
     // Newest first, as the server sends them.
@@ -42,12 +43,38 @@ function SmallChart({ answer }: { answer: AnswerCard }) {
         name={columnLabel(locale, headline.metric).toLowerCase()}
         config={ofOne(headline.look, headline.metric)}
         locale={locale}
-        height={130}
+        height={height}
         fill
       />
     );
   }
   return null;
+}
+
+/** Whether an answer is a list of names with a number each, and shown as that. */
+const isList = ({ chart, headline, preview }: AnswerCard) =>
+  chart?.type === "table" && !!headline && !headline.grain && !!preview?.rows.length && preview.columns[1] === headline.metric;
+
+/** The number the names are ordered by, which is the one the question is about, else the first. */
+const listedBy = ({ headline, preview }: AnswerCard) => Math.max(1, preview!.columns.indexOf(headline!.top?.metric ?? ""));
+
+/** The names and their numbers, for an answer that is shown as a table. */
+function SmallList({ answer }: { answer: AnswerCard }) {
+  const { locale, t } = useCopy();
+  const { headline, preview, title } = answer;
+  const at = listedBy(answer);
+  return (
+    <table className="sv-table sv-small-list" aria-label={title}>
+      <tbody>
+        {preview!.rows.map(({ 0: name, [at]: value }, i) => (
+          <tr key={i}>
+            <td>{name === null ? t("value.none") : String(name)}</td>
+            <td className="sv-num">{typeof value === "number" ? measured(locale, value, headline!.unit) : t("value.none")}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
 /** A saved answer on the front page: the number, one sentence, its chart in small, and whether it is checked. */
@@ -70,11 +97,11 @@ export default function AnswerTile({ answer, pending, checking }: { answer: Answ
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [], true)}</p>
           </>
         ) : (
-          <p className="sv-cap">{headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : t(headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
+          <p className="sv-cap">{headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
-        <TileCaveat text={answer.caveat} href={href} />
+        <Caveat text={answer.caveat} short />
         <ToAnswer href={href}>
-          <SmallChart answer={answer} />
+          {isList(answer) ? <SmallList answer={answer} /> : <SmallChart answer={answer} />}
         </ToAnswer>
         {headline?.covers && <p className="sv-tile-note">{headline.covers}</p>}
         {preview && (

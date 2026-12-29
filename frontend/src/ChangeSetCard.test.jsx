@@ -9,6 +9,7 @@ vi.mock("./api", () => ({
     discardChangeSet: (...args) => discardChangeSet(...args),
     applyChangeSet: vi.fn(),
     verifyChangeSet: vi.fn(),
+    getChangeSet: () => Promise.resolve({ changes: [{ path: "transform/bronze/orders.sql", status: "M", added: 1, removed: 0, patch: "@@ -1 +1,2 @@\n SELECT 1\n+WHERE paid\n" }] }),
   },
 }));
 
@@ -37,6 +38,12 @@ describe("ChangeSetCard", () => {
     expect(showConfirm.mock.calls[0][3]).toBe(true); // shown as a destructive action
     expect(discardChangeSet).not.toHaveBeenCalled();
     expect(screen.getByText("Ready to apply")).toBeInTheDocument();
+  });
+
+  it("shows the lines before anybody applies them", async () => {
+    render(<ChangeSetCard changeset={CHANGESET} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show the lines" }));
+    expect(await screen.findByText("WHERE paid")).toBeInTheDocument();
   });
 
   it("discards once confirmed", async () => {

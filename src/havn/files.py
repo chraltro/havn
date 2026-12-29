@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import csv
 import re
+import textwrap
 import zipfile
 from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import IO, Any, Iterable, Mapping, Sequence
 from xml.sax.saxutils import escape
 
 __all__ = ["write_csv", "write_pdf", "write_xlsx"]
@@ -31,7 +32,13 @@ Rows = Iterable[Sequence[Any]]
 _UNWRITABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 _EPOCH = datetime(1899, 12, 30)
 _SHEET_NAME = re.compile(r"[\[\]:*?/\\]")
-_BODY, _HEAD, _DATE, _TIME, _WHOLE, _PARTS = 0, 1, 2, 3, 4, 5
+#: Columns with numbers nobody adds up: an account, a voucher, a year. They are written without spaces.
+_CODES = re.compile(r"(^|[_ ])(id|nr\.?|no\.?|number|nummer|code|kode|konto|account|year|år|aar)$|(nr|nummer)$", re.IGNORECASE)
+_BODY, _HEAD, _DATE, _TIME, _WHOLE, _PARTS, _LONG = 0, 1, 2, 3, 4, 5, 6
+#: The widest column, and how long a line of text over the table is before it goes on in the next row.
+_WIDEST, _LINE = 60, 100
+#: More rows than this over the table would fill a small screen if they stayed in view.
+_IN_VIEW = 8
 
 
 def write_csv(path: str | Path, columns: Sequence[str], rows: Rows, *, delimiter: str = ";",
@@ -64,17 +71,23 @@ def _plain(value: Any, decimal: str) -> str:
     return str(value)
 
 
-def write_xlsx(path: str | Path, columns: Sequence[str] | Mapping[str, tuple[Sequence[str], Rows]],
-               rows: Rows | None = None, *, sheet: str = "Data") -> int:
+def write_xlsx(path: str | Path | IO[bytes], columns: Sequence[str] | Mapping[str, tuple[Sequence[str], Rows]],
+               rows: Rows | None = None, *, sheet: str = "Data",
+               above: Sequence[str] | Mapping[str, Sequence[str]] | None = None) -> int:
     """Write an Excel file: the column names in bold on a row that stays in view, the rows under it.
 
     One sheet from ``columns`` and ``rows``, or several from ``{sheet name: (columns, rows)}``.
     Numbers, dates and times are written as such, so Excel can add them up and sort them.
+    ``above`` are lines of text over the table, such as the company, the period and where the numbers are from:
+    the same on every sheet, or ``{sheet name: lines}``. The first is in bold, and stands on every printed page
+    with the number of the page. The column names are printed on every page too.
     """
     sheets = dict(columns) if isinstance(columns, Mapping) else {sheet: (columns, rows or [])}
     if not sheets:
         raise ValueError("An Excel file needs at least one sheet")
     names: list[str] = []
+    over = [[part for x in (above.get(n) if isinstance(above, Mapping) else above) or [] for part in textwrap.wrap(str(x), _LINE)]
+            for n in sheets]
     for wanted in sheets:
         name = _SHEET_NAME.sub(" ", str(wanted)).strip()[:31] or f"Sheet{len(names) + 1}"
         while name.lower() in (n.lower() for n in names):
@@ -84,11 +97,11 @@ def write_xlsx(path: str | Path, columns: Sequence[str] | Mapping[str, tuple[Seq
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", _content_types(len(names)))
         z.writestr("_rels/.rels", _RELS)
-        z.writestr("xl/workbook.xml", _workbook(names))
+        z.writestr("xl/workbook.xml", _workbook(names, [len(lines) + 2 if lines else 1 for lines in over]))
         z.writestr("xl/_rels/workbook.xml.rels", _workbook_rels(len(names)))
         z.writestr("xl/styles.xml", _STYLES)
         for i, (cols, body) in enumerate(sheets.values(), start=1):
-            xml, written = _sheet(cols, body)
+            xml, written = _sheet(cols, body, over[i - 1])
             z.writestr(f"xl/worksheets/sheet{i}.xml", xml)
             count += written
     return count
@@ -103,8 +116,11 @@ def _letters(index: int) -> str:
     return out
 
 
-def _cell(ref: str, value: Any, head: bool = False) -> tuple[str, int]:
-    """The XML of one cell and how wide it is as text."""
+def _cell(ref: str, value: Any, head: bool = False, code: bool = False, long: bool = False) -> tuple[str, int]:
+    """The XML of one cell and how wide it is as text. A ``code`` is a number nobody adds up: an account, a year.
+
+    Text that is wider than the widest column goes over several lines when it is ``long``.
+    """
     if value is None or value == "":
         return "", 0
     if head:
@@ -113,7 +129,7 @@ def _cell(ref: str, value: Any, head: bool = False) -> tuple[str, int]:
     if isinstance(value, bool):
         return f'<c r="{ref}" t="b"><v>{int(value)}</v></c>', 5
     if isinstance(value, int):
-        return f'<c r="{ref}" s="{_WHOLE}"><v>{value}</v></c>', len(str(value)) + 2
+        return f'<c r="{ref}" s="{_BODY if code else _WHOLE}"><v>{value}</v></c>', len(str(value)) + 2
     if isinstance(value, (float, Decimal)):
         if value != value or value in (float("inf"), float("-inf")):
             return "", 0
@@ -128,38 +144,54 @@ def _cell(ref: str, value: Any, head: bool = False) -> tuple[str, int]:
     if isinstance(value, time):
         value = value.isoformat(timespec="seconds")
     text = _UNWRITABLE.sub("", str(value))[:32767]
-    return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>', len(text)
+    look = f' s="{_LONG}"' if long and len(text) > _WIDEST else ""
+    return f'<c r="{ref}"{look} t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>', len(text)
 
 
-def _sheet(columns: Sequence[str], rows: Rows) -> tuple[str, int]:
+def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = ()) -> tuple[str, int]:
     widths = [0] * len(columns)
+    codes = [bool(_CODES.search(str(c))) for c in columns]
     lines: list[str] = []
 
     def line(number: int, values: Sequence[Any], head: bool = False) -> None:
         cells = []
         for i, value in enumerate(values):
-            xml, width = _cell(f"{_letters(i)}{number}", value, head)
+            xml, width = _cell(f"{_letters(i)}{number}", value, head, i < len(codes) and codes[i], long=True)
             cells.append(xml)
             if i < len(widths):
                 widths[i] = max(widths[i], width)
         lines.append(f'<row r="{number}">{"".join(cells)}</row>')
 
-    line(1, list(columns), head=True)
+    for i, text in enumerate(above, start=1):
+        lines.append(f'<row r="{i}">{_cell(f"A{i}", text, i == 1)[0]}</row>')
+    # An empty row keeps the table apart from what is said about it, also when Excel sorts it.
+    top = len(above) + 2 if above else 1
+    line(top, list(columns), head=True)
     count = 0
     for row in rows:
         count += 1
-        line(count + 1, list(row))
+        line(top + count, list(row))
     cols = "".join(
-        f'<col min="{i + 1}" max="{i + 1}" width="{min(max(w + 2, 8), 60)}" customWidth="1"/>' for i, w in enumerate(widths)
+        f'<col min="{i + 1}" max="{i + 1}" width="{min(max(w + 2, 8), _WIDEST)}" customWidth="1"/>' for i, w in enumerate(widths)
     )
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
-        "</sheetView></sheetViews>"
+        '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+        + (f'<sheetViews><sheetView workbookViewId="0"><pane ySplit="{top}" topLeftCell="A{top + 1}" activePane="bottomLeft" state="frozen"/>'
+           "</sheetView></sheetViews>" if top <= _IN_VIEW else "")
         + (f"<cols>{cols}</cols>" if cols else "")
-        + f'<sheetData>{"".join(lines)}</sheetData></worksheet>'
+        + f'<sheetData>{"".join(lines)}</sheetData>'
+        # As wide as the page, and as long as it takes.
+        f'<pageSetup paperSize="9" orientation="{"landscape" if len(columns) > 5 else "portrait"}" fitToWidth="1" fitToHeight="0"/>'
+        f"<headerFooter><oddFooter>{escape(_footer(above))}</oddFooter></headerFooter></worksheet>"
     ), count
+
+
+def _footer(above: Sequence[str]) -> str:
+    """What stands under every printed page: what it belongs to, and which page of how many it is."""
+    said = "&L" + str(above[0]).replace("&", "&&")[:120] if above else ""
+    return f"{said}&R&P / &N"
 
 
 _RELS = (
@@ -178,13 +210,14 @@ _STYLES = (
     '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="6">'
+    '<cellXfs count="7">'
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
     '<xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="22" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
 )
 
@@ -208,15 +241,23 @@ def _content_types(sheets: int) -> str:
     )
 
 
-def _workbook(names: list[str]) -> str:
+def _quoted(name: str) -> str:
+    return "'" + name.replace("'", "''") + "'"
+
+
+def _workbook(names: list[str], heads: list[int]) -> str:
     sheets = "".join(
         f'<sheet name="{escape(n, {chr(34): "&quot;"})}" sheetId="{i}" r:id="rId{i}"/>' for i, n in enumerate(names, start=1)
+    )
+    titles = "".join(
+        f'<definedName name="_xlnm.Print_Titles" localSheetId="{i}">{escape(_quoted(n))}!${row}:${row}</definedName>'
+        for i, (n, row) in enumerate(zip(names, heads))
     )
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        f"<sheets>{sheets}</sheets></workbook>"
+        f"<sheets>{sheets}</sheets><definedNames>{titles}</definedNames></workbook>"
     )
 
 

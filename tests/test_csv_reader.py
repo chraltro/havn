@@ -80,3 +80,35 @@ def test_seeds_import_and_preview_say_the_same(conn, tmp_path):
         preview_file(str(path))
     path.write_text("1,2\n3,4\n", encoding="utf-8")
     assert load_seed(conn, path)["row_count"] == 1, "the first line of a seed is always the column names"
+
+
+@pytest.mark.parametrize("values, kind, first", [
+    (["196 000,00", "12,5", "-3"], "DOUBLE", 196000.0),
+    (["1.250,50", "\u2212900,00", ""], "DOUBLE", 1250.5),
+    (["1\u00a0250,50"], "DOUBLE", 1250.5),
+    (["987 654 321", "123 456 789"], "VARCHAR", "987 654 321"),  # organisation numbers
+    (["1,234", "5,678"], "VARCHAR", "1,234"),  # thousands or decimals, nobody can say
+    (["0123,5"], "VARCHAR", "0123,5"),
+    (["12,5", "ukjent"], "VARCHAR", "12,5"),
+])
+def test_amounts_written_the_norwegian_way(conn, tmp_path, values, kind, first):
+    from havn.connectors.loading import write_csv
+
+    path = tmp_path / "budsjett.csv"
+    path.write_text("maaned;belop\n" + "".join(f"m{i};{v}\n" for i, v in enumerate(values)), encoding="utf-8")
+    preview = preview_file(str(path))
+    assert (preview["column_types"][1]["type"], preview["rows"][0][1]) == (kind, first)
+    assert import_file(conn, str(path))["status"] == "success"
+    write_csv(conn, str(path), "landing", "fra_kobling")
+    for table in ("budsjett", "fra_kobling"):
+        assert conn.execute(f"SELECT typeof(belop), belop FROM landing.{table}").fetchone() == (kind, first)
+
+
+def test_a_column_that_is_text_in_the_table_stays_text(conn, tmp_path):
+    from havn.connectors.loading import write_csv
+
+    path = tmp_path / "budsjett.csv"
+    path.write_text("maaned;belop\njan;196 000,00\n", encoding="utf-8")
+    conn.execute("CREATE SCHEMA landing; CREATE TABLE landing.b (maaned VARCHAR, belop VARCHAR)")
+    write_csv(conn, str(path), "landing", "b")
+    assert conn.execute("SELECT belop FROM landing.b").fetchone() == ("196 000,00",)

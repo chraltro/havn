@@ -10,7 +10,7 @@ the key belongs to and reads no other table.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -22,7 +22,56 @@ from havn.server.routes.simple import _has, _locale, _metrics, _require_enabled
 logger = logging.getLogger("havn.server.simple")
 router = APIRouter()
 
-TITLE_MAX, SUMMARY_MAX, COMMENT_MAX = 120, 10_000, 5_000
+TITLE_MAX, SUMMARY_MAX, COMMENT_MAX, ABOUT_MAX, NOTE_MAX = 120, 10_000, 5_000, 500, 300
+#: Comments on single lines in one section.
+NOTES_MAX = 500
+
+
+class SectionChoice(BaseModel):
+    """What one section shows. What is left out stays, and None gives the usual back."""
+
+    model_config = {"extra": "forbid"}
+
+    title: str | None = Field(default=None, max_length=TITLE_MAX)
+    #: The line under the heading; an empty one leaves it out.
+    about: str | None = Field(default=None, max_length=ABOUT_MAX)
+    caveat: bool | None = None
+    chart: bool | None = None
+    table: bool | None = None
+    all_rows: bool | None = None
+    checks: bool | None = None
+    new_page: bool | None = None
+    #: Whether there is a comment beside each line, and what they say, by the line's key.
+    lines: bool | None = None
+    notes: dict[Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")], Annotated[str, Field(max_length=NOTE_MAX)] | None] | None = Field(default=None, max_length=NOTES_MAX)
+
+
+class AppendixChoice(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    figures: bool | None = None
+    checks: bool | None = None
+
+
+class Choices(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    author: str | None = Field(default=None, max_length=TITLE_MAX)
+    appendix: AppendixChoice | None = None
+    sections: dict[str, SectionChoice] | None = None
+
+    def changed(self) -> dict:
+        """Only what was sent, as typed, without control characters."""
+        def clean(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {k: clean(v) for k, v in value.items()}
+            return _words(value).strip() if isinstance(value, str) else value
+
+        got = clean(self.model_dump(exclude_unset=True))
+        for s in (got.get("sections") or {}).values():
+            if "title" in (s or {}):
+                s["title"] = " ".join((s["title"] or "").split()) or None
+        return got
 
 
 class NewReport(BaseModel):
@@ -30,6 +79,7 @@ class NewReport(BaseModel):
     company: str = Field(default="", max_length=TITLE_MAX)
     period: str
     answers: list[str] = Field(min_length=1)
+    choices: Choices | None = None
 
 
 class ReportChange(BaseModel):
@@ -41,6 +91,8 @@ class ReportChange(BaseModel):
     comments: dict[str, str] | None = None
     #: The figures on the page while the words were written, as the report gave them: ``{slug: digest}``.
     figures: dict[str, str] | None = None
+    #: What changed of how the report looks.
+    choices: Choices | None = None
 
 
 class Prepare(BaseModel):
@@ -50,6 +102,8 @@ class Prepare(BaseModel):
 
 class NewLink(BaseModel):
     days: int = 30
+    #: Show the names a language model may not see.
+    names: bool = False
 
 
 class NewSchedule(BaseModel):
@@ -88,12 +142,13 @@ def _audit(conn, request: Request, user: dict, action: str, report_id: str, deta
     write(conn, request, user, action, f"meeting_report={report_id}", detail)
 
 
-def _known(slugs: list[str]) -> list[str]:
-    """``slugs`` without repeats; 400 when one is not a saved answer."""
-    from havn.engine.wizard import answers, meeting
+def _known(slugs: list[str], conn, user: dict) -> list[str]:
+    """``slugs`` without repeats; 400 when one is no saved answer and nothing on a dashboard ``user`` may open."""
+    from havn.engine.wizard import answers, meeting, report_tiles
 
     chosen = list(dict.fromkeys(slugs))
     have = {a["slug"] for a in answers.list_answers(_get_project_dir())}
+    have |= {s for s in chosen if report_tiles.is_tile(s) and report_tiles.may_use(conn, s, user)}
     if unknown := [s for s in chosen if s not in have]:
         raise HTTPException(400, f"Unknown answer: {', '.join(unknown)}")
     if len(chosen) > meeting.MAX_ANSWERS:
@@ -124,6 +179,12 @@ def _title(text: str, locale: str) -> str:
     from havn.engine.wizard.copy import t
 
     return " ".join((_words(text) or "").split()) or t("report.title", locale)
+
+
+def _full_name(user: dict) -> str:
+    """The name to put under a report, or nothing where only a user name is known."""
+    username, name = str(user.get("username") or "local"), str(user.get("display_name") or "").strip()
+    return "" if username == "local" or name == username else name[:TITLE_MAX]
 
 
 def _card(report: dict) -> dict:
@@ -164,13 +225,19 @@ def _sharing() -> dict:
     return {"enabled": bool(cfg.public_links and days), "days": days}
 
 
-def _shown(conn, report: dict, user: dict, locale: str) -> dict:
-    """The report as ``user`` gets it: frozen when it is ready, else read now."""
+def _shown(conn, report: dict, user: dict, locale: str, version: int | None = None) -> dict:
+    """The report as ``user`` gets it: frozen when it is ready, else read now. ``version`` is one it was prepared in."""
     from havn.engine import meeting_store as store
-    from havn.engine.wizard import meeting, meeting_text
+    from havn.engine.wizard import meeting, meeting_text, report_layout
 
     project_dir = _get_project_dir()
     can_edit = _has(user, "write")
+    versions = store.list_versions(conn, report["id"])
+    if version is not None:
+        old = store.get_version(conn, report["id"], version)
+        if old is None:
+            raise HTTPException(404, "Report not found")
+        report = {**report, **old, "state": store.READY}
     draft = report["state"] == store.DRAFT and can_edit
     if draft:
         shown = meeting.content(conn, project_dir, report, _metrics(), user, locale)
@@ -182,27 +249,42 @@ def _shown(conn, report: dict, user: dict, locale: str) -> dict:
         hidden = meeting.withheld(conn, project_dir, report, user)
     texts = meeting_text.shown(conn, project_dir, report, shown, _metrics(), user) if draft else {}
     figures = meeting_text.digests(shown) if draft else {}
+    digest = meeting.digest(shown) if draft else None
+    if draft:
+        shown = _laid_out(shown, report, user, draft=True)
     schedule = store.get_schedule(conn, report["schedule_id"]) if report["schedule_id"] else None
     return {
-        **{k: shown.get(k) for k in ("title", "company", "period", "summary", "locale", "refresh_failed")},
+        **report_layout.public(shown),
+        **{k: shown.get(k) for k in ("title", "company", "period", "summary", "locale", "later", "refresh_failed", "samples")},
         # A summary written from a section this reader does not get goes with it.
         **({"summary": ""} if hidden & set(shown.get("summary_from") or []) else {}),
         "id": report["id"],
         "state": store.DRAFT if draft else store.READY,
-        "sections": [{**meeting.public_section(s, hide=s["slug"] in hidden), **texts.get(s["slug"], {})}
+        "sections": [{**meeting.public_section(report_layout.numbered(s, shown["locale"]), hide=s["slug"] in hidden), **texts.get(s["slug"], {})}
                      for s in shown["sections"]],
         "summary_text": texts.get(meeting_text.SUMMARY),
         "figures": figures,
-        "digest": meeting.digest(shown) if draft else None,
+        "digest": digest,
         "prepared_at": report["prepared_at"],
         "prepared_by": report["prepared_by"],
-        "newer_data": bool(not draft and can_edit and meeting.newer_data(conn, project_dir, report)),
+        "versions": versions,
+        "version": version,
+        "newer_data": bool(not draft and version is None and can_edit and meeting.newer_data(conn, project_dir, report)),
         "schedule": _schedule(conn, schedule) if schedule and can_edit else None,
         "links": store.list_links(conn, report["id"]) if can_edit else [],
         "sharing": _sharing(),
         "can": {"edit": can_edit, "schedule": _has(user, "write", "execute"),
                 "draft": draft and meeting_text.available(_get_config())},
     }
+
+
+def _laid_out(shown: dict, report: dict, user: dict, *, draft: bool) -> dict:
+    """What of the figures the report shows, and in whose name."""
+    from havn.engine.wizard import report_layout
+
+    choices = report["choices"] or {}
+    author = choices["author"] if choices.get("author") is not None else _full_name(user)
+    return {**report_layout.laid_out(shown, choices, draft=draft), "author": author or None}
 
 
 def check_can_draft(about: str) -> None:
@@ -263,21 +345,48 @@ def _can_describe(conn, user: dict) -> bool:
 
 
 @router.get("/api/simple/reports/new")
-def new_report_choices(request: Request, conn: DbConnReadOnly) -> dict:
-    """What the form for a new report starts from."""
+def new_report_choices(request: Request, conn: DbConnReadOnly, board: str | None = None, period: str | None = None) -> dict:
+    """What the form for a new report starts from: the usual, or the dashboard ``board`` as it stood on the screen."""
     user = _editor(request)
-    from havn.engine.wizard import meeting, periods
+    from havn.engine.wizard import meeting, periods, report_tiles
 
     today = meeting.workspace_today(_get_config())
     locale = _locale(request)
+    offered = meeting.offered_answers(_get_project_dir(), locale)
+    title, chosen = _title("", locale), periods.last_closed("month", today)
+    if board:
+        from havn.server.routes.simple_dashboards import _dashboard
+
+        got = report_tiles.of_dashboard(_dashboard(conn, board, user), today, period)
+        title, chosen = got["title"][:TITLE_MAX], got["period"] or chosen
+        known = {a["slug"]: a for a in offered}
+        first = [{**known.pop(x["slug"], {"slug": x["slug"], "kind": "tile", "split": False, "failed": False}), "selected": True,
+                  **({"title": x["title"]} if x["title"] else {}), **({"named": True} if x["title"] and x["slug"] in known else {})}
+                 for x in got["answers"] if x["slug"] in known or report_tiles.is_tile(x["slug"])]
+        for x in first:
+            x.setdefault("title", got["title"])
+        offered = [*first[: meeting.MAX_ANSWERS], *({**a, "selected": False} for a in known.values())]
+    choices = [p.to_dict() for p in periods.period_choices(today)]
     return {
-        "title": _title("", locale),
+        "title": title,
         "company": _company(),
-        "period": periods.last_closed("month", today).id,
-        "periods": [p.to_dict() for p in periods.period_choices(today)],
-        "answers": meeting.offered_answers(_get_project_dir(), locale),
+        "period": chosen.id,
+        "periods": choices if chosen.id in {p["id"] for p in choices} else [chosen.to_dict(), *choices],
+        "answers": offered,
+        "author": _full_name(user),
         "can_describe": _can_describe(conn, user),
+        "boards": _boards(conn, user),
     }
+
+
+def _boards(conn, user: dict) -> list[dict]:
+    """The dashboards with something on them a report can start from."""
+    from havn.engine.dashboards.queries import runs_query
+    from havn.engine.dashboards.store import list_dashboards
+    from havn.engine.wizard.access import may_open_dashboard
+
+    return [{"id": d["id"], "title": d["name"]} for d in list_dashboards(conn)
+            if may_open_dashboard(d, user) and any(runs_query(w) for w in d["widgets"])]
 
 
 @router.post("/api/simple/reports")
@@ -288,22 +397,42 @@ def create_report(body: NewReport, request: Request, conn: DbConn) -> dict:
     p = _closed_period(body.period)
     made = store.create_report(
         conn, title=_title(body.title, _locale(request)), company=" ".join(body.company.split()) or _company(),
-        period_kind=p.kind, period_start=p.start, period_end=p.end, answers=_known(body.answers),
-        created_by=str(user.get("username") or "local"))
+        period_kind=p.kind, period_start=p.start, period_end=p.end, answers=_known(body.answers, conn, user),
+        created_by=str(user.get("username") or "local"), choices=_without_none(body.choices.changed()) if body.choices else None)
     return {"id": made["id"]}
 
 
+def _without_none(value: Any) -> Any:
+    return {k: _without_none(v) for k, v in value.items() if v is not None} if isinstance(value, dict) else value
+
+
 @router.get("/api/simple/reports/{report_id}")
-def get_report(report_id: str, request: Request, conn: DbConnReadOnly) -> dict:
+def get_report(report_id: str, request: Request, conn: DbConnReadOnly, version: int | None = None) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    return _shown(conn, _report_or_404(conn, report_id), user, _locale(request))
+    return _shown(conn, _report_or_404(conn, report_id), user, _locale(request), version)
+
+
+@router.get("/api/simple/reports/{report_id}/excel")
+def report_as_excel(report_id: str, request: Request, conn: DbConnReadOnly, version: int | None = None) -> Response:
+    """The report as it is on the page, one sheet for each part of it."""
+    _require_enabled()
+    user = _require_permission(request, "read")
+    return _excel(_shown(conn, _report_or_404(conn, report_id), user, _locale(request), version))
+
+
+def _excel(shown: dict) -> Response:
+    from havn.engine.wizard import report_file
+    from havn.server.routes.reports import _attachment
+
+    return Response(report_file.workbook(shown), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": _attachment(report_file.file_name(shown)), "Cache-Control": "no-store"})
 
 
 @router.patch("/api/simple/reports/{report_id}")
 def change_report(report_id: str, body: ReportChange, request: Request, conn: DbConn) -> dict:
     """Change a draft. ``comments`` holds the ones that changed; the others stay."""
-    _editor(request)
+    user = _editor(request)
     from havn.engine import meeting_store as store
     from havn.engine.wizard import meeting_text
 
@@ -319,7 +448,7 @@ def change_report(report_id: str, body: ReportChange, request: Request, conn: Db
     if body.answers is not None:
         # One that has been deleted since may stay; the report says that it is gone.
         added = [s for s in body.answers if s not in report["answers"]]
-        _known(added)
+        _known(added, conn, user)
         changes["answers"] = list(dict.fromkeys(body.answers))
     if body.summary is not None:
         changes["summary"] = _words(body.summary)
@@ -328,7 +457,10 @@ def change_report(report_id: str, body: ReportChange, request: Request, conn: Db
         raise HTTPException(400, f"Not in this report: {', '.join(unknown)}")
     if any(len(text) > COMMENT_MAX for text in comments.values()):
         raise HTTPException(400, f"A comment can be at most {COMMENT_MAX} characters")
-    if not store.update_draft(conn, report_id, comments=comments or None, **changes):
+    choices = body.choices.changed() if body.choices else {}
+    if unknown := sorted(set(choices.get("sections") or {}) - set(changes.get("answers") or report["answers"])):
+        raise HTTPException(400, f"Not in this report: {', '.join(unknown)}")
+    if not store.update_draft(conn, report_id, comments=comments or None, choices=choices or None, **changes):
         raise HTTPException(409, "The report has been prepared, and cannot be changed until it is opened again")
     saved = {**comments, **({meeting_text.SUMMARY: changes["summary"]} if "summary" in changes else {})}
     if saved and report["drafts"]:
@@ -353,6 +485,7 @@ def prepare_report(report_id: str, body: Prepare, request: Request, conn: DbConn
     shown = meeting.content(conn, _get_project_dir(), report, _metrics(), user, locale)
     if meeting.digest(shown) != body.digest:
         raise HTTPException(409, "The figures have changed since you opened the report")
+    shown = _laid_out(shown, report, user, draft=False)
     if report["drafts"]:
         store.change_drafts(conn, report_id, meeting_text.only_taken_over)
     shown = meeting_text.to_freeze(conn, _get_project_dir(), shown, report["drafts"], _metrics(), user)
@@ -446,22 +579,39 @@ def delete_schedule(schedule_id: str, request: Request, conn: DbConn) -> dict:
 @router.post("/api/simple/reports/{report_id}/links")
 def create_link(report_id: str, body: NewLink, request: Request, conn: DbConn) -> dict:
     """A link to the frozen report. The key is in this response and nowhere else."""
-    user = _editor(request)
-    from havn.engine import meeting_store as store
-    from havn.engine.wizard import meeting
+    return make_report_link(report_id, body.days, body.names, request, conn, _editor(request))
 
-    report = _report_or_404(conn, report_id)
+
+def check_days(days: int) -> None:
+    """Refuse a link where links are off, or for longer than they may last."""
     sharing = _sharing()
     if not sharing["enabled"]:
         raise HTTPException(403, "Public links are disabled for this project (sharing.public_links)")
-    if body.days not in sharing["days"]:
+    if days not in sharing["days"]:
         raise HTTPException(400, f"A link lasts {', '.join(map(str, sharing['days']))} days")
+
+
+def report_to_share(conn, report_id: str, user: dict) -> dict:
+    """The report, when it is prepared and ``user`` may see all of it."""
+    from havn.engine.wizard import meeting
+
+    report = _report_or_404(conn, report_id)
     if report["content"] is None:
         raise HTTPException(409, "Prepare the report before you share it")
     if meeting.withheld(conn, _get_project_dir(), report, user):
         raise HTTPException(403, "The report holds figures you do not have access to, so you cannot share it")
-    link, key = store.create_link(conn, report_id, days=body.days, created_by=str(user.get("username") or "local"))
-    _audit(conn, request, user, "meeting_report_share", report_id, f"link={link['id']} expires={link['expires_at']}")
+    return report
+
+
+def make_report_link(report_id: str, days: int, names: bool, request: Request, conn, user: dict) -> dict:
+    from havn.engine import meeting_store as store
+
+    _report_or_404(conn, report_id)
+    check_days(days)
+    report_to_share(conn, report_id, user)
+    link, key = store.create_link(conn, report_id, days=days, created_by=str(user.get("username") or "local"), names=names)
+    _audit(conn, request, user, "meeting_report_share", report_id,
+           f"link={link['id']} names={'shown' if names else 'hidden'} expires={link['expires_at']}")
     base = getattr(getattr(_get_config(), "reports", None), "base_url", None)
     path = f"/r/{key}"
     return {"link": link, "path": path, "url": base.rstrip("/") + path if base else None}
@@ -481,11 +631,26 @@ def revoke_link(report_id: str, link_id: str, request: Request, conn: DbConn) ->
 
 @router.get("/api/simple/shared/{key}")
 def shared_report(key: str, request: Request, response: Response, conn: DbConnReadOnly) -> dict:
-    """What a share link shows. Needs no login and does not look at one."""
+    """What a link shows: a report, an answer or a dashboard. Needs no login and does not look at one."""
     _require_enabled()
+    return _open_shared(key, request, response, conn)
+
+
+@router.get("/api/simple/shared/{key}/excel")
+def shared_report_as_excel(key: str, request: Request, response: Response, conn: DbConnReadOnly) -> Response:
+    """The report a link shows, as the same reader sees it, in Excel. Needs no login and does not look at one."""
+    _require_enabled()
+    page = _open_shared(key, request, response, conn)
+    if page["kind"] != "report":
+        raise HTTPException(404, "Link not found", headers=dict(response.headers))
+    return _excel(page)
+
+
+def _open_shared(key: str, request: Request, response: Response, conn) -> dict:
+    from havn.engine import logo
     from havn.engine import meeting_store as store
-    from havn.engine.sharing import check_rate_limit
-    from havn.engine.wizard import meeting
+    from havn.engine.sharing import ShareError, check_rate_limit, record_view, resolve_share
+    from havn.server.routes import simple_links
     from havn.server.routes.sharing import _no_store, _sharing_config, _write_cursor
 
     _no_store(response)
@@ -493,11 +658,17 @@ def shared_report(key: str, request: Request, response: Response, conn: DbConnRe
     client = request.client.host if request.client else "unknown"
     if not _sharing_config().public_links:
         raise HTTPException(403, "Public links are disabled for this project", headers=headers)
-    link = report = refused = None
+    link = report = share = refused = None
     try:
         link, report = store.open_link(conn, key)
     except store.LinkError as e:
         refused = HTTPException(e.status_code, str(e), headers=headers)
+        if e.status_code == 404:
+            try:
+                share = resolve_share(conn, key)
+                link, refused = share.share, None
+            except ShareError as err:
+                refused = HTTPException(err.status_code, str(err), headers=headers)
     # Keys that open nothing share one budget per client, so trying them is slow.
     if not check_rate_limit(link["id"] if link else "meeting-report", client):
         raise HTTPException(429, "Too many requests. Try again in a minute.", headers=headers)
@@ -505,18 +676,16 @@ def shared_report(key: str, request: Request, response: Response, conn: DbConnRe
         raise refused
     cur = _write_cursor()
     try:
-        store.record_view(cur, link["id"])
+        (record_view if share else store.record_view)(cur, link["id"])
     except Exception:  # noqa: BLE001 - a counter must not stop a reader
         logger.debug("Failed to record a report view", exc_info=True)
     finally:
         cur.close()
-    from havn.engine.semantic import load_metrics
-
-    shown = report["content"]
-    metrics, _ = load_metrics(_get_project_dir())
-    return {
-        **{k: shown.get(k) for k in ("title", "company", "period", "locale", "refresh_failed")},
-        **meeting.for_link(conn, _get_project_dir(), shown, metrics),
-        "prepared_at": report["prepared_at"],
-        "expires_at": link["expires_at"],
-    }
+    if share:
+        try:
+            return simple_links.open_share(conn, share, _locale(request))
+        except (ShareError, HTTPException) as e:
+            raise HTTPException(e.status_code, "Link not found" if e.status_code == 404 else "The page could not be shown",
+                                headers=headers)
+    page, hidden = simple_links._report_copy(conn, report, link["names"])
+    return {"kind": "report", **page, "logo": logo.load(_get_project_dir()), "starred": bool(hidden), "expires_at": link["expires_at"]}

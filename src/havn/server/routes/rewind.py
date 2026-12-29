@@ -8,10 +8,12 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    DETAILS_KEPT_BACK,
     PageLimit,
     DbConn,
     DbConnReadOnlyOptional,
     _counts_withheld,
+    _details_withheld,
     _get_config,
     _get_project_dir,
     _governed_relation,
@@ -30,6 +32,7 @@ class RestoreRequest(BaseModel):
     run_id: str = Field(..., min_length=1)
     model_name: str = Field(..., min_length=1)
     cascade: bool = True
+    hold: bool = Field(default=True, description="Builds leave the table alone until it is released")
 
 
 def _rows_withheld(user: dict, conn, model_name: str) -> bool:
@@ -151,13 +154,14 @@ def restore_endpoint(request: Request, req: RestoreRequest, conn: DbConn) -> dic
     config = _get_config()
     transform_dir = project_dir / "transform"
 
+    hold_for = (user.get("username") or "local") if req.hold else None
     if req.cascade:
         result = restore_with_cascade(
             project_dir, conn, req.run_id, req.model_name, transform_dir,
-            db_config=config.database,
+            db_config=config.database, hold_for=hold_for,
         )
     else:
-        result = restore_snapshot(project_dir, conn, req.run_id, req.model_name)
+        result = restore_snapshot(project_dir, conn, req.run_id, req.model_name, hold_for=hold_for)
 
     if result["status"] == "error":
         raise HTTPException(400, result["message"])
@@ -171,7 +175,7 @@ def restore_endpoint(request: Request, req: RestoreRequest, conn: DbConn) -> dic
             user=user["username"],
             action="snapshot_restore",
             resource=req.model_name,
-            detail=f"run_id={req.run_id}, cascade={req.cascade}",
+            detail=f"run_id={req.run_id}, cascade={req.cascade}, hold={req.hold}",
             ip_address=client_ip,
         )
     except Exception:
@@ -190,6 +194,45 @@ def get_downstream_endpoint(request: Request, model_name: str) -> dict:
     transform_dir = project_dir / "transform"
     downstream = get_downstream_models(model_name, transform_dir)
     return {"model": model_name, "downstream": downstream}
+
+
+@router.get("/api/rewind/holds")
+def list_holds(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
+    """The tables builds leave alone, and who put them back."""
+    user = _require_permission(request, "read")
+    from havn.engine.holds import held_models
+
+    if conn is None:
+        return {}
+    noted = _details_withheld(user, conn)
+    return {name: {**h, "reason": DETAILS_KEPT_BACK} if noted(name) else h for name, h in held_models(conn).items()}
+
+
+@router.get("/api/rewind/builders/{model_name:path}")
+def list_builders(request: Request, model_name: str, conn: DbConnReadOnlyOptional = None) -> list[dict]:
+    """The scheduled jobs that build a model, the next to run first."""
+    _require_permission(request, "read")
+    from havn.engine.holds import jobs_that_build
+
+    return jobs_that_build(_get_project_dir(), model_name, conn)
+
+
+class ReleaseRequest(BaseModel):
+    model_name: str = Field(..., min_length=1)
+
+
+@router.post("/api/rewind/release")
+def release_endpoint(request: Request, req: ReleaseRequest, conn: DbConn) -> dict:
+    """Let builds write a restored table again."""
+    user = _require_permission(request, "execute")
+    from havn.engine.audit import log_audit
+    from havn.engine.holds import release
+
+    if not release(conn, req.model_name):
+        raise HTTPException(404, f"{req.model_name} is not held")
+    log_audit(conn, user=user.get("username") or "local", action="snapshot_release", resource=req.model_name,
+              ip_address=request.client.host if request.client else None)
+    return {"status": "released", "model": req.model_name}
 
 
 @router.post("/api/rewind/gc")

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, _require_permission
+from havn.server.deps import DbConn, _get_project_dir, _require_permission
+
+logger = logging.getLogger("havn.server")
 
 router = APIRouter()
 
@@ -53,6 +57,10 @@ class PolicyUpdate(BaseModel):
 # --- Endpoints ---
 
 
+def _column_of(policy: dict) -> str:
+    return f"{policy['schema_name']}.{policy['table_name']}.{policy['column_name']}"
+
+
 @router.get("/api/masking/methods")
 def list_methods(request: Request) -> list[dict]:
     """Return available masking methods with descriptions and config schemas."""
@@ -64,11 +72,20 @@ def list_methods(request: Request) -> list[dict]:
 
 @router.get("/api/masking/policies")
 def list_policies(request: Request, conn: DbConn) -> list[dict]:
-    """List all masking policies."""
+    """List all masking policies, each with the columns further down it also hides."""
     _require_permission(request, "write")
+    from havn.engine.governance.catalog import get_snapshot, mask_reach
     from havn.engine.masking import list_policies as _list
 
-    return _list(conn)
+    policies = _list(conn)
+    if not policies:
+        return policies
+    try:
+        snapshot = get_snapshot(conn, _get_project_dir())
+    except Exception:
+        logger.warning("Where the masking policies reach could not be worked out", exc_info=True)
+        return policies
+    return [{**p, **mask_reach(snapshot, p)} for p in policies]
 
 
 @router.post("/api/masking/policies")
@@ -136,11 +153,13 @@ def get_policy(request: Request, policy_id: str, conn: DbConn) -> dict:
 def update_policy(request: Request, policy_id: str, req: PolicyUpdate, conn: DbConn) -> dict:
     """Update a masking policy."""
     user = _require_permission(request, MANAGE_MASKING_PERMISSION)
+    from havn.engine.masking import get_policy as _get
     from havn.engine.masking import update_policy as _update
 
     updates = req.model_dump(exclude_none=True)
     if not updates:
         raise HTTPException(400, "No fields to update")
+    before = _get(conn, policy_id)
     try:
         result = _update(conn, policy_id, **updates)
     except ValueError as e:
@@ -155,8 +174,9 @@ def update_policy(request: Request, policy_id: str, req: PolicyUpdate, conn: DbC
             conn,
             user=user["username"],
             action="masking_policy_update",
-            resource=f"policy_id={policy_id}",
-            detail=f"updated fields: {', '.join(updates.keys())}",
+            resource=_column_of(result),
+            detail=f"method={result['method']}" + (f" (was {before['method']})" if before and before["method"] != result["method"] else "")
+            + f", updated fields: {', '.join(updates.keys())}",
             ip_address=client_ip,
         )
     except Exception:
@@ -169,7 +189,9 @@ def delete_policy(request: Request, policy_id: str, conn: DbConn) -> dict:
     """Delete a masking policy."""
     user = _require_permission(request, MANAGE_MASKING_PERMISSION)
     from havn.engine.masking import delete_policy as _delete
+    from havn.engine.masking import get_policy as _get
 
+    before = _get(conn, policy_id)
     if not _delete(conn, policy_id):
         raise HTTPException(404, "Policy not found")
     try:
@@ -180,8 +202,8 @@ def delete_policy(request: Request, policy_id: str, conn: DbConn) -> dict:
             conn,
             user=user["username"],
             action="masking_policy_delete",
-            resource=f"policy_id={policy_id}",
-            detail="policy deleted",
+            resource=_column_of(before) if before else f"policy_id={policy_id}",
+            detail="policy deleted" + (f", was {before['method']}" if before else ""),
             ip_address=client_ip,
         )
     except Exception:

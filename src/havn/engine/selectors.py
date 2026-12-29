@@ -21,6 +21,7 @@ Grammar (one *selector* per list entry)::
     path:transform/gold/ models under a path prefix (or a path glob)
     package:crm          models that came from the installed package ``crm``
     package:             the project's own models, excluding every package
+    source:landing.orders  models that read this table, which no model builds
     config.materialized:incremental   any @config key on the model
     state:modified       models whose SQL or upstream changed since the last run
     state:modified+      ... plus their downstream
@@ -50,7 +51,7 @@ UNLIMITED = 1 << 30
 # Selector methods that take a ``method:value`` form. ``config`` is special:
 # it is written ``config.<key>:<value>``.
 SELECTOR_METHODS = frozenset(
-    {"tag", "path", "config", "state", "fqn", "name", "package"}
+    {"tag", "path", "config", "state", "fqn", "name", "package", "source"}
 )
 
 
@@ -364,6 +365,17 @@ def _match_core(
                 for m in models
                 if getattr(m, "package", None)
                 and fnmatch.fnmatchcase(m.package or "", value)
+            },
+            "",
+        )
+
+    if method == "source":
+        built = {m.full_name.lower() for m in models}
+        return (
+            {
+                m.full_name
+                for m in models
+                if any(d.lower() not in built and fnmatch.fnmatchcase(d.lower(), value.lower()) for d in m.depends_on or [])
             },
             "",
         )

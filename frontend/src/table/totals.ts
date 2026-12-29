@@ -1,5 +1,5 @@
 /** Numbers that name a row: 2026 invoices and invoice 2026 read differently. */
-const NAMES = /(^|[_ ])(id|ids|no|nr|num|number|code|zip|zipcode|postal|postcode|sku|isbn|ean|gtin|imei|ssn|tin|cvr|orgnr|cprnr|phone|tlf)$|(nr|nummer|kode|number)$/i;
+const NAMES = /(^|[_ ])(id|ids|no|nr|num|number|code|zip|zipcode|postal|postcode|sku|isbn|ean|gtin|imei|ssn|tin|cvr|orgnr|cprnr|phone|tlf)$|(nr|nummer|kode|number)$|^(konto|account)$/i;
 const YEARS = /(^|[_ ])(year|yr|år|aar)$/i;
 const SHARES = /%|(^|[_ ])(prosent|percent|pct)([_ ]|$)/i;
 

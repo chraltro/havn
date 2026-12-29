@@ -1,13 +1,19 @@
 import React, { useState, useRef, useEffect } from "react";
+import { api } from "../api";
 import { AGENTS, timestamp, MODE_NEXT } from "./agents";
+import { reviewToKeep } from "./reviewToKeep";
 import { st } from "./styles";
 import { useAgentConnections } from "./useAgentConnections";
 import { MessageLog } from "./MessageLog";
 import { AgentInput } from "./AgentInput";
 
+const DRAFT = "havn_agent_draft";
+
 export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFile, onSelectTable, pendingPrompt, onPromptConsumed, onListeningChange, showConfirm, place }) {
   const [selectedAgent, setSelectedAgent] = useState("claude");
-  const [input, setInput] = useState("");
+  // A half-written question is there when the panel is opened again. A logout empties it.
+  const [input, setText] = useState(() => sessionStorage.getItem(DRAFT) || "");
+  const setInput = (text) => { setText(text); sessionStorage.setItem(DRAFT, text); };
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
   // Read when a message is sent: the prompt listener below outlives a tab change.
@@ -37,6 +43,27 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
     setTimeout(() => textareaRef.current?.focus(), 0);
   };
 
+  /** Send what another page asks for, or keep it until the agent is connected and free. */
+  const [waiting, setWaiting] = useState(null);
+  const absent = cur.refused || !!availableAgents?.some((a) => a.id === selectedAgent && a.available === false);
+  const ask = (detail) => {
+    const ws = socketsRef.current[selectedAgent];
+    if (absent) { setInput(detail.prompt); return; }
+    if (!ws || ws.readyState !== WebSocket.OPEN || !cur.isConnected || cur.isStreaming) { setWaiting(detail); return; }
+    updateAgent(selectedAgent, (s) => ({
+      ...s,
+      messages: [...s.messages, { role: "user", content: detail.prompt, ts: timestamp(), ...(detail.prId ? { prId: detail.prId } : null) }],
+      isStreaming: true,
+    }));
+    ws.send(JSON.stringify({ type: "message", message: detail.prompt, context: placeRef.current }));
+  };
+  useEffect(() => {
+    if (!waiting || !(absent || (cur.isConnected && !cur.isStreaming))) return;
+    setWaiting(null);
+    ask(waiting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, selectedAgent, cur.isConnected, cur.isStreaming, absent]);
+
   // Programmatic prompt hook: other panels (e.g. ReviewsPanel's AI Review
   // button) can dispatch a 'havn-agent-send' CustomEvent with { detail:
   // { prompt } } to submit a message through the current agent connection.
@@ -45,28 +72,12 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
   // pendingPrompt (see onListeningChange below).
   useEffect(() => {
     const handler = (e) => {
-      const prompt = e?.detail?.prompt;
-      if (!prompt || typeof prompt !== "string") return;
-      const ws = socketsRef.current[selectedAgent];
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        setInput(prompt);
-        return;
-      }
-      if (cur.isStreaming) {
-        setInput(prompt);
-        return;
-      }
-      updateAgent(selectedAgent, (st) => ({
-        ...st,
-        messages: [...st.messages, { role: "user", content: prompt, ts: timestamp() }],
-        isStreaming: true,
-      }));
-      ws.send(JSON.stringify({ type: "message", message: prompt, context: placeRef.current }));
+      if (e?.detail?.prompt && typeof e.detail.prompt === "string") ask(e.detail);
     };
     window.addEventListener("havn-agent-send", handler);
     return () => window.removeEventListener("havn-agent-send", handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAgent, cur.isStreaming]);
+  }, [selectedAgent, cur.isStreaming, cur.isConnected, absent]);
 
   // Tell App the listener above is in place (declared after it, so it runs
   // after it). Until then App queues a 'havn-agent-send' prompt itself, which
@@ -82,26 +93,23 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
   // pick it up reliably after mount — no setTimeout race.
   useEffect(() => {
     if (!pendingPrompt?.prompt || !isOpen) return;
-    const ws = socketsRef.current[selectedAgent];
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setInput(pendingPrompt.prompt);
-      onPromptConsumed?.();
-      return;
-    }
-    if (cur.isStreaming) {
-      setInput(pendingPrompt.prompt);
-      onPromptConsumed?.();
-      return;
-    }
-    updateAgent(selectedAgent, (st) => ({
-      ...st,
-      messages: [...st.messages, { role: "user", content: pendingPrompt.prompt, ts: timestamp() }],
-      isStreaming: true,
-    }));
-    ws.send(JSON.stringify({ type: "message", message: pendingPrompt.prompt, context: placeRef.current }));
+    ask(pendingPrompt);
     onPromptConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt, isOpen]);
+
+  const keepReview = async ({ prId, text }) => {
+    const name = AGENTS.find((a) => a.id === selectedAgent)?.name || selectedAgent;
+    const kept = await api.keepAiReview(prId, text, name);
+    updateAgent(selectedAgent, (s) => ({
+      ...s,
+      messages: [
+        ...s.messages.map((m) => (m.prId === prId ? { ...m, prId: null } : m)),
+        { role: "system", content: `Posted on the change, ${kept.length} ${kept.length === 1 ? "comment" : "comments"}`, ts: timestamp() },
+      ],
+    }));
+    window.dispatchEvent(new CustomEvent("havn-change-updated", { detail: { prId } }));
+  };
 
   const switchAgent = (agentId) => {
     if (agentId === selectedAgent) return;
@@ -210,6 +218,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
         availableAgents={availableAgents} onFileChangedRef={onFileChangedRef}
         agentAvailability={agentAvailability} messages={messages} isStreaming={isStreaming}
         groupedMessages={groupedMessages}
+        review={reviewToKeep(messages, isStreaming)} onKeepReview={keepReview}
       />
 
       {/* Input + mode toggle */}

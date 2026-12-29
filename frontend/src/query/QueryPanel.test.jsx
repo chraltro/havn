@@ -8,6 +8,13 @@ const formatSql = vi.fn();
 const exportCsv = vi.fn();
 const listTables = vi.fn();
 const describeTable = vi.fn();
+const getQueryHistory = vi.fn();
+const keepQueries = vi.fn();
+const clearQueryHistory = vi.fn();
+const saveQuery = vi.fn();
+const deleteSavedQuery = vi.fn();
+const aboutDropping = vi.fn();
+const dropTable = vi.fn();
 
 vi.mock("../api", () => ({
   api: {
@@ -16,6 +23,13 @@ vi.mock("../api", () => ({
     formatSql: (...a) => formatSql(...a),
     exportCsv: (...a) => exportCsv(...a),
     listTables: (...a) => listTables(...a),
+    getQueryHistory: (...a) => getQueryHistory(...a),
+    keepQueries: (...a) => keepQueries(...a),
+    clearQueryHistory: (...a) => clearQueryHistory(...a),
+    saveQuery: (...a) => saveQuery(...a),
+    deleteSavedQuery: (...a) => deleteSavedQuery(...a),
+    aboutDropping: (...a) => aboutDropping(...a),
+    dropTable: (...a) => dropTable(...a),
     listMaskingPolicies: () => Promise.resolve([]),
     describeTable: (...a) => describeTable(...a),
   },
@@ -49,9 +63,9 @@ const result = (rows, extra = {}) => ({
 });
 
 // Render and let the mount-time fetches (tables, masking policies) settle.
-async function mount(QueryPanel) {
+async function mount(QueryPanel, props = {}) {
   let view;
-  await act(async () => { view = render(<QueryPanel addOutput={vi.fn()} />); });
+  await act(async () => { view = render(<QueryPanel addOutput={vi.fn()} {...props} />); });
   return view;
 }
 
@@ -67,6 +81,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   listTables.mockReset().mockResolvedValue([]);
+  // A server that keeps what it is given, as the real one does.
+  const store = { history: [], saved: [], days: 14 };
+  getQueryHistory.mockReset().mockImplementation(() => Promise.resolve({ ...store }));
+  keepQueries.mockReset().mockImplementation((qs) => { store.history = [...qs, ...store.history]; return Promise.resolve({ ...store }); });
+  clearQueryHistory.mockReset().mockResolvedValue({});
   describeTable.mockReset().mockResolvedValue({ columns: [] });
   formatSql.mockImplementation((sql) => Promise.resolve({ formatted: sql }));
 });
@@ -115,6 +134,21 @@ describe("QueryPanel results", () => {  it("replaces the previous rows with the 
     fireEvent.click(screen.getByRole("button", { name: "Run query" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("column x not found");
     expect(screen.queryByText("old-row-value")).not.toBeInTheDocument();
+  });
+
+  it("goes to the line of the box an error is about", async () => {
+    const QueryPanel = await freshPanel();
+    const { container } = await mount(QueryPanel);
+    runQuery.mockRejectedValueOnce(new Error('Binder Error: no "amont"\n\nLINE 2:   amont\n          ^'));
+    type("SELECT 1;\n\nSELECT id,\n  amont\nFROM x");
+    const box = screen.getByRole("textbox", { name: "SQL query editor" });
+    box.setSelectionRange(box.value.length, box.value.length);
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Go to line 4" }));
+    expect(box.selectionStart).toBe(box.value.indexOf("amont"));
+    expect(container.querySelector(".havn-sql-line.marked")).toHaveTextContent("4 amont");
+    type("SELECT 1;\n\nSELECT id,\n  amount\nFROM x");
+    expect(container.querySelector(".havn-sql-line.marked")).toBeNull();
   });
 
   it("keeps the result across a tab switch", async () => {
@@ -251,6 +285,52 @@ describe("QueryPanel editor actions", () => {
     expect(JSON.parse(localStorage.getItem("havn_query_history"))).toEqual([]);
   });
 
+  it("finds what was run before signing out, failed or not", async () => {
+    getQueryHistory.mockResolvedValue({ saved: [], days: 14, history: [
+      { sql: "SELECT nope", ts: new Date().toISOString(), status: "failed", error: "Binder Error: no column nope" },
+      { sql: "SELECT 2", ts: new Date().toISOString(), status: "ok", rows: 1200, duration_ms: 31 },
+    ] });
+    const QueryPanel = await freshPanel();
+    await mount(QueryPanel);
+    fireEvent.click(screen.getByRole("button", { name: "Query history" }));
+    expect(screen.getByText("Failed: Binder Error: no column nope")).toBeInTheDocument();
+    expect(screen.getByText(/rows · 31 ms/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("SELECT 2"));
+    expect(editor().value).toBe("SELECT 2");
+  });
+
+  it("keeps a query that failed", async () => {
+    const QueryPanel = await freshPanel();
+    await mount(QueryPanel);
+    runQuery.mockRejectedValueOnce(new Error("Error (400): no table x"));
+    type("SELECT * FROM x");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run query" })); });
+    expect(runQuery.mock.calls[0][2].remember).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Query history" }));
+    expect(screen.getByText(/^Failed: .*no table x/)).toBeInTheDocument();
+  });
+
+  it("saves a query under a name, opens it, and deletes it after a second click", async () => {
+    saveQuery.mockImplementation((name, sql) => Promise.resolve({ name, sql, saved_at: "x" }));
+    deleteSavedQuery.mockResolvedValue({});
+    const QueryPanel = await freshPanel();
+    await mount(QueryPanel);
+    type("SELECT 42");
+    fireEvent.click(screen.getByRole("button", { name: "Saved queries" }));
+    fireEvent.change(screen.getByLabelText("Name for this query"), { target: { value: "Answer" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    expect(saveQuery).toHaveBeenCalledWith("Answer", "SELECT 42", false);
+    type("SELECT 1");
+    fireEvent.click(screen.getByTitle("SELECT 42"));
+    expect(editor().value).toBe("SELECT 42");
+    fireEvent.click(screen.getByRole("button", { name: "Saved queries" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Answer" }));
+    expect(deleteSavedQuery).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete Answer" })); });
+    expect(deleteSavedQuery).toHaveBeenCalledWith("Answer");
+    expect(screen.queryByTitle("SELECT 42")).toBeNull();
+  });
+
   it("shows a failed CSV export inline, not only in the output panel", async () => {
     const QueryPanel = await freshPanel();
     await mount(QueryPanel);
@@ -266,5 +346,48 @@ describe("QueryPanel editor actions", () => {
     await mount(QueryPanel);
     fireEvent.click(await screen.findByTitle(/^Insert gold\.orders/));
     expect(editor().value.replace(/\s+/g, " ")).toBe("SELECT * FROM gold.orders");
+  });
+});
+
+describe("QueryPanel with several statements", () => {
+  it("runs the one the cursor is in, or the marked text", async () => {
+    runQuery.mockResolvedValue(result(["a"]));
+    await mount(await freshPanel());
+    type("SELECT 1;\nSELECT 2;\nSELECT 3");
+    const run = async (from, to = from) => {
+      editor().setSelectionRange(from, to);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run query" })); });
+      return runQuery.mock.lastCall[0];
+    };
+    expect(await run(14)).toBe("SELECT 2");
+    expect(screen.getByRole("button", { name: /statement 2 of 3/ })).toBeTruthy();
+    expect(await run(2)).toBe("SELECT 1");
+    expect(await run(20, 28)).toBe("SELECT 3");
+  });
+});
+
+describe("dropping a table", () => {
+  const open = async (props) => {
+    listTables.mockResolvedValue([{ schema: "scratch", name: "try_1", type: "BASE TABLE" }]);
+    await mount(await freshPanel(), props);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show columns of scratch.try_1" })); });
+  };
+
+  it("is there for an administrator only", async () => {
+    await open();
+    expect(screen.queryByRole("button", { name: "Drop scratch.try_1" })).toBeNull();
+  });
+
+  it("asks first, says what reads it, and leaves it on a no", async () => {
+    aboutDropping.mockResolvedValue({ is_view: false, built_by: null, keeps_history: false, loaded_by: [], read_by: ["gold.sales"] });
+    dropTable.mockResolvedValue({ status: "dropped" });
+    const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await open({ canDrop: true, showConfirm });
+    const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Drop scratch.try_1" })); });
+    await press();
+    expect(showConfirm.mock.calls[0][1]).toMatch(/cannot be undone.*gold\.sales/);
+    expect(dropTable).not.toHaveBeenCalled();
+    await press();
+    expect(dropTable).toHaveBeenCalledWith("scratch", "try_1");
   });
 });

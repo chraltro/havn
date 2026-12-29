@@ -5,7 +5,7 @@ import { periodText, tickText, type Locale } from "./format";
 import type { Left } from "./fold";
 import Frame from "./Frame";
 import type { Input } from "./plot";
-import { coin, colorsOf, numbersOf, restColor, textScale } from "./style";
+import { coin, colorsOf, slotsOf, numbersOf, restColor, textScale, usualText } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -30,6 +30,8 @@ export interface SeriesChartProps {
   grain?: string | null;
   /** Pieces as shares of their whole. */
   shares?: boolean;
+  /** What the series are names of, when other charts on the page may have the same ones: each keeps its colour. */
+  kind?: string | null;
   /** The places the page is about, from `start` up to, not including, `end`. */
   marked?: { start: string; end: string } | null;
   name: string;
@@ -50,7 +52,7 @@ export interface SeriesChartProps {
 const NOTHING: ChartConfig = {};
 
 /** Several series over time or per name, for a page that knows their units. A panel for each kind of number. */
-export default function SeriesChart({ rows, series, grain, shares, marked, name, config, left, caption, locale, height = 240, fill = false, text: usual = 12.5, print = 680, onPick }: SeriesChartProps) {
+export default function SeriesChart({ rows, series, kind, grain, shares, marked, name, config, left, caption, locale, height = 240, fill = false, text: usual = usualText(), print = 680, onPick }: SeriesChartProps) {
   const slots = useRef(new Map<string, number>());
   const { start, end } = marked ?? {};
   const look = config ?? NOTHING;
@@ -58,7 +60,7 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
   const text = usual * scale;
   const drawn = useMemo<Series[]>(() => {
     const own = series.filter((s) => !s.rest).map((s) => s.name);
-    const colors = colorsOf(look, slots.current, own);
+    const colors = colorsOf(look, kind ? slotsOf(kind, own) : slots.current, own);
     return series.map((s, i) => ({
       name: s.name,
       color: s.rest ? restColor(look, s.name) : colors.get(s.name)!,
@@ -66,7 +68,7 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
       num: numbersOf(locale, look, s.unit),
       percent: s.unit === "%",
     }));
-  }, [rows, series, locale, look]);
+  }, [rows, series, locale, look, kind]);
   const input = useMemo<Input>(
     () => ({
       columns: [grain ? word(locale, "period") : "", ...drawn.map((s) => s.name)],

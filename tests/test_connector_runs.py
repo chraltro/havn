@@ -448,3 +448,113 @@ def test_what_a_script_loads_can_be_read_from_it(name, config, tables, tmp_path)
     path = tmp_path / "connector_x.py"
     path.write_text(get_connector(name).generate_script(config, tables, "raw"), encoding="utf-8")
     assert framework._loaded_by(path) == (tables, "raw")
+
+
+def test_a_sync_says_how_much_came(tmp_path):
+    from havn.engine.connector import setup_connector, sync_connector
+
+    (tmp_path / "project.yml").write_text("name: x\ndatabase:\n  path: warehouse.duckdb\n", encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "staff.csv").write_text("name,hours\nOla,7\nKari,8\n", encoding="utf-8")
+    made = setup_connector(project_dir=tmp_path, connector_type="csv", connection_name="staff",
+                           config={"path": str(tmp_path / "data" / "staff.csv"), "table_name": "staff"}, tables=None)
+    assert made["status"] == "success", made
+    assert sync_connector(tmp_path, "staff")["tables"] == [{"table": "landing.staff", "rows": 2, "columns": 2, "rejected": 0}]
+
+
+def _yml(project):
+    from havn.config import read_raw_project
+
+    return read_raw_project(project / "project.yml")
+
+
+def test_a_connection_is_edited_in_place(project, shop, monkeypatch):
+    framework.setup_connector(project, "postgres", "shop", dict(FORM), tables=["orders"], target_schema="raw", schedule="0 6 * * *")
+    path = project / "ingest" / "connector_shop.py"
+    before = path.read_text(encoding="utf-8")
+    assert framework.regenerate_connector(project, "shop", dry_run=True)["change"] is None
+
+    def answers(self, config):
+        shop["config"] = config
+        return {"success": True}
+
+    monkeypatch.setattr(type(framework.get_connector("postgres")), "test_connection", answers)
+    # The time alone touches neither the script nor the source.
+    shop.pop("config", None)
+    assert framework.edit_connector(project, "shop", schedule="0 7 * * *")["status"] == "success"
+    assert _yml(project)["streams"]["sync-shop"]["schedule"] == "0 7 * * *"
+    assert path.read_text(encoding="utf-8") == before and "config" not in shop
+    assert "valid cron" in framework.edit_connector(project, "shop", schedule="at noon")["error"]
+    listed = framework.list_configured_connectors(project)[0]
+    assert (listed["stream"], listed["schedule"]) == ("sync-shop", "0 7 * * *")
+    assert framework.edit_connector(project, "shop", schedule="")["status"] == "success"
+    assert _yml(project)["streams"]["sync-shop"]["schedule"] is None
+
+    # A setting is tried with the password that is kept, and the tables and the schema stay.
+    assert framework.edit_connector(project, "shop", {"host": "other.example.com"})["status"] == "success"
+    assert shop["config"]["host"] == "other.example.com" and shop["config"]["password"] == FORM["password"]
+    after = path.read_text(encoding="utf-8")
+    assert "other.example.com" in after and '"raw"' in after and '"orders"' in after
+    assert _yml(project)["connections"]["shop"]["password"] == "${SHOP_PASSWORD}"
+    assert FORM["password"] not in after
+
+    # A new password goes to .env and nowhere else.
+    assert framework.edit_connector(project, "shop", {"password": "brand-new-one"})["status"] == "success"
+    assert "brand-new-one" in (project / ".env").read_text()
+    assert "brand-new-one" not in path.read_text(encoding="utf-8") + (project / "project.yml").read_text()
+    assert "no setting named" in framework.edit_connector(project, "shop", {"typo": 1})["error"]
+
+
+def test_a_new_name_for_the_table_is_followed_by_the_stream(project):
+    (project / "data").mkdir()
+    (project / "data" / "people.csv").write_text("id,name\n1,Kari\n", encoding="utf-8")
+    assert framework.setup_connector(project, "csv", "people", {"path": "data/people.csv", "table_name": "people"})["status"] == "success"
+    assert framework.setup_connector(project, "csv", "other", {"path": "data/people.csv", "table_name": "other"})["status"] == "success"
+    assert "already" in framework.edit_connector(project, "people", {"table_name": "other"})["error"]
+    assert framework.edit_connector(project, "people", {"table_name": "staff"})["status"] == "success"
+    assert '"staff"' in (project / "ingest" / "connector_people.py").read_text(encoding="utf-8")
+    assert _yml(project)["streams"]["sync-people"]["steps"][1] == {"transform": ["source:landing.staff+"]}
+    assert framework.edit_connector(project, "people", {"path": "data/gone.csv"})["status"] == "error"
+
+
+def test_an_edit_that_does_not_work_saves_nothing(project, shop, monkeypatch):
+    framework.setup_connector(project, "postgres", "shop", dict(FORM), tables=["orders"])
+    files = [project / "ingest" / "connector_shop.py", project / "project.yml", project / ".env"]
+    before = [f.read_text(encoding="utf-8") for f in files]
+    monkeypatch.setattr(type(framework.get_connector("postgres")), "test_connection",
+                        lambda self, config: {"success": False, "error": f"no answer, password={config['password']}"})
+    failed = framework.edit_connector(project, "shop", {"host": "gone", "password": "hush-hush-2"}, "0 5 * * *")
+    assert failed["status"] == "error" and "hush" not in failed["error"]
+    assert [f.read_text(encoding="utf-8") for f in files] == before
+
+
+def test_a_script_with_edits_is_not_written_over_without_a_yes(project, shop):
+    framework.setup_connector(project, "postgres", "shop", dict(FORM), tables=["orders"], schedule="0 6 * * *")
+    path = project / "ingest" / "connector_shop.py"
+    path.write_text(path.read_text(encoding="utf-8") + "\n# mine\n", encoding="utf-8")
+    mine, config = path.read_text(encoding="utf-8"), (project / "project.yml").read_text()
+
+    asked = framework.edit_connector(project, "shop", {"host": "other"}, "0 7 * * *")
+    assert asked["status"] == "edited" and "-# mine" in asked["change"]["patch"]
+    assert path.read_text(encoding="utf-8") == mine and (project / "project.yml").read_text() == config
+    again = framework.regenerate_connector(project, "shop", dry_run=True)
+    assert "-# mine" in again["change"]["patch"] and path.read_text(encoding="utf-8") == mine
+
+    # The time can always be changed, the script is not part of it.
+    assert framework.edit_connector(project, "shop", schedule="0 7 * * *")["status"] == "success"
+    assert path.read_text(encoding="utf-8") == mine
+    assert framework.edit_connector(project, "shop", {"host": "other"}, overwrite=True)["status"] == "success"
+    assert "# mine" not in path.read_text(encoding="utf-8")
+
+
+def test_the_command_line_shows_what_is_lost(project, shop):
+    from typer.testing import CliRunner
+
+    from havn.cli import app
+
+    framework.setup_connector(project, "postgres", "shop", dict(FORM), tables=["orders"])
+    path = project / "ingest" / "connector_shop.py"
+    path.write_text(path.read_text(encoding="utf-8") + "\n# [mine]\n", encoding="utf-8")
+    done = CliRunner().invoke(app, ["connectors", "regenerate", "shop", "--project", str(project)])
+    assert done.exit_code == 0, done.output
+    assert "-# [mine]" in done.output and "# [mine]" not in path.read_text(encoding="utf-8")

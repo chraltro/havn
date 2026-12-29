@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import Card from "./Card";
-import { numberIn } from "./columns";
+import { numberIn, withoutOrder } from "./columns";
 import type { Left } from "./fold";
 import { decimals, valueText, type Locale } from "./format";
 import type { Stop } from "./Frame";
 import { insideOf, shareText } from "./plot";
-import { exactText, ownColor, restColor, scaledText, textScale } from "./style";
+import { amountsOf, exactText, lossColor, ownColor, restColor, scaledText, textScale } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 import "./charts.css";
@@ -15,6 +15,8 @@ export interface BarsProps {
   rows: [name: string | null, value: number | null][];
   /** What else there is to say of each name, after its number: "34,5 %". */
   aside?: string[];
+  /** What the number and `aside` are, over their columns. */
+  heads?: [string, string];
   /** What the bars are of, where the page has not said it. */
   caption?: string;
   unit?: string | null;
@@ -25,10 +27,14 @@ export interface BarsProps {
   /** A colour for all of the bars, and for those with one of their own by name. */
   color?: string;
   colors?: Record<string, string> | null;
+  /** The numbers are earnings, and one below zero is a loss. */
+  losses?: boolean | null;
   /** Numbers to hold the bars against, each a mark on every one of them. */
   lines?: ChartConfig["referenceLines"];
   /** The line under the bars: how many there are in all. */
   note?: string;
+  /** How amounts are written, where the page says it for all of them. */
+  amounts?: ChartConfig["amounts"];
   /** Names and numbers smaller or larger than they usually are. */
   textSize?: ChartConfig["textSize"];
   /** The numbers can be added up, and come to `whole`, so that each is a share of something. */
@@ -42,29 +48,31 @@ export interface BarsProps {
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, aside, caption, unit, write, name, locale, color, colors, lines, note, textSize, adds, whole, rest, left, onPick }: BarsProps) {
+export default function Bars({ rows, aside, heads, caption, unit, write, name, locale, color, colors, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
   const list = useRef<HTMLOListElement>(null);
   const finger = useRef(false);
   const [held, setHeld] = useState<{ at: number; name: string | null; focus: boolean } | null>(null);
   const against = (lines ?? []).flatMap((l) => (numberIn(l.value) === null ? [] : [{ ...l, value: numberIn(l.value)! }]));
   const numbers = rows.map((r) => r[1] ?? 0);
   const digits = decimals(numbers);
-  const said = write ?? ((v: number) => valueText(locale, v, unit, digits));
+  const chosen = amounts ? amountsOf(locale, amounts, unit, digits) : null;
+  const said = write ?? chosen?.value ?? ((v: number) => valueText(locale, v, unit, digits));
   const across = [...numbers, ...against.map((l) => l.value)];
   const min = Math.min(0, ...across);
   const span = Math.max(0, ...across) - min || 1;
   const zero = (-min / span) * 100;
   if (!rows.length) return <p className="hv-chart hv-empty">{word(locale, "no_data")}</p>;
   const total = adds ? (whole ?? numbers.reduce((t, v) => t + v, 0)) : 0;
+  const loss = (v: number | null) => lossColor({ losses, seriesColors: colors }, v);
   const isRest = (i: number) => !!rest && i === rows.length - 1 && rows[i][0] === rest;
-  const exact = (v: number) => exactText(locale, v, unit);
+  const exact = chosen?.exact ?? ((v: number) => exactText(locale, v, unit));
   const stopOf = (i: number): Stop => {
     const [label, v] = rows[i];
     const num = { value: said, axis: said, exact };
     return {
       x: 0,
       y: 0,
-      head: label ?? word(locale, "none"),
+      head: shown[i],
       lines: [
         { value: v === null ? word(locale, "no_number") : exact(v), ...(total > 0 && v !== null ? { share: shareText(locale, v / total) } : {}) },
         ...(aside?.[i] ? [{ name: "", value: aside[i] }] : []),
@@ -73,6 +81,7 @@ export default function Bars({ rows, aside, caption, unit, write, name, locale, 
       inside: isRest(i) ? insideOf({ locale, rest, left }, 0, num, total, true) : undefined,
     };
   };
+  const shown = withoutOrder(rows.map(([label]) => label ?? word(locale, "none")), rest);
   const kept = held && rows[held.at]?.[0] === held.name && rows[held.at] ? held : null;
   const press = (i: number, keyboard: boolean) => {
     if (kept?.at === i) return setHeld(null);
@@ -81,11 +90,17 @@ export default function Bars({ rows, aside, caption, unit, write, name, locale, 
   };
   return (
     <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(textScale(textSize))} aria-label={name}>
-      {caption && <p className="hv-bars-of">{caption}</p>}
+      {caption && <p className={heads ? "hv-sr" : "hv-bars-of"}>{caption}</p>}
       <ol ref={list} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
+        {heads && (
+          <li className="hv-bars-heads" aria-hidden="true">
+            <span className="hv-bar-value">{heads[0]}</span>
+            <span className="hv-bar-aside">{heads[1]}</span>
+          </li>
+        )}
         {rows.map(([label, v], i) => {
           const long = (Math.abs(v ?? 0) / span) * 100;
-          const text = label ?? word(locale, "none");
+          const [text, whole] = [shown[i], label ?? word(locale, "none")];
           return (
             <li key={i}>
               <span className="hv-bar-name" title={text}>
@@ -105,8 +120,8 @@ export default function Bars({ rows, aside, caption, unit, write, name, locale, 
               {aside && <span className="hv-bar-aside">{aside[i]}</span>}
               <span className="hv-bar-track" aria-hidden="true">
                 <span
-                  className={(v ?? 0) < 0 ? "hv-bar-below" : undefined}
-                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: isRest(i) ? restColor({ seriesColors: colors }, text) : (ownColor({ seriesColors: colors }, text) ?? color) }}
+                  className={(v ?? 0) < 0 ? (loss(v) ? "hv-bar-below hv-bar-loss" : "hv-bar-below") : undefined}
+                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: isRest(i) ? restColor({ seriesColors: colors }, text) : (ownColor({ seriesColors: colors }, whole) ?? color ?? loss(v)) }}
                 />
                 {against.map((l, at) => (
                   <span key={at} className="hv-bar-line" style={{ left: `${zero + (l.value / span) * 100}%`, background: l.color }} />
@@ -122,14 +137,14 @@ export default function Bars({ rows, aside, caption, unit, write, name, locale, 
           stop={stopOf(kept.at)}
           owner={list}
           at={() => {
-            const box = list.current?.children[kept.at]?.getBoundingClientRect();
+            const box = list.current?.children[kept.at + (heads ? 1 : 0)]?.getBoundingClientRect();
             return box ? { x: box.left + box.width / 2, top: box.top, bottom: box.bottom } : null;
           }}
           locale={locale}
           onPick={onPick && ((raw) => (setHeld(null), onPick(raw as string | null)))}
           focus={kept.focus}
           onClose={() => {
-            if (kept.focus) list.current?.children[kept.at]?.querySelector("button")?.focus();
+            if (kept.focus) list.current?.children[kept.at + (heads ? 1 : 0)]?.querySelector("button")?.focus();
             setHeld(null);
           }}
         />
@@ -139,7 +154,7 @@ export default function Bars({ rows, aside, caption, unit, write, name, locale, 
           {against.map((l, i) => (
             <li key={i}>
               <span className="hv-bar-line" style={{ background: l.color }} />
-              {[l.label, (write ?? ((v: number) => valueText(locale, v, unit)))(l.value)].filter(Boolean).join(": ")}
+              {[l.label, (write ?? chosen?.value ?? ((v: number) => valueText(locale, v, unit)))(l.value)].filter(Boolean).join(": ")}
             </li>
           ))}
         </ul>

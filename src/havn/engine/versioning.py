@@ -27,6 +27,7 @@ from pathlib import Path
 
 import duckdb
 
+from havn.clock import stamp
 from havn.engine.database import ensure_meta_table
 from havn.engine.parquet_copy import select_copy, write_copy
 from havn.engine.utils import validate_identifier
@@ -185,7 +186,7 @@ def list_versions(
         )
         results.append({
             "version_id": r[0],
-            "created_at": str(r[1]),
+            "created_at": stamp(r[1]),
             "description": r[2],
             "trigger": r[4],
             "table_count": len(tables_info),
@@ -209,7 +210,7 @@ def get_version(
         return None
     return {
         "version_id": row[0],
-        "created_at": str(row[1]),
+        "created_at": stamp(row[1]),
         "description": row[2],
         "tables": json.loads(row[3]) if row[3] else {},
         "trigger": row[4],
@@ -457,7 +458,7 @@ def table_timeline(
             tinfo = tables_info[table_name]
             timeline.append({
                 "version_id": r[0],
-                "created_at": str(r[1]),
+                "created_at": stamp(r[1]),
                 "description": r[2],
                 "trigger": r[4],
                 "row_count": tinfo.get("row_count", 0),

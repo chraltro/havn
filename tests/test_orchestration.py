@@ -299,7 +299,7 @@ def test_save_job_persists_schedules(project):
 def test_save_job_rejects_invalid_schedule(project):
     """Schedule validation happens on save (vs on discover where we drop it)."""
     import pytest as _pt
-    with _pt.raises(ValueError, match="cron"):
+    with _pt.raises(ValueError, match="expected 5 fields, got 2"):
         save_job(project, {
             "name": "bad",
             "target": "silver.orders",

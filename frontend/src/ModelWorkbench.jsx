@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { RUN_KEYS, SAVE_KEYS } from "./platform";
 import { api } from "./api";
@@ -7,16 +8,17 @@ import useResizable from "./useResizable";
 import SortableTable from "./SortableTable";
 import { safeGetItem, safeSetItem } from "./safeStorage";
 import usePhone from "./usePhone";
+import { UseList, usesInWords, useUsedBy } from "./UsedBy";
 
 /*
  * The editor workbench for a single model, SQL or Python: lineage above the code, an
- * inspector (Preview / Checks / Columns / Runs) beside it, failed assertions
+ * inspector (Preview / Checks / Columns / Used by / Runs) beside it, failed assertions
  * marked on their own line, and an action bar that says what a build touches.
- * Everything besides the preview comes from one GET /api/models/workbench.
+ * Everything besides the preview and who uses it comes from one GET /api/models/workbench.
  */
 
-const TABS = ["preview", "checks", "columns", "runs"];
-const TAB_LABELS = { preview: "Preview", checks: "Checks", columns: "Columns", runs: "Runs" };
+const TABS = ["preview", "checks", "columns", "uses", "runs"];
+const TAB_LABELS = { preview: "Preview", checks: "Checks", columns: "Columns", uses: "Used by", runs: "Runs" };
 const INSPECTOR_KEY = "havn_workbench_inspector_open";
 
 /* ------------------------------------------------------------------ */
@@ -111,7 +113,7 @@ export function buildStatus(data, dirty) {
   if (!st.built) return { tone: "dim", text: `Not built yet${blast}` };
   if (st.changed_since_build) return { tone: "warn", text: `Changed since last build${blast}` };
   // A view holds no rows of its own, so the count kept for it is always 0.
-  const rows = st.row_count != null && data.materialized !== "view" ? ` · ${Number(st.row_count).toLocaleString()} rows` : "";
+  const rows = st.row_count != null && data.materialized !== "view" ? ` · ${many(st.row_count, "row")}` : "";
   const failing = (data.checks || []).filter((c) => c.passed === false);
   if (failing.length) {
     const hard = failing.some((c) => c.severity !== "warn");
@@ -307,6 +309,15 @@ export default function ModelWorkbench({
     });
   };
 
+  const used = useUsedBy(data?.model ? [data.model] : [], data?.state?.last_run_at);
+  const words = used ? usesInWords(used.uses) : "";
+  function showUses() {
+    setTab("uses");
+    if (inspectorOpen) return;
+    if (phone) setPhoneOpen(true);
+    else toggleInspector();
+  }
+
   const checks = data?.checks || [];
   useAssertionDecorations(editor, content, checks);
   useDirectiveDecorations(editor, content, language !== "python");
@@ -314,6 +325,7 @@ export default function ModelWorkbench({
   const failedCount = checks.filter((c) => c.passed === false).length;
   const status = buildStatus(data, dirty);
   const downstreamN = data?.downstream_all?.length || 0;
+  const upstreamN = data?.upstream_all?.length || 0;
   const summary = checkSummary(checks);
 
   function goToLine(line) {
@@ -359,10 +371,13 @@ export default function ModelWorkbench({
         {data?.downstream?.length ? data.downstream.map((d) => (
           <Chip key={d.name} name={d.name} dashed onClick={d.path ? () => onOpenFile(d.path) : undefined}
                 title={`Rebuilt by "Build + downstream". Open ${d.path || d.name}`} />
-        )) : data && <span style={s.dim}>nothing downstream</span>}
+        )) : data && <span style={{ ...s.dim, whiteSpace: "nowrap" }}>no models downstream</span>}
         {downstreamN > (data?.downstream?.length || 0) && (
           <span style={s.dim}>+{downstreamN - data.downstream.length} further</span>
         )}
+        {used && !used.failed && (words
+          ? <button type="button" style={{ ...s.link, whiteSpace: "nowrap" }} onClick={showUses} title="Show who uses this model">used by {words}</button>
+          : <span style={{ ...s.dim, whiteSpace: "nowrap" }}>in no dashboard, answer or export</span>)}
       </div>
         <span style={{ display: "flex", gap: 12, flexShrink: 0, paddingLeft: 8 }}>
           <button style={s.link} onClick={onOpenDag}>Open DAG</button>
@@ -394,6 +409,7 @@ export default function ModelWorkbench({
                         {failedCount ? `${failedCount} failing` : checks.length}
                       </span>
                     )}
+                    {t === "uses" && used?.uses.length > 0 && <span style={s.count}>{used.uses.length}</span>}
                     {t === "columns" && data?.columns?.length > 0 && <span style={s.count}>{data.columns.length}</span>}
                   </button>
                 ))}
@@ -415,7 +431,13 @@ export default function ModelWorkbench({
                   <ColumnsTab columns={data.columns} onAddDoc={language === "python" ? null : addColDoc}
                               docHint={language === "python" ? "document in @model(columns={...})" : null} />
                 )}
-                {tab === "runs" && data && <RunsTab runs={data.runs} />}
+                {tab === "uses" && data && (
+                  !used ? <div style={s.empty}>Loading…</div>
+                    : used.failed ? <div style={s.error}>{used.failed}</div>
+                      : used.uses.length ? <UseList uses={used.uses} onOpenFile={onOpenFile} />
+                        : <div style={s.empty}>No dashboard, report, saved answer, metric, export or notebook in this project reads this model or one made from it. Something outside havn can still read it.</div>
+                )}
+                {tab === "runs" && data && <RunsTab runs={data.runs} view={data.materialized === "view"} />}
               </div>
             </section>
           </>
@@ -436,6 +458,12 @@ export default function ModelWorkbench({
           <button style={s.btn} onClick={() => onBuild(data?.model)} disabled={running}
                   title={running ? "A run is already in progress" : "Save and build only this model"}>
             {phone ? "Build" : "Build model"}
+          </button>
+        )}
+        {can("execute") && !phone && upstreamN > 0 && (
+          <button style={s.btn} onClick={() => onBuildDownstream(`+${data.model}`)} disabled={running}
+                  title={running ? "A run is already in progress" : `Save, then build ${data.upstream_all.join(", ")} and this model`}>
+            {`Build + upstream (${upstreamN})`}
           </button>
         )}
         {can("execute") && (
@@ -499,7 +527,7 @@ function PreviewTab({ preview, error, running, label, onPreview, onClear, langua
           for a second header. */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
         <SortableTable
-          fill columns={preview.columns} rows={preview.rows} columnTypes={preview.column_types}
+          fill columns={preview.columns} rows={preview.rows} columnTypes={preview.column_types} hiddenColumns={preview.masked}
           toolbarLead={(
             <span title={`${label || "Preview"} · ${meta}`}>
               <b className="havn-wide-only" style={{ fontWeight: 500, color: "var(--havn-text)" }}>{label || "Preview"} · </b>{meta}
@@ -565,7 +593,7 @@ function ColumnsTab({ columns, onAddDoc, docHint }) {
   const missing = columns.filter((c) => !c.description).length;
   return (
     <div>
-      {missing > 0 && <div style={{ ...s.dim, padding: "4px 0 8px" }}>{missing} of {columns.length} columns undocumented</div>}
+      {missing > 0 && <div style={{ ...s.dim, padding: "4px 0 8px" }}>{missing} of {many(columns.length, "column")} undocumented</div>}
       {columns.map((c) => (
         <div key={c.name} style={s.colRow}>
           <span style={{ ...s.mono, color: "var(--havn-text)" }}>{c.name}</span>
@@ -581,7 +609,7 @@ function ColumnsTab({ columns, onAddDoc, docHint }) {
   );
 }
 
-function RunsTab({ runs }) {
+function RunsTab({ runs, view }) {
   if (!runs?.length) return <div style={s.empty}>This model has not been built yet.</div>;
   return (
     <div>
@@ -596,7 +624,7 @@ function RunsTab({ runs }) {
             <div style={{ minWidth: 0, flex: 1 }}>
               <div>{r.status}<span style={s.dim}> · {timeAgo(r.started_at)}</span></div>
               <div style={s.dim}>
-                {[fmtMs(r.duration_ms), r.rows_affected != null && !skipped ? `${Number(r.rows_affected).toLocaleString()} rows` : null].filter(Boolean).join(" · ")}
+                {[fmtMs(r.duration_ms), view ? "view" : r.rows_affected != null && !skipped ? many(r.rows_affected, "row") : null].filter(Boolean).join(" · ")}
               </div>
               {r.error && <div style={{ ...s.error, padding: "4px 0 0" }}>{r.error}</div>}
             </div>

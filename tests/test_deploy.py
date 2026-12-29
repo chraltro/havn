@@ -444,3 +444,22 @@ def test_rollback_keeps_whole_number_totals(tmp_path):
         assert conn.execute("SELECT typeof(total), total FROM gold.t").fetchone() == ("HUGEINT", big)
     finally:
         conn.close()
+
+
+def test_a_deploy_to_the_projects_own_warehouse_is_in_rewind(project, prod):
+    from havn.engine.snapshots import get_runs, get_snapshots_for_run
+
+    assert _deploy(project, prod)["status"] == "success"
+    assert get_runs(project) == []  # another warehouse than the project's
+    conn = duckdb.connect(str(project / "dev.duckdb"))
+    conn.execute("CREATE SCHEMA landing; CREATE TABLE landing.orders AS SELECT 1 AS id, 5.0 AS amount")
+    ensure_meta_table(conn)
+    try:
+        rec = run_deploy(project, new_record("dev", "main", deployed_by="ada"), conn,
+                         db_path=str(project / "dev.duckdb"))
+        assert rec["status"] == "success"
+        [run] = get_runs(project)
+        assert run.trigger == "deploy:main"
+        assert {s.model_name for s in get_snapshots_for_run(project, run.run_id)} == set(rec["models"])
+    finally:
+        conn.close()

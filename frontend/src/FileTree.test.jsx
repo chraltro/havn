@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 
@@ -62,5 +62,28 @@ describe("FileTree keyboard access", () => {
     fireEvent.keyDown(folder, { key: "Enter" });
     expect(folder.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("treeitem", { name: /orders\.sql/ })).toBeTruthy();
+  });
+});
+
+describe("rows stay where they are", () => {
+  const scroll = vi.fn();
+  const before = Element.prototype.scrollIntoView;
+  beforeEach(() => { scroll.mockClear(); Element.prototype.scrollIntoView = scroll; });
+  afterEach(() => { Element.prototype.scrollIntoView = before; });
+
+  it("shows a file that was opened from elsewhere, and does not scroll under somebody who works in the list", () => {
+    const view = render(<div data-havn-list="">{tree()}</div>);
+    view.rerender(<div data-havn-list="">{tree({ activeFile: "project.yml" })}</div>);
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    screen.getByRole("treeitem", { name: /project\.yml/ }).focus();
+    view.rerender(<div data-havn-list="">{tree({ activeFile: "transform/orders.sql" })}</div>);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes no room for the box that names a new file", () => {
+    render(tree());
+    fireEvent.click(screen.getByLabelText("New file in transform"));
+    expect(screen.getByPlaceholderText("filename.sql").parentElement.style.position).toBe("absolute");
   });
 });

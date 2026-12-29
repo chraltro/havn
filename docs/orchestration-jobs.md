@@ -35,15 +35,19 @@ Only `targets` is required.
 | `exclude` | list | `[]` | Subtracted from the selection, same grammar |
 | `resolve` | string | `upstream` | `upstream` or `none`, see [resolve](#resolve) |
 | `full_refresh` | bool | `true` | `false` skips unchanged models, see [full_refresh](#full_refresh) |
-| `schedules` | list | `[]` | Cron expressions or intervals, see [Schedules](#schedules) |
+| `unit_tests` | bool | `true` | Run the models' [unit tests](unit-tests.md#before-a-build) first. A model with a failing test is not built and the job fails |
+| `schedules` | list | `[]` | Cron expressions, intervals or `after <job>`, see [Schedules](#schedules) |
 | `timezone` | string | `scheduler.timezone` | Time zone of the cron expressions |
 | `overlap` | string | `scheduler.overlap` | `skip` or `queue` when the last run is still going |
 | `catchup` | bool | `scheduler.catchup` | Run fires that were missed while the scheduler was down |
 | `tags` | list | `[]` | Labels to filter on in the UI |
-| `retry` | int | `0` | Attempts after the first for each step that fails |
+| `retry` | int | see below | Attempts after the first for each step that fails |
 | `retry_delay` | int | `10` | Seconds between attempts |
 | `timeout_minutes` | int | `60` | The job is stopped after this long |
 | `enabled` | bool | `true` | `false` pauses the schedules |
+| `notify` | list | `[]` | Who is told when the job ends: `slack`, `webhook`, `log` or `none`. Empty is the channels in [`alerts:`](configuration.md#alerts) |
+
+Without `retry`, a load that fails in a scheduled run is tried twice more, a minute apart, so that a source that is away for a moment does not leave old numbers in the morning. Models and exports, and jobs that you start yourself, are not tried again. `retry: 0` turns it off.
 
 [Scheduler](scheduler.md) explains `timezone`, `overlap` and `catchup`. The older single-value keys `target:` and `cron:` are still read. Files that havn writes itself, for scheduled meeting reports in the [simple view](simple-view.md), also have an `after:` list.
 
@@ -101,7 +105,7 @@ With `full_refresh: false` the job builds the way `havn transform` does. `havn j
 
 ## Schedules
 
-`schedules` takes two formats, and a job fires whenever any of its schedules matches. The scheduler must be running: `havn schedule`, or `havn serve --schedule`.
+`schedules` takes three formats, and a job fires whenever any of its schedules matches. The scheduler must be running: `havn schedule`, or `havn serve --schedule`.
 
 **Cron**, with five fields: minute, hour, day of month, month, day of week.
 
@@ -123,6 +127,15 @@ schedules:
 ```
 
 The units are `minute`, `hour`, `day`, `week`, `month` (30 days) and `year` (365 days), singular or plural.
+
+**After another job**, by its name:
+
+```yaml
+schedules:
+  - "after nightly-load"
+```
+
+The job starts when the other one has succeeded, whether the scheduler, a person or `havn jobs run` started it. A run that failed starts nothing, and several runs in quick succession start it once. Jobs that would start each other are refused. To start work when new rows arrive, use a [live model](live-models.md) instead.
 
 A job without `schedules` runs only when you start it.
 
@@ -162,14 +175,18 @@ Job runs use the project's `alerts:` settings. `on_failure` covers a failed or t
 
 ## Web UI
 
-The **Orchestration** tab (under **Build**) has two pages.
+The **Orchestration** tab (under **Build**) has three pages.
 
 **Plan Jobs** lists the jobs with their targets, schedules, last and next run, and the last ten runs as dots. **+ New job** opens a form in the list itself, and **Edit** and **Clone** open the same form for an existing job. Two helpers fill in the harder fields:
 
 - The target picker draws ingest scripts, models and exports side by side. Click a box to select it. The arrow on its left adds everything upstream (`+x`), the arrow on its right everything downstream (`x+`), and the boxes that will run are highlighted.
-- The schedule wizard has common schedules, intervals, a page for each cron field and a raw expression. It shows the next run times as you go.
+- The schedule wizard has common schedules, intervals, another job to start after, a page for each cron field and a raw expression. It shows the next run times as you go.
 
 **Job Results** lists recent runs, including runs started with the **Run** button in the top bar. Select a run to follow its steps live. Click a step to see its output, error or rows.
+
+**Starts by itself** lists everything in the project that starts without a person: streams, jobs, reports, the nightly backup, live models and DuckLake housekeeping. Each line has when it starts, in which time zone, the next time and how the last run went. A paused job and a schedule that cannot work are in the list too, with the reason. Below the list are the tables that are not in any schedule, so that nobody builds them unless somebody does it by hand. The same list is under **Settings > Scheduler**. A dashboard that reads such a table says so under its toolbar, and so does the form for a scheduled report.
+
+**Observe > Runs** has every run: the job or stream it was, whether a person, a schedule, the command line or another job started it, who, the exact time, and the planned time beside it for a scheduled run.
 
 Saving a job in the UI writes the YAML file, and editing the file changes the job. No restart is needed. Run history is kept in `_havn.job_runs` in the warehouse.
 

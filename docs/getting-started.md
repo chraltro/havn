@@ -202,10 +202,10 @@ Home shows whether your data is OK, and where to click if it is not:
 
 ### Observe
 
-- **Quality**: freshness, profiles, assertions, contracts and anomalies. See [Quality](quality.md).
+- **Quality**: every check on one page, with when it ran and how it went, and a page each for freshness, profiles, assertions, contracts and anomalies. See [Quality](quality.md).
 - **Performance**: slow models and advice. See [Performance](performance.md).
 - **Live**: models that refresh continuously. See [Live Models](live-models.md).
-- **Unit Tests**, **Sentinel** (changes in the columns of a source), **Diff** (what a rebuild would change) and **Runs** (the full run log, with errors).
+- **Unit Tests**, **Schema drift** (changes in the columns of a source), **Diff** (what a rebuild would change) and **Runs** (the full run log, with errors).
 
 ### Ship
 

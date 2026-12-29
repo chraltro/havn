@@ -1,6 +1,6 @@
 """The stretches of time a dashboard can be seen in, and what each is held against.
 
-``last12``, ``this_year``, ``last_year``, ``all``, a year (``2024``), a quarter
+``last12``, ``last12_now``, a stretch that follows the calendar (:data:`ROLLING`), ``this_year``, ``last_year``, ``all``, a year (``2024``), a quarter
 (``2026-Q3``), a month (``2026-11``) or two dates (``2026-01-15_2026-03-31``,
 both included). Month arithmetic is :mod:`havn.engine.wizard.periods`'.
 """
@@ -16,6 +16,12 @@ from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned
 
 PERIODS = ("last12", "this_year", "last_year", "all")
 DEFAULT_PERIOD = "last12"
+#: The last twelve months and the one that is running, which :data:`DEFAULT_PERIOD` leaves out.
+WITH_THIS_MONTH = "last12_now"
+
+#: Named by where today is, so that a page set to one of them shows another day tomorrow.
+DAYS = ("today", "yesterday", "this_week", "last_week", "last7")
+ROLLING = (*DAYS, "this_month", "last_month")
 
 _YEAR_RE = re.compile(r"^(\d{4})$")
 _QUARTER_RE = re.compile(r"^(\d{4})-Q([1-4])$")
@@ -67,7 +73,7 @@ def _named(text: Any) -> tuple[str, Range] | None:
 
 
 def valid_period(text: Any) -> bool:
-    return text in PERIODS or _named(text) is not None
+    return text in PERIODS or text in ROLLING or text == WITH_THIS_MONTH or _named(text) is not None
 
 
 @dataclass(frozen=True)
@@ -81,18 +87,39 @@ class Window:
 
     @property
     def kind(self) -> str:
+        if self.id == WITH_THIS_MONTH:
+            return "last12"
+        if self.id in ROLLING:
+            return "custom" if self.id in DAYS else "month"
         if self.id in PERIODS or self.id == "custom":
             return self.id
         named = _named(self.id)
         return named[0] if named else "month"
 
 
-def resolve(period_id: str, today: _dt.date, last: _dt.date | None) -> Window:
-    """The dates of ``period_id``. ``last`` is the newest month with data on the dashboard.
+def _days(period_id: str, today: _dt.date, week_starts: int) -> Window:
+    """Days and weeks, held against the same weekdays a week before: a shop's Monday is no Saturday.
+
+    A week that is not over goes to today, and is held against as many whole days as it has.
+    """
+    day, week = _dt.timedelta(days=1), _dt.timedelta(days=7)
+    monday = today - day * ((today.weekday() - week_starts) % 7)
+    r = {"today": Range(today, today + day), "yesterday": Range(today - day, today), "this_week": Range(monday, today + day),
+         "last_week": Range(monday - week, monday), "last7": Range(today - week, today)}[period_id]
+    now = Range(r.start, min(r.end, today))
+    if now.end <= now.start:
+        return Window(period_id, r)
+    return Window(period_id, r, now, Range(now.start - week, now.end - week))
+
+
+def resolve(period_id: str, today: _dt.date, last: _dt.date | None, week_starts: int = 0) -> Window:
+    """The dates of ``period_id``. ``last`` is the newest day with data on the dashboard.
 
     The last twelve months are whole ones, and end where the data ends: a load
     that is a month behind still shows twelve.
     """
+    if period_id in DAYS:
+        return _days(period_id, today, week_starts)
     running = today.replace(day=1)
     last = (last or add_months(running, -1)).replace(day=1)
     whole_to = min(add_months(last, 1), running)
@@ -101,8 +128,14 @@ def resolve(period_id: str, today: _dt.date, last: _dt.date | None) -> Window:
     if period_id == "last12":
         now = Range(add_months(whole_to, -12), whole_to)
         return Window("last12", now, now, Range(add_months(whole_to, -24), now.start))
+    if period_id == WITH_THIS_MONTH:
+        whole = resolve(DEFAULT_PERIOD, today, last)
+        return Window(period_id, Range(whole.range.start, add_months(running, 1)), whole.now, whole.then)
     if period_id in ("this_year", "last_year"):
         return year_window(running.year - (period_id == "last_year"), today, last)
+    if period_id in ROLLING:
+        month = add_months(running, -(period_id == "last_month"))
+        return _so_far(period_id, Range(month, add_months(month, 1)), 1, whole_to)
     named = _named(period_id)
     if named is None:
         raise ValueError(f"not a period: {period_id!r}")
@@ -143,29 +176,29 @@ def applies(kind: str, grain: str) -> bool:
     return not (grain == "year" and kind in ("last12", "quarter", "month") or grain == "quarter" and kind == "month")
 
 
-def _to_bucket(day: _dt.date | None, grain: str) -> _dt.date | None:
+def _to_bucket(day: _dt.date | None, grain: str, week_starts: int) -> _dt.date | None:
     """``day`` moved to where a week or quarter starts, so that no bucket is cut in two."""
     if day is None:
         return None
     if grain == "week":
-        return day + _dt.timedelta(days=-day.weekday() % 7)
+        return day + _dt.timedelta(days=(week_starts - day.weekday()) % 7)
     if grain == "quarter":
         return add_months(day, -((day.month - 1) % 3))
     return day
 
 
-def on_buckets(r: Range, grain: str) -> Range:
-    return Range(_to_bucket(r.start, grain), _to_bucket(r.end, grain))
+def on_buckets(r: Range, grain: str, week_starts: int = 0) -> Range:
+    return Range(_to_bucket(r.start, grain, week_starts), _to_bucket(r.end, grain, week_starts))
 
 
-def shown_in(r: Range, grain: str) -> Range:
+def shown_in(r: Range, grain: str, week_starts: int = 0) -> Range:
     """``r`` as a chart per ``grain`` shows it.
 
     The last twelve months end in the middle of a quarter two times out of three. The quarter that is running is then
     the last of the four: without it the newest months would be missing from a page that says it shows them.
     """
     if grain != "quarter" or r.end is None or aligned(r.end, grain):
-        return on_buckets(r, grain)
+        return on_buckets(r, grain, week_starts)
     whole = widened(r, grain)
     return Range(whole.start and (whole.start if aligned(r.start, grain) else add_months(whole.start, 3)), whole.end)
 

@@ -1,4 +1,4 @@
-import { analyzeColumns, numberIn, plotted } from "./columns";
+import { analyzeColumns, numberIn, plotted, type ReadAs } from "./columns";
 import type { Locale } from "./format";
 import type { ChartConfig, Row } from "./types";
 import { word } from "./words";
@@ -42,9 +42,9 @@ const largest = (sizes: number[], most: number) =>
     .sort((a, b) => a - b);
 
 /** What there is to choose a number of: names with a mark or a colour each, and names along the axis beside them. */
-export function counts(type: string, columns: string[], rows: Row[], split: boolean): { names: number; along: number | null; split: boolean } | null {
+export function counts(type: string, columns: string[], rows: Row[], split: boolean, readAs?: ReadAs): { names: number; along: number | null; split: boolean } | null {
   if (!COUNTED.includes(type) || !rows.length) return null;
-  const cols = analyzeColumns(columns, rows);
+  const cols = analyzeColumns(columns, rows, readAs);
   const x = split ? 0 : plotted(cols).x;
   const places = cols[x]?.isText ? rows.length : null;
   if (split) return { names: columns.length - 1, along: places, split };
@@ -65,7 +65,7 @@ export function fold(type: string, columns: string[], rows: Row[], split: boolea
   const most = chosen(config?.rows) ?? ((type === "pie" || type === "donut") && !split && rows.length > SLICES + 1 ? SLICES : null);
   if ((!most && !places) || !COUNTED.includes(type) || !rows.length) return { columns, rows };
   const other = word(locale, "other");
-  const cols = analyzeColumns(columns, rows);
+  const cols = analyzeColumns(columns, rows, config?.readAs);
   const found = split ? { x: 0, y: columns.slice(1).map((_, i) => i + 1) } : plotted(cols);
   const rest = config?.rest;
   let out: Folded = { columns, rows };

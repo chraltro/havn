@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import "./charts.css";
 
 const HEADING = /^(#{1,3})\s+(.*)$/;
@@ -25,8 +25,28 @@ function inline(text: string): ReactNode {
   return parts;
 }
 
+/** How a note looks, as its widget keeps it. */
+export interface NoteLook {
+  noteSize?: string | null;
+  noteAlign?: string | null;
+  noteColor?: string | null;
+}
+
+/** How large a note is written, against the usual text where it stands. */
+const SIZES: Record<string, string> = { small: "0.85em", large: "1.45em", huge: "2.3em" };
+
+function noteStyle(look?: NoteLook | null): CSSProperties | undefined {
+  if (!look) return undefined;
+  const size = SIZES[look.noteSize ?? ""];
+  return {
+    ...(size && { fontSize: size, lineHeight: look.noteSize === "small" ? undefined : 1.3 }),
+    ...(["center", "right"].includes(look.noteAlign ?? "") && { textAlign: look.noteAlign as "center" }),
+    ...(look.noteColor && { color: look.noteColor }),
+  };
+}
+
 /** The text of a note, the same wherever it is read: headings, lists, links, bold and code. */
-export default function Note({ text }: { text: string }) {
+export default function Note({ text, look }: { text: string; look?: NoteLook | null }) {
   const out: ReactNode[] = [];
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
@@ -46,5 +66,5 @@ export default function Note({ text }: { text: string }) {
     // One empty line parts two paragraphs; more of them give more room.
     else if (i && !lines[i - 1]!.trim()) out.push(<br key={i} />);
   }
-  return <div className="hv-note">{out}</div>;
+  return <div className="hv-note" style={noteStyle(look)}>{out}</div>;
 }

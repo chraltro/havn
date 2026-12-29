@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from havn.clock import stamp
 from havn.engine.utils import _IDENTIFIER_RE
 from havn.textio import read_project_text
 
@@ -804,6 +805,28 @@ def get_source_names_from_models(project_dir: Path) -> list[str]:
     return sorted(sources)
 
 
+def last_checks(project_dir: Path) -> dict[str, dict]:
+    """``{source: {"checked_at", "changes", "breaking"}}``: when each source was last looked at, and what had changed then."""
+    if not _sentinel_db_path(project_dir).exists():
+        return {}
+    meta_conn = _ensure_sentinel_db(project_dir)
+    try:
+        rows = meta_conn.execute(
+            """
+            SELECT s.source_name, s.captured_at, d.changes
+            FROM schema_snapshots s LEFT JOIN schema_diffs d ON d.curr_snapshot_id = s.snapshot_id
+            QUALIFY row_number() OVER (PARTITION BY s.source_name ORDER BY s.captured_at DESC) = 1
+            """
+        ).fetchall()
+    finally:
+        _close_db(meta_conn)
+    out = {}
+    for name, at, found in rows:
+        changes = json.loads(found) if isinstance(found, str) else found or []
+        out[name] = {"checked_at": stamp(at), "changes": len(changes), "breaking": any(c.get("severity") == "breaking" for c in changes)}
+    return out
+
+
 def get_recent_diffs(
     project_dir: Path,
     limit: int = 50,
@@ -829,7 +852,7 @@ def get_recent_diffs(
                 "prev_snapshot_id": r[3],
                 "curr_snapshot_id": r[4],
                 "changes": json.loads(r[5]) if isinstance(r[5], str) else r[5],
-                "created_at": str(r[6]) if r[6] else "",
+                "created_at": stamp(r[6]) or "",
             }
             for r in rows
         ]
@@ -862,7 +885,7 @@ def get_impacts_for_diff(
                 "columns_affected": r[3] if r[3] else [],
                 "fix_suggestion": r[4] or "",
                 "fix_applied": r[5],
-                "resolved_at": str(r[6]) if r[6] else None,
+                "resolved_at": stamp(r[6]),
             }
             for r in rows
         ]
@@ -894,7 +917,7 @@ def get_schema_history(
                 "run_id": r[1],
                 "columns": json.loads(r[2]) if isinstance(r[2], str) else r[2],
                 "schema_hash": r[3],
-                "captured_at": str(r[4]) if r[4] else "",
+                "captured_at": stamp(r[4]) or "",
             }
             for r in rows
         ]

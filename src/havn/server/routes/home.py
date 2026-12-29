@@ -15,9 +15,14 @@ import os
 import re
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
-from havn.engine.transform.quality import current_assertion_results
+from havn.clock import stamp
+from havn.engine import dismissals
+from havn.engine.run_origin import RUN_KEY, with_origins
+from havn.engine.transform.presence import tables_in
+from havn.engine.transform.quality import checks_not_run, current_assertion_results
 from havn.server.deps import (
     DbConnReadOnlyOptional,
     DETAILS_KEPT_BACK,
@@ -44,12 +49,8 @@ router = APIRouter()
 _META_SCHEMAS = ("_havn", "information_schema", "main", "pg_catalog")
 _LAYER_ORDER = {"landing": 0, "bronze": 1, "silver": 2, "gold": 3}
 # Ranking for the attention queue: errors first, then by kind, newest first.
-_KIND_ORDER = {"config": -1, "deploy": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "anomaly": 5}
+_KIND_ORDER = {"config": -1, "deploy": 0, "answer": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "anomaly": 5, "held": 6}
 ATTENTION_LIMIT = 25
-
-
-def _ts(v: Any) -> str | None:
-    return str(v) if v is not None else None
 
 
 def _rows(conn, sql: str, params: list | None = None) -> list[tuple]:
@@ -61,11 +62,85 @@ def _rows(conn, sql: str, params: list | None = None) -> list[tuple]:
         return []
 
 
+class Dismissal(BaseModel):
+    key: str
+    dismissed: bool = True
+
+
 @router.get("/api/home")
 def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
     """Health tiles, attention queue, last-24h runs and layer status."""
     user = _require_permission(request, "read")
+    return _home(user, conn)
+
+
+@router.post("/api/home/dismiss")
+def dismiss(request: Request, req: Dismissal, conn: DbConnReadOnlyOptional = None) -> dict:
+    """Put an entry of the attention queue away until it happens again, or bring it back."""
+    user = _require_permission(request, "write")
+    now = _home(user, conn, limit=None)
+    current = {a["key"] for a in [*now["attention"], *now["dismissed"]] if a["key"]}
+    if req.key not in current:
+        raise HTTPException(404, "This is no longer on the list")
+    dismissals.set_dismissed(_get_project_dir(), req.key, user.get("username"), req.dismissed, current)
+    return _home(user, conn)
+
+
+def _source_file(project_dir, target: str, run_type: str | None) -> str | None:
+    """The file behind a run of a script or a model, or None when it is no longer there."""
+    folder = {"transform": "transform", "ingest": "ingest", "export": "export"}.get(run_type or "")
+    if folder is None or not target:
+        return None
+    if run_type == "transform":
+        schema, _, name = target.rpartition(".")
+        found = [p for p in (project_dir / folder).rglob("*") if p.stem.lower() == name.lower() and p.suffix in (".sql", ".py")]
+        found = [p for p in found if p.parent.name.lower() == schema.lower()] or found
+    else:
+        found = [p for p in (project_dir / folder / target,) if p.is_file()]
+    return found[0].relative_to(project_dir).as_posix() if found else None
+
+
+def _off(check: dict) -> str:
+    """A check that does not hold. Its label says what should be, so that is not what to begin with."""
+    label, detail = str(check.get("label") or ""), str(check.get("detail") or "")
+    if check["status"] == "warn" and detail:
+        return detail[0].upper() + detail[1:]
+    return f"Does not hold: {label}" + (f" ({detail})" if detail else "")
+
+
+def _answer_warnings(conn, project_dir, user: dict) -> list[dict]:
+    """What the simple view says with a warning beside a saved answer."""
+    from havn.engine.wizard import answers
+    from havn.engine.wizard.copy import pick
+
+    out = []
+    for a in answers.list_answers(project_dir):
+        stored = answers.load_checks(project_dir, a["slug"])
+        checks = answers.shown_checks(conn, project_dir, stored.get("checks") or [], a, user, "en")
+        off = [c for c in checks if c.get("status") in ("fail", "warn")]
+        if not off:
+            continue
+        failed = any(c["status"] == "fail" for c in off)
+        off.sort(key=lambda c: c["status"] != "fail")
+        out.append({
+            "kind": "answer",
+            "severity": "error" if failed else "warn",
+            "title": f"Answer: {pick(a.get('title'), 'en')}",
+            "subject": a["slug"],
+            "detail": " · ".join(_off(c) for c in off),
+            "at": stamp(stored.get("checked_at")),
+            "path": None,
+            "sql": None,
+            # Not the text: it is shorter for those a policy limits.
+            "since": sorted([str(c.get("id")), c["status"]] for c in off),
+        })
+    return out
+
+
+def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
     from havn.engine.backup import list_backups
+    from havn.server import nightly_backup
+    from havn.engine.runner import scripts_in
     from havn.engine.selectors import _changed_models
     from havn.engine.transform import failing_rows_sql
 
@@ -88,13 +163,17 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         "is_sample": is_sample,
         "can_start_fresh": is_sample and not _holds_accounts(conn),
         "has_data": False,
+        # What a run of everything starts.
+        "steps": {"ingest": len(scripts_in(project_dir / "ingest")), "transform": len(models),
+                  "export": len(scripts_in(project_dir / "export"))},
         "tiles": {
             "models": {"total": len(models), "changed": 0, "never_built": 0, "up_to_date": 0},
-            "checks": {"passed": 0, "failed": 0, "warned": 0, "contracts_failed": 0},
+            "checks": {"passed": 0, "failed": 0, "warned": 0, "not_run": 0, "contracts_failed": 0},
             "last_run": None,
             "warehouse": {"size_bytes": None, "last_backup": None},
         },
         "attention": [],
+        "dismissed": [],
         "runs": [],
         "layers": [],
     }
@@ -110,6 +189,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             "at": None,
             "path": "project.yml",
             "sql": None,
+            "key": None,
         }]
         result["attention_total"] = 1
     tiles = result["tiles"]
@@ -134,6 +214,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
                 "timestamp": last.get("timestamp"),
                 "verified": bool(last.get("verified")),
             }
+        tiles["warehouse"]["backup"] = nightly_backup.status()
     except Exception as e:
         logger.debug("home: backups skipped: %s", e)
 
@@ -156,7 +237,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
     # --- Model state -------------------------------------------------------
     withheld = _counts_withheld(user, conn) if conn is not None else (lambda _name=None: False)
     state = {
-        r[0]: {"last_run_at": _ts(r[1]), "row_count": None if withheld(r[0]) else r[2]}
+        r[0]: {"last_run_at": stamp(r[1]), "row_count": None if withheld(r[0]) else r[2]}
         for r in _rows(conn, "SELECT model_path, last_run_at, row_count FROM _havn.model_state")
     }
     try:
@@ -173,6 +254,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             tiles["models"]["up_to_date"] += 1
 
     attention: list[dict] = list(result["attention"])
+    noted = _details_withheld(user, conn)
 
     # --- Assertions: latest result per (model, expression) -----------------
     failing_models: set[str] = set()
@@ -180,9 +262,15 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         current_checks = current_assertion_results(conn, list(models))
     except duckdb.Error:
         current_checks = []  # no metadata yet
+    try:
+        not_run = checks_not_run(conn, list(models))
+    except duckdb.Error:
+        not_run = {}
+    tiles["checks"]["not_run"] = len(not_run)
     for model_path, expr, passed, detail, severity, checked_at in current_checks:
         if passed:
-            tiles["checks"]["passed"] += 1
+            # One that passed before a build that failed says nothing about today's model.
+            tiles["checks"]["passed"] += (model_path, expr) not in not_run
             continue
         sev = "warn" if severity == "warn" else "error"
         tiles["checks"]["warned" if sev == "warn" else "failed"] += 1
@@ -195,7 +283,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             "title": f"Check failed in {model_path}",
             "subject": model_path,
             "detail": f"{expr} · {detail}" if detail else expr,
-            "at": _ts(checked_at),
+            "at": stamp(checked_at),
             "path": rel(model),
             "sql": failing_rows_sql(model, expr),
         })
@@ -217,6 +305,9 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         model = by_name.get(target)
         if model is not None:
             failing_models.add(target)
+        file = rel(model) if model is not None else _source_file(project_dir, target, run_type)
+        if file is None and run_type in ("transform", "ingest", "export"):
+            continue  # it was deleted or renamed, so there is nothing left to put right
         at_line = _NAMED_LINE.search((error or "").splitlines()[0]) if error else None
         attention.append({
             "kind": "build",
@@ -225,8 +316,8 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             "title": f"{'Build' if run_type == 'transform' else (run_type or 'Run').capitalize()} failed: {target}",
             "subject": target,
             "detail": (error or "").splitlines()[0][:300] if error else "",
-            "at": _ts(started_at),
-            "path": rel(model) if model is not None else (target if "/" in (target or "") else None),
+            "at": stamp(started_at),
+            "path": file or (target if "/" in (target or "") else None),
             "sql": None,
         })
 
@@ -245,6 +336,9 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
     }
 
     # --- Contracts: latest result per contract ------------------------------
+    from havn.engine.contracts import discover_contracts
+
+    known_contracts = {c.name for c in discover_contracts(project_dir / "contracts")}
     for name, model_name, passed, severity, detail, checked_at in _rows(
         conn,
         """
@@ -253,7 +347,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         QUALIFY row_number() OVER (PARTITION BY contract_name ORDER BY checked_at DESC) = 1
         """,
     ):
-        if passed:
+        if passed or name not in known_contracts:
             continue
         sev = "warn" if severity == "warn" else "error"
         tiles["checks"]["contracts_failed"] += 1
@@ -264,7 +358,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             "title": f"Contract broken: {name}",
             "subject": model_name,
             "detail": _contract_detail(detail),
-            "at": _ts(checked_at),
+            "at": stamp(checked_at),
             "path": rel(model) if model is not None else None,
             "sql": None,
         })
@@ -282,6 +376,8 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         """,
     ):
         model = by_name.get(model_path)
+        if model is None or table not in {f["table"] for f in model.source_freshness}:
+            continue
         if error:
             detail = error
         elif age is not None and max_age:
@@ -294,12 +390,13 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             "title": f"Source late: {table}",
             "subject": table,
             "detail": detail,
-            "at": _ts(checked_at),
+            "at": stamp(checked_at),
             "path": rel(model) if model is not None else None,
             "sql": None,
         })
 
     # --- Anomalies: latest per (model, metric) in the last 7 days ----------
+    tables = tables_in(conn)
     for model_name, metric, message, z, detected_at in _rows(
         conn,
         """
@@ -313,13 +410,37 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         """,
     ):
         model = by_name.get(model_name)
+        if model is None and (model_name or "").lower() not in tables:
+            continue
         attention.append({
             "kind": "anomaly",
             "severity": "warn",
             "title": f"Unusual {metric.replace('_', ' ')} in {model_name}",
             "subject": model_name,
             "detail": f"{message} (z={z:.1f})" if z is not None else message,
-            "at": _ts(detected_at),
+            "at": stamp(detected_at),
+            "path": rel(model) if model is not None else None,
+            "sql": None,
+        })
+
+    try:
+        attention += _answer_warnings(conn, project_dir, user)
+    except Exception:
+        logger.exception("home: the checks of the saved answers could not be read")
+
+    # --- Tables that were restored and are held as they are ----------------
+    from havn.engine.holds import held_models
+
+    for model_path, h in held_models(conn).items():
+        model = by_name.get(model_path)
+        why = DETAILS_KEPT_BACK.rstrip(".") if noted(model_path) else h["reason"]
+        attention.append({
+            "kind": "held",
+            "severity": "warn",
+            "title": f"{model_path} is held",
+            "subject": model_path,
+            "detail": f"{why}{' by ' + h['held_by'] if h['held_by'] and why == h['reason'] else ''}. Builds leave it alone until it is released.",
+            "at": h["held_at"],
             "path": rel(model) if model is not None else None,
             "sql": None,
         })
@@ -345,14 +466,25 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             "deploy_id": d["id"],
         })
 
+    skipped = (tiles["warehouse"].get("backup") or {}).get("problem")
+    if skipped:
+        attention.append({
+            "kind": "backup", "severity": "warn", "title": "The nightly backup was skipped",
+            "subject": "backup", "detail": skipped, "at": None, "path": None, "sql": None,
+        })
+
     attention.sort(key=lambda a: a["at"] or "", reverse=True)
     attention.sort(key=lambda a: (a["severity"] != "error", _KIND_ORDER.get(a["kind"], 9)))
-    noted = _details_withheld(user, conn)
     for entry in attention:
         if entry["kind"] in ("assertion", "build", "contract", "anomaly") and noted(entry["subject"]):
             entry["detail"] = DETAILS_KEPT_BACK
             entry["sql"] = None
-    result["attention"] = attention[:ATTENTION_LIMIT]
+    away = dismissals.dismissed(project_dir)
+    for entry in attention:
+        entry["key"] = dismissals.key(entry, entry.pop("since", entry["at"]))
+    result["dismissed"] = [{**a, "dismissed_by": away[a["key"]].get("by")} for a in attention if a["key"] in away]
+    attention = [a for a in attention if a["key"] not in away]
+    result["attention"] = attention[:limit]
     result["attention_total"] = len(attention)
 
     # --- Runs: pipeline runs in the last 24 hours, oldest first ------------
@@ -360,7 +492,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         {
             "pipeline_run_id": r[0],
             "target": r[1],
-            "started_at": _ts(r[2]),
+            "started_at": stamp(r[2]),
             "status": r[3],
             "duration_ms": r[4],
             "model_count": r[5],
@@ -369,9 +501,9 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         }
         for r in _rows(
             conn,
-            """
+            f"""
             SELECT
-                pipeline_run_id,
+                {RUN_KEY} AS run_key,
                 arg_min(target, started_at),
                 MIN(started_at) AS started,
                 CASE WHEN SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END) > 0
@@ -381,28 +513,28 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
                 SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END),
                 SUM(rows_affected)
             FROM _havn.run_log
-            WHERE pipeline_run_id IS NOT NULL
-            GROUP BY pipeline_run_id
+            WHERE run_key IS NOT NULL
+            GROUP BY run_key
             HAVING MIN(started_at) >= now() - INTERVAL 24 HOUR
             ORDER BY started DESC
             LIMIT 48
             """,
         )
     ]
-    result["runs"] = list(reversed(runs))
+    result["runs"] = list(reversed(with_origins(conn, runs, user) if conn is not None else runs))
     last = _rows(
         conn,
-        """
+        f"""
         SELECT
-            pipeline_run_id, arg_min(target, started_at), MIN(started_at) AS started,
+            {RUN_KEY} AS run_key, arg_min(target, started_at), MIN(started_at) AS started,
             CASE WHEN SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END) > 0
                  THEN 'failed' ELSE 'success' END,
             (MAX(epoch_ms(started_at) + COALESCE(duration_ms, 0)) - MIN(epoch_ms(started_at))), COUNT(*),
             SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END),
             SUM(rows_affected)
         FROM _havn.run_log
-        WHERE pipeline_run_id IS NOT NULL
-        GROUP BY pipeline_run_id
+        WHERE run_key IS NOT NULL
+        GROUP BY run_key
         ORDER BY started DESC
         LIMIT 1
         """,
@@ -410,10 +542,11 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
     if last:
         r = last[0]
         tiles["last_run"] = {
-            "pipeline_run_id": r[0], "target": r[1], "started_at": _ts(r[2]),
+            "pipeline_run_id": r[0], "target": r[1], "started_at": stamp(r[2]),
             "status": r[3], "duration_ms": r[4], "model_count": r[5],
             "error_count": r[6], "rows": None if withheld() else r[7],
         }
+        with_origins(conn, [tiles["last_run"]], user)
 
     # --- Layers ------------------------------------------------------------
     landing = [

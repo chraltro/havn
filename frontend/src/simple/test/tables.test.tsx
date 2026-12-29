@@ -1,0 +1,123 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import DataTable from "../parts/DataTable";
+import type { Table } from "../types";
+import { show } from "./helpers";
+
+const rows = Array.from({ length: 14 }, (_, i): any[] => [`Kunde ${i + 1}`, (i * 7) % 14, "10.50"]);
+rows[3][1] = null;
+const table: Table = {
+  columns: [
+    { name: "customer", type: "VARCHAR", label: "Kunde" },
+    { name: "amount", type: "DOUBLE", label: "Beløp", adds: true },
+    { name: "share", type: "DECIMAL(18,2)", label: "Andel" },
+  ],
+  rows,
+  row_count: 14,
+  truncated: false,
+};
+const firsts = () => within(screen.getAllByRole("rowgroup")[1]).getAllByRole("row").map((r) => within(r).getAllByRole("cell")[0].textContent);
+const sum = () => within(screen.getAllByRole("rowgroup")[2]).getAllByRole("cell").map((c) => c.textContent);
+
+describe("a table", () => {
+  it("leaves a cell with nothing in it empty, and says it where a name is missing", () => {
+    show(<DataTable table={{ ...table, rows: [[null, null, "1.00"], ["Kunde 2", null, null]], row_count: 2 }} label="Salg" />);
+    const said = (row: number) => within(screen.getAllByRole("row")[row]).getAllByRole("cell").map((c) => c.querySelector("span")?.className);
+    expect(said(1).slice(0, 2)).toEqual(["sv-none", "sv-sr"]);
+    expect(said(2).slice(1)).toEqual(["sv-sr", "sv-sr"]);
+  });
+
+  it("keeps its headings in sight when it is long", () => {
+    const many = { ...table, rows: Array.from({ length: 40 }, (_, i) => [`Kunde ${i}`, i, "1.00"]), row_count: 40 };
+    const { container, rerender } = show(<DataTable table={many} label="Rader" inFull />);
+    expect(container.querySelector("[data-tall]")).not.toBeNull();
+    rerender(<DataTable table={table} label="Salg" />);
+    expect(container.querySelector("[data-tall]")).toBeNull();
+  });
+
+  it("is put in order from its headings, the empty last, and back again", async () => {
+    show(<DataTable table={table} label="Salg" />);
+    const heading = () => screen.getByRole("columnheader", { name: /Beløp/ });
+    await userEvent.click(within(heading()).getByRole("button"));
+    expect(heading()).toHaveAttribute("aria-sort", "descending");
+    expect(firsts()[0]).toBe("Kunde 2");
+    expect(firsts().slice(-1)[0]).toBe("Kunde 4");
+    await userEvent.click(within(heading()).getByRole("button"));
+    expect(heading()).toHaveAttribute("aria-sort", "ascending");
+    expect(firsts().slice(-1)[0]).toBe("Kunde 4");
+    await userEvent.click(within(heading()).getByRole("button"));
+    expect(heading()).not.toHaveAttribute("aria-sort");
+    expect(firsts()[1]).toBe("Kunde 2");
+    // Names in the order a person would count them.
+    await userEvent.click(within(screen.getByRole("columnheader", { name: "Kunde" })).getByRole("button"));
+    expect(firsts().slice(0, 3)).toEqual(["Kunde 1", "Kunde 2", "Kunde 3"]);
+  });
+
+  it("finds rows, and adds up those that are left and only what can be added up", async () => {
+    // With few rows there is nothing to look for.
+    const { unmount } = show(<DataTable table={table} label="Salg" />);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    unmount();
+    const more = Array.from({ length: 16 }, (_, i): any[] => [`Vare ${i + 1}`, 1, "10.50"]);
+    show(<DataTable table={{ ...table, rows: [...rows, ...more], row_count: 30 }} label="Salg" asked={{ top: 3, bottom: null }} />);
+    expect(sum()[0]).toBe("Sum av alle 30");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Finn i tabellen" }), "kunde 1");
+    expect(firsts()).toEqual(["Kunde 1", "Kunde 10", "Kunde 11", "Kunde 12", "Kunde 13", "Kunde 14"]);
+    expect(sum()).toEqual(["Sum", "21", ""]);
+    await userEvent.type(screen.getByRole("searchbox"), "xyz");
+    expect(screen.getByText("Ingen rader har det.")).toBeInTheDocument();
+  });
+
+  it("loads the rest before it is put in order, and adds nothing up before all of it is there", async () => {
+    const part = { ...table, rows: rows.slice(0, 5), truncated: true };
+    const all = vi.fn(async () => {});
+    const { rerender } = show(<DataTable table={part} label="Salg" onAll={all} onMore={async () => {}} />);
+    expect(screen.getAllByRole("rowgroup")).toHaveLength(2);
+    await userEvent.click(within(screen.getByRole("columnheader", { name: "Beløp" })).getByRole("button"));
+    await waitFor(() => expect(all).toHaveBeenCalledTimes(1));
+    rerender(<DataTable table={table} label="Salg" onAll={all} onMore={undefined} />);
+    expect(firsts()[0]).toBe("Kunde 2");
+    expect(sum()[0]).toBe("Sum");
+  });
+
+  it("stands still on paper, and a short one has nothing to look for", () => {
+    const { rerender } = show(<DataTable still table={table} label="Salg" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(sum()).toHaveLength(3);
+    rerender(<DataTable table={{ ...table, rows: rows.slice(0, 5), row_count: 5 }} label="Salg" />);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("has a sum for each group when somebody asks for it", async () => {
+    const accounts = {
+      columns: [
+        { name: "account", type: "VARCHAR", label: "Konto" },
+        { name: "kind", type: "VARCHAR", label: "Gruppe" },
+        { name: "cost", type: "INTEGER", label: "Kostnad", adds: true },
+        { name: "share", type: "DOUBLE", label: "Andel" },
+      ],
+      rows: [["5000", "Personal", 300, 30], ["6300", "Lokaler", 100, 10], ["5400", "Personal", 40, 4], ["6340", "Lokaler", 20, 2]],
+      row_count: 4,
+      truncated: false,
+    };
+    const { container } = show(<DataTable table={accounts} label="Kostnader" />);
+    const lines = () => [...container.querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent).join("|"));
+    expect(lines()).toHaveLength(4);
+    // The account is another in every row, and is no group.
+    expect(within(screen.getByRole("combobox", { name: "Summer i tabellen" })).getAllByRole("option").map((o) => o.textContent)).toEqual(["Én sum", "Sum per gruppe"]);
+    await userEvent.selectOptions(screen.getByRole("combobox"), "Sum per gruppe");
+    expect(lines()).toEqual(["5000|Personal|300|30", "5400|Personal|40|4", "Sum Personal||340|", "6300|Lokaler|100|10", "6340|Lokaler|20|2", "Sum Lokaler||120|"]);
+    expect(sum()).toEqual(["Sum", "", "460", ""]);
+  });
+
+  it("shows the first ones of a report and has all of them on paper, with one sum", async () => {
+    const { container } = show(<DataTable still table={{ ...table, ends: [3, 0] }} label="Salg" />);
+    expect(container.querySelectorAll("tbody tr:not(.sv-printonly)")).toHaveLength(3);
+    expect(container.querySelectorAll("tbody tr.sv-printonly")).toHaveLength(11);
+    expect(sum()[0]).toBe("Sum av alle 14");
+    await userEvent.click(screen.getByRole("button", { name: "Vis alle 14" }));
+    expect(container.querySelectorAll("tbody tr.sv-printonly")).toHaveLength(0);
+  });
+});

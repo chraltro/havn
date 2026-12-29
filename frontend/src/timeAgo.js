@@ -30,3 +30,12 @@ export function timeAgoSeconds(dateStr) {
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
 }
+
+const two = (n) => String(n).padStart(2, "0");
+
+/** A time from the server on this computer's clock: "2026-12-28 17:12", with `seconds` "2026-12-28 17:12:42". */
+export function clockText(value, seconds = false) {
+  const at = value ? new Date(value) : null;
+  if (!at || isNaN(at)) return value ? String(value) : "";
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}${seconds ? `:${two(at.getSeconds())}` : ""}`;
+}

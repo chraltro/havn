@@ -3,9 +3,9 @@ import type { FieldSpec } from "../parts/Field";
 import { draftOf, keepDraft } from "./drafts";
 
 /** Values of a server-described form. What was typed survives a refused answer, secrets do not. */
-export function useFields(step: string, fields: FieldSpec[], errors: Record<string, string>) {
+export function useFields(step: string, fields: FieldSpec[], errors: Record<string, string>, left?: Record<string, unknown>) {
   const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fields.map((f) => [f.name, f.type === "secret" ? "" : (draftOf(step)[f.name] ?? String(f.value ?? ""))])),
+    Object.fromEntries(fields.map((f) => [f.name, f.type === "secret" ? "" : (draftOf(step)[f.name] ?? String(left?.[f.name] ?? f.value ?? ""))])),
   );
   useEffect(() => {
     if (!Object.keys(errors).length) return;

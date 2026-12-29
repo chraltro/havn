@@ -188,6 +188,17 @@ def test_masking_and_rows_follow_lineage(conn, tmp_path):
     contacts = next(e for e in report["classifications"] if e["relation"] == "gold.contacts")
     tax = next(c for c in contacts["columns"] if c["column"] == "tax_id")
     assert tax["source"] == "inherited" and tax["method"] == "redact"
+
+    # Whoever makes a policy is told where it reaches.
+    from havn.engine.governance.catalog import describe, get_snapshot, mask_reach
+    from havn.engine.masking import list_policies
+
+    snapshot = get_snapshot(conn, tmp_path)
+    [policy] = list_policies(conn)
+    assert mask_reach(snapshot, policy) == {"covers": ["gold.contacts.tax_id"], "closed": []}
+    followed = {r["relation"]: r["deny"] for r in describe(snapshot)["row_policies"] if r["source_policy_id"]}
+    assert followed["gold.contacts"] is False and followed["gold.totals"] is True
+
     messages = [w.message for w in governance_warnings(conn, tmp_path)]
     assert any("gold.totals" in m or "see no rows" in m for m in messages)
 
@@ -461,3 +472,36 @@ def test_api_v1_sql_governed_and_owned(api):
     assert r["rows"] == [["alice"]]
     # Another user cannot fetch the editor's result.
     assert api["viewer"].get(f"/v1/sql/{r['statement_id']}/result").status_code == 404
+
+
+@pytest.mark.parametrize("sql,hidden", [
+    ("SELECT id, ssn FROM silver.customers", {"ssn": "null"}),
+    ("SELECT * FROM silver.customers", {"ssn": "null"}),
+    ("SELECT upper(ssn) AS code, name AS ssn FROM silver.customers", {"code": "null"}),
+    ("WITH a AS (SELECT ssn AS s FROM silver.customers) SELECT s FROM a", {"s": "null"}),
+    ("SELECT name FROM silver.customers", {}),
+])
+def test_a_result_says_which_columns_are_hidden(conn, sql, hidden):
+    conn.execute("UPDATE _havn.masking_policies SET method = 'null'")
+    clear_cache()
+    from havn.engine.governed_query import QueryIdentity, run_governed_query
+
+    lise = QueryIdentity(username="nora", role="editor", attributes={"region": "north"})
+    assert run_governed_query(conn, sql, lise).get("masked", {}) == hidden
+    boss = QueryIdentity(username="root", role="admin", attributes={})
+    assert "masked" not in run_governed_query(conn, sql, boss)
+
+
+def test_a_policy_says_how_far_down_it_reaches(conn, tmp_path):
+    from havn.engine.governance.catalog import get_snapshot, mask_reach
+    from havn.engine.masking import list_policies
+
+    run_transform = _project(tmp_path, {
+        "gold.first": "@config materialized=table\nSELECT id, ssn AS tax_id FROM silver.customers",
+        "gold.second": "@config materialized=table\nSELECT id, tax_id || '-' AS code FROM gold.first",
+        "gold.other": "@config materialized=table\nSELECT amt FROM silver.orders",
+    })
+    run_transform(conn, tmp_path / "transform")
+    clear_cache()
+    [policy] = list_policies(conn)
+    assert mask_reach(get_snapshot(conn, tmp_path), policy) == {"covers": ["gold.first.tax_id", "gold.second.code"], "closed": []}

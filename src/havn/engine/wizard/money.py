@@ -1,0 +1,144 @@
+"""Which of an answer's numbers are money, and the word that stands after them.
+
+A metric says what it counts when that is a percentage or days. An amount says
+nothing, and a reader has to guess whether 9 294 938 is kroner or pieces. The
+name of the column it is added up from tells: an amount, a cost, sales.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from sqlglot import exp
+
+_CROWNS = ("NOK", "SEK", "DKK")
+_CODES = {"kr", "nok", "sek", "dkk", "eur", "usd", "gbp", "chf"}
+
+#: One of these words in the name of a column makes it an amount of money.
+_AMOUNTS = set("""amount amounts sales revenue turnover income cost costs expense expenses profit loss result margin contribution price
+    value balance cash debt owed outstanding overdue due unpaid paid salary salaries wage wages pay payroll fee fees discount tax vat
+    budget ebit ebitda equity receivable receivables payable payables credit debit
+    salg omsetning inntekt inntekter kostnad kostnader utgift utgifter fortjeneste resultat dekningsbidrag beløp belop belop pris verdi saldo
+    gjeld skyldig utestående utestaende forfalt lønn lonn rabatt avgift mva budsjett""".split())
+_ENDINGS = ("beløp", "belop", "inntekt", "inntekter", "kostnad", "kostnader", "omsetning", "fortjeneste", "salg", "pris", "lønn")
+#: And one of these makes it something else, whatever stands beside it. Thousands and other currencies are said by the answer itself.
+_OTHER = set("""units unit_count quantity qty count number no antall stk pieces day days dager dag hour hours timer minutes shift shifts vakter
+    orders ordre invoices fakturaer customers kunder employees ansatte persons people rows lines pct percent prosent share andel rate ratio
+    index rank score tnok mnok thousand thousands tusen million millions kg tonnes liter liters litres km stock leave vacation holiday ferie
+    currency valuta""".split())
+_SAID = re.compile(r"\b(?:antall|number of|prosent|percent|dager|days|timer|hours|tusen|thousand|million|andel|share|enheter|units)\b|%", re.IGNORECASE)
+
+
+def symbol(currency: str | None) -> str | None:
+    """What stands after an amount: "kr" for kroner, else the three letters."""
+    return "kr" if currency in _CROWNS else currency
+
+
+def _counted(tree: exp.Expression) -> list[str]:
+    """The columns whose values are added up. What a CASE asks about, and what a sum is divided by, are not."""
+    out: list[str] = []
+
+    def visit(node: Any) -> None:
+        if isinstance(node, exp.Column):
+            out.append(node.name.lower())
+        elif isinstance(node, exp.Case):
+            for branch in [*(i.args.get("true") for i in node.args.get("ifs") or []), node.args.get("default")]:
+                visit(branch)
+        elif isinstance(node, exp.Filter):
+            visit(node.this)
+        elif isinstance(node, exp.Div):
+            visit(node.this)
+        elif isinstance(node, exp.Expression):
+            for child in node.iter_expressions():
+                visit(child)
+
+    visit(tree)
+    return out
+
+
+def _words(column: str) -> set[str]:
+    return set(re.split(r"[^a-zæøå0-9]+", column.lower())) - {""}
+
+
+def _is_amount(column: str, own: str | None) -> bool:
+    words = _words(column)
+    if words & _OTHER or (words & _CODES) - {str(own or "").lower(), "kr"}:
+        return False
+    return bool(words & _AMOUNTS) or any(w.endswith(_ENDINGS) for w in words)
+
+
+def is_money(metric: Any, label: str | None, currency: str | None) -> bool:
+    """Whether ``metric`` adds up money. False where its names leave a doubt: no unit is better than a wrong one."""
+    from havn.engine.wizard.parts import expression, is_ratio
+
+    label = label or ""
+    if _SAID.search(label):
+        return False
+    tree = expression(str(getattr(metric, "measure", "") or ""))
+    if tree is None or tree.find(exp.Count) and not tree.find(exp.Sum):
+        return False
+    columns = _counted(tree)
+    if not columns or not any(_is_amount(c, currency) for c in columns) or any((_words(c) & _CODES) - {str(currency or "").lower(), "kr"} for c in columns):
+        return False
+    # Units times a price are money. Units added to an amount are not something havn meets.
+    if is_ratio(tree):
+        below = [c.name.lower() for d in tree.find_all(exp.Div) for c in d.expression.find_all(exp.Column)]
+        return not any(_is_amount(c, currency) for c in below)
+    return True
+
+
+def units(answer: dict, metrics: dict, locale: str, currency: str | None) -> dict[str, str | None]:
+    """What stands after each of the answer's numbers: its own unit, or the currency for an amount."""
+    from havn.engine.dashboards.pictures import units_of
+    from havn.engine.wizard.plan import column_labels
+
+    given, labels, own = units_of(answer, metrics, locale), column_labels(answer, locale), symbol(currency)
+    out = {}
+    for name, unit in given.items():
+        if unit is None and own and is_money(metrics.get(name), labels.get(name.lower()), currency):
+            unit = own
+        out[name] = (unit or "").strip() or None
+    return out
+
+
+def first(answer: dict, metrics: dict, locale: str, project_dir: Path | None) -> str | None:
+    """:func:`units` of the number the answer is about."""
+    from havn.engine.currency import project_currency
+
+    found = units(answer, metrics, locale, project_currency(project_dir) if project_dir is not None else None)
+    return next(iter(found.values()), None)
+
+
+def named(label: str, unit: str | None) -> str:
+    """"Budget (kr)" beside "10 697 kr" says it twice."""
+    return label.removesuffix(f"({unit})").strip() or label if unit else label
+
+
+#: Below zero, one of these is a loss. A cost that has fallen is not, and a margin is of what is sold.
+_EARNED = set("""profit loss result margin contribution ebit ebitda earnings cash surplus
+    resultat driftsresultat fortjeneste bruttofortjeneste overskudd dekningsbidrag dekningsgrad margin bruttomargin likvider""".split())
+_AGAINST = set("deviation difference variance change avvik differanse endring vs mot".split())
+_SOLD = set("sales revenue turnover income salg omsetning inntekt inntekter salgsinntekter".split())
+
+
+def is_earned(metric: Any, label: str | None) -> bool:
+    """Whether a number below zero is bad news: a result, a margin, or sales against a budget or an earlier year."""
+    from havn.engine.wizard.parts import expression
+
+    tree = expression(str(getattr(metric, "measure", "") or ""))
+    said = _words(str(getattr(metric, "name", "") or "")) | _words(label or "")
+    counted = set().union(*map(_words, _counted(tree))) if tree is not None else set()
+    if said & _EARNED or (counted & _EARNED and not said & {"cost", "costs", "kostnad", "kostnader"}):
+        return True
+    return bool(((said | counted) & _SOLD) and ((said | counted) & _AGAINST or (tree is not None and tree.find(exp.Sub))))
+
+
+def look(settings: dict | None, answer: dict, metrics: dict, locale: str) -> dict | None:
+    """How a chart of the answer looks, with ``losses`` where those are to be seen at a glance."""
+    from havn.engine.wizard.plan import column_labels
+
+    name = str(((answer.get("spec") or {}).get("metrics") or [""])[0])
+    out = {**(settings or {}), **({"losses": True} if is_earned(metrics.get(name), column_labels(answer, locale).get(name.lower())) else {})}
+    return out or None

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from havn.clock import stamp
 from havn.textio import read_project_text
 
-import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -22,36 +22,12 @@ router = APIRouter()
 
 def _scan_ingest_targets(project_dir: Path) -> dict[str, list[str]]:
     """Scan ingest scripts for tables they create (schema.table patterns)."""
-    ingest_dir = project_dir / "ingest"
-    if not ingest_dir.is_dir():
-        return {}
-
-    pattern = re.compile(
-        r"(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW)\s+|INTO\s+)"
-        r"(\w+\.\w+)",
-        re.IGNORECASE,
-    )
+    from havn.engine.ingest_sources import script_tables
 
     targets: dict[str, list[str]] = {}
-    files = sorted(
-        list(ingest_dir.glob("*.py")) + list(ingest_dir.glob("*.dpnb")),
-        key=lambda p: p.name,
-    )
-    for script_file in files:
-        if script_file.name.startswith("_"):
-            continue
-        try:
-            text = read_project_text(script_file)
-        except Exception:
-            continue
-        for match in pattern.finditer(text):
-            table_ref = match.group(1).lower()
-            rel_path = script_file.relative_to(project_dir).as_posix()
-            if table_ref not in targets:
-                targets[table_ref] = []
-            if rel_path not in targets[table_ref]:
-                targets[table_ref].append(rel_path)
-
+    for script, tables in script_tables(project_dir).items():
+        for table in tables:
+            targets.setdefault(table, []).append(script)
     return targets
 
 
@@ -235,7 +211,7 @@ def get_orchestration_dag(request: Request) -> dict:
                 withheld = _counts_withheld(user, cur)
                 for r in rows:
                     last_state[r[0]] = {
-                        "last_run_at": str(r[1]) if r[1] else None,
+                        "last_run_at": stamp(r[1]),
                         "row_count": None if withheld(r[0]) else r[2],
                         "duration_ms": r[3],
                     }

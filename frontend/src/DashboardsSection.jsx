@@ -3,7 +3,6 @@ import Waiting from "./Waiting";
 import DashboardListPanel from "./DashboardListPanel";
 import DashboardCanvas from "./DashboardCanvas";
 import WidgetEditor from "./WidgetEditor";
-import DashboardFilterBar from "./DashboardFilterBar";
 import { DashboardProvider, useDashboard } from "./DashboardContext";
 import { dashboardPath, pathToDashboard } from "./navigation";
 
@@ -98,11 +97,7 @@ function DashboardsSection({ showConfirm, embedMode }) {
   }
 
   return (
-    // A column, so the canvas gets the height left under the filter bar. As
-    // siblings in a plain box the canvas took the full height *below* the
-    // bar, and its last filter-bar's-worth of widgets was clipped off.
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      <DashboardFilterBar showConfirm={showConfirm} />
       <DashboardCanvas
         onBack={close}
         onEditWidget={embedMode ? undefined : edit}

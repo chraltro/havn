@@ -21,6 +21,9 @@ function keepResult(key, result) {
 
 const MAX_UNDO = 30;
 
+/** What is pressed in the charts, as the server is told of it. */
+export const clicksOf = (crossFilters) => crossFilters.map((c) => ({ widget: c.sourceWidgetId, column: c.column, value: c.value }));
+
 const pick = (from, keys) => JSON.parse(JSON.stringify(Object.fromEntries(keys.map((k) => [k, from?.[k] ?? null]))));
 
 // What a widget is sent back as when it was deleted.
@@ -37,7 +40,8 @@ export function DashboardProvider({ children }) {
   const [dashboard, setDashboard] = useState(null);
   const [editMode, setEditMode] = useState(false);
   const [globalFilters, setGlobalFilters] = useState({});
-  const [crossFilter, setCrossFilter] = useState(null);
+  // What is pressed in the charts, one mark in each: they add up.
+  const [crossFilters, setCrossFilters] = useState([]);
   const [widgetData, setWidgetData] = useState({});
   const [parameters, setParameters] = useState({});
   // The dates widgets that follow a period are read in; empty is the dashboard's own.
@@ -106,7 +110,7 @@ export function DashboardProvider({ children }) {
       setGlobalFilters({});
       // Auto-enter edit mode for new/empty dashboards
       if (!full.widgets || full.widgets.length === 0) setEditMode(true);
-      setCrossFilter(null);
+      setCrossFilters([]);
       // Initialize parameters from dashboard settings
       const params = full.settings?.parameters || [];
       const defaults = {};
@@ -150,22 +154,13 @@ export function DashboardProvider({ children }) {
     setWidgetData({});
     setEditMode(false);
     setGlobalFilters({});
-    setCrossFilter(null);
+    setCrossFilters([]);
     setParameters({});
     setSavedViews([]);
     setUndoStack([]);
     setRedoStack([]);
     setLastSavedAt(null);
   }, []);
-
-  // Build combined filters for a query
-  const _buildFilters = useCallback(() => {
-    const filters = { ...globalFilters };
-    if (crossFilter) {
-      filters[crossFilter.column] = crossFilter.value;
-    }
-    return filters;
-  }, [globalFilters, crossFilter]);
 
   // Ask for the results of `ids`, a screenful at a time from the top, so that
   // what is looked at first is there first. Answers can arrive out of order
@@ -176,8 +171,10 @@ export function DashboardProvider({ children }) {
   const askFor = useCallback(async (ids, { fresh = false } = {}) => {
     if (!dashboard || !ids.length) return;
     const id = dashboard.id;
-    const filters = _buildFilters();
-    const about = JSON.stringify([id, filters, parameters, period]);
+    const filters = globalFilters;
+    // The server keeps the pressed chart as it was, and says which of the others cannot follow.
+    const click = clicksOf(crossFilters);
+    const about = JSON.stringify([id, filters, click, parameters, period]);
     const seq = (askedRef.current.last = (askedRef.current.last || 0) + 1);
     for (const w of ids) askedRef.current[w] = seq;
     setWidgetData(prev => {
@@ -198,7 +195,7 @@ export function DashboardProvider({ children }) {
     const ask = async (widgets) => {
       const started = Date.now();
       try {
-        const { results = {} } = await api.queryDashboardBatch(id, filters, parameters, period, { widgets, fresh });
+        const { results = {} } = await api.queryDashboardBatch(id, filters, parameters, period, { widgets, fresh, ...(click.length > 0 && { click }) });
         const fetchedAt = new Date().toISOString();
         write(widgets.map(w => {
           const result = results[w];
@@ -212,7 +209,7 @@ export function DashboardProvider({ children }) {
     };
     await ask(parts[0]);
     await Promise.all(parts.slice(1).map(ask));
-  }, [dashboard, _buildFilters, parameters, period]);
+  }, [dashboard, globalFilters, crossFilters, parameters, period]);
   const askForRef = useRef(askFor);
   askForRef.current = askFor;
 
@@ -284,16 +281,17 @@ export function DashboardProvider({ children }) {
 
   // Set cross-filter from a chart click
   const setCrossFilterValue = useCallback((widgetId, column, value) => {
-    setCrossFilter(prev => {
-      // Toggle off if same filter clicked again
-      if (prev && prev.sourceWidgetId === widgetId && prev.column === column && prev.value === value) {
-        return null;
-      }
-      return { sourceWidgetId: widgetId, column, value };
+    setCrossFilters(prev => {
+      // The mark that is pressed again lets go. Another one takes its place: in the same chart, and in one
+      // that is split the same way, since nothing is in March and in April at once.
+      const others = prev.filter((c) => c.sourceWidgetId !== widgetId && c.column !== column);
+      const again = prev.some((c) => c.sourceWidgetId === widgetId && c.column === column && c.value === value);
+      return again ? others : [...others, { sourceWidgetId: widgetId, column, value }];
     });
   }, []);
 
-  const clearCrossFilter = useCallback(() => setCrossFilter(null), []);
+  /** Lets go of what is pressed in one chart, or in all of them. */
+  const clearCrossFilter = useCallback((widgetId) => setCrossFilters((prev) => (typeof widgetId === "string" ? prev.filter((c) => c.sourceWidgetId !== widgetId) : [])), []);
 
   // Set parameter value
   const setParameter = useCallback((name, value) => {
@@ -305,7 +303,7 @@ export function DashboardProvider({ children }) {
   const refreshAllRef = useRef(refreshAll);
   refreshAllRef.current = refreshAll;
 
-  // Auto-refresh on filter/parameter/crossFilter changes (debounced)
+  // Auto-refresh on filter/parameter/crossFilters changes (debounced)
   const filterDebounceRef = useRef(null);
   useEffect(() => {
     // Another dashboard has just opened: each of its widgets asks for its
@@ -320,7 +318,7 @@ export function DashboardProvider({ children }) {
     if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
     filterDebounceRef.current = setTimeout(() => refreshAllRef.current(), 300);
     return () => { if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current); };
-  }, [globalFilters, crossFilter, parameters, period]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [globalFilters, crossFilters, parameters, period]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-refresh timer
   useEffect(() => {
@@ -423,6 +421,25 @@ export function DashboardProvider({ children }) {
     }
   }, [dashboard, put, pushUndo, refreshWidget, reportError]);
 
+  // Several widgets in one step: [{ id, updates }]. Resolves true once all are saved.
+  const updateWidgets = useCallback(async (changes) => {
+    if (!dashboard) return false;
+    const before = changes.map(({ id: one, updates }) => ({ id: one, updates: pick(dashboard.widgets?.find((w) => w.id === one), Object.keys(updates)) }));
+    const saved = [];
+    const change = async (all) => { for (const c of all) await put.changed(c.id, c.updates); };
+    const note = () => pushUndo(() => change(before.slice(0, saved.length)), () => change(changes.slice(0, saved.length)));
+    try {
+      for (const c of changes) saved.push(await put.changed(c.id, c.updates));
+      note();
+      return true;
+    } catch (e) {
+      // What did get saved can still be taken back.
+      if (saved.length) note();
+      reportError("Couldn't save the widgets", e);
+      return false;
+    }
+  }, [dashboard, put, pushUndo, reportError]);
+
   // Delete widget. Resolves true once deleted.
   const removeWidget = useCallback(async (widgetId) => {
     const widget = dashboard?.widgets?.find((w) => w.id === widgetId);
@@ -483,6 +500,7 @@ export function DashboardProvider({ children }) {
       name,
       filters: { ...globalFilters },
       parameters: { ...parameters },
+      clicks: crossFilters,
       period,
       created_at: new Date().toISOString(),
     };
@@ -495,13 +513,15 @@ export function DashboardProvider({ children }) {
       setSavedViews(prev => prev.filter(v => v.id !== view.id));
       reportError("Couldn't save the view", e);
     }
-  }, [dashboard, globalFilters, parameters, period, savedViews, reportError, write]);
+  }, [dashboard, globalFilters, crossFilters, parameters, period, savedViews, reportError, write]);
 
   const loadView = useCallback((viewId) => {
     const view = savedViews.find(v => v.id === viewId);
     if (!view) return;
     // Apply filters
     setGlobalFilters(view.filters || {});
+    const there = new Set((dashboard.widgets || []).map((w) => w.id));
+    setCrossFilters((view.clicks || []).filter((c) => there.has(c.sourceWidgetId)));
     // Apply parameters
     if (view.parameters) {
       setParameters(view.parameters);
@@ -532,7 +552,7 @@ export function DashboardProvider({ children }) {
     editMode,
     setEditMode,
     globalFilters,
-    crossFilter,
+    crossFilters,
     widgetData,
     parameters,
     period,
@@ -550,6 +570,7 @@ export function DashboardProvider({ children }) {
     refreshAll,
     addWidget,
     updateWidget,
+    updateWidgets,
     removeWidget,
     updatePositions,
     undo,

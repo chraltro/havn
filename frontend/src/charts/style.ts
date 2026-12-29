@@ -65,7 +65,7 @@ function shades(color: string, n: number): string[] {
  * "orange bars" for this year leaves the orange that would have been last year's to this year alone.
  */
 export function colorsOf(config: ChartConfig, slots: Map<string, number>, names: string[]): Map<string, string> {
-  assign(slots, names);
+  assign(slots, names, config.colorNames);
   const out = new Map<string, string>();
   for (const n of names) {
     const own = ownColor(config, n);
@@ -102,12 +102,19 @@ export function oneColor(config: ChartConfig, name?: string): string {
 
 /**
  * Give every name a slot. A name keeps its own for as long as `slots` lives, so
- * a filter that takes one series away does not repaint the others.
+ * a filter that takes one series away does not repaint the others. Those the
+ * chart was saved with have theirs from the first drawing on.
  */
-export function assign(slots: Map<string, number>, names: string[]) {
+export function assign(slots: Map<string, number>, names: string[], settled?: string[] | null) {
   // Names that are gone give their slot back only when a new one needs it.
   if (names.some((n) => !slots.has(n))) for (const old of [...slots.keys()]) if (!names.includes(old)) slots.delete(old);
-  const taken = new Set(slots.values());
+  const kept = (settled ?? []).slice(0, LIGHT.length);
+  for (const n of names) if (!slots.has(n) && kept.includes(n) && ![...slots.values()].includes(kept.indexOf(n))) slots.set(n, kept.indexOf(n));
+  // A new name takes a colour nobody has, before one of a name that is only away.
+  const away = new Set(kept.map((_, i) => i));
+  const left = names.filter((n) => !slots.has(n)).length;
+  const room = LIGHT.length - new Set([...slots.values(), ...away]).size;
+  const taken = new Set([...slots.values(), ...(left <= room ? away : [])]);
   let free = 0;
   for (const n of names) {
     if (slots.has(n)) continue;
@@ -115,6 +122,19 @@ export function assign(slots: Map<string, number>, names: string[]) {
     taken.add(free);
     slots.set(n, free);
   }
+}
+
+const kinds = new Map<string, Map<string, number>>();
+
+/**
+ * The slots every chart of one kind of name shares, such as the accounts, so that one account has one colour on all of
+ * them. Past the end of the palette the colours come again, and two in one chart are told apart by `colorsOf`.
+ */
+export function slotsOf(kind: string, names: string[]): Map<string, number> {
+  const all = kinds.get(kind) ?? new Map<string, number>();
+  kinds.set(kind, all);
+  for (const n of names) if (!all.has(n)) all.set(n, all.size);
+  return new Map(names.map((n) => [n, all.get(n)! % PALETTES.default.length]));
 }
 
 /** One hex value for a colour setting, for a control that knows nothing of variables or pairs. */
@@ -126,17 +146,56 @@ export function plainColor(color: string | null | undefined): string | undefined
   return hex ? (hex[dark ? hex.length - 1 : 0]) : undefined;
 }
 
+/** What one of the numbers stands for, and the decimals it has where nobody has chosen. */
+const UNITS: Record<string, { size: number; digits: number }> = {
+  thousands: { size: 1e3, digits: 0 },
+  millions: { size: 1e6, digits: 1 },
+  billions: { size: 1e9, digits: 1 },
+};
+const unitsOf = (config: ChartConfig) => UNITS[config.displayUnits ?? ""];
+
+/** Whether a number format is a pattern somebody has written, such as "#,##0.0" or "0.0%;-0.0%". */
+export const isPattern = (format: unknown): boolean => typeof format === "string" && /[#0]/.test(format);
+
+const PATTERN = /([#0][#0,]*)(?:\.([#0]*))?(,*)/;
+
+/** A number by a pattern as in a spreadsheet. A comma among the digits groups them, and each one after them divides by a thousand. */
+function patterned(locale: Locale, v: number, pattern: string): string {
+  const [above, below] = pattern.split(";");
+  const part = v < 0 && below ? below : above;
+  // What stands in quotes is text, also when there is a nought in it.
+  const texts: string[] = [];
+  const bare = part.replace(/"([^"]*)"/g, (_, text) => `\u0001${String.fromCharCode(0xe000 + texts.push(text) - 1)}`);
+  const found = PATTERN.exec(bare);
+  if (!found) return number(locale, v);
+  const [all, whole, places = "", last] = found;
+  const trailing = (places ? "" : /,*$/.exec(whole)![0]) + last;
+  const n = (v * (bare.includes("%") ? 100 : 1)) / 1000 ** trailing.length;
+  const written = number(locale, v < 0 && below ? Math.abs(n) : n, {
+    minimumIntegerDigits: Math.max(1, (whole.match(/0/g) ?? []).length),
+    minimumFractionDigits: (places.match(/0/g) ?? []).length,
+    maximumFractionDigits: places.length,
+    useGrouping: whole.replace(/,*$/, "").includes(","),
+  });
+  // Where the text before the number holds a minus of its own, it is the pattern for numbers below zero that has it.
+  return bare.replace(all, () => written).replace(/\u0001(.)/g, (_, at) => texts[at.charCodeAt(0) - 0xe000]);
+}
+
 /** A number the way a saved widget asks for it. `percent` takes a share: 0.25 is 25%. */
 export function formatNumber(
   value: unknown,
   format: string | null | undefined = "auto",
   decimals: number | null = null,
-  currency: string | null = "USD",
+  currency: string | null = null,
   locale: Locale = "en",
+  units?: string | null,
 ): string {
   if (value === null || value === undefined) return "";
   const n = Number(value);
   if (Number.isNaN(n)) return String(value);
+  if (isPattern(format)) return patterned(locale, n, format as string);
+  const unit = UNITS[units ?? ""];
+  if (unit && format !== "percent") return formatNumber(n / unit.size, format === "currency" ? format : "plain", decimals ?? unit.digits, currency, locale);
   const fixed = decimals === null || decimals === undefined ? {} : { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
   switch (format) {
     case "plain":
@@ -146,7 +205,8 @@ export function formatNumber(
     case "currency":
       try {
         const whole = Math.abs(n) >= 1000 ? 0 : 2;
-        return number(locale, n, { style: "currency", currency: currency || "USD", minimumFractionDigits: whole, maximumFractionDigits: whole, ...fixed });
+        // Without a currency to name the amount is as long, and says none: a wrong one is worse.
+        return number(locale, n, { ...(currency ? { style: "currency", currency } : {}), minimumFractionDigits: whole, maximumFractionDigits: whole, ...fixed });
       } catch {
         // Not a currency code.
         return number(locale, n, fixed);
@@ -162,36 +222,63 @@ export interface Numbers {
   /** In full: tooltips, tables and the numbers beside bars. */
   value: (v: number) => string;
   /** Short, on an axis with this step. */
-  axis: (v: number, step?: number) => string;
+  /** A tick, with the step between them and the largest there is, or a number as short as it can be. */
+  axis: (v: number, step?: number, top?: number) => string;
   /** With every decimal that says something, where someone asks for one of them. */
   exact?: (v: number) => string;
 }
+
+/** The colour of a mark for `v` where the numbers are earnings and it is a loss. A colour someone chose stays. */
+export const lossColor = (config: ChartConfig | null | undefined, v: number | null | undefined): string | undefined =>
+  config?.losses && (v ?? 0) < 0 && !config.palette && !Object.keys(config.seriesColors ?? {}).length ? "var(--hv-8)" : undefined;
 
 /** A number in full, whatever is rounded or shortened elsewhere. */
 export const exactText = (locale: Locale, v: number, unit?: string | null): string =>
   valueText(locale, v, unit, Number.isInteger(Math.round(v * 1e6) / 1e6) ? 0 : 2);
 
+/** The numbers of a page that says how amounts are written. A percentage is not one of them. */
+export function amountsOf(locale: Locale, how: ChartConfig["amounts"], unit?: string | null, usual?: number): Numbers {
+  const axis = (v: number, step?: number, top?: number) => axisText(locale, v, step, false, top);
+  const inFull = (v: number) => valueText(locale, v, unit, unit === "%" ? undefined : 2);
+  if (how === "ore" && unit !== "%") return { value: inFull, axis, exact: inFull };
+  if (how === "thousand" && unit !== "%")
+    return {
+      value: (v) => valueText(locale, v / 1000, null, Math.abs(v) >= 10_000 || !v ? 0 : 1),
+      axis: (v, step = 0) => axisText(locale, v / 1000, step / 1000),
+      // Read beside numbers in thousands, the whole of one has to say what it is.
+      exact: (v) => valueText(locale, v, "kr"),
+    };
+  return { value: (v) => valueText(locale, v, unit, usual), axis, exact: (v) => valueText(locale, v, unit) };
+}
+
 export function numbers(locale: Locale, config: ChartConfig): Numbers {
-  const { numberFormat: format, decimalPrecision: decimals = null, currency } = config;
+  const { numberFormat: format, decimalPrecision: decimals = null, currency, displayUnits } = config;
+  const unit = format === "percent" || isPattern(format) ? undefined : unitsOf(config);
+  if (unit) {
+    const said = (v: number, digits = decimals) => formatNumber(v, format, digits, currency, locale, displayUnits);
+    return { value: (v) => said(v), axis: (v, step = 0) => axisText(locale, v / unit.size, step / unit.size, true), exact: (v) => said(v, Math.max(decimals ?? 0, 3)) };
+  }
+  if (config.amounts && decimals === null && (!format || format === "auto")) return amountsOf(locale, config.amounts);
   if (!format || format === "auto")
     return {
       value: (v) => (decimals === null ? valueText(locale, v) : formatNumber(v, "plain", decimals, null, locale)),
-      axis: (v, step) => axisText(locale, v, step),
+      axis: (v, step, top) => axisText(locale, v, step, false, top),
       exact: (v) => exactText(locale, v),
     };
   return {
     exact: (v) => formatNumber(v, format === "compact" ? "plain" : format, format === "compact" && Number.isInteger(v) ? 0 : 2, currency, locale),
     value: (v) => formatNumber(v, format, decimals, currency, locale),
     // The code of a currency on every tick says the same thing five times over.
-    axis: (v, step) => (format === "currency" || format === "compact" ? axisText(locale, v, step) : formatNumber(v, format, decimals, currency, locale)),
+    axis: (v, step, top) => (format === "currency" || format === "compact" ? axisText(locale, v, step, false, top) : formatNumber(v, format, decimals, currency, locale)),
   };
 }
 
 /** The numbers of one series of several: a percentage stays one, and amounts are written the way the page has chosen. */
 export function numbersOf(locale: Locale, config: ChartConfig, unit?: string | null, usual?: number): Numbers {
   const { numberFormat: format, decimalPrecision: digits } = config;
-  if (unit !== "%" && format && format !== "auto") return numbers(locale, config);
-  return { value: (v) => valueText(locale, v, unit, digits ?? usual), axis: (v, step) => axisText(locale, v, step), exact: (v) => exactText(locale, v, unit) };
+  if (unit !== "%" && ((format && format !== "auto") || unitsOf(config))) return numbers(locale, config);
+  if (config.amounts && (digits === null || digits === undefined)) return amountsOf(locale, config.amounts, unit, usual);
+  return { value: (v) => valueText(locale, v, unit, digits ?? usual), axis: (v, step, top) => axisText(locale, v, step, false, top), exact: (v) => exactText(locale, v, unit) };
 }
 
 /** Black or white, whichever is easier to read on this colour. */
@@ -225,7 +312,10 @@ export function inkOn(color: string): string {
 export const inkMixed = (share: number, color?: string): string => (share > 0.9 && color ? inkOn(color) : share > 0.55 ? INK : "var(--havn-text)");
 
 /** How many times its usual size the text of a chart is. Anything but small and large is the usual size. */
-export const textScale = (size: unknown): number => (size === "small" ? 0.85 : size === "large" ? 1.25 : 1);
+export const textScale = (size: unknown): number => (size === "small" ? 0.85 : size === "large" ? 1.25 : size === "huge" ? 1.7 : 1);
+
+/** The usual size of the text in a drawing, which has no CSS to follow the page's text size with. */
+export const usualText = (): number => 12.5 * ((parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
 
 /** What a chart sets on its frame, so that the text beside the drawing is scaled as the text in it. */
 export const scaledText = (scale: number): CSSProperties | undefined => (scale === 1 ? undefined : ({ "--hv-scale": scale } as CSSProperties));
@@ -267,7 +357,23 @@ export function surface(background: string | null | undefined): CSSProperties | 
 }
 
 /** The currency a page has chosen for its numbers. */
-export const coin = (config: ChartConfig): string | undefined => (config.numberFormat === "currency" ? config.currency || "USD" : undefined);
+export const coin = (config: ChartConfig): string | undefined => (config.numberFormat === "currency" ? config.currency || undefined : undefined);
+
+/** The largest number on an axis. */
+export const topOf = (ticks: number[]): number => Math.max(...ticks.map(Math.abs));
+
+const IN_UNITS: Record<string, { nb: string; en: string; said: RegExp }> = {
+  thousands: { nb: "i tusen", en: "in thousands", said: /tusen|thousand|1[\s.,\u00a0]?000|\bT(NOK|SEK|DKK|EUR|USD|GBP)\b|\btkr\b/i },
+  millions: { nb: "i millioner", en: "in millions", said: /mill|\bM(NOK|SEK|DKK|EUR|USD|GBP)\b|\bmn\b/i },
+  billions: { nb: "i milliarder", en: "in billions", said: /milliard|billion|\bmrd\b|\bbn\b/i },
+};
+
+/** What a title has to add where the numbers are written in thousands and it does not say so itself. */
+export function unitsNote(config: ChartConfig | null | undefined, title: string | null | undefined, locale: Locale = "en"): string | null {
+  const units = IN_UNITS[config?.displayUnits ?? ""];
+  const format = config?.numberFormat ?? config?.kpiValueFormat;
+  return units && format !== "percent" && !isPattern(format) && !units.said.test(title ?? "") ? units[locale] : null;
+}
 
 /** What an axis is of, and in which currency where the page has said so: the ticks leave it out. */
 export const named = (config: ChartConfig, name: string): string => (coin(config) ? `${name} (${coin(config)})` : name);

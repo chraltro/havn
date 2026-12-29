@@ -29,7 +29,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable
 
 import duckdb
@@ -41,6 +41,7 @@ from havn.engine.observability import (
     RESOURCE_BUDGET_MEMORY,
     RESOURCE_BUDGET_THREADS,
 )
+from havn.engine.run_origin import who
 
 logger = logging.getLogger("havn.resource_manager")
 
@@ -85,6 +86,12 @@ class TaskInfo:
     status: str = "running"           # running | completed | failed | cancelled
     rows_processed: int = 0
     error: str | None = None
+    #: Seconds the task stood in line before it started, and what it stood behind.
+    waited_s: float = 0.0
+    waited_for: list[str] = field(default_factory=list)
+    #: Who asked for it, when a person did.
+    by: str | None = None
+    stopped_by: str | None = None
 
     @property
     def duration_ms(self) -> int:
@@ -100,6 +107,28 @@ class TaskInfo:
 _current_task: contextvars.ContextVar[TaskInfo | None] = contextvars.ContextVar(
     "havn_current_task", default=None
 )
+
+
+#: A wait shorter than this many seconds is not worth a line anywhere.
+NOTED_WAIT_S = 1.0
+_waits: contextvars.ContextVar[list[TaskInfo] | None] = contextvars.ContextVar("havn_waits", default=None)
+
+
+@contextlib.contextmanager
+def noted_waits():
+    """The tasks started inside the block that stood in line first."""
+    waits: list[TaskInfo] = []
+    token = _waits.set(waits)
+    try:
+        yield waits
+    finally:
+        _waits.reset(token)
+
+
+def said_wait(seconds: float, behind: Iterable[str]) -> str:
+    """"Waited 2m 32s for transform gold.orders"."""
+    minutes, rest = divmod(round(seconds), 60)
+    return f"Waited {f'{minutes}m ' if minutes else ''}{rest}s for {', '.join(behind) or 'another run'}"
 
 
 # ---------------------------------------------------------------------------
@@ -123,6 +152,8 @@ class ResourceManager:
         self._active: dict[str, TaskInfo] = {}
         self._recent: deque[TaskInfo] = deque(maxlen=50)
         self._lock = threading.Lock()
+        # Held while a task starts, so the settings of the process change only while nothing runs.
+        self._settings_lock = threading.Lock()
         self._cancel_callbacks: dict[str, list[callable]] = {}
         self._publish_budget_metrics()
 
@@ -167,11 +198,17 @@ class ResourceManager:
         if category not in CATEGORIES:
             raise ValueError(f"unknown category: {category}")
         sem = self._sync_semaphores[category]
-        sem.acquire()
-        task = self._start_task(category, label)
+        waited, behind = 0.0, []
+        if not sem.acquire(blocking=False):
+            behind = [t.label for t in self.active_tasks() if t.category == category]
+            began = time.monotonic()
+            sem.acquire()
+            waited = time.monotonic() - began
+        task = self._enter(category, label, conn if apply_limits else None)
+        task.waited_s, task.waited_for = round(waited, 1), behind
+        if (waits := _waits.get()) is not None and waited >= NOTED_WAIT_S:
+            waits.append(task)
         token = _current_task.set(task)
-        if conn is not None and apply_limits:
-            _apply_connection_limits(conn, self._budgets[category])
         try:
             yield task
             self._finish_task(task, "completed")
@@ -200,10 +237,8 @@ class ResourceManager:
             raise ValueError(f"unknown category: {category}")
         sem = self._get_async_sem(category)
         await sem.acquire()
-        task = self._start_task(category, label)
+        task = self._enter(category, label, conn if apply_limits else None)
         token = _current_task.set(task)
-        if conn is not None and apply_limits:
-            _apply_connection_limits(conn, self._budgets[category])
         try:
             yield task
             self._finish_task(task, "completed")
@@ -225,12 +260,32 @@ class ResourceManager:
             self._semaphores[category] = sem
         return sem
 
+    def _enter(self, category: str, label: str, conn: duckdb.DuckDBPyConnection | None) -> TaskInfo:
+        """Start a task and set DuckDB up for it.
+
+        DuckDB has one memory limit and one number of threads for the whole
+        process. Changing the number of threads waits for every query that
+        runs, and everybody else waits for the change, so it is done only
+        when nothing else runs. The memory limit is the largest of what runs.
+        """
+        with self._settings_lock:
+            task = self._start_task(category, label)
+            if conn is not None:
+                running = {t.category for t in self.active_tasks()}
+                alone = len(self._active) == 1
+                _apply_connection_limits(
+                    conn, max(self._budgets[c].memory_gb for c in running),
+                    self._budgets[category].threads if alone else None,
+                )
+        return task
+
     def _start_task(self, category: str, label: str) -> TaskInfo:
         task = TaskInfo(
             task_id=str(uuid.uuid4()),
             category=category,
             label=label,
             started_at=time.time(),
+            by=who(),
         )
         with self._lock:
             self._active[task.task_id] = task
@@ -260,13 +315,14 @@ class ResourceManager:
         with self._lock:
             self._cancel_callbacks.setdefault(task_id, []).append(callback)
 
-    def cancel(self, task_id: str) -> bool:
-        """Fire cancel callbacks for a task. Returns True if the task existed."""
+    def cancel(self, task_id: str, by: str | None = None) -> bool:
+        """Fire cancel callbacks for a task. Returns True if the task existed. ``by`` is who stopped it."""
         with self._lock:
             task = self._active.get(task_id)
             callbacks = self._cancel_callbacks.pop(task_id, [])
         if not task:
             return False
+        task.stopped_by = by
         task.status = "cancelling"
         for cb in callbacks:
             try:
@@ -316,14 +372,17 @@ class ResourceManager:
 # ---------------------------------------------------------------------------
 
 
-def _apply_connection_limits(conn: duckdb.DuckDBPyConnection, budget: CategoryBudget) -> None:
-    """Apply per-category memory / thread limits to a DuckDB connection."""
+def _apply_connection_limits(conn: duckdb.DuckDBPyConnection, memory_gb: float, threads: int | None) -> None:
+    """Set the memory limit, and with ``threads`` the number of threads where it differs."""
     try:
-        conn.execute(f"SET memory_limit = '{int(budget.memory_gb * 1024)}MB'")
+        conn.execute(f"SET memory_limit = '{int(memory_gb * 1024)}MB'")
     except Exception as e:
         logger.debug("memory_limit set failed: %s", e)
+    if threads is None:
+        return
     try:
-        conn.execute(f"SET threads = {max(1, budget.threads)}")
+        if conn.execute("SELECT current_setting('threads')").fetchone()[0] != max(1, threads):
+            conn.execute(f"SET threads = {max(1, threads)}")
     except Exception as e:
         logger.debug("threads set failed: %s", e)
 

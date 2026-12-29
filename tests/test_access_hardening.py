@@ -399,3 +399,29 @@ def test_the_only_administrator_cannot_step_down_or_be_removed(env):
     for answer in (admin.put("/api/users/admin", json={"role": "viewer"}), admin.delete("/api/users/admin")):
         assert answer.status_code == 409 and "the only administrator" in answer.json()["detail"]
     assert admin.get("/api/users").status_code == 200
+
+
+def test_only_an_administrator_sets_where_alerts_go_and_nobody_reads_the_address(env):
+    address = "https://hooks.slack.com/services/T0/B0/verysecret"
+    project = env["dir"]
+    for who in ("viewer", "editor"):
+        assert env[who].put("/api/alerts/settings", json={"slack_webhook_url": address}).status_code == 403
+    assert env["admin"].get("/api/alerts/settings").json()["told"] == []
+
+    saved = env["admin"].put("/api/alerts/settings", json={"slack_webhook_url": address, "on_success": False})
+    assert saved.status_code == 200, saved.text
+    text = (project / "project.yml").read_text(encoding="utf-8")
+    assert "${ALERT_SLACK_WEBHOOK_URL}" in text and "verysecret" not in text
+    assert address in (project / ".env").read_text(encoding="utf-8")
+    for who in ("admin", "editor", "viewer"):
+        answer = env[who].get("/api/alerts/settings")
+        assert "verysecret" not in answer.text
+        assert answer.json()["told"] == ["slack"] and answer.json()["addresses"] == {"slack": "hooks.slack.com", "webhook": None}
+        assert answer.json()["on_success"] is False
+
+    for bad in ("file:///etc/passwd", "hooks.slack.com", "https://", "https://a.b/\nX=1"):
+        assert env["admin"].put("/api/alerts/settings", json={"webhook_url": bad}).status_code == 400, bad
+    assert env["admin"].put("/api/alerts/settings", json={"on_failure": False}).json()["told"] == []
+    env["admin"].put("/api/alerts/settings", json={"on_failure": True})
+    assert env["admin"].put("/api/alerts/settings", json={"slack_webhook_url": ""}).json()["told"] == []
+    assert "verysecret" not in (project / ".env").read_text(encoding="utf-8")

@@ -50,8 +50,26 @@ export function valueText(locale: Locale, v: number, unit?: string | null, digit
   return unit ? text + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit : text;
 }
 
-/** A tick on the value axis: short, and with decimals only where the step needs them. */
-export function axisText(locale: Locale, v: number, step = 0): string {
+const SIZES = { en: ["K", "M", "B", "T"], nb: ["k", "\u00a0mill.", "\u00a0mrd.", "\u00a0bill."] };
+
+/** A tick among others up to `top`: all of an axis are in thousands, or all in millions, with the same number of decimals. */
+function sizedText(locale: Locale, v: number, step: number, top: number): string | null {
+  const at = Math.min(4, Math.floor(Math.log10(top) / 3 + 1e-9));
+  const size = 1000 ** at;
+  const digits = [0, 1, 2, 3].find((d) => Math.abs(Math.round((step / size) * 10 ** d) - (step / size) * 10 ** d) < 1e-6);
+  if (digits === undefined) return null;
+  const n = v / size;
+  if (Math.abs(n) < 1e-9) return "0";
+  return number(locale, n, { minimumFractionDigits: digits, maximumFractionDigits: digits }) + SIZES[locale][at - 1];
+}
+
+/**
+ * A tick on the value axis: short, and with decimals only where the step needs them. `whole` writes thousands out.
+ * `top` is the largest number on the axis, so that all of it is written one way.
+ */
+export function axisText(locale: Locale, v: number, step = 0, whole = false, top = 0): string {
+  if (!whole && step && top >= 1000) return sizedText(locale, v, step, top) ?? number(locale, v, { maximumFractionDigits: 0 });
+  if (whole && (Math.abs(v) >= 1000 || step >= 1000)) return number(locale, v, { maximumFractionDigits: 0 });
   if (Math.abs(v) >= 1000 || step >= 1000) return number(locale, v, { notation: "compact", maximumSignificantDigits: 3 });
   if (Math.abs(v) <= 1e-9 && step < 0.0001) return "0";
   // Six noughts after the point look like nothing at all.
@@ -107,6 +125,22 @@ export function tickText(locale: Locale, v: string, grain: string | null | undef
   const year = newYear ? ({ year: "numeric" } as const) : {};
   return date(locale, d, { ...(grain === "month" ? {} : { day: "numeric" }), month: "short", ...year });
 }
+
+const SPELLED: Record<string, (l: Locale, d: Date) => string> = {
+  YYYY: (_, d) => String(d.getUTCFullYear()),
+  YY: (_, d) => String(d.getUTCFullYear()).slice(-2),
+  MMMM: (l, d) => date(l, d, { month: "long" }),
+  MMM: (l, d) => date(l, d, { month: "short" }).replace(/\.$/, ""),
+  MM: (_, d) => String(d.getUTCMonth() + 1).padStart(2, "0"),
+  M: (_, d) => String(d.getUTCMonth() + 1),
+  DD: (_, d) => String(d.getUTCDate()).padStart(2, "0"),
+  D: (_, d) => String(d.getUTCDate()),
+  Q: (_, d) => String(Math.floor(d.getUTCMonth() / 3) + 1),
+};
+
+/** A date the way a page has spelled it: "DD.MM.YYYY", "MMMM YYYY". What stands in quotes is written as it is. */
+export const spelledDate = (locale: Locale, d: Date, pattern: string): string =>
+  pattern.replace(/"([^"]*)"|YYYY|YY|M{1,4}|DD?|Q/g, (part, quoted) => quoted ?? SPELLED[part](locale, d));
 
 /** From `start` up to, not including, `end`: "2026", "november 2026", "januar til november 2026". */
 export function spanText(locale: Locale, start: string, end: string): string {

@@ -35,6 +35,8 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
+from havn.clock import stamp
+
 if TYPE_CHECKING:
     from havn.engine.governance.viewer import Viewer
 
@@ -88,8 +90,8 @@ def _row_to_policy(r: tuple) -> dict:
         "enabled": bool(r[10]) if r[10] is not None else True,
         "description": r[11] or "",
         "created_by": r[12],
-        "created_at": str(r[13]) if r[13] else None,
-        "updated_at": str(r[14]) if r[14] else None,
+        "created_at": stamp(r[13]),
+        "updated_at": stamp(r[14]),
     }
 
 

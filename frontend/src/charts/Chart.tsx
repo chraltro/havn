@@ -1,14 +1,15 @@
 import { useCallback, useMemo, useRef, type Ref } from "react";
-import { cartesian, combo, boxes, fits, histogram, lyingBars, lyingHeight, lyingStill, waterfall } from "./Cartesian";
-import { analyzeColumns, plotted } from "./columns";
+import { cartesian, combo, boxes, fits, histogram, lines, lyingBars, lyingHeight, lyingStill, waterfall } from "./Cartesian";
+import { analyzeColumns, plotted, withoutOrder } from "./columns";
 import type { Locale } from "./format";
 import type { Left } from "./fold";
+import type { Line } from "./Tooltip";
 import Frame, { type Drawing } from "./Frame";
 import { bullet, gauge, progress, radar, sparkline } from "./Meters";
 import type { Input } from "./plot";
 import { bubble, scatter } from "./Points";
 import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
-import { colorsOf, numbers, oneColor, textScale } from "./style";
+import { colorsOf, slotsOf, numbers, oneColor, ownColor, textScale, usualText } from "./style";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 import { word } from "./words";
 
@@ -17,7 +18,7 @@ type Draw = (input: Input, width: number, height: number) => Drawing | string;
 const DRAW: Record<ChartType, Draw> = {
   bar: (i, w, h) => cartesian(i, i.config.overTime && !fits(i.rows.length, w, i.y.length) ? "line" : "bar", w, h),
   grouped: (i, w, h) => cartesian(i, "bar", w, h),
-  line: (i, w, h) => cartesian(i, "line", w, h),
+  line: lines,
   area: (i, w, h) => cartesian(i, "area", w, h),
   stacked: (i, w, h) => cartesian(i, "stacked", w, h),
   stacked100: (i, w, h) => cartesian(i, "stacked100", w, h),
@@ -63,27 +64,42 @@ export interface ChartProps {
   fill?: boolean;
   /** On a screen nobody scrolls: a list too long for its room is cut there, and says so. */
   still?: boolean;
+  /** More to say in the box at a mark, from the cell it stands for. */
+  also?: (raw: Cell) => Line[];
   /** Size of the text in pixels, before the widget's own `textSize` makes it smaller or larger. */
   text?: number;
   print?: number;
   /** Called with the name of the column along the axis and the cell of what was clicked, as it came. */
+  /** What the names are names of, when other charts on the page may have the same ones: each keeps its colour. */
+  named?: string | null;
   onPick?: (column: string, value: Cell) => void;
   svg?: Ref<SVGSVGElement>;
 }
 
 const NOTHING: ChartConfig = {};
 
+/** The lines of the box at a mark, without what somebody has asked it to leave out. */
+const tipLines = (lines: Line[], look: ChartConfig): Line[] =>
+  lines.filter((l) => !(l.total && look.tipTotal === false)).map((l) => (look.tipShare === false ? { ...l, share: undefined, of: undefined } : l));
+
 /** Any chart a dashboard can hold, from the rows of its query. */
-export default function Chart({ type, columns, rows, x, y, config, rest, left, name = "", locale = "en", height = 240, fill = false, still, text: usual = 12.5, print, onPick, svg }: ChartProps) {
+export default function Chart({ type, columns, rows, x, y, config, rest, left, named, name = "", locale = "en", height = 240, fill = false, still, also, text: usual = usualText(), print, onPick, svg }: ChartProps) {
   const slots = useRef(new Map<string, number>());
   const look = config ?? NOTHING;
   const scale = textScale(look.textSize);
   const text = usual * scale;
   const kind = (type in DRAW ? type : "bar") as ChartType;
   const input = useMemo<Input>(() => {
-    const cols = analyzeColumns(columns, rows);
+    const cols = analyzeColumns(columns, rows, look.readAs);
     const found = plotted(cols);
     const over = y?.filter((i) => i < columns.length);
+    // Groups are drawn without the number they are sorted by, and have the colours of their whole names.
+    const whole = new Map<string, string>();
+    for (const c of cols.filter((c) => !c.isNumeric && !c.isTemporal)) {
+      const names = rows.flatMap((r) => (r[c.index] === null || r[c.index] === "" ? [] : [String(r[c.index])]));
+      withoutOrder(names, rest).forEach((n, i) => n !== names[i] && whole.set(n, names[i]));
+    }
+    const own = look.seriesColors && whole.size ? Object.fromEntries([...whole].flatMap(([n, w]) => (ownColor(look, w) ? [[n, ownColor(look, w)!]] : []))) : null;
     return {
       columns,
       rows,
@@ -91,29 +107,36 @@ export default function Chart({ type, columns, rows, x, y, config, rest, left, n
       x: x !== undefined && x < columns.length ? x : found.x,
       // A cloud of points for one number is enough until more are asked for.
       y: over?.length ? over : kind === "scatter" ? found.y.slice(0, 1) : found.y,
-      config: look,
+      config: own ? { ...look, seriesColors: { ...look.seriesColors, ...own } } : look,
       locale,
       num: numbers(locale, look),
       name,
       text,
       rest,
       left,
-      paint: (names) => {
-        if (names.length === 1) return (n) => oneColor(look, n);
-        const colors = colorsOf(look, slots.current, names);
-        return (n) => colors.get(n) ?? "var(--hv-rest)";
+      paint: (shown) => {
+        const names = shown.map((n) => whole.get(n) ?? n);
+        // A name that is alone because of a filter keeps the colour it has among the others.
+        if (names.length === 1 && !look.byName) return (n) => oneColor(look, whole.get(n) ?? n);
+        const colors = colorsOf(look, named ? slotsOf(named, names) : slots.current, names);
+        return (n) => colors.get(whole.get(n) ?? n) ?? "var(--hv-rest)";
       },
     };
-  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left]);
+  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named]);
   const lies = kind === "hbar";
   const how = lies && still && fill ? lyingStill : DRAW[kind];
-  const draw = useCallback((w: number, h: number) => (columns.length && rows.length ? how(input, w, h) : word(locale, "no_data")), [columns, rows, how, input, locale]);
+  const draw = useCallback((w: number, h: number) => {
+    const drawn = columns.length && rows.length ? how(input, w, h) : word(locale, "no_data");
+    if (typeof drawn === "string" || !(also || look.tipShare === false || look.tipTotal === false)) return drawn;
+    return { ...drawn, stops: drawn.stops.map((s) => ({ ...s, lines: [...tipLines(s.lines, look), ...(also && s.raw !== undefined ? also(s.raw) : [])] })) };
+  }, [columns, rows, how, input, locale, also, look]);
   return (
     <Frame
       draw={draw}
       name={name}
       locale={locale}
       legend={look.showLegend}
+      legendAt={look.legendPosition}
       height={height}
       fill={fill}
       need={lies ? lyingHeight(input) : 0}

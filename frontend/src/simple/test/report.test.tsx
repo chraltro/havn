@@ -100,6 +100,19 @@ describe("routes and words", () => {
     expect(span("nb", ytd("2027-01-01"))).toBe("2026");
   });
 
+  it("names the later months there are figures for, once", async () => {
+    const says = (later: ReportData["later"]) => {
+      cleanup();
+      open(ready({ later }));
+      return screen.findByText("Klargjort", { exact: false }).then(() => document.querySelector(".sv-report header")!.textContent);
+    };
+    expect(await says({ start: "2026-12-01", end: "2027-01-01" })).toContain("Det finnes tall for desember 2026 også. De er ikke med her.");
+    expect(await says({ start: "2026-11-01", end: "2027-01-01" })).toContain("november og desember 2026");
+    expect(await says({ start: "2026-09-01", end: "2027-01-01" })).toContain("september til desember 2026");
+    expect(await says({ start: "2026-12-01", end: "2027-02-01" })).toContain("desember 2026 til januar 2027");
+    expect(await says(null)).not.toContain("Det finnes tall");
+  });
+
   it("writes differences with their sign", () => {
     expect(plain(difference("nb", -258039.22))).toBe("−258 039");
     expect(plain(difference("nb", 1.5))).toBe("+1,50");
@@ -256,8 +269,8 @@ describe("a draft", () => {
     expect(chart.querySelectorAll(".hv-mark")).toHaveLength(3);
     expect(chart.querySelectorAll(".hv-mark:not(.hv-quiet)")).toHaveLength(1);
     expect(screen.getByText("Viser 1 av 17 rader.")).toBeInTheDocument();
-    expect(screen.getByText("Hovedboken")).toBeInTheDocument();
-    expect(screen.getByText(/Kontrollene gjelder hele svaret/)).toBeInTheDocument();
+    expect(screen.getByText("Kontrollen stemmer.")).toBeInTheDocument();
+    expect(screen.getByText(/regnet riktig av det som er ført, ikke om det som er ført, er riktig/)).toBeInTheDocument();
     expect(screen.getByText("Ikke kontrollert.")).toBeInTheDocument();
     expect(screen.getByText(/per 10. des. 2026/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Lag en lenke" })).toBeNull();
@@ -291,7 +304,7 @@ describe("a draft", () => {
     const { calls, user } = open(draft(), (at) => ({ body: at.includes("/prepare") ? ready() : {} }));
     await user.type(await screen.findByLabelText("Oppsummering"), "Bra");
     await user.click(screen.getByRole("button", { name: "Gjør klar" }));
-    expect(await screen.findByRole("button", { name: "Gjør klar på nytt" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Åpne for endringer" })).toBeInTheDocument();
     const sent = calls.filter((c) => !c.at.startsWith("GET"));
     expect(sent.map((c) => c.at.split("?")[0])).toEqual(["PATCH /simple/reports/m1", "POST /simple/reports/m1/prepare"]);
     expect(sent[1].body).toEqual({ digest: "d1" });
@@ -337,38 +350,37 @@ describe("a prepared report", () => {
     expect(document.querySelector("img[src]")).toBeNull();
   });
 
-  it("makes a link that is shown once, and takes one back", async () => {
+  it("leads to where a link is made, and takes one back", async () => {
     const link = { id: "l1", token_hint: "wxyz", status: "active" as const, created_at: "", created_by: "ed", expires_at: "2027-01-09T06:00:00+00:00", view_count: 3, last_viewed_at: null };
-    const { calls, user } = open(ready({ links: [link] }), (at) => ({ body: at.startsWith("POST") ? { link, path: "/r/key-wxyz", url: null } : {} }));
-    await user.selectOptions(await screen.findByLabelText("Lenken virker i"), "7");
-    await user.click(screen.getByRole("button", { name: "Lag en lenke" }));
-    expect(await screen.findByLabelText("Ny lenke")).toHaveValue(`${window.location.origin}/r/key-wxyz`);
-    expect(calls.find((c) => c.at.startsWith("POST"))!.body).toEqual({ days: 7 });
-    expect(screen.getByText("Virker til 9. jan. 2027. Antall åpninger: 3.")).toBeInTheDocument();
+    const { calls, user } = open(ready({ links: [link] }), () => ({ body: {} }));
+    expect(await screen.findByRole("link", { name: "Lag en lenke" })).toHaveAttribute("href", "/simple/share?report=m1");
+    expect(screen.getByText(/Virker til 9. jan. 2027. Antall åpninger: 3./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Trekk tilbake lenken som slutter på wxyz" }));
-    await waitFor(() => expect(calls.some((c) => c.at === "DELETE /simple/reports/m1/links/l1")).toBe(true));
-    await waitFor(() => expect(screen.queryByLabelText("Ny lenke")).toBeNull());
+    await waitFor(() => expect(calls.some((c) => c.at === "DELETE /simple/links/report/l1")).toBe(true));
   });
 
-  it("says in one line how the figure was checked, and lists every check on paper", async () => {
+  it("says in one line how the figure was checked, the same on paper, and lists every check at the end only when asked", async () => {
     const { user } = open(ready());
     await screen.findByRole("heading", { level: 1 });
     const checked = document.querySelector(".sv-checked")!;
-    const [onScreen, onPaper] = [".sv-noprint", ".sv-printonly"].map((s) => checked.querySelector(s)!);
-    const count = onPaper.querySelectorAll("li").length;
-    expect(count).toBeGreaterThan(0);
-    expect(onScreen.querySelectorAll("li").length).toBeLessThan(count);
-    await user.click(onScreen.querySelector("button")!);
-    expect(onScreen.querySelectorAll("li").length).toBeGreaterThanOrEqual(count);
+    expect(checked.querySelector(".sv-noprint, .sv-printonly")).toBeNull();
+    expect(checked.querySelectorAll("li")).toHaveLength(0);
+    await user.click(checked.querySelector("button")!);
+    expect(checked.querySelectorAll("li")).toHaveLength(1);
+    expect(document.querySelector(".sv-appendix")).toBeNull();
+    cleanup();
+    open(ready({ appendix: { figures: true, checks: true } }));
+    await screen.findByRole("heading", { level: 1 });
+    expect(document.querySelector(".sv-appendix .sv-printonly")).toHaveTextContent("Hovedboken");
   });
 
-  it("offers a reader print and nothing else", async () => {
+  it("offers a reader print and the file, and nothing else", async () => {
     window.print = vi.fn();
     const { user } = open(ready({ can: { edit: false, schedule: false } }));
     await screen.findByRole("heading", { level: 1 });
     const buttons = screen.getAllByRole("button").filter((b) => !b.matches(".sv-fold-line"));
-    expect(buttons.map((b) => b.textContent)).toEqual(["Skriv ut eller lagre som PDF"]);
-    await user.click(buttons[0]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Last ned som Excel", "Skriv ut eller lagre som PDF"]);
+    await user.click(buttons[1]);
     expect(window.print).toHaveBeenCalled();
   });
 
@@ -454,7 +466,7 @@ describe("setting up", () => {
 describe("the shared page", () => {
   const shared = () => {
     const { title, company, period, summary, locale, sections, refresh_failed } = draft();
-    return { title, company, period, summary, locale, sections, refresh_failed, prepared_at: "2026-12-10T06:00:00+00:00", expires_at: "2027-01-09T06:00:00+00:00" };
+    return { kind: "report", starred: false, title, company, period, summary, locale, sections, refresh_failed, prepared_at: "2026-12-10T06:00:00+00:00", expires_at: "2027-01-09T06:00:00+00:00" };
   };
 
   it("asks without a login and names nothing until the key is accepted", async () => {
@@ -465,13 +477,14 @@ describe("the shared page", () => {
     show(<SharedReport shareKey="k/1" />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     const [url, init] = (fetch as any).mock.calls[0];
-    expect(url).toBe("/api/simple/shared/k%2F1");
+    expect(url).toBe("/api/simple/shared/k%2F1?locale=en");
     expect(JSON.stringify(init)).not.toMatch(/secret|Authorization/);
     expect(document.title).toBe("havn");
     answer({ body: shared() });
     expect(await screen.findByRole("heading", { level: 1, name: "Møterapport" })).toBeInTheDocument();
     expect(document.title).toBe("Møterapport, november 2026, Fjord AS");
     expect([...document.querySelectorAll("button:not(.sv-fold-line)")].map((b) => b.textContent)).toEqual(["Skriv ut eller lagre som PDF"]);
+    expect(screen.getByRole("link", { name: "Last ned som Excel" })).toHaveAttribute("href", "/api/simple/shared/k%2F1/excel");
     expect(screen.getByText("Lenken virker til 9. jan. 2027.")).toBeInTheDocument();
     expect(document.documentElement).toHaveClass("sv-paper");
     localStorage.clear();
@@ -494,6 +507,16 @@ describe("the shared page", () => {
     const user = userEvent.setup();
     show(<SharedReport shareKey="k" />);
     await user.click(await screen.findByRole("button"));
+    expect(await screen.findByRole("heading", { name: "Møterapport" })).toBeInTheDocument();
+  });
+
+  it("opens by itself when the network is back", async () => {
+    let down = true;
+    serve(() => (down ? new Error("offline") : { body: shared() }));
+    show(<SharedReport shareKey="k" />);
+    await screen.findByRole("button");
+    down = false;
+    window.dispatchEvent(new Event("online"));
     expect(await screen.findByRole("heading", { name: "Møterapport" })).toBeInTheDocument();
   });
 });

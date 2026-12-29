@@ -108,7 +108,7 @@ _MODEL_START = ("model_start", ("action", "name", "num"))
 _MODEL_START_T = ("model_start", ("action", "materialized", "name", "num"))
 _MODEL_END = (
     "model_end",
-    ("action", "duration_ms", "error", "materialized", "name", "num", "row_count", "rows_affected", "status"),
+    ("action", "checks", "duration_ms", "error", "materialized", "name", "num", "row_count", "rows_affected", "status"),
 )
 _COMPLETE = ("complete", ("duration_seconds", "pipeline_run_id", "status", "stream"))
 
@@ -429,7 +429,7 @@ def test_transform_run_event_contract(tmp_path, run_events):
         ("start", ("label", "operation", "pipeline_run_id")),
         _MODEL_START_T,
         # `error` added deliberately, so a skip can say why.
-        ("model_end", ("action", "duration_ms", "error", "name", "num", "row_count", "status")),
+        ("model_end", ("action", "checks", "duration_ms", "error", "name", "num", "row_count", "status")),
         ("complete", ("duration_seconds", "operation", "pipeline_run_id", "status")),
     ]
     assert events[0]["data"]["label"] == "Transform (bronze.orders) --force"
@@ -882,3 +882,40 @@ def test_rewind_run_is_finished_when_the_run_breaks_off(tmp_path, run_events, mo
     assert events[-1]["data"]["status"] == "failed"
     runs = get_runs(project, 10)
     assert [r.status for r in runs] == ["failed"]
+
+
+def test_a_build_says_how_the_checks_went(tmp_path, run_events):
+    project = _project(tmp_path, files={
+        "transform/bronze/orders.sql": (
+            "@config materialized=table, schema=bronze\n@assert row_count > 0\n@assert unique(order_id)\n\n"
+            "SELECT order_id, amount FROM landing.orders\n"),
+        "transform/gold/few.sql": (
+            "@config materialized=table, schema=gold\n@assert row_count > 5\n@assert no_nulls(order_id)\n\n"
+            "SELECT order_id FROM bronze.orders\n"),
+        "transform/gold/plain.sql": "@config materialized=table, schema=gold\n\nSELECT 1 AS a\n",
+    })
+    ends = _ends(run_events(project, "_run_selective_pipeline_thread", ["ingest", "transform"], False, project, USER))
+    assert ends["bronze.orders"]["checks"] == {"passed": 2, "failed": 0}
+    assert ends["gold.few"]["status"] == "assertion_failed" and ends["gold.few"]["checks"] == {"passed": 1, "failed": 1}
+    assert ends["gold.plain"]["checks"] is None
+
+
+def test_a_model_of_ones_own_that_is_not_built_is_named(tmp_path):
+    """DuckDB suggested the raw table with nearly the same name."""
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
+    from havn.engine.transform import run_transform
+
+    project = _project(tmp_path, files={
+        "transform/bronze/hr_employee.sql": "@config materialized=table, schema=bronze\n\nSELECT * FROM landing.hr_employees\n",
+        "transform/silver/hr_month.sql": "@config materialized=table, schema=silver\n\nSELECT\n  e.id\nFROM bronze.hr_employee AS e\n",
+    })
+    with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
+        conn.execute("CREATE SCHEMA landing; CREATE TABLE landing.hr_employees AS SELECT 1 AS id")
+        ensure_meta_table(conn)
+        run_transform(conn, project / "transform", targets=["silver.hr_month"])
+        error = conn.execute("SELECT error FROM _havn.run_log WHERE target = 'silver.hr_month' AND status = 'error'").fetchone()[0]
+        assert "bronze.hr_employee is a model in this project that is not built yet" in error, error
+        assert "landing.hr_employees" not in error and "LINE 5: FROM bronze.hr_employee" in error
+        with pytest.raises(GovernedQueryError, match="bronze.hr_employee is a model in this project"):
+            run_governed_query(conn, "SELECT * FROM bronze.hr_employee", QueryIdentity(username="a", role="admin"), project_dir=project)

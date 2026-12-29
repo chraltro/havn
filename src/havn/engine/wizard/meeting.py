@@ -23,7 +23,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from havn.engine.wizard import answers, warehouse
+from havn.engine.wizard import answers, dropping, links, report_layout, report_tiles, samples, small_groups, warehouse
+from havn.engine.wizard.figures import percent_of
 from havn.engine.wizard.periods import MONTHS_IN, Period, add_months, aligned, compared_with
 
 logger = logging.getLogger("havn.wizard.meeting")
@@ -33,6 +34,10 @@ TABLE_ROWS = 10
 #: Months a chart goes back, counted from the period's end.
 CHART_MONTHS = 24
 MAX_ANSWERS = 20
+#: Rows a section keeps for a reader who asks for all of them, and for the Excel file.
+EVERY_ROWS = 500
+#: Rows that moved the most since an earlier period, shown also when they are not among the largest.
+MOVED = 3
 #: Answers already ticked on a new report.
 PRESELECTED = 8
 
@@ -72,10 +77,10 @@ def _within(answer: dict, start: _dt.date | None, end: _dt.date | None) -> dict:
     return {"start": max(starts) if starts else None, "end": min(ends) if ends else None}
 
 
-def _read(conn, spec, metrics: dict, user: dict) -> dict:
+def _read(conn, answer: dict, spec, metrics: dict, user: dict) -> dict:
     from havn.engine.ai.spec import compile_spec
 
-    return answers.read_rows(conn, compile_spec(spec, metrics), user)
+    return small_groups.hide(conn, answer, metrics, spec, answers.read_rows(conn, compile_spec(spec, metrics), user))
 
 
 def _is_number(value: Any) -> bool:
@@ -92,7 +97,7 @@ def _total(conn, answer: dict, metrics: dict, user: dict, bounds: dict) -> Any:
         return None
     spec = _spec(answer, dimensions=[], grain=None, order_by=[], **bounds)
     spec.metrics = spec.metrics[:1]
-    rows = _read(conn, spec, metrics, user)["rows"]
+    rows = _read(conn, answer, spec, metrics, user)["rows"]
     value = rows[0][-1] if rows else None
     if value is not None and not _is_number(value):
         raise _Unreadable()
@@ -103,13 +108,13 @@ def _day(value: Any) -> _dt.date:
     return value if type(value) is _dt.date else _dt.date.fromisoformat(str(value)[:10])
 
 
-def _buckets(conn, answer: dict, metrics: dict, user: dict, grain: str, end: _dt.date) -> list[tuple[_dt.date, Any]]:
-    """The first number per ``grain`` up to ``end``, oldest first, periods without a number left out."""
+def _buckets(conn, answer: dict, metrics: dict, user: dict, grain: str, end: _dt.date | None) -> list[tuple[_dt.date, Any]]:
+    """The first number per ``grain`` up to ``end`` if there is one, oldest first, periods without a number left out."""
     from havn.engine.ai.spec import OrderTerm
 
     spec = _spec(answer, dimensions=[], grain=grain, order_by=[OrderTerm(grain, "desc")], **_within(answer, None, end))
     spec.metrics = spec.metrics[:1]
-    rows = _read(conn, spec, metrics, user)["rows"]
+    rows = _read(conn, answer, spec, metrics, user)["rows"]
     if any(r[-1] is not None and not _is_number(r[-1]) for r in rows):
         raise _Unreadable()
     return [(_day(r[0]), r[-1]) for r in reversed(rows) if r[0] is not None and r[-1] is not None]
@@ -134,6 +139,8 @@ def _unit(conn, answer: dict, metrics: dict, user: dict, end: _dt.date) -> str:
     if not candidates:
         return "month"
     days = [d for d, _ in _buckets(conn, answer, metrics, user, "day", end)]
+    if candidates == ("week",):
+        return "week" if days and len({d.weekday() for d in days}) == 1 else "month"
     return next((u for u in candidates if days and all(aligned(d, u) for d in days)), "month")
 
 
@@ -158,8 +165,7 @@ def _changes(conn, answer: dict, metrics: dict, user: dict, p: Period, value: An
             continue
         diff = value - was
         out.append({"kind": kind, "period": other.to_dict(), "value": was, "difference": diff,
-                    # A share of zero or of a loss says nothing.
-                    "percent": float(diff) / float(was) * 100 if was > 0 else None})
+                    "percent": percent_of(diff, was)})
     return out
 
 
@@ -180,8 +186,10 @@ def _chart(answer: dict, points: list[tuple[_dt.date, Any]], unit: str, p: Perio
     return {"form": form, "grain": "month" if unit == "week" else unit, "points": series}
 
 
-def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, chart: dict | None, locale: str) -> dict | None:
+def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, chart: dict | None, locale: str,
+             project_dir: Path) -> dict | None:
     """The answer's own chart when it shows more than one number over time: several of them, a split, or bars per name."""
+    from havn.engine.currency import project_currency
     from havn.engine.dashboards import forms, pictures
     from havn.engine.dashboards.look import of_answer
     from havn.engine.dashboards.tiles import Reader, Unreadable
@@ -191,6 +199,7 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, ch
     if form in ("figure", "table"):
         return None
     reader, r, grain = Reader(conn, answer, metrics, user, locale=locale), Range(p.start, p.end) if p else None, None
+    reader.currency = project_currency(project_dir)
     if pictures.along_time(reader, form):
         if chart is None or (form in ("line", "column") and len(forms.metrics_of(answer)) < 2):
             return None
@@ -204,23 +213,93 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, ch
         return None
 
 
-def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bounds: dict, locale: str) -> dict | None:
-    """The first rows of the answer in the period, largest first unless the answer has its own order."""
+def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bounds: dict, locale: str,
+           changes: list[dict] | None = None) -> tuple[dict | None, dict | None]:
+    """The first rows of the answer in the period, largest first unless the answer has its own order.
+
+    Then all of them, with what each was in the periods of ``changes``: ``{"columns", "rows", "at", "split"}``, where
+    ``at`` is the rows a reader sees who has not asked for all, and ``split`` how many columns name the row.
+    """
     from havn.engine.ai.spec import OrderTerm, compile_spec
     from havn.engine.dashboards.forms import cut, ends
-    from havn.engine.wizard.flows.new_question import table_payload
+    from havn.engine.wizard.flows.new_question import summed_columns, table_payload
     from havn.engine.wizard.plan import column_labels
 
     spec = _spec(answer, grain=None, **bounds)
     if not spec.dimensions and len(spec.metrics) < 2:
-        return None
+        return None, None
     grain = answer["spec"].get("grain")
     spec.order_by = [o for o in spec.order_by if o.field != grain] or [OrderTerm(spec.metrics[0])]
     sql = compile_spec(spec, metrics)
-    got = answers.read_rows(conn, sql, user)
+    got = small_groups.hide(conn, answer, metrics, spec, answers.read_rows(conn, sql, user), locale)
     got["masked"] = answers.masked_columns(conn, project_dir, sql, got["columns"], user)
-    got["rows"] = cut(got["rows"], ends(answer, len(got["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS))
-    return table_payload(got, column_labels(answer, locale), answer.get("numbered")) if got["rows"] else None
+    out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics, got))
+    shown = ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
+    every = _every(conn, answer, metrics, user, out, cut(list(range(len(out["rows"]))), shown), changes or [], locale)
+    if sum(shown) < len(out["rows"]):
+        out["ends"] = list(shown)
+    if not got["masked"] and not got.get("few"):
+        out["said"] = dropping.said(answer, got["columns"], got["rows"], {}, locale)
+    out["rows"] = out["rows"][:report_layout.ALL_ROWS]
+    return (out, every) if out["rows"] else (None, None)
+
+
+def _every(conn, answer: dict, metrics: dict, user: dict, table: dict, at: list[int], changes: list[dict], locale: str) -> dict:
+    """All rows of ``table``, each with its number in the earlier periods the figure is compared with."""
+    from havn.engine.wizard.figures import say_span
+    from havn.engine.wizard.flows.new_question import _json_value
+    from havn.engine.wizard.plan import column_labels
+
+    columns, rows = list(table["columns"]), [list(r) for r in table["rows"]]
+    split = len(answer["spec"].get("dimensions") or [])
+    keys = [tuple(r[:split]) for r in rows]
+    moved: dict[int, float] = {}
+    # Two rows under the same stars cannot be told apart, and then there is nothing to hold them against.
+    for change in changes if split and len(set(keys)) == len(keys) and not table["truncated"] else []:
+        was = Period(change["period"]["kind"], _day(change["period"]["start"]), _day(change["period"]["end"]))
+        spec = _spec(answer, grain=None, order_by=[], **_held_in(conn, answer, metrics, user, was.start, was.end))
+        spec.metrics = spec.metrics[:1]
+        got = _read(conn, answer, spec, metrics, user)
+        before = {tuple(_json_value(v) for v in r[:split]): _json_value(r[split]) for r in got["rows"]}
+        for key in (k for k in before if k not in keys):
+            keys.append(key)
+            rows.append([*key, *[None] * (len(columns) - split)])
+        name = say_span(was.start, was.end, locale)
+        if len(answer["spec"]["metrics"]) > 1:
+            first = str(answer["spec"]["metrics"][0])
+            name = f"{column_labels(answer, locale).get(first.lower()) or first}, {name}"
+        columns.append({"name": f"was_{change['kind']}", "type": table["columns"][split]["type"], "label": name[:1].upper() + name[1:],
+                        **({"adds": True} if table["columns"][split].get("adds") and not got.get("few") else {})})
+        for i, (key, row) in enumerate(zip(keys, rows)):
+            row.append(before.get(key))
+            pair = [v for v in (row[split], row[-1]) if v is not None]
+            if change is changes[0] and pair and all(_is_number(v) for v in pair):
+                moved[i] = abs((row[split] or 0) - (row[-1] or 0))
+    if len(at) >= min(TABLE_ROWS, len(table["rows"])):
+        at = sorted({*at, *sorted((i for i, m in moved.items() if m), key=lambda i: -moved[i])[:MOVED]})
+    return {"columns": columns, "rows": rows[:EVERY_ROWS], "at": [i for i in at if i < EVERY_ROWS], "split": split}
+
+
+def _against_budget(conn, answer: dict, metrics: dict, user: dict, bounds: dict, value: Any) -> dict | None:
+    """The answer's own budget for the same dates, and how far the figure is from it.
+
+    Nothing where one of the two has months the other lacks: the difference would be of the missing months.
+    """
+    from havn.engine.wizard.flows.new_question import _json_value
+    from havn.engine.wizard.missing import _planned_names
+
+    names, planned = [str(m) for m in answer["spec"]["metrics"]], _planned_names(answer, metrics)
+    found = next((n for n in names[1:] if n.lower() in planned), None)
+    if found is None or names[0].lower() in planned:
+        return None
+    budget = {**answer, "spec": {**answer["spec"], "metrics": [found], "order_by": []}}
+    months = [{d for d, _ in _buckets(conn, {**a, "spec": {**a["spec"], **bounds}}, metrics, user, answer["spec"]["grain"], None)}
+              for a in (answer, budget)]
+    was = _total(conn, budget, metrics, user, bounds) if months[0] == months[1] else None
+    if not was:
+        return None
+    diff = value - was
+    return {"value": _json_value(was), "difference": _json_value(diff), "percent": float(diff) / float(was) * 100 if was > 0 else None}
 
 
 def _stamp(value: Any) -> str | None:
@@ -232,11 +311,11 @@ def _stamp(value: Any) -> str | None:
 
 def _loads(conn, project_dir: Path, answer: dict) -> list[tuple[Any, Any, str | None]]:
     """:func:`warehouse.last_sync` of every source behind ``answer``."""
-    from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.ingest_sources import project_sources
 
     sources = {str(s).lower() for s in answer.get("sources") or []}
     return [warehouse.last_sync(conn, str(entry.get("script") or ""))
-            for entry in connections(project_dir).values()
+            for entry in project_sources(project_dir).values()
             if any(f"landing.{t}".lower() in sources for t in entry.get("tables") or [])]
 
 
@@ -268,16 +347,26 @@ def current_checks(conn, project_dir: Path, answer: dict, metrics: dict) -> dict
 def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p: Period, locale: str,
              loaded: Any) -> dict:
     """What the section says in numbers, or ``problem`` for why it cannot."""
+    from havn.engine.dashboards import pictures
+
+    answer = small_groups.guard(conn, project_dir, answer, user)
     if not answer["spec"].get("grain"):
-        own = _within(answer, None, None)
-        return {"kind": "as_of", "as_of": answers.as_of(conn, answer, user), "value": _total(conn, answer, metrics, user, own),
-                "picture": _picture(conn, answer, metrics, user, None, None, locale),
-                "table": _table(conn, answer, metrics, user, project_dir, own, locale)}
+        own, stands = _within(answer, None, None), answers.standing(conn, project_dir, answer, user, metrics=metrics)
+        about = stands["about"] and Period(stands["about"][0].replace("year", "ytd"), stands["about"][1],
+                                           add_months(stands["about"][1], MONTHS_IN[stands["about"][0]]))
+        table, every = _table(conn, answer, metrics, user, project_dir, own, locale)
+        return {"kind": "as_of", "as_of": stands["as_of"], "held": stands.get("held"), "period": about.to_dict() if about else None, "value": _total(conn, answer, metrics, user, own),
+                "picture": _picture(conn, answer, metrics, user, None, None, locale, project_dir),
+                "table": table, "every": every}
     unit = _unit(conn, answer, metrics, user, p.end)
     out: dict[str, Any] = {"kind": "period", "by_week": unit == "week"}
     if unit != "week" and not (aligned(p.start, unit) and aligned(p.end, unit)):
         return {**out, "problem": "coarser", "grain": unit}
-    points = _buckets(conn, answer, metrics, user, "month" if unit == "week" else unit, p.end)
+    step = "month" if unit == "week" else unit
+    points = _buckets(conn, answer, metrics, user, step, None)
+    if later := [d for d, _ in points if d >= p.end]:
+        out["later"] = [later[0], add_months(later[-1], MONTHS_IN[step])]
+        points = [x for x in points if x[0] < p.end]
     bounds = _held_in(conn, answer, metrics, user, p.start, p.end)
     out["value"] = _total(conn, answer, metrics, user, bounds)
     if points:
@@ -286,36 +375,66 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
         out["chart"] = _chart(answer, points, unit, p)
     if out["value"] is None:
         return out
+    metric = metrics.get(str((answer["spec"].get("metrics") or [""])[0]))
+    out["stands"] = pictures.stands_at(answer, metric, add_months(min(p.end, covered), -1), "month")
     out["changes"] = _changes(conn, answer, metrics, user, p, out["value"], points[0][0].replace(day=1), covered)
-    out["picture"] = _picture(conn, answer, metrics, user, p, out.get("chart"), locale)
-    out["table"] = _table(conn, answer, metrics, user, project_dir, bounds, locale)
+    out["picture"] = _picture(conn, answer, metrics, user, p, out.get("chart"), locale, project_dir)
+    out["table"], out["every"] = _table(conn, answer, metrics, user, project_dir, bounds, locale, out["changes"])
+    out["budget"] = _against_budget(conn, answer, metrics, user, bounds, out["value"])
     if isinstance(loaded, _dt.datetime):
         out["loaded_early"] = loaded.date() < p.end
     return out
 
 
+def _named(answer: dict) -> Period | None:
+    """The month, quarter or year the answer's own title names: its number is of that one in every report."""
+    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.fixed_dates import the_time
+
+    found = the_time(pick(answer.get("title"), "nb")) if answer["spec"].get("grain") else None
+    return Period(found[0].replace("year", "ytd"), *found[1:]) if found and found[0] != "day" else None
+
+
+def period_of(section: dict, p: Period) -> Period:
+    """The period a section is about: its own where its title names one, else the report's."""
+    own = section.get("period")
+    return Period(own["kind"], _day(own["start"]), _day(own["end"])) if own else p
+
+
 def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p: Period, locale: str) -> dict:
     """One answer in period ``p``, read as ``user``."""
+    from havn.engine.dashboards import pictures
     from havn.engine.dashboards.look import of_answer
     from havn.engine.masking_rewriter import MaskedColumnAccessError
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_question import _json_value, _plain
-    from havn.engine.wizard.plan import column_labels, unit
+    from havn.engine.wizard import money
+    from havn.engine.wizard.plan import caveat_now, column_labels, scope
 
-    loaded = loaded_at(conn, project_dir, answer)
+    loaded, own = loaded_at(conn, project_dir, answer), _named(answer)
+    p, own = own or p, own if own and own != p else None
     metric = str((answer["spec"].get("metrics") or [""])[0])
+    counts = money.first(answer, metrics, locale, project_dir)
     out: dict[str, Any] = {
         "slug": answer["slug"], "title": pick(answer.get("title"), locale), "metric": metric,
-        "label": column_labels(answer, locale).get(metric.lower()), "unit": unit(answer, locale),
+        "label": column_labels(answer, locale).get(metric.lower()), "unit": counts,
+        "caveat": caveat_now(conn, answer, metrics, user, locale, p.start, p.end), "about": report_layout.in_short(pick(answer.get("summary"), locale)),
+        "asks_which": pictures.asks_which(answer), "called": money.named(pictures.called(answer, locale, metrics) or "", counts) or None,
+        "among": scope(answer, locale),
         "kind": "period" if answer["spec"].get("grain") else "as_of",
-        "value": None, "changes": [], "chart": None, "picture": None, "look": of_answer(answer) or None, "table": None, "problem": None,
-        "data_until": None, "as_of": None,
-        "loaded_early": False, "by_week": False, "limited": False, "checks": [], "checked_at": None,
+        "value": None, "changes": [], "chart": None, "picture": None, "look": money.look(of_answer(answer), answer, metrics, locale), "table": None, "problem": None,
+        "every": None, "budget": None,
+        "data_until": None, "as_of": None, "stands": None, "held": None, "period": own.to_dict() if own else None,
+        "loaded_early": False, "later": None, "by_week": False, "limited": False, "checks": [], "checked_at": None,
         "loaded_at": _stamp(loaded), "built_at": _stamp(built_at(conn, answer)),
         "relations": sorted(answers.relations_behind(answer)),
     }
     try:
         out.update(_figures(conn, project_dir, answer, metrics, user, p, locale, loaded))
+        # Whether to drop a product, over its table. Nobody is named as the one that loses money when nobody does.
+        if out["table"] and (told := out["table"].pop("said", None)):
+            out["said"] = told["text"]
+            out["asks_which"] = out["asks_which"] and told.get("lead", True) is not None
         out["limited"] = answers.is_limited(conn, project_dir, out["relations"], user)
     except (MaskedColumnAccessError, _Unreadable):
         out.update(problem="hidden", limited=True)
@@ -325,7 +444,8 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
     if out["problem"] is None:
         try:
             stored = current_checks(conn, project_dir, answer, metrics)
-            out["checks"] = answers.shown_checks(conn, project_dir, stored.get("checks") or [], answer, user, locale)
+            out["checks"] = answers.shown_checks(conn, project_dir, stored.get("checks") or [], answer, user, locale,
+                                                 p.start if out["kind"] == "period" else None)
             out["checked_at"] = stored.get("checked_at")
         except Exception:  # noqa: BLE001 - no checks are shown, and the report says that it was not checked
             logger.warning("Answer %s could not be checked for a report", answer["slug"], exc_info=True)
@@ -335,7 +455,7 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
     for change in out["changes"]:
         change.update({k: _json_value(change[k]) for k in ("value", "difference")})
     return {**out, "value": _json_value(out["value"]), "data_until": _json_value(out["data_until"]),
-            "as_of": _json_value(out["as_of"])}
+            "as_of": _json_value(out["as_of"]), "stands": _json_value(out["stands"]), "held": out["held"] and [_json_value(d) for d in out["held"]]}
 
 
 # ---------------------------------------------------------------------------
@@ -347,21 +467,57 @@ def report_period(report: dict) -> Period:
     return Period(report["period_kind"], report["period_start"], report["period_end"])
 
 
+def _same_words(conn, project_dir: Path, sections: list[dict], metrics: dict, user: dict, p: Period, locale: str) -> None:
+    """Puts what is not the same number as one with its name further up beside what the section leaves out."""
+    from havn.engine.wizard import definitions
+
+    shown = []
+    for s in (s for s in sections if s.get("problem") is None and not report_tiles.is_tile(s["slug"])):
+        own = period_of(s, p)
+        shown.append({"answer": answers.load_answer(project_dir, s["slug"]), "start": own.start, "end": own.end})
+    try:
+        said = definitions.in_report(conn, project_dir, shown, metrics, user, locale)
+    except Exception:  # noqa: BLE001 - the figures are what the report is for
+        logger.warning("The numbers with one name were not compared", exc_info=True)
+        return
+    for s in sections:
+        if more := said.get(s["slug"]):
+            s["caveat"] = " ".join(filter(None, [s.get("caveat"), more]))
+
+
 def content(conn, project_dir: Path, report: dict, metrics: dict, user: dict, locale: str) -> dict:
     """The report as it stands now: the words of ``report`` and figures read as ``user``."""
     p = report_period(report)
     comments = report.get("comments") or {}
-    sections = []
+    sections, later, made_of = [], [], []
     for slug in report["answers"]:
         try:
-            got = section(conn, project_dir, answers.load_answer(project_dir, slug), metrics, user, p, locale)
+            if report_tiles.is_tile(slug):
+                got = report_tiles.section(conn, project_dir, slug, user, p, locale)
+            else:
+                made_of.append(answers.load_answer(project_dir, slug))
+                got = section(conn, project_dir, made_of[-1], metrics, user, p, locale)
         except KeyError:
             got = {"slug": slug, "title": slug, "problem": "deleted", "relations": [], "checks": [], "limited": False}
         got["comment"] = comments.get(slug) or ""
+        after = got.pop("later", None)
+        if after and not got.get("period"):
+            later.append(after)
         sections.append(got)
+    _same_words(conn, project_dir, sections, metrics, user, p, locale)
     return {"title": report["title"], "company": report["company"], "period": p.to_dict(),
             "summary": report.get("summary") or "", "locale": locale, "sections": sections,
+            "later": _later(later),
+            "samples": samples.behind(project_dir, made_of, locale),
             "refresh_failed": refresh_failed(conn, project_dir, report)}
+
+
+def _later(found: list[list[_dt.date]]) -> dict | None:
+    """The months after the report's period that the data has numbers for, from the first to the last."""
+    if not found:
+        return None
+    start, end = min(x[0] for x in found), max(x[1] for x in found)
+    return {"start": start.isoformat(), "end": end.isoformat()}
 
 
 def refresh_failed(conn, project_dir: Path, report: dict) -> dict | None:
@@ -387,7 +543,7 @@ def refresh_failed(conn, project_dir: Path, report: dict) -> dict | None:
 def digest(shown: dict) -> str:
     """A name for the figures in ``shown``: the same as long as no number, row or check changes."""
     keys = ("slug", "value", "changes", "chart", "picture", "table", "problem", "limited")
-    kept = [{**{k: s.get(k) for k in keys}, "checks": [(c["id"], c["status"]) for c in s["checks"]]}
+    kept = [{**{k: s.get(k) for k in keys}, **({"tile": s["tile"]} if s.get("tile") else {}), "checks": [(c["id"], c["status"]) for c in s["checks"]]}
             for s in shown["sections"]]
     return hashlib.sha256(json.dumps([shown["period"], kept], sort_keys=True, default=str).encode()).hexdigest()[:32]
 
@@ -397,7 +553,8 @@ def newer_data(conn, project_dir: Path, report: dict) -> bool:
     prepared = _dt.datetime.fromisoformat(report["prepared_at"])
     for slug in report["answers"]:
         try:
-            built = built_at(conn, answers.load_answer(project_dir, slug))
+            built = built_at(conn, {"models": report_tiles.relations(conn, project_dir, slug)} if report_tiles.is_tile(slug)
+                             else answers.load_answer(project_dir, slug))
         except KeyError:
             continue
         if built is not None and built.astimezone() > prepared:
@@ -413,7 +570,8 @@ def withheld(conn, project_dir: Path, report: dict, user: dict) -> set[str]:
     """
     own = report.get("prepared_by") == user.get("username")
     return {s["slug"] for s in report["content"]["sections"]
-            if not (own and s.get("limited")) and answers.is_limited(conn, project_dir, s.get("relations") or [], user)}
+            if not (own and s.get("limited"))
+            and (answers.is_limited(conn, project_dir, s.get("relations") or [], user) or "*" in (s.get("relations") or []) and not own)}
 
 
 def public_section(s: dict, *, hide: bool = False) -> dict:
@@ -421,7 +579,8 @@ def public_section(s: dict, *, hide: bool = False) -> dict:
     if hide:
         return {"slug": s["slug"], "title": s["title"], "problem": "withheld", "checks": [], "comment": "",
                 "limited": False}
-    return {k: v for k, v in s.items() if k not in ("relations", "named")}
+    gone = ("relations", "named", "columns_read", "every", "table_off", *(("table",) if s.get("table_off") else ()))
+    return {k: v for k, v in s.items() if k not in gone}
 
 
 def name_pattern(names) -> re.Pattern[str]:
@@ -429,13 +588,17 @@ def name_pattern(names) -> re.Pattern[str]:
     return re.compile("|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in sorted(names, key=len, reverse=True)) or r"(?!)")
 
 
-def for_link(conn, project_dir: Path, content: dict, metrics: dict) -> dict:
+def for_link(conn, project_dir: Path, content: dict, metrics: dict, names_shown: bool | None = None) -> dict:
     """The words and the public sections of a prepared report as whoever has a link gets them.
 
-    A name masked in a section's table is masked in the words too, and a
-    summary written from a section the reader does not get goes with it.
+    ``names_shown`` is the sender's choice, None for a link made before there
+    was one. Then a name masked in a section's table is masked in the words
+    people wrote too. Otherwise their words stand, and ``hidden`` says which
+    names were taken out of the figures, for the sender. A summary written from
+    a section the reader does not get goes with it.
     """
-    sections = [masked_for_link(conn, project_dir, s, metrics) for s in content["sections"]]
+    sections = [report_layout.numbered(masked_for_link(conn, project_dir, s, metrics, bool(names_shown)), content["locale"])
+                for s in content["sections"]]
     names: set[str] = set()
     for was, s in zip(content["sections"], sections):
         table = s.get("table") or {"columns": []}
@@ -445,14 +608,21 @@ def for_link(conn, project_dir: Path, content: dict, metrics: dict) -> dict:
         for column, found in (was.get("named") or {}).items():
             if s["problem"] == "withheld" or any(c["name"] == column and c.get("hidden") for c in table["columns"]):
                 names |= set(found)
-    said = name_pattern({n for n in names if n.strip()})
+    names = {n for n in names if n.strip() and not n.startswith("***")}
+    said = name_pattern(names)
+    words = said if names_shown is None else name_pattern(())
     gone = {s["slug"] for s in sections if s["problem"] == "withheld"}
-    return {"summary": "" if gone & set(content.get("summary_from") or []) else said.sub("***", content["summary"]),
-            "sections": [public_section({**s, "comment": said.sub("***", s["comment"])}) for s in sections]}
+    return {"summary": "" if gone & set(content.get("summary_from") or []) else words.sub("***", content["summary"]),
+            "hidden": sorted(names),
+            "sections": [public_section({**s, "comment": words.sub("***", s["comment"]),
+                                         **({"about": words.sub("***", s["about"])} if s.get("about") else {}),
+                                         **({"notes": [words.sub("***", n) for n in s["notes"]]} if s.get("notes") else {}),
+                                         **({"caveat": said.sub("***", s["caveat"])} if s.get("caveat") else {})}) for s in sections]}
 
 
-def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict) -> dict:
-    """A section as whoever has a link to the report gets it: with every mask that a viewer without a name has.
+def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict, names_shown: bool = False) -> dict:
+    """A section as whoever has a link to the report gets it: with every mask that a viewer without a name has,
+    or with ``names_shown`` only those such a viewer has on a page of the simple view.
 
     The figures were read by whoever prepared the report, who may be exempt
     from a mask, and the simple view shows people the columns a language model
@@ -463,12 +633,18 @@ def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict) -> dict:
     import sqlglot
     from sqlglot import exp
 
+    from havn.engine.ai.gate import give_away
+
     if "relations" not in s:
         return s
     relations = {str(r).lower() for r in s["relations"]}
-    masks = answers.policies_for(conn, project_dir, {"username": "link", "role": "viewer"}).masks
+    masks = answers.policies_for(conn, project_dir, links.reader(names_shown)).masks
     masked = {(r, c) for r, c in ((f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower()) for p in masks)
               if r in relations}
+    if s.get("tile"):
+        # What a query of its own does with a hidden column cannot be told from here.
+        read = set(s["columns_read"])
+        return public_section(s, hide=True) if "*" in relations or masked and ("*" in read or {c for _, c in masked} & read) else s
     if not masked:
         return s
     metric = metrics.get(s.get("metric") or "")
@@ -482,11 +658,13 @@ def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict) -> dict:
     if not table:
         return s
     names = {c for _, c in masked}
-    at = {i for i, c in enumerate(table["columns"]) if c["name"].lower() in names}
-    if not at:
+    starred = {c["name"] for c in table["columns"] if c["name"].lower() in names}
+    if not starred:
         return s
+    starred |= give_away([c["name"] for c in table["columns"]], starred)
+    at = {i for i, c in enumerate(table["columns"]) if c["name"] in starred}
     # The colours a chart was asked for are kept by the names they are for.
-    return {**s, "picture": None, "look": None, "table": {**table,
+    return {**s, "picture": None, "look": None, **({"said": None} if s.get("said") else {}), "table": {**table,
                            "columns": [{**c, "hidden": True} if i in at else c for i, c in enumerate(table["columns"])],
                            "rows": [["***" if i in at and v is not None else v for i, v in enumerate(r)] for r in table["rows"]]}}
 

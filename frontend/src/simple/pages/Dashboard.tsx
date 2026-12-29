@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { StatusError } from "../api";
+import { simple, StatusError } from "../api";
 import { dashboardPath } from "../../navigation";
 import { useCopy, useEngineerLink } from "../context";
-import { useNarrow } from "../motion";
 import {
   chosenPeriod,
   choosePeriod,
+  forgetPeriod,
   dashboardKey,
   dropOthers,
   dashboards,
@@ -17,58 +17,77 @@ import {
 import { navigate } from "../route";
 import ActionBar from "../parts/ActionBar";
 import Button from "../parts/Button";
+import DeleteBoard from "../parts/DeleteBoard";
+import AddOwn from "../parts/AddOwn";
+import { SmallChart } from "../parts/AnswerTile";
+import { Figure } from "../parts/ResultView";
 import ChangeBox from "../parts/ChangeBox";
+import Disclosure from "../parts/Disclosure";
+import FrontDates from "../parts/FrontDates";
+import GrowingName from "../parts/GrowingName";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
+import Logo from "../parts/Logo";
 import LoadState from "../parts/LoadState";
-import PeriodPicker from "../parts/PeriodPicker";
+import More from "../parts/More";
+import Moved from "../parts/Moved";
+import OneName from "../parts/OneName";
+import Samples from "../parts/Samples";
+import PeriodPicker, { OwnChoice, usePeriodSpan } from "../parts/PeriodPicker";
+import ThemePanel from "../parts/ThemePanel";
+import { useAllChecked } from "../parts/Tile";
 import TileGrid, { tileName, type Edits } from "../parts/TileGrid";
 import { start } from "../start";
+import { spanText } from "../../charts/format";
+import { hasBackground, themed, type Theme } from "../themes";
+import { dateText, period as named } from "../format";
+import type { AnswerCard } from "../types";
 import { useLoad } from "./useLoad";
 import { useStaleChecks } from "./useStaleChecks";
 import { useProgress } from "./useProgress";
+import { reducedMotion, useNarrow } from "../motion";
 
-function EditedTitle({ title, rename }: { title: string; rename: (title: string) => void }) {
-  const { t } = useCopy();
-  const [name, setName] = useState(title);
-  useEffect(() => setName(title), [title]);
-  const save = () => {
-    const next = name.trim();
-    if (!next) setName(title);
-    else if (next !== title) rename(next);
-  };
-  return (
-    <input
-      className="sv-title-input"
-      aria-label={t("dash.name")}
-      value={name}
-      maxLength={80}
-      autoFocus={!window.matchMedia?.("(pointer: coarse)").matches}
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => setName(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "Escape") setName(title);
-      }}
-    />
-  );
+/** How long a new tile is marked, so that the eye finds it. */
+const NEW_MS = 2500;
+
+type NewTile = { answer: string } | { text: string } | { picture: string; title: string };
+
+/** What an answer looks like, small: its chart, or its number when it has none. */
+function Preview({ answer }: { answer: AnswerCard }) {
+  const { headline } = answer;
+  const drawn = headline && !headline.impossible && (headline.picture?.rows.length || headline.periods.length > 1);
+  return drawn ? <SmallChart answer={answer} height={90} /> : headline ? <Figure headline={headline} /> : null;
 }
 
-/** The answers that are not on the dashboard yet, one press each. */
-function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string[]; add: (slug: string) => void; id: string }) {
-  const { t } = useCopy();
+/** The answers that are not on the dashboard yet, one press each, with what each of them looks like. */
+function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string[]; add: (tile: NewTile) => void; id: string }) {
+  const { locale, t } = useCopy();
+  const [cards, setCards] = useState(new Map<string, AnswerCard>());
+  useEffect(() => {
+    let here = true;
+    simple
+      .home(locale)
+      .then((home) => here && setCards(new Map(home.answers.map((a) => [a.slug, a]))))
+      // Without the pictures the names are there as before.
+      .catch(() => {});
+    return () => {
+      here = false;
+    };
+  }, [locale]);
   if (!list) return null;
   const left = list.answers.filter((a) => !on.includes(a.slug));
   return (
     <section className="sv-tile sv-tile-add">
       <h2>{t("dash.add")}</h2>
       {left.length ? (
-        <ul className="sv-rows">
+        <ul className="sv-previews">
           {left.map((a) => (
             <li key={a.slug}>
-              <span>{a.title}</span>
-              <Button small aria-label={t("dash.add_named", { title: a.title })} onClick={() => add(a.slug)}>
+              <h3>{a.title}</h3>
+              <div className="sv-preview-of" aria-hidden inert>
+                {cards.get(a.slug) && <Preview answer={cards.get(a.slug)!} />}
+              </div>
+              <Button small aria-label={t("dash.add_named", { title: a.title })} onClick={() => add({ answer: a.slug })}>
                 {t("action.add")}
               </Button>
             </li>
@@ -77,13 +96,14 @@ function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string
       ) : (
         <p className="sv-small">{t(list.answers.length ? "dash.add_all_used" : "dash.need_answer")}</p>
       )}
-      {list.answers.length > 0 && (
-        <p className="sv-tile-add-own">
+      <div className="sv-tile-add-own">
+        {list.answers.length > 0 && (
           <Link className="sv-textlink" href={`/simple/figure?to=${encodeURIComponent(id)}`}>
             {t("figure.make")}
           </Link>
-        </p>
-      )}
+        )}
+        <AddOwn add={add} />
+      </div>
     </section>
   );
 }
@@ -91,7 +111,7 @@ function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string
 export default function Dashboard({ id }: { id: string }) {
   const { locale, t, why } = useCopy();
   const engineer = useEngineerLink();
-  const narrow = useNarrow();
+  const moreButton = useRef<HTMLButtonElement>(null);
   const period = useRef(chosenPeriod(id));
   const [chosen, setChosen] = useState(period.current);
   const [waiting, setWaiting] = useState(false);
@@ -103,13 +123,20 @@ export default function Dashboard({ id }: { id: string }) {
   const [list, setList] = useState<DashboardList | null>(null);
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking) moreButton.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
+  const [dating, setDating] = useState(false);
   const [starting, setStarting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [said, setSaid] = useState("");
-  const [removed, setRemoved] = useState<TileData | null>(null);
   const added = useRef<string | null>(null);
 
   // An empty dashboard has nothing to read, so it opens ready to be filled.
+  const narrow = useNarrow();
+  const [typing, setTyping] = useState(false);
   const empty = data?.tiles.length === 0;
   const edit = !!data?.can.change && (editing || empty);
   // Filling it is more than one answer: it stays open for the next until Done.
@@ -132,10 +159,14 @@ export default function Dashboard({ id }: { id: string }) {
   useProgress(updating, () => dashboards.progress(id), reload, (refresh) => setData((d) => d && { ...d, refresh }));
   // Said to whoever saw it start.
   const [fresh, setFresh] = useState(false);
+  const [updates, setUpdates] = useState(0);
   const wasUpdating = useRef(false);
   useEffect(() => {
     if (updating) setFresh(false);
-    else if (wasUpdating.current) setFresh(true);
+    else if (wasUpdating.current) {
+      setFresh(true);
+      setUpdates((n) => n + 1);
+    }
     wasUpdating.current = updating;
   }, [updating]);
 
@@ -144,7 +175,9 @@ export default function Dashboard({ id }: { id: string }) {
     const el = document.querySelector<HTMLElement>(`[data-tile="${CSS.escape(added.current)}"]`);
     if (!el) return;
     added.current = null;
-    el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    el.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    el.dataset.new = "";
+    setTimeout(() => delete el.dataset.new, NEW_MS);
   }, [data]);
 
   /**
@@ -164,7 +197,11 @@ export default function Dashboard({ id }: { id: string }) {
       const mine = all.last.then(call);
       all.last = mine.catch(() => {});
       try {
-        await mine;
+        const now = await mine;
+        if (now && typeof now === "object" && "steps" in now) {
+          const { steps, own_places } = now as Pick<DashboardData, "steps" | "own_places">;
+          setData((d) => d && { ...d, steps, own_places });
+        }
         if (again) all.read = true;
       } catch (e) {
         setNote(t("dash.not_saved", { why: why(e) }));
@@ -180,13 +217,56 @@ export default function Dashboard({ id }: { id: string }) {
     [id, interrupt, locale, reload, setData, t],
   );
 
+  const shownFor = usePeriodSpan();
+  const allChecked = useAllChecked();
+  const back = useCallback(
+    (way: "undo" | "redo") => {
+      setSaid(t(way === "undo" ? "dash.undone" : "dash.redone"));
+      save(null, () => dashboards.back(id, way, locale), true);
+    },
+    [id, locale, save, t],
+  );
+  const [undoes, redoes] = [data?.steps?.undo ?? 0, data?.steps?.redo ?? 0];
+  const typed = useRef(false);
+  useEffect(() => {
+    const note = (e: Event) => void (typed.current = e.type === "input" && (e.target as HTMLElement).matches("textarea, input:not([type=checkbox])"));
+    const on = ["focusin", "input"];
+    on.forEach((kind) => document.addEventListener(kind, note));
+    return () => on.forEach((kind) => document.removeEventListener(kind, note));
+  }, []);
+  useEffect(() => {
+    if (!edit) return;
+    const press = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const way = !(e.ctrlKey || e.metaKey) || e.altKey ? null : key === "z" ? (e.shiftKey ? "redo" : "undo") : key === "y" ? "redo" : null;
+      // In a field somebody has typed in the browser takes back what was typed.
+      if (!way || typed.current) return;
+      if (!(way === "undo" ? undoes : redoes)) return;
+      e.preventDefault();
+      back(way);
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, [back, edit, redoes, undoes]);
+
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const pick = async (next: string) => {
-    period.current = next;
     setChosen(next);
-    choosePeriod(id, next);
     setWaiting(true);
+    if (edit || next === data.usual_period) {
+      // The dashboard's own, for everybody who has not chosen one.
+      period.current = null;
+      forgetPeriod(id);
+    } else {
+      period.current = next;
+      choosePeriod(id, next);
+    }
+    if (edit && next !== data.usual_period) {
+      await save(null, () => dashboards.change(id, { period: next }, locale), true);
+      setWaiting(false);
+      return;
+    }
     await reload();
     setWaiting(false);
   };
@@ -213,6 +293,8 @@ export default function Dashboard({ id }: { id: string }) {
     // Other figures, and often another title, which the server knows.
     step: (tile, step) => save(null, () => dashboards.changeTile(id, tile, { step }, locale), true),
     size: (tile, size) => save(tileNow(tile, { size }), () => dashboards.changeTile(id, tile, { size }, locale)),
+    height: (tile, height) => save(tileNow(tile, { height }), () => dashboards.changeTile(id, tile, { height }, locale)),
+    text: (tile, text) => save(tileNow(tile, { text }), () => dashboards.changeTile(id, tile, { text }, locale)),
     rows: (tile, rows) => save(null, () => dashboards.changeTile(id, tile, { rows }, locale), true),
     along: (tile, along) => save(null, () => dashboards.changeTile(id, tile, { along }, locale), true),
     rest: (tile, rest) => save(null, () => dashboards.changeTile(id, tile, { rest }, locale), true),
@@ -222,29 +304,30 @@ export default function Dashboard({ id }: { id: string }) {
     rename: (tile, title) =>
       save(title ? tileNow(tile, { title, named: true }) : null, () => dashboards.changeTile(id, tile, { title }, locale), !title),
     remove(tile) {
-      setRemoved(tile);
       setSaid(t("tile.removed", { title: tileName(tile, t) }));
       save((d) => ({ ...d, tiles: d.tiles.filter((x) => x.id !== tile.id) }), () => dashboards.removeTile(id, tile.id, locale));
     },
   };
-  const add = (slug: string) => {
-    setRemoved(null);
-    save(null, async () => void (added.current = (await dashboards.add(id, { answer: slug }, locale)).added), true);
+  const add = (tile: NewTile) => {
+    save(
+      null,
+      async () => {
+        const now = await dashboards.add(id, tile, locale);
+        added.current = now.added;
+        return now;
+      },
+      true,
+    );
   };
-  const undo = () => {
-    if (!removed) return;
-    setRemoved(null);
-    save(null, () => dashboards.restoreTile(id, removed.id, locale), true);
-  };
-  const remove = async () => {
+  const copy = async () => {
     try {
-      await dashboards.remove(id);
-      navigate("/simple/d", { replace: true });
+      const made = await dashboards.copy(id, locale);
+      navigate(`/simple/d/${encodeURIComponent(made.id)}`);
     } catch (e) {
       setNote(why(e));
-      setAsking(false);
     }
   };
+  const dress = (theme: Theme) => save((d) => ({ ...d, theme }), () => dashboards.change(id, { theme }, locale));
 
   /** Typed in, or a suggested question: what it leads to is shown before anything on the dashboard changes. */
   const ask = async (text: string) => {
@@ -276,43 +359,46 @@ export default function Dashboard({ id }: { id: string }) {
     navigate(`/simple/d/${encodeURIComponent(id)}/present`);
   };
 
-  const undoing = removed && edit && (
-    <>
-      <span>{t("tile.removed", { title: tileName(removed, t) })}</span>
-      <Button small onClick={undo}>
-        {t("tile.undo")}
-      </Button>
-    </>
-  );
-  const changeBox = data.can.ask && <ChangeBox key="say" busy={starting} onAsk={ask} />;
+  const changeBox = data.can.ask && <ChangeBox key="say" busy={starting} onAsk={ask} onText={setTyping} />;
   // The same dashboard, where its charts and their SQL are edited by hand.
-  const inEngineer = engineer && data.can.change && (
-    <Link className="sv-textlink" href={dashboardPath(id, { edit: true })}>
-      {t("dash.engineer")}
-    </Link>
+  const inEngineer = !!engineer && data.can.change;
+  // What is done to the dashboard as a whole, in one place on every screen.
+  const more = (
+    <More
+      button={moreButton}
+      items={[
+        // Nobody shows a board on a big screen from a phone every day, and there is little room at the bottom of one.
+        narrow && !empty && !edit && { label: t("dash.present"), onPick: present },
+        !empty && { label: t("report.print"), onPick: () => window.print() },
+        data.can.change &&
+          !empty &&
+          (data.front
+            ? { label: t("dash.off_front"), onPick: () => save((d) => ({ ...d, front: false }), () => dashboards.change(id, { front: false }, locale)) }
+            : { label: t("dash.front"), onPick: () => save((d) => ({ ...d, front: true }), () => dashboards.change(id, { front: true }, locale)) }),
+        data.can.change &&
+          !empty && {
+            label: data.front_dates
+              ? t("dash.front_dates_on", { when: spanText(locale, data.front_dates[0], new Date(Date.parse(data.front_dates[1]) + 86_400_000).toISOString().slice(0, 10)) })
+              : t("dash.front_dates"),
+            onPick: () => setDating(true),
+          },
+        data.can.change && !empty && { label: t("dash.copy"), onPick: copy },
+        data.can.change &&
+          !empty && { label: t("dash.report"), href: `/simple/reports/new?${new URLSearchParams({ board: id, period: data.period.id })}` },
+        inEngineer && { label: t("dash.engineer"), href: dashboardPath(id, { edit: true }) },
+        inEngineer &&
+          data.own_places && {
+            label: t("dash.as_engineer"),
+            onPick: () => save(null, () => dashboards.change(id, { as_engineer: true }, locale), true),
+          },
+        data.can.change && { label: t("dash.delete"), danger: true, onPick: () => setAsking(true) },
+      ]}
+    />
   );
-  // What is done to the dashboard as a whole. On a phone it stands under the tiles: the bar is for being done.
-  const whole = data && (
-    <>
-      <button type="button" className="sv-textlink" onClick={() => setAsking(true)}>
-        {t("dash.delete")}
-      </button>
-      {!!data.tiles.length &&
-        (data.front ? (
-          <span>{t("dash.is_front")}</span>
-        ) : (
-          <button
-            type="button"
-            className="sv-textlink"
-            onClick={() => save((d) => ({ ...d, front: true }), () => dashboards.change(id, { front: true }, locale))}
-          >
-            {t("dash.front")}
-          </button>
-        ))}
-      {inEngineer}
-    </>
-  );
+  const checked = allChecked(data.tiles);
   const tileEditor = (tile: TileData) => dashboardPath(id, { widget: tile.id });
+  // Why no figure says how it stands against the period before.
+  const begins = data.tiles.some((x) => x.change) ? null : data.tiles.map((x) => x.begins).find(Boolean);
   const status = updating
     ? t(load.total > 1 ? "dash.refreshing_of" : "dash.refreshing", { done: load.done, total: load.total })
     : load.failed.length > 0
@@ -324,21 +410,74 @@ export default function Dashboard({ id }: { id: string }) {
         {edit ? (
           <>
             <Heading name={data.title} hidden />
-            <EditedTitle title={data.title} rename={(title) => save((d) => ({ ...d, title }), () => dashboards.change(id, { title }, locale))} />
+            <GrowingName
+              className="sv-title-input"
+              label={t("dash.name")}
+              name={data.title}
+              maxLength={80}
+              autoFocus={!window.matchMedia?.("(pointer: coarse)").matches}
+              save={(title) => {
+                setSaid(t("dash.name_saved"));
+                save((d) => ({ ...d, title }), () => dashboards.change(id, { title }, locale));
+              }}
+            />
           </>
         ) : (
-          <Heading name={data.title} />
+          <>
+            <Logo />
+            <Heading name={data.title} />
+          </>
         )}
-        {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} onPick={pick} />}
+        <p className="sv-period sv-printonly">{t("print.on", { period: shownFor(data.period), date: dateText(locale, new Date().toLocaleDateString("sv-SE")) })}</p>
+        <div className="sv-dash-tools">
+          {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} onPick={pick} />}
+          {data.can.share && !empty && !edit && (
+            <Link className="sv-textlink sv-small" href={`/simple/share?dashboard=${encodeURIComponent(id)}`}>
+              {t("action.share")}
+            </Link>
+          )}
+          {more}
+        </div>
+        {!empty && !edit && !waiting && <OwnChoice period={data.period} usual={data.usual_period} onPick={pick} />}
+        {edit && (
+          <p className="sv-small">
+            {t("dash.name_hint")} {!empty && t("period.for_all")}
+          </p>
+        )}
+        {dating && (
+          <FrontDates
+            dates={data.front_dates ?? null}
+            close={() => setDating(false)}
+            save={(dates) => {
+              setDating(false);
+              save(null, () => dashboards.change(id, { front_dates: dates }, locale), true);
+            }}
+          />
+        )}
+        {edit && !empty && (
+          <Disclosure label={t("theme.look")}>
+            <ThemePanel theme={data.theme ?? null} change={dress} />
+          </Disclosure>
+        )}
       </div>
+      {!edit && !empty && (
+        <div className="sv-wide sv-noprint">
+          <Moved answers={[...new Set(data.tiles.flatMap((x) => x.answer ?? []))]} updates={updates} />
+        </div>
+      )}
       {empty && <p className="sv-lead">{t(edit ? "dash.empty" : "dash.empty_reader")}</p>}
       <div className="sv-wide" aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
         {edit && changeBox}
-        <TileGrid tiles={data.tiles} edits={edit ? edits : null} links editor={inEngineer ? tileEditor : null}>
-          {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
-        </TileGrid>
+        <div className={`sv-board${hasBackground(data.theme) ? " sv-themed" : ""}`} style={themed(data.theme)}>
+          <TileGrid tiles={data.tiles} colours={data.own_colours} edits={edit ? edits : null} links quiet editor={inEngineer ? tileEditor : null}>
+            {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
+          </TileGrid>
+        </div>
+        {checked && <p className="sv-front-checked sv-small">{checked}</p>}
+        {begins && <p className="sv-small">{t("front.begins", { month: named(locale, begins, "month") })}</p>}
+        <Samples names={data.samples} />
+        {!edit && <OneName names={data.names} />}
         {!edit && changeBox}
-        {edit && narrow && <p className="sv-whole">{whole}</p>}
       </div>
       {data.can.ask && data.suggestions.length > 0 && (
         <section className="sv-section">
@@ -364,20 +503,21 @@ export default function Dashboard({ id }: { id: string }) {
         {said}
       </p>
       {asking ? (
-        <ActionBar note={note ?? undefined} left={<span role="alert">{t("dash.delete_ask")}</span>}>
-          <Button key="keep" autoFocus onClick={() => setAsking(false)}>
-            {t("action.keep")}
-          </Button>
-          <Button kind="danger" onClick={remove}>
-            {t("dash.delete")}
-          </Button>
-        </ActionBar>
+        <DeleteBoard
+          id={id}
+          keep={() => setAsking(false)}
+          gone={() => navigate("/simple/d", { replace: true, state: { deleted: id } })}
+          failed={(e) => {
+            setNote(why(e));
+            setAsking(false);
+          }}
+        />
       ) : (
         <ActionBar
-          note={note ?? (undoing || undefined)}
+          note={note ?? undefined}
           left={
             edit ? (
-              !narrow && whole
+              <span aria-hidden>{said}</span>
             ) : (
               <>
                 {data.can.refresh && load.jobs > 0 && !updating && (
@@ -385,12 +525,21 @@ export default function Dashboard({ id }: { id: string }) {
                     {t("answer.refresh")}
                   </button>
                 )}
-                {inEngineer}
                 <span role="status">{status}</span>
               </>
             )
           }
         >
+          {edit && !!data.steps?.undo && (
+            <Button key="undo" onClick={() => back("undo")}>
+              {t("tile.undo")}
+            </Button>
+          )}
+          {edit && !!data.steps?.redo && (
+            <Button key="redo" onClick={() => back("redo")}>
+              {t("dash.redo")}
+            </Button>
+          )}
           {edit && !empty && (
             <Button key="done" kind="primary" onClick={() => setEditing(false)}>
               {t("dash.done")}
@@ -401,8 +550,8 @@ export default function Dashboard({ id }: { id: string }) {
               {t("dash.change")}
             </Button>
           )}
-          {!edit && !empty && (
-            <Button key="present" kind="primary" onClick={present}>
+          {!edit && !empty && !narrow && (
+            <Button key="present" kind={typing ? "secondary" : "primary"} onClick={present}>
               {t("dash.present")}
             </Button>
           )}

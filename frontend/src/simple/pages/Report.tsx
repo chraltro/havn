@@ -7,11 +7,15 @@ import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import { useWriting } from "../parts/Explanation";
-import ReportBody, { SUMMARY, type Writer } from "../parts/ReportBody";
+import Disclosure from "../parts/Disclosure";
+import ReportBody, { SUMMARY, reportName, type Writer } from "../parts/ReportBody";
 import ReportSchedule from "../parts/ReportSchedule";
 import ReportShare, { SHARE_ID } from "../parts/ReportShare";
 import { reducedMotion } from "../motion";
+import { fileName, saveFile } from "../download";
+import { moment } from "../format";
 import { navigate } from "../route";
+import { useZoom } from "../textSize";
 import type { Report as ReportData, ReportWords } from "../types";
 import { useSaving } from "../useSaving";
 import { pageKey } from "../seen";
@@ -32,9 +36,21 @@ function written(report: ReportData, box: string, text: string): ReportData {
   return { ...report, sections: report.sections.map((s) => (s.slug === box ? { ...s, ...theirs, comment: text } : s)) };
 }
 
-export default function Report({ id }: { id: string }) {
+/** `report` with `text` beside the line called `key` in a part's table. */
+const noted = (report: ReportData, slug: string, key: string, text: string): ReportData => ({
+  ...report,
+  sections: report.sections.map((s) => (s.slug === slug ? { ...s, notes: s.keys?.map((k, i) => (k === key ? text : (s.notes?.[i] ?? ""))) } : s)),
+});
+
+export default function Report({ id, version }: { id: string; version?: number }) {
+  useZoom();
   const { locale, t, why } = useCopy();
-  const { data, setData, failure, reload } = useLoad<ReportData>(() => simple.report(id, locale), [id, locale], () => pageKey("report", locale, id), { once: true });
+  const { data, setData, failure, reload } = useLoad<ReportData>(
+    () => simple.report(id, locale, version),
+    [id, locale, version],
+    () => pageKey("report", locale, version ? `${id} ${version}` : id),
+    { once: true },
+  );
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   /** "Prepare" was pressed while drafts nobody had taken were on the page. */
@@ -59,7 +75,11 @@ export default function Report({ id }: { id: string }) {
       return {
         ...fresh,
         summary: typed[SUMMARY].text,
-        sections: fresh.sections.map((s) => ({ ...s, comment: typed[s.slug]?.text ?? s.comment })),
+        sections: fresh.sections.map((s) => {
+          const was = now.sections.find((x) => x.slug === s.slug);
+          const beside = (key: string) => was?.notes?.[was.keys?.indexOf(key) ?? -1];
+          return { ...s, comment: typed[s.slug]?.text ?? s.comment, ...(s.notes && s.keys ? { notes: s.notes.map((n, i) => beside(s.keys![i]) ?? n) } : {}) };
+        }),
       };
     });
   }, [flush, id, locale, setData]);
@@ -72,7 +92,25 @@ export default function Report({ id }: { id: string }) {
     },
     [flush, id, start],
   );
-  const write = useMemo<Writer>(() => ({ change: put, propose: canDraft ? ask : undefined, writing }), [put, ask, canDraft, writing]);
+  const tune = useCallback<Writer["tune"]>(
+    (slug, choice) => {
+      change({ choices: { sections: { [slug]: choice } } });
+      // The server knows what it looks like then.
+      drafted().catch((e) => setNote(why(e)));
+    },
+    [change, drafted, why],
+  );
+  const noteOn = useCallback<Writer["note"]>(
+    (slug, key, text) => {
+      setData((now) => now && noted(now, slug, key, text));
+      change({ choices: { sections: { [slug]: { notes: { [key]: text || null } } } } });
+    },
+    [change, setData],
+  );
+  const write = useMemo<Writer>(
+    () => ({ change: put, propose: canDraft ? ask : undefined, writing, tune, note: noteOn }),
+    [put, ask, canDraft, writing, tune, noteOn],
+  );
 
   const deleteLink = useRef<HTMLButtonElement>(null);
   const wasAsking = useRef(false);
@@ -130,6 +168,15 @@ export default function Report({ id }: { id: string }) {
     h?.focus({ preventScroll: true });
     h?.scrollIntoView?.({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
   };
+  const excel = async () => {
+    try {
+      saveFile(fileName(reportName(data.locale, data), "xlsx"), await simple.reportFile(id, version));
+    } catch (e) {
+      setNote(why(e));
+    }
+  };
+  const own = `/simple/reports/${encodeURIComponent(id)}`;
+  const earlier = (data.versions ?? []).filter((v) => v.version !== version && (draft || version || v.prepared_at !== data.prepared_at));
   const said = trouble ? t(trouble === "refused" ? "report.locked" : "report.unsaved") : note;
 
   return (
@@ -137,6 +184,7 @@ export default function Report({ id }: { id: string }) {
       <LocaleContext.Provider value={data.locale}>
         <ReportBody key={`${data.state}${data.prepared_at}`} report={data} ready={!draft} write={draft ? write : undefined}>
           {draft && <p className="sv-small sv-noprint">{t("report.draft_text")}</p>}
+          {!!data.version && <p className="sv-small sv-noprint">{t("report.earlier_shown")}</p>}
           {draft && (writing || waiting.length > 0 || (canDraft && bare > 0)) && (
             <div className="sv-drafts sv-noprint" role="status">
               <p className="sv-small">{t(writing ? "drafts.writing" : waiting.length ? "drafts.waiting" : "drafts.about")}</p>
@@ -166,9 +214,31 @@ export default function Report({ id }: { id: string }) {
           )}
         </ReportBody>
       </LocaleContext.Provider>
-      {edit && (!draft || data.links.length > 0) && <ReportShare report={data} onChange={reload} />}
-      {data.can.schedule && <ReportSchedule report={data} onChange={reload} />}
-      {asking ? (
+      {!version && edit && (!draft || data.links.length > 0) && <ReportShare report={data} onChange={reload} />}
+      {!version && data.can.schedule && <ReportSchedule report={data} onChange={reload} />}
+      {!version && earlier.length > 0 && (
+        <section className="sv-section sv-noprint">
+          <Disclosure label={t("report.versions", { count: earlier.length })}>
+            <ul className="sv-rows sv-open">
+              {earlier.map((v) => (
+                <li key={v.version}>
+                  <Link className="sv-textlink" href={`${own}?version=${v.version}`}>
+                    {t("report.prepared", { when: moment(locale, v.prepared_at) })}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </section>
+      )}
+      {version ? (
+        <ActionBar note={said ?? undefined} left={<button type="button" className="sv-textlink" onClick={excel}>{t("report.excel")}</button>}>
+          <ButtonLink href={own}>{t("report.newest")}</ButtonLink>
+          <Button kind="primary" onClick={() => window.print()}>
+            {t("report.print")}
+          </Button>
+        </ActionBar>
+      ) : asking ? (
         <ActionBar note={said ?? undefined} left={<span role="alert">{t("report.delete_ask")}</span>}>
           <Button key="keep" autoFocus disabled={busy} onClick={() => setAsking(false)}>
             {t("action.keep")}
@@ -213,6 +283,11 @@ export default function Report({ id }: { id: string }) {
                     {t("report.restore")}
                   </button>
                 )}
+                {!draft && (
+                  <button type="button" className="sv-textlink" onClick={excel}>
+                    {t("report.excel")}
+                  </button>
+                )}
                 {!draft && data.sharing.enabled && (
                   <button type="button" className="sv-textlink" onClick={toShare}>
                     {t("share.title")}
@@ -235,6 +310,7 @@ export default function Report({ id }: { id: string }) {
             </>
           ) : (
             <>
+              {!edit && <Button onClick={excel}>{t("report.excel")}</Button>}
               {edit && (
                 <Button disabled={busy} onClick={() => act(() => simple.reopenReport(id, locale))}>
                   {t(busy ? "report.reading" : "report.prepare_again")}

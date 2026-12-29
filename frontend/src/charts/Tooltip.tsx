@@ -12,6 +12,8 @@ export interface Line {
   color?: string;
   /** There is no number for this one here. */
   none?: boolean;
+  /** What the others come to. */
+  total?: boolean;
 }
 
 interface Props {

@@ -1,0 +1,163 @@
+"""The rows behind one number: newest first, all of them within reach, and a balance as on a bank statement.
+
+An answer's own query orders its rows by date from the first one, so that a
+balance of two years began two years before the month that was asked about, and
+the month itself was past the last row that was loaded.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Callable
+
+from havn.engine.wizard.answers import DRILL_ROW_CAP
+from havn.engine.wizard.due_dates import DUE
+
+#: How many rows are added up again. Past it the page says that the sum is not worked out.
+MOST_ADDED = 200_000
+
+#: The number of the voucher, bill or order a row is from.
+NUMBERED = re.compile(r"^(voucher|invoice|order|document|bilag|faktura|ordre)s?_?(number|no|nr|nummer)$", re.IGNORECASE)
+
+Read = Callable[..., dict]
+
+
+def _is_date(kind: Any) -> bool:
+    return str(kind).upper().startswith(("DATE", "TIMESTAMP"))
+
+
+def _ordered(sql: str, got: dict) -> tuple[str, str | None]:
+    """``(sql, date column)``: the newest first, and the same order every time, so that a second page goes on where the first ended."""
+    import sqlglot
+    from sqlglot import exp
+
+    kinds = {c.lower(): k for c, k in zip(got["columns"], got["column_types"])}
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return sql, None
+    order = tree.args.get("order")
+    if tree.args.get("limit") or tree.args.get("offset"):
+        return sql, None
+    dated = [c for c in got["columns"] if _is_date(kinds[c.lower()]) and not DUE.search(c)]
+    # An order nobody chose is that of the ledger.
+    terms = list(order.expressions) if order else [exp.Ordered(this=exp.column(dated[0], quoted=True), nulls_first=False)] if dated else []
+    first = terms[0].this if terms else None
+    day = first.name if isinstance(first, exp.Column) and _is_date(kinds.get(first.name.lower())) else None
+    # What has been due the longest stays on top.
+    numbered = next((c for c in got["columns"] if NUMBERED.search(c)), None)
+    if day and numbered and not any(isinstance(t.this, exp.Column) and t.this.name.lower() == numbered.lower() for t in terms):
+        # By the first number in it: "999-2026" comes before "3202-2026", also where it is kept as text.
+        at = exp.Literal.number(list(kinds).index(numbered.lower()) + 1)
+        number = sqlglot.parse_one("TRY_CAST(REGEXP_EXTRACT(x, '[0-9]+') AS BIGINT)", read="duckdb").transform(
+            lambda n: exp.column(numbered, quoted=True) if isinstance(n, exp.Column) else n)
+        worked_out = isinstance(tree, exp.Select) and not tree.args.get("distinct") and str(kinds[numbered.lower()]).upper().startswith("VARCHAR")
+        terms[1:1] = [exp.Ordered(this=by, nulls_first=False) for by in ([number, at] if worked_out else [at])]
+    if day and not DUE.search(day):
+        for term in terms:
+            term.set("desc", not term.args.get("desc"))
+            term.set("nulls_first", False)
+    terms += [exp.Ordered(this=exp.Literal.number(i + 1), nulls_first=False) for i in range(len(kinds))]
+    tree.set("order", exp.Order(expressions=terms))
+    return tree.sql(dialect="duckdb"), day
+
+
+def its_own(drill: dict) -> dict | None:
+    """``drill`` without the rows that add 0 to its number, such as October's when the number is September's. None when it cannot be told."""
+    import sqlglot
+    from sqlglot import exp
+
+    if drill.get("aggregate") != "sum" or not drill.get("measure_column"):
+        return None
+    try:
+        rows = sqlglot.parse_one(str(drill["sql"]), read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return None
+    order = rows.args.get("order")
+    named = {c.lower() for c in getattr(rows, "named_selects", [])}
+    terms = [t.this for t in order.expressions] if order else []
+    if rows.args.get("limit") or any(not isinstance(t, exp.Column) or t.name.lower() not in named for t in terms):
+        return None
+    rows.set("order", None)
+    out = exp.select("*").from_(rows.subquery("behind")).where(exp.column(str(drill["measure_column"]), quoted=True).neq(0))
+    if order:
+        out.set("order", exp.Order(expressions=[exp.Ordered(this=exp.column(t.this.name, quoted=True), desc=t.args.get("desc"),
+                                                            nulls_first=t.args.get("nulls_first")) for t in order.expressions]))
+    return {**drill, "sql": out.sql(dialect="duckdb")}
+
+
+def _date(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    return value if isinstance(value, date) else date.fromisoformat(str(value)[:10]) if value else None
+
+
+def read(read_rows: Read, answer: dict, params: dict, locale: str, *, skip: int = 0,
+         today: Callable[[], date | None] | None = None) -> dict:
+    """The rows as :func:`answers.read_rows` gives them, with ``row_count`` of them all, ``value``, ``opening``, ``ages``
+    and the ``parts`` the number is put together from.
+
+    ``today`` gives the day the answer stands at, which the age of unpaid bills is counted to.
+    """
+    from havn.engine.wizard import ageing, made_of
+    from havn.engine.wizard.reconcile import drill_value
+
+    drill = answer["drill"]
+    given: dict[str, Any] = {"params": params or None}
+    got = read_rows(str(drill["sql"]), limit=DRILL_ROW_CAP, **given)
+    sql, day = _ordered(str(drill["sql"]), got)
+    if got["truncated"] or day or skip:
+        got = read_rows(f"{sql} OFFSET {skip}" if skip and sql != drill["sql"] else sql, limit=DRILL_ROW_CAP, **given)
+    whole = not skip and not got["truncated"]
+    if not whole:
+        got["row_count"] = read_rows(f"SELECT COUNT(*) AS n FROM ({drill['sql']}) AS behind", limit=1, **given)["rows"][0][0]
+    got["skipped"], got["value"], got["opening"], got["ages"], got["parts"] = skip, None, None, None, []
+    if skip:
+        return got
+
+    names = {c.lower(): c for c in got["columns"]}
+    needs = [str(drill.get("measure_column") or ""), *([str(drill.get("denominator_column") or "")] if drill.get("aggregate") == "ratio" else [])]
+    if drill.get("aggregate") in (None, "none") or not all(n.lower() in names for n in needs) or got["row_count"] > MOST_ADDED:
+        return got
+    due = ageing.due_column(got["columns"], got["column_types"], drill) if today else None
+    # A share is not the sum of anything, and neither is a number with rows left out of it.
+    summed, masked = drill.get("aggregate") == "sum" and not got.get("few"), list(got.get("masked") or [])
+    offered = made_of.candidates(got["columns"], got["column_types"], needs[0], masked) if summed else []
+    every = got
+    if not whole:
+        wanted = dict.fromkeys(names[n.lower()] for n in [*needs, *([day] if day else []), *([due] if due else []), *offered,
+                                                          *(["account_name"] if summed and "account_name" in names else [])])
+        columns = ", ".join('"' + n.replace('"', '""') + '"' for n in wanted)
+        every = read_rows(f"SELECT {columns} FROM ({drill['sql']}) AS behind", limit=MOST_ADDED, **given)
+    # Summed in Decimal, like the checks.
+    got["value"] = drill_value(every["columns"], every["rows"], drill)
+    if due and (until := today()):
+        at = [[c.lower() for c in every["columns"]].index(c.lower()) for c in (due, needs[0])]
+        got["ages"] = ageing.text([tuple(r[i] for i in at) for r in every["rows"]], until, locale)
+    if summed and not (answer.get("answer") or answer).get("balance"):
+        got["parts"] = made_of.by_columns(every["columns"], every["rows"], needs[0], offered) or made_of.by_name(
+            every["columns"], every["rows"], needs[0], masked)
+    if (answer.get("answer") or answer).get("balance") and drill.get("aggregate") == "sum" and day and params.get("period"):
+        got["opening"] = _opening(every, answer, day, params["period"], locale)
+    return got
+
+
+def _opening(every: dict, answer: dict, day: str, period: Any, locale: str) -> dict | None:
+    """What a balance was when the period began, and what the period did to it."""
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.coverage import named
+    from havn.engine.wizard.reconcile import _fmt, drill_value
+
+    start = _date(period)
+    at = [c.lower() for c in every["columns"]].index(day.lower())
+    before = [r for r in every["rows"] if r[at] is not None and _date(r[at]) < start]
+    within = [r for r in every["rows"] if r[at] is None or _date(r[at]) >= start]
+    if not before:
+        return None
+    spec = (answer.get("answer") or answer).get("spec") or {}
+    was, change = (drill_value(every["columns"], rows, answer["drill"]) or Decimal(0) for rows in (before, within))
+    return {"rows": len(within),
+            "text": t("drill.opening", locale, period=named(start, spec.get("grain"), locale), before=_fmt(was, locale),
+                      rows=len(within), change=_fmt(change, locale), after=_fmt(was + change, locale))}

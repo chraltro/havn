@@ -161,6 +161,32 @@ def test_a_new_number_is_shown_with_how_it_is_calculated_then_made(project, prov
     assert len(fake.planned) == 1
 
 
+def test_a_tile_that_is_worked_out_in_another_way_keeps_its_name_look_size_and_place(project, provider):
+    provider["p"] = Planner(
+        reply(tile("t1"), tile("t3"), {**asked("Revenue per customer from orders?", "wz"), "form": None, "title": "Another name from the model",
+                                       "instead_of": "t2"}, tile("t4")),
+        plans={"Revenue per customer from orders?": built_plan()})
+    with client_for(project) as c:
+        connect_sample(c)
+        d = ready_set(c)
+        old = seen(c, d)["tiles"][1]
+        style = {"title": "Best this week \U0001F497", "size": "wide", "rows": 3, "look": {"colors": [{"of": old["metric"], "color": "pink"}]}}
+        r = c.patch(f"/api/simple/dashboards/{d}/tiles/{old['id']}", json=style)
+        assert r.status_code == 200, r.text
+        body = change(c, d, "count it from the orders")
+        said = dict(proposed(body))
+        # The model names what it makes. The tile is not renamed for it.
+        assert said["Best this week \U0001F497"] == "Is calculated anew: Revenue per customer. Its name, colours, size and place stay as they are"
+        assert not any("removed" in x for x in said.values())
+        step_to(c, body, "create", expect="dashboard_done")
+        tiles = seen(c, d)["tiles"]
+        assert len(tiles) == 4
+        now = next(t for t in tiles if t["id"] == old["id"])
+        assert now["title"] == "Best this week \U0001F497"
+        assert now["answer"] != old["answer"] and now["metric"] != old["metric"]
+        assert now["look"] == {"seriesColors": {now["metric"]: "var(--hv-5)"}} and now["size"] == "wide" and now["chosen"]["rows"] == 3
+
+
 def test_a_number_that_cannot_be_made_leaves_the_dashboard_as_it_was(project, provider):
     wrong = built_plan(controls=[{"id": "t", "label": "All invoices", "strict": True,
                                   "sql": "SELECT SUM(amount_ex_vat) + 1 AS value FROM bronze.acc_invoice"}])
@@ -239,6 +265,9 @@ def test_nothing_to_do_is_said_with_the_text_kept(project, provider, raw, said):
         body = change(c, d, "make it red", expect="pick")
         assert said in body["step"]["error"] and body["step"]["props"]["text"] == "make it red"
         assert titles(c, d) == SALES
+        # What can be done instead is about this dashboard.
+        tries = body["step"]["props"]["tries"]
+        assert tries[0] == "Make all the charts dark green" and "Put “Overdue per customer” first" in tries
 
 
 def test_the_model_is_told_what_stands_there_and_no_values(project, provider):

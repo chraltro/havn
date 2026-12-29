@@ -1,14 +1,19 @@
 import React from "react";
 import { styles } from "./styles";
+import { HeldNotice } from "./HeldNotice";
+import { UseList, useUsedBy } from "../UsedBy";
+import Name from "../Name";
 
 export function LineagePanel({
   onOpenFile, dag, selectedNode, setSelectedNode, columnLineage, highlightedColumn,
-  setHighlightedColumn,
+  setHighlightedColumn, held, onReleased,
 }) {
+  const kind = dag?.nodes?.find((n) => n.id === selectedNode)?.type;
+  const used = useUsedBy(["exposure", "ingest", "export"].includes(kind) ? [] : [selectedNode]);
   return (
     <div className="havn-dag-detail" style={styles.lineagePanel}>
       <div style={styles.lineagePanelHeader}>
-        <span style={styles.lineagePanelTitle}>{selectedNode}</span>
+        <span style={styles.lineagePanelTitle}><Name>{selectedNode}</Name></span>
         <div style={{ display: "flex", gap: 4 }}>
           {dag?.nodes?.find(n => n.id === selectedNode)?.path && (
             <button onClick={() => onOpenFile(dag.nodes.find(n => n.id === selectedNode).path)} style={styles.lineageOpenBtn}>Open</button>
@@ -16,6 +21,13 @@ export function LineagePanel({
           <button onClick={() => { setSelectedNode(null); setHighlightedColumn(null); }} style={styles.lineageCloseBtn} aria-label="Close lineage details" title="Close">&times;</button>
         </div>
       </div>
+      <HeldNotice model={selectedNode} held={held} onReleased={onReleased} />
+      {used?.uses.length > 0 && (
+        <>
+          <div style={styles.lineagePanelLabel}>Used by</div>
+          <div style={{ ...styles.lineagePanelBody, flex: "0 1 auto", padding: "4px 12px" }}><UseList uses={used.uses} onOpenFile={onOpenFile} /></div>
+        </>
+      )}
       <div style={styles.lineagePanelLabel}>Column Lineage</div>
       <div style={styles.lineagePanelBody}>
         {Object.keys(columnLineage.columns || {}).length === 0 && (

@@ -6,6 +6,7 @@ export type Route =
   | { page: "answer"; slug: string }
   | { page: "sources"; source: string | null }
   | { page: "settings" }
+  | { page: "new-password" }
   /** A figure put together by hand; `to` is the dashboard it goes on when it is saved. */
   | { page: "figure"; to: string | null }
   | { page: "dashboards" }
@@ -13,11 +14,18 @@ export type Route =
   | { page: "present"; id: string }
   | { page: "reports" }
   /** Without an id it is a new report. */
-  | { page: "report_setup"; id: string | null }
-  | { page: "report"; id: string }
+  | { page: "report_setup"; id: string | null; board?: string | null; period?: string | null }
+  /** `version` is one of the times it was prepared, when it is not the last. */
+  | { page: "report"; id: string; version?: number }
   | { page: "exports" }
   | { page: "export"; name: string }
   | { page: "connect" }
+  | { page: "data_use" }
+  /** What somebody without a login gets to see of an answer, a dashboard or a report, and the link to it. */
+  | { page: "share"; kind: "answer" | "dashboard" | "report"; about: string }
+  | { page: "links" }
+  /** What the company has decided for all its numbers. */
+  | { page: "rules" }
   | { page: "missing" };
 
 function decode(part: string): string | null {
@@ -35,6 +43,7 @@ export function matchRoute(pathname: string, search = ""): Route {
     return { page: "sources", source: new URLSearchParams(search).get("columns") };
   }
   if (parts.length === 1 && parts[0] === "settings") return { page: "settings" };
+  if (parts.length === 1 && parts[0] === "new-password") return { page: "new-password" };
   if (parts.length === 1 && parts[0] === "figure") return { page: "figure", to: new URLSearchParams(search).get("to") };
   if (parts.length === 1 && parts[0] === "d") return { page: "dashboards" };
   if (parts.length === 3 && parts[0] === "d" && parts[2] === "present") {
@@ -43,13 +52,24 @@ export function matchRoute(pathname: string, search = ""): Route {
   }
   if (parts[0] === "reports") {
     if (parts.length === 1) return { page: "reports" };
-    if (parts.length === 2 && parts[1] === "new") return { page: "report_setup", id: null };
+    const asked = new URLSearchParams(search);
+    if (parts.length === 2 && parts[1] === "new")
+      return { page: "report_setup", id: null, ...(asked.get("board") ? { board: asked.get("board"), period: asked.get("period") } : {}) };
     const id = decode(parts[1]);
-    if (id && parts.length === 2) return { page: "report", id };
+    const version = Number(asked.get("version")) || 0;
+    if (id && parts.length === 2) return { page: "report", id, ...(version > 0 ? { version } : {}) };
     if (id && parts.length === 3 && parts[2] === "edit") return { page: "report_setup", id };
     return { page: "missing" };
   }
   if (parts.length === 1 && parts[0] === "exports") return { page: "exports" };
+  if (parts.length === 1 && parts[0] === "data") return { page: "data_use" };
+  if (parts.length === 1 && parts[0] === "links") return { page: "links" };
+  if (parts.length === 1 && parts[0] === "rules") return { page: "rules" };
+  if (parts.length === 1 && parts[0] === "share") {
+    const asked = new URLSearchParams(search);
+    const kind = (["answer", "dashboard", "report"] as const).find((k) => asked.get(k));
+    return kind ? { page: "share", kind, about: asked.get(kind)! } : { page: "missing" };
+  }
   if (parts.length === 1 && parts[0] === "connect") return { page: "connect" };
   const value = parts.length === 2 ? decode(parts[1]) : null;
   if (value && parts[0] === "exports") return { page: "export", name: value };
@@ -126,11 +146,12 @@ if (typeof window !== "undefined")
     change(from, comeBack);
   });
 
-export function navigate(path: string, { replace = false, top = false } = {}) {
+/** `state` stays with the page in the browser's history, and is there again after a reload. */
+export function navigate(path: string, { replace = false, top = false, state = null }: { replace?: boolean; top?: boolean; state?: unknown } = {}) {
   const from = showing();
   left.set(from, window.scrollY);
-  if (replace) window.history.replaceState(null, "", path);
-  else window.history.pushState(null, "", path);
+  if (replace) window.history.replaceState(state, "", path);
+  else window.history.pushState(state, "", path);
   at = here();
   change(from, top ? () => window.scrollTo?.(0, 0) : undefined);
 }

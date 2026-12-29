@@ -1,11 +1,11 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import Link from "./Link";
 
 type Kind = "primary" | "secondary" | "quiet" | "danger";
 
 const look = (kind: Kind, small?: boolean) => `sv-btn sv-btn-${kind}${small ? " sv-btn-row" : ""}`;
 
-interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface Props extends ComponentProps<"button"> {
   kind?: Kind;
   /** The lower button that stands in a row or a line of text, not in the bar. */
   small?: boolean;

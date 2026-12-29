@@ -1,0 +1,173 @@
+"""The rows behind a number: newest first, every one within reach, and a balance as on a bank statement."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import duckdb
+import pytest
+
+from havn.engine.wizard import answers, behind
+
+SQL = ("SELECT posting_date, voucher, amount FROM gold.bank WHERE posting_date < CAST($period AS DATE) + INTERVAL 1 MONTH "
+       "ORDER BY posting_date, voucher")
+ADMIN = {"username": "a", "role": "admin"}
+
+
+@pytest.fixture
+def db():
+    conn = duckdb.connect()
+    conn.execute("CREATE SCHEMA gold")
+    # 1,200 days from 1 January 2024, one krone in a day, and 300 out on 10 March 2027.
+    conn.execute("CREATE TABLE gold.bank AS SELECT DATE '2024-01-01' + CAST(i AS INTEGER) AS posting_date, i AS voucher, "
+                 "CAST(1 AS DECIMAL(18,2)) AS amount FROM range(1200) t(i)")
+    conn.execute("INSERT INTO gold.bank VALUES (DATE '2027-03-10', 9999, -300)")
+    yield conn
+    conn.close()
+
+
+def answer(sql=SQL, **more):
+    return {"spec": {"grain": "month"}, "drill": {"sql": sql, "params": ["period"], "measure_column": "amount", "aggregate": "sum"}, **more}
+
+
+def read(conn, a, params=None, skip=0, locale="nb"):
+    def rows(sql, **kw):
+        return answers.read_rows(conn, sql, ADMIN, **kw)
+
+    return behind.read(rows, a, {"period": "2027-03-01"} if params is None else params, locale, skip=skip)
+
+
+def test_the_newest_come_first_and_every_row_is_counted_and_added_up(db):
+    got = read(db, answer())
+    assert got["row_count"] == 1187 and len(got["rows"]) == 500 and got["truncated"]
+    assert str(got["rows"][0][0])[:10] == "2027-03-31"
+    assert got["value"] == 1186 - 300
+    seen = [r[1] for r in got["rows"]]
+    while len(seen) < got["row_count"]:
+        seen += [r[1] for r in read(db, answer(), skip=len(seen))["rows"]]
+    assert len(seen) == len(set(seen)) == 1187
+
+
+def test_rows_of_one_day_do_not_come_twice_on_the_next_page(db):
+    db.execute("UPDATE gold.bank SET posting_date = DATE '2027-01-01'")
+    a = answer(SQL.replace(", voucher\"", "").replace("ORDER BY posting_date, voucher", "ORDER BY posting_date"))
+    seen = [r[1] for skip in (0, 500, 1000) for r in read(db, a, skip=skip)["rows"]]
+    assert len(seen) == len(set(seen)) == 1201
+
+
+def test_a_balance_says_what_it_was_before_the_month(db):
+    got = read(db, answer(balance=True))
+    assert got["opening"] == {"rows": 32, "text": (
+        "Før mars 2027 var saldoen 1\u00a0155,00. 32 rader i mars 2027 endret den med \u2212269,00, til 886,00.")}
+    assert all(str(r[0]) >= "2027-03" for r in got["rows"][:32]) and str(got["rows"][32][0]) < "2027-03"
+    # The first month there is has nothing before it, and what is no balance has no such line.
+    assert read(db, answer(balance=True), {"period": "2024-01-01"})["opening"] is None
+    assert read(db, answer())["opening"] is None
+
+
+@pytest.mark.parametrize("select, ending", [("SELECT", "ORDER BY posting_date"), ("SELECT", ""), ("SELECT DISTINCT", "ORDER BY posting_date")])
+def test_the_vouchers_of_one_day_stand_in_the_order_of_the_ledger(db, select, ending):
+    db.execute("CREATE TABLE gold.day AS SELECT DATE '2026-10-01' AS posting_date, n AS voucher_number, CAST(1 AS DECIMAL(18,2)) AS amount "
+               "FROM (VALUES ('3202-26'), ('3200-26'), ('999-26'), ('3201-26')) v(n)")
+    db.execute("INSERT INTO gold.day VALUES (DATE '2026-10-02', '1-26', 1)")
+    a = answer(f"{select} posting_date, amount, voucher_number FROM gold.day {ending}")
+    seen = [r[2].removesuffix("-26") for r in read(db, a, {})["rows"]]
+    # Text as text where the rows are made unique first, which leaves nothing to work out.
+    assert seen == (["1", "3202", "3201", "3200", "999"] if select == "SELECT" else ["1", "999", "3202", "3201", "3200"])
+
+
+def test_an_order_with_a_meaning_of_its_own_is_kept(db):
+    by_size = answer("SELECT voucher, posting_date, amount FROM gold.bank ORDER BY amount DESC, voucher")
+    assert [r[0] for r in read(db, by_size, {})["rows"][:2]] == [0, 1]
+    db.execute("CREATE TABLE gold.owed AS SELECT posting_date AS due_date, amount FROM gold.bank")
+    longest_due = answer("SELECT due_date, amount FROM gold.owed ORDER BY due_date")
+    assert str(read(db, longest_due, {})["rows"][0][0])[:10] == "2024-01-01"
+
+
+UNPAID = "SELECT invoice, due_date, amount_outstanding FROM gold.unpaid WHERE customer IS NOT DISTINCT FROM $customer ORDER BY due_date"
+
+
+@pytest.fixture
+def owed(db):
+    db.execute("CREATE TABLE gold.unpaid AS SELECT * FROM (VALUES "
+               "('A', 1, DATE '2026-10-31', 100.00), ('A', 2, DATE '2026-10-30', 10.00), ('A', 3, DATE '2026-10-01', 5.00), "
+               "('A', 4, DATE '2026-09-30', 7.00), ('A', 5, DATE '2025-08-15', 1000.50), ('A', 6, DATE '2026-11-20', 50.00), "
+               "('B', 7, DATE '2026-11-20', 50.00)) t(customer, invoice, due_date, amount_outstanding)")
+    return db
+
+
+def aged(conn, customer, locale="nb", **drill):
+    a = {"spec": {}, "drill": {"sql": UNPAID, "params": ["customer"], "measure_column": "amount_outstanding", "aggregate": "sum", **drill}}
+
+    def rows(sql, **kw):
+        return answers.read_rows(conn, sql, ADMIN, **kw)
+
+    return behind.read(rows, a, {"customer": customer}, locale, today=lambda: date(2026, 10, 31))["ages"]
+
+
+def test_how_old_the_unpaid_bills_are(owed):
+    assert aged(owed, "A") == ("Forbi forfallsdato per 31. oktober 2026: 1\u00a0022,50. 1 til 30 dager: 15,00, 31 til 60 dager: 7,00, "
+                               "over 90 dager: 1\u00a0000,50.")
+    assert aged(owed, "B", "en") == "Nothing is past its due date as of 31 October 2026."
+
+
+def test_paid_bills_have_no_age(owed):
+    paid = UNPAID.replace("amount_outstanding FROM", "amount_outstanding AS amount FROM")
+    assert aged(owed, "A", sql=paid, measure_column="amount") is None
+    assert aged(owed, "A", aggregate="avg") is None
+
+
+def test_the_age_is_counted_over_every_row_and_not_the_first_page(owed):
+    owed.execute("INSERT INTO gold.unpaid SELECT 'A', 100 + i, DATE '2026-10-01', 1 FROM range(600) t(i)")
+    assert "1 til 30 dager: 615,00" in aged(owed, "A")
+
+
+def test_a_number_has_the_rows_that_add_to_it():
+    sql = "SELECT day, voucher, october, september FROM gold.costs WHERE account = $account ORDER BY day DESC, voucher"
+    own = behind.its_own({"sql": sql, "measure_column": "september", "aggregate": "sum", "params": ["account"]})
+    conn = duckdb.connect()
+    conn.execute("CREATE SCHEMA gold")
+    conn.execute("CREATE TABLE gold.costs AS SELECT * FROM (VALUES (1, DATE '2026-09-02', 7, 0, 5), (1, DATE '2026-10-02', 8, 9, 0), "
+                 "(1, DATE '2026-09-20', 9, 0, 2)) t(account, day, voucher, october, september)")
+    assert [r[1] for r in conn.execute(own["sql"], {"account": 1}).fetchall()] == [9, 7]
+    # An average counts its zeros, and an order by something that is not shown cannot be kept.
+    assert behind.its_own({"sql": sql, "measure_column": "september", "aggregate": "avg"}) is None
+    assert behind.its_own({"sql": sql.replace("SELECT day, ", "SELECT "), "measure_column": "september", "aggregate": "sum"}) is None
+
+
+def test_every_number_with_rows_behind_it_opens_its_own():
+    a = {"spec": {"metrics": ["october", "september", "budget", "share"]}, "drill": {
+        "sql": "SELECT 1", "params": [], "measure_column": "o", "aggregate": "ratio", "denominator_column": "d", "scale": 100,
+        "also": [{"metric": "september", "measure_column": "s", "aggregate": "sum"},
+                 {"metric": "budget", "sql": "SELECT 2", "measure_column": "b", "aggregate": "sum"}]}}
+    assert answers.opens(a) == ["october", "september", "budget"] and answers.opens({**a, "drill": {}}) == []
+    got = answers.drill_of(a, "september")["drill"]
+    assert (got["sql"], got["measure_column"], got["denominator_column"], got["scale"]) == ("SELECT 1", "s", None, None)
+    assert answers.drill_of(a, "budget")["drill"]["sql"] == "SELECT 2" and answers.drill_of(a, "october") is a
+    with pytest.raises(KeyError):
+        answers.drill_of(a, "share")
+
+
+@pytest.mark.parametrize("sql, more, days", [
+    ("SELECT customer, invoice_date, amount FROM t WHERE amount > 1 AND customer = $customer", {}, [date(2026, 1, 5), date(2026, 3, 2)]),
+    ("SELECT customer, invoice_date, amount FROM t", {"balance": True}, None),
+    ("SELECT customer, invoice_date, paid_date, amount FROM t", {}, None),
+    ("SELECT customer, invoice_date, due_date, amount FROM t", {}, None),
+    ("SELECT customer, invoice_date, amount FROM t LIMIT 1", {}, None),
+])
+def test_a_number_without_a_date_is_of_the_days_of_the_rows_behind_it(sql, more, days):
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE t AS SELECT * FROM (VALUES ('A', DATE '2025-01-01', DATE '2025-02-01', DATE '2025-02-01', 1), "
+                 "('A', DATE '2026-01-05', DATE '2026-02-01', DATE '2026-02-01', 5), ('B', DATE '2026-03-01', NULL, DATE '2026-04-01', 7)) "
+                 "x(customer, invoice_date, paid_date, due_date, amount)")
+    answer = {"slug": "x", "drill": {"sql": sql, "aggregate": "sum"}, **more}
+    assert answers._held_behind(conn, answer, {"username": "local", "role": "admin"}) == days
+
+
+@pytest.mark.parametrize("moved, before, percent", [
+    (50, 100, 50.0), (-100, 100, -100.0), (900, 100, 900.0), (1000, 100, None), (5, 0, None), (5, -10, None), (-150, 100, None),
+])
+def test_percent_is_left_out_where_it_says_nothing(moved, before, percent):
+    from havn.engine.wizard.figures import percent_of
+
+    assert percent_of(moved, before) == percent

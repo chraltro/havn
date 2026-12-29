@@ -103,6 +103,43 @@ def csv_reader(conn: Any, path: str, header: bool = False) -> str:
     return f"read_csv({_text(path)}, auto_detect=true{more})"
 
 
+#: 196 000,00 and 1.250,5, and whole numbers beside them. Not 0123, which is a code.
+#: Letters outside ASCII are written as codes: a governed connection counts the bytes of a statement.
+_BETWEEN = r" \x{00a0}\x{202f}."
+_AMOUNT = rf"[-+\x{{2212}}]?(0|[1-9]\d*|[1-9]\d{{0,2}}([{_BETWEEN}]\d{{3}})+)(,\d+)?"
+
+
+def csv_rows(conn: Any, path: str, header: bool = False, text: tuple[str, ...] = ()) -> str:
+    """The query for a file, with amounts written the Norwegian way as numbers.
+
+    A column becomes numbers when every value in it is one and at least one has decimals after a comma. ``1,234``
+    can be a thousand or a bit over one, so a column where every comma has three digits after it stays as text.
+    ``text`` are columns to leave as they are.
+    """
+    reader = csv_reader(conn, path, header)
+    kept = {c.lower() for c in text}
+    words = [name for name, *_ in conn.execute(f"SELECT * FROM {reader} LIMIT 0").description if name.lower() not in kept]
+    if not words:
+        return f"SELECT * FROM {reader}"
+
+    def quoted(name: str) -> str:
+        return '"' + name.replace('"', '""') + '"'
+
+    asked = ", ".join(
+        f"coalesce(any_value(typeof({q})) = 'VARCHAR', false) AND coalesce(bool_and(regexp_full_match(trim({t}), {_text(_AMOUNT)})), false) "
+        f"AND coalesce(bool_or(regexp_matches({t}, ',(\\d{{1,2}}|\\d{{4,}})\\s*$')), false) "
+        f"AND NOT coalesce(bool_or(regexp_matches({t}, '\\.') AND NOT regexp_matches({t}, ',')), false)"
+        for q, t in ((q, f"CAST({q} AS VARCHAR)") for q in map(quoted, words)))
+    are = conn.execute(f"SELECT {asked} FROM {reader}").fetchall()[0]
+    numbers = [quoted(name) for name, yes in zip(words, are) if yes]
+    if not numbers:
+        return f"SELECT * FROM {reader}"
+    made = ", ".join(
+        f"CAST(replace(regexp_replace(regexp_replace(trim({q}), '[{_BETWEEN}]', '', 'g'), '^\\x{{2212}}', '-'), ',', '.') AS DOUBLE) AS {q}"
+        for q in numbers)
+    return f"SELECT * REPLACE ({made}) FROM {reader}"
+
+
 def _encoding(conn: Any, path: str) -> str:
     """The option for a file that is not UTF-8: what Excel on Windows saves, or UTF-16."""
     latin = ", encoding='latin-1'"

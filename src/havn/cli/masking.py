@@ -10,9 +10,11 @@ from rich.table import Table
 
 from havn.masking_methods import MASKING_METHOD_NAMES
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
 
 
 @app.command("mask")
+@through_server()
 def mask(
     action: Annotated[str, typer.Argument(help="Action: list, add, or remove")],
     schema: Annotated[Optional[str], typer.Option("--schema", "-s", help="Schema name")] = None,
@@ -37,11 +39,13 @@ def mask(
         havn mask add --schema gold --table customers --column ssn --method partial --show-first 0 --show-last 4
         havn mask remove --id <policy-id>
     """
+    from havn.engine.audit import log_from_command_line
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.masking import (
         SIMPLE_VIEW,
         create_policy,
         delete_policy,
+        get_policy,
         ensure_masking_table,
         list_policies,
         missing_target,
@@ -109,6 +113,7 @@ def mask(
                     condition_column=condition_column,
                     condition_value=condition_value,
                 )
+                log_from_command_line(conn, "masking_policy_create", f"{schema}.{table}.{column}", f"method={method}")
                 console.print(f"[green]Policy created:[/green] {policy['id'][:8]}... "
                               f"({schema}.{table}.{column} -> {method})")
                 missing = missing_target(conn, schema, table, column)
@@ -122,7 +127,10 @@ def mask(
             if not policy_id:
                 console.print("[red]--id is required for 'remove'.[/red]")
                 raise typer.Exit(1)
+            before = get_policy(conn, policy_id)
             if delete_policy(conn, policy_id):
+                log_from_command_line(conn, "masking_policy_delete",
+                                      f"{before['schema_name']}.{before['table_name']}.{before['column_name']}", f"was {before['method']}")
                 console.print(f"[green]Policy {policy_id[:8]}... deleted.[/green]")
             else:
                 console.print(f"[red]Policy not found: {policy_id}[/red]")

@@ -22,8 +22,8 @@ afterEach(() => {
 });
 
 /** The whole view at `path`, against a server that answers with the recorded payloads. */
-async function visit(path: string, handler: Handler = () => ({ status: 404, body: {} }), config = CONFIG, auth = false) {
-  window.history.replaceState(null, "", path);
+async function visit(path: string, handler: Handler = () => ({ status: 404, body: {} }), config = CONFIG, auth = false, state: unknown = null) {
+  window.history.replaceState(state, "", path);
   const calls = serve((at, init) => {
     if (at === "GET /simple/config") return { body: config };
     if (at === "GET /auth/status") return { body: { auth_enabled: auth, needs_setup: false } };
@@ -75,14 +75,15 @@ describe("the first page", () => {
   });
 
   it("shows each answer as one figure with its check, linked to its page", async () => {
-    await visit("/simple", home());
+    const { user } = await visit("/simple", home());
     const link = await screen.findByRole("link", { name: "Omsetning per kunde per måned" });
     expect(link).toHaveAttribute("href", `/simple/a/${SLUG}`);
     const plate = link.closest("article")!;
     expect(plate).toHaveTextContent(/1.230.112 i november 2026/);
     expect(plate).toHaveTextContent(/Kontrollert, oppdatert/);
     expect(within(plate).getByRole("img", { name: /^omsetning/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ingeniørvisning" })).toHaveAttribute("href", "/");
+    await user.click(screen.getByRole("button", { name: "Meny" }));
+    expect(screen.getByRole("menuitem", { name: "Ingeniørvisning" })).toHaveAttribute("href", "/");
     expect(document.documentElement.lang).toBe("nb");
   });
 
@@ -91,7 +92,9 @@ describe("the first page", () => {
       at.startsWith("POST /wizard/sessions") ? { body: payload(at.endsWith("/answer") ? "plan_review" : "goal") } : home()(at, init),
     );
     await user.click(await screen.findByRole("button", { name: "Spør" }));
-    expect(screen.getByRole("textbox", { name: "Hva vil du vite?" })).toHaveFocus();
+    const field = screen.getByRole("textbox", { name: "Hva vil du vite?" });
+    expect(field).toHaveFocus();
+    expect(field).toHaveAccessibleDescription("Skriv et spørsmål først.");
     expect(calls.some((c) => c.at.startsWith("POST"))).toBe(false);
     await user.keyboard("Hvem betaler sent?{Enter}");
     await waitFor(() => expect(window.location.pathname).toMatch(/^\/simple\/new\//));
@@ -99,6 +102,12 @@ describe("the first page", () => {
       { kind: "new_question" },
       { action: "continue", values: { selected: [] }, text: "Hvem betaler sent?" },
     ]);
+  });
+
+  it("has the cursor in the field for somebody sent here to ask, and says when the password is somebody else's", async () => {
+    await visit("/simple?ask", home({ given_password: true }));
+    expect(await screen.findByRole("textbox", { name: "Hva vil du vite?" })).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Velg ditt eget" })).toHaveAttribute("href", "/simple/settings");
   });
 
   it("starts a ready question by its id", async () => {
@@ -136,10 +145,11 @@ describe("the first page", () => {
 
   it("switches to dark and back, and remembers it for the simple view alone", async () => {
     const { user } = await visit("/simple", home());
-    await user.click(await screen.findByRole("button", { name: "Mørk" }));
+    await user.click(await screen.findByRole("button", { name: "Meny" }));
+    await user.click(screen.getByRole("menuitem", { name: "Bytt til mørk" }));
     expect(localStorage.getItem("havn_simple_theme")).toBe("dark");
     expect(localStorage.getItem("havn_color_theme")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Lys" }));
+    await user.click(screen.getByRole("menuitem", { name: "Bytt til lys" }));
     expect(localStorage.getItem("havn_simple_theme")).toBe("light");
   });
 
@@ -148,7 +158,7 @@ describe("the first page", () => {
     await visit("/simple", home({ review: [{ id: "m1", title: "Møterapport", period, state: "draft", review: true, refresh_failed: true }] }));
     expect(await screen.findByText("Klar til gjennomgang. Nye data ble ikke hentet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Åpne" })).toHaveAttribute("href", "/simple/reports/m1");
-    expect(screen.getByRole("link", { name: "Møterapporter" })).toHaveAttribute("href", "/simple/reports");
+    expect(screen.getByRole("link", { name: "Rapporter" })).toHaveAttribute("href", "/simple/reports");
   });
 
   it("groups the links at the foot under what they are for", async () => {
@@ -158,9 +168,22 @@ describe("the first page", () => {
       within(within(more).getByRole("list", { name: group }))
         .getAllByRole("listitem")
         .map((item) => item.textContent);
-    expect(names("Del og eksporter")).toEqual(["Møterapporter", "Eksporter", "Power\u00a0BI, Excel og Tableau"]);
-    expect(names("Oppsett").slice(0, 2)).toEqual(["Innstillinger", "Mørk"]);
+    expect(names("Del og eksporter")).toEqual(["Eksporter", "Tallene i Excel"]);
+    // Without an account of its own nobody is kept out of the engineer view, and its link is in sight here, not only in the menu.
+    expect(names("Oppsett")).toEqual(["Innstillinger", "Ingeniørvisning"]);
     expect(within(more).getAllByRole("list")).toHaveLength(3);
+  });
+
+  it("lets an editor add a file, and shows an administrator what others have asked for", async () => {
+    await visit("/simple", home({ can_connect: false, can_upload: true, sources: [], answers: [], has_data: false }));
+    expect(await screen.findByRole("button", { name: "Koble til en datakilde" })).toBeInTheDocument();
+    expect(screen.getByText(/Last opp et regneark/)).toBeInTheDocument();
+    cleanup();
+    const asked = [{ id: "a1", at: "2026-12-10T06:00:00+00:00", name: "Samira", what: "Tripletex" }];
+    const { calls, user } = await visit("/simple", (at, init) => (at.startsWith("DELETE") ? { body: {} } : home({ asked })(at, init)));
+    expect(await screen.findByText(/Samira ber om at du kobler til Tripletex/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Fjern forespørselen om Tripletex" }));
+    expect(calls.map((c) => c.at)).toContain("DELETE /simple/asked/a1");
   });
 
   it("leaves out a group that has nothing in it", async () => {
@@ -176,7 +199,7 @@ describe("the first page", () => {
     await visit("/simple", home({ answers }));
     const plate = (await screen.findByRole("link", { name: "Omsetning per kunde per måned" })).closest("article")!;
     expect(plate).toHaveTextContent("Dette er driftsmarginen.");
-    expect(within(plate).getByRole("link", { name: "Les mer" })).toHaveAttribute("href", `/simple/a/${SLUG}`);
+    expect(within(plate).getAllByRole("link")[0]).toHaveAttribute("href", `/simple/a/${SLUG}`);
   });
 
   it("does not show a number that cannot be", async () => {
@@ -222,7 +245,7 @@ describe("the first page", () => {
   it("offers nothing a reader may not do", async () => {
     await visit("/simple", home({ can_ask: false, can_connect: false }));
     await screen.findByRole("link", { name: /Omsetning/ });
-    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Mørk"]);
+    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Meny"]);
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
@@ -253,7 +276,7 @@ describe("a wizard session", () => {
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     await user.click(await screen.findByRole("button", { name: "Omsetning per måned" }));
     expect(await screen.findByRole("heading", { name: "Omsetning per kunde per måned" })).toBeInTheDocument();
-    expect(seen).not.toContain("Lager en plan");
+    expect(seen).not.toContain("Regner ut svaret");
   });
 
   it("shows the progress screen when the work takes longer", async () => {
@@ -263,7 +286,7 @@ describe("a wizard session", () => {
       return { body: payload(step) };
     });
     await user.click(await screen.findByRole("button", { name: "Omsetning per måned" }));
-    expect(await screen.findByRole("heading", { name: "Lager en plan" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Regner ut svaret" })).toBeInTheDocument();
   });
 
   it("follows an answer that starts another session, in the address too", async () => {
@@ -313,18 +336,41 @@ describe("an answer", () => {
 
   it("deletes only after a second press, and goes to the first page", async () => {
     const { calls, user } = await visit(`/simple/a/${SLUG}`, (at, init) =>
-      at.startsWith("GET /simple/answers") ? answer() : at.startsWith("DELETE") ? { body: {} } : home()(at, init),
+      at.includes("/uses") ? { body: { dashboards: ["God jul"], reports: [], links: 0, tables: [], jobs: 0 } } : at.startsWith("GET /simple/answers") ? answer() : at.startsWith("DELETE") ? { body: {} } : home()(at, init),
     );
-    await user.click(await screen.findByRole("button", { name: "Slik er det regnet ut" }));
-    await user.click(screen.getByRole("button", { name: "Slett svaret" }));
+    await user.click(await screen.findByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Slett svaret" }));
+    expect(await screen.findByText(/God jul/)).toBeInTheDocument();
     expect(calls.some((c) => c.at.startsWith("DELETE"))).toBe(false);
     expect(screen.getByRole("button", { name: "Behold som det er" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("button", { name: "Slett svaret" })).toHaveFocus();
-    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Mer" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Slett svaret" }));
     await user.click(screen.getByRole("button", { name: "Slett svaret" }));
     await waitFor(() => expect(window.location.pathname).toBe("/simple"));
     expect(calls.map((c) => c.at)).toContain(`DELETE /simple/answers/${SLUG}`);
+  });
+
+  it("shows hidden values to an administrator who asks, on this page only and never in the file", async () => {
+    const stars = structuredClone(fixtures.answer.table);
+    const at = stars.columns.findIndex((c: any) => c.name === "customer_name");
+    const named = structuredClone(stars);
+    stars.columns[at].hidden = true;
+    for (const r of stars.rows) r[at] = "*** 3f9a1c2e";
+    const can = { ...fixtures.answer.can, reveal: true };
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (path, init) => {
+      if (!path.startsWith("GET /simple/answers")) return home()(path, init);
+      return answer({ hidden: ["Kunde"], can, table: path.includes("reveal=1") ? named : stars });
+    });
+    expect(await screen.findByText(/^Skjult: Kunde\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Vis tallene" }));
+    expect(screen.queryByText(named.rows[0][at])).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Vis skjulte verdier" }));
+    expect((await screen.findAllByText(named.rows[0][at])).length).toBeGreaterThan(0);
+    expect(calls.filter((c) => c.at.includes("reveal=1"))).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Skjul igjen" }));
+    expect(screen.queryByText(named.rows[0][at])).toBeNull();
   });
 
   it("follows an update to its end, then checks the new numbers", async () => {
@@ -357,7 +403,7 @@ describe("an answer", () => {
   it("shows the language model's text with who wrote it, in place of its own sentence", async () => {
     await visit(`/simple/a/${SLUG}`, () => answer({ explanation: TEXT }));
     expect(await screen.findByText(TEXT.text)).toHaveClass("sv-cap");
-    expect(screen.getByText(/^Skrevet av Claude/)).toBeInTheDocument();
+    expect(screen.getByText(/^Skrevet av kunstig intelligens \(Claude\)/)).toBeInTheDocument();
     expect(document.querySelectorAll(".sv-cap")).toHaveLength(1);
   });
 
@@ -372,6 +418,28 @@ describe("an answer", () => {
     expect(await screen.findByText(/skriver om tallene/)).toBeInTheDocument();
     expect(await screen.findByText(TEXT.text, {}, { timeout: 5000 })).toBeInTheDocument();
   }, 10_000);
+
+  it("lets the text be written where it stands, and leaves it alone after an update", async () => {
+    const mine = { text: "Ole Berg skylder mest, og har fått purring.", written_at: "2026-12-22T05:00:00+00:00", by: "Ingrid", own: true };
+    const can = { refresh: true, delete: true, rename: true };
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) =>
+      at.startsWith("PATCH") ? { body: {} } : answer({ can, explanation: calls.some((c) => c.at.startsWith("PATCH")) ? mine : TEXT }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Rediger teksten" }));
+    const field = screen.getByRole("textbox", { name: "Rediger teksten" });
+    expect(field).toHaveValue(TEXT.text);
+    await user.type(field, "{End} Han er purret.");
+    await user.click(screen.getByRole("button", { name: "Lagre teksten" }));
+    expect(await screen.findByText(mine.text)).toHaveClass("sv-cap");
+    expect(calls.find((c) => c.at.startsWith("PATCH"))!.body).toEqual({ text: `${TEXT.text} Han er purret.` });
+    expect(screen.getByText(/^Skrevet av Ingrid/)).toBeInTheDocument();
+    // The page's own sentence can be written over too.
+    cleanup();
+    await visit(`/simple/a/${SLUG}`, () => answer({ can }));
+    await user.click(await screen.findByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rediger teksten" }));
+    expect((screen.getByRole("textbox", { name: "Rediger teksten" }) as HTMLTextAreaElement).value).not.toBe("");
+  }, 15_000);
 
   it("says when no text came of it, and keeps its own sentence", async () => {
     const can = { refresh: true, delete: true, explain: true };
@@ -425,26 +493,52 @@ describe("an answer", () => {
       at.startsWith("PATCH") ? (ok ? { body: { title: "Salg" } } : { status: 403, body: { detail: "Ikke lov" } }) : answer(CAN),
     );
     const old = (await screen.findByRole("heading", { level: 1 })).textContent!;
-    await user.click(screen.getByRole("button", { name: "Gi nytt navn" }));
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Gi nytt navn" }));
     await user.keyboard("Feil{Escape}");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(old);
     expect(calls.some((c) => c.at.startsWith("PATCH"))).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Gi nytt navn" }));
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Gi nytt navn" }));
+    // The mark stands after the name, which one key does not wipe.
+    await user.keyboard("!");
+    expect(screen.getByLabelText("Navn på svaret")).toHaveValue(`${old}!`);
+    await user.clear(screen.getByLabelText("Navn på svaret"));
     await user.keyboard("Salg{Enter}");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Salg");
     expect(calls.filter((c) => c.at.startsWith("PATCH")).map((c) => c.body)).toEqual([{ title: "Salg" }]);
     ok = false;
-    await user.click(screen.getByRole("button", { name: "Gi nytt navn" }));
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Gi nytt navn" }));
+    await user.clear(screen.getByLabelText("Navn på svaret"));
     await user.keyboard("Annet{Enter}");
     expect(await screen.findByText("Navnet ble ikke lagret. Prøv igjen.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Salg");
+  });
+
+  it("is called what the tile that led to it is called, in its colours, and says its own name too", async () => {
+    const worn = { title: "Vår beste måned", colours: { seriesColors: { revenue: "#800020" } } };
+    await visit(`/simple/a/${SLUG}`, () => answer(CAN), CONFIG, false, { worn });
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Vår beste måned");
+    expect(screen.getByText(/^Svaret heter /)).toBeInTheDocument();
+  });
+
+  it("lets sending be the next thing to do once something is written", async () => {
+    const { user } = await visit(`/simple/a/${SLUG}`, (at) => (at.startsWith("GET /simple/dashboards") ? { body: { dashboards: [], answers: [], front: null, can: { change: true, build: true } } } : answer(CAN)));
+    const send = await screen.findByRole("button", { name: "Send" });
+    const add = await screen.findByRole("button", { name: "Legg til på dashbord" });
+    expect([send, add].map((b) => b.className.includes("primary"))).toEqual([false, true]);
+    await user.type(screen.getByLabelText("Spør videre eller endre"), "per år");
+    expect([send, add].map((b) => b.className.includes("primary"))).toEqual([true, false]);
   });
 
   it("offers neither to someone who may only read", async () => {
     await visit(`/simple/a/${SLUG}`, () => answer({ can: { refresh: false, delete: false, rename: false, ask: false } }));
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(screen.queryByLabelText("Spør videre eller endre")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Gi nytt navn" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Del" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Mer" }));
+    expect(screen.getAllByRole("menuitem").map((x) => x.textContent)).toEqual(["Skriv ut eller lagre som PDF"]);
   });
 
   it("has no chart when no period has a number", async () => {
@@ -471,12 +565,24 @@ describe("an answer", () => {
       { id: "control_b", label: "Lønn i hovedboken (konto 5000 til 5999)", status: "fail", detail: "Avviker med 10,00" },
     ];
     const { user } = await visit(`/simple/a/${SLUG}`, () => answer({ checks, against: ["regnskapet"] }));
-    const line = await screen.findByRole("button", { name: /Kontrollert mot regnskapet\. 1 av 2 kontroller stemmer\./ });
+    const line = await screen.findByRole("button", { name: /Kontrollert mot regnskapet\. 1 kontroll stemmer, 1 kontroll stemmer ikke\./ });
     expect(screen.getByText("Avviker med 10,00")).toBeInTheDocument();
     expect(screen.getByText("Lønn i hovedboken")).toBeInTheDocument();
     expect(screen.queryByText(/konto \d/)).toBeNull();
     await user.click(line);
     expect(screen.getByText("Salgsinntekter i hovedboken (konto 3000 til 3999)")).toBeInTheDocument();
+  });
+
+  it("says what is not checked, and never that it is, and does not count that there is an answer", async () => {
+    const checks = [
+      { id: "answer_runs", label: "Svaret er ikke tomt", status: "pass", detail: "20 rader" },
+      { id: "control_a", label: "Salg på ordrelinjene", status: "pass", detail: "Begge gir 10,00", left: "10,00" },
+      { id: "sources", label: "Alle kildene er kontrollert", status: "warn", detail: "ikke kontrollert mot Tripletex", left: null },
+    ];
+    await visit(`/simple/a/${SLUG}`, () => answer({ checks, against: ["nettbutikken"] }));
+    expect(await screen.findByText("Ikke kontrollert mot Tripletex")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Kontrollert mot nettbutikken\. 1 kontroll stemmer, 1 kontroll har en merknad\./ })).toBeInTheDocument();
+    expect(screen.queryByText(/Alle kildene er kontrollert|Svaret er ikke tomt/)).toBeNull();
   });
 
   it("does not vouch for a number that was updated after its last check", async () => {
@@ -486,6 +592,16 @@ describe("an answer", () => {
     expect(await screen.findByText("Ikke kontrollert etter siste oppdatering.")).toBeInTheDocument();
     await waitFor(() => expect(calls.some((c) => c.at.includes("/check"))).toBe(true));
     expect(screen.queryByText(/kontroller stemmer/)).toBeNull();
+  });
+
+  it("says when it was checked once somebody asked for it", async () => {
+    const { user } = await visit(`/simple/a/${SLUG}`, (at) =>
+      at.includes("/check") ? { body: { checked_at: "2026-12-22T12:59:00+00:00", checks: fixtures.answer.checks } } : answer({ stale: false }),
+    );
+    const press = await screen.findByRole("button", { name: "Kontroller på nytt" });
+    expect(screen.queryByText(/^Kontrollert \d/)).toBeNull();
+    await user.click(press);
+    expect(await screen.findByText(/^Kontrollert \d/)).toBeInTheDocument();
   });
 
   it("shows how a check went when its figures are not for this reader", async () => {
@@ -607,7 +723,7 @@ describe("a source that did not load", () => {
     );
     expect(await screen.findByText("Tripletex godtok ikke nøkkelen.")).toBeInTheDocument();
     const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label")).filter((n) => n?.includes("Tripletex"));
-    expect(names).toEqual(["Hent Tripletex nå", "Endre innloggingen til Tripletex", "Velg tabeller fra Tripletex", "Koble fra Tripletex"]);
+    expect(names).toEqual(["Gi Tripletex nytt navn", "Hent Tripletex nå", "Endre innloggingen til Tripletex", "Velg tabeller fra Tripletex", "Koble fra Tripletex"]);
     await user.click(screen.getByRole("button", { name: "Hent Tripletex nå" }));
     expect(calls.find((c) => c.at === "POST /wizard/sessions")!.body).toEqual({ kind: "load_source", locale: "nb", source: "tripletex" });
   });
@@ -624,6 +740,79 @@ describe("settings", () => {
   const at = (settings: unknown, invite?: Handler): Handler => (url, init) =>
     url === "GET /simple/settings" ? { body: settings } : url.startsWith("POST /simple/people") && invite ? invite(url, init) : home()(url, init);
 
+  const RULES = {
+    words: [{ word: "Forfalt", means: "Ikke betalt 14 dager etter forfall" }],
+    groups: [{ name: "Personalkostnader", accounts: "5000-5999" }],
+    accounts: [{ number: 3000, name: "Salgsinntekt" }, { number: 5000, name: "Lønn" }, { number: 5400, name: "Arbeidsgiveravgift" }],
+    can_change: true,
+    can_manage: true,
+    house: { smallest_group: 5, plan_first: false, week_starts: 0 },
+    other_weeks: [] as { slug: string; title: string }[],
+    locked: { month: null, by: null, at: null, months: ["2026-11", "2026-10"] },
+  };
+  const rules = (over = {}): Handler => (url, init) => (url.startsWith("GET /simple/rules") ? { body: { ...RULES, ...over } } : home()(url, init));
+
+  it("keeps the company's own rules, and says at the line what is wrong with one", async () => {
+    let wrong = true;
+    const { calls, user } = await visit("/simple/rules", (url, init) => {
+      if (!url.startsWith("PUT /simple/rules")) return rules()(url, init);
+      const { words, groups } = JSON.parse(String(init?.body));
+      return wrong ? { status: 400, body: { field_errors: { "groups.1.accounts": "Konto 5400 er også i Personalkostnader. Den kan bare være ett sted." } } } : { body: { words, groups } };
+    });
+    await user.click(await screen.findByRole("button", { name: "2 kontoer i regnskapet" }));
+    expect(screen.getByText("5400 Arbeidsgiveravgift")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kontoer uten gruppe: 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lagre" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Legg til en gruppe" }));
+    await user.type(screen.getAllByLabelText("Gruppe")[1], "Avgifter");
+    await user.type(screen.getAllByLabelText("Kontoer")[1], "5400");
+    await user.click(screen.getByRole("button", { name: "Lagre" }));
+    expect(await screen.findByText(/Konto 5400 er også i/)).toBeInTheDocument();
+    wrong = false;
+    await user.click(screen.getByRole("button", { name: "Ta bort Avgifter" }));
+    await user.click(screen.getByRole("button", { name: "Ta bort Forfalt" }));
+    await user.click(screen.getByRole("button", { name: "Lagre" }));
+    expect(await screen.findByText(/Reglene gjelder fra neste spørsmål/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.at.startsWith("PUT")).pop()!.body).toEqual({ words: [], groups: RULES.groups });
+  });
+
+  it("lets everybody read the rules, and only those who may change answers change them", async () => {
+    await visit("/simple/rules", rules({ can_change: false, can_manage: false }));
+    expect(await screen.findByText("Ikke betalt 14 dager etter forfall")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText("Låste måneder")).toBeNull();
+  });
+
+  it("lets the week begin on another day, and names the answers that do not follow", async () => {
+    let starts = 0;
+    const { calls, user } = await visit("/simple/rules", (url, init) => {
+      if (url.startsWith("PUT /simple/settings/house")) starts = JSON.parse(String(init?.body)).week_starts;
+      return url.startsWith("PUT")
+        ? { body: { week_starts: starts } }
+        : rules({ house: { ...RULES.house, week_starts: starts }, other_weeks: starts ? [{ slug: "best", title: "Ukens bestselger" }] : [] })(url, init);
+    });
+    const field = await screen.findByLabelText("Uken begynner på");
+    expect(within(field).getAllByRole("option").map((o) => o.textContent)[0]).toBe("mandag");
+    await user.selectOptions(field, "lørdag");
+    expect(await screen.findByRole("link", { name: "Ukens bestselger" })).toHaveAttribute("href", "/simple/a/best");
+    expect(calls.find((c) => c.at.startsWith("PUT"))!.body).toEqual({ week_starts: 5 });
+  });
+
+  it("locks months, and says what opening them does", async () => {
+    const { calls, user } = await visit("/simple/rules", (url, init) => {
+      if (!url.startsWith("PUT /simple/settings/locked")) return rules()(url, init);
+      return { body: { ...RULES.locked, ...JSON.parse(String(init?.body)), by: "ingrid", at: "2026-12-10T06:00:00" } };
+    });
+    const field = await screen.findByLabelText("Lås til og med");
+    await user.selectOptions(field, "2026-10");
+    await user.click(screen.getByRole("button", { name: "Lås til og med oktober 2026" }));
+    expect(await screen.findByText("Lagret. Det gjelder for alle.")).toBeInTheDocument();
+    await user.selectOptions(field, "none");
+    expect(screen.getByText(/får tallene slik de er i regnskapet nå/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Lås opp" }));
+    await waitFor(() => expect(calls.filter((c) => c.at.startsWith("PUT")).map((c) => c.body)).toEqual([{ month: "2026-10" }, { month: null }]));
+  });
+
   it("changes the language for this browser alone", async () => {
     const { user } = await visit("/simple/settings", at({ can_manage: false }));
     await user.selectOptions(await screen.findByLabelText("Språk"), "en");
@@ -631,6 +820,76 @@ describe("settings", () => {
     expect(document.documentElement.lang).toBe("en");
     expect(localStorage.getItem("havn_simple_locale")).toBe("en");
     expect(screen.queryByRole("heading", { name: "People" })).toBeNull();
+  });
+
+  it("shows a number havn chose until somebody takes it away", async () => {
+    const number = { from: "shop", start: "2026-12-26", end: "2026-12-27", value: 43210.4, unit: "kr", yesterday: true };
+    const { calls, user } = await visit("/simple", (url, init) =>
+      url.startsWith("DELETE") ? { body: { status: "ok" } } : home({ answers: [], first_number: number })(url, init),
+    );
+    expect(await screen.findByRole("heading", { name: "Salg i nettbutikken i går" })).toBeInTheDocument();
+    expect(screen.getByText(/^43\s210/)).toHaveTextContent(/^43\s210 kr$/);
+    expect(screen.getByText(/2026, uten mva$/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ta bort" }));
+    await waitFor(() => expect(screen.queryByText("Salg i nettbutikken i går")).toBeNull());
+    expect(calls.some((c) => c.at.startsWith("DELETE /simple/first-number"))).toBe(true);
+  });
+
+  it("shows an answer that is a table as its names and numbers", async () => {
+    const first = (await home()("GET /simple/home", undefined as never)) as { body: { answers: Record<string, unknown>[] } };
+    const card = {
+      ...first.body.answers[0],
+      title: "Dette taper vi på",
+      chart: { type: "table" },
+      headline: { ...(first.body.answers[0].headline as object), metric: "loss", grain: null, period: null, value: 200, unit: "kr", picture: null, lead: { label: "Drill", value: 120 },
+        said: "2 går i minus: Drill og Lim.", said_short: "2 går i minus." },
+      preview: { columns: ["product", "loss"], rows: [["Drill", 120], ["Lim", 80]] },
+    };
+    await visit("/simple", home({ answers: [card] }));
+    const list = await screen.findByRole("table", { name: "Dette taper vi på" });
+    expect(within(list).getAllByRole("row").map((r) => r.textContent!.replace(/\s/g, " "))).toEqual(["Drill120 kr", "Lim80 kr"]);
+    expect(screen.getByText("2 går i minus.")).toBeInTheDocument();
+  });
+
+  it("follows that very number without a question, and shows it beside the answers", async () => {
+    const number = { from: "shop", start: "2026-12-26", end: "2026-12-27", value: 43210.4, unit: "kr", yesterday: true };
+    let followed = false;
+    const { calls, user } = await visit("/simple", (url, init) => {
+      if (url.startsWith("POST /simple/first-number")) {
+        followed = true;
+        return { body: { slug: "salg-per-dag" } };
+      }
+      return home({ first_number: followed ? null : number })(url, init);
+    });
+    await user.click(await screen.findByRole("button", { name: "Følg dette tallet" }));
+    await waitFor(() => expect(screen.queryByText("Salg i nettbutikken i går")).toBeNull());
+    expect(calls.filter((c) => c.at.startsWith("POST")).map((c) => c.at.split("?")[0])).toEqual(["POST /simple/first-number"]);
+  });
+
+  it("lets an administrator have every plan first", async () => {
+    const { calls, user } = await visit("/simple/rules", (url, init) =>
+      url.startsWith("PUT /simple/settings/house") ? { body: { smallest_group: 5, plan_first: true } } : rules()(url, init),
+    );
+    const field = await screen.findByLabelText(/Vis planen/);
+    expect(field).toHaveValue("beside");
+    await user.selectOptions(field, "before");
+    expect(await screen.findByText("Lagret. Det gjelder for alle.")).toBeInTheDocument();
+    expect(field).toHaveValue("before");
+    expect(calls.find((c) => c.at.startsWith("PUT"))!.body).toEqual({ plan_first: true });
+  });
+
+  it("keeps the smallest group that is shown, and offers to save only a new one", async () => {
+    const { calls, user } = await visit("/simple/rules", (url, init) =>
+      url.startsWith("PUT /simple/settings/house") ? { body: { smallest_group: 3 } } : rules()(url, init),
+    );
+    const field = await screen.findByLabelText(/Minste gruppe som vises/);
+    expect(screen.queryByRole("button", { name: "Lagre" })).toBeNull();
+    await user.clear(field);
+    await user.type(field, "3");
+    await user.click(screen.getByRole("button", { name: "Lagre" }));
+    expect(await screen.findByText("Lagret. Det gjelder for alle.")).toBeInTheDocument();
+    expect(calls.find((c) => c.at.startsWith("PUT"))!.body).toEqual({ smallest_group: 3 });
+    expect(screen.queryByRole("button", { name: "Lagre" })).toBeNull();
   });
 
   it("invites a person, and shows the password once", async () => {
@@ -641,6 +900,38 @@ describe("settings", () => {
     await user.click(screen.getByRole("button", { name: "Lag innlogging" }));
     expect(await screen.findByLabelText("Passord")).toHaveValue("abcd-efgh-jkmn-pqrs");
     expect(calls.find((c) => c.at.startsWith("POST /simple/people"))!.body).toEqual({ name: "", username: "ola", may: "ask", simple_only: true });
+  });
+
+  it("changes what somebody else may do", async () => {
+    const people = [...SETTINGS.people, { username: "ola", name: "Ola", may: "ask", simple_only: true }];
+    const { calls, user } = await visit("/simple/settings", (url, init) =>
+      url === "PUT /simple/people/ola" ? { body: { status: "updated" } } : at({ ...SETTINGS, people })(url, init));
+    await user.click(await screen.findByRole("button", { name: "Hva kan Ola gjøre?" }));
+    await user.selectOptions(screen.getByLabelText("Hva kan Ola gjøre?"), "see");
+    expect(await screen.findByText("Endret. Det gjelder fra nå.")).toBeInTheDocument();
+    expect(calls.find((c) => c.at === "PUT /simple/people/ola")!.body).toEqual({ may: "see" });
+  });
+
+  it("takes away somebody's login after a question", async () => {
+    const people = [...SETTINGS.people, { username: "ola", name: "Ola", may: "ask", simple_only: true }];
+    const { calls, user } = await visit("/simple/settings", (url, init) =>
+      url === "DELETE /simple/people/ola" ? { body: { status: "deleted" } } : at({ ...SETTINGS, people })(url, init));
+    await user.click(await screen.findByRole("button", { name: "Hva kan Ola gjøre?" }));
+    await user.click(screen.getByRole("button", { name: "Ta bort innloggingen til Ola" }));
+    expect(screen.getByText(/kan ikke logge inn lenger/)).toBeInTheDocument();
+    expect(calls.some((c) => c.at.startsWith("DELETE"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Ta bort" }));
+    expect(calls.some((c) => c.at === "DELETE /simple/people/ola")).toBe(true);
+  });
+
+  it("says what is missing before a password or a login is made", async () => {
+    const { calls, user } = await visit("/simple/settings", at(SETTINGS));
+    await user.click(await screen.findByRole("button", { name: "Lagre nytt passord" }));
+    expect(screen.getByText("Skriv passordet du har nå.")).toBeInTheDocument();
+    expect(screen.getByText("Skriv det nye passordet.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Lag innlogging" }));
+    expect(screen.getByText("Skriv et brukernavn.")).toBeInTheDocument();
+    expect(calls.some((c) => c.at.startsWith("PUT") || c.at.startsWith("POST"))).toBe(false);
   });
 
   it("changes your own password", async () => {
@@ -690,7 +981,7 @@ describe("the shell", () => {
     expect(await screen.findByRole("form", { name: "Logg inn" })).toBeInTheDocument();
   });
 
-  it("signs out from the settings, and asks for the sign-in again", async () => {
+  it("signs out from the menu, and asks for the sign-in again", async () => {
     localStorage.setItem("havn_token", "t");
     const { user } = await visit(
       "/simple/settings",
@@ -703,22 +994,24 @@ describe("the shell", () => {
       CONFIG,
       true,
     );
-    await user.click(await screen.findByRole("button", { name: "Logg ut Kari Nordmann" }));
+    await user.click(await screen.findByRole("button", { name: "Kari Nordmann" }));
+    expect(screen.getByRole("menu")).toHaveTextContent("Kan koble til datakilder og invitere andre");
+    await user.click(screen.getByRole("menuitem", { name: "Logg ut" }));
     expect(await screen.findByRole("form", { name: /Logg inn|Sign in/ })).toBeInTheDocument();
     expect(localStorage.getItem("havn_token")).toBeNull();
     expect(window.location.pathname).toBe("/simple");
   });
 
   it("has no sign-out where nobody signs in", async () => {
-    await visit("/simple/settings", (at) => (at === "GET /simple/settings" ? { body: { can_manage: false } } : { status: 404, body: {} }));
-    await screen.findByRole("heading", { name: "Innstillinger" });
-    expect(screen.queryByRole("button", { name: /^Logg ut/ })).toBeNull();
+    const { user } = await visit("/simple/settings", (at) => (at === "GET /simple/settings" ? { body: { can_manage: false } } : { status: 404, body: {} }));
+    await user.click(await screen.findByRole("button", { name: "Meny" }));
+    expect(screen.queryByRole("menuitem", { name: /^Logg ut/ })).toBeNull();
   });
 
   it("links to the engineer view only for an account that may open it", async () => {
     const as = async (attributes: Record<string, unknown>) => {
       localStorage.setItem("havn_token", "t");
-      const { calls } = await visit(
+      const { calls, user } = await visit(
         "/simple",
         (at, init) => (at === "GET /auth/me" ? { body: { username: "kari", role: "admin", attributes } } : home()(at, init)),
         CONFIG,
@@ -727,15 +1020,48 @@ describe("the shell", () => {
       await screen.findByRole("link", { name: /Omsetning per kunde per måned/ });
       // Asked once, when the page opened: the shell reads what the sign-in check was told.
       expect(calls.filter((c) => c.at === "GET /auth/me")).toHaveLength(1);
+      await user.click(screen.getByRole("button", { name: "kari" }));
     };
     await as({ region: "nord" });
-    expect(await screen.findByRole("link", { name: "Ingeniørvisning" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Ingeniørvisning" })).toBeInTheDocument();
     expect(localStorage.getItem("havn_view")).toBeNull();
     cleanup();
     vi.resetModules();
     await as({ simple_only: true });
     await waitFor(() => expect(localStorage.getItem("havn_view")).toBe("simple"));
-    expect(screen.queryByRole("link", { name: "Ingeniørvisning" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Ingeniørvisning" })).toBeNull();
+  });
+
+  it("follows the device until somebody has chosen, and says when the device decides the colours", async () => {
+    const asks = (on: string) => (query: string) => ({ matches: query.includes(on), addEventListener: () => {}, removeEventListener: () => {} });
+    vi.stubGlobal("matchMedia", asks("prefers-color-scheme: dark"));
+    const { user } = await visit("/simple", home());
+    await user.click(await screen.findByRole("button", { name: "Meny" }));
+    expect(screen.getByRole("menuitem", { name: "Bytt til lys" })).toBeInTheDocument();
+    cleanup();
+    vi.resetModules();
+    vi.stubGlobal("matchMedia", asks("forced-colors"));
+    const again = await visit("/simple/settings", (at) => (at === "GET /simple/settings" ? { body: { can_manage: false } } : { status: 404, body: {} }));
+    expect(await screen.findByText(/Enheten har høy kontrast på/)).toBeInTheDocument();
+    await again.user.click(screen.getByRole("button", { name: "Meny" }));
+    expect(screen.queryByRole("menuitem", { name: /^Bytt til/ })).toBeNull();
+  });
+
+  it("slides the bars away for somebody reading downwards, and back", async () => {
+    await visit("/simple", home());
+    const page = (await screen.findByRole("banner")).parentElement!;
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
+    const to = (y: number) => {
+      Object.defineProperty(window, "scrollY", { configurable: true, value: y });
+      window.dispatchEvent(new Event("scroll"));
+    };
+    to(300);
+    expect(page).toHaveAttribute("data-away");
+    to(200);
+    expect(page).not.toHaveAttribute("data-away");
+    to(4990);
+    expect(page).not.toHaveAttribute("data-away");
+    to(0);
   });
 
   it("keeps what the page asked for while it opened, and forgets it when the sign-in ends", async () => {

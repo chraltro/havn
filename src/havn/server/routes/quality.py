@@ -7,6 +7,7 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.clock import stamp
 from havn.server.deps import (
     PageLimit,
     DbConn,
@@ -14,6 +15,7 @@ from havn.server.deps import (
     DETAILS_KEPT_BACK,
     _counts_withheld,
     _checks_without_details,
+    _clear_config_cache,
     _details_withheld,
     _discover_models_cached,
     _get_config,
@@ -22,6 +24,7 @@ from havn.server.deps import (
     _is_governed,
     _require_permission,
     ensure_meta_table,
+    log_audit_shared,
 )
 
 router = APIRouter()
@@ -34,6 +37,16 @@ class TestAlertRequest(BaseModel):
     channel: str = Field(..., pattern=r"^(slack|webhook|log)$")
     slack_webhook_url: str | None = None
     webhook_url: str | None = None
+
+
+class AlertSettings(BaseModel):
+    """What is left out stays as it is. An empty address takes the channel away."""
+
+    slack_webhook_url: str | None = Field(None, max_length=2000)
+    webhook_url: str | None = Field(None, max_length=2000)
+    on_success: bool | None = None
+    on_failure: bool | None = None
+    on_assertion_failure: bool | None = None
 
 
 class AnomalyConfigUpdate(BaseModel):
@@ -67,8 +80,6 @@ def get_freshness(
     ensure_meta_table(conn)
     transform_dir = None
     if include_sources:
-        from havn.server.routes.models import _get_project_dir
-
         transform_dir = _get_project_dir() / "transform"
     found = check_freshness(
         conn,
@@ -76,6 +87,7 @@ def get_freshness(
         include_sources=include_sources,
         source_min_rows=source_min_rows,
         transform_dir=transform_dir,
+        project_dir=_get_project_dir(),
     )
     # Counted over every row, and the newest load time is that of rows this reader may not be shown.
     withheld = _counts_withheld(user, conn)
@@ -96,18 +108,22 @@ def get_freshness(
 def get_profiles(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """Get auto-computed profile stats for all models."""
     user = _require_permission(request, "read")
+    from havn.engine.transform.presence import presence
+
     ensure_meta_table(conn)
     rows = conn.execute(
         "SELECT model_path, row_count, column_count, null_percentages, distinct_counts, profiled_at "
         "FROM _havn.model_profiles ORDER BY model_path"
     ).fetchall()
+    there = presence(conn, _get_project_dir(), [r[0] for r in rows])
+    rows = [r for r in rows if r[0] in there]
     shown = _shown_profile(user, conn)
     return [
         {
             "model": r[0],
             "column_count": r[2],
             **shown(r[0], r[1], r[3], r[4]),
-            "profiled_at": str(r[5]) if r[5] else None,
+            "profiled_at": stamp(r[5]),
         }
         for r in rows
     ]
@@ -154,7 +170,7 @@ def get_profile(
         "model": row[0],
         "column_count": row[2],
         **_shown_profile(user, conn)(row[0], row[1], row[3], row[4]),
-        "profiled_at": str(row[5]) if row[5] else None,
+        "profiled_at": stamp(row[5]),
     }
 
 
@@ -176,21 +192,27 @@ def get_assertions(
     """
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
-    from havn.engine.transform.quality import current_assertion_results
+    from havn.engine.transform.quality import checks_not_run, current_assertion_results
 
     models = _discover_models_cached(_get_project_dir() / "transform")
+    not_run = checks_not_run(conn, models)
     rows = current_assertion_results(conn, models)
-    rows.sort(key=lambda r: r[5] or "", reverse=True)
+    ran = {(r[0], r[1]) for r in rows}
+    severity = {(m.full_name, e): s for m in models for e, s in m.assertion_specs}
+    rows += [(*key, None, None, severity.get(key, "error"), None) for key in not_run if key not in ran]
+    rows.sort(key=lambda r: str(r[5] or ""), reverse=True)
     noted = _details_withheld(user, conn)
     return [
         {
             "model": r[0],
             "expression": r[1],
-            "passed": r[2],
+            # Null for a check that says nothing about today's model, and ``not_run`` says why.
+            "passed": None if (r[0], r[1]) in not_run else r[2],
+            "not_run": not_run.get((r[0], r[1])),
             # Written from every row: "got 3 rows", or the values that were not expected.
             "detail": DETAILS_KEPT_BACK if r[3] and noted(r[0]) else r[3],
             "severity": r[4],
-            "checked_at": str(r[5]) if r[5] else None,
+            "checked_at": stamp(r[5]),
         }
         for r in rows[:limit]
     ]
@@ -220,7 +242,7 @@ def get_model_assertions(
             "expression": r[1],
             "passed": r[2],
             "detail": DETAILS_KEPT_BACK if r[3] and kept_back else r[3],
-            "checked_at": str(r[4]) if r[4] else None,
+            "checked_at": stamp(r[4]),
         }
         for r in rows
     ]
@@ -254,11 +276,93 @@ def get_alert_history(
             "target": r[2],
             "message": DETAILS_KEPT_BACK if governed and ("." not in str(r[2]) or noted(r[2])) else r[3],
             "status": r[4],
-            "sent_at": str(r[5]) if r[5] else None,
+            "sent_at": stamp(r[5]),
             "error": r[6],
         }
         for r in rows
     ]
+
+
+#: The secret an address is kept in. Whoever has the address can write to the channel.
+_ALERT_ADDRESS = {
+    "slack": ("slack_webhook_url", "ALERT_SLACK_WEBHOOK_URL"),
+    "webhook": ("webhook_url", "ALERT_WEBHOOK_URL"),
+}
+
+
+def _alert_settings(alerts) -> dict:
+    from urllib.parse import urlsplit
+
+    from havn.engine.pipeline_alerts import who_is_told
+
+    def host(address: str | None) -> str | None:
+        return (urlsplit(address).hostname or "an address that cannot be read") if address else None
+
+    return {
+        "told": who_is_told(alerts),
+        # The machine only: the rest of the address is as good as a password.
+        "addresses": {name: host(getattr(alerts, key)) for name, (key, _) in _ALERT_ADDRESS.items()},
+        "on_success": alerts.on_success,
+        "on_failure": alerts.on_failure,
+        "on_assertion_failure": alerts.on_assertion_failure,
+    }
+
+
+@router.get("/api/alerts/settings")
+def get_alert_settings(request: Request) -> dict:
+    """Who is told when a run fails, without the addresses."""
+    _require_permission(request, "read")
+    return _alert_settings(_get_config().alerts)
+
+
+@router.put("/api/alerts/settings")
+def put_alert_settings(request: Request, req: AlertSettings) -> dict:
+    """Save the channels and what is sent. An address goes to ``.env``, and project.yml refers to it."""
+    admin = _require_permission(request, "manage_secrets")
+    from urllib.parse import urlsplit
+
+    from havn import yamlio
+    from havn.engine.secrets import delete_secret, set_secret
+
+    given = {name: (getattr(req, key) or "").strip() for name, (key, _) in _ALERT_ADDRESS.items()
+             if getattr(req, key) is not None}
+    for name, address in given.items():
+        try:
+            parts = urlsplit(address)
+            fine = not address or (parts.scheme in ("http", "https") and parts.hostname)
+        except ValueError:
+            fine = False
+        if not fine:
+            raise HTTPException(400, f"The {name} address must begin with https://")
+    project_dir = _get_project_dir()
+    try:
+        with yamlio.edit_yaml(project_dir / "project.yml") as data:
+            alerts = yamlio.ensure_map(data, "alerts")
+            channels = alerts.get("channels")
+            for name, address in given.items():
+                key, secret = _ALERT_ADDRESS[name]
+                if address:
+                    set_secret(project_dir, secret, address)
+                    yamlio.set_value(alerts, key, f"${{{secret}}}")
+                    if channels and name not in channels:
+                        channels.append(name)
+                else:
+                    yamlio.delete_key(alerts, key)
+                    delete_secret(project_dir, secret)
+                    if channels and name in channels:
+                        channels.remove(name)
+            for key in ("on_success", "on_failure", "on_assertion_failure"):
+                if getattr(req, key) is not None:
+                    yamlio.set_value(alerts, key, getattr(req, key))
+            if not alerts:
+                yamlio.delete_key(data, "alerts")
+    except (yamlio.YamlLoadError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    _clear_config_cache()
+    log_audit_shared(user=admin["username"], action="config_change", resource="alerts",
+                     detail=", ".join(sorted(req.model_fields_set)),
+                     ip_address=request.client.host if request.client else None)
+    return _alert_settings(_get_config().alerts)
 
 
 @router.post("/api/alerts/test")
@@ -267,9 +371,11 @@ def test_alert(request: Request, req: TestAlertRequest) -> dict:
     _require_permission(request, "execute")
     from havn.engine.alerts import Alert, AlertConfig, send_alert
 
+    # Without an address, the one that is saved.
+    saved = _get_config().alerts
     config = AlertConfig(
-        slack_webhook_url=req.slack_webhook_url,
-        webhook_url=req.webhook_url,
+        slack_webhook_url=req.slack_webhook_url or saved.slack_webhook_url,
+        webhook_url=req.webhook_url or saved.webhook_url,
         channels=[req.channel],
     )
     alert = Alert(
@@ -436,7 +542,7 @@ def _shown_anomalies(user: dict, conn, rows: list[tuple]) -> list[dict]:
             "model": r[0],
             "metric": r[1],
             "direction": r[6],
-            "detected_at": str(r[8]) if r[8] else None,
+            "detected_at": stamp(r[8]),
             # Measured over every row and every value, the ones this reader is not shown too.
             **({"current_value": None, "mean_value": None, "stddev_value": None, "z_score": None,
                 "message": "The figures are kept back: a mask or a row policy applies to what you read of this table."}
@@ -459,6 +565,25 @@ def get_anomaly_config(request: Request) -> dict:
         "threshold": ad.threshold,
         "notify": ad.notify,
     }
+
+
+@router.get("/api/anomalies/watched")
+def get_watched_numbers(request: Request, conn: DbConnReadOnly) -> dict:
+    """What the watch on strange numbers looks at in each model, and what it leaves out."""
+    _require_permission(request, "read")
+    from havn.engine.anomaly import MIN_HISTORY
+    from havn.engine.transform.quality import summed_columns
+
+    ensure_meta_table(conn)
+    ad = _get_config().quality.anomaly_detection
+    builds = dict(conn.execute("SELECT model_path, count(*) FROM _havn.profile_history GROUP BY 1").fetchall())
+    models = []
+    for m in _discover_models_cached(_get_project_dir() / "transform"):
+        if m.full_name in builds:
+            summed, left_out = summed_columns(conn, m)
+            models.append({"model": m.full_name, "builds": builds[m.full_name], "summed": summed, "not_summed": left_out})
+    return {"enabled": ad.enabled, "lookback": ad.lookback, "threshold": ad.threshold,
+            "builds_needed": MIN_HISTORY + 1, "models": sorted(models, key=lambda m: m["model"])}
 
 
 @router.put("/api/anomalies/config")
@@ -524,7 +649,7 @@ def get_model_profile_history(
     ensure_meta_table(conn)
     rows = conn.execute(
         """
-        SELECT row_count, null_percentages, distinct_counts, profiled_at
+        SELECT row_count, null_percentages, distinct_counts, profiled_at, number_totals
         FROM _havn.profile_history
         WHERE model_path = ?
         ORDER BY profiled_at ASC
@@ -533,7 +658,9 @@ def get_model_profile_history(
         [model_name, limit],
     ).fetchall()
     shown = _shown_profile(user, conn)
+    governed = _governed_tables(user, conn)
     return [
-        {**shown(model_name, r[0], r[1], r[2]), "profiled_at": str(r[3]) if r[3] else None}
+        {**shown(model_name, r[0], r[1], r[2]), "profiled_at": stamp(r[3]),
+         "number_totals": json.loads(r[4]) if r[4] and not governed(model_name) else {}}
         for r in rows
     ]

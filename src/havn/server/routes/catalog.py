@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.config import ProjectConfigError, check_memory_limit
+from havn.clock import stamp
 from havn.engine.database import ensure_meta_table
 from havn.server.deps import (
     DbConn,
@@ -131,7 +132,7 @@ def check_sources_freshness(
                         f'SELECT MAX("{tbl.loaded_at_column}") FROM "{src.schema}"."{tbl.name}"'
                     ).fetchone()
                     if row and row[0]:
-                        last_loaded = str(row[0])
+                        last_loaded = stamp(row[0])
                 except Exception:
                     pass
             if not last_loaded:
@@ -142,7 +143,7 @@ def check_sources_freshness(
                         [full_name],
                     ).fetchone()
                     if row and row[0]:
-                        last_loaded = str(row[0])
+                        last_loaded = stamp(row[0])
                 except Exception:
                     pass
 
@@ -258,6 +259,44 @@ def update_database_config(request: Request, body: DatabaseConfigUpdate) -> dict
     _clear_config_cache()
 
     return {"status": "ok", "memory_limit": body.memory_limit, "threads": body.threads}
+
+
+@router.get("/api/config/currency")
+def get_currency(request: Request) -> dict:
+    """The currency amounts are shown in: ``set`` in project.yml, and ``used``, which is it or that of the accounts."""
+    _require_permission(request, "read")
+    from havn.engine.currency import project_currency
+
+    config = _get_config()
+    return {"set": config.currency, "used": project_currency(_get_project_dir(), config)}
+
+
+class CurrencyUpdate(BaseModel):
+    #: Empty takes the setting away.
+    currency: str = Field(default="", pattern=r"^\s*([A-Za-z]{3})?\s*$")
+
+
+@router.put("/api/config/currency")
+def update_currency(request: Request, body: CurrencyUpdate) -> dict:
+    """Write ``currency`` in project.yml."""
+    _require_permission(request, "write")
+    from havn import yamlio
+    from havn.server.deps import _clear_config_cache
+
+    path = _get_project_dir() / "project.yml"
+    if not path.exists():
+        raise HTTPException(404, "project.yml not found")
+    code = body.currency.strip().upper()
+    try:
+        with yamlio.edit_yaml(path) as raw:
+            if code:
+                yamlio.set_value(raw, "currency", code)
+            else:
+                yamlio.delete_key(raw, "currency")
+    except yamlio.YamlLoadError as e:
+        raise HTTPException(400, str(e)) from e
+    _clear_config_cache()
+    return get_currency(request)
 
 
 @router.get("/api/environment")
@@ -407,7 +446,7 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
                     "run_type": r[1],
                     "target": r[2],
                     "status": r[3],
-                    "started_at": str(r[4]) if r[4] else None,
+                    "started_at": stamp(r[4]),
                     "duration_ms": r[5],
                     "rows_affected": None if withheld(r[2]) else r[6],
                     "error": DETAILS_KEPT_BACK if r[7] and noted(r[2]) else r[7],

@@ -211,7 +211,7 @@ def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
     """Apply a rename to every file it touches, or to none of them."""
     user = _require_permission(request, "write")
     from havn.engine.rename import RenameError, apply_rename, plan_rename
-    from havn.server.routes.files import BatchFileWrite, check_write_conflicts
+    from havn.server.routes.files import BatchFileWrite, check_files_open, check_write_conflicts
 
     report, schemas = _report(req.model, req.column)
     try:
@@ -230,6 +230,7 @@ def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
         raise HTTPException(409, str(e))
 
     # Same conflict check the file editor uses, one entry per file.
+    check_files_open(user, [(project_dir / path).resolve() for path in contents])
     checks = [
         BatchFileWrite(
             path=path, content=body, expected_hash=req.hashes.get(path)

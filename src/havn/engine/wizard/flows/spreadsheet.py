@@ -28,6 +28,8 @@ CONNECTOR = "spreadsheet"
 UPLOADS_DIR = ".havn/wizard/uploads"
 PREVIEW_ROWS = 8
 HEADER_CHOICES = 10
+#: How many column names a line of text holds.
+MAX_NAMES = 16
 
 
 def _sources():
@@ -56,6 +58,8 @@ def check_can_upload(rt, session_id: str, user: dict) -> None:
     if s.kind != flow.kind:
         raise Conflict(s)
     flows._check_permissions(flow, user, s.locale)
+    if not flow.allowed(Ctx(rt, s, user), None):
+        raise flows.Forbidden(flows.t(flow.forbidden_key, s.locale))
     if s.state != "upload" or s.finished:
         raise Conflict(s)
 
@@ -214,10 +218,26 @@ def _book(path: Path) -> tuple[list[dict], list[str]]:
         header = reader.find_header(sheet)
         rows, _ = reader.body(sheet, header)
         if rows:
-            found.append({"sheet": sheet.sheet, "header": header, "rows": len(rows),
-                          "columns": [c["header"] for c in reader.find_columns(sheet, header)]})
+            columns = reader.find_columns(sheet, header)
+            found.append({"sheet": sheet.sheet, "header": header, "rows": len(rows), "left_out": _left_out(sheet, header),
+                          "columns": [c["header"] for c in columns], "found": [[c["at"], c["found"]] for c in columns]})
     there = {b["sheet"] for b in found}
     return found, [n for n in names if n not in there]
+
+
+def _left_out(sheet, header: int) -> dict:
+    """What of a sheet does not become rows: lines over the headers, empty rows, and a line of totals."""
+    from havn.connectors import spreadsheet_reader as reader
+
+    return {**reader.left_out(sheet, header), "totals": sheet.totals + int(reader.body(sheet, header)[1])}
+
+
+def _left_out_text(ctx: Ctx, counts: dict | None) -> str:
+    """``Utelatt: 1 tittellinje, 7 tomme rader og 1 sumrad.`` Empty when every row came along."""
+    said = [ctx.t(f"left_out.{k}", count=counts[k]) for k in ("above", "empty", "totals") if (counts or {}).get(k)]
+    if not said:
+        return ""
+    return " " + ctx.t("left_out.text", what=f" {ctx.t('left_out.and')} ".join([", ".join(said[:-1]), said[-1]] if said[:-1] else said))
 
 
 def _sheet_of(ctx: Ctx, part: dict):
@@ -235,22 +255,87 @@ def _read_part(ctx: Ctx, part: dict) -> dict:
     from havn.connectors import spreadsheet_reader as reader
 
     sheet, header = _sheet_of(ctx, part)
-    rows, total_left_out = reader.body(sheet, header)
+    rows, _ = reader.body(sheet, header)
     if not rows:
         raise reader.SheetError("no_rows", "no rows under the headers")
-    kinds = part.get("kinds") or {}
-    columns = reader.find_columns(sheet, header, kinds, misfits=True)
+    columns, private = _columns(ctx, part, sheet, header, misfits=True)
+    for c in columns:
+        c.update(reader.remarks(sheet, header, c))
+        if column_key(c) in private:
+            # What is covered in the table is not written out beside it either.
+            c["unread"] = {k: [{**u, "text": None} for u in v] for k, v in c["unread"].items()}
     shown = [[_plain(reader.convert(r[c["at"]] if c["at"] < len(r) else None, c)) for c in columns]
              for r in rows[:PREVIEW_ROWS]]
     # A file that replaces another is read the way the other one was confirmed.
     before = next((p for p in parts_of(_entry(ctx)) if p["table"] == part["table"]), {}).get("kinds") or {}
     return {
-        "header": header, "columns": columns, "rows": shown, "row_count": len(rows), "total_left_out": total_left_out,
-        "totals_left_out": sheet.totals,
+        "header": header, "columns": columns, "rows": shown, "row_count": len(rows),
+        "private": private, "left_out": _left_out_of(ctx, part, sheet, header),
+        "merged": sheet.merged, "merged_numbers": sheet.merged_numbers,
         "heads": [{"row": n, "text": ", ".join(reader.as_text(v) for v in r if v is not None)[:80]}
                   for n, r in zip(sheet.numbers[:HEADER_CHOICES], sheet.rows)],
         "missing": [k for k, v in before.items() if v != "skip" and k not in {column_key(c) for c in columns}],
     }
+
+
+def _left_out_of(ctx: Ctx, part: dict, sheet, header: int) -> dict:
+    """:func:`_left_out` of a part, of every sheet in it when they are several."""
+    if len(part["sheets"]) == 1:
+        return _left_out(sheet, header)
+    counts = [b.get("left_out") or {} for b in ctx.data.get("book") or [] if b["sheet"] in part["sheets"]]
+    return {k: sum(c.get(k, 0) for c in counts) for k in ("above", "empty", "totals")}
+
+
+def _columns(ctx: Ctx, part: dict, sheet, header: int, *, misfits: bool = False) -> tuple[list[dict], dict[str, str]]:
+    """The columns of a part, and the private ones among them with the reason, by :func:`column_key`.
+
+    Private is what neither the language model nor people see unless somebody says so. Numbers that say who a person is
+    are left out until somebody asks for them.
+    """
+    from havn.connectors import spreadsheet_reader as reader
+    from havn.connectors.spreadsheet import named
+    from havn.engine.ai.gate import birth_numbers
+
+    kinds = part.get("kinds") or {}
+    columns = reader.find_columns(sheet, header, kinds, misfits=misfits)
+    rows, _ = reader.body(sheet, header)
+    for c in columns:
+        c["birth"] = birth_numbers(c["header"] or "", [reader.as_text(r[c["at"]]) for r in rows[:500] if c["at"] < len(r) and r[c["at"]] is not None])
+        if c["birth"] and column_key(c) not in kinds:
+            c.update(kind="skip", sql="VARCHAR", style=None)
+    names = {c["name"]: column_key(c) for c in named(columns)}
+    told = ctx.data.setdefault("told", {})
+    told["\n".join(str(s) for s in part["sheets"])] = _detected(part["table"] or _table_word(ctx, part), named(columns), rows)
+    return columns, _private_among(told, "\n".join(str(s) for s in part["sheets"]), names)
+
+
+def _table_word(ctx: Ctx, part: dict) -> str:
+    from havn.connectors.spreadsheet_reader import identifier
+
+    return identifier(f"{ctx.data.get('label') or ''} {part['sheets'][0] or ''}", "file")
+
+
+def _detected(table: str, columns: list[dict], rows: list) -> dict:
+    """What the detectors that read a loaded table say of these rows, before anything is loaded."""
+    from havn.connectors import spreadsheet_reader as reader
+    from havn.engine.ai.gate import DETECT_VALUES, detect_columns
+    from havn.engine.wizard import warehouse
+
+    texts = [{**c, "kind": "text", "sql": "VARCHAR"} if c["kind"] == "skip" else c for c in columns]
+    with warehouse.aside(table, texts) as db:
+        reader.insert(db, f'main."{table}"', texts,
+                      [[reader.convert(r[c["at"]] if c["at"] < len(r) else None, c) for c in texts] for r in rows[:DETECT_VALUES]])
+        return {"table": table, "columns": detect_columns(db, "main", table)}
+
+
+def _private_among(told: dict, which: str, names: dict[str, str]) -> dict[str, str]:
+    from havn.engine.ai.gate import people_may_see, treated_alike
+
+    found = {k: [dict(c) for c in v["columns"]] for k, v in told.items()}
+    treated_alike(found)
+    reasons = {c["column"]: c["reason"] for c in found[which] if c["suggested"] == "hide"}
+    people = people_may_see(told[which]["table"], [c["column"] for c in found[which]], reasons)
+    return {names[c]: reason for c, reason in reasons.items() if c in names and c not in people}
 
 
 # ---------------------------------------------------------------------------
@@ -268,13 +353,46 @@ def parts_of(entry: dict) -> list[dict]:
              "kinds": entry.get("kinds") or {}, "sheets": [entry.get("sheet")], "headers": [entry.get("header")]}]
 
 
-def _alike(book: list[dict]) -> dict[tuple, list[str]]:
-    """Sheets that have the same headers, by those headers."""
-    out: dict[tuple, list[str]] = {}
+def _alike(book: list[dict]) -> list[list[dict]]:
+    """Groups of two or more sheets that hold the same list: the same headers, or nearly, over the same kinds of values."""
+    groups: list[list[dict]] = []
     for b in book:
-        if b["header"] and all(b["columns"]):
-            out.setdefault(tuple(b["columns"]), []).append(b["sheet"])
-    return {k: v for k, v in out.items() if len(v) > 1}
+        if not b["header"] or not all(b["columns"]):
+            continue
+        mates = next((g for g in groups if _same_list(g[0], b)), None)
+        if mates:
+            mates.append(b)
+        else:
+            groups.append([b])
+    return [g for g in groups if len(g) > 1]
+
+
+def _same_list(one: dict, other: dict) -> bool:
+    if one["columns"] == other["columns"]:
+        return True
+    if len(one["columns"]) < 2 or [f[0] for f in one.get("found") or []] != [f[0] for f in other.get("found") or [()]]:
+        return False
+    return all(_same_header(a, b) and x[1] == y[1] for a, b, x, y in zip(one["columns"], other["columns"], one["found"], other["found"]))
+
+
+def _same_header(one: str, other: str) -> bool:
+    """``Avdeling`` and ``Avd.``, ``Fravær`` and ``Fravær?``, ``Navn`` and ``Ansatt navn``."""
+    from havn.connectors.spreadsheet_reader import words
+
+    a, b = ([re.sub(r"nr$", "nummer", w) for w in words(h) if not w.isdigit()] for h in (one, other))
+    if {w for w in words(one) if w.isdigit()} != {w for w in words(other) if w.isdigit()}:
+        return False
+    return a == b or any(len(min(x, y, key=len)) >= 3 and (x.startswith(y) or y.startswith(x)) for x in a for y in b)
+
+
+def _differ(group: list[dict]) -> list[tuple[str, str]]:
+    """The headers of a group that are not written the same on every sheet, each with another way it is written."""
+    out = []
+    for at, header in enumerate(group[0]["columns"]):
+        other = next((b["columns"][at] for b in group[1:] if b["columns"][at] != header), None)
+        if other:
+            out.append((header, other))
+    return out
 
 
 def choose_sheets_step(ctx: Ctx) -> dict:
@@ -285,13 +403,17 @@ def choose_sheets_step(ctx: Ctx) -> dict:
     names = [b["sheet"] for b in book]
     selected = [n for n in ctx.data.get("sheets") or [] if n in names] or [n for n in names if n in recorded] or names
     options = [{"id": b["sheet"], "label": b["sheet"],
-                "description": ctx.t("choose_tables.rows", rows=num(b["rows"], ctx.locale)) + " " + _headers(ctx, b)} for b in book]
+                "description": ctx.t("choose_tables.rows", rows=num(b["rows"], ctx.locale)) + _left_out_text(ctx, b.get("left_out"))
+                + " " + ctx.t("choose_sheets.columns", columns=_headers(ctx, b))} for b in book]
     props: dict = {"options": options, "multiple": True, "selected": selected, "min": 1}
     alike = _alike(book)
     if alike:
         together = ctx.data.get("together", any(len(p["sheets"]) > 1 for p in before) if before else True)
-        props["toggle"] = {"name": "together", "label": ctx.t("choose_sheets.together"),
-                           "help": ctx.t("choose_sheets.together_help", sheets="; ".join(_few(v) for v in alike.values())), "value": together}
+        sheets, differ = "; ".join(_few([b["sheet"] for b in g]) for g in alike), [d for g in alike for d in _differ(g)]
+        written = "; ".join(f"{one} {ctx.t('left_out.and')} {other}" for one, other in differ[:3])
+        props["toggle"] = {"name": "together", "label": ctx.t("choose_sheets.alike" if differ else "choose_sheets.together"),
+                           "help": ctx.t("choose_sheets.alike_help", sheets=sheets, columns=written) if differ
+                           else ctx.t("choose_sheets.together_help", sheets=sheets), "value": together}
     return make_step(
         "choose_sheets", "choice", ctx.t("choose_sheets.title"),
         body=ctx.t("choose_sheets.left_out", sheets=", ".join(ctx.data["left_out"])) if ctx.data.get("left_out") else None,
@@ -300,7 +422,8 @@ def choose_sheets_step(ctx: Ctx) -> dict:
 
 def _headers(ctx: Ctx, b: dict) -> str:
     names = [c or ctx.t("preview.no_header", number=i + 1) for i, c in enumerate(b["columns"])]
-    return ", ".join(names[:6]) + (" …" if len(names) > 6 else "")
+    more = len(names) - MAX_NAMES
+    return ", ".join(names[:MAX_NAMES]) + (" " + ctx.t("choose_sheets.more", count=more) if more > 0 else "")
 
 
 def _few(names: list[str]) -> str:
@@ -319,8 +442,9 @@ def choose_sheets_handle(ctx: Ctx, answer: Answer) -> Go:
 def _parts(ctx: Ctx, chosen: list[str], together: bool) -> list[dict]:
     """The tables the chosen sheets become. One that was there before keeps its table and its choices."""
     book = {b["sheet"]: b for b in ctx.data["book"]}
+    ctx.data["told"] = {}
     groups: list[list[str]] = []
-    alike = {s: k for k, v in _alike(ctx.data["book"]).items() for s in v} if together else {}
+    alike = {b["sheet"]: i for i, g in enumerate(_alike(ctx.data["book"])) for b in g} if together else {}
     for name in [n for n in book if n in chosen]:
         mates = next((g for g in groups if name in alike and alike.get(g[0]) == alike[name]), None)
         if mates:
@@ -379,16 +503,20 @@ def preview_step(ctx: Ctx) -> dict:
         blocked = _somebody_reads(ctx, part["table"])
         notes.append({"tone": "problem" if blocked else "warn",
                       "text": ctx.t("preview.missing_used" if blocked else "preview.missing", columns=names)})
-    if found["total_left_out"]:
+    if (found.get("left_out") or {}).get("totals"):
         notes.append({"tone": "info", "text": ctx.t("preview.total_left_out")})
-    if found.get("totals_left_out"):
-        notes.append({"tone": "info", "text": ctx.t("preview.totals_left_out", count=found["totals_left_out"])})
+    if found.get("merged"):
+        notes.append({"tone": "info", "text": ctx.t("preview.merged", rows=found["merged"])})
+    if found.get("merged_numbers"):
+        notes.append({"tone": "info", "text": ctx.t("preview.merged_numbers", count=found["merged_numbers"])})
     if len(part["sheets"]) > 1:
         notes.append({"tone": "info", "text": ctx.t("preview.together", sheets=_few(part["sheets"]))})
     props = {
-        "columns": [{"name": _label(ctx, c), "type": c["sql"], "label": _label(ctx, c)} for c in found["columns"]],
+        "columns": [{"name": _label(ctx, c), "type": c["sql"], "label": _label(ctx, c),
+                     **({"private": True} if column_key(c) in (found.get("private") or {}) else {})} for c in found["columns"]],
         "rows": found["rows"], "row_count": found["row_count"], "truncated": False,
-        "choices": [{"key": column_key(c), "label": _label(ctx, c), "kind": c["kind"], "misfits": c["misfits"]}
+        "choices": [{"key": column_key(c), "label": _label(ctx, c), "kind": c["kind"], "misfits": c["misfits"],
+                     **{k: c[k] for k in ("birth", "filled", "unread", "ways", "hours", "without", "spellings") if c.get(k)}}
                     for c in found["columns"]],
         "kinds": [{"id": k, "label": ctx.t(f"preview.kind_{k}")} for k in ("text", "number", "date", "skip")],
         "notes": notes,
@@ -406,8 +534,10 @@ def preview_step(ctx: Ctx) -> dict:
     elif not blocked:
         actions.append(action("load", ctx.t("preview.load"), "primary"))
     title = ctx.t("preview.title") if len(parts) == 1 else ctx.t("preview.title_one_of", label=part["label"], at=at + 1, total=len(parts))
-    return make_step("preview", "table_preview", title,
-                     body=ctx.t("preview.body", rows=num(found["row_count"], ctx.locale)), props=props, actions=actions)
+    return {**make_step("preview", "table_preview", title,
+                        body=ctx.t("preview.found", rows=num(found["row_count"], ctx.locale)) + _left_out_text(ctx, found.get("left_out"))
+                        + " " + ctx.t("preview.look"), props=props, actions=actions),
+            "own_count": len(parts) > 1}
 
 
 def _somebody_reads(ctx: Ctx, table: str) -> bool:
@@ -472,7 +602,8 @@ def place(ctx: Ctx, handle: jobs.JobHandle) -> dict:
             first = len(parts) == 1 and not ctx.data.get("replacing")
             part["table"] = name if first else free_name(ctx, part["sheets"][0], f"{name[:60]}_", taken)
         sheet, header = _sheet_of(ctx, part)
-        columns = named([c for c in reader.find_columns(sheet, header, part["kinds"]) if c["kind"] != "skip"])
+        every, _ = _columns(ctx, part, sheet, header)
+        columns = _also(ctx, part, named([c for c in every if c["kind"] != "skip"]))
         part["found"] = columns
         part["columns"] = {c["name"]: _label(ctx, c) for c in columns}
         if len(part["sheets"]) > 1:
@@ -484,9 +615,21 @@ def place(ctx: Ctx, handle: jobs.JobHandle) -> dict:
         else:
             part["sheet_column"] = None
         # A column nobody was asked about is remembered too, so that a file without it is noticed.
-        part["kinds"] = {**{column_key(c): c["kind"] for c in columns}, **part["kinds"]}
+        part["kinds"] = {**{column_key(c): c["kind"] for c in every}, **part["kinds"]}
     ctx.data["tables"] = [p["table"] for p in parts]
     return config(ctx)
+
+
+def _also(ctx: Ctx, part: dict, columns: list[dict]) -> list[dict]:
+    """``columns`` with what each is called on the other sheets of the part, where that is something else."""
+    sheets = [b for b in ctx.data.get("book") or [] if b["sheet"] in part["sheets"]]
+    if len(sheets) > 1:
+        for c in columns:
+            at = [f[0] for f in sheets[0].get("found") or []].index(c["at"]) if c["header"] and sheets[0].get("found") else None
+            also = list(dict.fromkeys(b["columns"][at] for b in sheets[1:] if b["columns"][at] != c["header"])) if at is not None else []
+            if also:
+                c["also"] = also
+    return columns
 
 
 def config(ctx: Ctx) -> dict:
@@ -526,6 +669,10 @@ def free_name(ctx: Ctx, label: str, prefix: str = "", also: set | None = None) -
 
 def record(ctx: Ctx, entry: dict) -> dict:
     """What the wizard remembers about this spreadsheet beside what every source has."""
+    before = _sources().connections(ctx.rt.project_dir).get(ctx.data["connection"]) or {}
+    owner = before.get("added_by") if ctx.data.get("replacing") else str(ctx.user.get("username") or "")
+    if owner:
+        entry = {**entry, "added_by": owner}
     keep = ("table", "label", "sheets", "headers", "sheet_column", "columns", "kinds")
     return {**entry, "label": ctx.data["label"], "file": ctx.data["file"],
             "views": [f"bronze.{p['table']}" for p in ctx.data["parts"]],

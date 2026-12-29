@@ -9,7 +9,8 @@ import pytest
 
 from havn.engine.ai import providers
 from havn.engine.wizard import llm
-from havn.engine.wizard.config import provider_for, provider_name
+from havn.engine.ai.config import parse_ai_config
+from havn.engine.wizard.config import WizardConfigError, provider_for, provider_name
 from havn.engine.wizard.flows import WizardProblem
 
 
@@ -85,3 +86,25 @@ def test_not_installed_is_said_plainly(monkeypatch):
                  session=SimpleNamespace(locale="en", user="kari", id="ws_1"), conn=None, tier="router",
                  provider=lambda tier: provider_for(tier, project_with(None)))
     assert "Claude Code is not on the server" in str(e.value)
+
+
+def test_how_long_the_model_thinks_is_for_claude_code_only(monkeypatch, cli):
+    def asked(**wizard):
+        return provider_for("builder", SimpleNamespace(_raw={"ai": {"wizard": wizard}}))._command("/tmp")[0]
+
+    assert asked()[-2:] == ["--effort", "low"]
+    assert asked(builder_effort="High")[-2:] == ["--effort", "high"]
+    codex = provider_for("builder", SimpleNamespace(_raw={"ai": {"provider": "codex", "wizard": {"builder_effort": "high"}}}))
+    assert "--effort" not in codex._command("/tmp")[0]
+    with pytest.raises(WizardConfigError, match="builder_effort must be one of low, medium, high, xhigh, max, got 'fast'"):
+        asked(builder_effort="fast")
+    # havn ask is told nothing.
+    assert "--effort" not in providers.provider_from_config(parse_ai_config({"provider": "agent", "agent": "claude"}))._command("/tmp")[0]
+
+
+def test_a_claude_code_without_the_option_answers_all_the_same(monkeypatch, cli, tmp_path):
+    script = tmp_path / "old.py"
+    script.write_text("import sys\nif '--effort' in sys.argv:\n    sys.exit(\"error: unknown option '--effort'\")\nprint('{\"a\": 1}')\n")
+    monkeypatch.setattr("havn.engine.agents.base.resolve_cli_command", lambda cmd: [sys.executable, str(script), *cmd[1:]])
+    got = provider_for("router", SimpleNamespace(_raw={}))
+    assert got.complete_json(system="s", messages=[{"role": "user", "content": "m"}]) == {"a": 1}

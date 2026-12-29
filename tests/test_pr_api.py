@@ -620,3 +620,41 @@ def test_a_merged_change_still_lists_the_files_it_changed(client, project):
     merged = get_pr(project, pr["id"])
     assert merged.status == "merged" and merged.merge_commit
     assert pr_changed_files(project, merged) == ["transform/bronze/customers.sql"]
+
+
+def test_the_lines_of_a_change_can_be_read_commented_and_the_merge_undone(client, project):
+    _ignore_warehouse(project)
+    pr = _create_pr(client)
+    answer = client.get(f"/api/prs/{pr['id']}/diff").json()
+    assert answer["files"] == ["transform/bronze/customers.sql"]
+    [change] = answer["changes"]
+    assert (change["added"], change["removed"]) == (1, 1) and "+SELECT id, name FROM landing.customers" in change["patch"]
+
+    kept = client.post(f"/api/prs/{pr['id']}/ai-review", json={"text": "customers.sql:4: Where is email?", "author": "Claude"}).json()
+    assert [(c["file"], c["line"], c["body"], c["comment_type"]) for c in kept] == [
+        ("transform/bronze/customers.sql", 4, "Where is email?", "ai_review")]
+    assert "sales.sql:12" in client.get(f"/api/prs/{pr['id']}/review-prompt").text, "the agent is told how to name a line"
+
+    assert client.post(f"/api/prs/{pr['id']}/undo", json={}).status_code == 400
+    client.post(f"/api/prs/{pr['id']}/approve", json={"reviewer": "ingrid"})
+    assert client.post(f"/api/prs/{pr['id']}/merge", json={"user": "ingrid"}).status_code == 200
+    model = project / "transform" / "bronze" / "customers.sql"
+    assert "id, name" in model.read_text()
+    done = client.post(f"/api/prs/{pr['id']}/undo", json={"user": "ada"})
+    assert done.status_code == 200, done.text
+    assert "SELECT *" in model.read_text()
+    assert client.get(f"/api/prs/{pr['id']}").json()["undone_by"] == "ada"
+
+
+def test_a_commit_is_read_and_undone_through_the_api(client, project):
+    _ignore_warehouse(project)
+    (project / "new.sql").write_text("SELECT 1\n")
+    assert "SELECT 1" in client.get("/api/git/diff?file=new.sql").json()["diff"]
+    client.post("/api/git/stage", json={"files": ["new.sql"]})
+    assert client.get("/api/git/diff?file=new.sql&staged=true").json()["files"][0]["added"] == 1
+    made = client.post("/api/git/commit", json={"message": "New"}).json()["hash"]
+    assert [f["path"] for f in client.get(f"/api/git/commits/{made}").json()["files"]] == ["new.sql"]
+    assert client.get("/api/git/commits/deadbeef").status_code == 404
+    assert client.post("/api/git/undo", json={"commit": made}).json()["files"] == ["new.sql"]
+    assert not (project / "new.sql").exists()
+    assert client.post("/api/git/undo", json={"commit": made}).status_code == 400

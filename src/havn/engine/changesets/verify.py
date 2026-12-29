@@ -346,7 +346,7 @@ def _scratch_checks(
     overlay, files, config, report, timeout,
 ) -> None:
     from havn.engine.contracts import discover_contracts, evaluate_contract
-    from havn.engine.diff import diff_model, get_primary_key
+    from havn.engine.diff import diff_model, model_key
     from havn.engine.sql_rewrite import rewrite_table_refs
     from havn.engine.transform import resolve_query, run_assertions, substitute_batch_window
 
@@ -518,7 +518,7 @@ def _scratch_checks(
         d_errors = 0
         for name, relation in built.items():
             m = by_name[name]
-            pk = get_primary_key(m.sql, config, name)
+            pk = model_key(m, config)
             try:
                 d = diff_model(conn, f"SELECT * FROM {relation}", m.schema, m.name, primary_key=pk)
             except Exception as e:
@@ -541,6 +541,9 @@ def _scratch_checks(
                 "sample_added": d.sample_added[:SAMPLE_ROWS],
                 "sample_removed": d.sample_removed[:SAMPLE_ROWS],
                 "sample_modified": d.sample_modified[:SAMPLE_ROWS],
+                "sample_before": d.sample_before[:SAMPLE_ROWS],
+                "changed_columns": d.changed_columns,
+                "key_problem": d.key_problem,
                 "error": d.error,
             })
         for name in removed:

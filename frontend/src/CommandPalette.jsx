@@ -2,6 +2,9 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import FocusTrap from "./FocusTrap";
 import { useCan } from "./AuthContext";
 import { tabAllowed } from "./navigation";
+import { rankName } from "./searchRank";
+import Name, { FOLDS } from "./Name";
+import useNamedThings from "./useNamedThings";
 
 const MRU_KEY = "havn_palette_mru";
 const MAX_MRU = 20;
@@ -24,28 +27,6 @@ function addMRU(id) {
   localStorage.setItem(MRU_KEY, JSON.stringify(mru.slice(0, MAX_MRU)));
 }
 
-/**
- * Simple fuzzy match: checks if all characters of query appear in order in target.
- * Returns a score (lower is better) or -1 if no match.
- */
-function fuzzyMatch(query, target) {
-  const q = query.toLowerCase();
-  const t = target.toLowerCase();
-  let qi = 0;
-  let score = 0;
-  let lastIdx = -1;
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) {
-      // Bonus for consecutive matches
-      score += (ti === lastIdx + 1) ? 0 : (ti - (lastIdx + 1));
-      lastIdx = ti;
-      qi++;
-    }
-  }
-  if (qi < q.length) return -1;
-  return score;
-}
-
 /** Flatten file tree into a list of file paths */
 function flattenFiles(nodes) {
   const result = [];
@@ -57,12 +38,16 @@ function flattenFiles(nodes) {
   return result;
 }
 
-export default function CommandPalette({ isOpen, onClose, files, tables, streams, onOpenFile, onNavigate, onRunStream }) {
+export default function CommandPalette({ isOpen, onClose, files, tables, streams, onOpenFile, onSelectTable, onNavigate, onRunStream, onOpened }) {
   const can = useCan();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
   const listRef = useRef(null);
+
+  // The list is read again each time the palette opens, so that a file made a moment ago is in it.
+  const onOpenedRef = useRef(onOpened);
+  onOpenedRef.current = onOpened;
 
   // Reset on open, and put the caret in the search field. A single deferred
   // focus() was not enough: when the palette opened while the code editor had
@@ -71,6 +56,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
   // over the next frames until the field holds it.
   useEffect(() => {
     if (!isOpen) return;
+    onOpenedRef.current?.();
     setQuery("");
     setSelectedIndex(0);
     let frame = 0;
@@ -85,6 +71,8 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
     claim();
     return () => cancelAnimationFrame(frame);
   }, [isOpen]);
+
+  const named = useNamedThings(isOpen, onNavigate);
 
   // Build all searchable items
   const allItems = useMemo(() => {
@@ -115,7 +103,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
         secondary: t.type === "VIEW" ? "view" : "table",
         category: "Tables",
         icon: t.type === "VIEW" ? "V" : "T",
-        action: () => { onNavigate("Tables"); onClose(); },
+        action: () => { onSelectTable(t.schema, t.name); onClose(); },
       });
     }
 
@@ -141,6 +129,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
       can("execute") && { name: "Run transform", secondary: "Build all SQL models", icon: "\u25B6", action: () => { onNavigate("Editor"); onClose(); } },
       { name: "Run diff", secondary: "Preview transform changes", icon: "\u0394", action: () => { onNavigate("Diff"); onClose(); } },
       { name: "Query table", secondary: "Open SQL query runner", icon: "Q", action: () => { onNavigate("Query"); onClose(); } },
+      { name: "Rewind", secondary: "Put tables back to an earlier run", words: "restore undo roll back time travel", icon: "\u21BA", action: () => { onNavigate("DAG:Rewind"); onClose(); } },
       { name: "View DAG", secondary: "Model dependency graph", icon: "D", action: () => { onNavigate("DAG"); onClose(); } },
       { name: "Settings", secondary: "Configuration and preferences", icon: "\u2699", action: () => { onNavigate("Settings"); onClose(); } },
       { name: "View runs", secondary: "Pipeline run history", icon: "H", action: () => { onNavigate("Runs"); onClose(); } },
@@ -163,8 +152,10 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
       });
     }
 
+    for (const { open, ...item } of named) items.push({ ...item, action: () => { open(); onClose(); } });
+
     return items;
-  }, [files, tables, streams, onOpenFile, onNavigate, onRunStream, onClose, can]);
+  }, [files, tables, streams, named, onOpenFile, onSelectTable, onNavigate, onRunStream, onClose, can]);
 
   // Filter and sort results
   const results = useMemo(() => {
@@ -178,25 +169,18 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
 
     const scored = [];
     for (const item of allItems) {
-      const nameScore = fuzzyMatch(query, item.name);
-      const secondaryScore = item.secondary ? fuzzyMatch(query, item.secondary) : -1;
-      const best = nameScore >= 0 && secondaryScore >= 0
-        ? Math.min(nameScore, secondaryScore)
-        : Math.max(nameScore, secondaryScore);
-      if (best >= 0) {
-        scored.push({ item, score: best });
-      }
+      // A hit in the line under the name counts for less than one in the name.
+      const second = rankName(query, item.secondary);
+      const other = item.words ? rankName(query, item.words) : -1;
+      const scores = [rankName(query, item.name), second < 0 ? -1 : second + 5, other < 0 ? -1 : other + 5].filter((s) => s >= 0);
+      if (scores.length) scored.push({ item, score: Math.min(...scores) });
     }
 
-    // Sort: MRU first (among matches), then by score
+    // The best match first, and among equals the one used last. Used last
+    // before best put hr_employee_month.sql over the hr_employee.sql that was typed.
     const mru = getMRU();
-    scored.sort((a, b) => {
-      const aMru = mru.indexOf(a.item.id);
-      const bMru = mru.indexOf(b.item.id);
-      if (aMru >= 0 && bMru < 0) return -1;
-      if (aMru < 0 && bMru >= 0) return 1;
-      return a.score - b.score;
-    });
+    const used = (item) => { const i = mru.indexOf(item.id); return i < 0 ? MAX_MRU : i; };
+    scored.sort((a, b) => Math.floor(a.score) - Math.floor(b.score) || used(a.item) - used(b.item) || a.score - b.score);
 
     return scored.slice(0, MAX_RESULTS).map((s) => s.item);
   }, [query, allItems]);
@@ -267,7 +251,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search files, tables, commands..."
+            placeholder="Search files, tables, dashboards, people, settings"
             style={cpStyles.input}
             role="combobox"
             aria-label="Command palette search"
@@ -307,10 +291,10 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
                   onClick={() => { addMRU(item.id); item.action(); }}
                   onMouseEnter={() => setSelectedIndex(index)}
                 >
-                  <span style={cpStyles.resultIcon} aria-hidden="true">{item.icon}</span>
-                  <span style={cpStyles.resultName}>{item.name}</span>
-                  {item.secondary && <span style={cpStyles.resultSecondary}>{item.secondary}</span>}
-                  <span style={cpStyles.resultBadge}>{item.category}</span>
+                  <span style={isSelected ? { ...cpStyles.resultIcon, ...cpStyles.onActive } : cpStyles.resultIcon} aria-hidden="true">{item.icon}</span>
+                  <span style={cpStyles.resultName}><Name>{item.name}</Name></span>
+                  {item.secondary && <span style={isSelected ? { ...cpStyles.resultSecondary, color: "inherit" } : cpStyles.resultSecondary}>{item.secondary}</span>}
+                  <span style={cpStyles.srOnly}>, {item.category}</span>
                 </div>
               );
             })}
@@ -327,7 +311,6 @@ const cpStyles = {
     display: "flex", alignItems: "flex-start", justifyContent: "center",
     // Modal tier: Ctrl+K over a fullscreen dashboard (9999) opened it behind.
     zIndex: 10000, paddingTop: "min(20vh, 120px)",
-    backdropFilter: "blur(2px)",
   },
   modal: {
     width: "500px", maxWidth: "90vw", maxHeight: "400px",
@@ -378,18 +361,13 @@ const cpStyles = {
     background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border)",
     borderRadius: "3px", flexShrink: 0, color: "var(--havn-text-secondary)",
   },
+  // On the marked row the icon takes the row's own two colours, the other way round.
+  onActive: { background: "var(--havn-on-accent)", border: "1px solid var(--havn-on-accent)", color: "var(--havn-accent)" },
   resultName: {
-    fontFamily: "var(--havn-font-mono)", fontSize: "13px", overflow: "hidden",
-    textOverflow: "ellipsis", whiteSpace: "nowrap",
+    fontFamily: "var(--havn-font-mono)", fontSize: "13px", ...FOLDS,
   },
   resultSecondary: {
     fontSize: "11px", color: "var(--havn-text-dim)", overflow: "hidden",
     textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1,
-  },
-  resultBadge: {
-    fontSize: "9px", fontWeight: 600, color: "var(--havn-text-dim)",
-    background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border)",
-    borderRadius: "8px", padding: "1px 6px", flexShrink: 0, textTransform: "uppercase",
-    letterSpacing: "0.3px",
   },
 };

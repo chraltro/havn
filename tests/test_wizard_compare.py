@@ -72,6 +72,13 @@ def test_a_sum_has_no_denominator():
     assert got["change"] == -30 and [(p["label"], p["effect"]) for p in got["parts"]] == [("Kostnad", -20), ("Inntekt", -10)]
 
 
+def test_a_part_that_is_nothing_in_both_periods_is_not_listed():
+    c = {"period": "2026-11-01", "name": "fraværet", "parts": [
+        {"column": "sick", "label": "Fravær oktober til november", "numerator": 1}, {"column": "older", "label": "Fravær juli til september", "numerator": 1}]}
+    got = compare.result({"spec": {"grain": "month"}, "comparison": c}, [(date(2026, 10, 1), 10, 10, 0), (date(2026, 11, 1), 13, 13, 0)])
+    assert [p["label"] for p in got["parts"]] == ["Fravær oktober til november"] and got["change"] == 3
+
+
 def test_what_cannot_be_worked_out_is_left_out():
     september = rows([1000, 150, 50], [1200, 130, 60])[:1]
     assert compare.result(ANSWER, september)["missing"] is True

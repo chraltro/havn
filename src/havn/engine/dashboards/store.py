@@ -12,6 +12,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import date
 from typing import Any, TypeVar
 
 import duckdb
@@ -46,7 +47,7 @@ _taken: OrderedDict[tuple[str, str], tuple[dict, int]] = OrderedDict()
 
 _T = TypeVar("_T")
 _REF_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,119}")
-_WIDGET_COLUMNS = ("widget_type", "chart_type", "title", "sql_query", "config", "position", "filters",
+WIDGET_COLUMNS = ("widget_type", "chart_type", "title", "sql_query", "config", "position", "filters",
                    "cache_ttl", "sort_order", "source", "source_ref")
 _JSON = {"config": {}, "position": {"x": 1, "y": 1, "w": 6, "h": 4}, "filters": []}
 
@@ -92,8 +93,8 @@ def insert_widget(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widget: di
         **{k: json.dumps(default if widget.get(k) is None else widget[k]) for k, default in _JSON.items()},
         "source": source, "source_ref": ref,
     }
-    columns = ["dashboard_id", *_WIDGET_COLUMNS]
-    params = [dashboard_id, *(values[c] for c in _WIDGET_COLUMNS)]
+    columns = ["dashboard_id", *WIDGET_COLUMNS]
+    params = [dashboard_id, *(values[c] for c in WIDGET_COLUMNS)]
     if as_id:
         if conn.execute("SELECT 1 FROM _havn.dashboard_widgets WHERE id = ?", [as_id]).fetchone():
             raise DashboardError("the widget is there already")
@@ -107,7 +108,7 @@ def insert_widget(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widget: di
 
 def update_widget(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widget_id: str, changes: dict) -> None:
     """Set the given columns of one widget. KeyError when it is not on the dashboard."""
-    unknown = set(changes) - set(_WIDGET_COLUMNS)
+    unknown = set(changes) - set(WIDGET_COLUMNS)
     if unknown:
         raise DashboardError(f"unknown widget fields: {', '.join(sorted(unknown))}")
     sets = ", ".join(f"{c} = ?" for c in changes)
@@ -134,19 +135,38 @@ def touch(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str | None =
 
 
 def create(conn: duckdb.DuckDBPyConnection, name: str, *, user: str, description: str = "", layout: Any = None,
-           filters: Any = None, settings: Any = None, widgets: list[dict] | None = None) -> str:
-    """Write a dashboard and its widgets; returns the id. A widget that is refused leaves nothing behind."""
+           filters: Any = None, settings: Any = None, widgets: list[dict] | None = None, as_id: str | None = None) -> str:
+    """Write a dashboard and its widgets; returns the id. A widget that is refused leaves nothing behind.
+
+    One that was deleted comes back ``as_id``, and its widgets with the ids they had.
+    """
     columns, values = ["name", "description", "created_by", "updated_by"], [name, description, user, user]
     for column, value in (("layout", layout), ("filters", filters), ("settings", settings)):
         if value is not None:
             columns.append(column)
             values.append(json.dumps(value))
+    if as_id:
+        columns.append("id")
+        values.append(as_id)
     dashboard_id = conn.execute(
         f"INSERT INTO _havn.dashboards ({', '.join(columns)}) VALUES ({', '.join('?' for _ in values)}) RETURNING id",
         values).fetchone()[0]
     try:
-        for w in widgets or []:
-            insert_widget(conn, dashboard_id, w)
+        made = [(w, insert_widget(conn, dashboard_id, w, as_id=w["id"] if as_id else None)[0]) for w in widgets or []]
+        copies = {w["id"]: new for w, new in made if isinstance(w.get("id"), str)}
+        for w, new in made:
+            config = w.get("config") if isinstance(w.get("config"), dict) else {}
+            ignores = config.get("ignores") if isinstance(config.get("ignores"), dict) else {}
+            if isinstance(ignores.get("clicks"), list):
+                # The copies do not follow the copies of what the originals do not follow.
+                clicks = [copies[c] for c in ignores["clicks"] if c in copies]
+                update_widget(conn, dashboard_id, new, {"config": {**config, "ignores": {**ignores, "clicks": clicks}}})
+        views = (settings if isinstance(settings, dict) else {}).get("saved_views")
+        if isinstance(views, list) and any(isinstance(v, dict) and v.get("clicks") for v in views):
+            # What is pressed in a saved view is pressed in the copy's own charts.
+            moved = [{**v, "clicks": [{**k, "sourceWidgetId": copies[k["sourceWidgetId"]]} for k in v.get("clicks") or []
+                                      if isinstance(k, dict) and k.get("sourceWidgetId") in copies]} if isinstance(v, dict) else v for v in views]
+            conn.execute("UPDATE _havn.dashboards SET settings = ? WHERE id = ?", [json.dumps({**settings, "saved_views": moved}), dashboard_id])
     except Exception:
         conn.execute("DELETE FROM _havn.dashboard_widgets WHERE dashboard_id = ?", [dashboard_id])
         conn.execute("DELETE FROM _havn.dashboards WHERE id = ?", [dashboard_id])
@@ -159,13 +179,37 @@ def list_dashboards(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     return load_all(conn)
 
 
-def delete(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
-    """Remove a dashboard with its widgets and links. Its reports are switched off, with the reason on them."""
+def copy(conn: duckdb.DuckDBPyConnection, d: dict, title: Any, *, user: str) -> str:
+    """Another dashboard with the same widgets, places and look; returns its id. It is on no front page."""
+    settings = {**{k: v for k, v in d["settings"].items() if k not in (FRONT_DATES, PLACES)}, **NOT_ON_FRONT}
+    made = create(conn, free_title(conn, title), user=user, description=d.get("description") or "", layout=d.get("layout"),
+                  filters=d.get("filters"), settings=settings, widgets=d["widgets"])
+    own = d["settings"].get(PLACES)
+    if isinstance(own, dict):
+        # The widgets of the copy have ids of their own, and stand in the order they were written.
+        new = load_dashboard(conn, made)["widgets"]
+        ids = {old["id"]: w["id"] for old, w in zip(_as_written(d["widgets"]), _as_written(new))}
+        update_settings(conn, made, {PLACES: {ids[k]: v for k, v in own.items() if k in ids}})
+    return made
+
+
+def _as_written(widgets: list[dict]) -> list[dict]:
+    return sorted(widgets, key=lambda w: (w.get("sort_order") or 0, json.dumps([w["position"], w["config"], w["title"]], sort_keys=True)))
+
+
+def delete(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str = "", answers: dict[str, str] | None = None) -> None:
+    """Remove a dashboard with its widgets and links. Its reports are switched off, with the reason on them.
+
+    It lies in the bin (:mod:`.bin`) for a while, together with the files of the ``answers`` that go with it.
+    """
+    from havn.engine.dashboards import bin as deleted
     from havn.engine.reports import disable_reports_for_dashboard
     from havn.engine.sharing import delete_shares_for_dashboard
 
-    if not conn.execute("SELECT 1 FROM _havn.dashboards WHERE id = ?", [dashboard_id]).fetchone():
+    d = load_dashboard(conn, dashboard_id)
+    if d is None:
         raise KeyError(dashboard_id)
+    deleted.put(conn, d, user, answers)
     conn.execute("DELETE FROM _havn.dashboard_cache WHERE expires_at < current_timestamp")
     conn.execute("DELETE FROM _havn.dashboard_widgets WHERE dashboard_id = ?", [dashboard_id])
     conn.execute("DELETE FROM _havn.dashboards WHERE id = ?", [dashboard_id])
@@ -209,14 +253,55 @@ def show_on_front(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
     update_settings(conn, dashboard_id, {"front": datetime.now(timezone.utc).isoformat()})
 
 
-def front_of(dashboards: list[dict], answers: set[str]) -> dict | None:
-    """The one the front page shows: the last one chosen for it, else the first one made with an answer on it.
+def take_off_front(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
+    """Back to what the front page had before: the one chosen before it, else the answers.
+
+    One that nobody has chosen does not come there because another one leaves.
+    """
+    for d in list_dashboards(conn):
+        if d["id"] == dashboard_id or "front" not in d["settings"]:
+            update_settings(conn, d["id"], {"front": False})
+
+
+#: The setting of a new dashboard that does not come on the front page until somebody says so.
+NOT_ON_FRONT = {"front": False}
+
+
+#: In a dashboard's settings: ``[first day, last day]`` it is on the front page, in place of the one that is there.
+FRONT_DATES = "front_dates"
+
+
+def front_dates(d: dict) -> list[str] | None:
+    dates = d["settings"].get(FRONT_DATES)
+    return [str(x) for x in dates] if isinstance(dates, list) and len(dates) == 2 else None
+
+
+def front_of(dashboards: list[dict], answers: set[str], today: date | None = None) -> dict | None:
+    """The one the front page shows: one whose days have come, else the last one chosen for it, else the first one made
+    with an answer on it. One that is made where the answers are on the front page already waits until somebody says so.
 
     ``dashboards`` in the order they were made, ``answers`` the slugs of the saved ones.
     """
-    fit = [d for d in dashboards if d["widgets"] and (
+    day = (today or date.today()).isoformat()
+    now = [d for d in dashboards if d["widgets"] and (dates := front_dates(d)) and dates[0] <= day <= dates[1]]
+    if now:
+        # Of two at once the one that began last: a week in the middle of a season.
+        return max(now, key=lambda d: front_dates(d)[0])
+    fit = [d for d in dashboards if d["widgets"] and d["settings"].get("front") is not False and (
         d["settings"].get("front") or any(source_of(w) == "answer" and w["source_ref"] in answers for w in d["widgets"]))]
-    return max(fit, key=lambda d: str(d["settings"].get("front") or ""), default=None)
+    # One that is there on some days only is not there on the others, unless it is the only one.
+    usual = [d for d in fit if d["settings"].get("front") or not front_dates(d)]
+    return max(usual or fit, key=lambda d: str(d["settings"].get("front") or ""), default=None)
+
+
+#: What the simple view keeps in a dashboard's settings, and the engineer view's editor knows nothing about.
+OWN_SETTINGS = ("simple", "simple_places", "own_colours", "front", FRONT_DATES, "theme", "suggestions")
+
+
+def saved_settings(conn: duckdb.DuckDBPyConnection, dashboard_id: str, settings: dict) -> dict:
+    """``settings`` as the editor sends them, with what the simple view has there and the editor left out."""
+    d = load_dashboard(conn, dashboard_id)
+    return {**{k: v for k, v in (d["settings"] if d else {}).items() if k in OWN_SETTINGS}, **settings}
 
 
 # ---------------------------------------------------------------------------
@@ -268,14 +353,17 @@ def lay_out(widgets: list[dict]) -> dict[str, dict]:
     """Positions that put ``widgets`` one after another, each with the size it has: ``{id: position}``."""
     out: dict[str, dict] = {}
     at: dict[str, tuple[int, int, int]] = {}
+    # A widget without a page stands on the first one.
+    first = next((p for w in widgets if (p := _page(w))), "")
     for w in widgets:
         width = min(GRID_COLUMNS, _num(w["position"], "w", WIDTH["small"]))
         height = _num(w["position"], "h", 5)
-        x, y, tallest = at.get(_page(w), (1, 1, 0))
+        page = _page(w) or first
+        x, y, tallest = at.get(page, (1, 1, 0))
         if x + width - 1 > GRID_COLUMNS:
             x, y, tallest = 1, y + tallest, 0
         out[w["id"]] = {"x": x, "y": y, "w": width, "h": height}
-        at[_page(w)] = (x + width, y, max(tallest, height))
+        at[page] = (x + width, y, max(tallest, height))
     return out
 
 
@@ -292,6 +380,47 @@ def place_after(d: dict, width: int, height: int) -> dict:
     if x + width - 1 <= GRID_COLUMNS:
         return {"x": x, "y": last_row, "w": width, "h": height}
     return {"x": 1, "y": max(b["y"] + b["h"] for b in boxes), "w": width, "h": height}
+
+
+#: Where the tiles lie in the simple view, once somebody there has moved one on a page that was laid out by hand:
+#: ``{widget id: position}`` in the dashboard's settings. What is on it is the same in both views.
+PLACES = "simple_places"
+
+
+def by_hand(d: dict) -> bool:
+    """Whether somebody arranged the page: its places are not the ones the simple view would give."""
+    places = lay_out(in_reading_order(d))
+    return not (d.get("settings") or {}).get("simple") or any(
+        {k: _num(w["position"], k, 1) for k in ("x", "y", "w", "h")} != places[w["id"]] for w in d["widgets"])
+
+
+def in_simple_view(d: dict | None) -> dict | None:
+    """``d`` as the simple view has it: with its own places when it has some, else the engineer view's.
+
+    ``apart`` says that a move here is kept here.
+    """
+    if d is None:
+        return None
+    own = (d.get("settings") or {}).get(PLACES)
+    if not isinstance(own, dict) or not any(w["id"] in own for w in d["widgets"]):
+        own = None  # none of its own, or those of the dashboard this is a copy of
+    out = {**d, "apart": own is not None or by_hand(d)}
+    if own is None:
+        return out
+    known = [{**w, "position": own[w["id"]]} for w in d["widgets"] if isinstance(own.get(w["id"]), dict)]
+    for w in in_reading_order({**d, "widgets": [w for w in d["widgets"] if not isinstance(own.get(w["id"]), dict)]}):
+        # Put there in the engineer view since.
+        size = w["position"]
+        known.append({**w, "position": place_after({**d, "widgets": known}, _num(size, "w", WIDTH["small"]), _num(size, "h", 5))})
+    return {**out, "widgets": known}
+
+
+def arrange(conn: duckdb.DuckDBPyConnection, d: dict, widgets: list[dict]) -> None:
+    """Lay the widgets of ``d``, from :func:`in_simple_view`, out in the order given. A page made by hand is left as it is there."""
+    if d.get("apart"):
+        update_settings(conn, d["id"], {PLACES: lay_out(widgets)})
+    else:
+        save_order(conn, d["id"], widgets)
 
 
 def save_order(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widgets: list[dict]) -> None:
@@ -316,33 +445,34 @@ def reorder(conn: duckdb.DuckDBPyConnection, d: dict, order: list[str]) -> None:
     was = {w["id"]: w for w in in_reading_order(d)}
     now = placed(list(was), order)
     if now != list(was):
-        save_order(conn, d["id"], [was[i] for i in now])
+        arrange(conn, d, [was[i] for i in now])
 
 
-def take_away(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, *, close_up: bool) -> None:
-    """Delete a widget and remember it for :func:`put_back`. ``close_up`` moves the others together."""
+def take_away(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str) -> None:
+    """Delete a widget and remember it for :func:`put_back`. The others move together, except on a page made by hand."""
     order = in_reading_order(d)
     at = next((i for i, w in enumerate(order) if w["id"] == widget_id), None)
     if at is None:
         raise KeyError(widget_id)
+    taken = next(w for w in load_dashboard(conn, d["id"])["widgets"] if w["id"] == widget_id)
     delete_widget(conn, d["id"], widget_id)
-    if close_up:
-        save_order(conn, d["id"], order[:at] + order[at + 1:])
-    _taken[(d["id"], widget_id)] = (order[at], at)
+    if not d.get("apart") or d["settings"].get(PLACES):
+        arrange(conn, d, order[:at] + order[at + 1:])
+    _taken[(d["id"], widget_id)] = (taken, at)
     while len(_taken) > MOST_TAKEN:
         _taken.popitem(last=False)
 
 
-def put_back(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, *, close_up: bool) -> None:
+def put_back(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str) -> None:
     """Undo :func:`take_away`: the widget as it was, where it stood. KeyError when it is no longer remembered."""
     widget, at = _taken[(d["id"], widget_id)]
     if source_of(widget) == "answer" and sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
     insert_widget(conn, d["id"], widget, as_id=widget_id)
-    if close_up:
+    if not d.get("apart") or d["settings"].get(PLACES):
         order = in_reading_order(d)
         order.insert(at, widget)
-        save_order(conn, d["id"], order)
+        arrange(conn, d, order)
     del _taken[(d["id"], widget_id)]
 
 
@@ -362,6 +492,13 @@ def with_along(config: dict, along: int) -> dict:
     """``config`` with the number of names along the axis of a chart that also splits them; 0 leaves it to the question."""
     kept = {k: v for k, v in config.items() if k != "along"}
     return {**kept, "along": min(along, MAX_ROWS)} if along > 0 else kept
+
+
+def still_widget(text: str | None, picture: str | None, title: str = "") -> dict:
+    """A widget that shows a text or a picture."""
+    kind, config, high = ("image", {"image_url": picture, "fit": "contain"}, 5) if picture else ("text", {"content": text}, 3)
+    return {"widget_type": kind, "title": title, "source": "sql", "config": config,
+            "position": {"x": 1, "y": 1, "w": WIDTH["small" if picture else "wide"], "h": high}}
 
 
 def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str = "", step: Any = None,
@@ -395,13 +532,26 @@ def add_answer(conn: duckdb.DuckDBPyConnection, d: dict, answer: dict, *, form: 
     """Put ``answer`` on the dashboard, last or at position ``at``; returns the widget's id."""
     if sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
-    widget = answer_widget(answer, form, size, title, step, rows, settings)
-    widget["position"] = place_after(d, widget["position"]["w"], widget["position"]["h"])
+    from havn.engine.dashboards import look
+
+    settings = look.merged(look.of_board(d["widgets"], answer, fit_form(answer, form)), settings or {})
+    return add_widget(conn, d, answer_widget(answer, form, size, title, step, rows, settings), at)
+
+
+def add_widget(conn: duckdb.DuckDBPyConnection, d: dict, widget: dict, at: int | None = None) -> str:
+    """Put ``widget`` on the dashboard, last or at position ``at``; returns its id."""
+    # A free place in both arrangements: nothing is laid over what somebody has put there.
+    stored = load_dashboard(conn, d["id"]) or d
+    size = widget["position"]
+    widget["position"] = place_after(stored, size["w"], size["h"])
+    pages = d["settings"].get("pages") or []
+    if pages and isinstance(pages[0], dict) and pages[0].get("id"):
+        widget["config"] = {**widget["config"], "page_id": pages[0]["id"]}
     widget["sort_order"] = max((w.get("sort_order") or 0 for w in d["widgets"]), default=-1) + 1
     widget["id"], _ = insert_widget(conn, d["id"], widget)
     if at is not None and at < len(d["widgets"]):
         order = in_reading_order(d)
         order.insert(at, widget)
-        save_order(conn, d["id"], order)
+        arrange(conn, d, order)
     touch(conn, d["id"])
     return widget["id"]

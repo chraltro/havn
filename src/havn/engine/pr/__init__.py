@@ -35,6 +35,7 @@ from .merge import (
     pr_state_status,
     stale_approval_message,
     stale_approvers,
+    undo_merge,
 )
 from .prompt import build_review_prompt
 from .lifecycle import (
@@ -43,8 +44,10 @@ from .lifecycle import (
     close_pr,
     create_pr,
     get_pr,
+    keep_review,
     list_prs,
     pr_changed_files,
+    pr_changed_lines,
     pr_head_sha,
     same_code,
     request_changes,
@@ -67,16 +70,19 @@ __all__ = [
     "get_latest_build",
     "get_pr",
     "independent_approvers",
+    "keep_review",
     "list_prs",
     "mark_interrupted_builds",
     "merge_ignored_paths",
     "merge_pr",
     "pr_changed_files",
+    "pr_changed_lines",
     "pr_head_sha",
     "same_code",
     "pr_state_status",
     "request_changes",
     "stale_approval_message",
     "stale_approvers",
+    "undo_merge",
     "update_pr",
 ]

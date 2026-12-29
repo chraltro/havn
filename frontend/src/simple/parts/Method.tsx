@@ -6,8 +6,16 @@ export interface MethodOf {
   summary?: string | null;
   steps?: string[];
   assumptions?: string[];
+  /** What the reader has answered and asked for along the way. */
+  choices?: string[];
+  /** What failed while the answer was made, and what was changed. */
+  put_right?: string[];
+  /** Whether the language model wrote the plan or it is a ready question. */
+  origin?: "ready" | "built";
   /** The tables the number is read from. */
   sources?: string[];
+  /** What each of them is, in words, in the same order. */
+  read_from?: string[];
   /** The table the number is in for Excel, Power BI and Tableau, and the file behind it. */
   outside?: { table: string; file: string | null } | null;
 }
@@ -32,13 +40,23 @@ export default function Method({ of, children }: { of: MethodOf; children?: Reac
       {of.summary && <p>{of.summary}</p>}
       <Lines title={t("plan.steps")} lines={of.steps} numbered />
       <Lines title={t("answer.assumptions")} lines={of.assumptions} />
+      <Lines title={t("plan.choices")} lines={of.choices} />
+      <Lines title={t("answer.put_right")} lines={of.put_right} />
       {children}
       {!!of.sources?.length && (
         <section className="sv-part">
           <h3>{t("plan.sources")}</h3>
-          <p className="sv-tables">{of.sources.join(", ")}</p>
+          {of.read_from && (
+            <ul className="sv-rows">
+              {[...new Set(of.read_from)].map((words) => (
+                <li key={words}>{words}</li>
+              ))}
+            </ul>
+          )}
+          {(engineer || !of.read_from) && <p className="sv-tables">{of.sources.join(", ")}</p>}
         </section>
       )}
+      {of.origin && <p className="sv-small">{t(of.origin === "ready" ? "plan.origin_ready" : "plan.origin_built")}</p>}
       {of.outside && (
         <section className="sv-part">
           <h3>{t("answer.outside")}</h3>

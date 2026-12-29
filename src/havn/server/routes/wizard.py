@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from havn.engine.governance.viewer import on_page
 from havn.server.deps import DbConnReadOnly, _get_config, _require_user
 
 router = APIRouter()
@@ -96,6 +97,10 @@ def create_session(body: CreateRequest, request: Request):
         flow = flows.flow_for(body.kind)
     except KeyError:
         raise HTTPException(400, f"Unknown wizard kind: {body.kind}")
+    from havn.engine import no_python
+
+    if no_python.is_no_python(user) and flow.kind not in no_python.WIZARD_KINDS:
+        raise HTTPException(403, no_python.REFUSED)
     rt = _runtime()
     if body.answer is not None:
         from havn.engine.wizard import answers
@@ -125,10 +130,13 @@ def create_session(body: CreateRequest, request: Request):
             if not known:
                 raise HTTPException(404, "Export not found")
     elif body.source is not None or flow.kind in ("remove_source", "source_tables", "load_source"):
+        from havn.engine.ingest_sources import project_sources
         from havn.engine.wizard.flows.new_source import connections
 
         other = flow.kind in ("new_dashboard", "new_question")
-        if flow.begin is None or other or body.source not in connections(rt.project_dir):
+        # A source made outside the simple view can be loaded from it, and no more: it is changed where it was made.
+        known = project_sources(rt.project_dir) if flow.kind == "load_source" else connections(rt.project_dir)
+        if flow.begin is None or other or body.source not in known:
             raise HTTPException(404, "Source not found")
     if body.dashboard is not None:
         if flow.kind != "new_dashboard":
@@ -237,8 +245,7 @@ def drill_session(session_id: str, request: Request, conn: DbConnReadOnly):
         raise HTTPException(404, "Session not found")
     except flows.Conflict as e:
         return JSONResponse(status_code=409, content=_payload(e.session))
-    # As a saved answer's rows (`_require_simple_permission`): the simple view's own masks are for the model.
-    return drill_payload(conn, answer, {**user, "simple_view": True}, request)
+    return drill_payload(conn, answer, on_page(user), request)
 
 
 @router.post("/api/wizard/sessions/{session_id}/answer")

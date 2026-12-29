@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { DataUseFold } from "../parts/DataUse";
 import FileField from "../parts/FileField";
 import Field, { type FieldSpec } from "../parts/Field";
 import StepShell, { type StepProps } from "./StepShell";
+import { leftIn } from "./drafts";
 import { useFields } from "./useFields";
 
 interface Guide {
@@ -16,7 +18,7 @@ const titleOf = (file: string) =>
 export default function FormStep(p: StepProps) {
   const fields: FieldSpec[] = p.step.props.fields;
   const guide: Guide | undefined = p.step.props.guide;
-  const { values, set, answer } = useFields(p.step.id, fields, p.fieldErrors);
+  const { values, set, answer } = useFields(p.step.id, fields, p.fieldErrors, leftIn(p.session.id, p.step)?.values?.fields);
   const [uploading, setUploading] = useState(false);
   // An error is about what was sent, so it goes when the field changes.
   const [changed, setChanged] = useState<string[]>([]);
@@ -28,7 +30,8 @@ export default function FormStep(p: StepProps) {
   const errorOf = (f: FieldSpec) => (changed.includes(f.name) ? undefined : p.fieldErrors[f.name]);
   const uploaded = (from: FieldSpec, name: string) => {
     change(from.name, name);
-    for (const f of fields) if (f.from_file === from.name && !values[f.name].trim()) change(f.name, titleOf(name));
+    // A name nobody has typed follows the file, also when the file is changed.
+    for (const f of fields) if (f.from_file === from.name && ["", titleOf(values[from.name])].includes(values[f.name].trim())) change(f.name, titleOf(name));
   };
   return (
     <StepShell {...p} answer={answer} notReady={uploading}>
@@ -75,6 +78,7 @@ export default function FormStep(p: StepProps) {
           />
         ),
       )}
+      {fields.some((f) => f.type === "file") && <DataUseFold file />}
     </StepShell>
   );
 }

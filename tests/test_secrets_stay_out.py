@@ -168,14 +168,16 @@ def test_import_refuses_an_empty_file_and_keeps_the_table(tmp_path):
         preview_file(str(empty))
 
 
-def test_import_errors_are_short_and_name_the_way_for_excel(tmp_path):
+def test_import_errors_are_short_and_say_what_is_wrong_with_an_excel_file(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text('{"a": 1,,}', encoding="utf-8")
     result = import_file(duckdb.connect(), str(bad))
     assert result["status"] == "error" and "LINE 1" not in result["error"] and result["error"]
     book = tmp_path / "Budget 2026.xlsx"
     book.write_bytes(b"PK")
-    assert "Spreadsheet connector" in import_file(duckdb.connect(), str(book))["error"]
+    assert import_file(duckdb.connect(), str(book))["error"].startswith("Budget 2026.xlsx is damaged")
+    book.write_bytes(b"PK\x03\x04 and nothing more")
+    assert "a damaged file" in import_file(duckdb.connect(), str(book))["error"]
 
 
 def test_import_names_the_table_after_the_file(tmp_path):

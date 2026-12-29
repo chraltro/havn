@@ -11,8 +11,10 @@ as parameters.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
-from typing import Any, Literal
+from functools import partial
+from typing import Any, Iterable, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -23,6 +25,7 @@ from havn.server.deps import (
     _counts_withheld,
     _get_config,
     _get_project_dir,
+    invalidate_config_cache,
 )
 from havn.server.deps import _require_simple_permission as _require_permission
 
@@ -69,23 +72,25 @@ def _stamp(value: Any) -> str | None:
     return _json(value)
 
 
-def _table(got: dict, a: dict, locale: str) -> dict:
+def _table(got: dict, a: dict, locale: str, adds: Iterable[str] = (), words: dict[str, str] | None = None) -> dict:
     from havn.engine.wizard.flows.new_question import table_payload
     from havn.engine.wizard.plan import column_labels
 
-    return table_payload(got, column_labels(a, locale), a.get("numbered"))
+    return table_payload(got, {**(words or {}), **column_labels(a, locale)}, a.get("numbered"), locale, adds)
 
 
-def _read(conn, sql: str, user: dict, **kw) -> dict:
+def _read(conn, sql: str, user: dict, locale: str, **kw) -> dict:
     """``answers.read_rows`` with the masked columns named, and a governance
     refusal answered as 403 in plain words."""
+    from havn.engine.wizard.copy import t
     from havn.engine.masking_rewriter import MaskedColumnAccessError
     from havn.engine.wizard import answers
 
     try:
         got = answers.read_rows(conn, sql, user, **kw)
     except MaskedColumnAccessError as e:
-        raise HTTPException(403, str(e))
+        logger.info("Not shown on the simple view: %s", e)
+        raise HTTPException(403, t("refused.hidden", locale))
     got["masked"] = answers.masked_columns(conn, _get_project_dir(), sql, got["columns"], user)
     return got
 
@@ -115,14 +120,14 @@ def _small(headline: dict | None) -> tuple[dict | None, list[list]]:
 
 def _headline(conn, a: dict, metrics: dict, user: dict, got: dict, locale: str) -> dict | None:
     """The answer's figure, or None when this user may not read it on its own."""
-    from havn.engine.wizard import answers
+    from havn.engine.wizard import answers, money
     from havn.engine.wizard.flows.new_question import headline_payload
-    from havn.engine.wizard.plan import column_labels, unit
+    from havn.engine.wizard.plan import column_labels
 
     try:
         return headline_payload(
-            answers.headline(conn, a, metrics, user, got, locale, project_dir=_get_project_dir()), unit(a, locale), locale,
-            column_labels(a, locale))
+            answers.headline(conn, a, metrics, user, got, locale, project_dir=_get_project_dir()),
+            money.first(a, metrics, locale, _get_project_dir()), locale, column_labels(a, locale))
     except Exception:  # noqa: BLE001 - the rows still show; the reason is logged for the engineer
         logger.warning("No headline for answer %s", a.get("slug"), exc_info=True)
         return None
@@ -150,6 +155,12 @@ def _sources(conn) -> Any:
     from havn.engine.wizard.parts import sources_now
 
     return sources_now(conn, _get_project_dir(), _get_config())
+
+
+def _links_on() -> bool:
+    from havn.server.routes.sharing import _sharing_config
+
+    return _sharing_config().public_links
 
 
 def _has(user: dict, *permissions: str) -> bool:
@@ -187,14 +198,19 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
     _require_enabled()
     user = _require_permission(request, "read")
     from havn.engine.dashboards import remembered
+    from havn.engine.auth import GIVEN_PASSWORD
     from havn.engine.dashboards.windows import workspace_today
     from havn.engine.governance.catalog import pinned
     from havn.engine.governed_query import QueryIdentity
-    from havn.engine.wizard import sessions
+    from havn.engine.wizard import answers, asked, sessions
+    from havn.engine.no_python import is_no_python
+    from havn.engine.wizard.access import may_connect
+    from havn.server.routes.bi import reachable
     from havn.server.routes.simple_reports import drafts_to_review
 
     project_dir = _get_project_dir()
     locale = _locale(request)
+    about = _telling(conn, project_dir)
     with pinned():
         key = remembered.key_for(conn, project_dir, QueryIdentity.from_user(user, source="simple view"), "home", locale,
                                  workspace_today(_get_config())) if remembered.enabled() else None
@@ -205,42 +221,158 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
                 remembered.put(key, kept)
         return {
             "workspace": {"name": getattr(_get_config(), "name", None) or project_dir.name},
-            "can_connect": _has(user, "write", "execute", "manage_secrets", "manage_users"),
+            "can_connect": may_connect(user),
+            # Files of one's own; the flow says the rest when it is opened. What brings a file or a source in is a script.
+            "can_upload": _has(user, "write", "execute") and not is_no_python(user),
+            "asked": [{k: r.get(k) for k in ("id", "at", "name", "what", "share")} for r in asked.waiting(project_dir)] if may_connect(user) else [],
             "can_ask": _has(user, "write", "execute"),
-            "can_load": _has(user, "execute"),
+            "can_load": _has(user, "execute") and not is_no_python(user),
             **kept,
+            "first_number": _first_number(conn, user, first=not kept["answers"]),
             "ready": _ready_questions(conn, locale) if _has(user, "write", "execute") else [],
             "open_sessions": [
-                {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at, "about": _about(s)}
+                {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at, **about(s)}
                 for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "draft_report")
-            ],
+            ] if not user.get("viewed_by") else [],
             "review": drafts_to_review(conn, user),
+            **({"given_password": True} if (user.get("attributes") or {}).get(GIVEN_PASSWORD) else {}),
+            # Whether Power BI and Tableau get in, or Excel alone.
+            "bi": reachable(request),
+            # For those who have done it before, the way there is beside the question.
+            "by_hand": any(a.get("origin") == "by_hand" and not a.get("followed") and a.get("created_by") == user.get("username") for a in answers.list_answers(project_dir)),
         }
+
+
+def _first_number(conn, user: dict, first: bool) -> dict | None:
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import first_number
+
+    try:
+        if not first_number.on_front(_get_project_dir(), first):
+            return None
+        if got := first_number.shown(conn, _get_project_dir(), user, workspace_today(_get_config())):
+            first_number.stands(_get_project_dir())
+        return got
+    except Exception:  # noqa: BLE001 - the page has a question field without it
+        logger.warning("No first number for the front page", exc_info=True)
+        return None
+
+
+@router.post("/api/simple/first-number")
+def follow_first_number(request: Request) -> dict:
+    """Keep the number havn chose as an answer: the same amount from the same place, with its days or months."""
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from havn.engine.wizard import first_number, house
+    from havn.engine.wizard.copy import COPY
+    from havn.server.wizard_runtime import ServerRuntime
+
+    with ServerRuntime().read_cursor() as conn:
+        got = _first_number(conn, user, first=True) if conn is not None else None
+    if got is None:
+        raise HTTPException(404, "The number is not there any more")
+    saved = _save_by_hand(ByHand(**first_number.following(got["from"])), user, _locale(request),
+                          title=COPY[f"first.{got['from']}"], word=COPY["first.word"])
+    # The answer stands there with the same number from now on.
+    house.save(_get_project_dir(), {"first_number": False})
+    return {"slug": saved}
+
+
+@router.delete("/api/simple/first-number")
+def take_away_first_number(request: Request) -> dict:
+    """The number havn chose for the front page is not wanted."""
+    _require_enabled()
+    _require_permission(request, "write")
+    from havn.engine.wizard import house
+
+    house.save(_get_project_dir(), {"first_number": False})
+    return {"status": "ok"}
+
+
+@router.delete("/api/simple/asked/{ask_id}")
+def take_away_asked(ask_id: str, request: Request) -> dict:
+    """An administrator is done with what somebody asked for."""
+    _require_enabled()
+    _require_permission(request, "manage_secrets")
+    from havn.engine.wizard import asked
+
+    if not asked.take_away(_get_project_dir(), ask_id):
+        raise HTTPException(404, "Not found")
+    return {"status": "ok"}
+
+
+@router.get("/api/simple/data-use")
+def data_use(request: Request, conn: DbConnReadOnly) -> dict:
+    """What a person needs to know about where the data is, who sees it and what the language model gets."""
+    _require_enabled()
+    _require_permission(request, "read")
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from havn.engine.wizard import asked
+    from havn.engine.wizard.config import model_name
+
+    config = _get_config()
+    name = model_name(config)
+    return {"model": name, "company": "Anthropic" if name == "Claude" else None, "results": _wizard_config().share_results,
+            "administrators": asked.administrators(SimpleNamespace(read_cursor=lambda: nullcontext(conn)))}
+
+
+def _telling(conn, project_dir):
+    """What the front page says of an unfinished piece of work: ``{"about": words}``, or ``{"about": None, "private": True}``
+    when it is about columns that are hidden there. The screen may be seen by others, and the work itself is a press away."""
+    from havn.engine.wizard import hidden, plan
+
+    try:
+        away = hidden.columns(conn, project_dir)
+        called = hidden.labels(project_dir, {(r, c) for r, cs in away.items() for c in cs})
+    except Exception:  # noqa: BLE001 - then nothing is said about any of them
+        logger.warning("The hidden columns could not be read for the front page", exc_info=True)
+        return lambda session: {"about": None}
+
+    def words(text) -> str:
+        found = " ".join(re.findall(r"[^\W_]+", str(text or "").lower()))
+        return f" {found} "
+
+    def private(session) -> bool:
+        goal = words(session.data.get("goal"))
+        if any(words(name) in goal for name in called):
+            return True
+        files = (session.data.get("plan") or {}).get("files") or []
+        return any(hidden.read_by(plan.sql_body(str(f.get("content") or "")), away)
+                   for f in files if str(f.get("path")).endswith(".sql"))
+
+    return lambda session: {"about": None, "private": True} if away and private(session) else {"about": _about(session)}
 
 
 def _about(session) -> str | None:
     """The user's own words for what an unfinished piece of work is about, so two of a kind can be told apart."""
+    from havn.engine.ai.gate import speaks_of_people
+
     words = " ".join(str(session.data.get("goal") or session.data.get("title") or "").split())
+    # The front page is often open where others see it.
+    if speaks_of_people(words):
+        return None
     return (words if len(words) <= 80 else words[:79].rstrip() + "…") or None
 
 
 def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
     """The sources and the answers with their numbers: what stays the same until the data or the rules change."""
-    from havn.engine.wizard import answers, warehouse
+    from havn.engine.ingest_sources import project_sources
+    from havn.engine.wizard import answers, library, small_groups, warehouse
+    from havn.engine.wizard.access import is_own_file
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows import load_source, spreadsheet
-    from havn.engine.wizard.flows.new_source import (
-        company_text,
-        connections,
-        source_label,
-    )
+    from havn.engine.wizard.flows.new_source import company_text, source_label
     from havn.engine.wizard.plan import caveat
 
     project_dir = _get_project_dir()
     showcase = _wizard_config().showcase
     sources = []
     withheld = _counts_withheld(user, conn)
-    for name, entry in sorted(connections(project_dir).items()):
+    for name, entry in sorted(project_sources(project_dir).items()):
+        if entry.get("outside") and not any(warehouse.table_exists(conn, "landing", t) for t in entry["tables"]):
+            continue  # a script that has loaded nothing is not a source yet
         rows: int | None = 0
         for table in entry.get("tables") or []:
             if withheld(f"landing.{table}"):
@@ -254,16 +386,19 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
         sources.append({
             "name": name,
             "connector": entry.get("connector"),
+            "outside": bool(entry.get("outside")),
             "label": source_label(name, entry, locale),
             "tables": list(entry.get("tables") or []),
             "rows": rows,
             "last_sync_at": _stamp(ran),
             "status": "failed" if failed else "ok" if status else "never",
             "problem": load_source.why(project_dir, name, entry, warehouse.last_error(conn, script), locale) if failed else None,
+            "mine": is_own_file(entry, user),
             "replaceable": entry.get("connector") == spreadsheet.CONNECTOR,
             "has_login": load_source.has_login(entry),
             "has_tables": load_source.has_tables(entry),
             "test_server": bool(entry.get("test_server")) and not showcase,
+            "sample": bool(getattr(library.source(entry.get("connector") or ""), "sample", False)) and not showcase,
             "company": company_text(entry.get("company"), locale),
         })
 
@@ -277,7 +412,8 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
             continue
         stored = answers.load_checks(project_dir, a["slug"])
         try:
-            got = _read(conn, answers.answer_sql(a, metrics), user)
+            a = small_groups.guard(conn, project_dir, a, user)
+            got = answers.read_answer(conn, a, metrics, user, locale, partial(_read, locale=locale))
             item["preview"] = {"columns": got["columns"],
                                "rows": [[_json(v) for v in r] for r in got["rows"][:PREVIEW_ROWS]]}
             item["headline"], item["bars"] = _small(_headline(conn, a, metrics, user, got, locale))
@@ -287,7 +423,7 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
             item["status"] = "failed"
         item["checks"] = answers.shown_checks(conn, project_dir, stored.get("checks") or [], a, user, locale)
         if item["status"] == "ok":
-            if any(c.get("status") == "fail" for c in stored.get("checks") or []):
+            if any(c.get("status") == "fail" for c in item["checks"]):
                 item["status"] = "failed"
             else:
                 models = list(a.get("models") or [])
@@ -348,6 +484,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
 
     a = _answer_or_404(slug)
     locale = _locale(request)
+    user = _as_asked(request, user, slug)
     with pinned():
         key = remembered.key_for(conn, _get_project_dir(), QueryIdentity.from_user(user, source="simple view"), "answer", slug,
                                  locale, workspace_today(_get_config())) if remembered.enabled() else None
@@ -356,47 +493,85 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     return body
 
 
+def _as_asked(request: Request, user: dict, slug: str) -> dict:
+    """``user`` as they read this one page: an administrator who asks for it (``reveal``) sees the hidden values.
+
+    Every reading is written in the audit log first. What cannot be written there is not shown.
+    """
+    from havn.engine.audit import log_audit
+    from havn.engine.governance.viewer import unmasked
+    from havn.engine.wizard.copy import t
+    from havn.server.deps import _get_shared_conn
+
+    if not request.query_params.get("reveal"):
+        return user
+    if not _has(user, "manage_users"):
+        raise HTTPException(403, t("refused.reveal", _locale(request)))
+    cursor = _get_shared_conn().cursor()
+    try:
+        log_audit(cursor, user=str(user.get("username") or "local"), action="hidden_values_shown", resource=f"answer:{slug}",
+                  detail=request.url.path, ip_address=request.client.host if request.client else None)
+    finally:
+        cursor.close()
+    return unmasked(user)
+
+
 def _answer_page(conn, a: dict, user: dict, locale: str) -> dict:
     """The answer's page as it stays until the data, the rules or the answer change."""
+    from havn.engine.account_names import in_text
     from havn.engine.dashboards import forms
-    from havn.engine.wizard import answers
+    from havn.engine.governance.viewer import on_page
+    from havn.engine.wizard import answers, hidden, samples, small_groups, tables
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.flows.new_question import explanation
-    from havn.engine.wizard.flows.new_source import connections
-    from havn.engine.wizard.plan import caveat
+    from havn.engine.ingest_sources import project_sources
+    from havn.engine.wizard.flows.new_question import explanation, summed_columns
+    from havn.engine.wizard.plan import caveat_now
 
     slug = a["slug"]
     metrics = _metrics()
-    got = _read(conn, answers.answer_sql(a, metrics), user)
+    a = small_groups.guard(conn, _get_project_dir(), a, user)
+    got = answers.read_answer(conn, a, metrics, user, locale, partial(_read, locale=locale))
     stored = answers.load_checks(_get_project_dir(), slug)
     synced = []
-    for entry in connections(_get_project_dir()).values():
+    for entry in project_sources(_get_project_dir()).values():
         if any(f"landing.{t}".lower() in {s.lower() for s in a.get("sources") or []} for t in entry.get("tables") or []):
             synced.append(_last_sync(conn, str(entry.get("script") or "")))
     loads = [loaded for loaded, _, _ in synced if loaded is not None]
-    head, table = _headline(conn, a, metrics, user, got, locale), _table(got, a, locale)
-    text = explanation(conn, _get_project_dir(), a, metrics, answers.explanation_in(stored, locale), user, locale, table, head)
+    head, table = _headline(conn, a, metrics, user, got, locale), _table(got, a, locale, summed_columns(a, metrics, got))
+    checks = answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale, (head or {}).get("period"))
+    limited = bool(checks) and not any("detail" in c for c in checks)
+    text = explanation(conn, _get_project_dir(), a, metrics, answers.explanation_in(stored, locale), on_page(user), locale, table, head)
+    stars = hidden.labels(_get_project_dir(), hidden.of_answer(conn, _get_project_dir(), a, metrics))
     return {
+        "names": _names(conn, a, metrics, user, locale, head),
+        "changed": _changed_since(a, metrics, locale, conn),
         "answer": {
             "slug": slug,
             "title": pick(a.get("title"), locale),
-            "summary": pick(a.get("summary"), locale),
-            "caveat": caveat(a, locale),
-            "steps": list(pick(a.get("steps"), locale) or []),
-            "assumptions": list(pick(a.get("assumptions"), locale) or []),
+            "summary": in_text(pick(a.get("summary"), locale), locale),
+            "caveat": caveat_now(conn, a, metrics, user, locale),
+            "steps": [in_text(s, locale) for s in pick(a.get("steps"), locale) or []],
+            "assumptions": [in_text(s, locale) for s in pick(a.get("assumptions"), locale) or []],
             "sources": list(a.get("sources") or []),
+            "read_from": tables.in_words(_get_project_dir(), list(a.get("sources") or []), locale),
             "outside": _outside(a, metrics, user),
             "origin": a.get("origin"),
             "created_at": a.get("created_at"),
+            "put_right": answers.put_right(a.get("put_right"), locale, figures=bool(checks) and not limited),
         },
+        # Whose numbers they are, for the name of the file they are downloaded as.
+        "company": _company(),
         "headline": head,
+        "hidden": stars,
+        "samples": samples.behind(_get_project_dir(), [a], locale),
         "explanation": text,
         "table": table,
         "chart": a.get("chart"),
         "form": forms.default_form(a, metrics),
         "forms": forms.own_forms(a, metrics),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
-        "checks": answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale),
+        "opens": answers.opens(a),
+        "checks": checks,
         "against": answers.checked_against(_get_project_dir(), a, stored.get("checks") or [], _sources(conn), locale),
         "checked_at": stored.get("checked_at"),
         "stale": not stored.get("checked_at")
@@ -407,9 +582,40 @@ def _answer_page(conn, a: dict, user: dict, locale: str) -> dict:
         },
         "refresh": {"running": False, "failed": _job_failed(conn, a)},
         "can": {"refresh": _has(user, "execute") and bool(_jobs(a)), "delete": _has(user, "write"), "rename": _has(user, "write"),
+                "share": _has(user, "write") and _links_on(),
                 "ask": _has(user, "write", "execute"),
+                "reveal": bool(stars) and _has(user, "manage_users"),
                 "explain": text is None and head is not None and _has(user, "write", "execute") and _can_explain(conn, a, user)},
     }
+
+
+def _company() -> str:
+    from havn.engine.wizard.flows.new_report import report_company
+
+    return report_company(_get_project_dir(), getattr(_get_config(), "name", None) or _get_project_dir().name)
+
+
+def _names(conn, a: dict, metrics: dict, user: dict, locale: str, head: dict | None) -> list[dict]:
+    """Where else the name of the answer's number is used for something else."""
+    from havn.engine.wizard import definitions
+
+    try:
+        return definitions.elsewhere(conn, _get_project_dir(), a, metrics, user, locale, definitions.period_of(head))
+    except Exception:  # noqa: BLE001 - the answer is what the page is for
+        logger.warning("The numbers with one name were not compared", exc_info=True)
+        return []
+
+
+def _changed_since(a: dict, metrics: dict, locale: str, conn) -> dict | None:
+    """That the calculation is another than the one the page describes, and what it counts now."""
+    from havn.engine.wizard import definitions, written_for
+    from havn.engine.wizard.copy import t
+
+    models = written_for.changed(_get_project_dir(), a)
+    if not models:
+        return None
+    return {"models": models, "now": definitions.counted(conn, _get_project_dir(), a, metrics, locale),
+            "ask": t("changed.ask", locale)}
 
 
 def _outside(a: dict, metrics: dict, user: dict) -> dict | None:
@@ -439,7 +645,7 @@ def _can_explain(conn, a: dict, user: dict) -> bool:
     from havn.engine.wizard.explain import TIER
 
     wizard = load_wizard_config(_get_config())
-    if not wizard.share_results or answers.is_limited(conn, _get_project_dir(), answers.relations_behind(a), user):
+    if a.get("drop") or not wizard.share_results or answers.is_limited(conn, _get_project_dir(), answers.relations_behind(a), user):
         return False
     try:
         provider_for(TIER, _get_config(), wizard)
@@ -456,6 +662,12 @@ def _jobs(a: dict) -> list[str]:
 def _job_running(a: dict) -> bool:
     """Whether the run going on now is one of this answer's jobs (the label ``run_job`` gives it)."""
     return not set(_jobs(a)).isdisjoint(_running_jobs())
+
+
+def _anything_running() -> bool:
+    from havn.server.routes.pipeline import _pipeline_state
+
+    return bool(_pipeline_state["running"])
 
 
 def _label(names: list[str]) -> str:
@@ -509,6 +721,9 @@ def _drill_params(a: dict, request: Request) -> dict:
     allowed = [str(p) for p in (a.get("drill") or {}).get("params") or []]
     given = dict(request.query_params)
     given.pop("locale", None)
+    given.pop("reveal", None)
+    given.pop("skip", None)
+    given.pop("of", None)
     # A query string has no null: ``null=customer_name`` says that the row's own cell is empty.
     empty = request.query_params.getlist("null")
     given.pop("null", None)
@@ -522,12 +737,25 @@ def _drill_params(a: dict, request: Request) -> dict:
     return {p: given[p] for p in allowed}
 
 
+def _skipped(request: Request) -> int:
+    """How many of the rows the page has already."""
+    given = request.query_params.get("skip") or "0"
+    if not given.isdigit() or len(given) > 9:
+        raise HTTPException(400, "Invalid skip")
+    return int(given)
+
+
+def _descriptions(models) -> dict[str, str]:
+    return {m.full_name.lower(): getattr(m, "description", None) or "" for m in models}
+
+
 def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
     """The answer's lineage, labelled for a person: sources by the source's name, models by @description."""
     from havn.engine.ai.catalog import lineage_for
     from havn.engine.transform.discovery import discover_all_models
-    from havn.engine.wizard import warehouse
-    from havn.engine.wizard.flows.new_source import connections, source_label
+    from havn.engine.ingest_sources import project_sources
+    from havn.engine.wizard import tables, warehouse
+    from havn.engine.wizard.flows.new_source import source_label
 
     project_dir = _get_project_dir()
     models = discover_all_models(project_dir, _get_config())
@@ -536,7 +764,7 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
     if not gold:
         return []
     table_label = {}
-    for name, entry in connections(project_dir).items():
+    for name, entry in project_sources(project_dir).items():
         for t in entry.get("tables") or []:
             table_label[f"landing.{t}".lower()] = source_label(name, entry, locale)
     nodes: dict[str, dict] = {}
@@ -545,7 +773,8 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
             nodes.setdefault(node["name"], node)
     out = []
     withheld = _counts_withheld(user, conn)
-    for name, node in nodes.items():
+    said = tables.in_words(project_dir, list(nodes), locale, _descriptions(models), tidied=True)
+    for (name, node), words in zip(nodes.items(), said):
         schema, _, table = name.partition(".")
         if node["kind"] == "model":
             m = by_name.get(name)
@@ -554,7 +783,7 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
             label = table_label.get(name, name)
         counted = warehouse.table_exists(conn, schema, table) and not withheld(name)
         count = warehouse.row_count(conn, schema, table) if counted else None
-        out.append({"name": name, "kind": node["kind"], "label": label, "row_count": count,
+        out.append({"name": name, "kind": node["kind"], "label": label, "words": words, "row_count": count,
                     "last_built_at": _stamp(warehouse.last_built(conn, name)) if node["kind"] == "model" else None})
     return out
 
@@ -563,28 +792,64 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
 def drill_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    return drill_payload(conn, _answer_or_404(slug), user, request)
+    return drill_payload(conn, _answer_or_404(slug), _as_asked(request, user, slug), request)
+
+
+def _who_and_what(conn, got: dict, a: dict, user: dict, locale: str) -> dict[str, str]:
+    """Adds the customer and the text to the rows of ``got``, as far as ``user`` may see them. Without them the rows still show."""
+    from havn.engine.wizard import about, warehouse
+    from havn.engine.wizard.plan import column_labels
+
+    def read(sql: str) -> dict | None:
+        try:
+            return _read(conn, sql, user, locale, limit=20_000)
+        except HTTPException:
+            return None
+
+    return about.tell(got, warehouse.source_columns(conn), read, column_labels(a, locale), locale)
 
 
 def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.reconcile import drill_value
+    from functools import partial
 
-    drill = a.get("drill") or {}
-    if not drill.get("sql"):
+    from havn.engine.wizard import answers, behind, small_groups
+    from havn.engine import account_names
+    from havn.engine.wizard.copy import t
+
+    if not (a.get("drill") or {}).get("sql"):
         raise HTTPException(404, "This answer has no drill")
+    if of := request.query_params.get("of"):
+        try:
+            a = answers.drill_of(a, of)
+        except KeyError:
+            raise HTTPException(400, "Unknown number")
+    drill = a["drill"]
     params = _drill_params(a, request)
-    got = _read(conn, str(drill["sql"]), user, params=params or None, limit=answers.DRILL_ROW_CAP)
-    aggregate_value = None
-    needs = [drill.get("measure_column")] + ([drill.get("denominator_column")] if drill.get("aggregate") == "ratio" else [])
-    has_them = {str(n or "").lower() for n in needs} <= {c.lower() for c in got["columns"]}
-    if drill.get("aggregate") not in (None, "none") and has_them and not got["truncated"]:
-        # Summed in Decimal, like reconciliation; _json makes it a float on the way out.
-        aggregate_value = drill_value(got["columns"], got["rows"], drill)
+    a = small_groups.guard(conn, _get_project_dir(), a, user)
+    if limit := small_groups.few_behind(conn, a, params):
+        raise HTTPException(403, t("few.rows", _locale(request), limit=limit))
+    skip = _skipped(request)
     locale = _locale(request)
-    out = _table(got, a, locale)
-    out["aggregate_value"] = _json(aggregate_value)
+
+    def read(answer: dict) -> dict:
+        return behind.read(partial(_read, conn, user=user, locale=locale), answer, params, locale, skip=skip,
+                           today=lambda: answers.standing(conn, _get_project_dir(), a, user)["as_of"])
+
+    # Several numbers can share their rows. One that is 0 keeps them all: they are why it is 0.
+    own = behind.its_own(drill) if len(answers.opens(a)) > 1 else None
+    got = read({**a, "drill": own}) if own else None
+    if not got or not got["rows"]:
+        got = read(a)
+    out = _table(got, a, locale, [str(drill["measure_column"])] if drill.get("aggregate") == "sum" else [], _who_and_what(conn, got, a, user, locale))
+    out["aggregate_value"] = _json(got["value"])
+    out["opening"] = got["opening"]
+    out["ages"] = got["ages"]
+    called = {c["name"]: c.get("label") for c in out["columns"]}
+    english = account_names.names([p.get("label") for p in got["parts"]], locale, "account_name")
+    out["parts"] = [{**p, "label": called.get(p["name"]) if "name" in p else english.get(p.get("label"), p.get("label"))} for p in got["parts"]]
+    if skip:
+        return {**out, "chain": []}
     out["chain"] = _chain(conn, a, locale, user)
     return out
 
@@ -661,14 +926,16 @@ class RenameRequest(BaseModel):
     title: str | None = Field(default=None, max_length=MAX_TITLE)
     #: What its own chart is: one of the forms its numbers can take.
     form: str | None = Field(default=None, max_length=20)
+    #: What the page says about the numbers, in the person's own words. Empty is the page's own sentence.
+    text: str | None = Field(default=None, max_length=2000)
 
 
 @router.patch("/api/simple/answers/{slug}")
-def rename_answer(slug: str, body: RenameRequest, request: Request) -> dict:
-    """Give the answer another name, or its chart another form. Its number stays as it is, and so do the tiles
+def rename_answer(slug: str, body: RenameRequest, request: Request, conn: DbConn) -> dict:
+    """Give the answer another name, its chart another form, or write what stands under its number. Its number stays as it is, and so do the tiles
     that show it in a form of their own."""
     _require_enabled()
-    _require_permission(request, "write")
+    user = _require_permission(request, "write")
     from havn.engine.dashboards import forms
     from havn.engine.wizard import answers
 
@@ -680,21 +947,73 @@ def rename_answer(slug: str, body: RenameRequest, request: Request) -> dict:
         if body.form not in forms.own_forms(a, _metrics()):
             raise HTTPException(400, "This answer cannot be shown that way")
         answers.update_answer(_get_project_dir(), slug, chart=forms.chart_as(a, body.form))
+    if body.text is not None:
+        _own_text(conn, a, body.text.strip(), user, _locale(request))
     if title:
         answers.rename_answer(_get_project_dir(), slug, title, _locale(request))
     return {"slug": slug, **({"title": title} if title else {}), **({"form": body.form} if body.form else {})}
 
 
-@router.delete("/api/simple/answers/{slug}")
-def delete_answer(slug: str, request: Request) -> dict:
-    """Remove the answer file only: models, metrics and jobs stay for the engineer view."""
+def _own_text(conn, a: dict, text: str, user: dict, locale: str) -> None:
+    from havn.engine.wizard import answers, explain
+
+    if not text:
+        answers.drop_explanation(_get_project_dir(), a["slug"], locale)
+        return
+    if answers.is_limited(conn, _get_project_dir(), answers.relations_behind(a), user):
+        raise HTTPException(403, "The text is about figures you see only a part of")
+    page = _answer_page(conn, a, user, locale)
+    names = [v for row in page["table"]["rows"] for v in row if isinstance(v, str)]
+    who = str(user.get("display_name") or user.get("username") or "")
+    made = explain.by_person(conn, a, _metrics(), text, None if who == "local" else who, user, project_dir=_get_project_dir(),
+                             locale=locale, candidates=names)
+    answers.save_explanation(_get_project_dir(), a["slug"], made)
+
+
+@router.get("/api/simple/answers/{slug}/uses")
+def answer_uses(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """What an answer is on, and what nothing uses when it is gone, to be said before it is deleted."""
     _require_enabled()
-    _require_permission(request, "write")
-    from havn.engine.wizard import answers
+    user = _require_permission(request, "write")
+    from havn.engine import meeting_store
+    from havn.engine.dashboards import store
+    from havn.engine.wizard import leftovers
+    from havn.engine.wizard.access import may_open_dashboard
 
     _answer_or_404(slug)
+    boards = [d for d in store.list_dashboards(conn)
+              if any(store.source_of(w) == "answer" and w["source_ref"] == slug for w in d["widgets"])]
+    unused = leftovers.plan(conn, _get_project_dir(), _get_config(), slug)
+    return {"dashboards": [d["name"] for d in boards if may_open_dashboard(d, user)],
+            "reports": list(dict.fromkeys(r["title"] for r in meeting_store.list_reports(conn)
+                                          if slug in (r["answers"] or []) and r["state"] == meeting_store.DRAFT)),
+            "tables": unused.relations, "jobs": len(unused.jobs)}
+
+
+@router.delete("/api/simple/answers/{slug}")
+def delete_answer(slug: str, request: Request, conn: DbConn, all: bool = False) -> dict:
+    """Remove the answer file and the links to it. Models, metrics and jobs stay for the engineer view, unless ``all``
+    of what only this answer uses goes with it."""
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from havn.engine.sharing import delete_shares_for_answer
+    from havn.engine.wizard import answers, leftovers, warehouse
+
+    _answer_or_404(slug)
+    if all:
+        if _anything_running():
+            raise HTTPException(409, "Something is being updated. Try again when it is done")
+        unused = leftovers.plan(conn, _get_project_dir(), _get_config(), slug)
+        leftovers.remove(conn, _get_project_dir(), slug, unused, str(user.get("username") or "local"))
+        # The project's metrics and models are others from now on.
+        invalidate_config_cache()
     answers.delete_answer(_get_project_dir(), slug)
     answers.delete_checks(_get_project_dir(), slug)
+    delete_shares_for_answer(conn, slug)
+    try:
+        warehouse.forget_seen_numbers(conn, [slug])
+    except Exception:  # noqa: BLE001 - the answer is gone; what was seen of it is cleared when somebody looks next
+        logger.info("Could not forget what was seen of %s", slug, exc_info=True)
     return {"deleted": slug}
 
 
@@ -712,13 +1031,31 @@ class ByHand(BaseModel):
     #: The names of the split to keep; empty keeps them all.
     only: list[str | None] = Field(default_factory=list, max_length=200)
     title: str = Field(default="", max_length=MAX_TITLE)
+    #: The date to go by, for a number from a table of a source that has several.
+    day: str | None = Field(default=None, max_length=200)
 
 
-def _by_hand(conn, body: ByHand, user: dict, locale: str) -> dict:
+def _by_hand(conn, body: ByHand, user: dict, locale: str) -> tuple[dict, dict, tuple | None]:
+    """``(answer, metrics, table and metric)``, the last for a number straight from a table of a source."""
+    from havn.engine.wizard import by_fields
+
+    if not body.metric.startswith(by_fields.PREFIX):
+        return _drafted(conn, body, user, locale, metrics := _metrics()), metrics, None
+    try:
+        table, metric, words = by_fields.chosen(conn, _get_project_dir(), user, body.metric, body.day, locale)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    metrics = {**_metrics(), metric.name: metric}
+    a = _drafted(conn, body.model_copy(update={"metric": metric.name}), user, locale, metrics)
+    behind = [table.full, *dict.fromkeys(other.full for _, other in table.borrowed.values())]
+    return {**a, "labels": {locale: words}, "models": behind, "sources": []}, metrics, (table, metric)
+
+
+def _drafted(conn, body: ByHand, user: dict, locale: str, metrics: dict) -> dict:
     from havn.engine.wizard import by_hand
 
     try:
-        return by_hand.draft(conn, _get_project_dir(), _metrics(), user, metric=body.metric, split=body.split or None,
+        return by_hand.draft(conn, _get_project_dir(), metrics, user, metric=body.metric, split=body.split or None,
                              step=body.step or None, only=body.only, title=" ".join(body.title.split()), locale=locale)
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -734,35 +1071,107 @@ def list_numbers(request: Request, conn: DbConnReadOnly) -> dict:
     return {"numbers": by_hand.numbers(conn, _get_project_dir(), _metrics(), user, _locale(request))}
 
 
+@router.get("/api/simple/numbers/fields")
+def list_fields(request: Request, conn: DbConnReadOnly) -> dict:
+    """The amounts and columns of the connected sources, as more numbers to choose between."""
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from havn.engine.governance.catalog import pinned
+    from havn.engine.governance.viewer import on_page
+    from havn.engine.wizard import by_fields
+
+    with pinned():
+        return {"numbers": by_fields.numbers(conn, _get_project_dir(), on_page(user), _locale(request))}
+
+
 @router.post("/api/simple/numbers/preview")
 def preview_number(body: ByHand, request: Request, conn: DbConnReadOnly) -> dict:
     """What the choices give, read as the one who chose: nothing is saved."""
     _require_enabled()
     user = _require_permission(request, "write")
     from havn.engine.governance.catalog import pinned
-    from havn.engine.wizard import answers, by_hand
+    from havn.engine.wizard import answers, by_hand, small_groups
 
     locale = _locale(request)
-    a = {"slug": "", **_by_hand(conn, body, user, locale)}
-    metrics = _metrics()
     with pinned():
-        got = _read(conn, answers.answer_sql(a, metrics), user)
+        drafted, metrics, _ = _by_hand(conn, body, user, locale)
+        a = {"slug": "", **drafted}
+        a = small_groups.guard(conn, _get_project_dir(), a, user)
+        got = answers.read_answer(conn, a, metrics, user, locale, partial(_read, locale=locale))
         whole = {**a, "spec": {k: v for k, v in a["spec"].items() if k != "filters"}}
         return {"headline": _headline(conn, a, metrics, user, got, locale), "table": _table(got, a, locale),
                 "names": by_hand.names(conn, whole, metrics, user)}
 
 
 @router.post("/api/simple/numbers")
-def save_number(body: ByHand, request: Request, conn: DbConnReadOnly) -> dict:
+def save_number(body: ByHand, request: Request) -> dict:
     """Keep the figure as an answer like any other: it can go on a dashboard, in a report and be changed by an engineer."""
     _require_enabled()
     user = _require_permission(request, "write")
-    from havn.engine.wizard import by_hand
+    return {"slug": _save_by_hand(body, user, _locale(request))}
 
-    a = _by_hand(conn, body, user, _locale(request))
+
+def _save_by_hand(body: ByHand, user: dict, locale: str, title: dict | None = None, word: dict | None = None) -> str:
+    """Write the figure as an answer and build what it reads. ``title`` and ``word`` for the number in both languages, when havn chose them."""
+    from havn.engine.wizard import by_fields, by_hand
+    from havn.server.wizard_runtime import ServerRuntime
+
+    # A build ends with a checkpoint, which waits for every open read: this one is closed first.
+    with ServerRuntime().read_cursor() as conn:
+        if conn is None:
+            raise HTTPException(404, "Warehouse not found. Run a pipeline first.")
+        a, _, fields = _by_hand(conn, body, user, locale)
+    if title:
+        a.update(title=title, followed=True)
     if not a["title"]:
         raise HTTPException(400, "The figure needs a name")
-    return {"slug": by_hand.save(_get_project_dir(), a, user["username"])}
+    if fields:
+        try:
+            metric = by_fields.keep(_get_project_dir(), *fields, partial(_built, locale=locale))
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        a["spec"], a["models"] = {**a["spec"], "metrics": [metric.name]}, [metric.model]
+        a["sources"] = sorted(_landing_behind(metric.model))
+        a |= by_fields.behind(fields[0], body.metric.partition(":")[2].partition(":")[2], metric, a, locale)
+        if word:
+            a["labels"] = {k: {**a["labels"].get(k, {}), metric.name: v} for k, v in word.items()}
+    return by_hand.save(_get_project_dir(), a, user["username"])
+
+
+def _built(model: str, locale: str) -> str | None:
+    """Build one view that a figure needs now. What went wrong, in words, or None."""
+    import time
+
+    from havn.engine.wizard.copy import t
+    from havn.server.wizard_runtime import ServerRuntime
+
+    runtime = ServerRuntime()
+    for _ in range(30):
+        if (run := runtime.run_transform([model])) is not None:
+            return None if run["status"] == "success" else t("figure.not_built", locale)
+        # Something else is loading or being built.
+        time.sleep(1)
+    return t("figure.busy", locale)
+
+
+def _landing_behind(model: str) -> set[str]:
+    """The loaded tables a model is made from in the end."""
+    from havn.engine.wizard.plan import table_refs
+
+    out, seen, left = set(), set(), [model.lower()]
+    while left:
+        name = left.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        file = _get_project_dir() / "transform" / f"{name.replace('.', '/', 1)}.sql"
+        if name.startswith("landing."):
+            out.add(name)
+        elif file.is_file():
+            from havn.engine.wizard.by_fields import _query_of
+
+            left += table_refs(_query_of(file))[0]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -771,10 +1180,10 @@ def save_number(body: ByHand, request: Request, conn: DbConnReadOnly) -> dict:
 
 
 def _source_tables(conn, name: str) -> tuple[dict, list[dict]]:
+    from havn.engine.ingest_sources import project_sources
     from havn.engine.wizard import warehouse
-    from havn.engine.wizard.flows.new_source import connections
 
-    entry = connections(_get_project_dir()).get(name)
+    entry = project_sources(_get_project_dir()).get(name)
     if entry is None:
         return {}, _loose_table(conn, name)
     loaded = [{"schema": "landing", "name": t, "row_count": warehouse.row_count(conn, "landing", t)}
@@ -812,6 +1221,8 @@ def _visibility_props(conn, name: str, locale: str) -> tuple[dict, dict]:
         hidden = hidden_columns(conn, table["schema"], table["name"], _get_project_dir())
         for col in table["columns"]:
             why = hidden.get(col["name"].lower())
+            if why != "undecided":
+                col.pop("undecided", None)  # as the list of sources counts
             if why in ("masked", "behind"):
                 # Not decided here: by a policy of an engineer's, or by the column it is made of.
                 col.update(visible=False, fixed=True, reason=t(f"reason.{why}", locale), reason_code=why)
@@ -832,6 +1243,62 @@ def list_tables(request: Request, conn: DbConnReadOnly) -> dict:
     return {"tables": source_tables(conn, _get_project_dir()), "can_decide": _has(user, "manage_users")}
 
 
+class SourceNameRequest(BaseModel):
+    #: Empty: the name it came with.
+    label: str = Field("", max_length=200)
+
+
+@router.put("/api/simple/sources/{name}/name")
+def rename_source(name: str, body: SourceNameRequest, request: Request, conn: DbConn) -> dict:
+    """What the source is called on every page."""
+    _require_enabled()
+    user = _require_permission(request, "manage_users")
+    from havn.engine.audit import log_audit
+    from havn.engine.wizard.flows.new_source import connections, rename_connection, source_label
+
+    project_dir, locale = _get_project_dir(), _locale(request)
+    if name not in connections(project_dir):
+        raise HTTPException(404, "Source not found")
+    problem = rename_connection(project_dir, name, body.label, locale)
+    if problem:
+        raise HTTPException(409, problem)
+    label = source_label(name, connections(project_dir)[name], locale)
+    log_audit(conn, user=str(user.get("username") or "local"), action="source_renamed", resource=f"source:{name}", detail=label,
+              ip_address=request.client.host if request.client else None)
+    return {"label": label}
+
+
+@router.get("/api/simple/sources/{name}/contents")
+def get_source_contents(name: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """What came in from a source, table by table, to tick off against the system or the file it came from."""
+    _require_enabled()
+    user = _require_permission(request, "read")
+    from havn.engine.wizard.contents import table_contents
+    from havn.engine.wizard.flows import spreadsheet
+    from havn.engine.wizard.flows.new_source import _table_label
+    from havn.engine.wizard import answers, library
+
+    entry, loaded = _source_tables(conn, name)
+    if not entry:
+        raise HTTPException(404, "Source not found")
+    locale, withheld = _locale(request), _counts_withheld(user, conn)
+    src = library.source(str(entry.get("connector") or ""))
+    parts = {p["table"]: p for p in spreadsheet.parts_of(entry)}
+    out = []
+    for t in loaded:
+        part = parts.get(t["name"]) or {}
+        label = part.get("label") or (entry.get("label") if src and src.one_table else None) or _table_label(src, t["name"], locale)
+        if withheld(f"{t['schema']}.{t['name']}"):
+            out.append({"schema": t["schema"], "name": t["name"], "label": label, "withheld": True})
+            continue
+        got = table_contents(conn, t["schema"], t["name"], partial(answers.read_rows, conn, user=user), file=bool(parts))
+        for s in got.get("sums") or []:
+            s["label"] = (part.get("columns") or {}).get(s["column"]) or s["column"]
+            s["sum"] = _json(s["sum"])
+        out.append({k: _json(v) if k != "sums" else v for k, v in got.items()} | {"label": label})
+    return {"tables": out}
+
+
 @router.get("/api/simple/sources/{name}/visibility")
 def get_visibility(name: str, request: Request, conn: DbConnReadOnly) -> dict:
     """The columns of a source's tables. ``name`` is the source's, or ``schema.table`` for a table without one."""
@@ -843,6 +1310,8 @@ def get_visibility(name: str, request: Request, conn: DbConnReadOnly) -> dict:
 
 class VisibilityRequest(BaseModel):
     decisions: dict[str, dict[str, Any]]
+    #: By table, the hidden columns that people may still see on the simple view's pages.
+    people: dict[str, list[str]] | None = None
 
 
 @router.put("/api/simple/sources/{name}/visibility")
@@ -862,7 +1331,7 @@ def put_visibility(name: str, body: VisibilityRequest, request: Request, conn: D
     entry, props = _visibility_props(conn, name, locale)
     step = {"component": "column_review", "props": props, "actions": [{"id": "save", "kind": "primary"}]}
     try:
-        values = validate_answer(step, "save", {"decisions": body.decisions}, None, locale)
+        values = validate_answer(step, "save", {"decisions": body.decisions, "people": body.people}, None, locale)
     except FieldErrors as e:
         return JSONResponse(status_code=400, content={"field_errors": e.errors})
     username = str(user.get("username") or "local")
@@ -872,7 +1341,8 @@ def put_visibility(name: str, body: VisibilityRequest, request: Request, conn: D
     for key, decisions in values["decisions"].items():
         schema, table = key.split(".", 1)
         decisions = {c: v for c, v in decisions.items() if c not in fixed[key]}
-        set_visibility(conn, schema, table, decisions, username, reasons=reasons.get(key), project_dir=_get_project_dir())
+        set_visibility(conn, schema, table, decisions, username, reasons=reasons.get(key),
+                       people=(values.get("people") or {}).get(key), project_dir=_get_project_dir())
     src = library.source(entry.get("connector") or "")
     if src and src.pack_visibility:
         apply_pack_visibility(conn, src, username)
@@ -910,6 +1380,149 @@ def simple_settings(request: Request, conn: DbConn) -> dict:
             "model": provider_name(_get_config()), "usage": simple_usage(request, conn)}
 
 
+class LogoRequest(BaseModel):
+    #: A PNG or a JPEG as a ``data:`` address. None takes the logo away.
+    picture: str | None = Field(default=None, max_length=2_000_000)
+
+
+@router.get("/api/simple/logo")
+def get_logo(request: Request) -> dict:
+    """The company's logo, for the pages that show it."""
+    _require_enabled()
+    _require_permission(request, "read")
+    from havn.engine import logo
+
+    return {"logo": logo.load(_get_project_dir())}
+
+
+@router.put("/api/simple/logo")
+def put_logo(body: LogoRequest, request: Request, conn: DbConn) -> dict:
+    _require_enabled()
+    user = _require_permission(request, "manage_users")
+    from havn.engine import logo
+    from havn.engine.audit import log_audit
+    from havn.engine.dashboards.stills import PictureError
+    from havn.engine.wizard.copy import t
+
+    try:
+        kept = logo.save(_get_project_dir(), body.picture)
+    except PictureError as e:
+        raise HTTPException(400, t(str(e), _locale(request)))
+    log_audit(conn, user=str(user.get("username") or "local"), action="logo_changed", resource="simple/logo", detail="set" if kept else "removed",
+              ip_address=request.client.host if request.client else None)
+    return {"logo": kept}
+
+
+@router.get("/api/simple/rules")
+def simple_rules(request: Request, conn: DbConn) -> dict:
+    """What words mean here, which accounts a group holds, and what else is decided for every number. Anyone may read them."""
+    _require_enabled()
+    user = _require_permission(request, "read")
+    from havn.engine import locked_months
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.governance.viewer import on_page
+    from havn.engine.wizard import house, rules
+
+    project_dir = _get_project_dir()
+    return {**rules.load(project_dir), "accounts": rules.accounts(conn, project_dir, on_page(user)),
+            "can_change": _has(user, "write"), "can_manage": _has(user, "manage_users"), "house": house.load(project_dir), "other_weeks": rules.other_weeks(project_dir, _locale(request)),
+            "locked": locked_months.described(conn, workspace_today(_get_config()))}
+
+
+class RulesRequest(BaseModel):
+    words: list[dict[str, str]] = Field(max_length=200)
+    groups: list[dict[str, str]] = Field(max_length=200)
+
+
+@router.put("/api/simple/rules")
+def save_rules(body: RulesRequest, request: Request):
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from fastapi.responses import JSONResponse
+
+    from havn.engine.audit import log_audit
+    from havn.engine.wizard import rules
+    from havn.engine.wizard.copy import t
+    from havn.server.deps import _get_shared_conn
+
+    try:
+        kept = rules.save(_get_project_dir(), body.words, body.groups)
+    except rules.RulesError as e:
+        return JSONResponse(status_code=400, content={"field_errors": {at: t(key, _locale(request), **values) for at, (key, values) in e.fields.items()}})
+    cursor = _get_shared_conn().cursor()
+    try:
+        log_audit(cursor, user=str(user.get("username") or "local"), action="rules_change", resource="simple/rules.yml",
+                  detail=f"{len(kept['words'])} words, {len(kept['groups'])} groups")
+    finally:
+        cursor.close()
+    return kept
+
+
+class HouseRequest(BaseModel):
+    #: A group of fewer people than this is not shown. 0 shows every group.
+    smallest_group: int | None = None
+    #: The day a week begins on, 0 for Monday.
+    week_starts: int | None = None
+    #: Every question shows how it will be calculated before it is.
+    plan_first: bool | None = None
+
+
+@router.put("/api/simple/settings/house")
+def save_house(body: HouseRequest, request: Request):
+    """What the workspace has decided about its numbers. An administrator chooses, but for the week, which is one of the rules."""
+    _require_enabled()
+    user = _require_permission(request, "write" if body.model_fields_set == {"week_starts"} else "manage_users")
+    from fastapi.responses import JSONResponse
+
+    from havn.engine.audit import log_audit
+    from havn.engine.wizard import house
+    from havn.engine.wizard.copy import t
+    from havn.server.deps import _get_shared_conn
+
+    changes = body.model_dump(exclude_unset=True)
+    try:
+        kept = house.save(_get_project_dir(), changes)
+    except house.HouseError as e:
+        return JSONResponse(status_code=400, content={"field_errors": {str(e).partition(".")[2]: t(str(e), _locale(request))}})
+    cursor = _get_shared_conn().cursor()
+    try:
+        log_audit(cursor, user=str(user.get("username") or "local"), action="numbers_settings_change", resource="simple/settings.yml",
+                  detail=", ".join(f"{k}={v}" for k, v in changes.items())[:2000])
+    finally:
+        cursor.close()
+    return kept
+
+
+class LockRequest(BaseModel):
+    #: The last locked month, YYYY-MM. None locks nothing.
+    month: str | None = Field(default=None, max_length=7)
+
+
+@router.put("/api/simple/settings/locked")
+def lock_months(body: LockRequest, request: Request):
+    """Let the figures of the months up to one of them stand still in answers, dashboards and reports."""
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from fastapi.responses import JSONResponse
+
+    from havn.engine import locked_months
+    from havn.engine.audit import log_audit
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard.copy import t
+    from havn.server.deps import _get_shared_conn
+
+    today, who = workspace_today(_get_config()), str(user.get("username") or "local")
+    cursor = _get_shared_conn().cursor()
+    try:
+        if body.month is not None and body.month not in locked_months.described(cursor, today)["months"]:
+            return JSONResponse(status_code=400, content={"field_errors": {"locked_month": t("house.locked_month", _locale(request))}})
+        locked_months.lock(cursor, _get_project_dir(), _metrics(), body.month, who)
+        log_audit(cursor, user=who, action="months_lock" if body.month else "months_unlock", resource="answers", detail=body.month or "")
+        return locked_months.described(cursor, today)
+    finally:
+        cursor.close()
+
+
 class InviteRequest(BaseModel):
     username: str = Field(default="", max_length=100)
     name: str | None = Field(default=None, max_length=200)
@@ -928,12 +1541,11 @@ def invite_person(body: InviteRequest, request: Request, conn: DbConn):
         # The first login of a server is made at setup, as its administrator. One made here would take that place.
         raise HTTPException(409, "This server runs without logins")
     import re
-    import secrets
 
     from fastapi.responses import JSONResponse
 
     from havn.engine.audit import log_audit
-    from havn.engine.auth import create_user, list_users, set_user_attributes
+    from havn.engine.auth import GIVEN_PASSWORD, create_user, list_users, make_password, set_user_attributes
     from havn.engine.wizard.access import ATTRIBUTE
     from havn.engine.wizard.copy import t
 
@@ -942,14 +1554,12 @@ def invite_person(body: InviteRequest, request: Request, conn: DbConn):
            else "invite.taken" if any(u["username"].lower() == username.lower() for u in list_users(conn)) else None)
     if key:
         return JSONResponse(status_code=400, content={"field_errors": {"username": t(key, locale, username=username)}})
-    # Without the letters and digits people mix up: it is likely to be read aloud or typed from a phone.
-    password = "-".join("".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(4)) for _ in range(4))
+    password = make_password()
     conn.execute("BEGIN")
     try:
         # In one step, so there is never a moment when the login exists without its limit.
         create_user(conn, username, password, MAY[body.may], (body.name or "").strip() or None)
-        if body.simple_only:
-            set_user_attributes(conn, username, {ATTRIBUTE: True})
+        set_user_attributes(conn, username, {GIVEN_PASSWORD: True, **({ATTRIBUTE: True} if body.simple_only else {})})
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
@@ -958,6 +1568,54 @@ def invite_person(body: InviteRequest, request: Request, conn: DbConn):
               detail=f"role={MAY[body.may]}" + (f" {ATTRIBUTE}=true" if body.simple_only else ""),
               ip_address=request.client.host if request.client else None)
     return {"username": username, "password": password}
+
+
+@router.post("/api/simple/people/{username}/password-link")
+def make_password_link(username: str, request: Request, conn: DbConn) -> dict:
+    """A link for somebody who has forgotten their password. The key is in this one answer, and nowhere else."""
+    _require_enabled()
+    admin = _require_permission(request, "manage_users")
+    from havn.engine import password_links
+    from havn.engine.audit import log_audit
+    from havn.server.deps import _get_auth_enabled
+
+    if not _get_auth_enabled():
+        raise HTTPException(409, "This server runs without logins")
+    made = password_links.make(conn, username, admin["username"])
+    if made is None:
+        raise HTTPException(404, "There is no such person here")
+    log_audit(conn, user=admin["username"], action="user_update", resource=username, detail="password link made",
+              ip_address=request.client.host if request.client else None)
+    # After the "#", where a browser keeps it to itself: it is in no log of a server on the way.
+    return {"path": f"/simple/new-password#{made[0]}", "hours": password_links.HOURS}
+
+
+class MayRequest(BaseModel):
+    may: Literal["see", "ask", "connect"]
+
+
+@router.put("/api/simple/people/{username}")
+def change_what_a_person_may(username: str, body: MayRequest, request: Request, conn: DbConn) -> dict:
+    """What another person may do here. Your own access is changed by somebody else, so nobody locks themselves out."""
+    _require_enabled()
+    admin = _require_permission(request, "manage_users")
+    from havn.server.routes.auth import UpdateUserRequest, update_user_endpoint
+
+    if username == admin["username"]:
+        raise HTTPException(409, "Another administrator has to change what you may do")
+    return update_user_endpoint(request, username, UpdateUserRequest(role=MAY[body.may]), conn)
+
+
+@router.delete("/api/simple/people/{username}")
+def remove_a_person(username: str, request: Request, conn: DbConn) -> dict:
+    """Take away somebody else's login. The answers and dashboards that person made stay."""
+    _require_enabled()
+    admin = _require_permission(request, "manage_users")
+    from havn.server.routes.auth import delete_user_endpoint
+
+    if username == admin["username"]:
+        raise HTTPException(409, "Another administrator has to remove your login")
+    return delete_user_endpoint(request, username, conn)
 
 
 class PasswordRequest(BaseModel):
@@ -973,7 +1631,7 @@ def change_own_password(body: PasswordRequest, request: Request, conn: DbConn):
     from fastapi.responses import JSONResponse
 
     from havn.engine.audit import log_audit
-    from havn.engine.auth import MIN_PASSWORD_LENGTH, is_password_of, update_user
+    from havn.engine.auth import MIN_PASSWORD_LENGTH, chose_own_password, is_password_of, update_user
     from havn.engine.wizard.copy import t
     from havn.server.deps import (
         _check_login_user_limit,
@@ -994,6 +1652,7 @@ def change_own_password(body: PasswordRequest, request: Request, conn: DbConn):
     _release_rate_limit(guesses)
     token = request.headers.get("authorization", "").removeprefix("Bearer ") or None
     update_user(conn, username, password=body.new, keep_token=token)
+    chose_own_password(conn, username)
     invalidate_token_cache()
     log_audit(conn, user=username, action="user_update", resource=username, detail="password=changed",
               ip_address=request.client.host if request.client else None)

@@ -1,6 +1,7 @@
 import { useCopy } from "../context";
-import { covered, figures, measured, signed } from "../format";
+import { cellUnit, covered, figures, measured, signed } from "../format";
 import type { Headline } from "../types";
+import TableScroll from "./TableScroll";
 
 interface Line {
   label: string;
@@ -20,7 +21,7 @@ export default function Change({ headline }: { headline: Headline }) {
   };
   const write = figures(locale, c.parts.flatMap((p) => [p.from, p.to]));
   const beside = (c.groups ?? []).flatMap((g) => [g.from, g.to]).filter((v) => v !== null);
-  const own = (v: number | null) => (v === null ? t("value.none") : measured(locale, v, headline.unit, beside));
+  const own = (v: number | null) => (v === null ? t("value.none") : measured(locale, v, cellUnit(headline.unit), beside));
   const groups: Line[] = (c.groups ?? []).map((g) => ({
     label: g.label ?? t("value.none"),
     from: own(g.from),
@@ -36,7 +37,7 @@ export default function Change({ headline }: { headline: Headline }) {
     return (
       <section className="sv-section">
         <h2>{title}</h2>
-        <div className="sv-table-scroll" role="region" aria-label={title} tabIndex={0}>
+        <TableScroll label={title} columns={effects ? 4 : 3}>
           <table className="sv-table sv-change">
             <thead>
               <tr>
@@ -67,7 +68,7 @@ export default function Change({ headline }: { headline: Headline }) {
               </tfoot>
             )}
           </table>
-        </div>
+        </TableScroll>
         {effects && <p className="sv-small sv-hint">{note}</p>}
       </section>
     );

@@ -12,6 +12,8 @@
       wizard:
         router_model: claude-haiku-5-5
         builder_model: claude-opus-5-5
+        router_effort: low      # low | medium | high | xhigh | max, for Claude Code
+        builder_effort: low
         router_timeout: 60
         builder_timeout: 300
         builder_max_tokens: 12000
@@ -47,6 +49,8 @@ class WizardConfig:
     showcase: bool = False
     router_model: str = "claude-haiku-5-5"
     builder_model: str = "claude-opus-5-5"
+    router_effort: str = "low"
+    builder_effort: str = "low"
     router_timeout: float = 60.0
     builder_timeout: float = 300.0
     builder_max_tokens: int = 12000
@@ -79,6 +83,15 @@ def _num(raw: dict, key: str, default, kind):
     return value
 
 
+def _effort(raw: dict, key: str, default: str) -> str:
+    from havn.engine.ai.providers import EFFORTS
+
+    level = str(raw.get(key) or default).strip().lower()
+    if level not in EFFORTS:
+        raise WizardConfigError(f"ai.wizard.{key} must be one of {', '.join(EFFORTS)}, got {raw[key]!r}")
+    return level
+
+
 def parse_wizard_config(raw: dict | None) -> WizardConfig:
     """Build the settings from the whole raw project.yml mapping."""
     raw = raw or {}
@@ -103,6 +116,8 @@ def parse_wizard_config(raw: dict | None) -> WizardConfig:
         showcase=_bool(sv.get("showcase"), False),
         router_model=str(wz.get("router_model") or base.router_model),
         builder_model=str(wz.get("builder_model") or base.builder_model),
+        router_effort=_effort(wz, "router_effort", base.router_effort),
+        builder_effort=_effort(wz, "builder_effort", base.builder_effort),
         router_timeout=_num(wz, "router_timeout", base.router_timeout, float) or base.router_timeout,
         builder_timeout=_num(wz, "builder_timeout", base.builder_timeout, float) or base.builder_timeout,
         builder_max_tokens=_num(wz, "builder_max_tokens", base.builder_max_tokens, int) or base.builder_max_tokens,
@@ -162,15 +177,17 @@ def provider_for(tier: str, config: Any, wizard: WizardConfig | None = None):
     """The language model provider for ``tier`` (``router`` or ``builder``).
 
     The project's ``ai:`` settings decide the provider, Claude Code when they
-    name none; the wizard settings decide model, timeout and, for the builder,
-    the output budget.
+    name none; the wizard settings decide model, effort, timeout and, for the
+    builder, the output budget.
     """
     from havn.engine.ai.providers import provider_from_config
 
     if tier not in TIERS:
         raise WizardConfigError(f"unknown tier {tier!r}")
     wizard = wizard or load_wizard_config(config)
-    return provider_from_config(wizard_ai_config(config, tier, wizard))
+    provider = provider_from_config(wizard_ai_config(config, tier, wizard))
+    provider.effort = wizard.router_effort if tier == "router" else wizard.builder_effort
+    return provider
 
 
 def model_name(config: Any) -> str | None:

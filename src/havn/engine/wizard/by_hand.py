@@ -51,7 +51,7 @@ def _steps(conn, metric, user: dict) -> list[str]:
         return []
     sql = (f'SELECT bool_and(month("{column}") = 1 AND day("{column}") = 1), '
            f'bool_and(month("{column}") IN (1, 4, 7, 10) AND day("{column}") = 1), bool_and(day("{column}") = 1) '
-           f"FROM {metric.model}")
+           f"FROM {f'({metric.from_sql}) AS x' if metric.from_sql else metric.model}")
     try:
         row = answers.read_rows(conn, sql, user, limit=1)["rows"][0]
     except Exception:  # noqa: BLE001 - a model that cannot be read has no steps to offer; the preview says why

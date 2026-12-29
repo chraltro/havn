@@ -28,6 +28,31 @@ def alerts_configured(alerts) -> bool:
     )
 
 
+#: The names a job can have in ``notify``. ``none`` is nobody.
+CHANNELS = ("slack", "webhook", "log")
+
+
+def alerts_of(alerts, notify: list[str] | None):
+    """``alerts`` for a job with ``notify``: only the channels it names, or the project's when it names none.
+
+    A name that is no channel is passed over, so that a misspelt one does not silence the job.
+    """
+    names = [str(n).strip().lower() for n in notify or []]
+    if "none" in names:
+        return None
+    named = [n for n in names if n in CHANNELS]
+    return alerts.model_copy(update={"channels": named}) if named and alerts is not None else alerts
+
+
+def who_is_told(alerts) -> list[str]:
+    """The channels a failure reaches. Empty when nobody is told."""
+    if not alerts_configured(alerts) or not alerts.on_failure:
+        return []
+    address = {"slack": alerts.slack_webhook_url, "webhook": alerts.webhook_url, "log": True}
+    names = alerts.channels or ["slack", "webhook"]
+    return [n for n in dict.fromkeys(names) if address.get(n)]
+
+
 def _channels_of(alerts):
     """The delivery side of ``alerts``, as the alert engine takes it."""
     from havn.engine.alerts import AlertConfig

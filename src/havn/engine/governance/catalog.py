@@ -55,7 +55,7 @@ INTERNAL_SCHEMA = "_havn"
 # Strongest first: when a column derives from several masked columns with
 # different methods, it takes the strongest.
 _METHOD_STRENGTH = [
-    "null", "redact", "hash", "consistent_hash", "credit_card", "partial",
+    "null", "redact", "stand_in", "hash", "consistent_hash", "credit_card", "partial",
     "email", "phone", "first_initial", "ip_address", "truncate", "range",
     "date_shift", "noise",
 ]
@@ -475,6 +475,7 @@ def _merge_masks(sources: list[dict], key: Key, column: str, origins: list[list[
         "condition_column": None,
         "condition_value": None,
         "exempted_roles": sorted(exempt),
+        "origin": strongest.get("origin") if len({p.get("origin") for p in sources}) == 1 else None,
         "inherited_from": [f"{t}.{c}" for t, c in origins],
         "source_policy_ids": sorted({str(p.get("source_policy_ids", [p["id"]])[0]) for p in sources}),
     }
@@ -508,6 +509,8 @@ class GovernanceSnapshot:
     lineage: dict[Key, dict]
     declassified: dict[Key, dict[str, str]]
     notes: list[dict]
+    #: The tables about persons that somebody hid a column of from everybody (only ``on_page``).
+    about_people: set[Key] = field(default_factory=set)
 
     # -- per viewer ------------------------------------------------------
 
@@ -732,20 +735,23 @@ def get_snapshot(
     project_dir: Path | None = None,
     *,
     simple_view: bool = False,
+    on_page: bool = False,
 ) -> GovernanceSnapshot:
     """The (cached) governance snapshot for this warehouse and project.
 
     ``simple_view`` leaves out the masks made in the simple view, and with
-    them everything inherited from one (:class:`~.viewer.Viewer`).
+    them everything inherited from one (:class:`~.viewer.Viewer`). ``on_page``
+    keeps the ones that hide a column from everybody, for every role: on the
+    simple view's pages, and in a link whoever it is read as.
     """
     database = _fingerprint_part(conn, "SELECT current_database()")
     fp = _current_fingerprint(conn, project_dir, database)
-    cache_key = (str(project_dir) if project_dir else "", database, simple_view)
+    cache_key = (str(project_dir) if project_dir else "", database, simple_view, on_page)
     with _cache_lock:
         hit = _cache.get(cache_key)
         if hit is not None and hit[0] == fp:
             return hit[1]
-    snapshot = compute_snapshot(conn, project_dir, simple_view=simple_view)
+    snapshot = compute_snapshot(conn, project_dir, simple_view=simple_view, on_page=on_page)
     with _cache_lock:
         if len(_cache) > 16:
             _cache.clear()
@@ -783,15 +789,29 @@ def _as_built(record: dict, actual: list[str], column_catalog: dict[str, list[st
     return columns
 
 
-def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, *, simple_view: bool = False) -> GovernanceSnapshot:
-    from havn.engine.masking import SIMPLE_VIEW, load_policies
+def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, *, simple_view: bool = False,
+                     on_page: bool = False) -> GovernanceSnapshot:
+    from havn.engine.masking import SIMPLE_VIEW, STAND_IN, load_policies
     from havn.engine.row_policies import filter_columns, load_row_policies
     from havn.engine.sql_analysis import fetch_column_catalog
 
     from .lineage import VERSION, load_model_lineage, named_in_code, trace_columns, with_inlined
 
     catalog = CatalogInfo.load(conn)
-    explicit_masks = [p for p in load_policies(conn) if not (simple_view and p["origin"] == SIMPLE_VIEW)]
+    explicit_masks = load_policies(conn)
+    own = [p for p in explicit_masks if p["origin"] == SIMPLE_VIEW]
+    about_people: set[Key] = set()
+    if own and (simple_view or on_page):
+        nobody = []
+        if on_page:
+            from havn.engine.ai.gate import hidden_from_everybody, is_about_people
+
+            nobody = hidden_from_everybody(conn, own)
+            about_people = {key for key in {(p["schema_name"].lower(), p["table_name"].lower()) for p in nobody} if is_about_people(conn, *key)}
+        kept, ids = [] if simple_view else own, {p["id"] for p in nobody}
+        explicit_masks = [p for p in kept if p["id"] not in ids] + [
+            {**p, "exempted_roles": [], "method": STAND_IN if p["method"] == "redact" else p["method"]} for p in nobody
+        ] + [p for p in explicit_masks if p["origin"] != SIMPLE_VIEW]
     explicit_rows = load_row_policies(conn)
     persisted = load_model_lineage(conn)
     models = _project_models(project_dir)
@@ -953,9 +973,11 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
             src_masks: list[dict] = []
             src_classes: list[dict] = []
             origins: list[list[str]] = []
+            # How many people there are is no hidden value. Only the simple view reads it so.
+            tells = not (on_page and entry.get("count"))
             for table, scol in entry.get("sources", []):
                 skey = (str(table).partition(".")[0], str(table).partition(".")[2], str(scol).lower())
-                if skey in eff_mask:
+                if skey in eff_mask and (tells or eff_mask[skey].get("origin") != SIMPLE_VIEW):
                     src_masks.append(eff_mask[skey])
                     origins.append([table, scol])
                 if skey in eff_class:
@@ -1042,7 +1064,31 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
         lineage=lineage,
         declassified=declassified,
         notes=notes,
+        about_people=about_people,
     )
+
+
+def mask_reach(snapshot: GovernanceSnapshot, policy: dict) -> dict[str, list[str]]:
+    """Where a masking policy works beyond its own column.
+
+    ``covers``: the columns in models built on it that are masked with it.
+    ``closed``: relations made from its table whose columns could not be
+    traced, so those the mask holds for are refused them.
+    """
+    start = f"{policy['schema_name']}.{policy['table_name']}.{policy['column_name']}".lower()
+    inherited = [p for p in snapshot.masks if p.get("inherited_from")]
+    found: set[str] = {start}
+    grew = True
+    while grew:
+        grew = False
+        for p in inherited:
+            name = f"{p['schema_name']}.{p['table_name']}.{p['column_name']}".lower()
+            if name not in found and any(str(origin).lower() in found for origin in p["inherited_from"]):
+                found.add(name)
+                grew = True
+    table = (policy["schema_name"].lower(), policy["table_name"].lower())
+    closed = [key for key in snapshot.opaque if key != table and table in snapshot.behind(key)]
+    return {"covers": sorted(found - {start}), "closed": sorted(f"{s}.{t}" for s, t in closed)}
 
 
 def describe(snapshot: GovernanceSnapshot) -> dict:
@@ -1061,6 +1107,7 @@ def describe(snapshot: GovernanceSnapshot) -> dict:
             "name": p.get("name", ""),
             "filter_sql": p["filter_sql"],
             "inherited_from": p.get("inherited_from"),
+            "source_policy_id": p.get("source_policy_id"),
             "deny": bool(p.get("deny")),
             "deny_reason": p.get("deny_reason"),
             "applies_to_roles": p.get("applies_to_roles", []),

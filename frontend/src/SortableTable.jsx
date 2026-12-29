@@ -2,14 +2,17 @@ import { copyText } from "./clipboard";
 import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, TYPE_TEXT } from "./table/columnTypes";
 import { csvText, saveFile } from "./csv";
-import { columnStyle, compareValues, formatCell, formatNumber } from "./table/cells";
+import { cellLocale, columnStyle, compareValues, formatCell, formatNumber, reportStyle } from "./table/cells";
+import { grainOfName } from "./plainName";
 import { buildGroupTree } from "./table/grouping";
-import { ruleColor, ruleStyle } from "./charts/rules";
+import { cellWriter, headingNote } from "./charts/cellFormat";
+import { ruleStyle } from "./charts/rules";
 import { S } from "./table/styles";
 import { isCode, totalOf } from "./table/totals";
 import { useSize } from "./charts/useSize";
 import { TableToolbar } from "./table/TableToolbar";
 import { PinMenu } from "./table/PinMenu";
+import { RowsBelow } from "./table/RowsBelow";
 
 /* ───────────────── constants ───────────────── */
 
@@ -35,6 +38,7 @@ export default function SortableTable({
   rows,
   columnTypes,
   maskedColumns,
+  hiddenColumns,
   selectable,
   groupColumns,
   onCellClick,
@@ -56,6 +60,14 @@ export default function SortableTable({
   // toolbar's own row so a caller needs no second header row above it.
   toolbarLead,
   toolbarTail,
+  // Say how many rows are out of sight below, where the box may be too low by mistake.
+  countBelow = false,
+  // For somebody who reads a report: no column types, numbers and months as in
+  // a chart, and the table's tools behind one button that is there on hover.
+  report = false,
+  // How somebody has asked for the columns to be written, by their names, and the currency of amounts that say no other.
+  columnFormats,
+  currency,
 }) {
   /* ─── state ─── */
   const [sortCols, setSortCols] = useState([]);
@@ -75,6 +87,7 @@ export default function SortableTable({
 
   /* ─── refs ─── */
   const [rootRef, , height] = useSize();
+  const scroller = useRef(null);
   const [scrollTop, setScrollTop] = useState(0);
   const copiedTimeout = useRef(null);
   const columnMenuRef = useRef(null);
@@ -105,7 +118,15 @@ export default function SortableTable({
     });
   }, [columns, rows, columnTypes]);
 
-  const styles = useMemo(() => columns.map((_, i) => columnStyle(rows.map((r) => r[i]), colTypes[i])), [columns, rows, colTypes]);
+  const styles = useMemo(() => columns.map((c, i) => {
+    const values = rows.map((r) => r[i]);
+    const style = report ? reportStyle(values, colTypes[i], grainOfName(c)) : columnStyle(values, colTypes[i]);
+    const write = cellWriter(columnFormats?.[c], cellLocale, currency);
+    return write ? { ...style, write } : style;
+  }), [columns, rows, colTypes, report, columnFormats, currency]);
+  const notes = columns.map((c, i) => headingNote(columnFormats?.[c], labels[i], "en"));
+  const said = labels.map((l, i) => (notes[i] ? `${l} (${notes[i]})` : l));
+  const saidAll = said.join("\n");
 
   /* ─── derived: column order (respecting reorder + visibility + pinning) ─── */
   const effectiveOrder = useMemo(() => {
@@ -220,9 +241,9 @@ export default function SortableTable({
     // The rows of a long table are alike: a few hundred of them, from all over it, are enough.
     const step = Math.max(1, Math.floor(rows.length / 300));
     for (let i = 0; i < rows.length; i += step) letters = Math.max(letters, (formatCell(rows[i][ci], colTypes[ci], styles[ci]) ?? "NULL").length);
-    const header = String(labels[ci]).length * LETTER + HEADER_REST + resolvedTypes[ci].label.length * 5.5;
+    const header = String(saidAll.split("\n")[ci] ?? "").length * LETTER + HEADER_REST + (report ? 0 : resolvedTypes[ci].label.length * 5.5);
     return Math.round(Math.min(Math.max(header, letters * LETTER + 26, 60), Math.max(300, header)));
-  }), [columns, labels, rows, colTypes, styles, resolvedTypes]);
+  }), [columns, saidAll, rows, colTypes, styles, resolvedTypes, report]);
 
   // The widths on screen, so that nothing moves when they start to be ours.
   const widthsNow = useCallback((th) => {
@@ -477,7 +498,7 @@ export default function SortableTable({
             handleSort(ci, e.shiftKey);
           }
         }}
-        title={`${labels[ci]}: click to sort, Shift+click to sort by several, right-click to pin`}
+        title={`${said[ci]}: click to sort, Shift+click to sort by several, right-click to pin`}
         draggable
         onDragStart={(e) => handleDragStart(e, ci)}
         onDragOver={handleDragOver}
@@ -486,17 +507,21 @@ export default function SortableTable({
         scope="col"
         aria-sort={isActive ? (sortEntry.dir === "asc" ? "ascending" : "descending") : "none"}
       >
-        <span style={S.thInner}>
-          {maskedColumns && maskedColumns[columns[ci]] && (
+        <span style={report && colTypes[ci] === TYPE_NUMBER ? { ...S.thInner, justifyContent: "flex-end" } : S.thInner}>
+          {hiddenColumns?.[columns[ci]] ? (
+            <span style={S.maskIcon} role="img" aria-label="Hidden from you" title="Hidden from you. An administrator can give you access.">&#x1F512;</span>
+          ) : maskedColumns && maskedColumns[columns[ci]] && (
             <span style={S.maskIcon} title={`Masked: ${maskedColumns[columns[ci]]}`}>&#x1F6E1;</span>
           )}
-          <span style={S.thName}>{labels[ci]}</span>
-          <span style={{ ...S.typeSymbol, color: sym.color }}>{sym.label}</span>
-          <span style={{ ...S.sortIcon, color: isActive ? "var(--havn-accent)" : "var(--havn-text-dim)" }}>
-            {isActive
-              ? (sortEntry.dir === "asc" ? "\u25B2" : "\u25BC") + (sortCols.length > 1 ? String(sortIndex + 1) : "")
-              : "\u25B4\u25BE"}
-          </span>
+          <span style={S.thName}>{said[ci]}</span>
+          {!report && <span style={{ ...S.typeSymbol, color: sym.color }}>{sym.label}</span>}
+          {(isActive || !report) && (
+            <span style={{ ...S.sortIcon, ...(report ? { marginLeft: 0 } : {}), color: isActive ? "var(--havn-accent)" : "var(--havn-text-dim)" }}>
+              {isActive
+                ? (sortEntry.dir === "asc" ? "\u25B2" : "\u25BC") + (sortCols.length > 1 ? String(sortIndex + 1) : "")
+                : "\u25B4\u25BE"}
+            </span>
+          )}
         </span>
         {/* Resize handle */}
         <div
@@ -561,14 +586,14 @@ export default function SortableTable({
     const pinInfo = pinnedOffsets[ci];
 
     // Conditional formatting: check rules for this column/value
-    const condBg = ruleColor(conditionalRules, [columns[ci], labels[ci]], value);
+    const ruled = ruleStyle(conditionalRules, [columns[ci], labels[ci]], value);
 
     const style = {
       ...S.td,
       textAlign: isNumeric ? "right" : "left",
       whiteSpace: wrapping ? "normal" : "nowrap",
-      backgroundColor: isCopied ? "rgba(99,102,241,0.2)" : isOddRow ? "rgba(128,128,128,0.04)" : "transparent",
-      ...ruleStyle(condBg),
+      backgroundColor: isCopied ? "rgba(99,102,241,0.2)" : pinInfo ? "var(--havn-bg)" : isOddRow ? "rgba(128,128,128,0.04)" : "transparent",
+      ...ruled,
       transition: isCopied ? "background-color 0.5s" : undefined,
       width: hasFixedWidths ? fixedWidths[ci] : undefined,
       minWidth: hasFixedWidths ? fixedWidths[ci] : undefined,
@@ -576,7 +601,6 @@ export default function SortableTable({
       left: pinInfo?.side === "left" ? pinInfo.offset : undefined,
       right: pinInfo?.side === "right" ? pinInfo.offset : undefined,
       zIndex: pinInfo ? 1 : undefined,
-      background: pinInfo && !condBg ? "var(--havn-bg)" : undefined,
     };
 
     return (
@@ -586,7 +610,7 @@ export default function SortableTable({
         title={value === null ? "" : String(value)}
         onClick={() => handleCellClick(rowIdx, ci, value)}
       >
-        {value === null ? <span style={S.null}>NULL</span> : formatted}
+        {value === null ? <span style={S.null}>{hiddenColumns?.[columns[ci]] ? "hidden" : report ? "\u2013" : "NULL"}</span> : formatted}
       </td>
     );
   }
@@ -704,6 +728,8 @@ export default function SortableTable({
     ...(fill ? { flex: "1 1 0px", minHeight: 0 } : { maxHeight }),
   };
 
+  const tableStyle = report ? { ...S.table, ...S.reportTable } : S.table;
+
   /* ─── virtual body ─── */
   function renderVirtualBody() {
     const totalHeight = sortedRows.length * ROW_HEIGHT;
@@ -713,6 +739,7 @@ export default function SortableTable({
 
     return (
       <div
+        ref={scroller}
         style={scrollStyle}
         onScroll={handleScroll}
       >
@@ -721,7 +748,7 @@ export default function SortableTable({
             one is a single row tall. */}
         <table
           className="havn-sortable-table"
-          style={{ ...S.table, tableLayout: hasFixedWidths ? "fixed" : undefined, position: "sticky", top: 0, zIndex: 4 }}
+          style={{ ...tableStyle, tableLayout: hasFixedWidths ? "fixed" : undefined, position: "sticky", top: 0, zIndex: 4 }}
         >
           <thead>
             <tr>
@@ -736,7 +763,7 @@ export default function SortableTable({
           </thead>
         </table>
         <div style={{ height: totalHeight, position: "relative" }}>
-          <table style={{ ...S.table, tableLayout: hasFixedWidths ? "fixed" : undefined, position: "absolute", top: startIdx * ROW_HEIGHT, width: "100%" }}>
+          <table style={{ ...tableStyle, tableLayout: hasFixedWidths ? "fixed" : undefined, position: "absolute", top: startIdx * ROW_HEIGHT, width: "100%" }}>
             <tbody>
               {sortedRows.slice(startIdx, endIdx).map((row, i) => {
                 const actualIdx = startIdx + i;
@@ -746,7 +773,7 @@ export default function SortableTable({
           </table>
         </div>
         {summaryRow && (
-          <table style={{ ...S.table, ...S.totals, tableLayout: "fixed" }}>
+          <table data-totals="" style={{ ...tableStyle, ...S.totals, tableLayout: "fixed" }}>
             <tbody>{renderTotals()}</tbody>
           </table>
         )}
@@ -757,8 +784,8 @@ export default function SortableTable({
   /* ─── regular body ─── */
   function renderRegularBody() {
     return (
-      <div style={scrollStyle}>
-        <table className="havn-sortable-table" style={{ ...S.table, tableLayout: hasFixedWidths ? "fixed" : undefined }}>
+      <div ref={scroller} style={scrollStyle}>
+        <table className="havn-sortable-table" style={{ ...tableStyle, tableLayout: hasFixedWidths ? "fixed" : undefined }}>
           <thead style={{ position: "sticky", top: 0, zIndex: 4 }}>
             <tr>
               {showSelectCol && (
@@ -797,6 +824,7 @@ export default function SortableTable({
   return (
     <div
       ref={rootRef}
+      className={report ? "havn-report-table" : undefined}
       style={{
         position: "relative",
         display: "flex",
@@ -811,9 +839,10 @@ export default function SortableTable({
         selectedRows={selectedRows} showColumnMenu={showColumnMenu}
         setShowColumnMenu={setShowColumnMenu} columnMenuRef={columnMenuRef}
         columnMenuBtnRef={columnMenuBtnRef} handleExportSelected={handleExportSelected}
-        showSelectCol={showSelectCol} lead={toolbarLead} tail={toolbarTail}
+        showSelectCol={showSelectCol} lead={toolbarLead} tail={toolbarTail} report={report}
       />
       {useVirtual ? renderVirtualBody() : renderRegularBody()}
+      {countBelow && <RowsBelow box={scroller}>{sortedRows.length}</RowsBelow>}
       {renderContextMenu()}
     </div>
   );

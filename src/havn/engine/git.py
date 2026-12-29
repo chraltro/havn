@@ -265,13 +265,44 @@ def git_unstage(project_dir: Path, files: list[str]) -> bool:
     return result.returncode == 0
 
 
-def git_commit(project_dir: Path, message: str) -> dict | None:
-    """Create a commit. Returns {hash, message} or None on failure."""
+def _identity(project_dir: Path, author: str | None) -> list[str]:
+    """What git needs to commit where nobody has told it who they are."""
+    if _run_git(project_dir, "var", "GIT_COMMITTER_IDENT").returncode == 0:
+        return []
+    return ["-c", f"user.name={author or 'havn'}", "-c", "user.email=havn@localhost"]
+
+
+def signed_by(project_dir: Path, author: str | None) -> list[str]:
+    """Git options that put ``author`` on a commit made by a command without ``--author``, such as a merge."""
+    name = _plain_name(author)
+    return _identity(project_dir, name) + (["-c", f"author.name={name}", "-c", "author.email=havn@localhost"] if name else [])
+
+
+def _plain_name(author: str | None) -> str:
+    return re.sub(r"[<>\x00-\x1f]", " ", author or "").strip()
+
+
+def default_branch(project_dir: Path) -> str:
+    """The branch changes are merged into: main, master, or the one that is checked out."""
+    for ref in ("main", "master"):
+        if _run_git(project_dir, "rev-parse", "--verify", "--quiet", f"refs/heads/{ref}").returncode == 0:
+            return ref
+    return current_branch(project_dir) or "main"
+
+
+def git_commit(project_dir: Path, message: str, author: str | None = None) -> dict | None:
+    """Create a commit. Returns {hash, message} or None on failure.
+
+    ``author`` is the signed-in person's name. Several people commit through
+    one server, and git only knows the account the server runs as.
+    """
     if not is_git_repo(project_dir):
         return None
     if not message or not message.strip():
         return None
-    result = _run_git(project_dir, "commit", "-m", message)
+    name = _plain_name(author)
+    signed = [f"--author={name} <havn@localhost>"] if name else []
+    result = _run_git(project_dir, *_identity(project_dir, name), "commit", *signed, "-m", message)
     if result.returncode != 0:
         return None
     # Get the hash of the new commit
@@ -284,8 +315,8 @@ def git_commit(project_dir: Path, message: str) -> dict | None:
     }
 
 
-def git_pull(project_dir: Path, remote: str = "origin", branch: str | None = None) -> dict:
-    """Pull from remote. Returns {success, output, error}."""
+def git_pull(project_dir: Path, remote: str = "origin", branch: str | None = None, author: str | None = None) -> dict:
+    """Pull from remote. Returns {success, output, error, commits}."""
     if not is_git_repo(project_dir):
         return {"success": False, "output": "", "error": "Not a git repository"}
     if not _validate_branch_name(remote):
@@ -295,20 +326,23 @@ def git_pull(project_dir: Path, remote: str = "origin", branch: str | None = Non
         if not _validate_branch_name(branch):
             return {"success": False, "output": "", "error": "Invalid branch name"}
         args.append(branch)
-    result = _run_git(project_dir, *args, timeout=30)
+    before = last_commit_hash(project_dir)
+    result = _run_git(project_dir, *signed_by(project_dir, author), *args, timeout=30)
     return {
         "success": result.returncode == 0,
         "output": result.stdout.strip(),
         "error": result.stderr.strip() if result.returncode != 0 else "",
+        "commits": _count(project_dir, f"{before}..HEAD") if before else None,
     }
 
 
 def git_push(project_dir: Path, remote: str = "origin", branch: str | None = None) -> dict:
-    """Push to remote. Returns {success, output, error}."""
+    """Push to remote. Returns {success, output, error, commits}."""
     if not is_git_repo(project_dir):
         return {"success": False, "output": "", "error": "Not a git repository"}
     if not _validate_branch_name(remote):
         return {"success": False, "output": "", "error": "Invalid remote name"}
+    waiting = _count(project_dir, "@{u}..HEAD")
     args = ["push", remote]
     if branch is not None:
         if not _validate_branch_name(branch):
@@ -319,17 +353,25 @@ def git_push(project_dir: Path, remote: str = "origin", branch: str | None = Non
         "success": result.returncode == 0,
         "output": result.stdout.strip(),
         "error": result.stderr.strip() if result.returncode != 0 else "",
+        "commits": waiting,
     }
 
 
+def _count(project_dir: Path, commits: str) -> int | None:
+    """How many commits a range such as ``@{u}..HEAD`` holds; None where one end of it does not exist."""
+    result = _run_git(project_dir, "rev-list", "--count", commits)
+    return int(result.stdout) if result.returncode == 0 and result.stdout.strip().isdigit() else None
+
+
 def git_branches(project_dir: Path) -> list[dict]:
-    """List branches. Returns list of {name, is_current, is_remote}."""
+    """List branches. Returns list of {name, is_current, is_remote, is_default}."""
     if not is_git_repo(project_dir):
         return []
     result = _run_git(project_dir, "branch", "-a", "--no-color")
     if result.returncode != 0:
         return []
     branches = []
+    default = default_branch(project_dir)
     for line in result.stdout.strip().split("\n"):
         if not line.strip():
             continue
@@ -346,6 +388,7 @@ def git_branches(project_dir: Path) -> list[dict]:
             "name": name,
             "is_current": is_current,
             "is_remote": is_remote,
+            "is_default": name == default and not is_remote,
         })
     return branches
 
@@ -495,6 +538,59 @@ def git_init(project_dir: Path, initial_branch: str = "main") -> dict:
         # Rename default branch if the old init created "master"
         _run_git(project_dir, "symbolic-ref", "HEAD", f"refs/heads/{initial_branch}")
     return {"success": True, "output": result.stdout.strip()}
+
+
+#: Folders whose files are the project's own work. ``data/`` is not here: it
+#: holds the files people put in, and those can be about persons.
+_OWN_FOLDERS = (
+    "transform", "ingest", "export", "macros", "metrics", "seeds", "notebooks", "orchestration", "tests", "contracts",
+    "simple", "docs", ".github", ".havn/prs", ".havn/README.md",
+)
+#: A larger file is data, whatever folder it is in.
+_LARGEST_FIRST = 2 * 1024 * 1024
+
+
+def start_history(project_dir: Path, author: str | None = None, initial_branch: str = "main") -> dict:
+    """Make the project a repository and commit what is in it.
+
+    What must never be in it, such as ``.env`` and the warehouse, is written to
+    ``.gitignore`` first. Returns ``{success, error, committed}``; git missing or
+    a project already in a repository is an answer, not an exception.
+    """
+    from havn.engine.local_state import complete_gitignore
+
+    project_dir = Path(project_dir)
+    if is_git_repo(project_dir):
+        return {"success": False, "error": "Already a git repository"}
+    complete_gitignore(project_dir)
+    try:
+        started = git_init(project_dir, initial_branch)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"success": False, "error": "Git is not installed on the machine havn runs on"}
+    if not started["success"]:
+        return started
+    found = _run_git(project_dir, "ls-files", "--others", "--exclude-standard", "-z", here=True, timeout=60)
+    own = [
+        name for name in found.stdout.split("\0")
+        if name and ("/" not in name or name.startswith(tuple(f"{f}/" for f in _OWN_FOLDERS)) or name in _OWN_FOLDERS)
+        and _may_keep(project_dir / name)
+    ]
+    # In parts, for the length a command line may have.
+    for at in range(0, len(own), 200):
+        _run_git(project_dir, "add", "--", *own[at:at + 200], here=True, timeout=60)
+    done = git_commit(project_dir, "The project as it was when its history started", author) if own else None
+    return {**started, "committed": len(own) if done else 0}
+
+
+def _may_keep(path: Path) -> bool:
+    """Whether a file may be in the first commit: no link, not large, and no key or password file."""
+    name = path.name.lower()
+    if path.is_symlink() or name.startswith(".env") or name.endswith((".pem", ".key", ".p12", ".pfx")):
+        return False
+    try:
+        return path.stat().st_size <= _LARGEST_FIRST
+    except OSError:
+        return False
 
 
 def git_status_detailed(project_dir: Path) -> list[dict]:

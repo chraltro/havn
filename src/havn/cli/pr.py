@@ -7,8 +7,11 @@ from typing import Optional
 
 import typer
 from rich.table import Table
+from rich.text import Text
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.console import plain
 
 pr_app = typer.Typer(
     name="pr",
@@ -16,6 +19,13 @@ pr_app = typer.Typer(
     no_args_is_help=False,
 )
 app.add_typer(pr_app)
+
+
+def _me(project_dir: Path) -> str:
+    """The name on what is done here without one given: the one Git signs commits with."""
+    from havn.engine.git import _run_git
+
+    return _run_git(project_dir, "config", "user.name").stdout.strip() or "local"
 
 
 @pr_app.callback(invoke_without_command=True)
@@ -78,12 +88,13 @@ def create(
     branch: str = typer.Option(..., "--branch", "-b", help="Head branch (the PR's source)"),
     title: str = typer.Option(..., "--title", "-t", help="PR title"),
     description: str = typer.Option("", "--description", "-d", help="PR description"),
-    base: str = typer.Option("main", "--base", help="Base branch to merge into"),
-    author: str = typer.Option("local", "--author", "-a", help="PR author"),
+    base: Optional[str] = typer.Option(None, "--base", help="Base branch to merge into (default: main, or master)"),
+    author: Optional[str] = typer.Option(None, "--author", "-a", help="PR author (default: your name in Git)"),
     no_approval: bool = typer.Option(False, "--no-approval", help="Skip approval requirement"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
     """Create a new pull request."""
+    from havn.engine.git import default_branch
     from havn.engine.pr import create_pr
 
     project_dir = _resolve_project(project_dir)
@@ -92,9 +103,9 @@ def create(
             project_dir,
             title=title,
             description=description,
-            base_ref=base,
+            base_ref=base or default_branch(project_dir),
             head_ref=branch,
-            author=author,
+            author=author or _me(project_dir),
             require_approval=not no_approval,
         )
     except ValueError as e:
@@ -107,6 +118,7 @@ def create(
 
 
 @pr_app.command()
+@through_server()
 def show(
     pr_id: str = typer.Argument(..., help="PR id"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
@@ -173,7 +185,7 @@ def show(
 def comment(
     pr_id: str = typer.Argument(...),
     body: str = typer.Argument(..., help="Comment body"),
-    author: str = typer.Option("local", "--author", "-a"),
+    author: Optional[str] = typer.Option(None, "--author", "-a", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
     """Add a comment to a PR."""
@@ -181,7 +193,7 @@ def comment(
 
     project_dir = _resolve_project(project_dir)
     try:
-        c = add_comment(project_dir, pr_id, author, body)
+        c = add_comment(project_dir, pr_id, author or _me(project_dir), body)
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
@@ -191,7 +203,7 @@ def comment(
 @pr_app.command()
 def approve(
     pr_id: str = typer.Argument(...),
-    reviewer: str = typer.Option("local", "--reviewer", "-r"),
+    reviewer: Optional[str] = typer.Option(None, "--reviewer", "-r", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
     """Approve a PR."""
@@ -199,7 +211,7 @@ def approve(
 
     project_dir = _resolve_project(project_dir)
     try:
-        pr = approve_pr(project_dir, pr_id, reviewer)
+        pr = approve_pr(project_dir, pr_id, reviewer or _me(project_dir))
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
@@ -209,7 +221,7 @@ def approve(
 @pr_app.command("request-changes")
 def request_changes_command(
     pr_id: str = typer.Argument(...),
-    reviewer: str = typer.Option("local", "--reviewer", "-r"),
+    reviewer: Optional[str] = typer.Option(None, "--reviewer", "-r", help="Default: your name in Git"),
     reason: str = typer.Option("", "--reason"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
@@ -218,7 +230,7 @@ def request_changes_command(
 
     project_dir = _resolve_project(project_dir)
     try:
-        pr = request_changes(project_dir, pr_id, reviewer, reason=reason)
+        pr = request_changes(project_dir, pr_id, reviewer or _me(project_dir), reason=reason)
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
@@ -226,6 +238,7 @@ def request_changes_command(
 
 
 @pr_app.command()
+@through_server(writes=True)
 def build(
     pr_id: str = typer.Argument(...),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
@@ -270,6 +283,7 @@ def build(
 
 
 @pr_app.command()
+@through_server()
 def review(
     pr_id: str = typer.Argument(...),
     ai: bool = typer.Option(False, "--ai", help="Print the AI review prompt to stdout"),
@@ -300,15 +314,16 @@ def review(
     prompt = build_review_prompt(project_dir, pr, build=build)
     if ai:
         # Plain stdout for piping to an agent
-        print(prompt)
+        plain(prompt)
     else:
         console.print(prompt)
 
 
 @pr_app.command()
+@through_server(writes=True)
 def merge(
     pr_id: str = typer.Argument(...),
-    user: str = typer.Option("local", "--user", "-u"),
+    user: Optional[str] = typer.Option(None, "--user", "-u", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
     """Merge a PR into its base branch."""
@@ -320,7 +335,7 @@ def merge(
     conn = open_warehouse(config, project_dir)
     ensure_meta_table(conn)
     try:
-        result = merge_pr(project_dir, pr_id, user, conn)
+        result = merge_pr(project_dir, pr_id, user or _me(project_dir), conn, author=user)
     finally:
         conn.close()
     if not result["success"]:
@@ -332,9 +347,27 @@ def merge(
 
 
 @pr_app.command()
+def undo(
+    pr_id: str = typer.Argument(...),
+    user: Optional[str] = typer.Option(None, "--user", "-u", help="Default: your name in Git"),
+    project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
+) -> None:
+    """Take a merged PR out of its base branch again, with a commit that reverts it."""
+    from havn.engine.pr import undo_merge
+
+    project_dir = _resolve_project(project_dir)
+    result = undo_merge(project_dir, pr_id, user or _me(project_dir), author=user)
+    if not result["success"]:
+        console.print("[red]Cannot undo:[/red]", Text(result["error"]))
+        raise typer.Exit(1)
+    console.print(f"[green]Undone {pr_id}[/green]")
+    console.print(f"  Commit: {result['commit'][:8]} on {result['base_ref']}. The tables change at the next deploy or build.")
+
+
+@pr_app.command()
 def close(
     pr_id: str = typer.Argument(...),
-    user: str = typer.Option("local", "--user", "-u"),
+    user: Optional[str] = typer.Option(None, "--user", "-u", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
     """Close a PR without merging."""
@@ -342,7 +375,7 @@ def close(
 
     project_dir = _resolve_project(project_dir)
     try:
-        pr = close_pr(project_dir, pr_id, user)
+        pr = close_pr(project_dir, pr_id, user or _me(project_dir))
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
@@ -352,21 +385,33 @@ def close(
 @pr_app.command()
 def diff(
     pr_id: str = typer.Argument(...),
+    lines: bool = typer.Option(False, "--lines", "-l", help="Show the changed lines too"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Show the git file diff for a PR."""
-    from havn.engine.git import diff_files_between
-    from havn.engine.pr import get_pr
+    """Show the files a PR changes, and with --lines what changes in them."""
+    from havn.engine.pr import get_pr, pr_changed_files, pr_changed_lines
 
     project_dir = _resolve_project(project_dir)
     pr = get_pr(project_dir, pr_id)
     if pr is None:
         console.print(f"[red]PR '{pr_id}' not found[/red]")
         raise typer.Exit(1)
-    files = diff_files_between(project_dir, pr.base_ref, pr.head_ref)
+    files = pr_changed_files(project_dir, pr)
     if not files:
         console.print("[dim]No files changed[/dim]")
         return
     console.print(f"[bold]Files changed ({len(files)}):[/bold]")
     for f in files:
         console.print(f"  {f}")
+    if not lines:
+        return
+    for change in pr_changed_lines(project_dir, pr):
+        console.print()
+        console.print(Text(change["path"], style="bold"))
+        if change["binary"]:
+            console.print("[dim]Not a text file[/dim]")
+        for row in change["patch"].splitlines():
+            style = {"+": "green", "-": "red", "@": "cyan"}.get(row[:1], "")
+            console.print(Text(row, style=style), soft_wrap=True)
+        if change["cut"]:
+            console.print("[dim]The rest is too long to show here[/dim]")

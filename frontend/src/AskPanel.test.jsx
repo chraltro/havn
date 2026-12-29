@@ -1,16 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const getAskStatus = vi.fn();
 const ask = vi.fn();
 const acceptSuggestedMetric = vi.fn();
 const applyChangeSet = vi.fn();
+const getAskConversations = vi.fn();
+const runQuery = vi.fn();
+const clearAskConversations = vi.fn(() => Promise.resolve({}));
 
 vi.mock("./api", () => ({
   api: {
     getAskStatus: (...a) => getAskStatus(...a),
     ask: (...a) => ask(...a),
+    getAskConversations: (...a) => getAskConversations(...a),
+    runQuery: (...a) => runQuery(...a),
+    clearAskConversations: (...a) => clearAskConversations(...a),
     acceptSuggestedMetric: (...a) => acceptSuggestedMetric(...a),
     applyChangeSet: (...a) => applyChangeSet(...a),
     verifyChangeSet: vi.fn(),
@@ -22,6 +28,7 @@ vi.mock("./api", () => ({
 vi.mock("./ChartPanel", () => ({ default: ({ forcedType }) => <div data-testid="chart">{forcedType}</div> }));
 
 const { default: AskPanel, pivotForChart } = await import("./AskPanel");
+const { startOver } = await import("./askStore");
 const { default: ChangeSetCard } = await import("./ChangeSetCard");
 
 const ANSWER = {
@@ -40,6 +47,9 @@ const ANSWER = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
+  startOver();
+  getAskConversations.mockResolvedValue({ conversations: [], days: 14 });
   getAskStatus.mockResolvedValue({ configured: true, metrics: 3, provider: "openai", model: "qwen", is_local: true });
 });
 
@@ -98,6 +108,75 @@ describe("AskPanel", () => {
     fireEvent.click(screen.getByText("Add to metrics/"));
     expect(await screen.findByText(/Saved metrics\/aov.yml/)).toBeInTheDocument();
     expect(acceptSuggestedMetric).toHaveBeenCalledWith({ name: "aov" }, "metrics/aov.yml");
+  });
+
+  it("has the conversation, an answer that came meanwhile and a half-written question after another tab", async () => {
+    let land;
+    ask.mockReturnValueOnce(new Promise((r) => { land = r; }));
+    const page = render(<AskPanel />);
+    await screen.findByText(/on this machine/);
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "revenue by region" } });
+    fireEvent.click(screen.getByText("Ask"));
+    page.unmount();
+    land(ANSWER);
+    await act(async () => {});
+
+    const again = render(<AskPanel />);
+    expect(await screen.findByText("Verified")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "now by" } });
+    again.unmount();
+    render(<AskPanel />);
+    expect(screen.getByLabelText("Question")).toHaveValue("now by");
+
+    // Somebody else signs in.
+    sessionStorage.clear();
+    document.body.innerHTML = "";
+    render(<AskPanel />);
+    expect(screen.queryByText("Verified")).toBeNull();
+    expect(screen.getByLabelText("Question")).toHaveValue("");
+    await act(async () => {});
+  });
+
+  it("calls the numbers what the metric's file does, and never by a column name", async () => {
+    const name = "gross_margin_vs_last_year_pct";
+    const answer = (metric) => ({ ...ANSWER, spec: { metrics: [name], dimensions: [], grain: "quarter", filters: [] }, chart: { type: "line", x: "quarter", y: [name], series: null },
+      result: { columns: ["quarter", name], column_types: ["TIMESTAMP", "DOUBLE"], rows: [["2026-04-01 00:00:00", 38.945151], ["2026-07-01 00:00:00", 38.80906]] },
+      metrics: [{ ...ANSWER.metrics[0], name, ...metric }] });
+    for (const [metric, says] of [[{}, "Gross margin vs last year, %"], [{ label: "Margin", unit: "%" }, "Margin, %"]]) {
+      ask.mockResolvedValueOnce(answer(metric));
+      const { unmount } = render(<AskPanel />);
+      await screen.findByText(/on this machine/);
+      fireEvent.change(screen.getByLabelText("Question"), { target: { value: "margin" } });
+      fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter" });
+      expect(await screen.findByRole("columnheader", { name: says })).toBeInTheDocument();
+      expect(screen.getAllByRole("cell").map((c) => c.textContent)).toEqual(["Q2 2026", "38.95", "Q3 2026", "38.81"]);
+      expect(document.body.textContent).not.toContain(name);
+      unmount();
+      startOver();
+    }
+  });
+
+  it("lists earlier conversations and reads the numbers of one again", async () => {
+    const { result: _numbers, freshness: _then, ...kept } = ANSWER;
+    getAskConversations.mockResolvedValue({ days: 14, conversations: [
+      { id: "abcdef123456", at: new Date().toISOString(), turns: [{ question: "by month", answer: kept }, { question: "revenue by region", answer: kept }] },
+    ] });
+    runQuery.mockResolvedValue({ ...ANSWER.result });
+    render(<AskPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /by month.*2 questions/ }));
+    expect(await screen.findByText("north")).toBeInTheDocument();
+    expect(runQuery).toHaveBeenCalledTimes(1);
+    expect(runQuery).toHaveBeenCalledWith(ANSWER.sql);
+    fireEvent.click(screen.getByRole("button", { name: "Show the numbers" }));
+    await waitFor(() => expect(runQuery).toHaveBeenCalledTimes(2));
+
+    ask.mockResolvedValueOnce(ANSWER);
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "and by city" } });
+    fireEvent.click(screen.getByText("Ask"));
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(ask.mock.calls[0][1]).toHaveLength(2);
+    expect(ask.mock.calls[0][2].conversation).toBe("abcdef123456");
+    await act(async () => {});
   });
 
   it("pivots a series dimension into one column per value", () => {

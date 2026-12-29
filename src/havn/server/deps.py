@@ -23,6 +23,7 @@ from havn.engine.transform import (
     discover_models,
     run_transform as run_transform,
 )
+from havn.engine.run_origin import asked_by
 from havn.engine.utils import serialize_value
 
 logger = logging.getLogger("havn.server")
@@ -943,7 +944,32 @@ LOCAL_ADMIN = {"username": "local", "role": "admin", "display_name": "Local User
 
 
 def _get_user(request: Request) -> dict | None:
-    """The user a request is from, or None. The local admin when sign-in is off."""
+    """The user a request is from, or None. The local admin when sign-in is off.
+
+    When an administrator looks at a page as somebody else, it is that person.
+    """
+    from havn.server import view_as
+
+    user = _signed_in(request)
+    said = view_as.asked(request)
+    if not said or user is None:
+        return user
+    if not view_as.may_ask(user):
+        raise HTTPException(403, view_as.NOT_YOURS)
+    if not view_as.may_open(request.method, request.scope["path"]):
+        raise HTTPException(403, view_as.CLOSED)
+    cursor = _get_write_queue().cursor()
+    try:
+        seen_as = view_as.user_for(said, user, cursor)
+    finally:
+        cursor.close()
+    if seen_as is None:
+        raise HTTPException(404, "There is nobody by that name to see havn as")
+    return seen_as
+
+
+def _signed_in(request: Request) -> dict | None:
+    from havn.engine import server_key
     from havn.engine.governance.viewer import AGENT_HEADER
     from havn.server import agent_access
 
@@ -955,14 +981,18 @@ def _get_user(request: Request) -> dict | None:
         return agent_access.user_for(credential)
 
     agent = {"agent": True} if request.headers.get(AGENT_HEADER) else {}
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header[7:] if auth_header.startswith("Bearer ") else ""
+    if server_key.presented(token):
+        client, server = request.client, request.scope.get("server") or (None,)
+        if not server_key.accepts(token, client.host if client else None, server[0], request.headers):
+            return None
+        return {**LOCAL_ADMIN, "username": server_key.USERNAME, "display_name": "Command line",
+                "command_line": True, **agent}
     if not _get_auth_enabled():
         return {**LOCAL_ADMIN, **agent}
-
-    auth_header = request.headers.get("authorization", "")
-    if not auth_header.startswith("Bearer "):
+    if not token:
         return None
-
-    token = auth_header[7:]
     user = _cached_validate_token(token)
     return {**user, **agent} if user and agent else user
 
@@ -972,6 +1002,7 @@ def _require_user(request: Request) -> dict:
     user = _get_user(request)
     if user is None:
         raise HTTPException(401, "Authentication required")
+    asked_by(user.get("viewed_by") or user.get("username"))
     return user
 
 
@@ -1043,16 +1074,23 @@ def _require_permission(request: Request, permission: str) -> dict:
         except Exception:
             pass  # don't break auth flow on audit failure
         raise HTTPException(403, f"Permission denied: {permission}")
+    if permission != "read":
+        from havn.engine import no_python
+
+        if no_python.is_no_python(user) and not no_python.may_change(request.method, request.url.path):
+            raise HTTPException(403, no_python.REFUSED)
     return user
 
 
 def _require_simple_permission(request: Request, permission: str) -> dict:
     """:func:`_require_permission` for the simple view's own routes, and for nothing else.
 
-    The user it returns reads without the masks made in the simple view: they
-    say what a language model may see, and its pages show people the values.
+    The user it returns sees a column that is hidden from the language model
+    only, and nobody sees one that is hidden from everybody (:mod:`havn.engine.ai.gate`).
     """
-    return {**_require_permission(request, permission), "simple_view": True}
+    from havn.engine.governance.viewer import on_page
+
+    return on_page(_require_permission(request, permission))
 
 
 # ---------------------------------------------------------------------------

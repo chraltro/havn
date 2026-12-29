@@ -6,11 +6,11 @@ import { restColor } from "../../charts/style";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
 import { useCopy } from "../context";
-import { measured, sentence, whole } from "../format";
+import { amountIn, cellUnit, measured, sentence, whole } from "../format";
 import { ofSeveral } from "../chartLook";
 import { columnLabel } from "../strings";
 import { whichOf } from "../summary";
-import type { Picture as PictureData } from "../types";
+import type { FigureOf, Picture as PictureData } from "../types";
 
 interface Props {
   picture: PictureData;
@@ -23,10 +23,22 @@ interface Props {
   height?: number;
   fill?: boolean;
   text?: number;
+  /** What all of the names come to, where they can be added up. */
+  total?: number | null;
 }
 
+/** `total` is what all the names come to, where they can be added up, and `drawn` the numbers of those that are shown. */
+export interface Others {
+  total?: number | null;
+  drawn: (number | null)[];
+  write: (v: number) => string;
+}
+
+/** What the figure is, when it is all of the names added up. */
+export const totalOfAll = (of: FigureOf | null | undefined, value: number | null | undefined): number | null => (of?.kind === "all" && of.adds ? (value ?? null) : null);
+
 /** What is not shown, or shown as one: "De 6 største av 20. Resten er lagt sammen som Andre." */
-export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & Partial<PictureData>): string | undefined {
+export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & Partial<PictureData>, others?: Others): string | undefined {
   const { locale, t } = useCopy();
   const top = (order: "asc" | "desc" | "own" | "last", shown: number, total: number, ends?: PictureData["ends"]) =>
     sentence(t("chart.top", { which: whichOf(locale, order, shown, ends), total: whole(locale, total) }));
@@ -34,17 +46,26 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
   const said: string[] = [];
   if (p.names && p.shown && p.names > p.shown) {
     const most = top(p.split_order ?? p.order, p.shown, p.names, p.split ? null : p.ends);
-    said.push(p.rest || p.series?.some((s) => s.rest) ? t("chart.rest", { top: most }) : most);
+    const total = others?.total ?? null;
+    said.push(
+      p.rest || p.series?.some((s) => s.rest)
+        ? t("chart.rest", { top: most })
+        : total !== null && !p.split
+          ? t("chart.others", { top: most, value: others!.write(total - others!.drawn.reduce<number>((n, v) => n + (v ?? 0), 0)) })
+          : most,
+    );
   }
   if (p.along && p.along_shown && p.along > p.along_shown) said.push(p.picked ? t("chart.picked", { shown: p.along_shown, total: whole(locale, p.along) }) : top(p.order, p.along_shown, p.along, p.ends));
   if (by) said.push(by);
+  if (p.split && p.grain && !p.split_grain && (p.split_order ?? p.order) === "desc" && p.names && p.shown && p.names > p.shown) said.push(t("chart.whole_time"));
   return said.length ? said.map((s, i) => (i < said.length - 1 && !s.endsWith(".") ? `${s}.` : s)).join(" ") : undefined;
 }
 
 /** A chart of more than one number over time: several of them, a split, bars per name, or shares of a whole. */
-export default function Picture({ picture: p, name, look, marked, caption, height = 240, fill, text }: Props) {
+export default function Picture({ picture: p, name, look, marked, caption, height = 240, fill, text, total }: Props) {
   const { locale, t } = useCopy();
-  const { note, alone } = { note: useLeftOut(p), alone: p.form === "pie" ? p.rows.filter((r) => r[1]) : [] };
+  const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), write: (v: number) => amountIn(locale, look?.amounts, v, p.series[0]?.unit) };
+  const { note, alone } = { note: useLeftOut(p, others), alone: p.form === "pie" ? p.rows.filter((r) => r[1]) : [] };
   const series = useMemo(
     () =>
       p.series.map((s) => ({
@@ -78,6 +99,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
       <>
         <Chart
           type="pie"
+          named={p.x}
           columns={["", series[0].name]}
           rows={rows}
           x={0}
@@ -99,19 +121,23 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
   if (p.form === "bars") {
     const alike = series.filter((s) => s.panel === 0).length;
     if (series.length === 1 || alike < series.length) {
-      const others = series.slice(1);
+      // Five more numbers after every name are a table, which the answer has.
+      const others = series.slice(1, series.length > 5 ? 2 : undefined);
       const all = others.map((_, i) => p.rows.flatMap((r) => (r[i + 2] === null ? [] : [r[i + 2] as number])));
       return (
         <Bars
           rows={rows.map((r) => [r[0], r[1]])}
-          aside={others.length ? p.rows.map(([, , ...values]) => others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], s.unit, all[i]))).join(", ")) : undefined}
+          aside={others.length ? p.rows.map(([, , ...values]) => others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], cellUnit(s.unit), all[i]))).join(", ")) : undefined}
+          heads={others.length === 1 && !caption ? [series[0].name, others[0].name] : undefined}
           caption={caption ?? (others.length ? t("chart.beside", { first: series[0].name, others: others.map((s) => s.name).join(", ") }) : undefined)}
           // Eight times "dager" says no more than once in the figure above.
           unit={series[0].unit === "%" ? "%" : null}
           color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
           colors={config?.seriesColors}
+          losses={config?.losses}
           lines={config?.referenceLines}
           textSize={config?.textSize}
+          amounts={config?.amounts}
           adds={p.adds}
           whole={p.whole}
           rest={rest}
@@ -122,6 +148,9 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
         />
       );
     }
+    const drawn = p.rows.map((r) => r.slice(1, alike + 1) as (number | null)[]);
+    // The same amounts are not drawn twice, as themselves and in their sum.
+    const summed = alike > 2 && drawn.every(([sum, ...parts]) => sum !== null && parts.every((v) => v !== null && v >= 0) && Math.abs(sum - parts.reduce<number>((n, v) => n + v!, 0)) <= Math.max(0.05, sum * 1e-6));
     return (
       <>
         <Chart
@@ -130,7 +159,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
           rows={rows.map((r) => r.slice(0, alike + 1))}
           x={0}
           y={series.slice(0, alike).map((_, i) => i + 1)}
-          config={pie}
+          config={summed ? { ...pie, summed } : pie}
           rest={rest}
           left={p.left}
           name={name}
@@ -150,6 +179,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
       <SeriesChart
         rows={rows}
         series={series}
+        kind={p.split_grain ? null : p.split}
         grain={p.grain}
         shares={p.form === "stacked100"}
         marked={marked}

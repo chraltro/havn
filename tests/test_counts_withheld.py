@@ -27,7 +27,9 @@ def env(tmp_path):
     for name, body in (("v_people", "@config materialized=view, schema=gold\n@assert row_count > 5\n\n"
                                     "SELECT * FROM landing.people\n"),
                        ("plain", "@config materialized=table, schema=gold\n@assert row_count > 9\n\n"
-                                 "SELECT * FROM landing.plain\n")):
+                                 "SELECT * FROM landing.plain\n"),
+                       ("late_people", "@config materialized=view, schema=gold\n\nSELECT * FROM landing.people\n"),
+                       ("late_plain", "@config materialized=table, schema=gold\n\nSELECT * FROM landing.plain\n")):
         (tmp_path / "transform" / "gold").mkdir(parents=True, exist_ok=True)
         (tmp_path / "transform" / "gold" / f"{name}.sql").write_text(body)
     c = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
@@ -47,7 +49,7 @@ def env(tmp_path):
     for model, rows in (("landing.people", 3), ("gold.v_people", 3), ("landing.orders", 5), ("gold.plain", 7)):
         c.execute("INSERT INTO _havn.model_state VALUES (?, 'h', 'u', 'table', now(), 10, ?)", [model, rows])
         c.execute("INSERT INTO _havn.model_profiles VALUES (?, ?, 2, ?, ?, now())", [model, rows, stats, stats])
-        c.execute("INSERT INTO _havn.profile_history VALUES (uuid()::VARCHAR, ?, ?, 2, ?, ?, now())",
+        c.execute("INSERT INTO _havn.profile_history (id, model_path, row_count, column_count, null_percentages, distinct_counts, profiled_at, number_totals) VALUES (uuid()::VARCHAR, ?, ?, 2, ?, ?, now(), '{\"id\": {\"sum\": 6}}')",
                   [model, rows, stats, stats])
         c.execute("INSERT INTO _havn.anomaly_log VALUES (uuid()::VARCHAR, ?, 'row_count', ?, 1.0, 0.5, 4.0, 'up', "
                   "?, now())", [model, rows, f"{model} grew to {rows} rows"])
@@ -185,8 +187,10 @@ def test_a_stored_profile_is_not_shown_of_a_table_with_a_mask_or_a_row_policy(en
     assert one["row_count"] is None and one["null_percentages"] == {}
     history = read(env, "viewer", "/api/anomalies/landing.people/history")
     assert len(history) == 1 and history[0] == {
-        "row_count": None, "null_percentages": {}, "distinct_counts": {}, "profiled_at": history[0]["profiled_at"]}
+        "row_count": None, "null_percentages": {}, "distinct_counts": {}, "profiled_at": history[0]["profiled_at"],
+        "number_totals": {}}
     assert read(env, "admin", "/api/anomalies/landing.people/history")[0]["row_count"] == 3
+    assert read(env, "admin", "/api/anomalies/landing.people/history")[0]["number_totals"] == {"id": {"sum": 6}}
     assert read(env, "admin", "/api/profiles/landing.people")["distinct_counts"] == {"id": 0.0}
 
     found = by(read(env, "viewer", "/api/anomalies"), "model")
@@ -441,3 +445,9 @@ def test_versions_do_not_tell_how_large_a_filtered_table_is(env):
     assert changes["landing.people"]["rows_after"] is None and changes["landing.people"]["row_diff"] is None
     assert changes["landing.plain"]["rows_after"] == 7
     assert by(read(env, "admin", "/api/versions/v1/diff")["changes"], "table")["landing.people"]["rows_after"] == 3
+
+
+def test_what_is_watched_has_no_figures(env):
+    seen = read(env, "viewer", "/api/anomalies/watched")
+    assert seen["enabled"] is True and seen["builds_needed"] == 4
+    assert all(set(m) == {"model", "builds", "summed", "not_summed"} for m in seen["models"])

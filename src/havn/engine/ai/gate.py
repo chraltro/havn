@@ -24,9 +24,11 @@ the only place this is written down.
 A column that is turned off also gets an ordinary masking policy
 (:func:`set_visibility`, the one place that is made and removed), so that it is
 masked in the engineer view and for its agent. The policy says that it came
-from here (``origin``), and the simple view's own pages read without it: there
-the question is what a model may see, not what a person may. The choice stands
-as long as something masks the column. When an engineer removes the policy the
+from here (``origin``), and whether people may still see the column on the simple
+view's own pages (``people`` in its settings): a customer's name is hidden from
+the model and shown to people, a birth number is hidden from everybody there
+(:func:`hidden_from_everybody`). The choice stands as long as something masks
+the column. When an engineer removes the policy the
 column is undecided again.
 
 Sample rows and statistics are read through the governed read path as the role
@@ -52,7 +54,7 @@ from havn.engine.governed_query import QueryIdentity
 
 logger = logging.getLogger("havn.ai.gate")
 
-#: Reads with the simple view's masks off, so that a hidden column can be counted: this module decides what of it is sent.
+#: Reads with the masks made in the simple view off, so that a hidden column can be counted: this module decides what of it is sent.
 AI_IDENTITY = QueryIdentity(username="ai", role="ai", source="wizard", attributes={}, simple_view=True)
 
 #: Characters of a string sample that may reach a model.
@@ -175,9 +177,15 @@ def set_visibility(
     username: str,
     reasons: dict[str, str] | None = None,
     *,
+    people: Iterable[str] | None = None,
     project_dir=None,
 ) -> None:
-    """Store the user's decisions for ``schema.table`` (upsert by column), with the masks that go with them."""
+    """Store the user's decisions for ``schema.table`` (upsert by column), with the masks that go with them.
+
+    ``people`` are the hidden columns that people may still see on the simple
+    view's pages. Left out, a column keeps what was chosen for it before, and
+    a new one gets what :func:`people_may_see` suggests.
+    """
     ensure_ai_tables(conn)
     schema_l, table_l = schema.lower(), table.lower()
     reasons = reasons or {}
@@ -195,7 +203,8 @@ def set_visibility(
             "VALUES (?, ?, ?, ?, ?, ?, current_timestamp)",
             [schema_l, table_l, col, bool(visible), reasons.get(column), username],
         )
-    _set_masks(conn, schema_l, table_l, {str(c).lower(): bool(v) for c, v in decisions.items()}, project_dir)
+    _set_masks(conn, schema_l, table_l, {str(c).lower(): bool(v) for c, v in decisions.items()}, project_dir,
+               None if people is None else {str(c).lower() for c in people})
     try:
         from havn.engine.audit import log_audit
 
@@ -206,7 +215,8 @@ def set_visibility(
             user=username,
             action="ai_visibility_change",
             resource=f"{schema_l}.{table_l}",
-            detail=f"visible={','.join(shown)}; hidden={','.join(hidden)}"[:2000],
+            detail=((f"people see={','.join(sorted(people))}; " if people else "")
+                    + f"visible={','.join(shown)}; hidden={','.join(hidden)}")[:2000],
         )
     except Exception as e:
         logger.debug("Audit of a visibility change failed: %s", e)
@@ -220,12 +230,13 @@ def _own_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> dict
             if p["origin"] == SIMPLE_VIEW and (p["schema_name"].lower(), p["table_name"].lower()) == (schema, table)}
 
 
-def _set_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str, decisions: dict[str, bool], project_dir) -> None:
+def _set_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str, decisions: dict[str, bool], project_dir,
+               people: set[str] | None = None) -> None:
     """A policy for every column turned off that nothing masks yet, and none from here for one turned on.
 
-    A policy somebody has changed on the Masking page is left as it is.
+    A policy somebody has changed on the Masking page is left as it is, apart from who may see the column here.
     """
-    from havn.engine.masking import SIMPLE_VIEW, create_policy, delete_policy
+    from havn.engine.masking import SIMPLE_VIEW, create_policy, delete_policy, get_policy, update_policy
 
     own = _own_masks(conn, schema, table)
     for column, visible in decisions.items():
@@ -235,12 +246,97 @@ def _set_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str, decisio
         return
     masked = _masked(conn, project_dir)
     types = {c.lower(): t for c, t in _columns(conn, schema, table)}
+    if people is None:
+        hidden = {c for c, v in decisions.items() if not v}
+        people = people_may_see(table, list(types), {c: r for c, r in _reasons(conn, schema, table).items() if c in hidden}) - own.keys()
+    else:
+        for column in own.keys() & {c for c, v in decisions.items() if not v}:
+            settings = dict((get_policy(conn, own[column]) or {}).get("method_config") or {})
+            if settings.get(PEOPLE) != (column in people):
+                update_policy(conn, own[column], method_config={**settings, PEOPLE: column in people})
     for column, visible in decisions.items():
         if not visible and column in types and (f"{schema}.{table}", column) not in masked:
             # Text in place of a number or a date would break the queries that calculate with it.
             create_policy(conn, schema_name=schema, table_name=table, column_name=column,
                           method="redact" if types[column].upper() == "VARCHAR" else "null",
-                          exempted_roles=_exempted_roles(), origin=SIMPLE_VIEW)
+                          method_config={PEOPLE: column in people}, exempted_roles=_exempted_roles(), origin=SIMPLE_VIEW)
+
+
+#: In the settings of a mask made here: whether people still see the column on the simple view's pages.
+PEOPLE = "people"
+#: Hidden from the model because a business does not send it away, and what people there need to see in their own lists.
+_FOR_PEOPLE = frozenset({"name_person", "name_contact", "value_email", "value_phone", "free_text", "nested", "nested_person", "nested_contact"})
+#: A column whose name has one of these says who somebody is, and not how to reach a customer.
+_IDENTITY_PARTS = ("birth", "fodsel", "fodt", "ssn", "fnr", "personnummer")
+_ACCOUNT_PARTS = ("iban", "konto", "account", "bank")
+
+
+def _about_someone(table: str, columns: list[str], reasons: dict[str, str | None]) -> bool:
+    """Whether a table is about persons, so that its names say whose pay, illness or birth number it is."""
+    names = ["_".join(_folded(c)) for c in columns]
+    if _has_employee(table, columns) or {"name_pay", "name_health", "value_health"} & set(reasons.values()):
+        return True
+    if any(part in n for n in names for part in _IDENTITY_PARTS) or any(_is_health(t) for n in (table, *columns) for t in _folded(n)):
+        return True
+    return any(reason == "value_national_id" and not any(part in "_".join(_folded(c)) for part in _ACCOUNT_PARTS)
+               for c, reason in reasons.items())
+
+
+def people_may_see(table: str, columns: list[str], reasons: dict[str, str | None]) -> set[str]:
+    """Which of the hidden columns in ``reasons`` people see on the simple view's pages unless somebody says otherwise.
+
+    The names, contact details and texts of customers and vouchers: a list of who has not paid is of no use without
+    them. Nothing in a table about persons, and nothing that was hidden for another reason.
+    """
+    if _about_someone(table, columns, reasons):
+        return set()
+    return {c for c, reason in reasons.items()
+            if reason in _FOR_PEOPLE and not any(part in "_".join(_folded(c)) for part in _ACCOUNT_PARTS)}
+
+
+def _reasons(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> dict[str, str | None]:
+    """Why each hidden column of a table was suggested hidden, or None when a person chose it."""
+    if not _visibility_table_ready(conn):
+        return {}
+    return {str(c): r for c, r in conn.execute(
+        "SELECT column_name, reason FROM _havn.ai_column_visibility "
+        "WHERE schema_name = ? AND table_name = ? AND NOT visible", [schema.lower(), table.lower()]).fetchall()}
+
+
+def is_about_people(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> bool:
+    """Whether ``schema.table`` is about persons: employees, pay, absence, health or birth numbers."""
+    return _about_someone(table, [c for c, _ in _columns(conn, schema, table)], _reasons(conn, schema, table))
+
+
+def seen_by_people(conn: duckdb.DuckDBPyConnection, policies: list[dict]) -> set[str]:
+    """The ids of those of ``policies``, made here, whose column people see on the simple view's pages."""
+    out, unsaid = set(), {}
+    for p in policies:
+        chosen = (p.get("method_config") or {}).get(PEOPLE)
+        if chosen is None:
+            unsaid.setdefault((p["schema_name"].lower(), p["table_name"].lower()), []).append(p)
+        elif chosen is True:
+            out.add(p["id"])
+    for (schema, table), found in unsaid.items():
+        suggested = people_may_see(table, [c for c, _ in _columns(conn, schema, table)], _reasons(conn, schema, table))
+        out |= {p["id"] for p in found if p["column_name"].lower() in suggested}
+    return out
+
+
+def hidden_from_everybody(conn: duckdb.DuckDBPyConnection, policies: list[dict]) -> list[dict]:
+    """Those of ``policies``, made here, that also hide the column from people on the simple view's pages."""
+    shown = seen_by_people(conn, policies)
+    return [p for p in policies if p["id"] not in shown]
+
+
+def people_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> set[str]:
+    """The columns of a table that are hidden from the model only."""
+    from havn.engine.masking import SIMPLE_VIEW, load_policies
+
+    own = [p for p in load_policies(conn)
+           if p["origin"] == SIMPLE_VIEW and (p["schema_name"].lower(), p["table_name"].lower()) == (schema.lower(), table.lower())]
+    shown = seen_by_people(conn, own)
+    return {p["column_name"].lower() for p in own if p["id"] in shown}
 
 
 def _exempted_roles() -> list[str]:
@@ -307,7 +403,7 @@ _FREE_TEXT_TOKENS = {
     "message", "melding", "remark", "remarks", "merknad",
 }
 _CONTACT_PARTS = (
-    "email", "epost", "e_post", "phone", "telefon", "mobil", "address", "adresse",
+    "email", "e_mail", "epost", "e_post", "phone", "telefon", "mobil", "address", "adresse",
     "tlf", "birth", "fodsel", "fodt", "ssn", "fnr", "personnummer", "iban", "kontonummer", "account_number",
 )
 _LEDGER_PARTS = ("kontonummer", "account_number")
@@ -324,8 +420,13 @@ _HEALTH_STARTS = (
     "religion", "ethnicity",
 )
 # What the other columns of a table of absence say about it: which kind, and how much.
-_KIND_TOKENS = {"type", "kind", "reason", "cause", "arsak", "grunn", "kode", "code", "category", "kategori", "status",
-                "dager", "days", "timer", "hours", "antall", "count", "prosent", "percent", "grad"}
+_KIND_TOKENS = {"type", "kind", "reason", "cause", "arsak", "grunn", "kode", "code", "category", "kategori", "status"}
+_AMOUNT_TOKENS = {"dager", "days", "timer", "hours", "antall", "count", "prosent", "percent", "grad"}
+# A list of shifts that also has absence: its hours are the hours of the shifts.
+_SHIFT_PARTS = ("vakt", "skift", "shift", "turnus", "roster", "rota", "timeliste", "timesheet")
+# Words that are about absence or illness wherever they stand. ``helse`` and ``health`` are a trade too.
+_AWAY_STARTS = ("fravar", "fraver", "fravaer", "sykdom", "sykefrav", "sykemeld", "sykmeld", "sykt", "egenmeld", "permisjon", "diagnos", "absence",
+                "absent", "sick", "illness", "maternity", "uforhet")
 _LEDGER_TABLE_WORDS = ("ledger", "posting", "hovedbok", "konto", "account", "voucher", "bilag")
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
@@ -391,8 +492,53 @@ def _folded(name: str) -> list[str]:
     return [t.replace("ø", "o").replace("å", "a").replace("æ", "a") for t in _tokens(name)]
 
 
+#: What stands for one customer, person or invoice as surely as the name does, besides :data:`_CONTACT_PARTS`.
+_WHO_PARTS = ("orgnr", "orgnummer", "organisasjonsnummer", "organisasjonsnr", "organization_number", "organisation_number", "vat_number", "mvanr", "mva_nummer")
+_WHO_TOKENS = {"org", "organization", "organisation", "customer", "kunde", "supplier", "leverandor", "vendor", "contact", "kontakt", "employee", "ansatt",
+               "person", "member", "medlem", "patient", "invoice", "faktura"}
+_NUMBER_TOKENS = {"id", "no", "nr", "number", "nummer", "code", "kode", "ref"}
+_WHO_ENDINGS = tuple(f"{who}{no}" for who in ("kunde", "leverandor", "ansatt", "medlems", "faktura") for no in ("nr", "nummer", "id"))
+
+
+def tells_who(column: str) -> bool:
+    """Whether a column says which customer, person or invoice a row is about without naming them: their
+    organisation number, customer number, invoice number, e-mail, phone or address. An account in the books does not."""
+    tokens = _folded(column)
+    whole = "_".join(tokens)
+    if any(part in whole for part in _LEDGER_PARTS):
+        return False
+    return (_name_contact(column, "") or any(part in whole for part in _WHO_PARTS) or any(t.endswith(_WHO_ENDINGS) for t in tokens)
+            or (len(tokens) > 1 and tokens[-1] in _NUMBER_TOKENS and any(t in _WHO_TOKENS for t in tokens[:-1])))
+
+
+def give_away(columns: list[str], starred: Iterable[str]) -> set[str]:
+    """The columns that would tell whose the stars are, where one of the ``starred`` is a name or an identity itself."""
+    gone = {c.lower() for c in starred}
+    if not any(_name_person(c, "") or _name_role(c) or tells_who(c) for c in gone):
+        return set()
+    return {c for c in columns if c.lower() not in gone and tells_who(c)}
+
+
 def _is_health(token: str) -> bool:
     return token.startswith(_HEALTH_STARTS)
+
+
+def _is_away(token: str) -> bool:
+    return token.startswith(_AWAY_STARTS)
+
+
+_NAME_WORDS = {"navn", "navnet", "navnene", "fornavn", "etternavn", "names", "surname", "surnames"}
+
+
+def speaks_of_people(text: str) -> bool:
+    """Whether a sentence somebody wrote is about what is hidden about people: absence, health, names or birth numbers."""
+    words = _folded(text)
+    return any(_is_health(w) or w in _NAME_WORDS or any(p in w for p in _CONTACT_PARTS) for w in words)
+
+
+def _has_person(table: str, columns: list[str]) -> bool:
+    """Whether a table names persons without saying that they work there: a list of shifts with ``Navn``."""
+    return any(_name_person(c, table) or _name_role(c) for c in columns)
 
 
 def _has_employee(table: str, columns: list[str]) -> bool:
@@ -412,8 +558,9 @@ def _name_pay(column: str, of_employees: bool) -> bool:
 def _name_health(column: str, table: str) -> bool:
     """A column of a table of employees that says someone was away, or why: ``Fraværstype``, or ``Type`` in ``fravaer``."""
     tokens = _folded(column)
-    return any(map(_is_health, tokens)) or (
-        bool(tokens) and tokens[-1] in _KIND_TOKENS and any(map(_is_health, _folded(table))))
+    about = _folded(table)
+    says = _KIND_TOKENS if any(part in t for t in about for part in _SHIFT_PARTS) else _KIND_TOKENS | _AMOUNT_TOKENS
+    return any(map(_is_health, tokens)) or (bool(tokens) and tokens[-1] in says and any(map(_is_health, about)))
 
 
 def _name_free_text(column: str) -> bool:
@@ -441,6 +588,20 @@ def valid_birth_number(value: str) -> bool:
         return False
     k2 = _mod11(value[:10], (5, 4, 3, 2, 7, 6, 5, 4, 3, 2))
     return k2 is not None and k2 == int(value[10])
+
+
+#: What a column with a person's identity number is called, with ø written as o.
+_BIRTH_NUMBER_NAMES = ("fodselsn", "fodselnr", "personnummer", "personnr", "fnr", "ssn", "nationalid", "nationalidentity", "socialsecurity")
+
+
+def birth_numbers(column: str, values: list[str]) -> bool:
+    """Whether a column holds the numbers that say who a person is: by its control digits, or its name and eleven digits."""
+    compact = [re.sub(r"[ .-]", "", v) for v in values]
+    if not compact:
+        return False
+    named = any(n in "".join(_folded(column)) for n in _BIRTH_NUMBER_NAMES)
+    test = (lambda v: bool(_ELEVEN_RE.match(v.zfill(11)))) if named else valid_birth_number
+    return _share(compact, test) >= DETECT_SHARE
 
 
 def valid_bank_account(value: str) -> bool:
@@ -543,9 +704,10 @@ def _parsed(values: list[str]) -> list[Any]:
     return out
 
 
-def _health_reason(values: list[str], of_employees: bool) -> str | None:
+def _health_reason(values: list[str], of_employees: bool, of_people: bool = False) -> str | None:
     """Kinds of absence are listed among others, such as holidays and hours, so one that is an illness is enough."""
-    return "value_health" if of_employees and any(_is_health(t) for v in values for t in _folded(v)[:1]) else None
+    says = _is_health if of_employees else _is_away
+    return "value_health" if (of_employees or of_people) and any(says(t) for v in values for t in _folded(v)[:1]) else None
 
 
 def _nested_reason(fields) -> str:
@@ -559,11 +721,12 @@ def _nested_reason(fields) -> str:
     return "nested"
 
 
-def _column_reason(column: str, col_type: str, table: str, values_of, of_employees: bool = False) -> str | None:
+def _column_reason(column: str, col_type: str, table: str, values_of, of_employees: bool = False,
+                   of_people: bool = False) -> str | None:
     """Why to suggest hiding ``column``, or None. ``values_of()`` reads up to :data:`DETECT_VALUES` of its values as text."""
     if _name_pay(column, of_employees):
         return "name_pay"
-    if of_employees and _name_health(column, table):
+    if (of_employees and _name_health(column, table)) or (of_people and any(map(_is_away, _folded(column)))):
         return "name_health"
     if _name_person(column, table):
         return "name_person"
@@ -590,10 +753,10 @@ def _column_reason(column: str, col_type: str, table: str, values_of, of_employe
             for v in parsed:
                 _json_keys(v, found)
             return _nested_reason(sorted(found))
-        return _value_reason(values, col_type) or _health_reason(values, of_employees)
+        return _value_reason(values, col_type) or _health_reason(values, of_employees, of_people)
     if kind.startswith("ENUM"):
         values = values_of()
-        return _value_reason(values, "VARCHAR") or _health_reason(values, of_employees)
+        return _value_reason(values, "VARCHAR") or _health_reason(values, of_employees, of_people)
     if _WHOLE_NUMBER_RE.match(kind):
         # Eleven digits with the right control digit. Eight digits prove nothing here: ids and amounts have them too.
         if _share(values_of(), lambda v: valid_birth_number(v.zfill(11)) or valid_bank_account(v.zfill(11))
@@ -612,6 +775,7 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
     rel = _relation(schema, table)
     columns = _columns(conn, schema, table)
     of_employees = _has_employee(table, [c for c, _ in columns])
+    of_people = _has_person(table, [c for c, _ in columns])
     for column, col_type in columns:
 
         def values_of(column=column, col_type=col_type) -> list[str]:
@@ -623,7 +787,7 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
                 ).fetchall()
             ]
 
-        reason = _column_reason(column, col_type, table, values_of, of_employees)
+        reason = _column_reason(column, col_type, table, values_of, of_employees, of_people)
         out.append({
             "column": column,
             "type": col_type,
@@ -631,6 +795,40 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
             "reason": reason,
         })
     return out
+
+
+#: Reasons that are about what a column holds. A name of a person or a text is told by its table too: ``name`` of a product.
+_ALIKE = frozenset({"name_health", "value_health", "name_pay", "value_email", "value_phone", "value_national_id"})
+_FILLERS = {"av", "for", "og", "i", "til", "pa", "ant", "antall", "nr", "no", "of", "the", "and", "to", "in", "number", "count"}
+
+
+def _core(column: str) -> frozenset[str]:
+    tokens = _folded(column)
+    return frozenset(t for t in tokens if t not in _FILLERS) or frozenset(tokens)
+
+
+def treated_alike(found: dict[str, list[dict]], decided: dict[str, dict[str, bool]] | None = None) -> None:
+    """Suggest hiding a column when one of nearly the same name is hidden in another table of the same source.
+
+    ``Årsak til fravær`` on one sheet and ``Årsak fravær`` on the next hold the same, whatever else is beside them.
+    ``found`` is what :func:`detect_columns` gave for each table and is changed in place. ``decided`` has what somebody
+    chose before, by table and column, so that a column that got a new name in next month's file is hidden still.
+    """
+    hidden: dict[frozenset, str] = {}
+    for columns in found.values():
+        for c in columns:
+            if c["reason"] in _ALIKE:
+                hidden.setdefault(_core(c["column"]), c["reason"])
+    for table, chosen in (decided or {}).items():
+        here = {str(c["column"]).lower() for c in found.get(table, [])}
+        for column, visible in chosen.items():
+            # One that is still in the file keeps its own choice. One that is gone may have a new name.
+            if not visible and column not in here:
+                hidden.setdefault(_core(column), "alike")
+    for columns in found.values():
+        for c in columns:
+            if c["suggested"] == "show" and _core(c["column"]) in hidden:
+                c.update(suggested="hide", reason=hidden[_core(c["column"])])
 
 
 # ---------------------------------------------------------------------------
@@ -759,24 +957,33 @@ def table_context(
     sent whole (``all_rows``), and in a larger one the visible columns whose
     values repeat have them listed with how many rows hold each.
 
+    A column that people do not see on the simple view's pages either says so
+    (``never_shown``).
+
     Visible columns get statistics (and min and max when numeric or a date)
     and appear in the sample rows. Hidden columns (:func:`hidden_columns`) get
     name, type, null fraction and distinct count, nothing else. Sample rows
     name the visible columns one by one and are read as :data:`AI_IDENTITY`;
     with no visible column no sample query runs.
     """
+    from havn.engine.governance.catalog import get_snapshot
     from havn.engine.governed_query import GovernedQueryError, run_governed_query
+    from havn.engine.masking import SIMPLE_VIEW
 
     rel = _relation(schema, table)
     hidden = hidden_columns(conn, schema, table, project_dir)
     cols = _columns(conn, schema, table)
     visible_cols = [name for name, _ in cols if name.lower() not in hidden]
+    nobody = {p["column_name"].lower() for p in get_snapshot(conn, _project_dir(project_dir), simple_view=True, on_page=True).masks
+              if p.get("origin") == SIMPLE_VIEW and (p["schema_name"].lower(), p["table_name"].lower()) == (schema.lower(), table.lower())}
     row_count, stats = (None, {}) if _Sees(conn, project_dir).rows_tell(f"{schema}.{table}".lower()) else _statistics(
         conn, rel, cols, set(visible_cols), project_dir)
     columns: list[dict] = []
     filled_in: dict[str, int] = {}
     for name, col_type in cols:
         entry: dict[str, Any] = {"name": name, "type": _type_name(col_type), "visible": name in visible_cols}
+        if name.lower() in nobody:
+            entry["never_shown"] = True
         if name in stats:
             filled, distinct, lo, hi = stats[name]
             entry["null_fraction"] = round(1 - float(filled) / row_count, 4) if row_count else 0.0
@@ -870,15 +1077,25 @@ def stand_ins_in(text: str) -> list[str]:
     return [m.group(0) for m in _STAND_IN_RE.finditer(text)]
 
 
+#: What masking_rewriter.py has in place of a name nobody is to see.
+_STARS = re.compile(r"\*\*\* [0-9a-f]{8}")
+
+
 def find_values(marks: dict[str, str], salt: str, candidates) -> dict[str, str] | None:
-    """The value of each stand-in, found among what the reader may see. None when one of them is not there."""
+    """The value of each stand-in, found among what the reader may see. None when one of them is not there.
+
+    Names hidden from everybody are other stars each time havn starts: a text about them then has stars and no more.
+    """
     wanted = {m: t for t, m in marks.items()}
     out: dict[str, str] = {}
     if wanted:
-        for value in {str(c) for c in candidates if c is not None}:
+        seen = {str(c) for c in candidates if c is not None}
+        for value in seen:
             token = wanted.get(_mark(salt, value))
             if token:
                 out[token] = value
+        if any(_STARS.fullmatch(value) for value in seen):
+            out = {token: out.get(token, "***") for token in marks}
     return out if len(out) == len(marks) else None
 
 

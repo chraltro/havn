@@ -70,7 +70,7 @@ describe("a chart of several numbers", () => {
   it("says what a split leaves out, and tells the rest from what has no name", () => {
     show(<Picture picture={split} name="Omsetning" />);
     expect(legend()).toEqual(["Verktøy", "tom", "Andre"]);
-    expect(screen.getByText("De 2 største av 9. Resten er lagt sammen som Andre.")).toBeInTheDocument();
+    expect(screen.getByText("De 2 største av 9. Resten er lagt sammen som Andre. Størst regnet over hele tiden diagrammet viser.")).toBeInTheDocument();
   });
 
   it("keeps the lowest first and says so", () => {
@@ -91,6 +91,21 @@ describe("a chart of several numbers", () => {
     expect(ends.filter((x) => x === "0")).toHaveLength(2);
     expect(ends).toEqual(expect.arrayContaining(["120", "25"]));
     expect(legend()).toEqual(["Inntekter", "Margin"]);
+  });
+
+  it("draws no amount twice where one number is the sum of the others", () => {
+    const money = (name: string, label: string) => series(name, { metric: name, label });
+    const owed: PictureData = { ...lowest, names: 2, order: "desc", rows: [["Eide", 100, 60, 40], ["Lie", 30, 30, 0]], series: [money("total", "Skyldig"), money("due", "Ikke forfalt"), money("late", "Forfalt")] };
+    show(<Picture picture={owed} name="Skyldig" />);
+    // Two pieces per name, the sum past the end, and a key to the pieces only. The table for a screen reader has all three.
+    expect(document.querySelectorAll("rect.hv-mark")).toHaveLength(4);
+    expect(document.querySelectorAll("path.hv-mark")).toHaveLength(0);
+    expect([...document.querySelectorAll("svg text.hv-halo")].map((e) => e.textContent)).toEqual(["100", "30"]);
+    expect([...document.querySelectorAll(".hv-legend li, .hv-legend button")].map((e) => e.textContent).join()).not.toContain("Skyldig");
+    expect(heads().slice(1)).toEqual(["Skyldig", "Ikke forfalt", "Forfalt"]);
+    cleanup();
+    show(<Picture picture={{ ...owed, rows: [["Eide", 100, 60, 50], ["Lie", 30, 30, 0]] }} name="Skyldig" />);
+    expect(document.querySelectorAll("path.hv-mark").length).toBeGreaterThan(4);
   });
 
   it("says that one slice is all of it, and what a list is sorted by", () => {
@@ -124,6 +139,8 @@ describe("an answer", () => {
     expect(plain(headlineSentence("nb", head({ top }), ["customer_name", "margin"]))).toBe("40 kunder. Lavest er Eide med 3,1 %.");
     const other = head({ top: { ...top, metric: "income", value: 50, lowest: false }, picture: lowest });
     expect(plain(headlineSentence("nb", other, ["customer_name", "margin"]))).toContain("Salg: størst er Eide med 50.");
+    // What the server has worked out itself is the answer.
+    expect(headlineSentence("nb", head({ top, said: "Ikke slutt med noe." }), ["customer_name", "margin"])).toBe("Ikke slutt med noe.");
   });
 
   it("says that a period has no numbers instead of showing another", () => {
@@ -145,6 +162,15 @@ describe("an answer someone asked to have as a table", () => {
     expect(screen.queryByText("Vis tallene")).not.toBeInTheDocument();
     // The number a name begins with to be sorted by is not for reading.
     expect(screen.getByText("Topp 1")).toBeInTheDocument();
+  });
+
+  it("takes what was worked out about it into the Excel file", async () => {
+    const saved: BlobPart[] = [];
+    vi.stubGlobal("Blob", function (parts: BlobPart[]) { saved.push(...parts); });
+    vi.stubGlobal("URL", Object.assign(() => {}, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    show(<ResultView title="Kunder" headline={head({ said: "Slutter dere med Drill, sitter dere igjen med mindre." })} table={list} chart={{ type: "table", x: "grp", y: "margin", series: null } as never} checks={[]} method={{} as never} drillParams={null} loadDrill={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Last ned som Excel" }));
+    expect(new TextDecoder().decode(saved[0] as Uint8Array)).toContain("Slutter dere med Drill, sitter dere igjen med mindre.");
   });
 
   it("begins with the ends the question named, and has the rest on request", async () => {
@@ -260,8 +286,13 @@ describe("a tile", () => {
 
   it("says which dates it shows when they are not the period above, and that a quarter is still running", () => {
     show(<Tile plain tile={tile({ in_period: false, grain: "quarter", mark: "2026-10-01", form: "column", unfinished: { at: "2026-10-01", until: "2026-12-01" } })} />);
-    expect(screen.getByText("Viser 4. kvartal 2026, ikke perioden du har valgt.")).toBeInTheDocument();
+    expect(screen.getByText("4. kvartal 2026, uansett periode")).toBeInTheDocument();
     expect(screen.getByText("4. kvartal 2026 er ikke ferdig ennå, og går til og med november.")).toBeInTheDocument();
+  });
+
+  it("says it on a line of its own where no number stands beside it", () => {
+    show(<Tile plain tile={tile({ in_period: false, grain: "quarter", mark: "2026-10-01", form: "column", value: null, change: null })} />);
+    expect(screen.getByText("Viser 4. kvartal 2026, ikke perioden du har valgt.")).toBeInTheDocument();
   });
 
   it("says in words that a share is all there is", () => {
@@ -272,6 +303,11 @@ describe("a tile", () => {
   it("names the periods the data has only a part of", () => {
     show(<Tile tile={tile({ covers: "Derfor er bare en del av 2024 med." })} />);
     expect(screen.getByText("Derfor er bare en del av 2024 med.")).toBeInTheDocument();
+  });
+
+  it("says beside a number that cannot be cut to the dates chosen how long a time it is of", () => {
+    show(<Tile tile={tile({ in_period: true, whole_only: "month", from: "2026-12-01", to: "2027-01-01" })} />);
+    expect(screen.getByText("Tallet finnes bare per måned, og gjelder hele desember 2026.")).toBeInTheDocument();
   });
 });
 
@@ -285,10 +321,11 @@ describe("the period", () => {
 
   it("is any year, quarter or month there is data for", async () => {
     const { pick, user, more } = open();
-    expect([...more.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["År", "Kvartaler", "Måneder"]);
+    expect([...more.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Dager og uker", "År", "Kvartaler", "Måneder"]);
     await user.selectOptions(more, "2024");
     await user.selectOptions(more, "2026-Q3");
-    expect(pick.mock.calls).toEqual([["2024"], ["2026-Q3"]]);
+    await user.selectOptions(more, "I går");
+    expect(pick.mock.calls).toEqual([["2024"], ["2026-Q3"], ["yesterday"]]);
   });
 
   it("is two dates of one's own, in the right order", async () => {
@@ -305,6 +342,17 @@ describe("the period", () => {
     await user.type(from, "2026-01-15");
     await user.click(screen.getByRole("button", { name: "Vis perioden" }));
     expect(pick).toHaveBeenCalledWith("2026-01-15_2026-11-30");
+  });
+
+  it("starts and ends on days there are numbers for, written as on the rest of the page", async () => {
+    show(<PeriodPicker period={{ ...period, id: "2026", start: "2026-01-01", end: "2027-01-01", last: "2026-12-27" }} chosen="2026" onPick={vi.fn()} />);
+    await userEvent.setup().selectOptions(screen.getByLabelText("Annen periode"), "Egne datoer");
+    expect(screen.getByLabelText("Til og med")).toHaveValue("2026-12-27");
+    expect(screen.getByText("27. des. 2026")).toBeInTheDocument();
+  });
+
+  it("says yesterday by its name, whatever day that is", () => {
+    expect(open("yesterday").more).toHaveDisplayValue("I går");
   });
 
   it("keeps showing one that has left the data", () => {

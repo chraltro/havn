@@ -427,6 +427,10 @@ class TestSecretChangeAudit:
         # The value must NEVER appear in the audit log
         assert "supersecretvalue" not in str(entries)
 
+        [secret] = [s for s in auth_client.get("/api/secrets").json() if s["key"] == "MY_API_KEY"]
+        assert secret["changed_by"] == entries[0]["user"] and secret["changed_at"]
+        assert "supersecretvalue" not in str(secret) and str(len("supersecretvalue")) not in secret["masked_value"]
+
     def test_secret_delete_audited(self, auth_client):
         """Deleting a secret should log a secret_change entry."""
         # Create a secret first

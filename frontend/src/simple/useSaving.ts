@@ -5,12 +5,24 @@ import type { ReportText } from "./types";
 export const SAVE_AFTER_MS = 600;
 export const RETRY_AFTER_MS = 3000;
 
+type Look = NonNullable<ReportText["choices"]>;
+type Section = NonNullable<Look["sections"]>[string];
+
+const joinLook = (a: Look, b: Look): Look => {
+  const sections: Record<string, Section> = { ...a.sections };
+  for (const [slug, s] of Object.entries(b.sections ?? {})) {
+    const was = sections[slug];
+    sections[slug] = { ...was, ...s, ...(was?.notes || s.notes ? { notes: { ...was?.notes, ...s.notes } } : {}) };
+  }
+  return { ...a, ...b, sections };
+};
 const join = (a: ReportText, b: ReportText): ReportText => ({
   ...a,
   ...b,
   ...(a.comments || b.comments ? { comments: { ...a.comments, ...b.comments } } : {}),
+  ...(a.choices && b.choices ? { choices: joinLook(a.choices, b.choices) } : {}),
 });
-const empty = (t: ReportText) => t.summary === undefined && !t.comments;
+const empty = (t: ReportText) => t.summary === undefined && !t.comments && !t.choices;
 
 /**
  * Saves words as they are typed. One request at a time, so an older one never

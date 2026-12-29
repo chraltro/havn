@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -127,6 +127,16 @@ class TestReading:
             Tripletex("http://127.0.0.1:9/v2", api_token="x", sleep=waits.append).check()
         assert e.value.reason == "unreachable" and len(waits) == 4
 
+    def test_nobody_there_is_not_called_busy_while_somebody_waits(self, fake):
+        """With little patience it gives up sooner, for the reason it has."""
+        with pytest.raises(TripletexError) as e:
+            Tripletex("http://127.0.0.1:9/v2", api_token="x", sleep=lambda s: None, max_wait=5).check()
+        assert e.value.reason == "unreachable"
+        fake.trouble = [Refused(503, 0, "down")] * 9
+        with pytest.raises(TripletexError) as e:
+            client(fake, max_wait=5).get("/token/session/>whoAmI")
+        assert e.value.reason == "failed" and "503" in str(e.value)
+
     def test_every_page(self, fake, monkeypatch):
         monkeypatch.setattr(tripletex_client, "PAGE", 7)
         assert len(client(fake).rows("tripletex_invoice", START, END)) == 261
@@ -230,8 +240,7 @@ class TestConnector:
             {"auth_mode": "consumer_token", "consumer_token": "${A_B}", "employee_token": "x", "environment": "test"},
             ["tripletex_customer"])
         assert 'consumer_token=os.environ.get("A_B", "")' in script and "https://api-test.tripletex.tech/v2" in script
-        assert "CREATE OR REPLACE TABLE landing.tripletex_customer" in script
-        assert "CREATE OR REPLACE TABLE landing.tripletex_invoice" not in script
+        assert '"tripletex_customer",' in script and "tripletex_invoice" not in script
 
     def test_the_default_start_is_two_whole_years_back(self):
         script = get_connector("tripletex").generate_script({}, [])
@@ -369,11 +378,98 @@ def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
     assert value(root, "SELECT COUNT(*) FROM bronze.acc_invoice WHERE currency = 'EUR' AND amount_outstanding > 0") == 2
 
 
+def posted_today(fake, **changed) -> dict:
+    row = {**fake.data["/ledger/posting"][0], "id": 990000 + len(fake.data["/ledger/posting"]),
+           "date": date.today().isoformat(), **changed}
+    fake.data["/ledger/posting"].append(row)
+    return row
+
+
+POSTINGS = "SELECT COUNT(*) FROM landing.tripletex_ledger_posting"
+
+
+class TestLoadsWhatIsRecent:
+    @pytest.fixture
+    def loaded(self, tmp_path, fake, monkeypatch):
+        """Loaded once from January 2025, with an unpaid invoice left in January and a few in 2026."""
+        root = _scaffold(tmp_path)
+        assert load(root, monkeypatch)["status"] == "success"
+        fake.calls.clear()
+        return root
+
+    def test_the_next_load_leaves_the_old_months_alone(self, loaded, fake, monkeypatch):
+        before = value(loaded, POSTINGS)
+        posted_today(fake)
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        months = {p["dateFrom"] for at, p in fake.calls if at.startswith("/ledger/posting") and "dateFrom" in p}
+        assert months and min(months) > (date.today() - timedelta(days=125)).isoformat()
+        assert value(loaded, POSTINGS) == before + 1
+
+    def test_an_old_invoice_that_is_paid_is_fetched_again(self, loaded, fake, monkeypatch):
+        unpaid = "SELECT COUNT(*) FROM landing.tripletex_invoice WHERE amount_currency_outstanding <> 0"
+        count = value(loaded, "SELECT COUNT(*) FROM landing.tripletex_invoice")
+        before = value(loaded, unpaid)
+        next(i for i in fake.data["/invoice"] if i["amountCurrencyOutstanding"])["amountCurrencyOutstanding"] = 0
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert value(loaded, unpaid) == before - 1
+        assert value(loaded, "SELECT COUNT(*) FROM landing.tripletex_invoice") == count
+
+    def test_a_correction_far_back_is_found_within_a_week(self, loaded, fake, monkeypatch):
+        fake.data["/ledger/posting"][0]["amount"] = 12345.0
+        amount = f"SELECT amount FROM landing.tripletex_ledger_posting WHERE id = {fake.data['/ledger/posting'][0]['id']}"
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert value(loaded, amount) != 12345
+        conn = duckdb.connect(str(loaded / "warehouse.duckdb"))
+        old = (date.today() - timedelta(days=8)).isoformat()
+        conn.execute("UPDATE _havn.cdc_state SET watermark_value = ? || substr(watermark_value, 11)", [old])
+        conn.close()
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert value(loaded, amount) == 12345
+
+    def test_a_recent_posting_that_has_gone_makes_it_fetch_everything(self, loaded, fake, monkeypatch):
+        row = posted_today(fake)
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        fake.data["/ledger/posting"].remove(row)
+        fake.calls.clear()
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert value(loaded, f"SELECT COUNT(*) FROM landing.tripletex_ledger_posting WHERE id = {row['id']}") == 0
+        assert any(p.get("dateFrom") == "2025-01-01" for _, p in fake.calls)
+
+    def test_another_start_or_company_fetches_everything(self, loaded, fake, monkeypatch):
+        path = loaded / "ingest/connector_tripletex.py"
+        path.write_text(path.read_text().replace("date(2025, 1, 1)", "date(2025, 6, 1)"))
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert str(value(loaded, "SELECT MIN(date) FROM landing.tripletex_ledger_posting")) >= "2025-06-01"
+        fake.company = {"id": 2, "name": "En annen AS", "organizationNumber": "000000002"}
+        fake.calls.clear()
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert any(p.get("dateFrom") == "2025-06-01" for _, p in fake.calls)
+
+
+def test_a_script_with_its_own_copy_is_pointed_out_and_made_anew_on_request(tmp_path):
+    from havn.engine.connector import list_configured_connectors, regenerate_connector
+
+    root = _scaffold(tmp_path)
+    with open(root / "project.yml", "a", encoding="utf-8") as f:
+        f.write("connections:\n  tripletex:\n    type: tripletex\n    api_token: ${TRIPLETEX_API_TOKEN}\n")
+    path = root / "ingest/connector_tripletex.py"
+    old = ('class TripletexError(Exception): ...\nstart = date(2023, 5, 1)\n'
+           'db.execute("""CREATE OR REPLACE TABLE landing.tripletex_customer (id BIGINT)""")\n')
+    path.write_text(old, encoding="utf-8")
+    assert [c["own_copy"] for c in list_configured_connectors(root)] == [True]
+    assert path.read_text(encoding="utf-8") == old
+    assert regenerate_connector(root, "tripletex")["tables"] == ["tripletex_customer"]
+    new = path.read_text(encoding="utf-8")
+    assert "start = date(2023, 5, 1)" in new and "class TripletexError(" not in new
+    assert [c["own_copy"] for c in list_configured_connectors(root)] == [False]
+
+
 def test_a_failed_load_leaves_the_last_one(tmp_path, fake, monkeypatch):
     root = _scaffold(tmp_path)
     assert load(root, monkeypatch)["status"] == "success"
     before = value(root, "SELECT COUNT(*) FROM landing.tripletex_ledger_posting")
     fake.hidden = {"account"}  # met last, after the other tables have been read
+    posted_today(fake)
     fake.data["/customer"] = fake.data["/customer"][:1]
     result = load(root, monkeypatch)
     assert result["status"] != "success" and "account" in str(result.get("error"))

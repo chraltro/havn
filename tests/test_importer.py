@@ -94,3 +94,37 @@ def test_import_missing_file(tmp_path):
             pass
     finally:
         conn.close()
+
+
+def _make_xlsx(tmp_path: Path, name: str = "budsjett.xlsx") -> Path:
+    from test_spreadsheet_reader import CELLS, STRINGS, xlsx
+
+    other = '<row r="1"><c r="A1" t="inlineStr"><is><t>Land</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Norge</t></is></c></row>'
+    path = tmp_path / name
+    path.write_bytes(xlsx({"Budsjett": CELLS, "Land": other}, STRINGS))
+    return path
+
+
+def test_an_excel_file_is_shown_and_imported_sheet_by_sheet(tmp_path):
+    path = _make_xlsx(tmp_path)
+    first = preview_file(str(path))
+    assert first["sheets"] == ["Budsjett", "Land"]
+    assert first["columns"][:2] == ["dato", "konto"], "the heading above the table is passed over"
+    second = preview_file(str(path), sheet="Land")
+    assert second["sheets"][0] == "Land" and second["columns"] == ["land"] and second["rows"] == [["Norge"]]
+
+    conn = duckdb.connect(":memory:")
+    assert import_file(conn, str(path), "landing", "land", sheet="Land")["rows"] == 1
+    assert conn.execute("SELECT land FROM landing.land").fetchall() == [("Norge",)]
+
+
+def test_an_excel_file_that_cannot_be_read_says_what_to_do_and_leaves_the_table(tmp_path):
+    conn = duckdb.connect(":memory:")
+    import_file(conn, str(_make_xlsx(tmp_path)), "landing", "land", sheet="Land")
+    old = tmp_path / "gammel.xls"
+    old.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600)
+    answer = import_file(conn, str(old), "landing", "land")
+    assert answer["status"] == "error" and "Save it as .xlsx" in answer["error"]
+    answer = import_file(conn, str(_make_xlsx(tmp_path)), "landing", "land", sheet="Finnes ikke")
+    assert answer["status"] == "error"
+    assert conn.execute("SELECT count(*) FROM landing.land").fetchone() == (1,)

@@ -34,9 +34,12 @@ from __future__ import annotations
 import os
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from havn.engine.run_origin import SCHEDULED, Origin, current, who
 
 EXCLUSIVE = "exclusive"
 SHARED = "shared"
@@ -68,6 +71,11 @@ class GateTicket:
     kind: str
     label: str
     released: bool = field(default=False)
+    #: Who or what started it, and what stops it (``origin.cancel``) when ``stoppable``.
+    origin: Origin = field(default_factory=Origin)
+    stoppable: bool = False
+    since: float = field(default_factory=time.time)
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def release(self) -> None:
         self.gate.release(self)
@@ -101,13 +109,20 @@ class RunGate:
 
     # -- acquiring -----------------------------------------------------------
 
-    def try_exclusive(self, label: str) -> GateTicket | GateBusy:
+    def holders(self) -> list[GateTicket]:
+        """What runs now."""
+        with self._cond:
+            return list(self._holders)
+
+    def try_exclusive(self, label: str, *, origin: Origin | None = None,
+                      stoppable: bool = False) -> GateTicket | GateBusy:
         """Take the gate alone, now, or say why not. Never waits."""
         with self._cond:
             busy = self._busy_locked()
             if busy is not None:
                 return busy
-            ticket = GateTicket(self, EXCLUSIVE, label)
+            ticket = GateTicket(self, EXCLUSIVE, label, origin=origin or current() or Origin(by=who()),
+                                stoppable=stoppable)
             self._holders.append(ticket)
             return ticket
 
@@ -117,6 +132,8 @@ class RunGate:
         *,
         should_stop: Callable[[], bool] | None = None,
         poll: float = 0.5,
+        origin: Origin | None = None,
+        stoppable: bool = False,
     ) -> GateTicket | None:
         """Take the gate alongside other shared holders; wait out an exclusive one.
 
@@ -130,7 +147,8 @@ class RunGate:
                     if should_stop is not None and should_stop():
                         return None
                     self._cond.wait(poll)
-                ticket = GateTicket(self, SHARED, label)
+                ticket = GateTicket(self, SHARED, label, origin=origin or current() or Origin(SCHEDULED),
+                                    stoppable=stoppable)
                 self._holders.append(ticket)
                 return ticket
             finally:

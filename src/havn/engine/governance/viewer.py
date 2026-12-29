@@ -21,6 +21,9 @@ class Viewer:
     #: (``origin`` ``simple_view``) say what a language model may see, not what
     #: the people reading its pages may. A surface that does not say so masks.
     simple_view: bool = False
+    #: A person reads it on a page of the simple view, or somebody has a link. A
+    #: column that is hidden from everybody there is masked, and no role is exempt.
+    on_page: bool = False
     #: A coding agent is reading: no role is exempt from a mask.
     agent: bool = False
 
@@ -40,7 +43,18 @@ class Viewer:
     def cache_key(self) -> tuple:
         """Everything that can change what this viewer sees."""
         attrs = tuple(sorted((str(k), repr(v)) for k, v in (self.attributes or {}).items()))
-        return (self.username, self.role, attrs, self.simple_view, self.agent)
+        return (self.username, self.role, attrs, self.simple_view, self.on_page, self.agent)
+
+
+def on_page(user: dict) -> dict:
+    """``user`` as somebody reading the simple view's pages: with what is hidden from everybody there masked."""
+    return {**user, "simple_view": True, "on_page": True}
+
+
+def unmasked(user: dict) -> dict:
+    """``user`` with every mask made in the simple view off, for what havn works out itself and for an
+    administrator who has asked to see the hidden values. Nothing read this way may reach a page unchecked."""
+    return {**user, "simple_view": True, "on_page": False}
 
 
 #: Set for the CLI of a coding agent that havn starts, and so for every ``havn`` command the agent runs.
@@ -75,5 +89,6 @@ def viewer_from_user(user: dict | Viewer | None) -> Viewer:
         role=str(user.get("role") or "viewer"),
         attributes=dict(attrs),
         simple_view=user.get("simple_view") is True,
+        on_page=user.get("on_page") is True,
         agent=user.get("agent") is True,
     )

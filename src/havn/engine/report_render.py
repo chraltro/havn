@@ -29,8 +29,8 @@ from collections.abc import Callable
 from typing import Any
 
 from havn.engine.report_charts import (
-    GRID, INK, INK_SECONDARY, SERIES_COLORS, SURFACE, date_text, day_in, decimals, grain_of, kpi_of, literal, read, readable,
-    rows_tall, rule_color, value_text,
+    GRID, INK, INK_SECONDARY, SERIES_COLORS, SHARE, SURFACE, date_text, date_writer, day_in, decimals, grain_of, kpi_of, literal, read, readable,
+    cell_colors, rows_tall, units_note, value_text,
 )
 from havn.engine.report_charts import draw as draw_chart
 from havn.engine.report_charts import format_number as number_as
@@ -48,6 +48,7 @@ TEXT = {
     "generated": {"en": "Generated {at}", "nb": "Laget {at}"},
     "as_of": {"en": "data as of {at}", "nb": "tall per {at}"},
     "because": {"en": "Sent because {why}", "nb": "Sendt fordi {why}"},
+    "unfiltered": {"en": "{title} (not filtered by {names})", "nb": "{title} (ikke filtrert p\u00e5 {names})"},
     "untitled": {"en": "Untitled", "nb": "Uten tittel"},
     "failed": {"en": "Could not load: {why}", "nb": "Kunne ikke hentes: {why}"},
     "no_rows": {"en": "No rows", "nb": "Ingen rader"},
@@ -156,7 +157,6 @@ def format_number(v: Any, locale: str = "en") -> str:
 _IDENTIFIER = re.compile(r"(^|[_ ])(id|ids|no|nr|num|number|code|zip|zipcode|postal|postcode|sku|isbn|ean|gtin|imei|ssn|tin|cvr"
                          r"|orgnr|cprnr|phone|tlf)$|(nr|nummer|kode|number)$", re.IGNORECASE)
 _YEAR = re.compile(r"(^|[_ ])(year|yr|\u00e5r|aar)$", re.IGNORECASE)
-_SHARE = re.compile(r"%|(^|[_ ])(prosent|percent|pct)([_ ]|$)", re.IGNORECASE)
 
 
 def _is_code(name: str, numbers: list[float]) -> bool:
@@ -167,6 +167,36 @@ def headings(w: dict) -> list[str]:
     """What the columns of a widget are called: the names it was given, else readable words for the ones in the query."""
     given = {**((w.get("tile") or {}).get("labels") or {}), **(((w.get("config") or {}).get("_visual") or {}).get("columnDisplayNames") or {})}
     return [str(given.get(c) or readable(str(c))) for c in w.get("columns") or []]
+
+
+def _asked(w: dict, name: str) -> dict:
+    """How somebody has asked for one column of a table to be written."""
+    formats = (w.get("config") or {}).get("columnFormats") if w.get("widget_type") == "table" else None
+    found = formats.get(name) if isinstance(formats, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def _asked_way(w: dict, name: str, locale: str) -> Callable[[Any], str | None] | None:
+    """The cells of a column as somebody has asked for them, with None for one the format has nothing to say about."""
+    asked = _asked(w, name)
+    if on := date_writer(asked.get("date")):
+        return lambda v: on(day, locale) if (day := day_in(v)) else None
+    style, digits, units = asked.get("format"), asked.get("decimals"), asked.get("units")
+    if style in (None, "", "auto") and digits is None and not units:
+        return None
+    currency = (w.get("config") or {}).get("currency")
+    plain = "plain" if style in (None, "", "auto") else style
+    return lambda v: None if _num(v) is None else number_as(v, plain, digits, currency, locale, units)
+
+
+def _told(w: dict, locale: str) -> list[str]:
+    """The headings of a table on paper, with what the numbers of a column are written in."""
+    out = []
+    for name, heading in zip([str(c) for c in w.get("columns") or []], headings(w)):
+        asked = _asked(w, name)
+        note = units_note({"numberFormat": asked.get("format"), "displayUnits": asked.get("units")}, heading, locale)
+        out.append(f"{heading} ({note})" if note else heading)
+    return out
 
 
 _NUMBER_TYPE = re.compile(r"U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?\b|DECIMAL|NUMERIC|FLOAT|DOUBLE|REAL", re.IGNORECASE)
@@ -215,32 +245,34 @@ def table_totals(w: dict, data: dict) -> list[str] | None:
     locale, out = language(data), []
     for i, name in enumerate(names):
         numbers = [n for n in _numbers(w, i, [r[i] for r in rows]) or [] if n is not None]
-        if not numbers or _SHARE.search(name) or _is_code(name, numbers):
+        if not numbers or SHARE.search(name) or _is_code(name, numbers):
             out.append("")
             continue
         total = float(f"{math.fsum(numbers):.15g}")
+        if (way := _asked_way(w, name, locale)) and (said := way(total)):
+            out.append(said)
+            continue
         out.append(value_text(total, locale, None, 0 if all(n.is_integer() for n in numbers) else 2))
     if out and not out[0]:
         out[0] = say(data, "first_total", count=len(rows)) if w.get("truncated") else say(data, "total")
     return out
 
 
-def _colors(w: dict, rows: list[list]) -> list[list[str | None]]:
-    """What the rules of a table colour its cells."""
+def _colors(w: dict, rows: list[list]) -> list[list[tuple[str | None, str] | None]]:
+    """What the rules of a table colour its cells: behind the number, and the number."""
     rules = (w.get("config") or {}).get("conditionalRules") if w.get("widget_type") == "table" else None
     called = headings(w)
     names = [(str(c), called[i]) for i, c in enumerate(w.get("columns") or [])]
-    return [[rule_color(rules, v, names[i], "bgColor") for i, v in enumerate(r)] for r in rows]
-
-
-def _blend(color: str, part: float, other: str) -> str:
-    """``part`` of ``color`` and the rest of ``other``: neither mail nor PDF knows see-through colours."""
-    mixed = (round(int(color[i:i + 2], 16) * part + int(other[i:i + 2], 16) * (1 - part)) for i in (1, 3, 5))
-    return "#" + "".join(f"{c:02x}" for c in mixed)
+    return [[cell_colors(rules, v, names[i]) for i, v in enumerate(r)] for r in rows]
 
 
 def _way_of(w: dict, at: int, name: str, cells: list, locale: str) -> Callable[[Any], str]:
-    """How the cells of one column are written."""
+    """How the cells of one column are written: as somebody has asked for, else as they are read best."""
+    usual, asked = _usual_way(w, at, name, cells, locale), _asked_way(w, name, locale)
+    return (lambda v: asked(v) or usual(v)) if asked else usual
+
+
+def _usual_way(w: dict, at: int, name: str, cells: list, locale: str) -> Callable[[Any], str]:
     known = [v for v in cells if v is not None]
     numbers = _numbers(w, at, known)
     if numbers:
@@ -281,6 +313,9 @@ def _delta(k: dict, locale: str) -> str | None:
     change = k.get("delta_pct")
     if change is None:
         return None
+    if k.get("delta_points") is not None:
+        points = round(k["delta_points"], 1)
+        return f"{'+' if points > 0 else ''}{value_text(points, locale, None, 1)} {'prosentpoeng' if locale == 'nb' else 'percentage points'}"
     return ("+" if change > 0 else "") + number_as(change / 100, "percent", None, None, locale)
 
 
@@ -344,6 +379,8 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
     )
     # Header
     out.append(f'<tr><td style="padding:24px 24px 8px">')
+    if "logo" in image_cids:
+        out.append(f'<img src="cid:{image_cids["logo"]}" alt="" style="max-width:180px;max-height:48px;height:auto;display:block;margin:0 0 12px">')
     out.append(f'<div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:{INK_MUTED}">{_e(say(data, "report"))}</div>')
     out.append(f'<div style="font-size:22px;font-weight:600;margin-top:4px">{_e(data.get("title") or "")}</div>')
     if data.get("dashboard_name") and data.get("dashboard_name") != data.get("title"):
@@ -398,7 +435,9 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
             out.append(picture)
         elif w.get("widget_type") == "text":
             text = (w.get("config") or {}).get("content") or ""
-            out.append(f'<div style="font-size:14px;line-height:1.5;margin:6px 0">{note_html(text)}</div>')
+            scale, align, color = note_look(w)
+            look = f"text-align:{align}" + (f";color:{color}" if color else "")
+            out.append(f'<div style="font-size:{round(14 * scale)}px;line-height:{1.5 if scale <= 1 else 1.3};margin:6px 0;{look}">{note_html(text)}</div>')
         elif w.get("error"):
             out.append(f'<div style="font-size:13px;color:#b42318;margin-top:6px">{_e(say(data, "failed", why=w["error"]))}</div>')
         elif w["id"] in image_cids:
@@ -432,6 +471,18 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
 _NOTE = re.compile(r"\*\*(.+?)\*\*|\*(\S(?:.*?\S)?)\*(?!\w)|`(.+?)`|\[(.+?)\]\((.+?)\)")
 _NOTE_LINK = re.compile(r"(https?://|mailto:)", re.IGNORECASE)
 _NOTE_LINE = re.compile(r"(?P<heading>#{1,3})\s+(?P<title>.*)|\s*(?P<bullet>[-*])\s+(?P<item>.*)|\s*(?P<number>\d+)[.)]\s+(?P<numbered>.*)")
+
+
+#: How large a note is written against the usual text, as in the frontend's Note.tsx.
+_NOTE_SIZES = {"small": 0.85, "large": 1.45, "huge": 2.3}
+
+
+def note_look(w: dict) -> tuple[float, str, str | None]:
+    """How large a text widget is written, where on the line, and in which color of its own."""
+    config = w.get("config") or {}
+    align, color = config.get("noteAlign"), config.get("noteColor")
+    return (_NOTE_SIZES.get(str(config.get("noteSize")), 1), align if align in ("center", "right") else "left",
+            color if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color) else None)
 
 
 def note_html(text: str) -> str:
@@ -490,7 +541,16 @@ def picture_of(w: dict) -> bytes | None:
 
     An address is not looked up from here, and a drawing (SVG) is left out: nothing here can draw it.
     """
-    m = _DATA_URL.fullmatch(str((w.get("config") or {}).get("image_url") or "")) if w.get("widget_type") == "image" else None
+    return _picture(str((w.get("config") or {}).get("image_url") or ""), str(w.get("id"))) if w.get("widget_type") == "image" else None
+
+
+def logo_of(data: dict) -> bytes | None:
+    """The company's logo, as :func:`picture_of` has a picture."""
+    return _picture(str(data.get("logo") or ""), "logo")
+
+
+def _picture(url: str, name: str) -> bytes | None:
+    m = _DATA_URL.fullmatch(url)
     if not m:
         return None
     raw = base64.b64decode(m["data"])
@@ -507,7 +567,7 @@ def picture_of(w: dict) -> bytes | None:
             img.save(buf, **({"format": "PNG"} if clear else {"format": "JPEG", "quality": 88}))
             return buf.getvalue()
     except Exception:
-        logger.warning("The picture of widget %s could not be read", w.get("id"))
+        logger.warning("The picture %s could not be read", name)
         return None
 
 
@@ -524,7 +584,7 @@ def _html_picture(w: dict, image_cids: dict[str, str]) -> str | None:
 
 
 def _html_table(w: dict, data: dict) -> str:
-    columns, rows = headings(w), (w.get("rows") or [])[:HTML_TABLE_ROWS]
+    columns, rows = _told(w, language(data)), (w.get("rows") or [])[:HTML_TABLE_ROWS]
     if not rows:
         return f'<div style="font-size:13px;color:{INK_MUTED};margin-top:6px">{_e(say(data, "no_rows"))}</div>'
     cells, numeric = table_cells(w, rows, language(data))
@@ -544,7 +604,8 @@ def _html_table(w: dict, data: dict) -> str:
         parts.append("<tr>")
         for i, text in enumerate(r):
             align = "right" if numeric[i] else "left"
-            own = f";background:{_blend(colors[i], 0.2, SURFACE)};color:{_blend(colors[i], 0.3, INK)};font-weight:600" if colors[i] else ""
+            behind, ink = colors[i] or (None, None)
+            own = (f";background:{behind}" if behind else "") + (f";color:{ink};font-weight:600" if ink else "")
             parts.append(
                 f'<td align="{align}" style="padding:5px 8px;border-bottom:1px solid {GRID}{own}">{_e(text)}</td>'
             )
@@ -589,7 +650,7 @@ def render_text(data: dict) -> str:
         if w.get("error"):
             lines.append("  " + say(data, "failed", why=w["error"]))
             continue
-        lines.append("  " + " | ".join(headings(w)))
+        lines.append("  " + " | ".join(_told(w, language(data))))
         lines += ["  " + " | ".join(r) for r in table_cells(w, (w.get("rows") or [])[:10], language(data))[0]]
         if totals := table_totals(w, data):
             lines.append("  " + " | ".join(totals))
@@ -714,6 +775,8 @@ def _render_pdf_matplotlib(data: dict) -> bytes:
 
         # Cover: title, freshness, message, KPIs
         fig, y = _figure(8.27, 11.69), 0.94
+        if raw := logo_of(data):
+            y = _pdf_logo(fig, raw)
         for line in _lines(data.get("title") or say(data, "report"), 6.9, 18):
             fig.text(0.08, y, line, fontsize=18, fontweight="bold", color=INK)
             y -= 0.028
@@ -758,12 +821,13 @@ def _render_pdf_matplotlib(data: dict) -> bytes:
             if w.get("widget_type") == "text" or w.get("error"):
                 error = bool(w.get("error"))
                 said = say(data, "failed", why=w["error"]) if error else note_text((w.get("config") or {}).get("content") or "")
-                for line in _lines(said, 6.9, 10)[: 20 if error else None]:
+                scale, align, color = (1, "left", "#b42318") if error else note_look(w)
+                for line in _lines(said, 6.9, 10 * scale)[: 20 if error else None]:
                     if y < 0.05:
                         add(fig)
                         fig, y = _figure(8.27, 11.69), 0.95
-                    fig.text(0.08, y, line, fontsize=10, color="#b42318" if error else INK)
-                    y -= PDF_LINE
+                    fig.text({"left": 0.08, "center": 0.5, "right": 0.92}[align], y, line, fontsize=10 * scale, ha=align, color=color or INK)
+                    y -= PDF_LINE * max(1, scale)
             else:
                 if tall and draw_chart(fig, w, (0.08, y - tall, 0.84, tall), locale):
                     y -= tall + 0.03
@@ -771,6 +835,20 @@ def _render_pdf_matplotlib(data: dict) -> bytes:
             y -= 0.045
         add(fig)
     return buf.getvalue()
+
+
+def _pdf_logo(fig, raw: bytes) -> float:
+    """Draw the logo at the top of the first page, half an inch high at most, and return where the title starts."""
+    from matplotlib.image import imread
+
+    img = imread(io.BytesIO(raw), format=picture_type(raw))
+    tall, wide = img.shape[:2]
+    inches = min(0.5 * wide / tall, 2.0)
+    height = inches * tall / wide / 11.69
+    ax = fig.add_axes((0.08, 0.96 - height, inches / 8.27, height))
+    ax.imshow(img, aspect="auto", interpolation="antialiased")
+    ax.axis("off")
+    return 0.96 - height - 0.035
 
 
 def _pdf_picture(add, fig, w: dict, raw: bytes, y: float) -> tuple[float, Any]:
@@ -803,7 +881,7 @@ def _lines(text: str, inches: float, size: float) -> list[str]:
 
 def _pdf_table(fig, w: dict, data: dict, top: float, most: int) -> float:
     """Draw up to ``most`` rows from ``top`` and down, and return where they end."""
-    columns, rows, size = headings(w), w.get("rows") or [], 8
+    columns, rows, size = _told(w, language(data)), w.get("rows") or [], 8
     if not columns or not rows:
         fig.text(0.08, top, say(data, "no_rows"), fontsize=9, color=INK_MUTED)
         return top
@@ -827,9 +905,11 @@ def _pdf_table(fig, w: dict, data: dict, top: float, most: int) -> float:
         for i in range(shown):
             text = line[i] if len(line[i]) <= letters[i] else line[i][: letters[i] - 1] + "\u2026"
             right = x[i] + (letters[i] - 2) * each
+            behind, ink = colors[at][i] or (None, None)
             fig.text(right if numeric[i] else x[i], y, text, fontsize=size, ha="right" if numeric[i] else "left",
-                     fontweight="bold" if not at or colors[at][i] or at > len(rows) else "normal",
-                     color=_blend(colors[at][i], 0.7, INK) if colors[at][i] else INK if at else INK_SECONDARY)
+                     fontweight="bold" if not at or ink or at > len(rows) else "normal",
+                     color=ink or (INK if at else INK_SECONDARY),
+                     bbox={"facecolor": behind, "edgecolor": "none", "pad": 1.5} if behind else None)
         y -= PDF_LINE
     left = [say(data, "rows", shown=len(rows), total=total)] if total > len(rows) else []
     if shown < len(columns):
@@ -874,7 +954,7 @@ def _render_pdf_text(data: dict) -> bytes:
         if w.get("error"):
             lines.append((9, False, say(data, "failed", why=w["error"])[:110]))
             continue
-        cols, cells = headings(w), table_cells(w, (w.get("rows") or [])[:PDF_TABLE_ROWS], language(data))[0]
+        cols, cells = _told(w, language(data)), table_cells(w, (w.get("rows") or [])[:PDF_TABLE_ROWS], language(data))[0]
         cells += [t for t in [table_totals(w, data)] if t]
         widths = [max(len(c), *(len(r[i]) for r in cells)) if cells else len(c) for i, c in enumerate(cols)]
         widths = [min(max(wd, 4), 24) for wd in widths]

@@ -1,3 +1,5 @@
+import { clockText } from "../timeAgo";
+import { many } from "../plural";
 import React, { useState, useEffect } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
@@ -63,7 +65,7 @@ export function JobRunDetail({ run: initialRun, onBack, onRerun }) {
         <div>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{run.job_name}</div>
           <div style={{ fontSize: 11, color: "var(--havn-text-dim)", marginTop: 4 }}>
-            {run.started_at && new Date(run.started_at).toLocaleString()} {MID_DOT} {run.trigger || "manual"}
+            {run.started_at && clockText(run.started_at)} {MID_DOT} {run.trigger || "manual"}
           </div>
         </div>
         <div style={{ textAlign: "right" }}>
@@ -136,7 +138,7 @@ function StepPreview({ target }) {
   return (
     <div style={{ marginTop: 8 }}>
       <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.3px" }}>
-        Data preview ({preview.rows.length} rows)
+        Data preview ({many(preview.rows.length, "row")})
       </div>
       <div style={{ overflow: "auto", maxHeight: 200, border: "1px solid var(--havn-border)", borderRadius: 3 }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "var(--havn-font-mono)" }}>
@@ -192,7 +194,7 @@ function StepDetailRow({ step }) {
           {step.duration_ms != null ? formatDuration(step.duration_ms) : ""}
         </span>
         <span style={{ width: 100, flexShrink: 0, textAlign: "right", fontSize: 11, color: "var(--havn-text-dim)", marginLeft: 8, display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
-          {rows != null && rows > 0 && <span>{rows.toLocaleString()} rows</span>}
+          {rows != null && (rows > 0 || (isTransform && step.status === "success")) && <span>{many(rows, "row")}</span>}
           <RowDelta current={rows} previous={prevRows} />
         </span>
         <span style={{ width: 16, flexShrink: 0, textAlign: "center", fontSize: 10, color: "var(--havn-text-dim)", marginLeft: 4 }}>

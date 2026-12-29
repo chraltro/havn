@@ -1,19 +1,24 @@
+import { useMemo } from "react";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
 import { measured, period, sentence } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
+import { movedAt } from "../summary";
 import type { Chart, Headline, Table } from "../types";
-import Picture from "./Picture";
+import Picture, { totalOfAll } from "./Picture";
 
 function OverTime({ headline, name, line }: { headline: Headline; name: string; line: boolean }) {
   const { locale, t } = useCopy();
   const points = [...headline.periods].reverse();
   // The chart reads the period the figure above is about.
   const own = points.findIndex((p) => p[0] === headline.period);
+  const against = useMemo(() => movedAt(locale, headline.periods, headline.grain, headline.unit), [locale, headline]);
   const [day, value] = points[own < 0 ? points.length - 1 : own];
   const next = own < 0 ? undefined : points[own + 1]?.[0].slice(0, 10);
-  return (
+  // Said for days, where an odd one makes the reader wonder whether something is missing.
+  const said = headline.grain === "day" && points.length ? [["chart.gaps", points.filter((p) => p[1] === null).length], ["chart.below", points.filter((p) => (p[1] ?? 0) < 0).length]] as const : [];
+  const chart = (
     <TimeChart
       points={points}
       form={line ? "line" : "columns"}
@@ -24,9 +29,12 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
       config={ofOne(headline.look, headline.metric)}
       // The figure above has said it, when it is about the same period.
       caption={value === null || own >= 0 ? undefined : t("chart.at", { period: sentence(period(locale, day, headline.grain)), value: measured(locale, value, headline.unit) })}
+      against={against}
       locale={locale}
     />
   );
+  const odd = said.filter(([, count]) => count > 0).map(([id, count]) => t(id, { count }));
+  return odd.length ? <>{chart}<p className="sv-small sv-tile-note">{odd.join(" ")}</p></> : chart;
 }
 
 /** What the server drew the answer as: several numbers, a split, bars per name or shares; else its one number over time. */
@@ -51,6 +59,7 @@ export default function ResultChart({ headline, table, chart }: { headline: Head
           // Bars of an answer over time are of the figure's own period.
           caption={!picture.grain && !picture.split_grain && picture.series.length === 1 && headline.grain && headline.period ? sentence(period(locale, headline.period, headline.grain)) : undefined}
           height={picture.form === "pie" ? 260 : undefined}
+          total={totalOfAll(headline.of, headline.value)}
         />
       </div>
     );

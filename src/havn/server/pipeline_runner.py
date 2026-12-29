@@ -65,14 +65,14 @@ def _end_payload(spec: RunSpec, data: dict) -> dict:
             "name": data["name"], "action": data["kind"], "status": status,
             "duration_ms": data.get("duration_ms", 0),
             "row_count": data.get("row_count", 0), "num": data["num"],
-            "error": data.get("error"),
+            "error": data.get("error"), "checks": data.get("checks"),
         }
     return {
         "name": data["name"], "action": data["kind"], "status": status,
         "duration_ms": data.get("duration_ms", 0),
         "row_count": data.get("row_count", 0),
         "rows_affected": data.get("rows_affected", 0),
-        "error": data.get("error"),
+        "error": data.get("error"), "checks": data.get("checks"),
         "materialized": data.get("materialized"),
         "num": data["num"],
     }

@@ -7,15 +7,21 @@ import { chosenLanguage, LANGUAGES, useLanguage } from "./language";
 import { lockedToSimple, rememberView, simpleConfig, type SimpleConfig } from "./entry";
 import Heading from "./parts/Heading";
 import Link from "./parts/Link";
+import MeMenu from "./parts/MeMenu";
 import Notice from "./parts/Notice";
 import Answer from "./pages/Answer";
 import Connect from "./pages/Connect";
+import Links from "./pages/Links";
+import Rules from "./pages/Rules";
+import Share from "./pages/Share";
+import DataUsePage from "./pages/DataUsePage";
 import Dashboard from "./pages/Dashboard";
 import Dashboards from "./pages/Dashboards";
 import Export from "./pages/Export";
 import Exports from "./pages/Exports";
 import Figure from "./pages/Figure";
 import Home from "./pages/Home";
+import NewPassword from "./pages/NewPassword";
 import Present from "./pages/Present";
 import Report from "./pages/Report";
 import Reports from "./pages/Reports";
@@ -23,12 +29,17 @@ import ReportSetup from "./pages/ReportSetup";
 import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
+import { followDevice } from "./look";
 import { problem } from "./problems";
-import { readBefore, useRoute } from "./route";
+import { useAway } from "./useAway";
+import { useCopiedNumbers } from "./copiedNumbers";
+import { matchRoute, readBefore, useRoute } from "./route";
+import { useTextSizes } from "./textSize";
 import { readPage } from "./early";
 import { seen } from "./seen";
 import "./simple.css";
 import Waiting from "../Waiting";
+import { endViewAs, viewAs } from "../viewAs";
 
 function Page() {
   const { t } = useCopy();
@@ -55,15 +66,23 @@ function Page() {
     case "reports":
       return <Reports />;
     case "report":
-      return <Report key={route.id} id={route.id} />;
+      return <Report key={`${route.id} ${route.version ?? ""}`} id={route.id} version={route.version} />;
     case "exports":
       return <Exports />;
     case "export":
       return <Export key={route.name} name={route.name} />;
+    case "share":
+      return <Share key={`${route.kind}${route.about}`} kind={route.kind} about={route.about} />;
+    case "rules":
+      return <Rules />;
+    case "links":
+      return <Links />;
+    case "data_use":
+      return <DataUsePage />;
     case "connect":
       return <Connect />;
     case "report_setup":
-      return <ReportSetup key={route.id} id={route.id} />;
+      return <ReportSetup key={`${route.id} ${route.board ?? ""}`} id={route.id} board={route.board} period={route.period} />;
     default:
       return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
   }
@@ -101,7 +120,7 @@ function useMayEngineer(): boolean {
         const locked = lockedToSimple(me);
         setOpen(!locked);
         // "/" must not send them to a view where every request is refused.
-        if (locked) rememberView("simple");
+        if (locked && !viewAs()) rememberView("simple");
       },
       () => {},
     );
@@ -112,23 +131,36 @@ function useMayEngineer(): boolean {
   return open;
 }
 
+const AS_ROLE: Record<string, "as.viewer" | "as.editor"> = { "role:viewer": "as.viewer", "role:editor": "as.editor" };
+
 function Shell({ off }: { off: boolean }) {
   const { locale, t } = useCopy();
   const [bar, setBar] = useState<HTMLElement | null>(null);
   useEffect(() => (off ? undefined : readBefore((url) => readPage(url, locale))), [off, locale]);
   const engineer = useMayEngineer();
   useEnterKey();
+  useCopiedNumbers();
+  const away = useAway<HTMLDivElement>();
   return (
-    <div className="sv">
+    <EngineerContext.Provider value={engineer}>
+    <div className="sv" ref={away}>
+      {viewAs() && (
+        <div className="sv-as" role="status">
+          <span>{t(AS_ROLE[viewAs()!] ?? "as.person", { name: viewAs()!.replace(/^user:/, "") })}</span>
+          <button type="button" className="sv-textlink" onClick={endViewAs}>{t("as.end")}</button>
+        </div>
+      )}
       <header className="sv-top">
         <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
           havn
         </Link>
         {!off && (
-          <Link href="/simple/d" className="sv-top-link">
-            {t("nav.dashboards")}
-          </Link>
+          <nav className="sv-top-links" aria-label={t("nav.menu")}>
+            <Link href="/simple/d">{t("nav.dashboards")}</Link>
+            <Link href="/simple/reports">{t("nav.reports")}</Link>
+          </nav>
         )}
+        {!off && <MeMenu />}
         {off && engineer && (
           <Link href="/" className="sv-top-right">
             {t("nav.engineer")}
@@ -144,15 +176,14 @@ function Shell({ off }: { off: boolean }) {
         ) : (
           bar && (
             <BarContext.Provider value={bar}>
-              <EngineerContext.Provider value={engineer}>
-                <Page />
-              </EngineerContext.Provider>
+              <Page />
             </BarContext.Provider>
           )
         )}
       </main>
       <div className="sv-bar" ref={setBar} />
     </div>
+    </EngineerContext.Provider>
   );
 }
 
@@ -185,6 +216,9 @@ export default function SimpleApp() {
     };
   }, [locale]);
 
+  useTextSizes();
+  useEffect(followDevice, []);
+
   const chosen = chosenLanguage();
   const down = failed ?? (auth.unreachable && !auth.authChecked ? new Error("Network error") : null);
   if (down)
@@ -205,6 +239,17 @@ export default function SimpleApp() {
           </div>
         </main>
       </div>
+    );
+  // Whoever opens it has forgotten the password, and another person may be signed in here.
+  if (config.enabled && matchRoute(window.location.pathname).page === "new-password")
+    return (
+      <LocaleContext.Provider value={locale}>
+        <div className="sv">
+          <main>
+            <NewPassword />
+          </main>
+        </div>
+      </LocaleContext.Provider>
     );
   const shell = (
     <LocaleContext.Provider value={locale}>

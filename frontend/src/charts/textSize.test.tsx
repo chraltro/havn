@@ -48,8 +48,8 @@ describe("the size of a chart's text", () => {
   });
 
   it("is the usual size for anything but small and large", () => {
-    for (const size of [null, undefined, "", "normal", "huge", 2, "toString"]) expect(textScale(size)).toBe(1);
-    expect(sizes(bar({ textSize: "huge" as never }))).toEqual({ text: 12.5, beside: 1 });
+    for (const size of [null, undefined, "", "normal", "giant", 2, "toString"]) expect(textScale(size)).toBe(1);
+    expect(sizes(bar({ textSize: "giant" as never }))).toEqual({ text: 12.5, beside: 1 });
     expect(sizes(bar({ textSize: null }))).toEqual({ text: 12.5, beside: 1 });
   });
 

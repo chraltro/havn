@@ -573,6 +573,23 @@ def _close_quietly(conn: duckdb.DuckDBPyConnection, deploy_id: str) -> None:
         logger.warning("deploy %s: closing the target failed: %s", deploy_id, e)
 
 
+def _keep_in_rewind(conn, project_dir: Path, db_path: str | None, record: dict) -> None:
+    """Show a deploy to the project's own warehouse in Rewind. Rewind knows no other warehouse."""
+    from havn.config import load_project
+    from havn.engine.snapshots import rewind_run
+
+    try:
+        config = load_project(project_dir)
+        own = config.database.backend == "duckdb" and (project_dir / config.database.path).resolve()
+        if not db_path or Path(db_path).resolve() != own:
+            return
+        with rewind_run(project_dir, config.rewind, f"deploy:{record['ref']}") as rewind:
+            rewind.results.update(record["results"])
+            rewind.capture(conn, [n for n, status in record["results"].items() if status == "built"])
+    except Exception as e:  # the deploy itself is done
+        logger.warning("deploy %s is not in Rewind: %s", record["id"], e)
+
+
 def run_deploy(
     project_dir: Path,
     record: dict,
@@ -644,6 +661,7 @@ def run_deploy(
             not_built = {n: s for n, s in record["results"].items() if s not in _OK_STATUSES}
             if not not_built:
                 record["status"] = "success"
+                _keep_in_rewind(conn, project_dir, db_path, record)
                 return record
 
             errors = {

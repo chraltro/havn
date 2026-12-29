@@ -15,6 +15,7 @@ from typing import Any
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
 
 SOURCE_SCHEMAS = ("bronze", "landing")
 
@@ -68,6 +69,18 @@ def is_ratio(tree: exp.Expression) -> bool:
     if any(isinstance(a, exp.Avg) or isinstance(a.this, exp.Avg) for a in aggregates(tree)):
         return True
     return any(_has_aggregate(d.expression) for d in tree.find_all(exp.Div))
+
+
+def share_of(measure: str) -> str | None:
+    """What ``measure`` is a share of, as SQL: "SUM(sales)" for a margin; None when it is no share."""
+    tree = expression(measure)
+    for node in tree.walk() if tree is not None else ():
+        if isinstance(node, exp.Div) and _has_aggregate(node.expression):
+            of = node.expression
+            while isinstance(of, (exp.Nullif, exp.Paren, exp.Case)):
+                of = of.args["ifs"][0].args["true"] if isinstance(of, exp.Case) else of.this
+            return of.sql(dialect="duckdb")
+    return None
 
 
 def is_sum(measure: str) -> bool:
@@ -233,6 +246,20 @@ class SourceMap:
             out |= self.of_relation(table) if name == "*" else self.of_column(table, name, _seen | {(relation, column)})
         return out
 
+    def origins(self, relation: str, column: str, _seen: frozenset = frozenset()) -> set[tuple[str, str]]:
+        """The columns of the sources' own tables a model's column is calculated from."""
+        from havn.engine.sql_analysis import extract_column_lineage
+
+        if relation in self.source_of:
+            return {(relation, column)}
+        if relation not in self.queries or (relation, column) in _seen:
+            return set()
+        reads = sorted(self._reads(relation))
+        found = extract_column_lineage(self.queries[relation], reads, column_catalog={r: self._outputs(r) for r in reads})
+        leaves = {k.lower(): v for k, v in found.items()}.get(column.lower()) or []
+        return {o for leaf in leaves if leaf["source_column"] != "*"
+                for o in self.origins(str(leaf["source_table"]).lower(), str(leaf["source_column"]).lower(), _seen | {(relation, column)})}
+
     def of_expression(self, relation: str, tree: exp.Expression) -> set[str]:
         """The sources behind an aggregate. A count of rows rests on everything the model reads."""
         found = {s for c in columns_in(tree) for s in self.of_column(relation, c)}
@@ -246,10 +273,101 @@ class SourceMap:
             return set()
         sides = [frozenset(self.of_relation(r)) for r in self._reads(relation)]
         together = {s for side in sides for s in side}
-        # A cross join of two totals pairs no rows, so there is nothing to miss.
-        paired = (any(j.args.get("on") or j.args.get("using") for j in tree.find_all(exp.Join))
-                  or any(i.args.get("query") for i in tree.find_all(exp.In)) or tree.find(exp.Exists) is not None)
-        return together if paired and len(set(sides)) > 1 and len(together) > 1 else set()
+        if len(set(sides)) < 2 or len(together) < 2:
+            return set()
+        if any(i.args.get("query") for i in tree.find_all(exp.In)) or tree.find(exp.Exists) is not None:
+            return together
+        # A cross join of two totals pairs no rows, so there is nothing to miss, whatever else the model joins.
+        return {s for scope in traverse_scope(tree) for pair in self._pairs(scope) if len(pair) > 1 for s in pair}
+
+    def _pairs(self, scope: Scope) -> list[set[str]]:
+        """Per join with a condition in ``scope``: the sources of the tables the condition is about."""
+        out = []
+        for join in scope.expression.args.get("joins") or []:
+            on = join.args.get("on")
+            if not on and not join.args.get("using"):
+                continue
+            named = {c.table for c in on.find_all(exp.Column)} if on else {""}
+            sides = [side for name, (_, side) in scope.selected_sources.items() if "" in named or name in named]
+            out.append({s for side in sides for s in self._behind(side)})
+        return out
+
+    def _behind(self, side: Scope | exp.Table, _seen: frozenset = frozenset()) -> set[str]:
+        if isinstance(side, exp.Table):
+            return self.of_relation(f"{side.db}.{side.name}".lower())
+        if id(side) in _seen:
+            return set()
+        inner = [*(one for _, one in side.selected_sources.values()), *side.union_scopes]
+        return {s for one in inner for s in self._behind(one, _seen | {id(side)})}
+
+    def base_column(self, side: Scope | exp.Table, column: str, depth: int = 0) -> tuple[str, str, str | None] | None:
+        """The table and column a column is taken from as it is, and the period it is cut to on the way.
+
+        None for anything calculated, and where it can come from more than one place.
+        """
+        if depth > 12:
+            return None
+        if isinstance(side, exp.Table):
+            table = f"{side.db}.{side.name}".lower()
+            if table in self.source_of:
+                return (table, column.lower(), None) if column.lower() in self.columns.get(table, set()) else None
+            try:
+                found = build_scope(sqlglot.parse_one(self.queries.get(table, ""), read="duckdb"))
+            except sqlglot.errors.SqlglotError:
+                found = None
+            return self.base_column(found, column, depth + 1) if found else None
+        if not isinstance(side.expression, exp.Select):
+            return None
+        chosen = next((s for s in side.expression.selects if s.alias_or_name.lower() == column.lower()), None)
+        if chosen is None:
+            return None
+        period, value = None, chosen.unalias()
+        while not isinstance(value, exp.Column):
+            if isinstance(value, (exp.DateTrunc, exp.TimestampTrunc)):
+                unit = value.args.get("unit")
+                period, value = str(getattr(unit, "name", unit)).lower(), value.this
+            elif isinstance(value, (exp.Paren, exp.AnyValue, exp.Cast)):
+                value = value.this
+            else:
+                return None
+        got = self.column_of(side, value, depth + 1)
+        return got and (got[0], got[1], period or got[2])
+
+    def column_of(self, scope: Scope, column: exp.Column, depth: int = 0) -> tuple[str, str, str | None] | None:
+        """:meth:`base_column` of a column as it is written in ``scope``."""
+        read = {name: side for name, (_, side) in scope.selected_sources.items()}
+        side = read.get(column.table) if column.table else next(iter(read.values())) if len(read) == 1 else None
+        return self.base_column(side, column.name, depth) if side is not None else None
+
+    def link_of(self, relation: str) -> dict | None:
+        """How the rows of the two sources a model joins find each other, when its SQL says it as plain column = column."""
+        try:
+            tree = sqlglot.parse_one(self.queries.get(relation, ""), read="duckdb")
+        except sqlglot.errors.SqlglotError:
+            return None
+        if tree.find(exp.Exists) or any(i.args.get("query") for i in tree.find_all(exp.In)):
+            return None
+        found = set()
+        for scope in traverse_scope(tree):
+            for join, pair in zip([j for j in scope.expression.args.get("joins") or [] if j.args.get("on") or j.args.get("using")], self._pairs(scope)):
+                if len(pair) < 2:
+                    continue
+                on = join.args.get("on")
+                if not isinstance(on, exp.EQ) or not isinstance(on.left, exp.Column) or not isinstance(on.right, exp.Column):
+                    return None
+                sides = sorted((on.left, on.right), key=lambda c: c.table == join.alias_or_name)
+                left, right = (self.column_of(scope, c) for c in sides)
+                if not left or not right or self.source_of.get(left[0]) == self.source_of.get(right[0]):
+                    return None
+                found.add((left, right))
+        if len(found) != 1:
+            return None
+        ((left, right),) = found
+        period = left[2] or right[2]
+        if {left[2], right[2]} - {period, None} or (period and period not in ("day", "week", "month", "quarter", "year")):
+            return None
+        return {"left": left[0], "left_column": left[1], "left_amount": None, "right": right[0], "right_column": right[1],
+                "right_amount": None, "normalise": [period] if period else None}
 
     def planned(self, source: str) -> bool:
         """Whether a source holds a budget or a forecast, by the name it was given."""
@@ -450,11 +568,11 @@ class _Added:
 def source_map(project_dir: Path, models: list, columns: dict[str, set[str]]) -> SourceMap:
     """Read from the project's models and the connections the wizard made. ``columns`` is what the warehouse holds."""
     from havn.engine.wizard import library
-    from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.ingest_sources import project_sources
 
     names: dict[str, dict] = {}
     owner: dict[str, str] = {}
-    for key, entry in connections(project_dir).items():
+    for key, entry in project_sources(project_dir).items():
         src = library.source(entry.get("connector") or "")
         given = entry.get("label")
         names[key] = {"nb": given, "en": given} if given else dict(src.label) if src else {"nb": key, "en": key}

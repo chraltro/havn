@@ -15,15 +15,15 @@ interface Part {
   raw?: Cell;
 }
 
-const percent = (input: Input, v: number) => shareText(input.locale, v);
+const percent = (input: Input, v: number, among?: number[]) => shareText(input.locale, v, among);
 
 /** What the pointer or a press says of one part of a whole. */
-const partOf = (input: Input, p: Part, total: number, folded?: Part[]) => {
+const partOf = (input: Input, p: Part, total: number, folded?: Part[], among?: number[]) => {
   const rest = isRest(input, p);
   const names = folded && { ...input, rest: p.name, left: { names: folded.map((f) => f.name), rows: [folded.map((f) => f.value)], more: 0 } };
   return {
     head: p.name,
-    lines: [{ value: input.num.value(p.value), exact: (input.num.exact ?? input.num.value)(p.value), share: percent(input, p.value / total) }],
+    lines: [{ value: input.num.value(p.value), exact: (input.num.exact ?? input.num.value)(p.value), share: percent(input, p.value / total, among) }],
     raw: rest ? undefined : p.raw,
     inside: rest ? insideOf(names ?? input, 0, input.num, total, true) : undefined,
   };
@@ -37,7 +37,7 @@ function parts(input: Input, room = Infinity): { list: Part[]; left: number; lab
   const found = pairs(input);
   if (!found) return word(input.locale, "need", { what: word(input.locale, "need_number") });
   const column = input.cols[found.label];
-  const names = within(along(input.locale, column, input.rows, input.config, word(input.locale, "none")), column, room, input.text);
+  const names = within(along(input.locale, column, input.rows, input.config, word(input.locale, "none"), input.rest), column, room, input.text);
   const rows = input.rows.map((r, i) => ({ name: found.label === found.value ? input.columns[found.value] : names.full[i], raw: names.raw[i], value: numberIn(r[found.value]) ?? 0 }));
   // Rows with the same name are one part: two that look the same say nothing apart.
   const byName = new Map<string, Part>();
@@ -65,6 +65,7 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
     folded = rest.sort((p, q) => q.value - p.value);
   }
   const total = list.reduce((t, p) => t + p.value, 0);
+  const shares = list.map((p) => p.value / total);
   const paint = input.paint(list.filter((p) => !isRest(input, p)).map((p) => p.name));
   // Past the colours there are, the same again and lighter. Grey is for what the rest come to.
   let past = 0;
@@ -84,8 +85,8 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
   };
   const label = (p: Part) => {
     if (config.dataLabelFormat === "value") return num.value(p.value);
-    if (config.dataLabelFormat === "percent") return percent(input, p.value / total);
-    return `${num.value(p.value)} (${percent(input, p.value / total)})`;
+    if (config.dataLabelFormat === "percent") return percent(input, p.value / total, shares);
+    return `${num.value(p.value)} (${percent(input, p.value / total, shares)})`;
   };
   const sum = num.axis(total);
   // The number in the hole is as large as fits there, and never smaller than the word under it.
@@ -103,7 +104,7 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
             const room = (p.value / total) * 2 * Math.PI * (hole ? (outer + inner) / 2 : outer * 0.68);
             // The share alone where the amount does not fit: the key beside the pie has both.
             const deep = hole ? outer - inner : Infinity;
-            const said = room < wide(label(p), text) * 1.25 || deep < wide(label(p), text) ? percent(input, p.value / total) : label(p);
+            const said = room < wide(label(p), text) * 1.25 || deep < wide(label(p), text) ? percent(input, p.value / total, shares) : label(p);
             if (room < wide(said, text) * 0.9 || deep < wide(said, text)) return null;
             return (
               <text key={i} x={at.x} y={at.y} dy="0.32em" textAnchor="middle" style={{ fill: inkOn(colors[i]) }}>
@@ -123,7 +124,7 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
         )}
       </>
     ),
-    stops: list.map((p, i) => ({ ...middle(i, (outer + inner) / 2), ...partOf(input, p, total, folded) })),
+    stops: list.map((p, i) => ({ ...middle(i, (outer + inner) / 2), ...partOf(input, p, total, folded, shares) })),
     find: (px, py) => {
       const [dx, dy] = [px - cx, py - cy];
       const far = Math.hypot(dx, dy);
@@ -131,8 +132,8 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
       const t = (Math.atan2(dx, -dy) / (2 * Math.PI) + 1) % 1;
       return Math.max(0, slices.findIndex((s) => t < s.to));
     },
-    label: word(locale, "several", { name: input.name || input.columns[found.value], series: list.slice(0, 5).map((p) => `${p.name} ${percent(input, p.value / total)}`).join(", ") }),
-    table: { head: [input.columns[found.label], input.columns[found.value], word(locale, "share")], rows: list.map((p) => [p.name, num.value(p.value), percent(input, p.value / total)]) },
+    label: word(locale, "several", { name: input.name || input.columns[found.value], series: list.slice(0, 5).map((p) => `${p.name} ${percent(input, p.value / total, shares)}`).join(", ") }),
+    table: { head: [input.columns[found.label], input.columns[found.value], word(locale, "share")], rows: list.map((p) => [p.name, num.value(p.value), percent(input, p.value / total, shares)]) },
     keys: list.map((p, i) => ({ name: p.name, color: colors[i], value: label(p) })),
     beside: true,
     note: found.left ? word(locale, "left_out", { count: found.left }) : undefined,
@@ -224,7 +225,8 @@ export function funnel(input: Input, width: number, height: number): Drawing | s
   const most = Math.max(...list.map((p) => p.value));
   const color = input.paint([input.columns[found.value]])(input.columns[found.value]);
   const left = Math.min(widest(list.map((p) => p.name), text), width * 0.4) + 12;
-  const shares = list.map((p) => percent(input, p.value / list[0].value));
+  const parted = list.map((p) => p.value / list[0].value);
+  const shares = parted.map((v) => percent(input, v, parted));
   const whole = list.map((p) => num.value(p.value));
   // Twenty digits beside every bar leave no room for the bars; the pointer gives the number in full.
   const numbers = widest(whole, text) > (width - left) * 0.3 ? list.map((p) => num.axis(p.value)) : whole;

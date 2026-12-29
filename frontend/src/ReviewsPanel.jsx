@@ -3,22 +3,12 @@ import Waiting from "./Waiting";
 import { api } from "./api";
 import { useAuth } from "./AuthContext";
 import { clickable } from "./a11y";
-import LoadError from "./LoadError";
 import { timeAgoSeconds } from "./timeAgo";
 import WideTable from "./WideTable";
 
 /* ------------------------------------------------------------------ */
 /* Formatters                                                          */
 /* ------------------------------------------------------------------ */
-
-function fmtDuration(ms) {
-  if (ms == null) return "-";
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-  const min = Math.floor(ms / 60000);
-  const sec = Math.floor((ms % 60000) / 1000);
-  return `${min}m ${sec}s`;
-}
 
 const STATUS_COLORS = {
   open: { bg: "color-mix(in srgb, var(--havn-green) 15%, transparent)", fg: "var(--havn-green)" },
@@ -38,23 +28,16 @@ function StatusBadge({ status }) {
   );
 }
 
-function DiffStatusBadge({ status }) {
-  if (status === "added") return <span style={{ ...s.diffBadge, color: "var(--havn-green)", background: "color-mix(in srgb, var(--havn-green) 10%, transparent)" }}>added</span>;
-  if (status === "removed") return <span style={{ ...s.diffBadge, color: "var(--havn-red)", background: "color-mix(in srgb, var(--havn-red) 10%, transparent)" }}>removed</span>;
-  if (status === "modified") return <span style={{ ...s.diffBadge, color: "var(--havn-yellow, #eab308)", background: "color-mix(in srgb, var(--havn-yellow, #eab308) 10%, transparent)" }}>modified</span>;
-  return <span style={{ ...s.diffBadge, color: "var(--havn-text-dim)", background: "var(--havn-bg-tertiary)" }}>{status}</span>;
-}
-
 /* ------------------------------------------------------------------ */
 /* Root panel                                                          */
 /* ------------------------------------------------------------------ */
 
 const LIST_SUB_TABS = ["Open", "Merged", "Closed", "All"];
 
-export default function ReviewsPanel({ showConfirm }) {
+/** The list of changes and the form for a new one. A change itself is read, approved and merged under Ship. */
+export default function ReviewsPanel({ onNavigate }) {
   const [prs, setPrs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState(null);
   const [stateStatus, setStateStatus] = useState(null);
   const [creating, setCreating] = useState(false);
   const [tab, setTab] = useState("Open");
@@ -114,15 +97,7 @@ export default function ReviewsPanel({ showConfirm }) {
     return data;
   }, [prs, tab, filterText]);
 
-  if (selectedId) {
-    return (
-      <PrDetail
-        prId={selectedId}
-        onBack={() => { setSelectedId(null); loadPrs(); }}
-        showConfirm={showConfirm}
-      />
-    );
-  }
+  const open = (id) => onNavigate?.(`Ship:${id}`);
 
   return (
     <div className="havn-phone-page" style={s.container}>
@@ -193,10 +168,10 @@ export default function ReviewsPanel({ showConfirm }) {
         )}
         {stateStatus && stateStatus.is_git_repo && (stateStatus.dirty || stateStatus.unpushed_count > 0) && (
           <div style={s.banner}>
-            <strong>PR state has unpushed changes.</strong>{" "}
-            {stateStatus.dirty && "Uncommitted .havn/prs/ files. "}
-            {stateStatus.unpushed_count > 0 && `${stateStatus.unpushed_count} commit(s) ahead of remote. `}
-            Commit and push .havn/prs/ to share with your team.
+            Comments and approvals are not shared yet.{" "}
+            {stateStatus.dirty && "Their records in .havn/prs are not committed. "}
+            {stateStatus.unpushed_count > 0 && `${stateStatus.unpushed_count} ${stateStatus.unpushed_count === 1 ? "commit" : "commits"} with them not pushed. `}
+            A merge does not wait for this. Commit and push .havn/prs when others have a copy of the project of their own.
           </div>
         )}
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Pull request status">
@@ -271,8 +246,8 @@ export default function ReviewsPanel({ showConfirm }) {
               {filteredPrs.map((pr) => (
                 <tr
                   key={pr.id}
-                  onClick={() => setSelectedId(pr.id)}
-                  {...clickable(() => setSelectedId(pr.id), `Open pull request ${pr.id}: ${pr.title}`)}
+                  onClick={() => open(pr.id)}
+                  {...clickable(() => open(pr.id), `Open pull request ${pr.id}: ${pr.title}`)}
                   style={s.trClickable}
                 >
                   <td style={s.td}><code style={s.codeSm}>{pr.id}</code></td>
@@ -301,7 +276,7 @@ export default function ReviewsPanel({ showConfirm }) {
                       <span style={{ color: "var(--havn-text-dim)" }}>-</span>
                     )}
                   </td>
-                  <td style={s.td}><StatusBadge status={pr.status} /></td>
+                  <td style={s.td}><StatusBadge status={pr.undo_commit ? "undone" : pr.status} /></td>
                   <td style={s.td}>
                     <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>{timeAgoSeconds(pr.created_at)}</span>
                   </td>
@@ -323,8 +298,9 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [headRef, setHeadRef] = useState("");
-  const [baseRef, setBaseRef] = useState("main");
-  const [author, setAuthor] = useState("local");
+  const [baseRef, setBaseRef] = useState("");
+  const { authEnabled, currentUser } = useAuth();
+  const [author, setAuthor] = useState("");
   const [requireApproval, setRequireApproval] = useState(true);
   const [saving, setSaving] = useState(false);
   const [branches, setBranches] = useState([]);
@@ -336,7 +312,11 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
         if (gitStatus && gitStatus.is_git_repo) {
           const bs = await api.getGitBranches();
           if (Array.isArray(bs)) {
-            setBranches(bs.filter((b) => !b.is_remote).map((b) => b.name));
+            const local = bs.filter((b) => !b.is_remote);
+            setBranches(local.map((b) => b.name));
+            setBaseRef(local.find((b) => b.is_default)?.name || "");
+            const mine = local.find((b) => b.is_current && !b.is_default);
+            if (mine) setHeadRef((chosen) => chosen || mine.name);
           }
         }
       } catch {
@@ -346,8 +326,8 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
   }, []);
 
   const handleSave = async () => {
-    if (!title.trim() || !headRef.trim()) {
-      onError("Title and head branch are required");
+    if (!title.trim() || !headRef.trim() || !baseRef.trim()) {
+      onError("A title and both branches are required");
       return;
     }
     setSaving(true);
@@ -357,7 +337,7 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
         description,
         head_ref: headRef.trim(),
         base_ref: baseRef.trim(),
-        author,
+        ...(authEnabled ? {} : { author: author.trim() || "local" }),
         require_approval: requireApproval,
       });
       onCreated();
@@ -389,12 +369,26 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
         </label>
         <label style={s.label}>
           Base branch
-          <input style={s.input} value={baseRef} onChange={(e) => setBaseRef(e.target.value)} placeholder="main" />
+          {branches.length > 0 ? (
+            <select style={s.input} value={baseRef} onChange={(e) => setBaseRef(e.target.value)}>
+              <option value="">-- select branch --</option>
+              {branches.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          ) : (
+            <input style={s.input} value={baseRef} onChange={(e) => setBaseRef(e.target.value)} placeholder="main" />
+          )}
         </label>
-        <label style={s.label}>
-          Author
-          <input style={s.input} value={author} onChange={(e) => setAuthor(e.target.value)} />
-        </label>
+        {authEnabled ? (
+          <div style={s.label}>
+            Author
+            <span style={{ padding: "7px 0", fontSize: 13, color: "var(--havn-text)" }}>{currentUser?.username}</span>
+          </div>
+        ) : (
+          <label style={s.label}>
+            Author
+            <input style={s.input} value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Your name" />
+          </label>
+        )}
         <label style={{ ...s.label, gridColumn: "1 / -1" }}>
           Description
           <textarea
@@ -420,488 +414,6 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* PR Detail                                                           */
-/* ------------------------------------------------------------------ */
-
-const DETAIL_TABS = ["Changes", "Data Impact", "Lineage", "Comments"];
-
-function PrDetail({ prId, onBack, showConfirm }) {
-  const [pr, setPr] = useState(null);
-  const [build, setBuild] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState("Changes");
-  const [files, setFiles] = useState([]);
-  const [filesError, setFilesError] = useState(null);
-  const [lineage, setLineage] = useState(null);
-  const [error, setError] = useState(null);
-  const [action, setAction] = useState(null); // "building", "merging", etc.
-  const [commentDraft, setCommentDraft] = useState("");
-  const [postingComment, setPostingComment] = useState(false);
-  const [changeRequestReason, setChangeRequestReason] = useState("");
-  const [showChangeRequestForm, setShowChangeRequestForm] = useState(false);
-  const auth = useAuth();
-  const currentUser = auth?.currentUser?.username || "local";
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      let diffError = null;
-      const [p, b, d] = await Promise.all([
-        api.getPr(prId),
-        api.getPrBuild(prId).catch(() => null),
-        api.getPrDiff(prId).catch((e) => {
-          diffError = e.message || "Request failed";
-          return { files: [] };
-        }),
-      ]);
-      setPr(p);
-      setBuild(b && b.id ? b : null);
-      setFiles(d?.files || []);
-      setFilesError(diffError);
-    } catch (e) {
-      setError(e.message || "Failed to load PR");
-    } finally {
-      setLoading(false);
-    }
-  }, [prId]);
-
-  const loadLineage = useCallback(async () => {
-    try {
-      const li = await api.getPrLineageImpact(prId);
-      setLineage(li);
-    } catch (e) {
-      setLineage(null);
-    }
-  }, [prId]);
-
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
-
-  useEffect(() => {
-    if (tab === "Lineage" && !lineage) loadLineage();
-  }, [tab, lineage, loadLineage]);
-
-  // Poll while build is running
-  useEffect(() => {
-    if (!build || build.status !== "running") return;
-    const id = setInterval(async () => {
-      try {
-        const b = await api.getPrBuild(prId);
-        setBuild(b && b.id ? b : null);
-        if (b && b.status !== "running") clearInterval(id);
-      } catch {
-        // ignore
-      }
-    }, 2000);
-    return () => clearInterval(id);
-  }, [build, prId]);
-
-  const handleBuild = async () => {
-    setAction("building");
-    setError(null);
-    try {
-      await api.buildPr(prId);
-      // Kick off polling — refresh the build record immediately
-      setTimeout(async () => {
-        const b = await api.getPrBuild(prId);
-        setBuild(b && b.id ? b : null);
-      }, 500);
-    } catch (e) {
-      setError(e.message || "Build failed to start");
-    } finally {
-      setAction(null);
-    }
-  };
-
-  const handleApprove = async () => {
-    setAction("approving");
-    try {
-      await api.approvePr(prId, currentUser);
-      await loadAll();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setAction(null);
-    }
-  };
-
-  const handleRequestChanges = async () => {
-    setAction("requesting");
-    try {
-      await api.requestPrChanges(prId, currentUser, changeRequestReason);
-      setChangeRequestReason("");
-      setShowChangeRequestForm(false);
-      await loadAll();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setAction(null);
-    }
-  };
-
-  const handleMerge = async () => {
-    const ok = await showConfirm("Merge Pull Request", `Merge ${prId} into ${pr.base_ref}?`, "Merge");
-    if (!ok) return;
-    setAction("merging");
-    try {
-      const result = await api.mergePr(prId, currentUser);
-      if (result.success) {
-        await loadAll();
-      }
-    } catch (e) {
-      setError(e.message || "Merge failed");
-    } finally {
-      setAction(null);
-    }
-  };
-
-  const handleClose = async () => {
-    const ok = await showConfirm("Close Pull Request", `Close ${prId} without merging? This action cannot be undone.`, "Close", true);
-    if (!ok) return;
-    setAction("closing");
-    try {
-      await api.closePr(prId, currentUser);
-      await loadAll();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setAction(null);
-    }
-  };
-
-  const handleAiReview = async () => {
-    try {
-      const prompt = await api.getPrReviewPrompt(prId);
-      // Dispatch event — AgentSidebar listens for this and sends via WebSocket
-      window.dispatchEvent(new CustomEvent("havn-agent-send", {
-        detail: { prompt, source: "pr-review", prId },
-      }));
-    } catch (e) {
-      setError(e.message || "Failed to load review prompt");
-    }
-  };
-
-  const handleAddComment = async () => {
-    // A second click while the first post is in flight would add the comment twice.
-    if (!commentDraft.trim() || postingComment) return;
-    setPostingComment(true);
-    try {
-      await api.addPrComment(prId, { body: commentDraft, author: currentUser });
-      setCommentDraft("");
-      await loadAll();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setPostingComment(false);
-    }
-  };
-
-  if (loading || !pr) {
-    return (
-      <div style={s.container}>
-        <div style={s.header}>
-          <button style={s.btn} onClick={onBack}>← Back</button>
-        </div>
-        <div style={s.content}>
-          <div style={s.emptyState}>{error || <Waiting />}</div>
-        </div>
-      </div>
-    );
-  }
-
-  const canMerge = pr.status === "open" && (!pr.require_approval || (pr.current_approvers ?? pr.approvers).length > 0) && pr.change_requesters.length === 0;
-
-  return (
-    <div style={s.container}>
-      <div style={s.header}>
-        <div style={s.headerRow}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <button style={s.btn} onClick={onBack}>← Back</button>
-            <div>
-              <div style={{ ...s.title, display: "flex", alignItems: "center", gap: 8 }}>
-                <code style={s.codeSm}>{pr.id}</code>
-                {pr.title}
-                <StatusBadge status={pr.status} />
-              </div>
-              <div style={s.subtitle}>
-                {pr.author} · <code style={s.codeSm}>{pr.head_ref}</code> → <code style={s.codeSm}>{pr.base_ref}</code> · {timeAgoSeconds(pr.created_at)}
-              </div>
-            </div>
-          </div>
-          <div style={s.headerActions}>
-            {pr.status === "open" && (
-              <>
-                <button style={s.btn} onClick={handleBuild} disabled={action === "building"}>
-                  {action === "building" ? "Building…" : "Build & Diff"}
-                </button>
-                <button style={s.btn} onClick={handleAiReview}>AI Review</button>
-                <button style={s.btn} onClick={() => setShowChangeRequestForm((v) => !v)} disabled={action != null}>Request changes</button>
-                <button style={s.btn} onClick={handleApprove} disabled={action != null}>Approve</button>
-                <button style={s.btnPrimary} onClick={handleMerge} disabled={!canMerge || action != null}>
-                  {action === "merging" ? "Merging…" : "Merge"}
-                </button>
-                <button style={s.btnDanger} onClick={handleClose} disabled={action != null}>Close</button>
-              </>
-            )}
-          </div>
-        </div>
-        <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Pull request details">
-          {DETAIL_TABS.map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} style={tab === t ? { ...s.tab, ...s.tabActive } : s.tab} onClick={() => setTab(t)}>
-              {t}
-              {t === "Comments" && pr.comments.length > 0 && ` (${pr.comments.length})`}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div style={s.content}>
-        {error && <div style={s.errorBox}>{error}</div>}
-        {pr.description && (
-          <div style={s.descBox}>{pr.description}</div>
-        )}
-        {showChangeRequestForm && (
-          <div style={s.createCard}>
-            <div style={s.createTitle}>Request changes</div>
-            <textarea
-              style={{ ...s.input, minHeight: 60, fontFamily: "inherit" }}
-              value={changeRequestReason}
-              onChange={(e) => setChangeRequestReason(e.target.value)}
-              placeholder="What needs to change? (optional)"
-            />
-            <div style={s.formActions}>
-              <button style={s.btn} onClick={() => { setShowChangeRequestForm(false); setChangeRequestReason(""); }}>
-                Cancel
-              </button>
-              <button style={s.btnPrimary} onClick={handleRequestChanges} disabled={action != null}>
-                {action === "requesting" ? "Submitting…" : "Request changes"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === "Changes" && (
-          <ChangesTab files={files} error={filesError} onRetry={loadAll} />
-        )}
-        {tab === "Data Impact" && (
-          <DataImpactTab build={build} onBuild={handleBuild} building={action === "building"} />
-        )}
-        {tab === "Lineage" && (
-          <LineageTab lineage={lineage} />
-        )}
-        {tab === "Comments" && (
-          <CommentsTab
-            pr={pr}
-            commentDraft={commentDraft}
-            setCommentDraft={setCommentDraft}
-            onAddComment={handleAddComment}
-            posting={postingComment}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* --- Changes tab --- */
-function ChangesTab({ files, error, onRetry }) {
-  if (error) {
-    return <LoadError what="changed files" error={error} onRetry={onRetry} />;
-  }
-  if (!files || files.length === 0) {
-    return <div style={s.emptyState}>No files changed.</div>;
-  }
-  return (
-    <div>
-      <div style={s.sectionTitle}>Files changed ({files.length})</div>
-      <WideTable style={s.table}>
-        <thead>
-          <tr><th style={s.th}>Path</th></tr>
-        </thead>
-        <tbody>
-          {files.map((f) => (
-            <tr key={f}>
-              <td style={s.td}><code style={s.codeSm}>{f}</code></td>
-            </tr>
-          ))}
-        </tbody>
-      </WideTable>
-    </div>
-  );
-}
-
-/* --- Data Impact tab --- */
-function DataImpactTab({ build, onBuild, building }) {
-  if (!build) {
-    return (
-      <div style={s.emptyState}>
-        <div style={s.emptyTitle}>No build yet</div>
-        <div style={s.emptyText}>
-          Run "Build &amp; Diff" to clone the warehouse into an isolated worktree, build the PR branch's models, and compare every table to main.
-        </div>
-        <button style={{ ...s.btnPrimary, marginTop: 16 }} onClick={onBuild} disabled={building}>
-          {building ? "Building…" : "Build & Diff"}
-        </button>
-      </div>
-    );
-  }
-  if (build.status === "running") {
-    return <div style={s.emptyState}>Build in progress…</div>;
-  }
-  if (build.status === "error") {
-    return (
-      <div>
-        <div style={s.errorBox}>
-          <strong>Build failed.</strong> {build.error}
-        </div>
-        <button style={s.btn} onClick={onBuild} disabled={building}>Retry</button>
-      </div>
-    );
-  }
-
-  const diff = build.data_diff || {};
-  const entries = Object.entries(diff);
-  const added = entries.filter(([, v]) => v.status === "added");
-  const removed = entries.filter(([, v]) => v.status === "removed");
-  const modified = entries.filter(([, v]) => v.status === "modified");
-  const unchanged = entries.filter(([, v]) => v.status === "unchanged");
-
-  return (
-    <div>
-      <div style={s.summaryRow}>
-        <div style={s.summaryChip}><strong>{added.length}</strong> added</div>
-        <div style={s.summaryChip}><strong>{modified.length}</strong> modified</div>
-        <div style={s.summaryChip}><strong>{removed.length}</strong> removed</div>
-        <div style={s.summaryChip}><strong>{unchanged.length}</strong> unchanged</div>
-        <span style={s.count}>Build took {fmtDuration(build.duration_ms)}</span>
-      </div>
-      {entries.length === 0 ? (
-        <div style={s.emptyState}>No tables in the warehouse.</div>
-      ) : (
-        <WideTable style={s.table}>
-          <thead>
-            <tr>
-              <th style={s.th}>Table</th>
-              <th style={s.th}>Status</th>
-              <th style={s.th}>Main rows</th>
-              <th style={s.th}>PR rows</th>
-              <th style={s.th}>Delta</th>
-              <th style={s.th}>Schema changes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries
-              .filter(([, v]) => v.status !== "unchanged")
-              .map(([fqn, v]) => {
-                const delta = (v.pr_rows || 0) - (v.main_rows || 0);
-                const sign = delta >= 0 ? "+" : "";
-                return (
-                  <tr key={fqn}>
-                    <td style={s.td}><code style={s.codeSm}>{fqn}</code></td>
-                    <td style={s.td}><DiffStatusBadge status={v.status} /></td>
-                    <td style={s.td}>{v.main_rows === null ? "–" : (v.main_rows ?? 0).toLocaleString()}</td>
-                    <td style={s.td}>{v.pr_rows === null ? "–" : (v.pr_rows ?? 0).toLocaleString()}</td>
-                    <td style={s.td}>
-                      <span style={{ color: delta === 0 ? "var(--havn-text-dim)" : delta > 0 ? "var(--havn-green)" : "var(--havn-red)" }}>
-                        {v.pr_rows === null ? "–" : `${sign}${delta.toLocaleString()}`}
-                      </span>
-                    </td>
-                    <td style={s.td}>
-                      {(v.schema_changes || []).length === 0 ? (
-                        <span style={{ color: "var(--havn-text-dim)" }}>-</span>
-                      ) : (
-                        <div style={{ fontSize: 11 }}>
-                          {v.schema_changes.map((sc, i) => (
-                            <div key={i}>
-                              {sc.type === "added" && <span style={{ color: "var(--havn-green)" }}>+ {sc.column} ({sc.data_type})</span>}
-                              {sc.type === "removed" && <span style={{ color: "var(--havn-red)" }}>- {sc.column}</span>}
-                              {sc.type === "type_changed" && <span style={{ color: "var(--havn-yellow, #eab308)" }}>~ {sc.column}: {sc.from} → {sc.to}</span>}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-          </tbody>
-        </WideTable>
-      )}
-    </div>
-  );
-}
-
-/* --- Lineage tab --- */
-function LineageTab({ lineage }) {
-  if (!lineage) {
-    return <div style={s.emptyState}><Waiting label="Loading lineage" /></div>;
-  }
-  const { changed = [], impacted = [] } = lineage;
-  if (changed.length === 0 && impacted.length === 0) {
-    return <div style={s.emptyState}>No SQL models in the diff: nothing to trace.</div>;
-  }
-  return (
-    <div>
-      <div style={s.sectionTitle}>Changed models ({changed.length})</div>
-      {changed.length === 0 ? (
-        <div style={{ color: "var(--havn-text-dim)", marginBottom: 16 }}>None</div>
-      ) : (
-        <div style={s.chipList}>
-          {changed.map((m) => <code key={m} style={s.chipChanged}>{m}</code>)}
-        </div>
-      )}
-      <div style={{ ...s.sectionTitle, marginTop: 24 }}>Downstream impact ({impacted.length})</div>
-      {impacted.length === 0 ? (
-        <div style={{ color: "var(--havn-text-dim)" }}>No downstream models affected.</div>
-      ) : (
-        <div style={s.chipList}>
-          {impacted.map((m) => <code key={m} style={s.chipImpacted}>{m}</code>)}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* --- Comments tab --- */
-function CommentsTab({ pr, commentDraft, setCommentDraft, onAddComment, posting }) {
-  return (
-    <div>
-      {pr.comments.length === 0 ? (
-        <div style={{ ...s.emptyState, paddingBottom: 12 }}>No comments yet.</div>
-      ) : (
-        <div style={{ marginBottom: 20 }}>
-          {pr.comments.map((c) => (
-            <div key={c.id} style={s.commentCard}>
-              <div style={s.commentHeader}>
-                <strong>{c.author}</strong>
-                {c.comment_type === "ai_review" && <span style={s.aiBadge}>AI</span>}
-                <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>{timeAgoSeconds(c.created_at)}</span>
-              </div>
-              <div style={s.commentBody}>{c.body}</div>
-            </div>
-          ))}
-        </div>
-      )}
-      {pr.status === "open" && (
-        <div style={s.commentForm}>
-          <textarea
-            style={{ ...s.input, minHeight: 60, fontFamily: "inherit" }}
-            value={commentDraft}
-            onChange={(e) => setCommentDraft(e.target.value)}
-            placeholder="Leave a comment…"
-          />
-          <button style={s.btnPrimary} onClick={onAddComment} disabled={!commentDraft.trim() || posting}>
-            {posting ? "Posting…" : "Post comment"}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Styles — mirror QualityPanel's visual language                      */
 /* ------------------------------------------------------------------ */
 
@@ -914,10 +426,6 @@ const s = {
   cardLabel: { fontSize: 10, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: "0.5px", fontWeight: 600, marginBottom: 2 },
   cardValue: { fontSize: 22, fontWeight: 700, color: "var(--havn-text)", lineHeight: 1.2 },
   // Header detail variants (used in detail view only)
-  headerRow: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 8 },
-  headerActions: { display: "flex", gap: 6, flexWrap: "wrap" },
-  title: { fontSize: 15, fontWeight: 600, color: "var(--havn-text)" },
-  subtitle: { fontSize: 12, color: "var(--havn-text-dim)", marginTop: 2 },
   banner: {
     marginTop: 4,
     marginBottom: 8,
@@ -943,7 +451,6 @@ const s = {
   trClickable: { cursor: "pointer" },
   codeSm: { fontFamily: "var(--havn-font-mono)", fontSize: 11, background: "var(--havn-bg-tertiary)", padding: "1px 5px", borderRadius: 3 },
   descPreview: { fontSize: 11, color: "var(--havn-text-dim)", marginTop: 2 },
-  descBox: { padding: "10px 14px", background: "var(--havn-bg-tertiary)", borderRadius: 6, marginBottom: 16, color: "var(--havn-text)", whiteSpace: "pre-wrap", fontSize: 13 },
   errorBox: {
     padding: "8px 12px",
     marginBottom: 12,
@@ -955,7 +462,6 @@ const s = {
   },
   btn: { padding: "4px 12px", background: "var(--havn-btn-bg)", color: "var(--havn-text)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
   btnPrimary: { padding: "4px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
-  btnDanger: { padding: "4px 12px", background: "transparent", color: "var(--havn-red)", border: "1px solid color-mix(in srgb, var(--havn-red) 40%, transparent)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
   emptyState: { padding: "40px 20px", color: "var(--havn-text-dim)", textAlign: "center", fontSize: 13, lineHeight: 1.6 },
   emptyTitle: { fontSize: 14, fontWeight: 600, color: "var(--havn-text-secondary)", marginBottom: 6 },
   emptyText: { fontSize: 12, color: "var(--havn-text-dim)", lineHeight: 1.6, maxWidth: 440, margin: "0 auto" },
@@ -981,51 +487,4 @@ const s = {
     boxSizing: "border-box",
   },
   formActions: { display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 },
-  sectionTitle: { fontSize: 12, fontWeight: 600, color: "var(--havn-text-secondary)", textTransform: "uppercase", letterSpacing: "0.3px", marginBottom: 8 },
-  summaryRow: { display: "flex", gap: 8, marginBottom: 16, alignItems: "center", flexWrap: "wrap" },
-  summaryChip: {
-    padding: "4px 10px",
-    background: "var(--havn-bg-tertiary)",
-    borderRadius: 4,
-    fontSize: 12,
-    color: "var(--havn-text)",
-  },
-  diffBadge: { padding: "2px 8px", borderRadius: 4, fontSize: 11, fontWeight: 500 },
-  chipList: { display: "flex", flexWrap: "wrap", gap: 6 },
-  chipChanged: {
-    fontFamily: "var(--havn-font-mono)",
-    fontSize: 11,
-    padding: "3px 8px",
-    borderRadius: 4,
-    background: "color-mix(in srgb, var(--havn-accent) 12%, transparent)",
-    color: "var(--havn-accent)",
-    border: "1px solid color-mix(in srgb, var(--havn-accent) 30%, transparent)",
-  },
-  chipImpacted: {
-    fontFamily: "var(--havn-font-mono)",
-    fontSize: 11,
-    padding: "3px 8px",
-    borderRadius: 4,
-    background: "var(--havn-bg-tertiary)",
-    color: "var(--havn-text-secondary)",
-    border: "1px solid var(--havn-border)",
-  },
-  commentCard: {
-    padding: "10px 14px",
-    marginBottom: 10,
-    background: "var(--havn-bg-secondary)",
-    border: "1px solid var(--havn-border)",
-    borderRadius: 6,
-  },
-  commentHeader: { display: "flex", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 12, color: "var(--havn-text)" },
-  commentBody: { fontSize: 13, color: "var(--havn-text)", whiteSpace: "pre-wrap", lineHeight: 1.5 },
-  aiBadge: {
-    fontSize: 10,
-    padding: "1px 6px",
-    borderRadius: 3,
-    background: "color-mix(in srgb, var(--havn-accent) 20%, transparent)",
-    color: "var(--havn-accent)",
-    fontWeight: 600,
-  },
-  commentForm: { display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" },
 };

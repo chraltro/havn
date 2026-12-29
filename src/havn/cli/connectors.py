@@ -8,9 +8,12 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 from havn.cli import _resolve_project, app, console
+from havn.cli.through_server import through_server
 
 
 # --- connect ---
@@ -35,7 +38,7 @@ def connect(
     name: Annotated[Optional[str], typer.Option("--name", "-n", help="Connection name")] = None,
     tables: Annotated[Optional[str], typer.Option("--tables", "-t", help="Comma-separated tables to sync")] = None,
     target_schema: Annotated[str, typer.Option("--schema", "-s", help="Target schema")] = "landing",
-    schedule: Annotated[Optional[str], typer.Option("--schedule", help="Cron schedule")] = None,
+    schedule: Annotated[Optional[str], typer.Option("--schedule", help="Cron schedule. \"\" for none, also when the connector has one of its own")] = None,
     overwrite: Annotated[bool, typer.Option("--overwrite", help="Replace the connection that has this name")] = False,
     test_only: Annotated[bool, typer.Option("--test", help="Only test the connection")] = False,
     discover_only: Annotated[bool, typer.Option("--discover", help="Only discover available tables")] = False,
@@ -189,7 +192,7 @@ def connect(
     # Test only
     if test_only:
         console.print(f"[bold]Testing {connector.display_name} connection...[/bold]")
-        result = test_connector(connector_type, config)
+        result = test_connector(connector_type, config, project_dir)
         if result.get("success"):
             console.print("[green]Connection successful![/green]")
         else:
@@ -201,7 +204,7 @@ def connect(
     if discover_only:
         console.print(f"[bold]Discovering {connector.display_name} resources...[/bold]")
         try:
-            resources_list = discover_connector(connector_type, config)
+            resources_list = discover_connector(connector_type, config, project_dir)
         except ValueError as e:
             console.print("[red]Could not read the source:[/red]", Text(str(e)))
             raise typer.Exit(1)
@@ -310,7 +313,7 @@ def connectors_test(
     conn_config = config.connections[connection_name]
     console.print(f"[bold]Testing '{connection_name}' ({conn_config.type})...[/bold]")
 
-    result = test_connector(conn_config.type, conn_config.params)
+    result = test_connector(conn_config.type, conn_config.params, project_dir)
     if result.get("success"):
         console.print("[green]Connection successful![/green]")
     else:
@@ -319,6 +322,7 @@ def connectors_test(
 
 
 @connectors_app.command("sync")
+@through_server(writes=True)
 def connectors_sync(
     connection_name: Annotated[str, typer.Argument(help="Connection name")],
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -361,13 +365,23 @@ def connectors_remove(
 @connectors_app.command("regenerate")
 def connectors_regenerate(
     connection_name: Annotated[str, typer.Argument(help="Connection name to regenerate")],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Write over the script without asking")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
-    """Regenerate the ingest script for a connector from current config."""
+    """Write the ingest script of a connector again, from its settings. Edits in the script are lost."""
     import havn.connectors  # noqa: F401
     from havn.engine.connector import regenerate_connector
 
     project_dir = _resolve_project(project_dir)
+    if not yes:
+        import sys
+
+        change = regenerate_connector(project_dir, connection_name, dry_run=True).get("change")
+        if change and change["status"] == "M":
+            console.print(f"Writes {escape(change['path'])} again. These lines are lost (-) and come (+), your own edits too:", soft_wrap=True)
+            console.print(Text(change["patch"]), highlight=False, soft_wrap=True)
+            if sys.stdin.isatty():
+                typer.confirm("Write it again?", abort=True)
     result = regenerate_connector(project_dir, connection_name)
 
     if result["status"] == "error":

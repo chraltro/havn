@@ -98,19 +98,22 @@ def update_row_policy_endpoint(request: Request, policy_id: str, req: RowPolicyU
         raise HTTPException(400, str(e))
     if policy is None:
         raise HTTPException(404, "Row policy not found")
-    _audit(conn, request, user, "row_policy_update", f"policy_id={policy_id}",
-           f"updated fields: {', '.join(sorted(updates))}")
+    _audit(conn, request, user, "row_policy_update", f"{policy['schema_name']}.{policy['table_name']}",
+           f"filter={policy['filter_sql'][:200]}, updated fields: {', '.join(sorted(updates))}")
     return policy
 
 
 @router.delete("/api/governance/row-policies/{policy_id}")
 def delete_row_policy_endpoint(request: Request, policy_id: str, conn: DbConn) -> dict:
     user = _require_permission(request, MANAGE_MASKING_PERMISSION)
-    from havn.engine.row_policies import delete_row_policy
+    from havn.engine.row_policies import delete_row_policy, get_row_policy
 
+    before = get_row_policy(conn, policy_id)
     if not delete_row_policy(conn, policy_id):
         raise HTTPException(404, "Row policy not found")
-    _audit(conn, request, user, "row_policy_delete", f"policy_id={policy_id}", "row policy deleted")
+    _audit(conn, request, user, "row_policy_delete",
+           f"{before['schema_name']}.{before['table_name']}" if before else f"policy_id={policy_id}",
+           "row policy deleted" + (f", was filter={before['filter_sql'][:200]}" if before else ""))
     return {"status": "deleted", "id": policy_id}
 
 
@@ -128,7 +131,7 @@ def set_user_attributes_endpoint(request: Request, username: str, req: Attribute
     if stored is None:
         raise HTTPException(404, f"User '{username}' not found")
     invalidate_token_cache()
-    _audit(conn, request, user, "user_update", username, f"attributes={sorted(stored)}")
+    _audit(conn, request, user, "user_update", username, f"attributes: {', '.join(sorted(stored)) or 'none'}")
     return {"username": username, "attributes": stored}
 
 

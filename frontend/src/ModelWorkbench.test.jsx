@@ -3,9 +3,10 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const getModelWorkbench = vi.fn();
+const getUsedBy = vi.fn(() => Promise.resolve({ downstream: [], uses: [] }));
 
 vi.mock("./api", () => ({
-  api: { getModelWorkbench: (...args) => getModelWorkbench(...args) },
+  api: { getModelWorkbench: (...args) => getModelWorkbench(...args), getUsedBy: (...args) => getUsedBy(...args) },
 }));
 
 const { default: ModelWorkbench, findAssertionLine, insertColDoc, buildStatus, directiveLines } = await import("./ModelWorkbench");
@@ -225,5 +226,24 @@ describe("ModelWorkbench", () => {
     expect(handlers.onPreview).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: /Checks/ }));
     expect(await screen.findByText(/No model is defined/)).toBeTruthy();
+  });
+
+  it("names the dashboards and metrics that change with the model", async () => {
+    getUsedBy.mockResolvedValueOnce({ downstream: [], uses: [
+      { kind: "dashboard", name: "Management report", id: "d1", through: null }, { kind: "dashboard", name: "Board", id: "d2", through: "gold.sales" },
+      { kind: "metric", name: "revenue", path: "metrics/m.yml", through: null },
+    ] });
+    const { handlers } = renderWorkbench();
+    fireEvent.click(await screen.findByRole("button", { name: "used by 2 dashboards, 1 metric" }));
+    expect(screen.getByRole("tab", { name: /Used by/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("link", { name: "Management report" })).toHaveAttribute("href", "/data/dashboards/d1");
+    expect(screen.getByRole("link", { name: "Board" }).closest("li")).toHaveTextContent("Board through gold.sales");
+    fireEvent.click(screen.getByRole("button", { name: "revenue" }));
+    expect(handlers.onOpenFile).toHaveBeenCalledWith("metrics/m.yml");
+  });
+
+  it("says so when nothing in the project reads the model", async () => {
+    renderWorkbench();
+    expect(await screen.findByText("in no dashboard, answer or export")).toBeInTheDocument();
   });
 });

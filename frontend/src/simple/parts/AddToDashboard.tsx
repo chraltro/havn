@@ -1,24 +1,27 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useCopy } from "../context";
 import { dashboards, type DashboardList } from "../dashboards";
 import Button from "./Button";
 import Link from "./Link";
+import { useMenu } from "./useMenu";
 
 interface Props {
   slug: string;
   disabled?: boolean;
+  /** Something else on the page is the next thing to do. */
+  quiet?: boolean;
   /** What happened, for the line above the bar's buttons. */
   say: (note: React.ReactNode) => void;
 }
 
-/** One press puts the answer on the only dashboard there is; with several, a second press chooses. */
-export default function AddToDashboard({ slug, disabled, say }: Props) {
+/** Which dashboard the answer goes on is always chosen, or a new one. With none yet there is nothing to choose between. */
+export default function AddToDashboard({ slug, disabled, quiet, say }: Props) {
   const { locale, t, why } = useCopy();
   const [list, setList] = useState<DashboardList | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const menu = useId();
-  const box = useRef<HTMLSpanElement>(null);
+  const { box, onKeyDown } = useMenu(open, setOpen);
 
   useEffect(() => {
     let stopped = false;
@@ -27,14 +30,6 @@ export default function AddToDashboard({ slug, disabled, say }: Props) {
       stopped = true;
     };
   }, [locale, slug]);
-
-  useEffect(() => {
-    if (!open) return;
-    box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
-    const outside = (e: Event) => !box.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
 
   if (!list?.can.change) return null;
 
@@ -52,7 +47,7 @@ export default function AddToDashboard({ slug, disabled, say }: Props) {
     setBusy(true);
     try {
       const got = id ? await dashboards.add(id, { answer: slug }, locale) : await dashboards.create(t("dash.first_name"), slug, locale);
-      done(got.id, t("dash.added", { title: got.title }));
+      done(got.id, t(id ? "dash.added" : "dash.added_new", { title: got.title }));
       setList((now) => now && { ...now, dashboards: [...now.dashboards.filter((d) => d.id !== got.id), got] });
     } catch (e) {
       say(why(e));
@@ -61,30 +56,16 @@ export default function AddToDashboard({ slug, disabled, say }: Props) {
     }
   };
   const press = () => {
-    const [only, ...more] = list.dashboards;
-    if (!only) return put(null);
-    if (more.length) return setOpen(!open);
-    if (only.answers.includes(slug)) return done(only.id, t("dash.on_it", { title: only.title }));
-    return put(only.id);
-  };
-  const step = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      setOpen(false);
-      box.current?.querySelector<HTMLElement>("button")?.focus();
-    }
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
-    const items = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
-    const at = items.indexOf(document.activeElement as HTMLElement) + (e.key === "ArrowDown" ? 1 : -1);
-    items[(at + items.length) % items.length]?.focus();
+    if (!list.dashboards.length) return put(null);
+    setOpen(!open);
   };
   return (
-    <span className="sv-menu" ref={box} onKeyDown={open ? step : undefined}>
+    <span className="sv-menu" ref={box} onKeyDown={onKeyDown}>
       <Button
-        kind="primary"
+        kind={quiet ? "secondary" : "primary"}
         disabled={disabled || busy}
-        aria-expanded={list.dashboards.length > 1 ? open : undefined}
-        aria-haspopup={list.dashboards.length > 1 ? "menu" : undefined}
+        aria-expanded={list.dashboards.length ? open : undefined}
+        aria-haspopup={list.dashboards.length ? "menu" : undefined}
         aria-controls={open ? menu : undefined}
         onClick={press}
       >

@@ -5,12 +5,13 @@ import { isSystemSchema, schemaCompare } from "../schemaOrder";
 import { MOD_KEY } from "../platform";
 import { clickable } from "../a11y";
 import Waiting from "../Waiting";
+import Name, { FOLDS } from "../Name";
 
 /**
  * Schema sidebar — lists schemas/tables. Click table name to insert
  * `schema.table` at cursor. Expand to see columns.
  */
-export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onInsert, onInsertTable = onInsert, maskingPolicies, onOpenModel }) {
+export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onInsert, onInsertTable = onInsert, maskingPolicies, onOpenModel, onDrop }) {
   const [expanded, setExpanded] = useState({});
   const [columnErrors, setColumnErrors] = useState({});
   const [search, setSearch] = useState("");
@@ -128,7 +129,7 @@ export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onI
                       {cols ? "\u25BE" : "\u25B8"}
                     </button>
                     <button onClick={(e) => { if ((e.ctrlKey || e.metaKey) && onOpenModel) { e.preventDefault(); onOpenModel(key); } else { onInsertTable(key); } }} style={sbSt.tableName} title={`Insert ${key} (${MOD_KEY}+click to open model)`}>
-                      {t.name}
+                      <Name>{t.name}</Name>
                     </button>
                   </div>
                   {columnErrors[key] && (
@@ -154,6 +155,9 @@ export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onI
                       })}
                     </div>
                   )}
+                  {cols && onDrop && !sys && (
+                    <button type="button" onClick={() => onDrop(t)} style={sbSt.drop} aria-label={`Drop ${key}`}>Drop...</button>
+                  )}
                 </div>
               );
             })}
@@ -166,6 +170,7 @@ export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onI
 }
 
 const sbSt = {
+  drop: { margin: "2px 8px 6px 22px", padding: 0, background: "none", border: "none", color: "var(--havn-red)", cursor: "pointer", fontSize: "11px" },
   // Only the list scrolls, so the header and the filter box stay in reach
   // however far down a long table list the user is.
   container: { width: "100%", height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--havn-bg-tertiary)", fontSize: "12px" },
@@ -182,10 +187,10 @@ const sbSt = {
   schemaCount: { fontSize: "10px", color: "var(--havn-text-dim)" },
   tableRow: { display: "flex", alignItems: "center", padding: "2px 6px 2px 8px" },
   expandBtn: { background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "10px", padding: "2px 4px", width: "18px" },
-  tableName: { background: "none", border: "none", color: "var(--havn-text)", cursor: "pointer", fontSize: "12px", fontFamily: "var(--havn-font-mono)", padding: "2px 4px", textAlign: "left", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  tableName: { background: "none", border: "none", color: "var(--havn-text)", cursor: "pointer", fontSize: "12px", fontFamily: "var(--havn-font-mono)", padding: "2px 4px", textAlign: "left", flex: 1, ...FOLDS },
   colList: { paddingLeft: "30px", paddingBottom: "2px" },
   colItem: { display: "flex", justifyContent: "space-between", gap: "6px", padding: "1px 8px", cursor: "pointer", borderRadius: "var(--havn-radius)" },
-  colName: { fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)", fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  colName: { fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)", fontSize: "11px", ...FOLDS },
   colType: { color: "var(--havn-text-dim)", fontSize: "10px", flexShrink: 0 },
   maskIcon: { fontSize: "9px", opacity: 0.7, flexShrink: 0, marginRight: "2px" },
 };

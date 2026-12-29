@@ -4,6 +4,7 @@ import { api } from "./api";
 import { useCan } from "./AuthContext";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
+import { timeAgo } from "./timeAgo";
 
 const STATUS_COLORS = {
   pass: "var(--havn-green)",
@@ -106,13 +107,15 @@ export default function UnitTestsPanel() {
     return [...seen].sort();
   }, [tests]);
 
-  // Before a run, show the declared tests; after one, show their outcomes.
+  // Before a run here, show how each test went last; after one, show its outcomes.
   const rows = useMemo(() => {
     if (result) return result.results || [];
     return tests
       .filter((t) => !modelFilter || t.model === modelFilter)
-      .map((t) => ({ ...t, status: null, duration_ms: null, message: "" }));
+      .map((t) => ({ ...t, status: null, duration_ms: null, message: "", ...(t.last || {}) }));
   }, [result, tests, modelFilter]);
+
+  const lastRun = tests.reduce((at, t) => (t.last?.at > at ? t.last.at : at), "");
 
   return (
     <div style={st.container}>
@@ -147,6 +150,7 @@ export default function UnitTestsPanel() {
             </span>
           )}
         </div>
+        {!result && lastRun && <span style={st.dim}>Last run {timeAgo(lastRun)}, here, in a build or in a terminal</span>}
         <span style={st.dim}>
           Fixtures in, rows out. Runs in memory, never reads the warehouse.
         </span>
@@ -158,7 +162,7 @@ export default function UnitTestsPanel() {
       ))}
 
       <div style={st.body}>
-        {loading && <div style={st.dim}><Waiting /></div>}
+        {loading && <div style={st.dim}><Waiting label="Loading unit tests" /></div>}
 
         {!loading && !unread && rows.length === 0 && (
           <div style={st.empty}>

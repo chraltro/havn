@@ -33,6 +33,8 @@ export interface Session {
   revision: number;
   updated_at: string;
   finished?: boolean;
+  /** What the person wrote to start it, in their own words. */
+  asked?: string | null;
 }
 
 export interface Payload {
@@ -45,10 +47,16 @@ export interface Column {
   type?: string;
   /** Masked for this reader: the header says so in words. */
   hidden?: boolean;
+  /** Covered in a file's preview until somebody asks to see it. */
+  private?: boolean;
   /** What the answer calls the column; a ready question's columns are named by the dictionary. */
   label?: string;
   /** Its names begin with a number that is only there to sort them by ("1 mandag"). */
   numbered?: boolean;
+  /** Accounts as a reader of English sees them, by the name in the data. */
+  names?: Record<string, string>;
+  /** Its rows can be added up. */
+  adds?: boolean;
 }
 
 export interface Table {
@@ -56,6 +64,12 @@ export interface Table {
   rows: any[][];
   row_count: number;
   truncated: boolean;
+  /** How many are shown from the start and from the end, when `rows` has more than a page is to begin with. */
+  ends?: [number, number];
+  /** The rows shown to begin with, by their place, where they are more than the ones at the ends. */
+  at?: number[];
+  /** The sum of each column over all rows there are, where a tile has several that can be added up. */
+  sums?: (number | null)[];
 }
 
 export interface Check {
@@ -64,6 +78,8 @@ export interface Check {
   status: "pass" | "warn" | "fail";
   /** Absent for a reader who may not see every row the check adds up. */
   detail?: string;
+  /** The answer's number, where the check compared it with another. */
+  left?: string | null;
 }
 
 export interface Headline {
@@ -78,6 +94,14 @@ export interface Headline {
   previous_span?: [string, string] | null;
   /** The day a figure without a period is about: the last date in the data that it counts up to. */
   as_of?: string | null;
+  /** What such a figure is added up over: its first day, and the day after its last. */
+  held?: [string, string] | null;
+  /** The month, quarter or year the name of a figure without a period gives: its kind and its first day. */
+  about?: [string, string] | null;
+  /** The period of the figure is not over; `day` is the last one it holds, when that is known. */
+  so_far?: { day: string | null } | null;
+  /** Where the figure is a balance at the end of its period: the day after. */
+  stands?: string | null;
   count: number | null;
   /** The first of them in the order the question asked for; `lowest` when that is from below. */
   top: { label: string; value: number; lowest?: boolean; metric?: string } | null;
@@ -85,6 +109,12 @@ export interface Headline {
   also?: { label: string; value: number; previous: number | null; unit?: string | null }[];
   /** What the figure is of, when it stands above a list. */
   of?: FigureOf | null;
+  /** The question is which of them it is: the name that answers it, and its number. */
+  lead?: Lead | null;
+  /** The part of the company or of the data it is of, as it reads in a sentence: "i nettbutikken". */
+  among?: string | null;
+  /** What the figure is called, where the answer has several and the title does not say which one it is. */
+  called?: string | null;
   /** The figure is a share, and is the whole or nothing of it. */
   share?: "all" | "none" | null;
   /** The newest period is still running. */
@@ -93,6 +123,8 @@ export interface Headline {
   unit?: string | null;
   /** The number came out as something that cannot be, and is left out. */
   impossible?: boolean;
+  /** Something here is not shown, because it is about too few people. */
+  few?: boolean;
   /** Newest first. */
   periods: [string, number | null][];
   /** Set when the question was about a change: `value` and `period` are then the ones asked about. */
@@ -101,8 +133,17 @@ export interface Headline {
   picture?: Picture | null;
   /** What someone has said of how the chart is to look, as the chart engine takes it (engine/dashboards/look.py). */
   look?: ChartConfig | null;
+  /** What the numbers answer, put together by the server: whether to drop a product. It stands in place of a text. */
+  said?: string | null;
+  /** The same without a list of names, for a card. */
+  said_short?: string | null;
   /** Which of the periods shown the data has only a part of. */
   covers?: string | null;
+}
+
+export interface Lead {
+  label: string;
+  value: number;
 }
 
 /** What one number above a list is of (engine/dashboards/pictures.py `figure_of`). */
@@ -118,6 +159,8 @@ export type FigureOf =
 export interface Unfinished {
   at: string;
   until: string | null;
+  /** The last day there is something in, where the months do not say it. */
+  day?: string | null;
 }
 
 /** A chart as the server works it out (engine/dashboards/pictures.py): the same for an answer, a tile and a report. */
@@ -155,6 +198,8 @@ export interface Picture {
   order: "asc" | "desc" | "own";
   /** Set when each series is a name or a period. */
   split?: string;
+  /** What the names along the axis are names of. */
+  x?: string | null;
   split_grain?: string | null;
   split_order?: "asc" | "desc" | "last";
   /** The same count for the names along the axis, when the series are names too. */
@@ -214,7 +259,13 @@ export type DrillParams = Record<string, string | null>;
 
 export interface Drill extends Table {
   aggregate_value: number | null;
-  chain: { name: string; kind: string; label: string; row_count: number | null; last_built_at: string | null }[];
+  /** For a balance: what it was before the period, in words, and how many rows belong to the period. */
+  opening?: { text: string; rows: number } | null;
+  /** How old the unpaid bills among the rows are. */
+  ages?: string | null;
+  /** What the number is put together from. A line has a column's name, an account's own, or how many small ones it stands for. */
+  parts?: { name?: string; label?: string | null; rest?: number; value: number }[];
+  chain: { name: string; kind: string; label: string; words?: string; row_count: number | null; last_built_at: string | null }[];
 }
 
 /** A number that can be chosen for a figure made by hand: what it can be split by and shown per. */
@@ -229,6 +280,10 @@ export interface NumberChoice {
   steps: string[];
   /** What it stands as in a list where two numbers have one word: the word and the answer it was used in. */
   listed?: string;
+  /** The table of a source it is read straight from. */
+  group?: string;
+  /** The dates it can go by, where there is more than one. */
+  dates?: { name: string; label: string }[];
 }
 
 /** What someone chose: a number, and perhaps a split, a length of time and the names to keep. */
@@ -237,6 +292,7 @@ export interface ByHand {
   split?: string | null;
   step?: string | null;
   only?: (string | null)[];
+  day?: string | null;
 }
 
 export interface NumberPreview {
@@ -260,6 +316,29 @@ export interface AnswerCard {
   checks: Check[];
 }
 
+/** What a saved answer is on, and what only it uses. */
+export interface AnswerUses {
+  dashboards: string[];
+  reports: string[];
+  tables: string[];
+  jobs: number;
+}
+
+/** What is in one table of a source. What it does not have is left out. */
+export interface TableContents {
+  name: string;
+  label: string;
+  rows?: number;
+  first?: string;
+  last?: string;
+  vouchers?: number;
+  debit?: number;
+  credit?: number;
+  sums?: { column: string; label: string; sum: number }[];
+  /** Somebody keeps some of the rows from this reader. */
+  withheld?: boolean;
+}
+
 export interface Source {
   name: string;
   connector: string;
@@ -274,16 +353,57 @@ export interface Source {
   /** It is loaded with a login or an address somebody filled in, which can be changed. */
   has_login?: boolean;
   has_tables?: boolean;
+  /** Made in the engineer view or by a script: loaded here, and changed there. */
+  outside?: boolean;
   /** The rows came from a stand-in for the system the source is named after. */
   test_server?: boolean;
+  /** Invented rows that came with havn. */
+  sample?: boolean;
   /** Whose books these are, with the organisation number, when the system tells. */
   company?: string | null;
   /** A spreadsheet: another file can take its place. */
+  /** A file this reader uploaded. */
+  mine?: boolean;
   replaceable?: boolean;
 }
 
 /** What a person may do: see, ask as well, or also connect sources and invite others. */
 export type May = "see" | "ask" | "connect";
+
+/** What the workspace has decided about its numbers. */
+export interface House {
+  smallest_group: number;
+  /** Every question stops at its plan before it is calculated. */
+  plan_first: boolean;
+  /** The day a week begins on, 0 for Monday. */
+  week_starts: number;
+}
+
+/** Months whose figures stand still in answers, dashboards and reports. */
+export interface Locked {
+  /** The last of them, YYYY-MM, or null. */
+  month: string | null;
+  by: string | null;
+  at: string | null;
+  /** The ones that can be chosen, newest first. */
+  months: string[];
+}
+
+/** What words mean in this company, which accounts its groups hold, and what is decided for every number. */
+export interface Rules {
+  words: { word: string; means: string }[];
+  /** `accounts` is written as "5000-5999, 7100". */
+  groups: { name: string; accounts: string }[];
+  /** The chart of accounts of the books, or nothing without books. */
+  accounts: { number: number; name: string }[];
+  can_change: boolean;
+  /** May decide what every number follows, such as the smallest group that is shown. */
+  can_manage: boolean;
+  house: House;
+  /** Saved answers that calculate their weeks from another day. */
+  other_weeks: { slug: string; title: string }[];
+  locked: Locked;
+}
 
 export interface Settings {
   can_manage: boolean;
@@ -305,7 +425,19 @@ export interface SourceTable {
 export interface Home {
   workspace: { name: string };
   can_connect: boolean;
+  /** May upload files of their own, also without the right to connect systems. */
+  can_upload?: boolean;
+  /** A number havn chose before there was an answer. It stays until somebody takes it away or follows it. */
+  first_number?: { from: "shop" | "books"; start: string; end: string; value: number; unit?: string | null; yesterday: boolean } | null;
+  /** What others have asked an administrator to connect. */
+  asked?: { id: string; at: string; name: string; what: string; share?: Pick<SentLink, "kind" | "about"> | null }[];
   can_ask: boolean;
+  /** Power BI and Tableau can connect; otherwise only Excel can. */
+  bi?: boolean;
+  /** Has put a figure together before. */
+  by_hand?: boolean;
+  /** Signed in with a password somebody else made. */
+  given_password?: boolean;
   /** There are tables to ask about, also when no source is connected here. */
   has_data?: boolean;
   /** May load a source again. */
@@ -316,7 +448,7 @@ export interface Home {
   answers: AnswerCard[];
   /** The answers' numbers are still to come. */
   pending?: boolean;
-  open_sessions: { id: string; kind: string; state: string; updated_at: string; about?: string | null }[];
+  open_sessions: { id: string; kind: string; state: string; updated_at: string; about?: string | null; private?: boolean }[];
   /** Drafts a schedule made that nobody has prepared yet. */
   review?: (ReportCard & { refresh_failed: boolean })[];
 }
@@ -327,9 +459,28 @@ export interface Explanation {
   written_at: string;
   /** "Claude", or null for another model. */
   by?: string | null;
+  /** A person wrote it. */
+  own?: boolean;
+}
+
+/** A name that stands for more than one number: each of them over the same dates, and why they differ. */
+export interface OneName {
+  name: string;
+  count: number;
+  /** The dates in words. */
+  span: string | null;
+  items: { slug: string; title: string; label: string; value: number; from: string }[];
+  why: string[];
+  /** Between the two, when there are two. */
+  difference: number | null;
+  unit: string | null;
 }
 
 export interface Answer {
+  /** Other answers where the name of this number means something else. */
+  names?: OneName[];
+  /** Set when its models were changed after its words were written: what they count now, and how to ask for new words. */
+  changed?: { models: string[]; now: string | null; ask: string } | null;
   answer: {
     slug: string;
     title: string;
@@ -340,14 +491,22 @@ export interface Answer {
     assumptions: string[];
     /** The tables it is read from. */
     sources?: string[];
+    read_from?: string[];
     /** The table the answer is in outside this view, and the file an engineer changes it in. */
     outside?: { table: string; file: string | null } | null;
   };
   headline: Headline | null;
+  company?: string | null;
   explanation?: Explanation | null;
+  /** The columns that stand as stars to everybody. */
+  hidden?: string[];
+  /** The sources with invented data the number is made of. */
+  samples?: string[];
   table: Table;
   chart: Chart | null;
   drill_params: string[] | null;
+  /** The metrics whose numbers have rows behind them. */
+  opens?: string[];
   checks: Check[];
   /** What the checks that agree were read from: "regnskapet". */
   against?: string[];
@@ -361,7 +520,19 @@ export interface Answer {
   /** What its own chart is shown as, and what it can be. */
   form?: string;
   forms?: string[];
-  can: { refresh: boolean; delete: boolean; rename?: boolean; ask?: boolean; explain?: boolean };
+  can: { refresh: boolean; delete: boolean; rename?: boolean; ask?: boolean; explain?: boolean; reveal?: boolean; share?: boolean };
+}
+
+/** What has moved in one answer since this reader saw it: `rows` are its names, then before and after. */
+export interface MovedAnswer {
+  slug: string;
+  title: string;
+  since: string;
+  unit?: string | null;
+  columns: Column[];
+  total: [number | null, number | null] | null;
+  rows: any[][];
+  more: number;
 }
 
 export interface ReviewColumn {
@@ -374,6 +545,8 @@ export interface ReviewColumn {
   visible: boolean;
   /** Hidden by an engineer's policy or by the column it is made of: not chosen here. */
   fixed?: boolean;
+  /** Hidden from the language model only. */
+  people?: boolean;
   reason?: string;
 }
 
@@ -386,6 +559,9 @@ export interface ReviewTable {
 }
 
 export type Decisions = Record<string, Record<string, boolean>>;
+
+/** By table, the hidden columns people see all the same. */
+export type SeenByPeople = Record<string, string[]>;
 
 export interface ReportPeriod {
   id: string;
@@ -428,7 +604,12 @@ export interface ReportChoices {
   company: string;
   period: string;
   periods: ReportPeriod[];
-  answers: { slug: string; title: string; kind: "period" | "as_of"; split: boolean; failed: boolean; selected: boolean; how?: string }[];
+  answers: { slug: string; title: string; kind: "period" | "as_of" | "tile"; split: boolean; failed: boolean; selected: boolean; how?: string; named?: boolean }[];
+  /** Whose name is to stand on it, and what goes at its end. */
+  author?: string | null;
+  appendix?: { figures: boolean; checks: boolean };
+  /** The dashboards a new one can start from. */
+  boards?: { id: string; title: string }[];
   /** Whether the language model can suggest a report from a sentence. */
   can_describe?: boolean;
 }
@@ -459,9 +640,22 @@ export interface ReportSection extends ReportWords {
   checks: Check[];
   limited: boolean;
   problem: "coarser" | "hidden" | "failed" | "deleted" | "withheld" | null;
-  kind?: "period" | "as_of";
+  kind?: "period" | "as_of" | "tile";
+  /** The period the section's own name gives, where that is not the report's. Absent on older reports. */
+  period?: ReportPeriod | null;
+  /** Where the figure is a balance: the day after the one it stands at. */
+  stands?: string | null;
   metric?: string;
   label?: string | null;
+  /** How the number differs from what was asked. */
+  caveat?: string | null;
+  /** The question is which of the names it is: the first in the table. */
+  asks_which?: boolean;
+  /** Whether to drop a product, in words, where that is what the answer is about. */
+  said?: string | null;
+  among?: string | null;
+  /** What the figure is called, where the title does not say which of several numbers it is. */
+  called?: string | null;
   unit?: string | null;
   /** The period one row covers, on a section whose problem is "coarser". */
   grain?: "quarter" | "year";
@@ -478,11 +672,52 @@ export interface ReportSection extends ReportWords {
   loaded_at?: string | null;
   /** The last date in the data a figure without a period counts up to. */
   as_of?: string | null;
+  held?: [string, string] | null;
   built_at?: string | null;
   /** The last month there is data for, when that is before the period's end. */
   data_until?: string | null;
   loaded_early?: boolean;
   by_week?: boolean;
+  /** What the figure is made of, in a sentence or two. */
+  about?: string | null;
+  budget?: { value: number; difference: number; percent: number | null } | null;
+  /** A chart or table from a dashboard, that is no saved answer. */
+  tile?: import("./dashboards").Tile | null;
+  /** Whether it follows the period of the report. */
+  dated?: boolean;
+  /** The table shows something the bars do not. */
+  show_table?: boolean;
+  /** The numbers the chart is drawn from, for the end of the report. */
+  numbers?: Table | null;
+  /** What is written beside each line of the table. */
+  notes?: string[];
+  new_page?: boolean;
+  /** Somebody chose to leave the checks out. */
+  checks_off?: boolean;
+  /** On a draft: a name for each line, what is chosen, what can be, and what stands there when nothing is. */
+  keys?: string[];
+  choices?: SectionChoice;
+  can?: Record<"about" | "caveat" | "chart" | "table" | "all_rows" | "checks" | "lines", boolean>;
+  usual?: { title: string; about: string };
+}
+
+/** What one part of a report shows. Null is the usual. */
+export interface SectionChoice {
+  title: string | null;
+  about: string | null;
+  caveat: boolean;
+  chart: boolean;
+  table: boolean | null;
+  all_rows: boolean;
+  checks: boolean;
+  new_page: boolean;
+  lines: boolean;
+}
+
+export interface ReportLook {
+  author?: string | null;
+  appendix?: { figures?: boolean; checks?: boolean };
+  sections?: Record<string, { [K in keyof SectionChoice]?: SectionChoice[K] | null } & { notes?: Record<string, string | null> }>;
 }
 
 export interface ReportContent {
@@ -493,7 +728,17 @@ export interface ReportContent {
   locale: Locale;
   sections: ReportSection[];
   refresh_failed: { at: string; loaded_at: string | null } | null;
+  /** The months after the period that there were numbers for. Not on older reports. */
+  later?: { start: string; end: string } | null;
+  /** The sources with invented data it is made of. Not on older reports. */
+  samples?: string[] | null;
   prepared_at: string | null;
+  /** The three below are not on older reports. */
+  appendix?: { figures: boolean; checks: boolean } | null;
+  /** Whose name stands on it. */
+  author?: string | null;
+  /** Whose words the comments are. */
+  wrote?: "model" | "person" | "both" | null;
 }
 
 export interface SharedReportData extends ReportContent {
@@ -509,6 +754,37 @@ export interface ReportLink {
   expires_at: string;
   view_count: number;
   last_viewed_at: string | null;
+  names?: boolean | null;
+}
+
+/** A link that works, to an answer, a dashboard or a report. */
+export interface SentLink {
+  kind: "answer" | "dashboard" | "report";
+  id: string;
+  /** The answer's slug, or the id of the others. */
+  about: string;
+  title: string;
+  token_hint: string;
+  names: boolean;
+  created_by: string;
+  created_at: string;
+  expires_at: string | null;
+  view_count: number;
+  can_revoke: boolean;
+}
+
+export interface ShareCopy {
+  title: string;
+  sharing: { enabled: boolean; days: number[] };
+  /** Whether the reader may make the link, or has to ask one of the `administrators`. */
+  may: boolean;
+  administrators: string;
+  copy: import("./parts/SharedBody").Shared;
+  /** Names that stand as stars in the copy. */
+  hidden: string[];
+  /** Texts people wrote that hold one of them. */
+  written: { text: string; names: string[] }[];
+  links: SentLink[];
 }
 
 export interface Report extends ReportContent {
@@ -520,6 +796,9 @@ export interface Report extends ReportContent {
   figures?: Record<string, string>;
   prepared_by: string | null;
   newer_data: boolean;
+  /** Every time it was prepared, the newest first, and which of them this is when it is an earlier one. */
+  versions?: { version: number; prepared_at: string; prepared_by: string | null }[];
+  version?: number | null;
   schedule: ReportSchedule | null;
   links: ReportLink[];
   sharing: { enabled: boolean; days: number[] };
@@ -531,6 +810,8 @@ export interface ReportText {
   figures?: Record<string, string>;
   summary?: string;
   comments?: Record<string, string>;
+  /** What changed of how it looks. */
+  choices?: ReportLook;
 }
 
 export interface ExportFile {

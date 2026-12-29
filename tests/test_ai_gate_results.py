@@ -97,6 +97,8 @@ def test_what_is_kept_with_a_text_only_confirms_a_value_the_reader_has(project):
     assert gate.find_values(marks, "salt", [f"{SECRET}1", f"{SECRET}2", None, 7]) == {"[customer 2]": f"{SECRET}2"}
     assert gate.find_values(marks, "salt", [f"{SECRET}1"]) is None
     assert gate.find_values({}, "salt", []) == {}
+    # Names nobody sees have other stars after a restart: the text stands, without a name.
+    assert gate.find_values(marks, "salt", ["*** 3f9a1c2e", "*** 00aa11bb"]) == {"[customer 2]": "***"}
 
 
 #: Everything a hidden name or salary could hide in, and that must not come out as a value.

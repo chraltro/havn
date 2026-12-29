@@ -1,32 +1,33 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useAuth } from "../../AuthContext";
 import { copyText } from "../../clipboard";
 import { simple, StatusError } from "../api";
 import { useCopy } from "../context";
 import { period, whole } from "../format";
 import { chooseLanguage, LANGUAGES } from "../language";
-import { chooseLook, useLook, type Look } from "../look";
+import { chooseLook, useHighContrast, useLookChoice, type LookChoice } from "../look";
 import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
+import { read, unfit } from "../parts/AddOwn";
 import Field from "../parts/Field";
 import Heading from "../parts/Heading";
+import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
-import { navigate } from "../route";
+import { forgetLogo, LogoPicture } from "../parts/Logo";
+import { chooseTextSize, TEXT_SIZES, useTextSize, type TextSize } from "../textSize";
 import type { Locale, May, Settings as Data } from "../types";
 import { pageKey } from "../seen";
+import ChangeMay from "./ChangeMay";
 import { useLoad } from "./useLoad";
 
 const MAY: May[] = ["see", "ask", "connect"];
 
 export default function Settings() {
   const { locale, t } = useCopy();
-  const look = useLook();
+  const look = useLookChoice();
+  const contrast = useHighContrast();
+  const text = useTextSize();
   const { data, failure, reload } = useLoad<Data>(() => simple.settings(), [], () => pageKey("settings", locale));
-  const { authEnabled, currentUser, handleLogout } = useAuth();
-  const signOut = () => {
-    navigate("/simple", { replace: true });
-    handleLogout();
-  };
   return (
     <div className="sv-page">
       <Heading name={t("settings.title")} />
@@ -41,22 +42,46 @@ export default function Settings() {
           label: t("settings.look"),
           type: "select",
           required: true,
+          help: contrast ? t("look.contrast") : undefined,
           options: [
+            { id: "device", label: t("look.device") },
             { id: "light", label: t("look.light") },
             { id: "dark", label: t("look.dark") },
           ],
         }}
         value={look}
-        onChange={(v) => chooseLook(v as Look)}
+        onChange={(v) => chooseLook(v as LookChoice)}
+      />
+      <Field
+        field={{ name: "text", label: t("settings.text"), type: "select", required: true, options: TEXT_SIZES.map((id) => ({ id, label: t(`text.${id}`) })) }}
+        value={text}
+        onChange={(v) => chooseTextSize(v as TextSize)}
       />
       {data?.logins && <OwnPassword />}
+      <p className="sv-section">
+        <Link className="sv-textlink" href="/simple/rules">
+          {t("rules.title")}
+        </Link>
+        <span className="sv-small sv-below">{t("rules.what")}</span>
+      </p>
+      <p className="sv-section">
+        <Link className="sv-textlink" href="/simple/data">
+          {t("datause.title")}
+        </Link>
+      </p>
       {!data ? (
         <LoadState failure={failure} retry={reload} />
       ) : (
         data.can_manage && (
           <>
             <People data={data} onChange={reload} />
+            <OwnLogo />
             <Model data={data} />
+            <p className="sv-section">
+              <Link className="sv-textlink" href="/simple/links">
+                {t("links.title")}
+              </Link>
+            </p>
           </>
         )
       )}
@@ -64,7 +89,6 @@ export default function Settings() {
         <ButtonLink kind="primary" href="/simple">
           {t("action.home")}
         </ButtonLink>
-        {authEnabled && currentUser && <Button onClick={signOut}>{t("settings.sign_out", { name: currentUser.display_name || currentUser.username })}</Button>}
       </ActionBar>
     </div>
   );
@@ -79,9 +103,11 @@ function OwnPassword() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const save = async () => {
-    setBusy(true);
-    setErrors({});
     setSaved(false);
+    const missing = (["current", "new"] as const).filter((name) => !passwords[name]);
+    setErrors(Object.fromEntries(missing.map((name) => [name, t(name === "new" ? "settings.need_new" : "settings.need_now")])));
+    if (missing.length) return;
+    setBusy(true);
     try {
       await simple.changePassword(passwords, locale);
       setPasswords(empty);
@@ -106,7 +132,7 @@ function OwnPassword() {
       {(["current", "new"] as const).map((name) => (
         <Field
           key={name}
-          field={{ name, label: t(name === "new" ? "settings.password_new" : "settings.password_now"), type: "secret", required: true, autocomplete: `${name}-password` }}
+          field={{ name, label: t(name === "new" ? "settings.password_new" : "settings.password_now"), type: "secret", help: name === "new" ? t("settings.password_help") : undefined, required: true, autocomplete: `${name}-password` }}
           value={passwords[name]}
           onChange={(v) => setPasswords({ ...passwords, [name]: v })}
           error={errors[name]}
@@ -114,7 +140,7 @@ function OwnPassword() {
           maxLength={500}
         />
       ))}
-      <Button type="submit" disabled={busy || !passwords.current || !passwords.new}>
+      <Button type="submit" disabled={busy}>
         {t("settings.password_save")}
       </Button>
       {errors.form && (
@@ -129,6 +155,7 @@ function OwnPassword() {
 
 function People({ data, onChange }: { data: Data; onChange: () => void }) {
   const { t } = useCopy();
+  const { currentUser } = useAuth();
   return (
     <section className="sv-section">
       <h2>{t("settings.people")}</h2>
@@ -143,6 +170,8 @@ function People({ data, onChange }: { data: Data; onChange: () => void }) {
                     .filter(Boolean)
                     .join(". ")}
                 </span>
+                {p.username !== currentUser?.username && <ChangeMay username={p.username} name={p.name || p.username} may={p.may} onDone={onChange} />}
+                <NewPasswordLink username={p.username} name={p.name || p.username} />
               </li>
             ))}
           </ul>
@@ -155,22 +184,70 @@ function People({ data, onChange }: { data: Data; onChange: () => void }) {
   );
 }
 
+/** For somebody who has forgotten theirs: a link to send them. */
+function NewPasswordLink({ username, name }: { username: string; name: string }) {
+  const { t, why } = useCopy();
+  const [link, setLink] = useState<{ url: string; hours: number } | null>(null);
+  const [error, setError] = useState<string>();
+  const make = async () => {
+    setError(undefined);
+    try {
+      const { path, hours } = await simple.passwordLink(username);
+      setLink({ url: window.location.origin + path, hours });
+    } catch (e) {
+      setError(why(e));
+    }
+  };
+  if (link) return <CopyRow label={t("settings.link")} value={link.url} said={t("settings.forgot_link", { name, hours: link.hours })} />;
+  return (
+    <>
+      <button type="button" className="sv-textlink sv-small" aria-label={`${t("settings.forgot")}: ${name}`} onClick={make}>
+        {t("settings.forgot")}
+      </button>
+      {error && (
+        <p className="sv-field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Something made once, to be copied and sent. */
+function CopyRow({ label, value, said }: { label: string; value: string; said: string }) {
+  const { t } = useCopy();
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState<"done" | "refused" | null>(null);
+  const copy = async () => setCopied((await copyText(value, field.current)) ? "done" : "refused");
+  return (
+    <div className="sv-made">
+      <p role="status">{said}</p>
+      <div className="sv-inline">
+        <div className="sv-field">
+          <label htmlFor={id}>{label}</label>
+          <input id={id} ref={field} readOnly value={value} autoComplete="off" onFocus={(e) => e.target.select()} />
+        </div>
+        <Button onClick={copy}>{t(copied === "done" ? "settings.copied" : copied === "refused" ? "settings.copy_refused" : "settings.copy")}</Button>
+      </div>
+    </div>
+  );
+}
+
 function Invite({ onDone }: { onDone: () => void }) {
   const { locale, t, why } = useCopy();
   const empty = { name: "", username: "", may: "ask" as May, simple_only: true };
   const [person, setPerson] = useState(empty);
   const [made, setMade] = useState<{ username: string; password: string } | null>(null);
-  const [copied, setCopied] = useState<"done" | "refused" | null>(null);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const field = useRef<HTMLInputElement>(null);
 
   const create = async () => {
+    if (!person.username.trim()) return setErrors({ username: t("settings.need_username") });
     setBusy(true);
     setErrors({});
     try {
       setMade(await simple.invite(person, locale));
-      setCopied(null);
       setPerson(empty);
       onDone();
     } catch (e) {
@@ -179,9 +256,6 @@ function Invite({ onDone }: { onDone: () => void }) {
     } finally {
       setBusy(false);
     }
-  };
-  const copy = async () => {
-    setCopied((await copyText(made!.password, field.current)) ? "done" : "refused");
   };
 
   return (
@@ -229,7 +303,7 @@ function Invite({ onDone }: { onDone: () => void }) {
         <span className="sv-option-name">{t("settings.simple_only")}</span>
         <span className="sv-option-text">{t("settings.simple_only_help")}</span>
       </label>
-      <Button type="submit" disabled={busy || !person.username.trim()}>
+      <Button type="submit" disabled={busy}>
         {t("settings.create")}
       </Button>
       {errors.form && (
@@ -237,19 +311,67 @@ function Invite({ onDone }: { onDone: () => void }) {
           {errors.form}
         </p>
       )}
-      {made && (
-        <div className="sv-made">
-          <p role="status">{t("settings.made", { username: made.username })}</p>
-          <div className="sv-inline">
-            <div className="sv-field">
-              <label htmlFor="sv-password">{t("settings.password")}</label>
-              <input id="sv-password" ref={field} readOnly value={made.password} autoComplete="off" onFocus={(e) => e.target.select()} />
-            </div>
-            <Button onClick={copy}>{t(copied === "done" ? "settings.copied" : copied === "refused" ? "settings.copy_refused" : "settings.copy")}</Button>
-          </div>
-        </div>
-      )}
+      {made && <CopyRow key={made.password} label={t("settings.password")} value={made.password} said={t("settings.made", { username: made.username })} />}
     </form>
+  );
+}
+
+/** The company's logo. It is on dashboards, reports and what is shared, and nowhere before there is one. */
+export function OwnLogo() {
+  const { locale, t, why } = useCopy();
+  const { data, reload } = useLoad(() => simple.logo(), []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const file = useRef<HTMLInputElement>(null);
+  const keep = async (chosen: File | null) => {
+    const wrong = chosen && unfit(chosen);
+    setError(wrong ? t(wrong) : undefined);
+    if (wrong) return;
+    setBusy(true);
+    try {
+      await simple.saveLogo(chosen && (await read(chosen)), locale);
+      forgetLogo();
+      reload();
+    } catch (e) {
+      setError(why(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!data) return null;
+  return (
+    <section className="sv-section">
+      <h2>{t("settings.logo")}</h2>
+      <LogoPicture src={data.logo} />
+      <p className="sv-small">{t("settings.logo_help")}</p>
+      <span className="sv-actions">
+        <Button disabled={busy} onClick={() => file.current?.click()}>
+          {t(data.logo ? "settings.logo_other" : "settings.logo_choose")}
+        </Button>
+        {data.logo && (
+          <Button kind="quiet" disabled={busy} onClick={() => keep(null)}>
+            {t("settings.logo_remove")}
+          </Button>
+        )}
+      </span>
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg"
+        hidden
+        aria-label={t("settings.logo")}
+        onChange={(e) => {
+          const chosen = e.target.files?.[0];
+          if (chosen) void keep(chosen);
+          e.target.value = "";
+        }}
+      />
+      {error && (
+        <p className="sv-field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 

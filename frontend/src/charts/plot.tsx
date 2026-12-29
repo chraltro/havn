@@ -42,8 +42,14 @@ export function insideOf(input: Pick<Input, "left" | "rest" | "locale">, at: num
   return items.length ? { name: rest, items, more: left.more } : undefined;
 }
 
-export const shareText = (locale: Locale, v: number): string =>
-  (v > 0 && v < 0.0005 ? "<" : "") + number(locale, v > 0 && v < 0.0005 ? 0.001 : v, { style: "percent", maximumFractionDigits: v && Math.abs(v) < 0.1 ? 1 : 0 });
+/** Whether a share says too little without a decimal: 4.9% is not 5%. */
+const isFine = (v: number) => !!v && Math.abs(v) < 0.1 && (Math.abs(v) < 0.0005 || !Number.isInteger(Math.round(v * 1000) / 10));
+
+/** A share of a whole. The ones in `among` are read together with it, and all have a decimal where one of them needs it. */
+export const shareText = (locale: Locale, v: number, among: number[] = [v]): string => {
+  const digits = among.some(isFine) ? 1 : 0;
+  return (v > 0 && v < 0.0005 ? "<" : "") + number(locale, v > 0 && v < 0.0005 ? 0.001 : v, { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits });
+};
 
 export const wide = (text: string, size: number) => text.length * size * 0.56;
 export const widest = (texts: string[], size: number) => texts.reduce((most, t) => Math.max(most, wide(t, size)), 0);
@@ -77,7 +83,7 @@ export function nearest(points: { x: number; y: number }[], x: number, y: number
   return best;
 }
 
-export const names = (input: Input): Along => along(input.locale, input.cols[input.x], input.rows, input.config, word(input.locale, "none"));
+export const names = (input: Input): Along => along(input.locale, input.cols[input.x], input.rows, input.config, word(input.locale, "none"), input.rest);
 
 /** The columns for a chart that has no use for the choice of `x` and `y`: the first text, and the numbers. */
 export function roles(input: Input) {
@@ -143,6 +149,43 @@ export interface Under {
 const NOTHING: Under = { height: 8, reach: 0, draw: () => null };
 
 /**
+ * Which places in time are named, and how, each name cut into lines by `lines`: as many as there is room for, even
+ * steps back from the newest, and the first where it fits.
+ */
+function namedPlaces(a: Along, band: number, text: number, lines: (s: string) => string[]): { every: number; at: number[]; shown: string[][] } {
+  const n = a.full.length;
+  const gap = text * 0.5;
+  const label = (list: number[]) => list.map((i, k) => lines(a.tick(i, k ? list[k - 1] : undefined)));
+  for (let every = Math.max(1, Math.ceil((text * 1.6) / band)); ; every++) {
+    let at = a.full.map((_, i) => i).filter((i) => (n - 1 - i) % every === 0);
+    let shown = label(at);
+    const half = (k: number) => widest(shown[k], text) / 2;
+    // The newest is drawn further in where it would run out over the edge.
+    const moved = (k: number) => (k === shown.length - 1 ? Math.max(0, half(k) - band / 2) : 0);
+    const clear = (k: number) => half(k) + half(k - 1) + gap + moved(k) <= band * (at[k] - at[k - 1]);
+    /** The first would stand out under the numbers of the axis. */
+    const out = () => half(0) > band * (at[0] + 0.5) + text * 2.3;
+    if (at.length > 1 && !at.every((_, k) => !k || clear(k))) continue;
+    if (at[0] !== 0) {
+      const even = { at, shown };
+      at = [0, ...at];
+      shown = label(at);
+      if (at.length > 2 && !clear(1)) {
+        at = [0, ...at.slice(2)];
+        shown = label(at);
+      }
+      if (at.length > 1 && (!clear(1) || out())) ({ at, shown } = even);
+    }
+    if (at.length > 2 && out()) {
+      at = at.slice(1);
+      shown = label(at);
+      if (!clear(1)) continue;
+    }
+    return { every, at, shown };
+  }
+}
+
+/**
  * The names under the columns. Dates and numbers keep level and leave some
  * out, counting back from the newest; names are all wanted, so they fold to two
  * lines, and lean when that is not enough.
@@ -153,28 +196,29 @@ export function under(a: Along, band: number, text: number, tall: number, hidden
   const line = text * 1.25;
   const flat = Math.ceil(text * 1.9);
   if (a.ordered) {
-    let every = Math.max(1, Math.ceil((text * 1.6) / band));
-    const choose = () => a.full.map((_, i) => i).filter((i) => (n - 1 - i) % every === 0);
-    const label = (list: number[]) => list.map((i, k) => a.tick(i, k ? list[k - 1] : undefined));
-    let at = choose();
-    let shown = label(at);
-    // The newest is drawn further in where it would run out over the edge.
-    const moved = (k: number) => (k === shown.length - 1 ? Math.max(0, wide(shown[k], text) / 2 - band / 2) : 0);
-    while (at.length > 1 && shown.some((s, k) => k > 0 && (wide(s, text) + wide(shown[k - 1], text)) / 2 + text * 0.5 + moved(k) > band * every)) {
-      every++;
-      at = choose();
-      shown = label(at);
-    }
+    const flatly = namedPlaces(a, band, text, (s) => [s]);
+    // With the year under the month there is room for more of the names.
+    const folded = flatly.at.length < n ? namedPlaces(a, band, text, (s) => s.match(/^(\D+|\d\. kv\.|Q\d) (\d{4})$/)?.slice(1) ?? [s]) : flatly;
+    const { at, shown } = folded.at.length > flatly.at.length ? folded : flatly;
     return {
-      height: flat,
+      height: flat + (shown.some((s) => s.length > 1) ? line : 0),
       reach: 0,
       draw: (x, top, right) =>
-        at.map((i, k) => (
-          // The newest label must not run out over the edge.
-          <text key={i} x={Math.min(x(i), right - wide(shown[k], text) / 2)} y={top + text * 1.35} textAnchor="middle">
-            {shown[k]}
-          </text>
-        )),
+        at.map((i, k) => {
+          // The newest name must not run out over the edge.
+          const to = Math.min(x(i), right - widest(shown[k], text) / 2);
+          return (
+            <text key={i} x={to} y={top + text * 1.35} textAnchor="middle">
+              {shown[k].length === 1
+                ? shown[k][0]
+                : shown[k].map((part, l) => (
+                    <tspan key={l} x={to} dy={l ? line : 0}>
+                      {part}
+                    </tspan>
+                  ))}
+            </text>
+          );
+        }),
     };
   }
   const all = a.full.map((_, i) => a.tick(i));

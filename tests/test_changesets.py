@@ -392,6 +392,8 @@ class TestAPI:
         listed = client.get("/api/changesets?open=true").json()["changesets"]
         assert [c["id"] for c in listed] == [cs["id"]]
         assert "content" not in listed[0]["files"][0]
+        [lines] = client.get(f"/api/changesets/{cs['id']}").json()["changes"]
+        assert (lines["added"], lines["status"]) == (1, "M") and "+WHERE status = 'paid'" in lines["patch"]
 
         resp = client.post(f"/api/changesets/{cs['id']}/apply", json={})
         assert resp.status_code == 200, resp.text
@@ -659,3 +661,11 @@ def test_changes_cli(project):
     r = runner.invoke(app, ["changes", "apply", cs.id, "--project", str(project)])
     assert r.exit_code == 0, r.output
     assert "SUM(amount + 0)" in (project / "transform/gold/revenue.sql").read_text()
+
+    # A file names the change it came from, so the change is still found after it was applied.
+    listed = runner.invoke(app, ["changes", "list", "--project", str(project)]).output
+    assert cs.id in listed and "Nothing is waiting" in listed
+    waiting = create_change_set(project, [{"path": "transform/gold/revenue.sql", "content": GOLD}], source="t")
+    listed = runner.invoke(app, ["changes", "list", "--project", str(project)]).output
+    assert waiting.id in listed and cs.id not in listed
+    assert "1 more applied or discarded" in listed

@@ -354,6 +354,8 @@ def test_checks_hide_their_figures_from_someone_a_policy_limits(project, provide
         a = {"models": ["gold.revenue_by_customer_month"], "sources": [], "controls": [], "drill": None}
         conn = _get_shared_conn()
         assert shown_checks(conn, project, checks, a, viewer, "nb")[0]["detail"] == "Kari, 5"
+        twice = [*checks, {**checks[0], "id": "of_another_number"}]
+        assert shown_checks(conn, project, twice, a, viewer, "nb") == shown_checks(conn, project, checks, a, viewer, "nb")
         # On the source table only: the answer's model inherits it through its lineage.
         r = c.post("/api/masking/policies", json={
             "schema_name": "landing", "table_name": "demo_customer", "column_name": "name",

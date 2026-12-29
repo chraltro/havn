@@ -155,8 +155,23 @@ def value_text(v: float, locale: str, unit: str | None = None, digits: int | Non
     return text + ("" if unit == "%" and locale == "en" else "\u00a0") + unit if unit else text
 
 
-def axis_text(v: float, step: float, locale: str) -> str:
-    """A tick: short, and with decimals only where the step needs them."""
+def _sized(v: float, step: float, top: float, locale: str) -> str | None:
+    """A tick among others up to ``top``: all of an axis are in thousands, or all in millions, with the same number of decimals."""
+    at = min(4, math.floor(math.log10(top) / 3 + 1e-9))
+    size = 1000 ** at
+    digits = next((d for d in range(4) if abs(round(step / size * 10**d) - step / size * 10**d) < 1e-6), None)
+    if digits is None:
+        return None
+    return "0" if abs(v / size) < 1e-9 else _grouped(v / size, digits, locale) + _UNITS[locale][at]
+
+
+def axis_text(v: float, step: float, locale: str, whole: bool = False, top: float = 0) -> str:
+    """A tick: short, and with decimals only where the step needs them. ``whole`` writes thousands out. ``top`` is the
+    largest number on the axis, so that all of it is written one way."""
+    if not whole and step and top >= 1000:
+        return _sized(v, step, top, locale) or _grouped(v, 0, locale)
+    if whole and (abs(v) >= 1000 or step >= 1000):
+        return _grouped(v, 0, locale)
     if abs(v) >= 1000 or step >= 1000:
         return compact(v, locale)
     if abs(v) <= 1e-9 and step < 0.0001:
@@ -169,27 +184,88 @@ def axis_text(v: float, step: float, locale: str) -> str:
     return _grouped(v, digits if step else 3, locale, digits)
 
 
-def percent_text(v: float, locale: str) -> str:
+def percent_text(v: float, locale: str, among: list[float] | None = None) -> str:
+    """A share. The ones in ``among`` are read together with it, and all have a decimal where one of them needs it."""
+    digits = int(any(n and abs(n) < 0.1 and (abs(n) < 0.0005 or not _is_whole(round(n * 100, 1))) for n in (among or [v])))
     if 0 < v < 0.0005:
-        return "<" + percent_text(0.001, locale)
-    digits = 0 if not v or abs(v) >= 0.1 or _is_whole(round(v * 100, 1)) else 1
+        return "<" + _grouped(0.1, 1, locale) + ("\u00a0%" if locale == "nb" else "%")
     return _grouped(v * 100, digits, locale) + ("\u00a0%" if locale == "nb" else "%")
 
 
 _SIGNS = {"USD": "$", "EUR": "\u20ac", "GBP": "\u00a3"}
 
 
-def format_number(v: Any, style: str | None, decimals: Any, currency: str | None, locale: str) -> str:
-    """A number the way a widget asks for it: ``plain``, ``percent``, ``currency``, ``compact`` or ``auto``."""
+#: What one of the numbers stands for, and the decimals it has where nobody has chosen.
+DISPLAY_UNITS = {"thousands": (1e3, 0), "millions": (1e6, 1), "billions": (1e9, 1)}
+_IN_UNITS = {
+    "thousands": ("i tusen", "in thousands", re.compile(r"tusen|thousand|1[\s.,]?000|\bT(NOK|SEK|DKK|EUR|USD|GBP)\b|\btkr\b", re.IGNORECASE)),
+    "millions": ("i millioner", "in millions", re.compile(r"mill|\bM(NOK|SEK|DKK|EUR|USD|GBP)\b|\bmn\b", re.IGNORECASE)),
+    "billions": ("i milliarder", "in billions", re.compile(r"milliard|billion|\bmrd\b|\bbn\b", re.IGNORECASE)),
+}
+_PATTERN = re.compile(r"([#0][#0,]*)(?:\.([#0]*))?(,*)")
+
+
+def is_pattern(style: Any) -> bool:
+    """Whether a number format is a pattern somebody has written, such as ``#,##0.0``."""
+    return isinstance(style, str) and bool(re.search(r"[#0]", style))
+
+
+def units_note(cfg: dict, title: Any, locale: str) -> str | None:
+    """What a title has to add where the numbers are written in thousands and it does not say so itself."""
+    units = _IN_UNITS.get(str(cfg.get("displayUnits") or ""))
+    style = cfg.get("numberFormat") or cfg.get("kpiValueFormat")
+    if not units or style == "percent" or is_pattern(style) or units[2].search(str(title or "")):
+        return None
+    return units[0 if locale == "nb" else 1]
+
+
+def _patterned(v: float, pattern: str, locale: str) -> str:
+    """A number by a pattern as in a spreadsheet. A comma among the digits groups them, and each one after them divides by a thousand."""
+    above, _, below = pattern.partition(";")
+    below = below.partition(";")[0]
+    part = below if v < 0 and below else above
+    # What stands in quotes is text, also when there is a nought in it.
+    texts: list[str] = []
+
+    def kept(m: re.Match) -> str:
+        texts.append(m[1])
+        return f"\x01{chr(0xE000 + len(texts) - 1)}"
+
+    bare = re.sub(r'"([^"]*)"', kept, part)
+    found = _PATTERN.search(bare)
+    if not found:
+        return _grouped(v, 3, locale, 0)
+    whole, places = found[1], found[2] or ""
+    trailing = found[3] + ("" if places else whole[len(whole.rstrip(",")):])
+    n = v * (100 if "%" in bare else 1) / 1000 ** len(trailing)
+    text = _grouped(abs(n) if v < 0 and below else n, len(places), locale, places.count("0"))
+    if "," not in whole.rstrip(","):
+        text = text.replace("\u00a0" if locale == "nb" else ",", "")
+    first = re.search(r"\d+", text)
+    if first and len(first[0]) < whole.count("0") and first[0] == re.sub(r"[^\d].*", "", text.lstrip("-\u2212")):
+        text = text.replace(first[0], first[0].zfill(whole.count("0")), 1)
+    said = bare[:found.start()] + text + bare[found.end():]
+    return re.sub("\x01(.)", lambda m: texts[ord(m[1]) - 0xE000], said)
+
+
+def format_number(v: Any, style: str | None, decimals: Any, currency: str | None, locale: str, units: str | None = None) -> str:
+    """A number the way a widget asks for it: ``plain``, ``percent``, ``currency``, ``compact``, ``auto`` or a pattern."""
     n = number_in(v)
     if n is None:
         return "" if v is None else str(v)
+    if is_pattern(style):
+        return _patterned(n, str(style), locale)
+    if units in DISPLAY_UNITS and style != "percent":
+        size, usual = DISPLAY_UNITS[str(units)]
+        return format_number(n / size, style if style == "currency" else "plain", usual if number_in(decimals) is None else decimals, currency, locale)
     asked = number_in(decimals)
     digits = None if asked is None else max(0, min(20, int(asked)))
     if style == "percent":
         text = _grouped(n * 100, 1, locale, 0) if digits is None else _grouped(n * 100, digits, locale)
         return text + ("\u00a0%" if locale == "nb" else "%")
-    code = (currency or "USD").upper()
+    code = str(currency or "").upper()
+    if style == "currency" and not code:
+        return _grouped(n, digits if digits is not None else 0 if abs(n) >= 1000 else 2, locale)
     if style == "currency" and re.fullmatch(r"[A-Z]{3}", code):
         text = _grouped(n, digits if digits is not None else 0 if abs(n) >= 1000 else 2, locale)
         if locale == "nb":
@@ -207,17 +283,44 @@ def format_number(v: Any, style: str | None, decimals: Any, currency: str | None
 
 _MET = {">": operator.gt, "<": operator.lt, ">=": operator.ge, "<=": operator.le, "=": operator.eq}
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+RULE_COLOR = "#22c55e"
 
 
-def rule_color(rules: Any, value: Any, names: tuple[str, ...] = (), key: str = "color") -> str | None:
-    """The colour of the first rule ``value`` meets, in a column that goes by any of ``names``."""
+def rule_met(rules: Any, value: Any, names: tuple[str, ...] = ()) -> dict | None:
+    """The first rule ``value`` meets, in a column that goes by any of ``names``."""
     n = number_in(value)
     for r in rules if n is not None and isinstance(rules, list) else []:
         limit, met = number_in(r.get("value")), _MET.get(r.get("op") or "")
         if limit is not None and met and (not r.get("column") or r["column"] in names) and met(n, limit):
-            color = str(r.get(key) or "#22c55e")
-            return color if _COLOR.fullmatch(color) else None
+            return r
     return None
+
+
+#: What a number that is a share of something is called.
+SHARE = re.compile(r"%|(^|[_ ])(prosent|percent|pct)([_ ]|$)", re.IGNORECASE)
+
+
+def rule_color(rules: Any, value: Any) -> str | None:
+    """The colour of a number under the first rule it meets."""
+    rule = rule_met(rules, value)
+    color = str(rule.get("color") or RULE_COLOR) if rule else ""
+    return color if _COLOR.fullmatch(color) else None
+
+
+def cell_colors(rules: Any, value: Any, names: tuple[str, ...]) -> tuple[str | None, str] | None:
+    """The colour behind a number in a table and the number's own, as :file:`frontend/src/charts/rules.ts` gives them."""
+    rule = rule_met(rules, value, names)
+    if rule is None:
+        return None
+    behind = None if "bgColor" in rule and rule["bgColor"] is None else str(rule.get("bgColor") or RULE_COLOR)
+    behind, own = (c if c and _COLOR.fullmatch(c) else None for c in (behind, str(rule.get("color") or "")))
+    return (behind, own or (readable_on(behind) if behind else INK)) if behind or own else None
+
+
+def readable_on(color: str) -> str:
+    """Black or white, whichever is easier to read on ``color``."""
+    r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    return "#000000" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 else "#ffffff"
 
 
 def kpi_of(w: dict, locale: str = "en") -> dict | None:
@@ -245,22 +348,35 @@ def kpi_of(w: dict, locale: str = "en") -> dict | None:
             return "\u2013"
         if number_in(v) is None and (day := day_in(v)):
             return date_text(day, "hour" if day.hour or day.minute else "day", locale)
-        if answer and not style and digits is None and number_in(v) is not None:
+        if answer and not style and digits is None and not cfg.get("displayUnits") and number_in(v) is not None:
             unit = tile.get("unit")
             return value_text(number_in(v) or 0.0, locale) + (("" if unit == "%" and locale == "en" else "\u00a0") + unit if unit else "")
-        return format_number(v, style or "auto", digits, cfg.get("currency"), locale)
+        return format_number(v, style or "auto", digits, cfg.get("currency"), locale, cfg.get("displayUnits"))
 
     names = (cfg.get("_visual") or {}).get("columnDisplayNames") or {}
+    points = change = None
+    if now is not None and then is not None:
+        change = (now - then) / abs(then) * 100 if then else None
+        if style == "percent":
+            points = 100 * (now - then)
+        elif "%" in (tile.get("unit"), str(cfg.get("suffix") or "").strip()):
+            points = now - then
+        elif SHARE.search(f"{columns[about]} {names.get(columns[about]) or ''}"):
+            # 0.4 can be 40 % or 0.4 %. Nothing is said of how far it moved when the numbers do not show which.
+            points = now - then if max(abs(now), abs(then)) > 1 else None
+            change = change if points is not None else None
     return {
         "label": w.get("title") or names.get(columns[about]) or readable(columns[about]),
         "column": columns[about],
         "value": value,
         "display": f"{cfg.get('prefix') or ''}{said(value)}{cfg.get('suffix') or ''}",
-        "color": rule_color(cfg.get("kpiConditionalRules"), value),
+        "color": rule_color(cfg.get("kpiConditionalRules"), value) or (cfg.get("kpiColor") if _COLOR.fullmatch(str(cfg.get("kpiColor"))) else None),
         "subtitle": cfg.get("kpiSubtitle") or None,
         "comparison_column": (names.get(against) or readable(against)) if against else None,
         "comparison": before,
-        "delta_pct": (now - then) / abs(then) * 100 if now is not None and then else None,
+        "delta_pct": change,
+        # How far a percentage moved: 40.7 % to 34.5 % is 6.2 points down, and not 15 %.
+        "delta_points": points,
     }
 
 
@@ -314,14 +430,31 @@ def date_text(d: _dt.datetime, grain: str, locale: str, before: _dt.datetime | N
 
 
 _SAVED_DATES: dict[str, Callable[[_dt.datetime, str], str]] = {
-    "YYYY-MM-DD": lambda d, _: f"{d:%Y-%m-%d}",
     "MMM DD": lambda d, loc: f"{d.day}. {SHORT_MONTHS[loc][d.month - 1]}" if loc == "nb" else f"{d.day} {SHORT_MONTHS[loc][d.month - 1]}",
     "MMM YYYY": lambda d, loc: f"{SHORT_MONTHS[loc][d.month - 1]} {d.year}",
-    "DD/MM/YYYY": lambda d, _: f"{d:%d/%m/%Y}",
-    "MM/DD/YYYY": lambda d, _: f"{d:%m/%d/%Y}",
-    "YYYY": lambda d, _: str(d.year),
     "Q YYYY": lambda d, _: f"Q{(d.month - 1) // 3 + 1} {d.year}",
 }
+LONG_MONTHS = {
+    "nb": ("januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"),
+    "en": ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"),
+}
+_SPELLED: dict[str, Callable[[_dt.datetime, str], str]] = {
+    "YYYY": lambda d, _: str(d.year), "YY": lambda d, _: f"{d:%y}",
+    "MMMM": lambda d, loc: LONG_MONTHS[loc][d.month - 1], "MMM": lambda d, loc: SHORT_MONTHS[loc][d.month - 1].rstrip("."),
+    "MM": lambda d, _: f"{d:%m}", "M": lambda d, _: str(d.month), "DD": lambda d, _: f"{d:%d}", "D": lambda d, _: str(d.day),
+    "Q": lambda d, _: str((d.month - 1) // 3 + 1),
+}
+
+
+def date_writer(style: Any) -> Callable[[_dt.datetime, str], str] | None:
+    """How a date is written where somebody has chosen it: one of the ready ways, or one spelled out as DD.MM.YYYY."""
+    if not style or style == "auto":
+        return None
+
+    def write(d: _dt.datetime, locale: str) -> str:
+        return re.sub(r'"([^"]*)"|YYYY|YY|M{1,4}|DD?|Q', lambda m: m[1] if m[0].startswith('"') else _SPELLED[m[0]](d, locale), str(style))
+
+    return _SAVED_DATES.get(str(style)) or write
 
 
 def word(locale: str, name: str, **values: Any) -> str:
@@ -341,6 +474,17 @@ def mix(color: str, other: str, at: float) -> str:
     return "#" + "".join(f"{round(c + (t - c) * at):02x}" for c, t in zip(of(color), of(other)))
 
 
+def _slots(names: list[str], settled: Any) -> list[int]:
+    """Which colour in the row each name takes: its own from when the chart was saved, also when others are filtered away."""
+    kept = [str(n) for n in settled or []][:len(SERIES_COLORS)] if isinstance(settled, list) else []
+    out = {n: kept.index(n) for n in names if n in kept}
+    new = [n for n in names if n not in out]
+    away = set(range(len(kept))) if len(new) <= len(SERIES_COLORS) - len(kept) else set()
+    free = (i for i in range(len(names) + len(kept)) if i not in away and i not in out.values())
+    out.update(zip(new, list(free)))
+    return [out[n] for n in names]
+
+
 def colors_of(cfg: dict, names: list[str]) -> list[str]:
     """A colour for each name: the one the widget gives it, else the next of the palette."""
     from havn.engine.dashboards.look import on_paper
@@ -351,6 +495,7 @@ def colors_of(cfg: dict, names: list[str]) -> list[str]:
     usual = PALETTES.get(asked, SERIES_COLORS) if isinstance(asked, str) else SERIES_COLORS
     out: list[str | None] = [on_paper(own.get(str(name).lower())) for name in names]
     left = [i for i, c in enumerate(out) if c is None]
+    slot = _slots(names, cfg.get("colorNames"))
     if len(listed) == 1 and listed[0] and len(names) > 1:
         for at, i in enumerate(left):
             to = at / (len(left) - 1) * 0.9 - 0.4 if len(left) > 1 else 0
@@ -358,7 +503,7 @@ def colors_of(cfg: dict, names: list[str]) -> list[str]:
         return [str(c) for c in out]
     # A colour someone gave one of them is not also what another happens to have.
     taken = {c.lower() for c in out if c}
-    wanted = {i: (listed[i] if i < len(listed) else None) or (usual[i] if i < len(usual) else REST_COLOR) for i in left}
+    wanted = {i: (listed[slot[i]] if slot[i] < len(listed) else None) or (usual[slot[i]] if slot[i] < len(usual) else REST_COLOR) for i in left}
     free = [c for c in SERIES_COLORS if c.lower() not in taken | {w.lower() for w in wanted.values()}]
     for i, color in wanted.items():
         out[i] = (free.pop(0) if free else REST_COLOR) if color != REST_COLOR and color.lower() in taken else color
@@ -388,14 +533,16 @@ class Column:
     temporal: bool
 
 
-def columns_of(columns: list[str], rows: list[list]) -> list[Column]:
-    """What each column holds, from the first hundred rows."""
+def columns_of(columns: list[str], rows: list[list], read_as: dict | None = None) -> list[Column]:
+    """What each column holds, from the first hundred rows, or what somebody has said it is."""
     out = []
     for i in range(len(columns)):
         known = [r[i] for r in rows[:100] if r[i] is not None and r[i] != ""]
         most = len(known) * 0.7
-        temporal = bool(known) and sum(day_in(v) is not None for v in known) > most
-        numeric = bool(known) and not temporal and sum(number_in(v) is not None for v in known) > most
+        dates, numbers = sum(day_in(v) is not None for v in known), sum(number_in(v) is not None for v in known)
+        said = (read_as or {}).get(columns[i])
+        temporal = dates > (0 if said == "temporal" else most) and said not in ("category", "numeric")
+        numeric = not temporal and numbers > (0 if said == "numeric" else most) and said != "category"
         out.append(Column(i, numeric, temporal))
     return out
 
@@ -411,24 +558,44 @@ def plotted(cols: list[Column]) -> tuple[int, list[int]]:
     return 0, numeric[:1]
 
 
-def split_by(kind: str, columns: list[str], rows: list[list], encoding: dict | None) -> dict | None:
-    """The encoding with the column that names a series filled in, where the rows can only be read that way."""
+def place_of(columns: list[str], name: str | None) -> int:
+    """Where a named column stands. The query builder names a date column after how it is grouped: event_date_month."""
+    if not name:
+        return -1
+    return next((i for i, c in enumerate(columns) if c == name), next((i for i, c in enumerate(columns) if c.startswith(f"{name}_")), -1))
+
+
+def chosen_places(kind: str, columns: list[str], cols: list[Column], encoding: dict | None) -> tuple[int, list[int]] | None:
+    """The columns somebody has put on the axes of a chart without a series per name, or None where nobody has."""
+    x, y, size = (place_of(columns, (encoding or {}).get(role)) for role in ("x", "y", "size"))
+    if kind == "bubble" and max(x, y, size) >= 0:
+        left = [c.index for c in cols if c.numeric and c.index not in (x, y, size)]
+        along, up, area = (i if i >= 0 else left.pop(0) if left else -1 for i in (x, y, size))
+        return (along, [up, area]) if min(along, up, area) >= 0 else None
+    if x < 0 and y < 0:
+        return None
+    usual = plotted(cols)
+    along = x if x >= 0 else usual[0]
+    over = [y] if y >= 0 else [i for i in usual[1] if i != along]
+    return (along, over) if over and along not in over else None
+
+
+def split_by(kind: str, columns: list[str], rows: list[list], encoding: dict | None, read_as: dict | None = None, known: list | None = None) -> dict | None:
+    """The encoding with the column that names a series filled in, where the rows can only be read that way. The names in
+    ``known`` have been series here before, so a filter that leaves one of them does not make it something else."""
     given = None if kind in AS_THEY_ARE else encoding or None
     if (given or {}).get("color") or kind not in BY_NAME or len(columns) < 3:
         return given
-    cols, given_ = columns_of(columns, rows), given or {}
-
-    def at(name: str) -> int:
-        return columns.index(name) if name in columns else -1
-
-    x = at(given_["x"]) if given_.get("x") else plotted(cols)[0]
+    cols, given_ = columns_of(columns, rows, read_as), given or {}
+    x = place_of(columns, given_["x"]) if given_.get("x") else plotted(cols)[0]
     numbers = [c.index for c in cols if c.numeric and c.index != x]
-    y = at(given_["y"]) if given_.get("y") else numbers[0] if len(numbers) == 1 else -1
+    y = place_of(columns, given_["y"]) if given_.get("y") else numbers[0] if len(numbers) == 1 else -1
     names = [c.index for c in cols if not c.numeric and c.index not in (x, y)]
     if x < 0 or y < 0 or len(names) != 1 or cols[x].numeric:
         return given
     pairs = {(str(r[x]), str(r[names[0]] or "")) for r in rows}
-    if len({str(r[x]) for r in rows}) == len(rows) or len(pairs) < len(rows):
+    before = bool(known) and all(str(r[names[0]] or "") in (known or []) for r in rows)
+    if (len({str(r[x]) for r in rows}) == len(rows) and not before) or len(pairs) < len(rows):
         return given
     return {**given_, "x": columns[x], "y": columns[y], "color": columns[names[0]]}
 
@@ -437,18 +604,11 @@ def pivot(columns: list[str], rows: list[list], encoding: dict | None) -> tuple[
     """One column per value of the ``color`` column, or None when the encoding does not fit the result."""
     if not (encoding or {}).get("color"):
         return None
-
-    def find(name: str | None) -> int:
-        if not name:
-            return -1
-        # The query builder names a date column after how it is grouped: event_date_month.
-        return columns.index(name) if name in columns else next((i for i, c in enumerate(columns) if c.startswith(f"{name}_")), -1)
-
-    color = find(encoding["color"])
+    color = place_of(columns, encoding["color"])
     if color < 0:
         return None
-    x = find(encoding["x"]) if encoding.get("x") else next((i for i in range(len(columns)) if i != color), -1)
-    y = find(encoding["y"]) if encoding.get("y") else next((i for i in range(len(columns)) if i not in (color, x)), -1)
+    x = place_of(columns, encoding["x"]) if encoding.get("x") else next((i for i in range(len(columns)) if i != color), -1)
+    y = place_of(columns, encoding["y"]) if encoding.get("y") else next((i for i in range(len(columns)) if i not in (color, x)), -1)
     if x < 0 or y < 0:
         return None
     sizes: dict[str, float] = {}
@@ -494,7 +654,7 @@ def folded(kind: str, columns: list[str], rows: list[list], split: bool, cfg: di
     if not (most or places) or kind not in COUNTED or not rows:
         return columns, rows, None
     other, rest, word_ = word(locale, "other"), cfg.get("rest"), None
-    cols = columns_of(columns, rows)
+    cols = columns_of(columns, rows, (cfg.get("_visual") or {}).get("readAs"))
     x, drawn = (0, list(range(1, len(columns)))) if split else plotted(cols)
     if split and most and len(drawn) > most:
         kept = [drawn[i] for i in _largest([size([r[c] for r in rows]) for c in drawn], most)]
@@ -519,6 +679,17 @@ def readable(name: str) -> str:
     """Readable words for a column name: ``amount_ex_vat`` is "Amount ex vat"."""
     text = re.sub(r"[_\s]+", " ", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)).strip()
     return text[:1].upper() + text[1:]
+
+
+def without_order(names: list[str], rest: str | None = None) -> list[str]:
+    """Groups that carry a number to be sorted by ("1 Not yet due", "2 1–30 days") without it, as ``withoutOrder`` in charts/columns.ts."""
+    found = {n: re.match(r"(\d{1,2})[.):]?\s+(\S.*)$", n) for n in names if n != rest}
+    numbers = sorted(int(m[1]) for m in found.values() if m)
+    if len(numbers) < max(3, len(found)) or numbers[0] > 1 or numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+        return names
+    if len({m[2] for m in found.values() if m}) < len(found):
+        return names
+    return [m[2] if (m := found.get(n)) else n for n in names]
 
 
 @dataclass
@@ -555,27 +726,40 @@ class Input:
     def value(self, v: float) -> str:
         style = self.cfg.get("numberFormat")
         digits = self.cfg.get("decimalPrecision")
-        if style in (None, "", "auto") and digits is None:
+        if style in (None, "", "auto") and digits is None and not self.units:
             return value_text(v, self.locale)
-        return format_number(v, "plain" if style in (None, "", "auto") else style, digits, self.cfg.get("currency"), self.locale)
+        return format_number(v, "plain" if style in (None, "", "auto") else style, digits, self.cfg.get("currency"), self.locale, self.units)
+
+    @property
+    def units(self) -> str | None:
+        """What one of the numbers stands for, where they are written in thousands or more."""
+        units, style = self.cfg.get("displayUnits"), self.cfg.get("numberFormat")
+        return units if units in DISPLAY_UNITS and style != "percent" and not is_pattern(style) else None
 
     def value_of(self, s: Series, digits: int | None = None) -> Callable[[float], str]:
         """How a number of ``s`` is written: a percentage stays one, whatever is chosen for the amounts beside it."""
         chosen = self.cfg.get("decimalPrecision")
-        if s.unit == "%" or (s.unit and self.cfg.get("numberFormat") in (None, "", "auto")):
+        if s.unit == "%" or (s.unit and self.cfg.get("numberFormat") in (None, "", "auto") and not self.units):
             return lambda v: value_text(v, self.locale, s.unit, digits if chosen is None else int(chosen))
         return self.value
 
-    def tick(self, v: float, step: float = 0) -> str:
+    def tick(self, v: float, step: float = 0, top: float = 0) -> str:
         style = self.cfg.get("numberFormat")
+        if self.units:
+            size = DISPLAY_UNITS[self.units][0]
+            return axis_text(v / size, step / size, self.locale, True)
         if style in (None, "", "auto", "currency", "compact"):
-            return axis_text(v, step, self.locale)
+            return axis_text(v, step, self.locale, top=top)
         return self.value(v)
+
+    def labelled(self, s: Series) -> bool:
+        """Whether the numbers of ``s`` are written on it: all of them, or those somebody has picked."""
+        return not self.cfg.get("labelSeries") or s.name in self.cfg["labelSeries"]
 
     @property
     def text(self) -> float:
         """Points of the text of a chart."""
-        return {"small": 7.0, "large": 9.5}.get(self.cfg.get("textSize") or "", 8.0)
+        return {"small": 7.0, "large": 9.5, "huge": 12.0}.get(self.cfg.get("textSize") or "", 8.0)
 
     @property
     def beside(self) -> int:
@@ -595,11 +779,12 @@ class Input:
         cells = [r[column] for r in (self.rows if rows is None else rows)]
         days = [day_in(v) for v in cells]
         if self.cols[column].temporal:
-            saved = _SAVED_DATES.get(self.cfg.get("dateFormat") or "")
+            saved = date_writer(self.cfg.get("dateFormat"))
             grain = self.grain if self.grain and column == self.x else grain_of([d for d in days if d])
             return [(saved(d, self.locale) if saved else date_text(d, grain, self.locale)) if d else str(v if v is not None else word(self.locale, "none"))
                     for d, v in zip(days, cells)]
-        return [word(self.locale, "none") if v is None or v == "" else str(v) for v in cells]
+        shown = without_order([str(v) for v in cells if v is not None and v != ""], self.cfg.get("_rest"))
+        return [word(self.locale, "none") if v is None or v == "" else shown.pop(0) for v in cells]
 
     def series(self, columns: list[int] | None = None) -> list[Series]:
         columns = self.y if columns is None else columns
@@ -628,13 +813,19 @@ def read(w: dict, locale: str = "en") -> Input | None:
         return None
     cfg = dict(w.get("config") or {})
     tile = w.get("tile") or {}
+    # Said in the box at a mark, and not drawn. Paper has no such box.
+    tips = {str(c) for c in cfg.get("tipColumns") or []}
+    kept = [i for i, c in enumerate(columns) if c not in tips]
+    if 1 < len(kept) < len(columns):
+        columns, rows = [columns[i] for i in kept], [[r[i] for i in kept] for r in rows]
     kind = str(w.get("chart_type") or "bar").lower()
     kind = OLDER.get(kind, kind)
     kind = kind if kind in DRAW else "bar"
     about = [dict(s) for s in tile.get("series") or []]
     if about and kind in OF_ONE and (len({s.get("panel") for s in about}) > 1 or any(s.get("axis") for s in about)):
         columns, rows, about = columns[:2], [r[:2] for r in rows], about[:1]
-    turned = None if about else pivot(columns, rows, split_by(kind, columns, rows, cfg.get("columnEncoding")))
+    read_as = (cfg.get("_visual") or {}).get("readAs")
+    turned = None if about else pivot(columns, rows, split_by(kind, columns, rows, cfg.get("columnEncoding"), read_as, cfg.get("colorNames")))
     if turned:
         columns, rows = turned
     rest = tile.get("rest")
@@ -652,14 +843,20 @@ def read(w: dict, locale: str = "en") -> Input | None:
         own = {str(k).lower(): v for k, v in cfg["seriesColors"].items()}
         cfg["seriesColors"][rest] = next((own[k] for k in (rest.lower(), "other", "andre") if own.get(k)), REST_COLOR)
     cfg["_rest"] = rest
+    cfg["_by_name"] = bool(turned)
     cfg["_settled"] = bool((tile.get("chosen") or {}).get("rows") or (not about and cfg.get("rows")))
-    cfg["comboBarColumns"] = [called.get(str(c).lower(), c) for c in cfg.get("comboBarColumns") or []]
+    for key in ("comboBarColumns", "rightColumns", "labelSeries"):
+        cfg[key] = [called.get(str(c).lower(), c) for c in cfg.get(key) or []]
     for s in about:
         s["name"] = called.get(str(s.get("name")).lower(), s.get("name"))
-    cols = columns_of(columns, rows)
+    cols = columns_of(columns, rows, read_as)
     if not any(c.numeric for c in cols):
         return None
-    x, y = (0, list(range(1, len(columns)))) if about or turned else plotted(cols)
+    for c in cols:
+        whole = [] if c.numeric or c.temporal else [str(r[c.index]) for r in rows if r[c.index] is not None and r[c.index] != ""]
+        own = {str(k).lower(): v for k, v in cfg["seriesColors"].items()}
+        cfg["seriesColors"].update({n: own[w.lower()] for n, w in zip(without_order(whole, rest), whole) if n != w and w.lower() in own})
+    x, y = (0, list(range(1, len(columns)))) if about or turned else chosen_places(kind, columns, cols, cfg.get("columnEncoding")) or plotted(cols)
     if not y or (len(columns) < 2 and kind not in ("histogram", "gauge", "progress", "bullet", "boxplot")):
         return None
     if kind == "scatter" and not (turned or about):
@@ -792,7 +989,7 @@ def _values(ax: Any, c: Input, held: list[float], *, zero: bool = True, lying: b
     span = ends[1] - ends[0]
     axis, limits = (ax.xaxis, ax.set_xlim) if lying else (ax.yaxis, ax.set_ylim)
     limits(ends[0] - (room * span if min([*held, 0]) < 0 and start is None else 0), ends[1] + (room * span if end is None else 0))
-    axis.set_ticks(ticks, [percent_text(v / 100, c.locale) if percent else c.tick(v, step) for v in ticks])
+    axis.set_ticks(ticks, [percent_text(v / 100, c.locale) if percent else c.tick(v, step, max(map(abs, ticks))) for v in ticks])
     if cfg.get("showGridlines") is not False:
         dash = {"dashed": (0, (4, 3)), "dotted": (0, (1, 3))}.get(str(cfg.get("gridlineStyle")), "-")
         ax.grid(axis="x" if lying else "y", color=on_paper(cfg.get("gridlineColor")) or GRID, linewidth=0.8, linestyle=dash)
@@ -817,7 +1014,7 @@ def _values(ax: Any, c: Input, held: list[float], *, zero: bool = True, lying: b
 
 def _coin(c: Input) -> str | None:
     """The currency someone chose for the numbers. The ticks leave it out, so the title of the axis says it."""
-    return str(c.cfg.get("currency") or "USD") if c.cfg.get("numberFormat") == "currency" else None
+    return str(c.cfg.get("currency") or "") or None if c.cfg.get("numberFormat") == "currency" else None
 
 
 def _named(c: Input, name: str) -> str:
@@ -848,7 +1045,7 @@ def _places(ax: Any, c: Input, n: int, column: int | None = None, extra: list[st
         ax.set_xticks([])
         return
     days = [day_in(v) for v in cells]
-    dated = c.cols[column].temporal and all(days) and not _SAVED_DATES.get(c.cfg.get("dateFormat") or "")
+    dated = c.cols[column].temporal and all(days) and not date_writer(c.cfg.get("dateFormat"))
     each = c.text * 0.56 / 72
     if dated:
         grain = c.grain if c.grain and column == c.x else grain_of([d for d in days if d])
@@ -886,6 +1083,17 @@ def _key(ax: Any, c: Input, series: list[Series], lines: set[str] | None = None)
         rest = [Series(word(c.locale, "other"), [])]
     marks = [Line2D([], [], color=s.color, linewidth=2.5, label=_cut(s.name, 28)) if s.name in drawn else Patch(color=s.color, label=_cut(s.name, 28)) for s in [*named, *rest]]
     per = max(1, int(c.size[0] / (max(len(_cut(s.name, 28)) for s in [*named, *rest]) * c.text * 0.56 / 72 + 0.45)))
+    at = c.cfg.get("legendPosition")
+    if at in ("left", "right"):
+        # Past the numbers on the axis, which are as wide as they are.
+        ax.legend(handles=marks, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="center left" if at == "right" else "center right",
+                  bbox_to_anchor=(1.02, 0.5) if at == "right" else (-(6 * c.text * 0.56 / 72 + 0.1) / c.size[0], 0.5), handlelength=1.1, handleheight=0.9, borderaxespad=0.1)
+        return
+    if at == "bottom":
+        foot = (c.text * (3.6 if c.cfg.get("xAxisLabel") else 2.2) / 72) / c.size[1]
+        ax.legend(handles=marks, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="upper left", bbox_to_anchor=(-0.02, -foot),
+                  ncol=min(per, len(marks)), handlelength=1.1, handleheight=0.9, columnspacing=1.2, borderaxespad=0.1)
+        return
     ax.legend(handles=marks, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="lower left", bbox_to_anchor=(-0.02, 1.0),
               ncol=min(per, len(marks)), handlelength=1.1, handleheight=0.9, columnspacing=1.2, borderaxespad=0.1)
 
@@ -931,7 +1139,7 @@ def _label(c: Input, series: list[Series], s: Series, i: int, said: Callable[[fl
 
 def _write(ax: Any, c: Input, places: list[float], series: list[Series], s: Series, width: float, n: int, columns: bool = False) -> None:
     """The numbers over the marks, or inside columns wide enough for them: across where they fit, else upright."""
-    if not c.cfg.get("showDataLabels"):
+    if not c.cfg.get("showDataLabels") or not c.labelled(s):
         return
     values = s.values
     said = [_label(c, series, s, i, c.value_of(s)) for i in range(len(values))]
@@ -962,11 +1170,16 @@ def _write(ax: Any, c: Input, places: list[float], series: list[Series], s: Seri
 
 
 def _bars(ax: Any, c: Input, series: list[Series], n: int) -> None:
+    from havn.engine.dashboards.look import on_paper
+
     whole = min(0.76, 0.16 * n)
     width = whole / len(series)
+    given = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()} if len(series) == 1 and not c.cfg.get("_by_name") else {}
     for i, s in enumerate(series):
+        # One that stands out among columns of one colour.
+        colors = [on_paper(given.get(t.lower())) or s.color for t in c.names(c.x)[:n]] if given else s.color
         at = [x - whole / 2 + width * (i + 0.5) for x in range(n)]
-        ax.bar(at, _holes(s.values), width=width * (0.92 if len(series) > 1 else 1), color=s.color, zorder=2)
+        ax.bar(at, _holes(s.values), width=width * (0.92 if len(series) > 1 else 1), color=colors, zorder=2)
         _write(ax, c, at, series, s, width, n, columns=True)
 
 
@@ -990,6 +1203,10 @@ def _plain(kind: str) -> Callable[[Any, Input], None]:
         series = c.series()
         if c.about and (len({s.panel for s in series}) > 1 or any(s.right for s in series)):
             _panels(ax, c, series, kind if kind in ("line", "area") else None)
+            return
+        if kind == "line" and _to_the_right(c, series, series):
+            _known(series)
+            _panels(ax, c, series, kind)
             return
         known = _known(series)
         line = kind != "bar" or (bool(c.grain) and len(c.rows) > MOST_COLUMNS)
@@ -1025,7 +1242,7 @@ def _stacks(kind: str) -> Callable[[Any, Input], None]:
             else:
                 thick = min(0.72, 0.16 * n)
                 ax.bar(range(n), size, bottom=base, width=thick, color=s.color, edgecolor=SURFACE, linewidth=0.8, zorder=2)
-                if c.cfg.get("showDataLabels"):
+                if c.cfg.get("showDataLabels") and c.labelled(s):
                     _inside(ax, c, series, s, size, base, top, thick, n, whole)
             for i, v in enumerate(size):
                 if v < 0:
@@ -1102,6 +1319,17 @@ def _panels(ax: Any, c: Input, series: list[Series], only: str | None = None, ar
     _key(boxes[0], c, series, {s.name for s in series if s.line})
 
 
+def _to_the_right(c: Input, series: list[Series], lines: list[Series]) -> bool:
+    """Gives the lines someone has asked for a scale of their own on the right, if there is anything left to read on the left."""
+    asked = [s for s in lines if not c.about and s.name in (c.cfg.get("rightColumns") or [])]
+    if not asked or len(asked) == len(series):
+        return False
+    for s in series:
+        s.right = s in asked
+        s.unit = "%" if "%" in s.name else s.unit
+    return True
+
+
 def _combo(ax: Any, c: Input) -> None:
     numeric = [i for i in c.numeric if i != c.x]
     if len(numeric) < 2:
@@ -1121,6 +1349,9 @@ def _combo(ax: Any, c: Input) -> None:
     for s in series:
         s.line = s in lines
         s.panel = int(s in lines and big > small * 4)
+    if _to_the_right(c, series, lines):
+        for s in series:
+            s.panel = 0
     _panels(ax, c, series)
 
 
@@ -1128,7 +1359,8 @@ def _lying(ax: Any, c: Input) -> None:
     series, beside = c.series(), []
     # A percentage has no length next to an amount: the amounts are the bars, and the rest stands after them in grey.
     if len({s.panel for s in series}) > 1 or any(s.right for s in series):
-        series, beside = series[:1], series[1:]
+        # Five more numbers after every name are a table, which the answer has.
+        series, beside = series[:1], series[1:2] if len(series) > 5 else series[1:]
         said = word(c.locale, "beside", first=c.columns[c.y[0]], others=", ".join(s.name for s in beside))
         ax.set_title(said, fontsize=c.text, color=INK_SECONDARY, loc="left", pad=4)
     _known(series)
@@ -1136,6 +1368,8 @@ def _lying(ax: Any, c: Input) -> None:
     known = _known(series)
     names = c.names(c.x)[:n]
     one = len(series) == 1
+    # One number per name is written at its bar, and then there is no need for an axis.
+    bare = one and c.cfg.get("showDataLabels") is not False
     _style(ax, c, lying=True)
     whole = 0.68 if one else 0.8
     thick = whole / len(series)
@@ -1145,7 +1379,7 @@ def _lying(ax: Any, c: Input) -> None:
     for i, s in enumerate(series):
         colors = [on_paper(own.get(t.lower())) or s.color for t in names] if one else s.color
         ax.barh([y - whole / 2 + thick * (i + 0.5) for y in range(n)], [v or 0 for v in s.values], height=thick * (1 if one else 0.9), color=colors, zorder=2)
-    if one:
+    if bare:
         plain = c.cfg.get("numberFormat") in (None, "", "auto") and c.cfg.get("decimalPrecision") is None
         unit, digits = "%" if series[0].unit == "%" else None, decimals(series[0].values)
         said = ["\u2013" if v is None else value_text(v, c.locale, unit, digits) if plain else (c.value_of(series[0]) if unit else c.value)(v) for v in series[0].values]
@@ -1185,7 +1419,7 @@ def _lying(ax: Any, c: Input) -> None:
     if min(known) < 0:
         ax.spines["left"].set_visible(False)
         ax.axvline(0, color="#8a8984", linewidth=0.9)
-    _titles(ax, c, None, None if one else _coin(c))
+    _titles(ax, c, None, None if bare else _coin(c))
     _key(ax, c, series)
 
 
@@ -1198,24 +1432,30 @@ def _waterfall(ax: Any, c: Input) -> None:
     label, value = c.one()
     own = [number_in(r[value]) or 0.0 for r in c.rows]
     names = c.names(label)
-    last, before = own[-1], sum(own[:-1])
-    summed = len(own) > 1 and (bool(_TOTAL.match(names[-1].strip())) or abs(last - before) <= abs(before) * 0.005)
+    marked = {str(b) for b in c.cfg.get("totalBars") or []}
+    total = [len(own) > 1 and (str(r[label]) in marked or (i in (0, len(own) - 1) and bool(_TOTAL.match(names[i].strip()))))
+             for i, r in enumerate(c.rows)]
+    last, before = own[-1], 0.0
+    for v, stands in zip(own[:-1], total):
+        before = v if stands else before + v
+    summed = len(own) > 1 and (total[-1] or abs(last - before) <= abs(before) * 0.005)
     values = own if summed else [*own, before + last]
     extra = [] if summed else [word(c.locale, "total")]
     n, at, steps = len(values), 0.0, []
+    stands = [i == n - 1 or total[i] for i in range(n)]
     for i, v in enumerate(values):
-        steps.append((0.0, v) if i == n - 1 else (at, at + v))
-        at += v
-    colors = [TOTAL_COLOR if i == n - 1 else SERIES_COLORS[1] if v < 0 else SERIES_COLORS[0] for i, v in enumerate(values)]
+        steps.append((0.0, v) if stands[i] else (at, at + v))
+        at = steps[-1][1]
+    colors = [TOTAL_COLOR if stands[i] else SERIES_COLORS[1] if v < 0 else SERIES_COLORS[0] for i, v in enumerate(values)]
     given = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()}
     colors = [on_paper(given.get(t.lower())) or color for t, color in zip([*names, *extra], colors)]
     _style(ax, c)
     ax.bar(range(n), [b - a for a, b in steps], bottom=[a for a, _ in steps], width=0.7, color=colors, zorder=2)
     for i in range(n - 1):
         ax.plot([i - 0.35, i + 1.35], [steps[i][1]] * 2, color="#8a8984", linewidth=0.7, zorder=1.7)
-    said = [("+" if i < n - 1 and v > 0 else "") + c.value(v) for i, v in enumerate(values)]
+    said = [("+" if not stands[i] and v > 0 else "") + c.value(v) for i, v in enumerate(values)]
     if max(len(t) for t in said) * c.text * 0.56 / 72 > c.size[0] / n:
-        said = [("+" if i < n - 1 and v > 0 else "") + c.tick(v) for i, v in enumerate(values)]
+        said = [("+" if not stands[i] and v > 0 else "") + c.tick(v) for i, v in enumerate(values)]
     if max(len(t) for t in said) * c.text * 0.56 / 72 < c.size[0] / n:
         for i, t in enumerate(said):
             ax.annotate(t, (i, max(steps[i])), xytext=(0, 2), textcoords="offset points", ha="center", va="bottom", fontsize=c.text, color=INK, zorder=6)
@@ -1239,7 +1479,7 @@ def _histogram(ax: Any, c: Input) -> None:
     ax.bar(range(len(count)), count, width=0.96, align="edge", color=colors_of(c.cfg, [c.columns[column]])[0], zorder=2)
     _values(ax, c, [float(n) for n in count], settings=False)
     ax.set_yticks([v for v in ax.get_yticks() if float(v).is_integer()], [_grouped(v, 0, c.locale) for v in ax.get_yticks() if float(v).is_integer()])
-    labels = [c.tick(v, step) for v in edges]
+    labels = [c.tick(v, step, max(map(abs, edges))) for v in edges]
     every = max(1, math.ceil((max(len(t) for t in labels) + 2) * c.text * 0.56 / 72 * len(count) / c.size[0]))
     ax.set_xticks(range(0, len(edges), every), labels[::every])
     ax.set_xlim(-0.1, len(count) + 0.1)
@@ -1331,7 +1571,7 @@ def _plane(ax: Any, c: Input, dots: list[tuple[float, float]], up: str, column: 
     ticks = nice_steps(low, high, 5)
     pad = (ticks[-1] - ticks[0]) * 0.03
     ax.set_xlim(ticks[0] - pad, ticks[-1] + pad)
-    ax.set_xticks([] if c.cfg.get("hideXLabels") else ticks, [] if c.cfg.get("hideXLabels") else [c.tick(v, ticks[1] - ticks[0]) for v in ticks])
+    ax.set_xticks([] if c.cfg.get("hideXLabels") else ticks, [] if c.cfg.get("hideXLabels") else [c.tick(v, ticks[1] - ticks[0], max(map(abs, ticks))) for v in ticks])
     if c.cfg.get("showGridlines") is not False:
         ax.grid(axis="x", color=GRID, linewidth=0.8)
     _titles(ax, c, up and _named(c, up), _named(c, c.columns[c.x if column is None else column]))
@@ -1346,7 +1586,7 @@ def _bubble(ax: Any, c: Input) -> None:
         c.x, c.y = c.numeric[0], [c.numeric[1]]
         _scatter(ax, c)
         return
-    xi, yi, si = c.numeric[:3]
+    xi, yi, si = (c.x, *c.y) if len(c.y) == 2 and len({c.x, *c.y} & set(c.numeric)) == 3 else c.numeric[:3]
     label = c.other[0] if c.other else c.numeric[3] if len(c.numeric) > 3 else None
     names = c.names(label) if label is not None else [""] * len(c.rows)
     own = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()}
@@ -1416,10 +1656,11 @@ def _pie(hole: bool) -> Callable[[Any, Input], None]:
             if color == REST_COLOR and parts[i][0] != c.cfg.get("_rest"):
                 colors[i], past = mix(SERIES_COLORS[past % len(SERIES_COLORS)], SURFACE, 0.5), past + 1
         total = sum(v for _, v in parts)
+        shares = [v / total for _, v in parts]
         style = c.cfg.get("dataLabelFormat")
 
         def said(v: float) -> str:
-            share = percent_text(v / total, c.locale)
+            share = percent_text(v / total, c.locale, shares)
             return c.value(v) if style == "value" else share if style == "percent" else f"{c.value(v)} ({share})"
 
         wedges, *_ = ax.pie([v for _, v in parts], colors=colors, startangle=90, counterclock=False, center=(0, 0), radius=1,
@@ -1435,7 +1676,7 @@ def _pie(hole: bool) -> Callable[[Any, Input], None]:
             for (_, v), color in zip(parts, colors):
                 turn, at = (at + v / total / 2) * 2 * math.pi, at + v / total
                 if v / total > 0.05:
-                    ax.text(math.sin(turn) * (0.82 if hole else 0.68), math.cos(turn) * (0.82 if hole else 0.68), percent_text(v / total, c.locale) if hole else said(v),
+                    ax.text(math.sin(turn) * (0.82 if hole else 0.68), math.cos(turn) * (0.82 if hole else 0.68), percent_text(v / total, c.locale, shares) if hole else said(v),
                             ha="center", va="center", fontsize=c.text - 0.5, color=ink_on(color))
         if hole:
             ax.text(0, 0.04, c.tick(total), ha="center", va="center", fontsize=c.text + 5, fontweight="bold", color=INK)
@@ -1523,7 +1764,8 @@ def _funnel(ax: Any, c: Input) -> None:
         fits = len(said[i]) * c.text * 0.6 / 72 < v / most * c.size[0] * 0.8
         ax.text(0 if fits else v / most / 2 + 0.02, i, said[i], ha="center" if fits else "left", va="center", fontsize=c.text, fontweight="bold",
                 color=ink_on(fill) if fits else INK, zorder=5)
-    shares = [percent_text(v / parts[0][1], c.locale) for _, v in parts]
+    of_first = [v / parts[0][1] for _, v in parts]
+    shares = [percent_text(v, c.locale, of_first) for v in of_first]
     beside = min(0.45, max(map(len, shares)) * c.text * 0.58 / 72 / c.size[0] + 0.03)
     for i, t in enumerate(shares):
         ax.annotate(t, (1, i), xycoords=("axes fraction", "data"), ha="right", va="center", fontsize=c.text, color=INK_SECONDARY)

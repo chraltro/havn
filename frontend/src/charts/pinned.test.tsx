@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import SavedChart from "./SavedChart";
-import { ChartActions, placeOf } from "./Card";
+import Card, { ChartActions, placeOf } from "./Card";
 import type { ChartConfig, Row } from "./types";
 
 const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
@@ -21,6 +21,27 @@ const press = (steps: number) => {
 };
 
 describe("a mark that was pressed", () => {
+  it("lets go of a card when the page is moved away from it, but not of one opened from the keyboard", () => {
+    let top = 100;
+    const at = () => ({ x: 50, y: top, top, bottom: top + 10, left: 40, right: 60 }) as never;
+    const onClose = vi.fn();
+    const owner = { current: document.body };
+    const props = { stop: { title: "Oslo", lines: [] } as never, at, owner, locale: "nb" as const, onClose };
+    const { unmount } = render(<Card {...props} focus={false} />);
+    top = 60;
+    fireEvent.scroll(window);
+    expect(onClose).not.toHaveBeenCalled();
+    top = 20;
+    fireEvent.scroll(window);
+    expect(onClose).toHaveBeenCalled();
+    unmount();
+    onClose.mockClear();
+    render(<Card {...props} focus />);
+    top = 300;
+    fireEvent.scroll(window);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it.each(["donut", "pie", "treemap", "bar", "funnel"])("keeps its name and its number on a %s until something else is pressed", (type) => {
     show(type);
     press(1);

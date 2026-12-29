@@ -1,10 +1,12 @@
 import React from "react";
+import Elapsed from "../Elapsed";
 import SortableTable from "../SortableTable";
+import { session } from "./session";
 import { DEFAULT_LIMIT } from "./sqlText";
 import { st } from "./styles";
 import { formatElapsed } from "./format";
 
-export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, runQuery, maskedColumns }) {
+export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, runQuery }) {
   return (
     <div className="havn-query-results" style={queryRunning ? { ...st.results, ...st.resultsStale } : st.results} aria-busy={queryRunning}>
       <div style={st.resultsHeader}>
@@ -41,12 +43,12 @@ export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, r
             </span>
           )
         )}
-        {queryRunning && <span style={st.resultsRunning}>Running query…</span>}
+        {queryRunning && <span style={st.resultsRunning}>Running query… {session.running && <Elapsed since={session.running.since} />}</span>}
       </div>
       <div style={st.resultsBody}>
         {/* Keyed per result: sort, filters and pinned columns belong to
             the result they were set on, not to the next query's columns. */}
-        <SortableTable key={runSeq} fill columns={results.columns} rows={results.rows} columnTypes={results.column_types} maskedColumns={maskedColumns} />
+        <SortableTable key={runSeq} fill columns={results.columns} rows={results.rows} columnTypes={results.column_types} hiddenColumns={results.masked} />
       </div>
     </div>
   );

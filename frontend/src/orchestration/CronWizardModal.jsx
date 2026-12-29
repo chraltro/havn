@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import FocusTrap from "../FocusTrap";
-import { isIntervalSchedule, describeCron, nextRunsForSchedule, parseCron } from "./cron";
+import { afterWhich, isIntervalSchedule, isValidSchedule, describeCron, nextRunsForSchedule } from "./cron";
 import { s } from "./styles";
-import { CommonTab, IntervalTab, FieldTab, DomTab, MonthTab, DowTab, AdvancedTab } from "./CronWizardTabs";
+import { AfterTab, CommonTab, IntervalTab, FieldTab, DomTab, MonthTab, DowTab, AdvancedTab } from "./CronWizardTabs";
 import { formatAbsolute, MID_DOT, formatIn } from "./format";
 
 /* ------------------------------------------------------------------ */
@@ -12,6 +12,7 @@ import { formatAbsolute, MID_DOT, formatIn } from "./format";
 const CRON_TABS = [
   { id: "common",   label: "Common" },
   { id: "interval", label: "Every N" },
+  { id: "after",    label: "After a job" },
   { id: "minute",   label: "Minutes" },
   { id: "hour",     label: "Hours" },
   { id: "dom",      label: "Day of Month" },
@@ -20,19 +21,20 @@ const CRON_TABS = [
   { id: "advanced", label: "Advanced" },
 ];
 
-export function CronWizardModal({ initial, onCancel, onSave }) {
+export function CronWizardModal({ initial, jobs = [], onCancel, onSave }) {
   const initialIsInterval = isIntervalSchedule(initial || "");
-  // `parts` holds the 5-field cron state; `intervalExpr` holds the interval
-  // string when the wizard is in interval mode. Exactly one of them is
+  const initialIsAfter = !!afterWhich(initial);
+  // `parts` holds the 5-field cron state; `intervalExpr` holds what is not
+  // cron: an interval, or the job this one starts after. Exactly one of them is
   // "active" depending on the active tab / mode.
   const [parts, setParts] = useState(() => {
-    if (initialIsInterval) return ["*", "*", "*", "*", "*"];
+    if (initialIsInterval || initialIsAfter) return ["*", "*", "*", "*", "*"];
     const t = (initial || "").trim().split(/\s+/);
     if (t.length === 5) return t;
     return ["*", "*", "*", "*", "*"];
   });
-  const [intervalExpr, setIntervalExpr] = useState(() => initialIsInterval ? initial : "");
-  const [activeTab, setActiveTab] = useState(initialIsInterval ? "interval" : "common");
+  const [intervalExpr, setIntervalExpr] = useState(() => initialIsInterval || initialIsAfter ? initial : "");
+  const [activeTab, setActiveTab] = useState(initialIsAfter ? "after" : initialIsInterval ? "interval" : "common");
 
   // Close on Escape, matching the backdrop-click dismiss.
   useEffect(() => {
@@ -42,7 +44,8 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
   }, [onCancel]);
 
   // Final expression: interval mode wins whenever intervalExpr is set
-  const expr = intervalExpr || parts.join(" ");
+  // On these two pages the five fields are not shown, so they must not be what is saved.
+  const expr = intervalExpr || (activeTab === "after" || activeTab === "interval" ? "" : parts.join(" "));
   const description = useMemo(() => describeCron(expr), [expr]);
   const upcoming = useMemo(() => nextRunsForSchedule(expr, 5), [expr]);
 
@@ -92,6 +95,7 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
         <div style={s.cronBody}>
           {activeTab === "common"   && <CommonTab    parts={parts} setParts={setPartsAndClearInterval} />}
           {activeTab === "interval" && <IntervalTab  intervalExpr={intervalExpr} setIntervalExpr={setIntervalExpr} />}
+          {activeTab === "after"    && <AfterTab     jobs={jobs} afterExpr={intervalExpr} setAfterExpr={setIntervalExpr} />}
           {activeTab === "minute"   && <FieldTab     idx={0} label="Minutes"      min={0} max={59} parts={parts} setField={setField} />}
           {activeTab === "hour"     && <FieldTab     idx={1} label="Hours"        min={0} max={23} parts={parts} setField={setField} />}
           {activeTab === "dom"      && <DomTab       parts={parts} setParts={setPartsAndClearInterval} />}
@@ -103,8 +107,8 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
         {/* Preview footer */}
         <div className="havn-one-col" style={s.cronPreview}>
           <div style={s.cronExprBox}>
-            <code style={s.cronExprCode}>{expr}</code>
-            <span style={s.cronExprDesc}>{description}</span>
+            {expr && <code style={s.cronExprCode}>{expr}</code>}
+            <span style={s.cronExprDesc}>{expr ? description : "Nothing chosen yet"}</span>
           </div>
           <div style={s.cronNextRuns}>
             <div style={{ fontSize: 11, textTransform: "uppercase", color: "var(--havn-text-dim)", letterSpacing: "0.3px", marginBottom: 4 }}>
@@ -112,7 +116,7 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
             </div>
             {upcoming.length === 0 ? (
               <div style={{ fontSize: 12, color: "var(--havn-text-dim)" }}>
-                No upcoming runs match this expression
+                {afterWhich(expr) ? "Whenever the other job succeeds" : "No upcoming runs match this expression"}
               </div>
             ) : (
               <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
@@ -132,7 +136,7 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
           <button
             style={s.btnPrimary}
             onClick={() => onSave(expr)}
-            disabled={!parseCron(expr)}
+            disabled={!isValidSchedule(expr)}
           >
             Use this schedule
           </button>

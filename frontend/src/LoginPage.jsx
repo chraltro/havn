@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import PasswordInput from "./PasswordInput";
 import { useAuth } from "./AuthContext";
 import { isSimplePath, rememberView, simpleConfig } from "./simple/entry";
 import { chosenLanguage } from "./simple/language";
@@ -9,6 +10,7 @@ const TEXT = {
     signIn: "Sign in",
     signInLead: "Sign in to your data platform",
     endedLead: "You were signed out. Sign in, and your work is as you left it.",
+    leftLead: "You are signed out.",
     create: "Create account",
     createForm: "Create admin account",
     createLead: "Create your admin account",
@@ -21,11 +23,15 @@ const TEXT = {
     code: "Setup code",
     codeHint: "The code this server was started with",
     working: "...",
+    forgot: "Forgotten your password? An administrator can give you a new one.",
+    show: "Show the password",
+    hide: "Hide the password",
   },
   nb: {
     signIn: "Logg inn",
     signInLead: "Logg inn for å se tallene",
     endedLead: "Du ble logget ut. Logg inn, så er alt som du forlot det.",
+    leftLead: "Du er logget ut.",
     create: "Opprett konto",
     createForm: "Opprett konto",
     createLead: "Opprett den første kontoen",
@@ -38,6 +44,9 @@ const TEXT = {
     code: "Oppsettskode",
     codeHint: "Koden du fikk sammen med adressen",
     working: "Et øyeblikk",
+    forgot: "Glemt passordet? En administrator kan gi deg et nytt.",
+    show: "Vis passordet",
+    hide: "Skjul passordet",
   },
 };
 
@@ -86,16 +95,17 @@ function useLogin() {
   return login;
 }
 
-function Field({ st, id, label, hint, value, onChange, type, required, ...rest }) {
+function Field({ st, id, label, hint, value, onChange, words, required, ...rest }) {
+  const Input = words ? PasswordInput : "input";
   return (
     <div style={st.fieldGroup}>
       <label htmlFor={id} style={st.label}>{label}</label>
-      <input
+      <Input
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={hint}
-        type={type}
+        {...(words ? { words } : {})}
         style={st.input}
         aria-required={required ? "true" : undefined}
         {...rest}
@@ -104,8 +114,8 @@ function Field({ st, id, label, hint, value, onChange, type, required, ...rest }
   );
 }
 
-/** ``endedFor`` is who was at work when the session ended. */
-export default function LoginPage({ onLogin, needsSetup, endedFor }) {
+/** ``endedFor`` is who was at work when the session ended, and ``left`` that somebody signed out here just now. */
+export default function LoginPage({ onLogin, needsSetup, endedFor, left }) {
   const { setupCodeRequired } = useAuth();
   const login = useLogin();
   const [username, setUsername] = useState(endedFor ?? "");
@@ -163,7 +173,7 @@ export default function LoginPage({ onLogin, needsSetup, endedFor }) {
           <img src="/logo.svg" alt="havn" width={simple ? 40 : 48} height={simple ? 40 : 48} style={{ marginBottom: "8px" }} />
           <div>havn</div>
         </div>
-        <div style={st.subtitle}>{endedFor ? t.endedLead : needsSetup ? t.createLead : t.signInLead}</div>
+        <div style={st.subtitle} role={left ? "status" : undefined}>{endedFor ? t.endedLead : left ? t.leftLead : needsSetup ? t.createLead : t.signInLead}</div>
 
         {error && <div style={st.error} role="alert">{error}</div>}
 
@@ -185,11 +195,12 @@ export default function LoginPage({ onLogin, needsSetup, endedFor }) {
         />
         <Field
           st={st} id="login-password" label={t.password} hint={hints ? t.passwordHint : undefined}
-          value={password} onChange={setPassword} type="password" required autoFocus={!!endedFor}
+          value={password} onChange={setPassword} words={{ show: t.show, hide: t.hide }} required autoFocus={!!endedFor}
         />
         <button type="submit" disabled={loading || (!simple && (!username || !password || (needsCode && !setupCode)))} style={st.btn} aria-label={action}>
           {loading ? t.working : action}
         </button>
+        {!needsSetup && <div style={st.forgot}>{t.forgot}</div>}
       </form>
     </div>
   );
@@ -202,6 +213,7 @@ const loud = {
   logo: { display: "flex", flexDirection: "column", alignItems: "center", fontSize: "36px", fontWeight: 800, fontFamily: "var(--havn-font)", color: "var(--havn-accent)", textAlign: "center", letterSpacing: "-2px" },
   subtitle: { fontSize: "13px", color: "var(--havn-text-secondary)", textAlign: "center", marginBottom: "4px" },
   error: { padding: "8px 12px", background: "color-mix(in srgb, var(--havn-red) 12%, transparent)", border: "1px solid color-mix(in srgb, var(--havn-red) 30%, transparent)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-red)", fontSize: "12px" },
+  forgot: { fontSize: "12px", color: "var(--havn-text-secondary)", textAlign: "center" },
   fieldGroup: { display: "flex", flexDirection: "column", gap: "4px" },
   label: { fontSize: "11px", fontWeight: 600, color: "var(--havn-text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" },
   input: { padding: "10px 12px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", fontSize: "14px" },
@@ -216,6 +228,7 @@ const quiet = {
   logo: { display: "flex", flexDirection: "column", alignItems: "center", fontSize: "26px", fontWeight: 500, lineHeight: 1.2, color: "var(--havn-text)", letterSpacing: "-0.015em" },
   subtitle: { fontSize: "16px", color: "color-mix(in srgb, var(--havn-text) 30%, var(--havn-text-secondary))", textAlign: "center" },
   error: { ...loud.error, borderRadius: "var(--havn-radius)", color: "color-mix(in srgb, var(--havn-text) 25%, var(--havn-red))", fontSize: "15px" },
+  forgot: { fontSize: "14px", lineHeight: 1.5, color: "color-mix(in srgb, var(--havn-text) 30%, var(--havn-text-secondary))", textAlign: "center" },
   fieldGroup: { display: "flex", flexDirection: "column", gap: "6px" },
   label: { fontSize: "15px", fontWeight: 500, color: "var(--havn-text)" },
   input: { height: "48px", padding: "0 14px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-text-secondary)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "16px" },

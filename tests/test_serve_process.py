@@ -310,10 +310,11 @@ def _havn(project: Path, *args: str) -> subprocess.CompletedProcess:
 def test_a_command_that_needs_the_warehouse_says_who_has_it(serve, project):
     server = serve()
     server.request("/api/tables")
-    done = _havn(project, "transform")
+    done = _havn(project, "users", "delete", "kari")
     out = done.stdout + done.stderr
     assert done.returncode == 1 and "Traceback" not in out, out
     assert f"havn serve (PID {server.proc.pid}) has the warehouse" in out
+    assert "does not go through a running server" in out
 
 
 def test_a_second_server_is_refused_and_leaves_the_first_alone(serve, project):

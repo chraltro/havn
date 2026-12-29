@@ -17,7 +17,7 @@ def settle(raw, form="grouped"):
     return look.settle(raw, BOTH, form, "Salg", "nb")
 
 
-@pytest.mark.parametrize("size", ["small", "large"])
+@pytest.mark.parametrize("size", ["small", "large", "huge"])
 def test_the_word_becomes_the_setting_and_the_setting_the_same_word(size):
     settings, why = settle({"text": size})
     assert (settings, why) == ({"textSize": size}, [])
@@ -25,21 +25,21 @@ def test_the_word_becomes_the_setting_and_the_setting_the_same_word(size):
     assert look.of_config({"textSize": size, "step": "year"}) == {"textSize": size}
 
 
-def test_only_the_two_sizes_are_read():
+def test_only_the_three_sizes_are_read():
     for raw in ("medium", "LARGE", "", 14, True, None, ["large"]):
         assert look.read({"text": raw}, BOTH) == ({}, []), raw
     with pytest.raises(ValidationError):
         validate({"text": "medium"}, look.SCHEMA)
     validate({"text": None}, look.SCHEMA)
     # A size somebody wrote into a widget by hand is not passed on as a word.
-    assert look.told({"textSize": "huge"}) is None
+    assert look.told({"textSize": "giant"}) is None
 
 
 def test_it_is_said_in_both_languages():
-    assert look.said({"textSize": "large"}, BOTH, "nb") == ["Stor tekst i diagrammet"]
-    assert look.said({"textSize": "small"}, BOTH, "nb") == ["Liten tekst i diagrammet"]
-    assert look.said({"textSize": "large"}, BOTH, "en") == ["Large text in the chart"]
-    assert look.said({"textSize": "small"}, BOTH, "en") == ["Small text in the chart"]
+    assert look.said({"textSize": "large"}, BOTH, "nb") == ["Stor tekst"]
+    assert look.said({"textSize": "small"}, BOTH, "nb") == ["Liten tekst"]
+    assert look.said({"textSize": "large"}, BOTH, "en") == ["Large text"]
+    assert look.said({"textSize": "small"}, BOTH, "en") == ["Small text"]
     for key in ("look.text_small", "look.text_large", "look.auto_text", "look.word_text"):
         assert COPY[key]["nb"] and COPY[key]["en"], key
 
@@ -59,11 +59,11 @@ def test_it_is_kept_beside_what_a_widget_has_already():
     assert look.news(settings, {"textSize": "large"}) == {}
 
 
-@pytest.mark.parametrize("form", ["figure", "table"])
-def test_a_figure_and_a_table_have_no_chart_to_set_it_on(form):
-    settings, why = settle({"text": "large"}, form=form)
-    assert settings == {} and why == [f"«Salg» vises som {t(f'form.{form}', 'nb').lower()}, og der kan dette ikke endres: størrelsen på teksten."]
-    assert look.misplaced({"textSize": "large"}, form, BOTH) == ["text"]
+def test_a_table_has_no_chart_to_set_it_on_and_a_figure_is_the_number_itself():
+    settings, why = settle({"text": "large"}, form="table")
+    assert settings == {} and why == [f"«Salg» vises som {t('form.table', 'nb').lower()}, og der kan dette ikke endres: størrelsen på teksten."]
+    assert look.misplaced({"textSize": "large"}, "table", BOTH) == ["text"]
+    assert settle({"text": "huge"}, form="figure") == ({"textSize": "huge"}, [])
 
 
 @pytest.mark.parametrize("form", ["line", "column", "grouped", "stacked", "pie", "bars"])

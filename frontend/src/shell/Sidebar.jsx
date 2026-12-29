@@ -46,7 +46,7 @@ export function Sidebar({
             <button onClick={() => setShowNewDialog(true)} onMouseEnter={() => preloadAll([NewModelDialog])} onFocus={() => preloadAll([NewModelDialog])} style={styles.sidebarNewBtn} title="Create new file" aria-label="Create new file">+</button>
           )}
         </div>
-        <div style={styles.sidebarPaneContent}>
+        <div style={styles.sidebarPaneContent} data-havn-list="">
           {loadErrors.files && <SidebarLoadError message={loadErrors.files} what="files" onRetry={refreshAll} />}
           <FileTree waiting={!known.files} failed={!!loadErrors.files} files={files} onSelect={openFile} activeFile={activeFile} onNewFile={can("write") ? createFile : null} onDeleteFile={can("write") ? deleteFile : null} onMoveFile={can("write") ? moveFile : null} filter={sidebarFilter} />
         </div>
@@ -58,7 +58,7 @@ export function Sidebar({
           <div style={styles.sidebarDivider} />
           <div style={styles.sidebarPane} data-havn-guide="tables-pane">
             <div style={styles.sidebarSectionHeader}>TABLES</div>
-            <div style={styles.sidebarPaneContent}>
+            <div style={styles.sidebarPaneContent} data-havn-list="">
               {loadErrors.tables && <SidebarLoadError message={loadErrors.tables} what="tables" onRetry={refreshAll} />}
               <SchemaTree
                 loadFailed={!!loadErrors.tables}

@@ -15,6 +15,8 @@ from .paths import (
     require_base,
 )
 
+from havn.clock import stamp
+
 logger = logging.getLogger("havn.branches")
 
 
@@ -133,6 +135,8 @@ def branch_summary(config: Any) -> dict:
         "branch": state.git_branch,
         "detached": state.detached,
         "in_repo": state.in_repo,
+        # On a branch of its own, and building into the warehouse of every branch.
+        "shared": bool(state.in_repo and not state.active and state.git_branch not in state.main_branches),
         "source": state.source,
         "main_branches": list(state.main_branches),
         "slug": state.slug,
@@ -224,7 +228,7 @@ def branch_status(conn, config: Any) -> dict:
         "local": [
             {
                 "name": n,
-                "built_at": str(local_state[n]["built_at"]) if local_state[n].get("built_at") else None,
+                "built_at": stamp(local_state[n]["built_at"]),
                 "row_count": local_state[n].get("row_count"),
                 "materialized_as": local_state[n].get("materialized_as"),
                 "stale": n in stale,
@@ -239,7 +243,7 @@ def branch_status(conn, config: Any) -> dict:
         "total": len(models),
     }
     out["stale"] = bool(stale)
-    out["base"]["built_at"] = str(base_built_at) if base_built_at else None
+    out["base"]["built_at"] = stamp(base_built_at)
     out["up_to_date"] = plan is not None and not needs_build and not stale and not out["models"]["prunable"]
     return out
 
@@ -346,6 +350,7 @@ def build_branch(
     """
     from havn.engine.database import ensure_meta_table
     from havn.engine.defer import DeferSpec, catalog_objects
+    from havn.engine.snapshots import rewind_run
     from havn.engine.transform import discover_all_models, run_transform
 
     require_active(config)
@@ -399,11 +404,14 @@ def build_branch(
             snapshot=snapshot,
             project_dir=project_dir,
         )
-        results = run_transform(
-            conn, project_dir / "transform", targets=plan, force=force,
-            project_dir=project_dir, db_config=config.database, defer=spec,
-            assertion_alerts=False,
-        ) or {}
+        with rewind_run(project_dir, config.rewind, "branch") as rewind:
+            results = run_transform(
+                conn, project_dir / "transform", targets=plan, force=force,
+                project_dir=project_dir, db_config=config.database, defer=spec,
+                rewind_config=rewind.config, run_id=rewind.run_id,
+                assertion_alerts=False,
+            ) or {}
+            rewind.results.update(results)
 
     from havn.engine.deploy import _OK_STATUSES
 

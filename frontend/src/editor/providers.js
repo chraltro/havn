@@ -6,6 +6,8 @@ import { editorContext, pathFromUri, modelUriFor, isTransformSql, FIND_COLUMN_RE
 import { registerCompletion } from "./completionProvider";
 import { registerHover } from "./hoverProvider";
 import { registerRename } from "./renameProvider";
+import { registerFixes } from "./fixProvider";
+import { SQL_TOKENS } from "./sqlTokens";
 
 // Register SQL hover + completion providers once when Monaco loads
 let providersRegistered = false;
@@ -13,9 +15,11 @@ loader.init().then((monaco) => {
   if (providersRegistered) return;
   providersRegistered = true;
 
+  monaco.languages.setMonarchTokensProvider?.("sql", SQL_TOKENS);
   registerCompletion(monaco);
   registerHover(monaco);
   registerRename(monaco);
+  registerFixes(monaco);
 
   // --- Definition provider ---
   // Ctrl/Cmd+click and F12 on a `schema.name` reference jump to the file that

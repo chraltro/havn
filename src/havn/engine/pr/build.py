@@ -122,6 +122,56 @@ def _clone_warehouse_via_attach(
             pass
 
 
+def _checkout_commit(project_dir: Path, path: Path, commit: str) -> Path:
+    """The project's folder at ``commit``, in a worktree at ``path``."""
+    # Pinned to the commit, so that a branch checked out elsewhere is no conflict.
+    result = _run_git(project_dir, "worktree", "add", "--detach", "--force", str(path), commit, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError(f"git worktree add failed: {result.stderr.strip() or result.stdout.strip()}")
+    checkout = path / project_prefix(project_dir)
+    if not checkout.is_dir():
+        raise RuntimeError(f"{commit[:7]} does not have this project's folder")
+    return checkout
+
+
+def _build_in(checkout: Path, warehouse: Path, dag: list, built: set[str], *, _connect, _ensure_meta_table, _run_transform) -> None:
+    """Build a checkout into its copy of the warehouse, without the models in ``built`` it does not have.
+
+    Raises:
+        RuntimeError: a model did not build.
+    """
+    from havn.engine.deploy import _OK_STATUSES
+
+    conn = _connect(warehouse, project_dir=checkout)
+    try:
+        _ensure_meta_table(conn)
+        here = {m.full_name.lower() for m in dag}
+        for name in sorted(built - here):
+            schema, _, table = name.partition(".")
+            conn.execute(f'DROP TABLE IF EXISTS "{schema}"."{table}"')
+        results = _run_transform(
+            conn, checkout / "transform", db_path=str(warehouse), project_dir=checkout, assertion_alerts=False,
+        )
+    finally:
+        conn.close()
+    # Anything that did not build or legitimately skip is a failed build, the
+    # same rule deploy uses. Counting only error/assertion_failed let a branch
+    # whose gold model a deny policy blocked (PII) -- or whose models were
+    # skipped behind it -- report "every model built".
+    errors = {name: status for name, status in (results or {}).items() if status not in _OK_STATUSES}
+    if errors:
+        raise RuntimeError("Build did not complete: " + ", ".join(f"{name} ({status})" for name, status in sorted(errors.items())))
+
+
+def _built_models(conn: duckdb.DuckDBPyConnection) -> set[str]:
+    """The models ``conn`` has a build of, in lower case."""
+    try:
+        rows = conn.execute("SELECT model_path FROM _havn.model_state WHERE materialized_as <> 'seed'").fetchall()
+    except duckdb.Error:
+        return set()
+    return {r[0].lower() for r in rows}
+
+
 def _worktree_cleanup(project_dir: Path, worktree_path: Path) -> None:
     """Best-effort cleanup of a worktree. Safe to call even if nothing exists."""
     try:
@@ -159,7 +209,9 @@ def build_pr(
 
     Creates ``.havn/pr-build/{pr_id}/``, clones the main warehouse into it so
     landing tables are available, runs ``havn transform`` on the PR branch's
-    SQL, then ATTACHes the result and diffs every table. The worktree is
+    SQL, then ATTACHes the result and diffs every table. When the main
+    warehouse holds something else than the base branch would have built, the
+    base branch is built the same way and the diff is against that. The worktree is
     always removed in the ``finally`` block, even on failure or interrupt.
 
     Args:
@@ -227,6 +279,7 @@ def _build_pr_locked(
     worktree_root = _pr_build_root(project_dir)
     worktree_root.mkdir(parents=True, exist_ok=True)
     worktree_path = worktree_root / pr_id
+    base_path = worktree_root / f"{pr_id}.base"
 
     record: dict[str, Any] = {
         "id": build_id,
@@ -244,7 +297,6 @@ def _build_pr_locked(
     _save_build_record(conn, record)
 
     start = time.perf_counter()
-    pr_conn: duckdb.DuckDBPyConnection | None = None
     attached = False
     pr_branch_dag: list = []
 
@@ -259,6 +311,7 @@ def _build_pr_locked(
     # build, and drop any lingering pr_db attachment on the caller's connection
     # in case a prior build crashed before its finally block ran.
     _worktree_cleanup(project_dir, worktree_path)
+    _worktree_cleanup(project_dir, base_path)
     try:
         conn.execute("DETACH pr_db")
     except Exception:
@@ -273,27 +326,7 @@ def _build_pr_locked(
         branch_head = head_hash_res.stdout.strip()
         record["branch_head"] = branch_head
 
-        # Create the worktree pinned to the exact commit (avoids branch conflict
-        # if head_ref is checked out elsewhere in the main working tree)
-        wt_result = _run_git(
-            project_dir,
-            "worktree",
-            "add",
-            "--detach",
-            "--force",
-            str(worktree_path),
-            branch_head,
-            timeout=60,
-        )
-        if wt_result.returncode != 0:
-            raise RuntimeError(
-                f"git worktree add failed: {wt_result.stderr.strip() or wt_result.stdout.strip()}"
-            )
-
-        # The project may be a folder in its repository.
-        checkout = worktree_path / project_prefix(project_dir)
-        if not checkout.is_dir():
-            raise RuntimeError(f"{pr.head_ref!r} does not have this project's folder")
+        checkout = _checkout_commit(project_dir, worktree_path, branch_head)
 
         # Clone the main warehouse into the worktree. DuckDB forbids two
         # handles to the same file within one process, so we use the caller's
@@ -309,7 +342,7 @@ def _build_pr_locked(
                 own_source.execute("USE havn_pr_main")
                 source = own_source
             try:
-                source.execute("FORCE CHECKPOINT")
+                source.execute("CHECKPOINT")
             except Exception:
                 pass
             _clone_warehouse_via_attach(source, pr_warehouse)
@@ -318,36 +351,27 @@ def _build_pr_locked(
         # new-on-PR models are available for the lineage impact computation.
         pr_branch_dag = _build_dag(_discover_models(checkout / "transform"))
 
-        # Open a connection on the PR warehouse and run the PR branch's transforms
-        pr_conn = _connect(pr_warehouse, project_dir=checkout)
-        _ensure_meta_table(pr_conn)
-        try:
-            transform_results = _run_transform(
-                pr_conn,
-                checkout / "transform",
-                db_path=str(pr_warehouse),
-                project_dir=checkout,
-                assertion_alerts=False,
-            )
-        finally:
-            pr_conn.close()
-            pr_conn = None
+        # Before the build, and whatever the project says about unit tests before a build: this is
+        # what a reviewer is told has been checked.
+        failing = failing_tests(checkout, source)
+        if failing:
+            raise RuntimeError("; ".join(failing))
 
-        # Anything that did not build or legitimately skip is a failed build,
-        # the same rule deploy uses. Counting only error/assertion_failed let a
-        # branch whose gold model a deny policy blocked (PII) -- or whose
-        # models were skipped behind it -- report "every model built".
-        from havn.engine.deploy import _OK_STATUSES
+        tools = {"_connect": _connect, "_ensure_meta_table": _ensure_meta_table, "_run_transform": _run_transform}
+        built = _built_models(source)
+        _build_in(checkout, pr_warehouse, pr_branch_dag, built, **tools)
 
-        transform_errors = {
-            name: status for name, status in (transform_results or {}).items()
-            if status not in _OK_STATUSES
-        }
-        if transform_errors:
-            raise RuntimeError(
-                "Build did not complete: "
-                + ", ".join(f"{name} ({status})" for name, status in sorted(transform_errors.items()))
-            )
+        # The warehouse is what the base branch gives only when the base branch built it.
+        compared = _base_side(project_dir, pr.base_ref, source, base_path, built, _build_dag, _discover_models, tools)
+        base_warehouse = compared.pop("warehouse", None)
+        if base_warehouse is not None:
+            if own_source is not None:
+                own_source.close()
+            own_source = duckdb.connect()
+            literal = str(base_warehouse).replace("'", "''")
+            own_source.execute(f"ATTACH '{literal}' AS havn_pr_main (READ_ONLY)")
+            own_source.execute("USE havn_pr_main")
+            source = own_source
 
         # ATTACH the PR warehouse read-only and diff against main
         attach_path = str(pr_warehouse).replace("'", "''")
@@ -356,22 +380,24 @@ def _build_pr_locked(
 
         # Union of main DAG + PR-branch DAG so new-on-PR models show up as
         # changed in the lineage impact result
-        main_dag = _build_dag(_discover_models(project_dir / "transform"))
+        main_dag = compared.pop("dag", None) or _build_dag(_discover_models(project_dir / "transform"))
         dag_by_fqn = {m.full_name: m for m in main_dag}
         for m in pr_branch_dag:
             dag_by_fqn.setdefault(m.full_name, m)
         union_dag = list(dag_by_fqn.values())
 
-        data_diff = _diff_across_attached(source, union_dag, attached_alias="pr_db")
-        record["data_diff"] = data_diff
+        if compared["error"] is None:
+            record["data_diff"] = _diff_across_attached(source, union_dag, attached_alias="pr_db")
 
         changed_files = diff_files_between(project_dir, pr.base_ref, pr.head_ref)
         record["lineage_impact"] = _compute_lineage_impact(
-            changed_files, union_dag, project_dir, extra_roots=[checkout]
+            changed_files, union_dag, project_dir, extra_roots=[checkout, base_path / project_prefix(project_dir)]
         )
+        record["lineage_impact"]["compared_with"] = compared
         # Semantic-layer metrics that read an affected model, on both sides.
         touched = set(record["lineage_impact"]["changed"]) | set(record["lineage_impact"]["impacted"])
-        record["metric_diff"] = _metric_diff(source, checkout, "pr_db", touched)
+        if compared["error"] is None:
+            record["metric_diff"] = _metric_diff(source, checkout, "pr_db", touched)
 
         record["status"] = "success"
     except Exception as e:
@@ -379,11 +405,6 @@ def _build_pr_locked(
         record["status"] = "error"
         record["error"] = str(e)
     finally:
-        if pr_conn is not None:
-            try:
-                pr_conn.close()
-            except Exception:
-                pass
         if attached:
             try:
                 source.execute("DETACH pr_db")
@@ -395,11 +416,51 @@ def _build_pr_locked(
             except Exception:
                 pass
         _worktree_cleanup(project_dir, worktree_path)
+        _worktree_cleanup(project_dir, base_path)
 
     record["duration_ms"] = int((time.perf_counter() - start) * 1000)
     record["finished_at"] = _now_iso()
     _save_build_record(conn, record)
     return record
+
+
+def _base_side(project_dir: Path, base_ref: str, source: duckdb.DuckDBPyConnection, path: Path, built: set[str],
+               _build_dag, _discover_models, tools: dict) -> dict:
+    """What the change is compared with: ``{ref, commit, rebuilt, unlike, error}``.
+
+    When ``source`` was built from other code than ``base_ref`` has, as it is
+    after a branch has built into the same warehouse, ``base_ref`` is built in
+    a worktree at ``path``: then ``warehouse`` and ``dag`` are there too.
+    """
+    from havn.engine.branches.origin import built_unlike, commit_of
+
+    out: dict[str, Any] = {"ref": base_ref, "commit": commit_of(project_dir, base_ref), "rebuilt": False, "unlike": [], "error": None}
+    try:
+        try:
+            unlike = built_unlike(source, project_dir, base_ref)
+        except duckdb.Error:
+            unlike = {"changed": [], "extra": [], "missing": ["?"]}
+        out["unlike"] = sorted(unlike["changed"] + unlike["extra"])
+        if not any(unlike.values()):
+            return out
+        checkout = _checkout_commit(project_dir, path, out["commit"])
+        warehouse = checkout / "warehouse.duckdb"
+        _clone_warehouse_via_attach(source, warehouse)
+        dag = _build_dag(_discover_models(checkout / "transform"))
+        _build_in(checkout, warehouse, dag, built, **tools)
+        return {**out, "rebuilt": True, "warehouse": warehouse, "dag": dag}
+    except Exception as e:
+        logger.warning("%s could not be built to compare with: %s", base_ref, e)
+        return {**out, "error": str(e)}
+
+
+def failing_tests(checkout: Path, conn: duckdb.DuckDBPyConnection | None) -> list[str]:
+    """What the unit tests of a checkout say against it, one sentence for each failing test or unreadable file."""
+    from havn.engine.unit_tests import catalog_from_connection, run_unit_tests
+
+    outcome = run_unit_tests(checkout, catalog=catalog_from_connection(conn) if conn is not None else None)
+    return [f"Unit test '{r.name}' of {r.model} failed: {r.message}" for r in outcome.results if r.status != "pass"] + [
+        f"Unit test file cannot be read: tests/unit/{e}" for e in outcome.load_errors]
 
 
 def _number(v: Any) -> float | None:

@@ -4,11 +4,16 @@ import userEvent from "@testing-library/user-event";
 import type { BiConnection } from "../../bi";
 import Connect from "../pages/Connect";
 import Home from "../pages/Home";
+import { seen } from "../seen";
 import { matchRoute } from "../route";
 import { fixtures, serve, show, type Handler } from "./helpers";
 
+const who = vi.hoisted(() => vi.fn((): object | null => null));
+vi.mock("../../AuthContext", async (real) => ({ ...(await real<object>()), useMe: who }));
+
 afterEach(() => {
   cleanup();
+  who.mockReset().mockReturnValue(null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -66,11 +71,30 @@ describe("the way into Power BI, Excel and Tableau", () => {
   });
 
   it("is one quiet link at the foot of the first page", async () => {
-    serve((at) => (at.startsWith("GET /simple/home") ? { body: structuredClone(fixtures.home) } : { status: 404, body: {} }));
+    const home = (bi: boolean) => serve((at) => (at.startsWith("GET /simple/home") ? { body: { ...structuredClone(fixtures.home), bi } } : { status: 404, body: {} }));
+    home(false);
+    show(<Home />);
+    // It names what works.
+    expect(await screen.findByRole("link", { name: "Tallene i Excel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Tableau/)).toBeNull();
+    cleanup();
+    seen.forget();
+    home(true);
     show(<Home />);
     const link = await screen.findByRole("link", { name: /^Power\sBI, Excel og Tableau$/ });
     expect(link).toHaveAttribute("href", "/simple/connect");
     expect(link.closest("footer")).not.toBeNull();
+  });
+
+  it("says what one gets before one connects, by the names of the answers", async () => {
+    const all = [{ schema: "landing", name: "orders", description: "" }, { schema: "gold", name: "margin", description: "One row per month", answers: [{ nb: "Margin per måned", en: "Margin per month" }] }];
+    serve((at, body) => (at === "GET /bi/tables" ? { body: { tables: all } } : server(connection({ enabled: false }))(at, body)));
+    show(<Connect />);
+    const fold = await screen.findByRole("button", { name: "Se hva du får, 2 tabeller" });
+    expect(screen.queryByText("Margin per måned")).toBeNull();
+    await userEvent.click(fold);
+    const rows = within(document.getElementById(fold.getAttribute("aria-controls")!)!).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["Margin per månedgold.margin", "landing.orders"]);
   });
 
   it("offers each tool one press and says what happens next", async () => {
@@ -144,17 +168,29 @@ describe("the way into Power BI, Excel and Tableau", () => {
     await waitFor(() => expect(copy).toHaveTextContent("Kopier"));
   });
 
-  it("says what the administrator has to do when the endpoint is off, and still offers Excel", async () => {
-    serve(server({ username: "ola", postgres: { enabled: false }, odata: { url: "https://tall.example.no/odata/" } }));
+  it("is about Excel alone while the others are closed, and tells only an administrator how to open them", async () => {
+    const off = server({ username: "ola", postgres: { enabled: false }, odata: { url: "https://tall.example.no/odata/" } });
+    serve(off);
     show(<Connect />);
-    const said = (await screen.findByText(/Administratoren må starte havn med en PostgreSQL-port/)).closest("p")!;
-    expect(said).toHaveTextContent("(--pg-port). Excel virker allerede.");
-    // What is typed on a command line stays on one line.
-    expect(within(said).getByText("--pg-port").tagName).toBe("CODE");
-    expect(screen.queryByRole("button", { name: "Åpne i Power BI" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Tableau" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Bruk tallene i Excel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Power\sBI|Tableau|administrator/i)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Andre verktøy" })).toBeNull();
     expect(screen.getByRole("button", { name: "Kopier adressen" })).toBeInTheDocument();
+    cleanup();
+    who.mockReturnValue({ username: "ola", role: "admin" });
+    show(<Connect />);
+    expect(await screen.findByText(/Som administrator slår du dem på i ingeniørvisningen, under Settings/)).toBeInTheDocument();
+  });
+
+  it("says on a phone that it is done on a computer, and where the numbers are in the meantime", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("coarse") && q.includes("hover: none"), addEventListener() {}, removeEventListener() {} }));
+    serve(server());
+    show(<Connect />);
+    expect(await screen.findByText(/åpne et svar og trykk Last ned som Excel/)).toBeInTheDocument();
+    expect(screen.queryByText(/Lim inn adressen/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Slik gjøres det på datamaskinen" }));
+    expect(screen.getByText("Lim inn adressen, og velg Grunnleggende.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Åpne i Power BI" })).toBeInTheDocument();
   });
 
   it("says when only this machine can connect", async () => {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from havn.clock import stamp
 from havn.textio import read_project_text
 
 import logging
@@ -209,10 +210,11 @@ def run_transform_endpoint(
             else "No models matched the given selectors.",
         )
 
+    from havn.engine.snapshots import rewind_run
     from havn.server.routes.pipeline import exclusive_run
 
     try:
-        with exclusive_run("transform"):
+        with exclusive_run("transform"), rewind_run(_get_project_dir(), _get_config().rewind, "ui") as rewind:
             results = run_transform(
                 conn,
                 _get_project_dir() / "transform",
@@ -222,7 +224,10 @@ def run_transform_endpoint(
                 batch_range=batch_range,
                 defer=defer_spec,
                 project_dir=_get_project_dir(),
+                rewind_config=rewind.config,
+                run_id=rewind.run_id,
             )
+            rewind.results.update(results or {})
     except HTTPException:
         raise
     except Exception as e:
@@ -322,8 +327,14 @@ def run_diff_endpoint(request: Request, req: DiffRequest, conn: DbConn) -> list[
                 "sample_added": [] if withheld else r.sample_added,
                 "sample_removed": [] if withheld else r.sample_removed,
                 "sample_modified": [] if withheld else r.sample_modified,
+                "sample_before": [] if withheld else r.sample_before,
+                "primary_key": r.primary_key,
+                "changed_columns": [] if uncounted(r.model) else r.changed_columns,
+                "key_problem": None if uncounted(r.model) else r.key_problem,
                 "samples_withheld": withheld,
                 "skipped": r.skipped,
+                "because": r.because,
+                "old_inputs": r.old_inputs,
             }
             for r in results
             for withheld in [_samples_withheld(user, conn, r.model, _governed_relation)]
@@ -414,7 +425,7 @@ def get_impact(
     column: str | None = None,
 ) -> dict:
     """Analyze downstream impact of changing a model or column."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.transform import discover_all_models, impact_analysis
 
     models = discover_all_models(_get_project_dir())
@@ -427,7 +438,26 @@ def get_impact(
         else:
             raise HTTPException(404, f"Model '{model_name}' not found")
 
-    return impact_analysis(models, model_name, column=column, conn=conn)
+    return {**impact_analysis(models, model_name, column=column, conn=conn), "uses": _uses(user, conn, [model_name], models)["uses"]}
+
+
+def _uses(user: dict, conn, tables: list[str], models: list | None = None) -> dict:
+    from havn.engine.auth import has_permission
+    from havn.engine.used_by import used_by
+
+    # Reports are listed only for those who may change them.
+    return used_by(_get_project_dir(), _get_config(), conn, tables, models=models,
+                   reports=has_permission(user.get("role", ""), "write"))
+
+
+@router.get("/api/used-by")
+def get_used_by(
+    request: Request,
+    conn: DbConnReadOnlyOptional = None,
+    table: list[str] = Query(..., max_length=500, description="A model or table, `schema.name`. Can be given several times"),
+) -> dict:
+    """The dashboards, reports, answers, metrics and exports that change when a table does."""
+    return _uses(_require_permission(request, "read"), conn, table)
 
 
 # --- Explain ---
@@ -630,6 +660,16 @@ def get_model_workbench(
         downstream_all.append(name)
         queue.extend(children.get(name, []))
 
+    # The models this one stands on, the nearest first. Source tables are not built here.
+    upstream_all: list[str] = []
+    queue = [d for d in target.depends_on if d in by_name]
+    while queue:
+        name = queue.pop(0)
+        if name in upstream_all or name == target.full_name:
+            continue
+        upstream_all.append(name)
+        queue.extend(d for d in by_name[name].depends_on if d in by_name)
+
     upstream = [
         {"name": d, "path": rel(by_name[d]) if d in by_name else None}
         for d in target.depends_on
@@ -666,7 +706,7 @@ def get_model_workbench(
         if row:
             state = {
                 "built": True,
-                "last_run_at": str(row[1]) if row[1] else None,
+                "last_run_at": stamp(row[1]),
                 "row_count": None if counts_withheld else row[2],
                 "run_duration_ms": row[3],
                 "changed_since_build": row[0] != target.content_hash,
@@ -684,13 +724,13 @@ def get_model_workbench(
             latest[r[0]] = {
                 "passed": r[1],
                 "detail": DETAILS_KEPT_BACK if r[2] and details_withheld else r[2],
-                "checked_at": str(r[3]) if r[3] else None,
+                "checked_at": stamp(r[3]),
             }
 
         runs = [
             {
                 "status": r[0],
-                "started_at": str(r[1]) if r[1] else None,
+                "started_at": stamp(r[1]),
                 "duration_ms": r[2],
                 "rows_affected": None if counts_withheld else r[3],
                 "error": DETAILS_KEPT_BACK if r[4] and details_withheld else r[4],
@@ -763,6 +803,7 @@ def get_model_workbench(
         "tags": list(target.tags),
         "upstream": upstream,
         "downstream": downstream,
+        "upstream_all": upstream_all,
         "downstream_all": downstream_all,
         "columns": col_rows,
         "checks": checks,
@@ -842,7 +883,9 @@ def preview_python_model_endpoint(
 @router.post("/api/models/create")
 def create_model_endpoint(request: Request, req: CreateModelRequest) -> dict:
     """Create a new SQL model file."""
-    _require_permission(request, "write")
+    user = _require_permission(request, "write")
+    from havn.server.routes.files import check_authoring
+
     project_dir = _get_project_dir()
     transform_dir = project_dir / "transform"
     schema_dir = transform_dir / req.schema_name
@@ -870,6 +913,7 @@ def create_model_endpoint(request: Request, req: CreateModelRequest) -> dict:
             )
 
     if is_python:
+        check_authoring(user, {model_path.resolve(): None})
         model_path.write_text(
             req.sql or _python_model_template(req.schema_name, req.name, req.materialized),
             encoding="utf-8",
@@ -890,6 +934,7 @@ def create_model_endpoint(request: Request, req: CreateModelRequest) -> dict:
     if not has_config:
         sql_content = f"@config materialized={req.materialized}, schema={req.schema_name}\n\n{sql_content}"
 
+    check_authoring(user, {model_path.resolve(): sql_content})
     model_path.write_text(sql_content, encoding="utf-8")
 
     return {

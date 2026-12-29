@@ -3,7 +3,13 @@ import { api } from "./api";
 import ChartPanel from "./ChartPanel";
 import { pivotByColor } from "./charts/columns";
 import SortableTable from "./SortableTable";
+import { formatNumber, reportStyle } from "./table/cells";
+import { TYPE_NUMBER } from "./table/columnTypes";
+import { plainName } from "./plainName";
 import LoadError from "./LoadError";
+import Waiting from "./Waiting";
+import { ask as askInConversation, comeBack, draft, keepDraft, open, showNumbers, startOver, useAskConversation } from "./askStore";
+import { clockText, timeAgo } from "./timeAgo";
 
 /*
  * Ask: a question box over the semantic layer. The model only picks metrics,
@@ -11,14 +17,21 @@ import LoadError from "./LoadError";
  * and runs the query. Every answer shows how it was produced.
  */
 
-function specSummary(spec) {
+/** What a column of an answer is called: the label and unit in the metric's file, else its name in plain words. */
+export function called(metrics) {
+  const by = new Map((metrics || []).filter((m) => m.label || m.unit).map((m) => [m.name, [m.label || plainName(m.name).replace(/, %$/, m.unit ? "" : ", %"), m.unit].filter(Boolean).join(", ")]));
+  return (column) => by.get(column) ?? plainName(column);
+}
+
+function specSummary(spec, metrics) {
   if (!spec) return "";
-  const parts = [(spec.metrics || []).join(", ")];
-  if (spec.dimensions?.length) parts.push(`by ${spec.dimensions.join(", ")}`);
+  const name = called(metrics);
+  const parts = [(spec.metrics || []).map(name).join(", ")];
+  if (spec.dimensions?.length) parts.push(`by ${spec.dimensions.map(name).join(", ")}`);
   if (spec.grain) parts.push(`per ${spec.grain}`);
   for (const f of spec.filters || []) {
     const v = Array.isArray(f.value) ? f.value.join(", ") : String(f.value);
-    parts.push(`${f.dimension} ${f.op} ${v}`);
+    parts.push(`${name(f.dimension)} ${f.op} ${v}`);
   }
   if (spec.start || spec.end) parts.push(`${spec.start || "…"} to ${spec.end || "…"}`);
   if (spec.limit) parts.push(`limit ${spec.limit}`);
@@ -36,7 +49,7 @@ export function pivotForChart(result, chart) {
   return pivotByColor(columns, rows, { x: chart.x, y: chart.y[0], color: chart.series });
 }
 
-function AnswerChart({ result, chart }) {
+function AnswerChart({ result, chart, name }) {
   const data = useMemo(
     () => (chart && (chart.type === "bar" || chart.type === "line") ? pivotForChart(result, chart) : null),
     [result, chart],
@@ -47,15 +60,15 @@ function AnswerChart({ result, chart }) {
     const v = result.rows[0][i];
     return (
       <div style={st.kpi}>
-        <div style={st.kpiValue}>{typeof v === "number" ? v.toLocaleString() : String(v ?? "–")}</div>
-        <div style={st.dim}>{chart.y[0]}</div>
+        <div style={st.kpiValue}>{typeof v === "number" ? formatNumber(v, reportStyle([v], TYPE_NUMBER)) : String(v ?? "–")}</div>
+        <div style={st.dim}>{name(chart.y[0])}</div>
       </div>
     );
   }
   if (!data) return null;
   return (
     <div style={st.chartBox}>
-      <ChartPanel columns={data.columns} rows={data.rows} forcedType={chart.type} wide={!!chart.series} compact />
+      <ChartPanel columns={chart.series ? [name(data.columns[0]), ...data.columns.slice(1)] : data.columns.map(name)} rows={data.rows} forcedType={chart.type} wide={!!chart.series} compact />
     </div>
   );
 }
@@ -88,11 +101,11 @@ function Provenance({ answer }) {
               {l.sources?.length ? <span style={st.dim}>  sources: {l.sources.join(", ")}</span> : null}
             </div>
           ))}
-          <div style={st.provLabel}>Freshness</div>
+          {answer.freshness && <div style={st.provLabel}>Freshness</div>}
           {(answer.freshness || []).map((f) => (
             <div key={f.model} style={st.mono}>
               <span style={{ color: f.is_stale ? "var(--havn-yellow)" : f.never_built ? "var(--havn-red)" : "var(--havn-green)" }}>●</span>{" "}
-              {f.model}: {f.never_built ? "never built" : `built ${f.last_run_at} (${f.hours_since_run}h ago)${f.is_stale ? ", stale" : ""}`}
+              {f.model}: {f.never_built ? "never built" : `built ${clockText(f.last_run_at)} (${f.hours_since_run}h ago)${f.is_stale ? ", stale" : ""}`}
             </div>
           ))}
         </div>
@@ -157,7 +170,55 @@ function Unanswerable({ answer, onAsk, onAccepted }) {
   );
 }
 
-function Answer({ turn, onAsk, onAccepted }) {
+/** What was asked before, to go on with. */
+function Earlier({ list, onCleared }) {
+  const [sure, setSure] = useState(false);
+  const [error, setError] = useState(null);
+  const clear = () => {
+    if (!sure) return setSure(true);
+    api.clearAskConversations().then(onCleared).catch((e) => setError(e.message));
+  };
+  return (
+    <section aria-labelledby="ask-earlier" style={st.earlier}>
+      <div style={st.row}>
+        <h3 id="ask-earlier" style={{ ...st.provLabel, margin: 0 }}>Earlier conversations</h3>
+        <button style={st.linkBtn} onClick={clear} onBlur={() => setSure(false)}>{sure ? `Clear all ${list.length}?` : "Clear"}</button>
+      </div>
+      {error && <div role="alert" style={st.err}>{error}</div>}
+      {list.map((c) => (
+        <button key={c.id} style={st.earlierRow} onClick={() => open(c)}>
+          <span style={st.earlierName}>{c.turns[0].question}</span>
+          <span style={st.dim}>{c.turns.length > 1 ? `${c.turns.length} questions, ` : ""}{timeAgo(c.at)}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+/** The numbers of an answer. One that was kept has none until it is read again. */
+function Numbers({ answer: a, turn, onNumbers }) {
+  if (!a.result) {
+    if (turn.reading) return <div style={st.dim}><Waiting label="Loading the numbers" /></div>;
+    return (
+      <div style={st.row}>
+        <button style={st.btnGhost} onClick={onNumbers}>Show the numbers</button>
+        {turn.failed && <span role="alert" style={st.err}>{turn.failed}</span>}
+      </div>
+    );
+  }
+  const name = called(a.metrics);
+  return (
+    <>
+      <AnswerChart result={a.result} chart={a.chart} name={name} />
+      <div style={st.tableBox}>
+        <SortableTable maxHeight={280} report columns={a.result.columns} labels={a.result.columns.map(name)} rows={a.result.rows} columnTypes={a.result.column_types} />
+      </div>
+      {a.result.truncated && <div style={st.dim}>Result capped at ai.max_rows.</div>}
+    </>
+  );
+}
+
+function Answer({ turn, onAsk, onAccepted, onNumbers }) {
   const a = turn.answer;
   if (!a) return <div style={st.dim}>Thinking…</div>;
   if (a.status === "error") return <div style={st.err}>{a.error || "Something went wrong."}</div>;
@@ -167,15 +228,11 @@ function Answer({ turn, onAsk, onAccepted }) {
         <>
           <div style={st.row}>
             <span style={st.verified}>Verified</span>
-            <span style={st.specLine}>{specSummary(a.spec)}</span>
+            <span style={st.specLine}>{specSummary(a.spec, a.metrics)}</span>
           </div>
           {a.explanation && <div style={st.explain}>{a.explanation}</div>}
           {a.summary && <div style={st.explain}>{a.summary}</div>}
-          <AnswerChart result={a.result} chart={a.chart} />
-          <div style={st.tableBox}>
-            <SortableTable maxHeight={280} columns={a.result.columns} rows={a.result.rows} columnTypes={a.result.column_types} />
-          </div>
-          {a.result.truncated && <div style={st.dim}>Result capped at ai.max_rows.</div>}
+          <Numbers answer={a} turn={turn} onNumbers={onNumbers} />
           <Provenance answer={a} />
         </>
       )}
@@ -194,36 +251,28 @@ export default function AskPanel() {
   const [status, setStatus] = useState(null);
   // The status request itself failed: the server is unreachable, which says nothing about the ai: config.
   const [statusError, setStatusError] = useState(null);
-  const [turns, setTurns] = useState([]);
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { turns, busy } = useAskConversation();
+  const [input, setText] = useState(draft);
+  const setInput = (text) => { setText(text); keepDraft(text); };
+  const [earlier, setEarlier] = useState([]);
   const endRef = useRef(null);
 
   const loadStatus = () => api.getAskStatus()
     .then((s) => { setStatus(s); setStatusError(null); })
     .catch((e) => setStatusError(e.message || "Request failed"));
-  useEffect(() => { loadStatus(); }, []);
+  useEffect(() => { loadStatus(); comeBack(); }, []);
+  const started = turns.length > 0;
+  // The list stands on the empty page.
+  useEffect(() => {
+    if (!started) api.getAskConversations().then((r) => setEarlier(r.conversations)).catch(() => {});
+  }, [started]);
   useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: "smooth" }); }, [turns]);
 
   const ask = async (question, options = {}) => {
     const q = (question ?? input).trim();
     if (!q || busy) return;
-    const history = turns
-      .filter((t) => t.answer && t.answer.status !== "error")
-      .map((t) => ({ question: t.question, spec: t.answer.spec || null }))
-      .slice(-10);
-    const idx = turns.length;
-    setTurns((prev) => [...prev, { question: q, answer: null }]);
     setInput("");
-    setBusy(true);
-    try {
-      const answer = await api.ask(q, history, options);
-      setTurns((prev) => prev.map((t, i) => (i === idx ? { ...t, answer } : t)));
-    } catch (e) {
-      setTurns((prev) => prev.map((t, i) => (i === idx ? { ...t, answer: { status: "error", error: e.message } } : t)));
-    } finally {
-      setBusy(false);
-    }
+    await askInConversation(q, options);
   };
 
   const local = status?.is_local;
@@ -237,7 +286,7 @@ export default function AskPanel() {
           </div>
         </div>
         {turns.length > 0 && (
-          <button style={st.btnGhost} onClick={() => setTurns([])}>New conversation</button>
+          <button style={st.btnGhost} onClick={startOver}>New conversation</button>
         )}
       </div>
 
@@ -257,10 +306,11 @@ export default function AskPanel() {
             ))}
           </div>
         )}
+        {!started && earlier.length > 0 && <Earlier list={earlier} onCleared={() => setEarlier([])} />}
         {turns.map((t, i) => (
           <div key={i} style={st.turn}>
             <div style={st.question}>{t.question}</div>
-            <Answer turn={t} onAsk={ask} onAccepted={loadStatus} />
+            <Answer turn={t} onAsk={ask} onAccepted={loadStatus} onNumbers={() => showNumbers(i)} />
           </div>
         ))}
         <div ref={endRef} />
@@ -327,6 +377,9 @@ const st = {
   input: { flex: 1, padding: "8px 10px", fontSize: 14, background: "var(--havn-bg-secondary)", color: "var(--havn-text)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius, 6px)", outline: "none" },
   btn: { padding: "6px 14px", fontSize: 13, background: "var(--havn-accent)", color: "var(--havn-bg)", border: "none", borderRadius: "var(--havn-radius, 6px)", cursor: "pointer", alignSelf: "flex-start" },
   btnGhost: { padding: "4px 10px", fontSize: 12, background: "transparent", color: "var(--havn-text-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius, 6px)", cursor: "pointer", alignSelf: "flex-start" },
+  earlier: { display: "flex", flexDirection: "column", gap: 2, maxWidth: 720 },
+  earlierRow: { display: "flex", justifyContent: "space-between", gap: 12, padding: "7px 10px", background: "transparent", border: "none", borderBottom: "1px solid var(--havn-border)", color: "var(--havn-text)", fontSize: 13, textAlign: "left", cursor: "pointer" },
+  earlierName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   linkBtn: { background: "none", border: "none", padding: 0, color: "var(--havn-accent)", cursor: "pointer", fontSize: 12 },
   privacy: { fontSize: 11, color: "var(--havn-text-secondary)" },
 };

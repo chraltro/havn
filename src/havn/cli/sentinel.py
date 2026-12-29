@@ -10,9 +10,12 @@ from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.clock import said
 
 
 @app.command()
+@through_server()
 def sentinel(
     action: Annotated[str, typer.Argument(help="Action: check, diffs, impacts, history")] = "check",
     source: Annotated[Optional[str], typer.Option("--source", "-s", help="Source name")] = None,
@@ -161,7 +164,7 @@ def sentinel(
                 d["source_name"],
                 str(n),
                 "[red]yes[/red]" if has_break else "[green]no[/green]",
-                d.get("created_at", "")[:19],
+                said(d.get("created_at")),
             )
         console.print(tbl)
         console.print("\n[dim]Use [bold]havn sentinel impacts --diff <id>[/bold] to see impact analysis[/dim]")
@@ -216,7 +219,7 @@ def sentinel(
             cols = s.get("columns", [])
             tbl.add_row(
                 s["snapshot_id"][:10] + "..",
-                s.get("captured_at", "")[:19],
+                said(s.get("captured_at")),
                 str(len(cols)),
                 s.get("schema_hash", "")[:8],
             )

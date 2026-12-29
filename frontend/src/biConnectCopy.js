@@ -14,10 +14,10 @@ export const NB = {
     "Alle logger inn med sitt eget brukernavn og passord i havn. Masker og radregler gjelder, og ingenting kan endres fra verktøyet.",
   "Loading the connection details": "Henter tilkoblingen",
   "Try again": "Prøv igjen",
-  "The PostgreSQL endpoint is not running, so Power BI and Tableau cannot connect. Start havn with --pg-port to turn it on. Excel already works.":
-    "PostgreSQL-endepunktet kjører ikke, så Power BI og Tableau kan ikke koble til. Start havn med --pg-port for å slå det på. Excel virker allerede.",
-  "Only this machine can connect to the PostgreSQL endpoint. Give havn a certificate with --pg-cert and --pg-key to let other machines in.":
-    "Bare denne maskinen kan koble til PostgreSQL-endepunktet. Gi havn et sertifikat med --pg-cert og --pg-key for å slippe inn andre maskiner.",
+  "Power BI and Tableau are not turned on for this server. An administrator turns them on in Settings. Excel already works.":
+    "Power BI og Tableau er ikke slått på for denne serveren. En administrator slår dem på under Settings i ingeniørvisningen. Excel virker allerede.",
+  "Only programs on the machine havn runs on can connect. An administrator lets other machines in with a certificate, in Settings.":
+    "Bare programmer på maskinen havn kjører på kan koble til. En administrator slipper inn andre maskiner med et sertifikat, under Settings.",
   "The PostgreSQL endpoint is not encrypted. Use it only on a network you trust.":
     "PostgreSQL-endepunktet er ikke kryptert. Bruk det bare på et nett du stoler på.",
   "Mode": "Modus",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -302,7 +303,7 @@ def test_an_account_locked_to_the_simple_view_gets_the_files_and_nothing_else_ne
 def test_the_table_list_is_for_everyone_who_may_read_and_leaves_out_havns_own(env, locked):
     for client in (env["viewer"], env["admin"], locked):
         listed = client.get("/api/bi/tables").json()["tables"]
-        assert {"schema": "landing", "name": "people", "description": ""} in listed
+        assert {"schema": "landing", "name": "people", "description": "", "answers": []} in listed
         assert not [t for t in listed if t["schema"].startswith("_havn") or t["schema"] == "information_schema"]
     assert env["anon"].get("/api/bi/tables").status_code == 401
 
@@ -363,3 +364,71 @@ def test_the_account_is_not_looked_up_for_every_statement(env, endpoint, monkeyp
         for _ in range(30):
             client.query("select 1 from landing.people")
     assert len(looked) <= 2
+
+
+# ---------------------------------------------------------------------------
+# The switch in Settings
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def switchable(env, monkeypatch):
+    from havn.server.pgwire import server as pg
+
+    setup = pg.ServeSetup(lambda port, cert, key: _postgres_settings(
+        env["dir"], "127.0.0.1", port, None, cert, key, None, []))
+    monkeypatch.setattr(pg, "serve_setup", setup)
+    return setup
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_an_administrator_opens_and_closes_the_port(env, switchable):
+    admin, port = env["admin"], _free_port()
+    before = admin.get("/api/bi/endpoint").json()
+    assert (before["on"], before["port"], before["fixed_by"]) == (False, 5433, None)
+
+    now = admin.put("/api/bi/endpoint", json={"on": True, "port": port}).json()
+    assert (now["on"], now["port"], now["postgres"]["local_only"]) == (True, port, True)
+    assert load_project(env["dir"]).server.postgres.port == port
+    with PgClient(port, "viewer", "viewerpass1") as client:
+        assert client.rows("select email from landing.people") == [["***"]]
+
+    # A certificate that is not there: said, and the port stays as it was.
+    refused = admin.put("/api/bi/endpoint", json={"on": True, "port": port, "cert": "no.crt", "key": "no.key"})
+    assert refused.status_code == 400 and "certificate" in refused.json()["detail"]
+    assert pgwire.active().port == port and load_project(env["dir"]).server.postgres.cert is None
+
+    assert admin.put("/api/bi/endpoint", json={"on": False}).json()["on"] is False
+    assert pgwire.active() is None and load_project(env["dir"]).server.postgres.port is None
+    assert "server" not in (env["dir"] / "project.yml").read_text()
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", port), timeout=2)
+    assert ("admin", "config_change", "server.postgres") in audit(env)
+
+
+def test_nobody_else_opens_the_port(env, switchable):
+    body = {"on": True, "port": _free_port()}
+    assert env["viewer"].put("/api/bi/endpoint", json=body).status_code == 403
+    assert env["viewer"].get("/api/bi/endpoint").status_code == 403
+    assert env["anon"].put("/api/bi/endpoint", json=body).status_code == 401
+    assert env["admin"].put("/api/bi/endpoint", json=body, headers={"X-Havn-Agent": "1"}).status_code == 403
+    assert pgwire.active() is None
+
+    switchable.fixed = True
+    fixed = env["admin"].put("/api/bi/endpoint", json=body)
+    assert fixed.status_code == 409 and "--pg-port" in fixed.json()["detail"]
+    assert pgwire.active() is None
+
+
+def test_without_sign_in_the_port_is_for_this_machine_only(env, switchable, monkeypatch):
+    import havn.server.app as server_app
+
+    switchable.settings = lambda port, cert, key: _postgres_settings(env["dir"], "0.0.0.0", port, None, cert, key, None, [])
+    monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
+    refused = env["admin"].put("/api/bi/endpoint", json={"on": True, "port": _free_port()})
+    assert refused.status_code == 400 and "sign-in" in refused.json()["detail"]
+    assert pgwire.active() is None

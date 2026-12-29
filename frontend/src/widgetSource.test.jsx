@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 
 vi.mock("./api", () => ({
   api: {
+    getCurrency: () => Promise.resolve({ set: null, used: "NOK" }),
     listTables: vi.fn(() => Promise.resolve([])),
     describeTable: vi.fn(() => Promise.resolve({ columns: [] })),
     sampleTable: vi.fn(() => Promise.resolve(null)),
@@ -31,7 +32,7 @@ const show = (node) => render(<DashboardContext.Provider value={ctx}>{node}</Das
 beforeEach(() => {
   ctx = {
     dashboard: { id: "d1", settings: {} }, editMode: false, widgetData: {},
-    refreshWidget: vi.fn(), setCrossFilter: vi.fn(), showToast: vi.fn(), addWidget: vi.fn(),
+    refreshWidget: vi.fn(), setCrossFilter: vi.fn(), crossFilters: [], showToast: vi.fn(), addWidget: vi.fn(),
     updateWidget: vi.fn(() => Promise.resolve({ id: "w1" })),
   };
 });
@@ -92,5 +93,15 @@ describe("what a widget is called", () => {
     expect(widgetName({ widget_type: "chart", chart_type: "gone" })).toBe("Chart");
     expect(widgetName({ widget_type: "text" })).toBe("Note");
     expect(widgetName({ widget_type: "divider" })).toBe("Line");
+  });
+});
+
+describe("what was pressed", () => {
+  it("is said as a date where it is one", async () => {
+    const { pickedText } = await import("./widgetSource");
+    expect(pickedText("month_month", "2026-03-01 00:00:00")).toBe("March 2026");
+    expect(pickedText("order_date", "2026-03-01")).toBe("1 Mar 2026");
+    expect(pickedText("month", "Mar")).toBe("Mar");
+    expect(pickedText("year", 2026)).toBe("2026");
   });
 });

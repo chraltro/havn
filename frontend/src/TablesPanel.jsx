@@ -18,6 +18,55 @@ function splitTableName(qualified) {
   return [qualified.slice(0, lastDot), qualified.slice(lastDot + 1)];
 }
 
+const count = (n) => (n == null ? "" : Number(n).toLocaleString());
+const money = (n) => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const COLS = [
+  ["Rows", (c) => count(c.rows), true],
+  ["Columns", (c) => count(c.columns), true],
+  ["From", (c) => (c.first || "").slice(0, 10)],
+  ["To", (c) => (c.last || "").slice(0, 10)],
+  ["Updated", (c) => (c.built_at || "").slice(0, 16)],
+];
+
+// The tables of a schema with how much is in each. A ledger also says its vouchers, debit and credit.
+function ContentsTable({ schema, tables, contents, name, phone }) {
+  const known = tables.some((t) => contents[`${schema}.${t.name}`]);
+  if (!known) return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{tables.map((t) => <React.Fragment key={t.name}>{name(t)}</React.Fragment>)}</div>;
+  const cols = phone ? COLS.slice(0, 1) : COLS;
+  const cell = { padding: "4px 14px 4px 0", fontSize: 12, textAlign: "left", verticalAlign: "middle" };
+  return (
+    <table style={{ borderCollapse: "collapse" }}>
+      <thead>
+        <tr>
+          {["Table", ...cols.map((c) => c[0])].map((h, i) => (
+            <th key={h} scope="col" style={{ ...cell, fontWeight: 500, color: "var(--havn-text-dim)", textAlign: cols[i - 1]?.[2] ? "right" : "left" }}>{h}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {tables.map((t) => {
+          const c = contents[`${schema}.${t.name}`] || {};
+          return (
+            <tr key={t.name}>
+              <td style={cell}>
+                {name(t)}
+                {c.vouchers != null && (
+                  <div style={{ marginTop: 3, color: "var(--havn-text-secondary)" }}>
+                    {count(c.vouchers)} vouchers{c.debit != null && c.credit != null ? `, debit ${money(c.debit)}, credit ${money(c.credit)}` : ""}
+                  </div>
+                )}
+              </td>
+              {cols.map(([h, text, right]) => (
+                <td key={h} style={{ ...cell, textAlign: right ? "right" : "left", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{text(c)}</td>
+              ))}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 export default function TablesPanel({ selectedTable, onQueryTable, tables, waiting, loadError, onRetry, onSelectTable, onShowAll }) {
   const phone = usePhone();
   // havn's own bookkeeping and the SQL catalog sit under the project's tables, folded.
@@ -78,6 +127,16 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
       setDocsMap(map);
     }).catch(() => {});
   }, []);
+  // How much is in each table, for the list of all of them. Without it the names still stand there.
+  const [contents, setContents] = useState({});
+  useEffect(() => {
+    if (selectedTable) return;
+    let stopped = false;
+    api.listTableContents?.().then((list) => {
+      if (!stopped) setContents(Object.fromEntries(list.map((t) => [`${t.schema}.${t.name}`, t])));
+    }).catch(() => {});
+    return () => { stopped = true; };
+  }, [selectedTable, tables]);
   const setHintTrigger = useHintTriggerFn();
   const hasTriggeredRef = useRef(false);
 
@@ -265,10 +324,8 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
         {shownSchemas.map(schema => (
           <div key={schema} style={{ marginBottom: 20 }}>
             <div style={{ fontSize: 11, fontWeight: 600, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 6 }}>{schema}</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {bySchema[schema].map(t => (
+            <ContentsTable schema={schema} tables={bySchema[schema]} contents={contents} phone={phone} name={(t) => (
                 <button
-                  key={t.name}
                   onClick={() => onSelectTable && onSelectTable(t.schema, t.name)}
                   style={{
                     padding: "5px 10px",
@@ -287,8 +344,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
                 >
                   {t.name}
                 </button>
-              ))}
-            </div>
+              )} />
           </div>
         ))}
         {systemTables > 0 && ownSchemas.length > 0 && (
@@ -302,7 +358,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
   }
 
   if (loading && !preview) {
-    return <div style={st.placeholder}><Waiting /></div>;
+    return <div style={st.placeholder}><Waiting label="Loading the table" /></div>;
   }
 
   if (error) {
@@ -453,6 +509,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
             columns={preview.columns}
             rows={preview.rows}
             columnTypes={columns.map((c) => c.type)}
+            hiddenColumns={preview.masked}
             maskedColumns={selectedTable ? preview.columns.reduce((acc, col) => {
               const m = maskingPolicies[`${selectedTable}.${col}`];
               if (m) acc[col] = m;

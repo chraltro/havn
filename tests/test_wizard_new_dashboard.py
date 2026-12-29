@@ -246,6 +246,27 @@ def test_a_sentence_becomes_a_proposal_that_has_to_be_approved(project, provider
     assert query("SELECT purpose, ok, input_tokens FROM _havn.ai_calls") == [("plan_dashboard", True, 100)]
 
 
+def test_two_answers_to_the_same_question_are_asked_about(project, provider):
+    fake = provider["p"] = Planner(None)
+    with client_for(project) as c:
+        connect_sample(c)
+        step_to(c, start(c), "continue", {"selected": ["sales"]}, expect="dashboard_done")
+        one, other = sorted(saved(project))[:2]
+        names = {s: yaml.safe_load((project / f"simple/answers/{s}.yml").read_text())["title"]["en"] for s in (one, other)}
+        fake.reply = {"title": "Money", "tiles": [{**item(f"answer:{one}", "table"), "or": f"answer:{other}"}]}
+        for chosen, expected in (("o1", [names[one]]), ("o2", [names[other]]), ("o3", [names[one], names[other]])):
+            body = typed(c, "how is it going", expect="clarify")
+            assert [o["label"] for o in body["step"]["props"]["options"]] == [names[one], names[other], "Both"]
+            got = step_to(c, body, "continue", {"selected": [chosen]}, expect="proposal")
+            assert [row[0] for row in proposed(got)] == expected
+        body = typed(c, "how is it going", expect="clarify")
+        again = step_to(c, body, "continue", {"selected": []}, text="hm", expect="clarify")
+        assert again["step"]["error"] == "Choose one of the answers, or both."
+        # With both on the board already there is nothing to choose.
+        fake.reply["tiles"].append(item(f"answer:{other}", "table"))
+        typed(c, "how is it going")
+
+
 def test_what_was_asked_per_year_is_shown_per_year(project, provider):
     provider["p"] = Planner({"title": "Profit", "tiles": [
         item("ready:gross_margin_per_month", "column", "year"), item("ready:revenue_per_month", "column", "year")]})
@@ -289,6 +310,10 @@ def test_what_is_missing_is_made(project, provider):
         told = {p["goal"]: p["conventions"] for p in fake.planned}
         assert "wz_ or call it wz" in told["Revenue per customer?"] and "again_" in told["Revenue again?"]
 
+        # The second number is the first one again: the user says that it is to stand by itself.
+        body = step_to(c, body, "create", expect="clarify")
+        assert "The same number is already in the answer “Revenue per customer”" in body["step"]["body"]
+        body = step_to(c, body, "continue", {"selected": ["o2"]}, expect="proposal")
         done = step_to(c, body, "create", expect="dashboard_done")
         assert done["step"]["props"]["details"].startswith("Rain per customer?: There is no weather")
         d = opened(c, done)

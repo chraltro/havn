@@ -10,6 +10,7 @@ import { navigate } from "../route";
 import { STEPS } from "../steps";
 import type { Payload } from "../types";
 import Undecided from "./Undecided";
+import { useTellWhenReady } from "../tellWhenReady";
 import { seedSession, useWizard } from "../useWizard";
 
 /**
@@ -38,6 +39,7 @@ export default function Wizard({ id }: { id: string }) {
   const { t } = useCopy();
   const w = useWizard(id);
   const { settled, waiting } = useSettled(w.view);
+  const tell = useTellWhenReady(w.view);
   const now = w.view?.session.id;
 
   // "Connect another" and "ask" answer with a new session's first step.
@@ -59,6 +61,13 @@ export default function Wizard({ id }: { id: string }) {
     if (forward) navigate(forward, { replace: true });
   }, [forward]);
 
+  if (w.left)
+    return (
+      <Notice title={t("state.left_title")}>
+        {t("state.left_text")}
+        {w.view?.session.asked && <span className="sv-asked sv-below">{w.view.session.asked}</span>}
+      </Notice>
+    );
   if (w.gone) return <Notice title={t("state.missing_title")}>{t("state.gone_text")}</Notice>;
   if (!settled) {
     if (w.offline)
@@ -81,7 +90,7 @@ export default function Wizard({ id }: { id: string }) {
 
   const note = w.offline ? (
     <>
-      <span>{t("state.offline")}</span>
+      <span>{t(step.pending ? "state.offline_work" : "state.offline")}</span>
       <Button small onClick={w.retry}>
         {t("action.retry")}
       </Button>
@@ -97,10 +106,12 @@ export default function Wizard({ id }: { id: string }) {
         step={step}
         session={session}
         sending={w.sending || waiting}
+        offline={w.offline}
         fieldErrors={w.fieldErrors}
         send={w.send}
         cancel={w.cancel}
         note={note}
+        tell={tell}
         after={session.kind === "new_question" && step.state === "goal" && <Undecided />}
       />
     </StepFrame>

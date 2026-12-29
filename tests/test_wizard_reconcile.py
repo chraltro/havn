@@ -13,7 +13,7 @@ import yaml
 
 from havn.engine.semantic import _parse_metric
 from havn.engine.wizard.plan import localise, sql_body
-from havn.engine.wizard.reconcile import SAMPLE_ROWS, TOP_ROWS, failures, reconcile
+from havn.engine.wizard.reconcile import _rounding, failures, reconcile
 from tests.test_wizard_new_question import built_plan
 from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_plan
 
@@ -63,7 +63,7 @@ def test_a_correct_build_passes(conn):
     assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_invoices_total": "pass"}
     by_id = {c["id"]: c for c in checks}
     assert by_id["answer_runs"]["detail"] == f"{CUSTOMERS} rows"
-    assert str(TOP_ROWS + SAMPLE_ROWS) in by_id["drill_sums_match"]["detail"]
+    assert by_id["drill_sums_match"]["detail"].startswith(f"{CUSTOMERS} numbers")
     control = by_id["control_invoices_total"]
     assert control["left"] == control["right"] and control["difference"] == "0.00"
     assert failures(checks) == []
@@ -327,7 +327,7 @@ def test_a_ratio_is_recomputed_from_its_rows(ledger):
     checks = reconcile(ledger, plan, build(ledger, plan), seed="ws_1", locale="en")
     assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_ledger_margin": "pass"}
     # December has no income: the answer is empty there, and so are its rows.
-    assert next(c for c in checks if c["id"] == "drill_sums_match")["detail"].startswith("12 rows")
+    assert next(c for c in checks if c["id"] == "drill_sums_match")["detail"].startswith("12 numbers")
 
 
 def test_a_ratio_that_is_off_fails(ledger):
@@ -474,6 +474,19 @@ def test_a_control_that_differs(conn, strict, expected):
     assert [f["check"] for f in failures(checks)] == (["control_invoices_total"] if strict else [])
 
 
+def test_a_difference_of_some_oere_on_millions_is_rounding(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    conn.execute("UPDATE bronze.acc_invoice SET amount_ex_vat = 11000000.32 WHERE invoice_id = '7'")
+    ((total,),) = conn.execute("SELECT SUM(amount_ex_vat) - 0.32 FROM bronze.acc_invoice").fetchall()
+    plan["controls"][0]["sql"] = f"SELECT {total} AS value FROM bronze.acc_invoice LIMIT 1"
+    metrics = build(conn, plan)
+    control = next(c for c in reconcile(conn, plan, metrics, seed="ws_1", locale="nb") if c["id"] == "control_invoices_total")
+    assert control["status"] == "pass" and control["detail"].startswith("Forskjellen er 0,32. Det er avrunding")
+    # The same amount on a small sum is something that is missing.
+    assert not _rounding(Decimal("1000.32"), Decimal("1000.00")) and _rounding(Decimal("11000000.32"), Decimal("11000000"))
+
+
 def test_a_control_that_is_far_off_is_no_warning(conn):
     plan = built_plan()
     plan["controls"][0]["strict"] = False
@@ -496,8 +509,9 @@ def test_tolerance(conn):
     assert statuses(reconcile(conn, plan, metrics, seed="ws_1", locale="en"))["drill_sums_match"] == "fail"
 
 
-def test_the_sample_follows_the_seed(conn):
-    """Past the top rows, which rows are drilled depends only on the session id."""
+def test_the_sample_follows_the_seed(conn, monkeypatch):
+    """When there is no time for all the rows, which ones are drilled past the top depends only on the session id."""
+    monkeypatch.setattr("havn.engine.wizard.reconcile.DRILL_S", -1)
     plan = built_plan()
     metrics = build(conn, plan)
     smallest = conn.execute(
@@ -582,3 +596,55 @@ def test_a_table_that_is_gone_is_said_in_words_and_the_repair_gets_the_error(con
     [check] = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
     assert check["status"] == "fail" and check["detail"].startswith("The table wz_revenue_by_customer does not exist.")
     assert "LINE" not in check["detail"] and "CatalogException" in check["summary"]
+
+
+def test_a_control_of_another_time_raises_no_alarm_over_a_number_that_is_right(conn):
+    """What is unpaid today is no control of what was unpaid on 30 June."""
+    from havn.engine.wizard.answers import as_plan
+    from havn.engine.wizard.parts import SourceMap
+
+    plan = built_plan()
+    silver, gold = (f for f in plan["files"] if f["path"].endswith(".sql"))
+    silver["content"] = silver["content"].rstrip() + "\nWHERE i.invoice_date <= DATE '2025-06-30'\n"
+    metrics = build(conn, plan)
+    models = {f["path"][len("transform/"):-4].replace("/", "."): sql_body(f["content"]) for f in (silver, gold)}
+    sources = SourceMap({}, {}, models, {})
+
+    def control(plan: dict) -> dict | None:
+        return next((c for c in reconcile(conn, plan, metrics, seed="ws_1", locale="en", sources=sources) if c["id"].startswith("control_")), None)
+
+    # While it is made, it goes back to be put right.
+    found = control(plan)
+    assert found["status"] == "fail" and "not of the time the answer is of" in found["summary"]
+    saved = as_plan({**plan["answer"], "models": list(models), "drill": plan["drill"], "controls": plan["controls"]})
+    assert control(saved) is None
+    # One of the same date still says when the two differ.
+    of_june = [{**plan["controls"][0], "sql": "SELECT SUM(amount_ex_vat) + 1 AS value FROM bronze.acc_invoice WHERE invoice_date <= DATE '2025-06-30'"}]
+    assert control({**saved, "controls": of_june})["status"] == "fail"
+
+
+def test_a_credit_note_has_no_good_margin(conn):
+    """Sales below zero and no cost is a loss, and 100 per cent of it is no margin."""
+    from havn.engine.wizard import missing
+
+    conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.vouchers AS SELECT * FROM (VALUES "
+                 "('1', 100.0, 70.0), ('2', -50.0, 0.0), ('3', 80.0, 60.0)) t(voucher, sales, cost)")
+
+    def metrics(measure: str) -> dict:
+        return {n: _parse_metric({"name": n, "model": "gold.vouchers", "measure": m, "dimensions": ["voucher"]}, "m.yml")
+                for n, m in (("margin", measure), ("sold", "SUM(sales)"))}
+
+    plan = {"answer": {"spec": {"metrics": ["margin", "sold"], "dimensions": ["voucher"], "limit": 100}}, "files": [{"path": "x", "content": ""}],
+            "drill": {"sql": "SELECT sales - cost AS profit, sales FROM gold.vouchers WHERE voucher = $voucher", "params": ["voucher"],
+                      "measure_column": "profit", "denominator_column": "sales", "scale": 100, "aggregate": "ratio"}, "controls": []}
+    loose = metrics("100 * SUM(sales - cost) / NULLIF(SUM(sales), 0)")
+    tight = metrics("100 * SUM(sales - cost) / CASE WHEN SUM(sales) > 0 THEN SUM(sales) END")
+    found = {c["id"]: c for c in reconcile(conn, plan, loose, seed="s", locale="en")}
+    assert found["share_margin"]["status"] == "fail" and "below zero in 1 of 3 rows" in found["share_margin"]["summary"]
+    put_right = {c["id"]: c["status"] for c in reconcile(conn, plan, tight, seed="s", locale="en")}
+    assert "share_margin" not in put_right and put_right["drill_sums_match"] == "pass"
+    # One that is saved is read without it. Income held below zero, as a ledger has it, is left as it is.
+    got = {"columns": ["voucher", "margin", "sold"], "rows": [["1", 30.0, 100.0], ["2", 100.0, -50.0], ["3", 25.0, 80.0]]}
+    assert [r[1] for r in missing.blank(plan["answer"], loose, got)["rows"]] == [30.0, None, 25.0]
+    ledger = {**got, "rows": [["1", 30.0, -100.0], ["2", 25.0, -80.0]]}
+    assert [r[1] for r in missing.blank(plan["answer"], loose, ledger)["rows"]] == [30.0, 25.0]

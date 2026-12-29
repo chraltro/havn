@@ -51,9 +51,9 @@ A direct impact comes with the columns, the line numbers and a suggested fix, su
 
 ## In the Web UI
 
-Open **Sentinel** under **Observe**. It has three views:
+Open **Schema drift** under **Observe**. **All checks** under **Quality** has the last result for each table. The page has three views:
 
-- **check**: click **Run schema check** to compare every source with its last recorded schema. Each change is listed with its severity, and the affected models below it.
+- **check**: every source, when it was last checked and whether it had changed. Click **Run schema check** to compare every source with its last recorded schema. Each change is listed with its severity, and the affected models below it.
 - **diffs**: earlier changes, newest first. Select one to see the affected models. **Dismiss** marks a model as dealt with.
 - **history**: every source and whether it exists in the warehouse. Select one to see each recorded schema with its time, number of columns and hash.
 
@@ -88,7 +88,7 @@ sentinel:
 | `POST /api/sentinel/check` | read | Check every source. Returns the changes and their impact |
 | `GET /api/sentinel/diffs?limit=50` | read | Recent changes |
 | `GET /api/sentinel/impacts/{diff_id}` | read | Models affected by one change |
-| `GET /api/sentinel/sources` | read | Sources, and whether each exists |
+| `GET /api/sentinel/sources` | read | Sources, whether each exists, and how the last check of it went |
 | `GET /api/sentinel/history/{source_name}?limit=20` | read | Recorded schemas of one source |
 | `POST /api/sentinel/resolve` | write | Dismiss an impact: `diff_id`, `model_name` |
 | `POST /api/sentinel/apply-fix` | write | Replace a name in one file: `model_path`, `old_name`, `new_name` |

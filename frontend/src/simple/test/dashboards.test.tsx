@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AddToDashboard from "../parts/AddToDashboard";
 import Tile from "../parts/Tile";
-import { sixths, spans } from "../parts/TileGrid";
+import { datesOf } from "../../chosenPeriod";
+import { contrast } from "../../charts/contrast";
+import { THEMES, coloursOn } from "../themes";
+import { sixths, spans, twelfths } from "../parts/TileGrid";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import type { Dashboard as DashboardData, DashboardList, Tile as TileData } from "../dashboards";
@@ -52,6 +55,12 @@ const editing = async (d = board(), extra?: Handler) => {
   await got.user.click(screen.getByRole("button", { name: "Endre" }));
   return got;
 };
+/** The tools of a tile, which come up when it is pressed. */
+const tools = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+  const button = screen.getByRole("button", { name: `Tilpass ${title}` });
+  if (button.getAttribute("aria-expanded") === "false") await user.click(button);
+  return screen.getByRole("region", { name: `Tilpass ${title}` });
+};
 const sent = (calls: { at: string; body: any }[]) => calls.filter((c) => !c.at.startsWith("GET")).map((c) => [c.at.split("?")[0], c.body]);
 
 const last = (calls: { at: string; body: any }[]) => sent(calls).slice(-1)[0];
@@ -72,6 +81,17 @@ describe("a dashboard", () => {
     const [first, second] = screen.getAllByRole("article");
     expect(first).not.toHaveTextContent("Følger ikke perioden");
     expect(second).toHaveTextContent("Slik det står nå. Følger ikke perioden.");
+  });
+
+  it("says it in the line beside the figure when that line has the time, and not at all when the title does", async () => {
+    const d = board();
+    const own = { ...d.tiles[0], in_period: false, fixed: false, as_of: "2026-10-31", about: null, from: null, to: null };
+    d.tiles = [{ ...own, title: "Utestående" }, { ...own, id: "named", title: "Utestående 31. oktober 2026" }] as typeof d.tiles;
+    await open(d);
+    const [plainly, named] = screen.getAllByRole("article");
+    expect(within(plainly).getByText(/per 31\. okt\. 2026, uansett periode/)).toBeInTheDocument();
+    expect(plainly).not.toHaveTextContent("Følger ikke perioden");
+    expect(named).not.toHaveTextContent(/uansett periode|Følger ikke perioden/);
   });
 
   it("asks the server for the period picked, and remembers it for this reader", async () => {
@@ -132,9 +152,12 @@ describe("updating the numbers", () => {
 describe("the front page choice", () => {
   it("puts this one there", async () => {
     const { calls, user } = await editing(board({ front: false }));
-    await user.click(screen.getByRole("button", { name: "Vis på forsiden" }));
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Vis for alle på forsiden" }));
     expect(sent(calls)).toEqual([[`PATCH ${AT}`, { front: true }]]);
-    expect(screen.getByText("Står på forsiden")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Ta bort fra forsiden" }));
+    expect(sent(calls)[1]).toEqual([`PATCH ${AT}`, { front: false }]);
   });
 });
 
@@ -142,17 +165,39 @@ describe("changing a dashboard", () => {
   it("moves a tile with the buttons, saves the order and keeps the keyboard where it was", async () => {
     const { calls, user } = await editing();
     const [a, b, c, d] = board().tiles;
+    await tools(user, a.title);
     await user.click(screen.getByRole("button", { name: `Flytt ${a.title} bakover` }));
     expect(names()).toEqual([b.title, a.title, c.title, d.title]);
     expect(sent(calls)).toEqual([[`PATCH ${AT}`, { order: [b.id, a.id, c.id, d.id] }]]);
     expect(screen.getByRole("button", { name: `Flytt ${a.title} bakover` })).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent(`${a.title} står som nummer 2 av 4`);
-    expect(screen.getByRole("button", { name: `Flytt ${b.title} fram` })).toBeDisabled();
+    expect(within(await tools(user, b.title)).getByRole("button", { name: `Flytt ${b.title} fram` })).toBeDisabled();
+    expect(screen.queryByRole("region", { name: `Tilpass ${a.title}` })).toBeNull();
+  });
+
+  it.each([
+    ["back", 2, 0, "before"],
+    ["on", 0, 2, "after"],
+  ])("moves a dragged tile %s to the place it is dropped on, with a line where it lands", async (_, from, to, side) => {
+    const { calls } = await editing();
+    const tiles = board().tiles;
+    const at = (id: string) => document.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
+    document.elementsFromPoint = () => [at(tiles[to].id)];
+    const handle = at(tiles[from].id).querySelector(".sv-grip")!;
+    fireEvent.pointerDown(handle, { button: 0, clientX: 10, clientY: 200 });
+    fireEvent.pointerMove(handle, { clientX: 390, clientY: 390 });
+    expect(at(tiles[to].id).className).toContain(`sv-drop-${side}`);
+    fireEvent.pointerUp(handle);
+    const order = tiles.map((x) => x.id).filter((id) => id !== tiles[from].id);
+    order.splice(to, 0, tiles[from].id);
+    await waitFor(() => expect(sent(calls)).toEqual([[`PATCH ${AT}`, { order }]]));
   });
 
   it("offers the forms that suit the answer, and shows the new one at once", async () => {
     const { calls, user } = await editing();
-    const [form] = screen.getAllByLabelText("Vis som");
+    expect(screen.queryByLabelText("Vis som")).toBeNull();
+    await tools(user, board().tiles[0].title);
+    const form = screen.getByLabelText("Vis som");
     expect(within(form).getAllByRole("option").map((o) => o.textContent)).toEqual(["Tall", "Søyler", "Linje", "Tabell"]);
     await user.selectOptions(form, "Linje");
     expect(document.querySelector(".hv-line")).not.toBeNull();
@@ -163,6 +208,7 @@ describe("changing a dashboard", () => {
     const d = board();
     d.tiles[0] = { ...d.tiles[0], step: "month", steps: ["month", "quarter", "year"] };
     const { calls, user } = await editing(d);
+    await tools(user, d.tiles[0].title);
     const steps = screen.getAllByLabelText("Vis per");
     expect(steps).toHaveLength(1);
     expect(within(steps[0]).getAllByRole("option").map((o) => o.textContent)).toEqual(["Per måned", "Per kvartal", "Per år"]);
@@ -177,12 +223,12 @@ describe("changing a dashboard", () => {
   it("names a year that is still running by the months it holds", () => {
     const tile = { ...board().tiles[0], in_period: false, grain: "year", mark: "2026-01-01", from: "2026-01-01", to: "2026-12-01" } as TileData;
     show(<Tile tile={tile} />);
-    expect(screen.getByText("januar til november 2026")).toBeInTheDocument();
+    expect(screen.getByText("januar til november 2026, uansett periode")).toBeInTheDocument();
   });
 
   it("renames in place, and an empty name brings the answer's own back", async () => {
     const { calls, user } = await editing();
-    const [name] = screen.getAllByLabelText("Navn på flisen");
+    const [name] = screen.getAllByLabelText("Navn på kortet");
     await user.clear(name);
     await user.type(name, "Margin{Enter}");
     expect(last(calls)[1]).toEqual({ title: "Margin" });
@@ -193,14 +239,44 @@ describe("changing a dashboard", () => {
   });
 
   it("removes a tile, and puts it back where it stood", async () => {
-    const { calls, user } = await editing();
+    const { calls, user } = await editing(board(), (at) => ({ body: { id: ID, title: "", answers: [], contents: [], steps: { undo: at.includes("undo") ? 0 : 1, redo: 0 } } }));
     const [, b] = board().tiles;
+    expect(screen.queryByRole("button", { name: "Angre" })).toBeNull();
+    await tools(user, b.title);
     await user.click(screen.getByRole("button", { name: `Fjern ${b.title}` }));
     expect(names()).not.toContain(b.title);
-    await user.click(screen.getByRole("button", { name: "Angre" }));
-    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/tiles/${b.id}/restore`, {}]));
+    await user.click(await screen.findByRole("button", { name: "Angre" }));
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/undo`, {}]));
     // It is the page as the server has it that shows it again.
     await waitFor(() => expect(names()[1]).toBe(b.title));
+  });
+
+  it("takes changes back and makes them again from the keyboard, but not while a name is typed", async () => {
+    const { calls, user } = await editing(board({ steps: { undo: 3, redo: 2 } }));
+    await user.keyboard("{Control>}z{/Control}");
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/undo`, {}]));
+    await user.keyboard("{Meta>}{Shift>}z{/Shift}{/Meta}");
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/redo`, {}]));
+    const before = sent(calls).length;
+    await user.type(screen.getAllByLabelText("Navn på kortet")[0], "x");
+    await user.keyboard("{Control>}z{/Control}");
+    expect(sent(calls)).toHaveLength(before);
+  });
+
+  it("lists the colours mixed on the page for every tile", async () => {
+    const { calls, user } = await editing(board({ own_colours: ["light-dark(#8a7a00, #ffee00)"] }));
+    const d = board();
+    const at = d.tiles.findIndex((x) => x.form === "line" || x.form === "column");
+    const colour = within(await tools(user, d.tiles[at].title)).getAllByLabelText(/^Farge på/)[0];
+    await user.selectOptions(colour, "Egen farge (#8a7a00)");
+    await waitFor(() => expect(last(calls)[1].look.colors[0].color).toBe("light-dark(#8a7a00, #ffee00)"));
+    // One more is mixed in the browser's own colour field, and sent once, when that is closed.
+    await user.selectOptions(colour, "Egen farge…");
+    const field = document.querySelector<HTMLInputElement>("input[type=color]")!;
+    fireEvent.input(field, { target: { value: "#112233" } });
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitFor(() => expect(last(calls)[1].look.colors[0].color).toBe("#112233"));
+    expect(document.querySelector("input[type=color]")).toBeNull();
   });
 
   it("sends changes one after another, and reads the page again after the last and not before", async () => {
@@ -217,6 +293,7 @@ describe("changing a dashboard", () => {
     await user.click(await screen.findByRole("button", { name: "Endre" }));
     const reads = () => calls.filter((c) => c.at.startsWith(`GET ${AT}`) && !c.at.includes("period=")).length;
     const before = reads();
+    await tools(user, a.title);
     await user.selectOptions(screen.getAllByLabelText("Vis per")[0], "Per år");
     await user.click(screen.getByRole("button", { name: `Flytt ${a.title} bakover` }));
     expect(sent(calls)).toEqual([[`PATCH ${AT}/tiles/${a.id}`, { step: "year" }]]);
@@ -248,6 +325,7 @@ describe("changing a dashboard", () => {
     const { calls, user } = await editing(board({ tiles: [...board().tiles, sql] }));
     const tile = document.querySelector<HTMLElement>('[data-tile="w9"]')!;
     expect(tile).toHaveTextContent("Ikke kontrollert. Laget i ingeniørvisningen.");
+    await tools(user, "Laget for hånd");
     await user.click(within(tile).getByRole("button", { name: "Fjern Laget for hånd" }));
     expect(sent(calls)).toEqual([]);
     await user.click(within(tile).getByRole("button", { name: "Fjern for godt" }));
@@ -281,9 +359,207 @@ describe("changing a dashboard", () => {
 
   it("says so when a change was not saved, and shows what the server has", async () => {
     const { user } = await editing(board(), () => ({ status: 403, body: { detail: "Dashbordet er publisert." } }));
+    await tools(user, board().tiles[0].title);
     await user.click(screen.getByRole("button", { name: `Flytt ${board().tiles[0].title} bakover` }));
     expect(await screen.findByText(/Endringen ble ikke lagret/)).toHaveTextContent("Dashbordet er publisert.");
     await waitFor(() => expect(names()[0]).toBe(board().tiles[0].title));
+  });
+});
+
+describe("the look of the whole board", () => {
+  it("sets a theme, a background colour and a font, with text that can be read there", async () => {
+    const { calls, user } = await editing();
+    await user.click(screen.getByRole("button", { name: "Utseende" }));
+    await user.selectOptions(screen.getByLabelText("Tema"), "Natt");
+    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { theme: { name: "night" } }]));
+    const box = document.querySelector<HTMLElement>(".sv-themed")!;
+    expect(box.style.getPropertyValue("--havn-bg")).toBe(THEMES.night.background);
+    await user.selectOptions(screen.getByLabelText("Skrift"), "Klassisk");
+    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { theme: { name: "night", font: "serif" } }]));
+    await user.selectOptions(screen.getByLabelText("Tema"), "Vanlig");
+    await user.selectOptions(screen.getByLabelText("Skrift"), "Vanlig");
+    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { theme: {} }]));
+    expect(document.querySelector(".sv-themed")).toBeNull();
+  });
+
+  it("keeps every text at 4.5 to 1 and every line at 3 to 1, whatever colour is chosen", () => {
+    const some = Object.values(THEMES).map((x) => [x.background, x.accent] as const);
+    const all = ["#000000", "#777777", "#808080", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#767676", "#ffffff", "#7a4fd8"].map((x) => [x, undefined] as const);
+    for (const [background, accent] of [...some, ...all]) {
+      const c = coloursOn(background, accent);
+      for (const on of [c.page, c.tile]) {
+        expect(contrast(c.text, on), `${background} text`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(c.soft, on), `${background} soft`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(c.accent, on), `${background} accent`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+});
+
+describe("the period of the board and one's own", () => {
+  const usual = board().period.id;
+
+  it("says that a period is the reader's own, and goes back with one press", async () => {
+    localStorage.setItem(`havn_simple_period_${ID}`, "last_year");
+    const d = board({ usual_period: usual });
+    const calls = serve(answers({ ...d, period: { ...d.period, id: "last_year" } }));
+    show(<Dashboard id={ID} />);
+    expect(await screen.findByText(/^Ditt valg\./)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Tilbake til/ }));
+    await waitFor(() => expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBe(""));
+    expect(calls.slice(-1)[0].at).not.toContain("period=");
+    expect(sent(calls)).toEqual([]);
+  });
+
+  it("says which days a period that follows the calendar is", async () => {
+    const d = board({ usual_period: "yesterday" });
+    await open({ ...d, period: { ...d.period, id: "yesterday", start: "2026-12-27", end: "2026-12-28" } });
+    expect(screen.getByText("27. des. 2026.")).toBeInTheDocument();
+  });
+
+  it("says nothing when it is the board's own", async () => {
+    await open(board({ usual_period: usual }));
+    expect(screen.queryByText(/Ditt valg/)).toBeNull();
+  });
+
+  it("says that the running month is left out of the last twelve, and adds it with one press", async () => {
+    const at = { ...board().period, id: "last12", start: "2025-12-01", end: "2026-12-01", last: "2026-12-14" };
+    const { calls, user } = await open(board({ usual_period: "last12", period: at }));
+    expect(screen.getByText(/Desember er ikke over, og er ikke med\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ta med desember" }));
+    await waitFor(() => expect(calls.some((c) => c.at.includes("period=last12_now"))).toBe(true));
+    expect(datesOf("last12_now")).toBe("Last 12 months and this one");
+    cleanup();
+    await open(board({ usual_period: "last12", period: { ...at, last: "2026-11-30" } }));
+    expect(screen.queryByText(/er ikke over/)).toBeNull();
+  });
+
+  it("is the board's for everybody when it is chosen while the board is being changed", async () => {
+    const { calls, user } = await editing(board({ usual_period: usual }));
+    await user.click(screen.getByRole("button", { name: "I fjor" }));
+    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { period: "last_year" }]));
+    expect(localStorage.getItem(`havn_simple_period_${ID}`) || null).toBeNull();
+  });
+});
+
+describe("what can be done with the whole board", () => {
+  it("says once that the figures are checked", async () => {
+    const d = board();
+    const fine = { ...d.tiles[0].trust!, stale: false, checks: d.tiles[0].trust!.checks.filter((c) => c.status === "pass"), refresh: { running: false, failed: false } };
+    await open({ ...d, tiles: d.tiles.map((x, i) => (i < 2 ? { ...x, trust: fine } : x)) });
+    expect(screen.getAllByText(/tallene her er kontrollert/)).toHaveLength(1);
+    for (const tile of screen.getAllByRole("article").slice(0, 2)) expect(tile).not.toHaveTextContent("Kontrollert");
+  });
+
+  it("copies it, and puts it on the front page for some days", async () => {
+    const { calls, user } = await open(board(), (at) => ({ body: { id: at.includes("/copy") ? "new" : ID, title: "", answers: [], contents: [] } }));
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Vis for alle på forsiden i en periode" }));
+    fireEvent.change(screen.getByLabelText("Fra og med"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("Til og med"), { target: { value: "2026-12-24" } });
+    await user.click(screen.getByRole("button", { name: "Lagre" }));
+    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { front_dates: ["2026-12-01", "2026-12-24"] }]));
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Lag en kopi" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/simple/d/new"));
+  });
+
+  it("can be brought back after it was deleted", async () => {
+    const bin = [{ id: "b1", title: "Salg i fjor", by: "kari", deleted_at: "2026-12-20T10:00:00", until: "2027-01-19T10:00:00" }];
+    const calls = serve((at) => (at.startsWith("GET /simple/dashboards?") ? { body: list({ bin }) } : { body: { id: "b1", title: "Salg i fjor", answers: [], contents: [] } }));
+    window.history.replaceState({ deleted: "b1" }, "", "/simple/d");
+    show(<Dashboards />);
+    expect(await screen.findByText(/Salg i fjor er slettet/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Papirkurv (1)" }));
+    await user.click(screen.getByRole("button", { name: "Hent tilbake Salg i fjor" }));
+    await waitFor(() => expect(sent(calls)[0][0]).toBe("POST /simple/dashboards/b1/take-out"));
+  });
+
+  it("renames, copies and deletes from the list, and asks before it deletes", async () => {
+    const found = [{ id: "a", title: "Penger", updated_at: null, answers: [], contents: [] }, { id: "b", title: "Salg", updated_at: null, answers: [], contents: [] }];
+    const calls = serve((at) => (at.startsWith("GET /simple/dashboards?") ? { body: list({ dashboards: found }) } : at.startsWith("GET") ? { body: { answers: [] } } : { body: { id: "a", title: "Kasse", answers: [], contents: [] } }));
+    show(<Dashboards />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Mer om Penger" }));
+    await user.click(screen.getByRole("menuitem", { name: "Gi nytt navn" }));
+    await user.keyboard(" i år{Enter}");
+    await waitFor(() => expect(sent(calls)).toEqual([["PATCH /simple/dashboards/a", { title: "Penger i år" }]]));
+    await user.click(await screen.findByRole("button", { name: "Mer om Salg" }));
+    await user.click(screen.getByRole("menuitem", { name: "Slett dashbordet" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Salg.");
+    expect(sent(calls)).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Slett dashbordet" }));
+    await waitFor(() => expect(last(calls)[0]).toBe("DELETE /simple/dashboards/b"));
+  });
+
+  it("shows what an answer looks like before it is chosen", async () => {
+    const { slug } = list().answers.find((a) => a.title === "Omsetning per måned")!;
+    const answer = { slug, title: "Omsetning per måned", updated_at: null, status: "ok", preview: null, caveat: null, checks: [], chart: { type: "bar" },
+      headline: { value: 3, metric: "revenue", grain: "month", unit: "kr", period: "2026-02-01", periods: [["2026-02-01", 3], ["2026-01-01", 2]] } };
+    await editing(board(), (at) => (at.startsWith("GET /simple/home") ? { body: { answers: [answer] } } : undefined) as any);
+    const row = (await screen.findAllByRole("button", { name: "Legg til Omsetning per måned" }))[0].closest("li")!;
+    await waitFor(() => expect(row.querySelector(".hv-chart")).not.toBeNull());
+  });
+
+  it("points up and down where the tiles stand under each other", async () => {
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.tile ? [...this.parentElement!.children].indexOf(this) * 100 : 0;
+    });
+    const { user } = await editing();
+    const { title } = board().tiles[1];
+    const box = await tools(user, title);
+    expect(within(box).getByRole("button", { name: `Flytt ${title} fram` })).toHaveTextContent("↑");
+    expect(within(box).getByRole("button", { name: `Flytt ${title} bakover` })).toHaveTextContent("↓");
+    top.mockRestore();
+  });
+
+  it("says what to do first when there is no data yet: one thing, the same as on the next page", async () => {
+    serve(() => ({ body: list({ dashboards: [], answers: [], has_data: false }) }));
+    show(<Dashboards />);
+    expect(await screen.findByText(/Koble til en datakilde først/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Koble til en datakilde"]);
+  });
+
+  it("takes a text, and lets a tile stand first, be as wide as the page and higher", async () => {
+    const d = board();
+    const { calls, user } = await editing({ ...d, tiles: d.tiles.map((x) => ({ ...x, height: "" as const })) });
+    await user.click(screen.getByRole("button", { name: "Skriv en tekst" }));
+    await user.type(screen.getByLabelText("Skriv en tekst"), "Husk varetellingen 🎄");
+    await user.click(screen.getByRole("button", { name: "Legg til" }));
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/tiles`, { text: "Husk varetellingen 🎄" }]));
+    const [first, , third] = d.tiles;
+    await tools(user, third.title);
+    await user.click(screen.getByRole("button", { name: `Flytt ${third.title} først` }));
+    await waitFor(() => expect(last(calls)[1].order[0]).toBe(third.id));
+    await tools(user, first.title);
+    await user.selectOptions(screen.getAllByLabelText("Bredde")[0], "Full bredde");
+    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}/tiles/${first.id}`, { size: "full" }]));
+    await user.selectOptions(screen.getAllByLabelText("Høyde")[0], "Høy");
+    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}/tiles/${first.id}`, { height: "high" }]));
+  });
+});
+
+describe("how amounts are written", () => {
+  const one = (look: object) => ({ ...board().tiles[0], form: "table" as const, unit: null, value: 4608716.61, change: null, also: [], look, metric: "sum",
+    table: { columns: [{ name: "name", type: "VARCHAR" }, { name: "sum", type: "DECIMAL(18,2)" }, { name: "price", type: "DECIMAL(18,2)" }], rows: [["Bor", 1157845.45, 12.5], ["Skrue", 450120.93, 7.25]], row_count: 2, truncated: false } });
+  const said = (look: object) => {
+    cleanup();
+    show(<Tile tile={one(look) as unknown as TileData} />);
+    return plain(document.querySelector(".sv-tile")!.textContent);
+  };
+
+  it("is whole kroner from a thousand up, in the figure and in the table, and a small price keeps its decimals", () => {
+    const text = said({});
+    for (const x of ["4 608 717", "1 157 845", "450 121", "12,50"]) expect(text).toContain(x);
+    expect(text).not.toContain(",45");
+  });
+
+  it("has two decimals or thousands when somebody chose that, and says so", () => {
+    expect(said({ amounts: "ore" })).toContain("4 608 716,61");
+    expect(said({ amounts: "ore" })).toContain("450 120,93");
+    const text = said({ amounts: "thousand" });
+    for (const x of ["4 609 tusen kr", "1 158", "12,50", "Beløp i 1000 kroner."]) expect(text).toContain(x);
   });
 });
 
@@ -299,16 +575,20 @@ describe("the way to the engineer view", () => {
     await screen.findByRole("heading", { level: 1, name: d.title });
     return userEvent.setup();
   };
-  const links = () => screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/data/"));
+  const links = () => [...document.querySelectorAll<HTMLAnchorElement>('a[href^="/data/"]')];
 
   it("leads to the same dashboard there, ready to be changed, and to each tile's editor while changing", async () => {
     const user = await openAs(true);
+    await user.click(screen.getByRole("button", { name: "Mer" }));
     expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Rediger i ingeniørvisningen", `${AT_ENGINEER}?edit=1`]]);
     await user.click(screen.getByRole("button", { name: "Endre" }));
     const first = board().tiles[0];
-    const tile = screen.getByRole("link", { name: `Rediger ${first.title} i ingeniørvisningen` });
-    expect(tile.getAttribute("href")).toBe(`${AT_ENGINEER}?widget=${first.id}`);
-    expect(links()).toHaveLength(board().tiles.length + 1);
+    // With the rest of how a tile looks, for the tiles that have something to choose there.
+    for (const x of board().tiles) {
+      const tile = within(await tools(user, x.title)).getByRole("link", { name: `Rediger ${x.title} i ingeniørvisningen` });
+      expect(tile.getAttribute("href")).toBe(`${AT_ENGINEER}?widget=${x.id}`);
+    }
+    const tile = within(await tools(user, first.title)).getByRole("link", { name: `Rediger ${first.title} i ingeniørvisningen` });
     // An ordinary link: the other view is another application, and "/" opens it from then on.
     document.addEventListener("click", (e) => e.preventDefault(), { once: true });
     await user.click(tile);
@@ -323,12 +603,14 @@ describe("the way to the engineer view", () => {
       </EngineerContext.Provider>,
       "en",
     );
-    expect(await screen.findByRole("link", { name: "Edit in the engineer view" })).toBeTruthy();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Edit in the engineer view" })).toBeTruthy();
   });
 
   it("is not shown to an account that may not open that view, or may not change the dashboard", async () => {
     const user = await openAs(false);
     await user.click(screen.getByRole("button", { name: "Endre" }));
+    await user.click(screen.getByRole("button", { name: "Mer" }));
     expect(links()).toEqual([]);
     cleanup();
     await openAs(true, board({ can: { change: false, ask: false, refresh: false } }));
@@ -390,7 +672,11 @@ describe("one tile", () => {
     const change = { ...board().tiles[0].change!, kind: "this_year" as const };
     change.now = ["2026-01-01", "2026-12-01"];
     change.then = ["2025-01-01", "2025-12-01"];
-    expect(text({ from: "2026-01-01", to: "2027-01-01", change })).toContain("til og med november, mot januar til november 2025");
+    change.previous = 14_002_689;
+    change.difference = 1_999_139;
+    change.percent = 14.3;
+    // Their own sum stands with it, since the one above is of more.
+    expect(text({ from: "2026-01-01", to: "2027-01-01", change })).toContain("Januar til november 2026: 16 001 828, +14,3 % mot januar til november 2025");
   });
 });
 
@@ -406,6 +692,15 @@ describe("the grid", () => {
     expect(sixths(["wide", "wide", "wide", "small", "wide"])).toEqual([3, 3, 4, 2, 6]);
     expect(sixths(["wide", "wide", "wide"])).toEqual([3, 3, 6]);
     expect(sixths(["small", "small", "small"])).toEqual([2, 2, 2]);
+  });
+
+  it("has more tiles in a row on a broad screen, and rows about as full as each other", () => {
+    // Five tiles that take three rows of an ordinary screen take two of a large one.
+    expect(twelfths(["wide", "wide", "wide", "small", "full"], 6)).toEqual([4, 4, 4, 3, 9]);
+    expect(twelfths(["wide", "wide", "wide", "small", "full"], 4)).toEqual([6, 6, 8, 4, 12]);
+    // Not six and one alone across the page.
+    expect(twelfths(Array(7).fill("small"), 6)).toEqual([3, 3, 3, 3, 4, 4, 4]);
+    expect(twelfths([], 4)).toEqual([]);
   });
 });
 
@@ -423,7 +718,7 @@ describe("the list of dashboards", () => {
     serve(() => ({ body: list({ dashboards: [], answers: [] }) }));
     show(<Dashboards />);
     expect(await screen.findByRole("heading", { name: "Ingen dashbord er laget ennå." })).toBeInTheDocument();
-    expect(screen.getByText(/minst ett lagret svar/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start med et tomt" })).toBeNull();
   });
 });
@@ -439,16 +734,25 @@ describe("from an answer", () => {
     return { calls, said };
   };
 
-  it("takes one press with no dashboard or one", async () => {
-    expect(sent((await press({ dashboards: [] })).calls)).toEqual([["POST /simple/dashboards", { title: "Oversikt", answer: "svar" }]]);
-    cleanup();
+  it("makes a new one when there is none, and says so", async () => {
+    const { calls, said } = await press({ dashboards: [] });
+    expect(sent(calls)).toEqual([["POST /simple/dashboards", { title: "Oversikt", answer: "svar" }]]);
+    show(<div data-testid="said">{said[0]}</div>);
+    expect(screen.getByTestId("said")).toHaveTextContent("Svaret ligger på et nytt dashbord, Penger.");
+  });
+
+  it("asks which also when there is only one: nobody has chosen it", async () => {
     const { calls, said } = await press({ dashboards: [card("a")] });
+    expect(sent(calls)).toEqual([]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "D a" }));
     expect(sent(calls)).toEqual([["POST /simple/dashboards/a/tiles", { answer: "svar" }]]);
     expect(said).toHaveLength(1);
   });
 
   it("does not put the same answer on twice", async () => {
-    expect(sent((await press({ dashboards: [card("a", { answers: ["svar"] })] })).calls)).toEqual([]);
+    const { calls } = await press({ dashboards: [card("a", { answers: ["svar"] })] });
+    await userEvent.click(screen.getByRole("menuitem", { name: "D a" }));
+    expect(sent(calls)).toEqual([]);
   });
 
   it("asks which with several, and can make a new one", async () => {

@@ -15,19 +15,6 @@ from .status import _model_state, base_attached, plan_branch
 # ---------------------------------------------------------------------------
 
 
-def _primary_key(model: Any, config: Any) -> list[str] | None:
-    from havn.engine.diff import get_primary_key
-
-    pk = get_primary_key(model.sql, config, model.full_name)
-    if pk:
-        return pk
-    key = getattr(model, "unique_key", None)
-    if key:
-        cols = [c.strip() for c in str(key).split(",") if c.strip()]
-        return cols or None
-    return None
-
-
 def _count(conn, ref: str) -> int:
     try:
         return int(conn.execute(f"SELECT COUNT(*) FROM {ref}").fetchone()[0])
@@ -55,7 +42,7 @@ def diff_branch(
     ``models`` narrows the report to those names.
     """
     from havn.engine.defer import catalog_objects
-    from havn.engine.diff import diff_model
+    from havn.engine.diff import diff_model, model_key
     from havn.engine.transform import build_dag, discover_all_models
 
     require_active(config)
@@ -100,6 +87,9 @@ def diff_branch(
                 "sample_added": [],
                 "sample_removed": [],
                 "sample_modified": [],
+                "sample_before": [],
+                "changed_columns": [],
+                "key_problem": None,
                 "error": None,
             }
             if name not in local_catalog:
@@ -107,7 +97,7 @@ def diff_branch(
                 entry["before"] = _count(conn, f'{alias}."{model.schema}"."{model.name}"') if name in base_catalog else None
                 entries.append(entry)
                 continue
-            pk = _primary_key(model, config)
+            pk = model_key(model, config)
             entry["primary_key"] = pk
             res = diff_model(
                 conn,
@@ -141,6 +131,9 @@ def diff_branch(
                 "sample_added": res.sample_added,
                 "sample_removed": res.sample_removed,
                 "sample_modified": res.sample_modified,
+                "sample_before": res.sample_before,
+                "changed_columns": res.changed_columns,
+                "key_problem": res.key_problem,
             })
             if res.is_new:
                 entry["status"] = "added"
@@ -170,6 +163,9 @@ def diff_branch(
                 "sample_added": [],
                 "sample_removed": [],
                 "sample_modified": [],
+                "sample_before": [],
+                "changed_columns": [],
+                "key_problem": None,
                 "error": None,
             })
 

@@ -16,6 +16,7 @@ exceptions to their own error shape.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -79,6 +80,7 @@ def run_read_query(
     offset: int = 0,
     timeout: float | None = None,
     task_label: str | None = None,
+    hold: Callable[[str], str] | None = None,
 ) -> ReadResult:
     """Run ``sql`` as ``user`` through every read guard havn has.
 
@@ -93,6 +95,8 @@ def run_read_query(
         timeout: Seconds before the query is interrupted. Defaults to the
             per-role timeout.
         task_label: Name shown in the resource manager's active-task list.
+        hold: Changes the query once it has passed every guard
+            (:func:`havn.engine.locked_months.holder`).
 
     Raises:
         ReadOnlyQueryError: the SQL is not a safe read (``status_code`` set).
@@ -123,6 +127,7 @@ def run_read_query(
             timeout_s=timeout,
             row_cap=SERVER_ROW_CAP,
             task_label=task_label,
+            hold=hold,
         )
     except GovernedQueryError as e:
         cause = e.__cause__

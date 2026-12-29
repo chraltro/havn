@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable
 
+from havn.engine.diff_words import before_and_after, say_changed
 from havn.textio import read_project_text
 
 WORKFLOW_TEMPLATE = """\
@@ -330,9 +331,10 @@ def _format_diff_comment(diff_data: list[dict] | dict) -> str:
                         lines.append("")
                         lines.append(_dict_list_to_md_table(r["sample_removed"]))
                     if r.get("sample_modified"):
-                        lines.append(f"**Modified ({r.get('modified', 0)} rows):**")
+                        where = say_changed(r.get("changed_columns") or [])
+                        lines.append(f"**Modified ({r.get('modified', 0)} rows{', in ' + where if where else ''}):**")
                         lines.append("")
-                        lines.append(_dict_list_to_md_table(r["sample_modified"]))
+                        lines.append(_dict_list_to_md_table(before_and_after(r["sample_modified"], r.get("sample_before") or [])))
                     lines.append("</details>")
 
     return "\n".join(lines)

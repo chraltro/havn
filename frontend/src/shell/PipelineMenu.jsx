@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useRef } from "react";
+import { useDismiss } from "../a11y";
+import { runLabel, runSays } from "../runSteps";
+import { LintFixDialog } from "./LintFixDialog";
 
 /* ------------------------------------------------------------------ */
 /* Pipeline Run Menu (replaces 5 separate action buttons)              */
 /* ------------------------------------------------------------------ */
 
-export function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCancel }) {
+export function PipelineMenu({ running, steps = null, onRunPipeline, onLint, onContracts, onCancel }) {
   const [open, setOpen] = useState(false);
   const [selectedSteps, setSelectedSteps] = useState(["ingest", "transform", "export"]);
   // Default is "skip unchanged & honor schedule pragmas" — the regular
@@ -12,17 +15,11 @@ export function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCa
   // don't re-ingest, change-detected transforms don't rebuild). To force
   // a full refresh, uncheck this in the dropdown.
   const [onlyChanged, setOnlyChanged] = useState(true);
-  const [autoFix, setAutoFix] = useState(true);
+  const [fixing, setFixing] = useState(false);
   const ref = useRef(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
+  const opener = useRef(null);
+  useDismiss(open, () => setOpen(false), [ref], opener);
 
   function toggleStep(step) {
     setSelectedSteps(prev =>
@@ -44,10 +41,11 @@ export function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCa
         </button>
       ) : (
         <>
-          <button onClick={defaultRun} disabled={running} aria-label="Run pipeline" style={pmStyles.btn}>
-            {"\u25B6"} Run
+          <button onClick={defaultRun} disabled={running} aria-label={steps?.export ? runLabel(steps) : "Run pipeline"} title={runSays(steps)} style={pmStyles.btn}>
+            {"\u25B6"} {runLabel(steps)}
           </button>
           <button
+            ref={opener}
             onClick={() => setOpen(!open)}
             disabled={running}
             style={pmStyles.chevron}
@@ -62,21 +60,22 @@ export function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCa
       {open && (
         <div style={pmStyles.menu} role="menu" aria-label="Pipeline actions">
           <div style={pmStyles.groupLabel}>Steps</div>
-          <div style={pmStyles.pillRow}>
+          <div style={pmStyles.stepRow}>
             {["ingest", "transform", "export"].map((step) => {
               const active = selectedSteps.includes(step);
               return (
-                <button
-                  key={step}
-                  onClick={() => toggleStep(step)}
-                  style={active ? pmStyles.pillActive : pmStyles.pillInactive}
-                  aria-pressed={active}
-                >
+                <label key={step} style={pmStyles.step}>
+                  <input type="checkbox" checked={active} onChange={() => toggleStep(step)} style={{ margin: 0 }} />
                   {step.charAt(0).toUpperCase() + step.slice(1)}
-                </button>
+                  {steps && <span style={{ color: "var(--havn-text-dim)" }}>{steps[step]}</span>}
+                </label>
               );
             })}
           </div>
+
+          {selectedSteps.includes("export") && steps?.export !== 0 && (
+            <div style={pmStyles.hintText}>Export sends data out of havn.</div>
+          )}
 
           <label style={pmStyles.checkboxRow}>
             <input
@@ -101,13 +100,13 @@ export function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCa
               setOpen(false);
             }}
           >
-            {"\u25B6"} Run{selectedSteps.length < 3 ? " Selected" : ""}
+            {"\u25B6"} {selectedSteps.length < 3 ? "Run selected" : steps?.export === 0 ? "Run everything" : "Run everything, exports too"}
           </button>
 
           <div style={pmStyles.divider} />
           <div style={pmStyles.groupLabel}>Validate</div>
           <div style={{ padding: "4px 12px", display: "flex", alignItems: "center", gap: "8px" }}>
-            <button style={{ ...pmStyles.item, flex: 1, textAlign: "center", background: "var(--havn-btn-bg)", borderRadius: "var(--havn-radius)", padding: "5px 0" }} disabled={running} onClick={() => { onLint(autoFix); setOpen(false); }}
+            <button style={{ ...pmStyles.item, flex: 1, textAlign: "center", background: "var(--havn-btn-bg)", borderRadius: "var(--havn-radius)", padding: "5px 0" }} disabled={running} onClick={() => { onLint(false); setOpen(false); }}
               onMouseEnter={(e) => e.currentTarget.style.filter = "brightness(1.15)"}
               onMouseLeave={(e) => e.currentTarget.style.filter = ""}
             >Lint</button>
@@ -116,17 +115,12 @@ export function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCa
               onMouseLeave={(e) => e.currentTarget.style.filter = ""}
             >Contracts</button>
           </div>
-          <label style={{ ...pmStyles.checkboxRow, paddingTop: "2px" }}>
-            <input
-              type="checkbox"
-              checked={autoFix}
-              onChange={(e) => setAutoFix(e.target.checked)}
-              style={{ margin: 0 }}
-            />
-            <span style={{ fontSize: "11px", color: "var(--havn-text-secondary)" }}>Auto-fix lint issues</span>
-          </label>
+          <button style={{ ...pmStyles.item, color: "var(--havn-text-secondary)" }} disabled={running} onClick={() => { setFixing(true); setOpen(false); }}>
+            Fix lint issues...
+          </button>
         </div>
       )}
+      {fixing && <LintFixDialog onClose={() => setFixing(false)} onFix={() => { setFixing(false); onLint(true); }} />}
     </div>
   );
 }
@@ -159,18 +153,12 @@ const pmStyles = {
     textAlign: "left", whiteSpace: "nowrap",
   },
   divider: { height: "1px", background: "var(--havn-border)", margin: "4px 0" },
-  pillRow: {
-    display: "flex", gap: "6px", padding: "6px 12px",
+  stepRow: {
+    display: "flex", gap: "14px", padding: "6px 12px",
   },
-  pillActive: {
-    padding: "4px 12px", fontSize: "11px", fontWeight: 600, cursor: "pointer",
-    background: "var(--havn-accent)", color: "var(--havn-bg)", border: "1px solid var(--havn-accent)",
-    borderRadius: "var(--havn-radius-lg)",
-  },
-  pillInactive: {
-    padding: "4px 12px", fontSize: "11px", fontWeight: 600, cursor: "pointer",
-    background: "transparent", color: "var(--havn-text-secondary)", border: "1px solid var(--havn-border-light)",
-    borderRadius: "var(--havn-radius-lg)",
+  step: {
+    display: "flex", alignItems: "center", gap: "5px", padding: "3px 0", fontSize: "12px",
+    color: "var(--havn-text)", cursor: "pointer",
   },
   checkboxRow: {
     display: "flex", alignItems: "center", gap: "6px", padding: "6px 12px 0",

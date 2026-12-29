@@ -58,6 +58,7 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.other_dialects import with_hint
 from havn.engine.utils import quote_identifier
 
 from .models import SQLModel
@@ -336,7 +337,7 @@ def bind_error_from_exception(
         raw, query, line_offset=line_offset
     )
     return BindError(
-        message=_clean_message(raw),
+        message=with_hint(_clean_message(raw), query),
         raw=raw,
         line=line,
         col=col,

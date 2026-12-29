@@ -18,6 +18,7 @@ import logging
 import re
 from typing import Any
 
+from havn.engine import account_names
 from havn.engine.dashboards import numbered
 from havn.engine.dashboards.forms import SPLITS, default_form, metrics_of
 from havn.engine.wizard.copy import t
@@ -44,9 +45,12 @@ MAX_COLOURS, MAX_LINES, MAX_TEXT = 200, 5, 80
 #: Words of a look, each with the setting it stands for.
 SETTINGS = {"colors": "seriesColors", "palette": "palette", "values": "showDataLabels", "grid": "showGridlines",
             "legend": "showLegend", "lines": "referenceLines", "x_title": "xAxisLabel", "y_title": "yAxisLabel",
-            "min": "yMin", "max": "yMax", "one_chart": "oneChart", "text": "textSize"}
+            "min": "yMin", "max": "yMax", "one_chart": "oneChart", "text": "textSize",
+            "amounts": "amounts"}
 #: The sizes the text of a chart can have besides its usual one.
-TEXT_SIZES = ("small", "large")
+TEXT_SIZES = ("small", "large", "huge")
+#: How amounts can be written besides in whole kroner.
+AMOUNTS = ("ore", "thousand")
 #: Among the colours by name: those given before are taken back.
 ALL = "*"
 _WORDS = {v: k for k, v in SETTINGS.items()}
@@ -74,6 +78,7 @@ SCHEMA = {
         "x_title": {**_TEXT, "maxLength": 200}, "y_title": {**_TEXT, "maxLength": 200},
         "min": _NUMBER, "max": _NUMBER, "one_chart": _CHOICE,
         "text": {"type": ["string", "null"], "enum": [*TEXT_SIZES, None]},
+        "amounts": {"type": ["string", "null"], "enum": [*AMOUNTS, None]},
         "auto": {"type": ["array", "null"], "items": {"type": "string", "enum": list(SETTINGS)}},
     },
 }
@@ -117,10 +122,19 @@ def colour(word: Any) -> str | None:
         return COLOURS["grey" if text == "gray" else text]
     if re.fullmatch(r"#[0-9a-f]{3}", text):
         text = "#" + "".join(c * 2 for c in text[1:])
+    if re.fullmatch(r"light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)", text):
+        # One of these, chosen again.
+        return text
     if not re.fullmatch(r"#[0-9a-f]{6}", text):
         return None
     on = [_on(page, text) for page in PAGES]
     return text if on == [text, text] else f"light-dark({on[0]}, {on[1]})"
+
+
+def own_colours(config: dict | None) -> list[str]:
+    """The colours in a widget's settings that are not havn's own, as the simple view stores them."""
+    found = [*((config or {}).get("seriesColors") or {}).values(), *((config or {}).get("palette") or [])] if config else []
+    return [str(c) for c in found if c and c not in COLOURS.values()]
 
 
 def _given(setting: Any) -> str:
@@ -179,7 +193,7 @@ def _metric_called(name: str, shape: dict) -> str | None:
     """
     asked, year = _which(name)
     if year is None:
-        return None
+        return _alike(asked, shape)
     called: dict[str, list] = {}
     for word, metric in _names(shape).items():
         called.setdefault(metric, []).append(_which(word))
@@ -188,6 +202,24 @@ def _metric_called(name: str, shape: dict) -> str | None:
     alike = [m for m in called if years[m] == year] if "before" in years.values() else []
     same = [m for m in alike if any(what == asked for what, _ in called[m])]
     return next(iter(same if len(same) == 1 else alike), None) if len(same) == 1 or len(alike) == 1 else None
+
+
+def _alike(asked: str, shape: dict) -> str | None:
+    """The only one of the answer's numbers that ``asked`` can be: "sales" for "Sales (NOK thousand)"."""
+    from havn.engine.wizard.definitions import concept
+
+    called: dict[str, list[str]] = {}
+    for word, metric in _names(shape).items():
+        if word.replace(" ", "_") != metric.lower():
+            called.setdefault(metric, []).append(re.sub(r"\([^)]*\)", " ", word))
+    key, words = concept(asked), set(re.findall(r"\w+", asked))
+    tries = [lambda names: key is not None and any(concept(n) == key for n in names),
+             lambda names: any(words <= set(re.findall(r"\w+", n)) for n in names)]
+    for fits in tries if words else []:
+        same = [m for m, names in called.items() if fits(names)]
+        if len(same) == 1:
+            return same[0]
+    return None
 
 
 def has_year_before(shape: dict) -> bool:
@@ -244,6 +276,8 @@ def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
     out.update({SETTINGS[k]: raw[k] for k in ("values", "grid", "legend", "one_chart") if isinstance(raw.get(k), bool)})
     if raw.get("text") in TEXT_SIZES:
         out["textSize"] = raw["text"]
+    if raw.get("amounts") in AMOUNTS:
+        out["amounts"] = raw["amounts"]
     lines = [{"value": line["value"], "label": _line(line.get("label")), "style": "dashed",
               **({"color": found} if (found := colour_of(line.get("color"))) else {})}
              for line in (raw.get("lines") or [])[:MAX_LINES] if _number(line.get("value")) is not None]
@@ -292,10 +326,11 @@ def of_config(config: dict | None) -> dict:
 _DETAILS = {
     "chart": ("numberFormat", "decimalPrecision", "currency", "dateFormat", "dataLabelFormat", "dataLabelPosition",
               "gridlineStyle", "gridlineColor", "hideXLabels", "hideYLabels", "referenceBands", "nullHandling",
-              "comboBarColumns", "min", "max", "target", "color"),
+              "comboBarColumns", "rightColumns", "min", "max", "target", "color", "totalBars", "displayUnits", "legendPosition",
+              "labelSeries", "colorNames", "tipColumns", "tipShare", "tipTotal"),
     "kpi": ("value_column", "comparison_column", "noComparison", "prefix", "suffix", "currency", "kpiValueFormat", "kpiDecimals",
-            "kpiSubtitle", "kpiConditionalRules"),
-    "table": ("conditionalRules", "showSummary", "nullHandling"),
+            "kpiSubtitle", "kpiConditionalRules", "displayUnits", "kpiColor", "kpiAlign", "lowIsGood"),
+    "table": ("conditionalRules", "showSummary", "nullHandling", "columnFormats"),
 }
 #: What a setting is before anybody has touched it.
 _UNTOUCHED = ("", "auto", "gap", "solid", "above", "value", [], {})
@@ -349,6 +384,27 @@ def spread(settings: dict, form: str | None, shape: dict) -> dict:
     return out
 
 
+def of_board(widgets: list[dict], answer: dict, form: str | None = None) -> dict:
+    """What a new tile on ``answer`` takes after the others: the colour and the background at least half of them wear."""
+
+    def common(found: list) -> Any:
+        best = max(set(found), key=found.count, default=None) if found else None
+        return best if best and found.count(best) * 2 >= len(found) else None
+
+    def worn(config: dict) -> str | None:
+        colours = {*(config.get("seriesColors") or {}).values(), *(config.get("palette") or [])}
+        return colours.pop() if len(colours) == 1 else None
+
+    configs = [w.get("config") or {} for w in widgets if w.get("widget_type") != "text"]
+    charts = [w.get("config") or {} for w in widgets if w.get("widget_type") == "chart"]
+    background, own = common([c.get("bgColor") or None for c in configs]), common([worn(c) for c in charts])
+    out: dict[str, Any] = {"bgColor": background} if background else {}
+    if own and metrics_of(answer) and not (of_answer(answer).get("seriesColors") or of_answer(answer).get("palette")):
+        settings, _ = read({"colors": [{"color": _given(own)}]} if len(metrics_of(answer)) == 1 else {"palette": [_given(own)]}, answer)
+        out.update(spread(settings, form, answer))
+    return out
+
+
 def of_answer(answer: dict, form: str | None = None) -> dict:
     """The settings an answer's own chart was asked for with, for a chart shown as ``form`` or as the answer has it."""
     chart = answer.get("chart")
@@ -369,13 +425,13 @@ def told(config: dict | None, metrics: list[str] | None = None) -> dict | None:
         if metrics == [] and word in ("lines", "x_title", "y_title"):
             continue
         if word == "colors":
-            value = [{"of": name, "color": _given(c)} for name, c in value.items() if metrics is None or name in metrics] or None
+            value = [{"of": name, "color": _given(c)} for name, c in value.items() if c and (metrics is None or name in metrics)] or None
         elif word == "palette":
             value = [_given(c) for c in value] if isinstance(value, list) else None
         elif word == "lines":
             value = [{"value": line.get("value"), "label": line.get("label"),
                       "color": _given(line["color"]) if line.get("color") else None} for line in value]
-        elif word == "text" and value not in TEXT_SIZES:
+        elif (word == "text" and value not in TEXT_SIZES) or (word == "amounts" and value not in AMOUNTS):
             value = None
         if value is not None:
             out[word] = value
@@ -391,9 +447,13 @@ def misplaced(settings: dict, form: str | None, shape: dict) -> list[str]:
     """The words of ``settings`` that ``form`` has no place for."""
     asked = [_WORDS[k] for k, v in settings.items() if v is not None]
     if form in ("figure", "table"):
-        return asked
+        # The number itself can be written larger.
+        return [w for w in asked if w not in (("amounts", "text") if form == "figure" else ("amounts",))]
     several = len(metrics_of(shape)) > 1
     out = [w for w in asked if w in _NOT_IN.get(str(form), ()) and not (w == "palette" and several)]
+    if settings.get("amounts") == "thousand" and several:
+        # One of them may be a count.
+        out.append("amounts")
     if "values" in asked and form == "bars" and not settings["showDataLabels"]:
         # Its numbers are how long the bars are: there is no axis to read them against.
         out.append("values")
@@ -415,8 +475,8 @@ def absent(reader, settings: dict) -> list[str]:
     try:
         for dim in reader.spec.get("dimensions") or []:
             got = [row[0] for row in reader.rows(reader.sql(dimensions=[dim], grain=None, order_by=[]), limit=READ)["rows"]]
-            shown = numbered.names(got, dim in (reader.answer.get("numbered") or []))
-            held |= {str(name).strip().lower() for v in got for name in (v, shown.get(v, v))}
+            shown = numbered.names(got, dim in (reader.answer.get("numbered") or []), reader.locale, dim)
+            held |= {str(name).strip().lower() for v in got for name in (v, shown.get(v, v), account_names.in_english(v, account=True))}
     except Exception:  # noqa: BLE001 - the chart itself says why it cannot be read
         logger.warning("Names in a chart could not be looked up", exc_info=True)
         return []
@@ -454,7 +514,9 @@ def said(settings: dict, shape: dict, locale: str) -> list[str]:
             out.append(t(f"look.auto_{word}", locale))
         elif word == "colors":
             if ALL in value:
-                out.append(t("look.auto_colors", locale))
+                # New colours for all of it say by themselves that the old ones are gone.
+                if not settings.get("palette") and not (len(metrics) == 1 and value.get(metrics[0])):
+                    out.append(t("look.auto_colors", locale))
                 value = {n: c for n, c in value.items() if n != ALL}
             whole = len(metrics) == 1 and list(value) == metrics
             out += [t("look.color", locale, color=_colour_word(c, locale)) if whole else
@@ -466,8 +528,8 @@ def said(settings: dict, shape: dict, locale: str) -> list[str]:
             out.append(t("look.palette", locale, colors=", ".join(_colour_word(c, locale) for c in value)))
         elif word in ("values", "grid", "legend", "one_chart"):
             out.append(t(f"look.{word}_{'on' if value else 'off'}", locale))
-        elif word == "text":
-            out.append(t(f"look.text_{value}", locale))
+        elif word in ("text", "amounts"):
+            out.append(t(f"look.{word}_{value}", locale))
         elif word == "lines":
             out += [t("look.line_named" if line["label"] else "look.line", locale, value=_amount(line["value"], locale),
                       label=line["label"]) + (f" ({_colour_word(line['color'], locale)})" if line.get("color") else "")
@@ -490,13 +552,32 @@ def unseen(settings: dict, locale: str) -> list[str]:
     return out
 
 
+def _in_one_colour(settings: dict, form: str | None, shape: dict, title: str, locale: str) -> tuple[dict, list[str]]:
+    """Several colours for a chart that has room for one: it gets the first, and that is said."""
+    palette, metrics = settings.get("palette") or [], metrics_of(shape)
+    if len(palette) < 2 or len(metrics) != 1 or form in (None, "figure", "table") or _splits(form, shape):
+        return settings, []
+    out = {k: v for k, v in settings.items() if k != "palette"}
+    out["seriesColors"] = {**(settings.get("seriesColors") or {}), metrics[0]: palette[0]}
+    return out, [t("look.one_colour", locale, title=title, color=_colour_word(palette[0], locale))]
+
+
+def _all_of_it(settings: dict, form: str | None, shape: dict) -> dict:
+    """``settings`` where colours for the whole chart take the place of those single names had before."""
+    own, metrics = settings.get("seriesColors") or {}, metrics_of(shape)
+    if ALL not in own and (settings.get("palette") or (len(metrics) == 1 and own.get(metrics[0]))):
+        return {**settings, "seriesColors": {ALL: None, **own}}
+    return settings
+
+
 def settle(raw: Any, shape: dict, form: str | None, title: str, locale: str, reader=None) -> tuple[dict, list[str]]:
     """``(settings, why some of it is not done)`` for what was said of a chart shown as ``form``.
 
     With a ``reader`` of the answer, the names that got a colour are looked up in the data.
     """
     settings, unread = read(raw, shape)
-    settings = spread(settings, form, shape)
+    settings, less = _in_one_colour(settings, form, shape, title, locale)
+    settings = _all_of_it(spread(settings, form, shape), form, shape)
     if settings.get("oneChart") and form in ("line", "column", *SPLITS) and (len(metrics_of(shape)) < 2 or _splits(form, shape)):
         # It is one chart already.
         del settings["oneChart"]
@@ -509,7 +590,7 @@ def settle(raw: Any, shape: dict, form: str | None, title: str, locale: str, rea
         # An answer with no names in it has only its numbers to give a colour.
         own = (ALL, *metrics_of(shape)) if metrics_of(shape) and not (shape.get("spec") or {}).get("dimensions") else None
         names = [n for n in settings.get("seriesColors") or {} if own and n not in own and not re.fullmatch(r"\d{4}", n)]
-    return without(settings, words, names), refused(words, names, unread, title, form, locale)
+    return without(settings, words, names), [*less, *refused(words, names, unread, title, form, locale)]
 
 
 def refused(words: list[str], names: list[str], unread: list[str], title: str, form: str | None, locale: str) -> list[str]:

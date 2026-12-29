@@ -17,6 +17,8 @@ from datetime import timedelta
 
 import duckdb
 
+from havn.clock import stamp
+
 
 logger = logging.getLogger("havn.auth")
 
@@ -139,6 +141,18 @@ def normalize_attributes(attributes: dict) -> dict:
     return out
 
 
+#: Set while somebody signs in with a password another person gave them.
+GIVEN_PASSWORD = "given_password"
+
+
+def chose_own_password(conn: duckdb.DuckDBPyConnection, username: str) -> None:
+    """The password is the person's own from now on, so nothing asks them for a new one."""
+    row = conn.execute("SELECT attributes FROM _havn.users WHERE username = ?", [username]).fetchone()
+    had = _decode_attributes(row[0]) if row else {}
+    if had.pop(GIVEN_PASSWORD, None) is not None:
+        set_user_attributes(conn, username, had)
+
+
 def _normalize_attr_value(key: str, value):
     scalar = (str, int, float, bool)
     if value is None:
@@ -177,6 +191,11 @@ def set_user_attributes(
         [json.dumps(clean), username],
     )
     return clean
+
+
+def make_password() -> str:
+    """A first password to hand to somebody. Without the letters and digits people mix up: it may be read aloud."""
+    return "-".join("".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(4)) for _ in range(4))
 
 
 def create_user(
@@ -438,6 +457,55 @@ def validate_token_with_expiry(
     return user, remaining
 
 
+#: What a token somebody made starts with, so that a leaked one is recognised for what it is.
+OWN_TOKEN_PREFIX = "havn_token_"
+OWN_TOKEN_MAX_DAYS = 365
+#: As many as one person can have at once.
+OWN_TOKEN_MAX = 20
+
+
+def create_own_token(conn: duckdb.DuckDBPyConnection, username: str, name: str, days: int) -> dict:
+    """A token for a program that works as ``username``. The only time its text is given."""
+    ensure_auth_tables(conn)
+    name = " ".join(name.split())
+    if not name:
+        raise ValueError("Give the token a name")
+    if not 1 <= days <= OWN_TOKEN_MAX_DAYS:
+        raise ValueError(f"A token lasts from 1 to {OWN_TOKEN_MAX_DAYS} days")
+    present = list_own_tokens(conn, username)
+    if len(present) >= OWN_TOKEN_MAX:
+        raise ValueError(f"You have {OWN_TOKEN_MAX} tokens. Withdraw one first.")
+    if any(t["name"] == name for t in present):
+        raise ValueError(f"You already have a token named {name}")
+    token = OWN_TOKEN_PREFIX + secrets.token_urlsafe(32)
+    token_id = secrets.token_hex(8)
+    conn.execute(
+        "INSERT INTO _havn.tokens (token, username, expires_at, id, name) VALUES (?, ?, current_timestamp + ?, ?, ?)",
+        [_hash_token(token), username, timedelta(days=days), token_id, name],
+    )
+    return {"token": token, "id": token_id, "name": name}
+
+
+def list_own_tokens(conn: duckdb.DuckDBPyConnection, username: str) -> list[dict]:
+    """The tokens ``username`` made and that still work, without their text."""
+    ensure_auth_tables(conn)
+    rows = conn.execute(
+        "SELECT id, name, created_at, expires_at FROM _havn.tokens "
+        "WHERE username = ? AND id IS NOT NULL AND expires_at > current_timestamp ORDER BY created_at DESC",
+        [username],
+    ).fetchall()
+    return [{"id": r[0], "name": r[1], "created_at": stamp(r[2]), "expires_at": stamp(r[3])} for r in rows]
+
+
+def withdraw_own_token(conn: duckdb.DuckDBPyConnection, username: str, token_id: str) -> str | None:
+    """End one of ``username``'s own tokens. Its name, or None when there is no such token of theirs."""
+    ensure_auth_tables(conn)
+    row = conn.execute(
+        "DELETE FROM _havn.tokens WHERE username = ? AND id = ? RETURNING name", [username, token_id]
+    ).fetchone()
+    return row[0] if row else None
+
+
 def list_users(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     """List all users (no passwords)."""
     ensure_auth_tables(conn)
@@ -453,8 +521,8 @@ def list_users(conn: duckdb.DuckDBPyConnection) -> list[dict]:
             "username": r[0],
             "role": r[1],
             "display_name": r[2],
-            "created_at": str(r[3]) if r[3] else None,
-            "last_login": str(r[4]) if r[4] else None,
+            "created_at": stamp(r[3]),
+            "last_login": stamp(r[4]),
             "attributes": _decode_attributes(r[5]),
         }
         for r in rows
@@ -557,6 +625,7 @@ def delete_user(conn: duckdb.DuckDBPyConnection, username: str) -> bool:
         return False
     _keep_an_admin(conn, username)
     conn.execute("DELETE FROM _havn.tokens WHERE username = ?", [username])
+    conn.execute("DELETE FROM _havn.numbers_seen WHERE username = ?", [username])
     conn.execute("DELETE FROM _havn.users WHERE username = ?", [username])
     return True
 

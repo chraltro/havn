@@ -305,7 +305,7 @@ def test_a_connector_script_runs_for_somebody_masks_apply_to(conn, tmp_path):
     from havn.engine.runner import run_script
 
     (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
-    (tmp_path / "good.csv").write_text("id;navn\n1;a\n2;b\n")
+    (tmp_path / "good.csv").write_text("id;navn;belop\n1;a;1 250,50\n2;b;3\n")
     (tmp_path / "bad.csv").write_text("id;navn\n1;a\n2;b;c\n3;d\n")
     results = {}
     for name in ("good", "bad"):
@@ -313,16 +313,40 @@ def test_a_connector_script_runs_for_somebody_masks_apply_to(conn, tmp_path):
         script.write_text(get_connector("csv").generate_script({"path": str(tmp_path / f"{name}.csv")}, [name], "landing"))
         results[name] = run_script(conn, script, "ingest", run_as=NORTH)
     assert results["good"]["status"] == "success", results["good"]
-    assert conn.execute("SELECT count(*) FROM landing.good").fetchall() == [(2,)]
+    assert conn.execute("SELECT count(*), sum(belop) FROM landing.good").fetchall() == [(2, 1253.5)]
     assert results["bad"]["status"] == "error" and "Line 3 has 3 values" in results["bad"]["error"]
 
 
 def test_nothing_a_connector_script_imports_loads_duckdb():
     code = (
         "import sys, havn.connectors.loading, havn.connectors.web, havn.connectors.tripletex_client, "
-        "havn.connectors.spreadsheet_reader, havn.connectors.demo_accounting_data; sys.exit('duckdb' in sys.modules)"
+        "havn.connectors.spreadsheet_reader, havn.connectors.demo_webshop, havn.connectors.tripletex; sys.exit('duckdb' in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+def test_a_generated_script_loads_for_somebody_with_rules(conn, tmp_path, monkeypatch):
+    from havn.connectors.tripletex import SERVER_VARIABLE
+    from havn.engine.connector import get_connector
+    from havn.engine.runner import run_script
+    from tests.tripletex_fake import API_TOKEN, FakeTripletex
+
+    (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
+    script = tmp_path / "sample.py"
+    script.write_text(get_connector("demo_webshop").generate_script({}, []))
+    result = run_script(conn, script, "ingest", run_as=NORTH)
+    assert result["status"] == "success", result
+    fake = FakeTripletex()
+    try:
+        monkeypatch.setenv(SERVER_VARIABLE, fake.base)
+        monkeypatch.setenv("TRIPLETEX_API_TOKEN", API_TOKEN)
+        script.write_text(get_connector("tripletex").generate_script({"start_date": "2025-01-01"}, []))
+        for _ in range(2):
+            result = run_script(conn, script, "ingest", run_as=NORTH, force=True)
+            assert result["status"] == "success", result
+    finally:
+        fake.close()
+    assert conn.execute("SELECT count(*) FROM landing.tripletex_customer").fetchone() == (12,)
 
 
 def test_only_new_rows_is_refused_with_a_reason(conn, tmp_path):

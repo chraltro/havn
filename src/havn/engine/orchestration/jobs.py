@@ -12,7 +12,7 @@ import yaml
 from havn.textio import read_project_text
 
 from .plan import _validate_script_target
-from .schedules import is_valid_schedule
+from .schedules import after_problem, after_which, is_valid_schedule, schedule_problem
 
 logger = logging.getLogger("havn.orchestration")
 
@@ -30,7 +30,8 @@ class Job:
     cron: str = ""                       # legacy single-schedule (= schedules[0])
     enabled: bool = True
     notify: list[str] = field(default_factory=list)
-    retry: int = 0
+    # None: not said. A load that fails with nobody watching is then tried again, see `tries_again`.
+    retry: int | None = None
     retry_delay: int = 10                # seconds
     timeout_minutes: int = 60
     description: str = ""
@@ -54,6 +55,9 @@ class Job:
     # What havn does once the job has ended, whatever its outcome, as
     # "<kind>:<id>". The kinds are the keys of AFTER_JOB.
     after: list[str] = field(default_factory=list)
+    # Unit tests before a model is built. None = the project's
+    # `quality.unit_tests_before_build`, which is on unless turned off.
+    unit_tests: bool | None = None
 
     def __post_init__(self) -> None:
         # Mirror target <-> targets for backward compatibility
@@ -66,6 +70,20 @@ class Job:
             self.schedules = [self.cron]
         if self.schedules and not self.cron:
             self.cron = self.schedules[0]
+
+
+#: What a job that does not say ``retry`` does when a load fails at night: this many more tries, this many
+#: seconds apart. A source that is away for a minute must not leave yesterday's numbers in the morning.
+LOAD_RETRY, LOAD_RETRY_DELAY = 2, 60
+
+
+def tries_again(job: Job, step_type: str, trigger: str) -> tuple[int, int]:
+    """How many more times a failed step is tried, and the seconds between."""
+    if job.retry is not None:
+        return job.retry, job.retry_delay
+    if step_type == "ingest" and trigger != "manual":
+        return LOAD_RETRY, LOAD_RETRY_DELAY
+    return 0, 0
 
 
 @dataclass
@@ -213,7 +231,7 @@ def discover_jobs(
                 exclude=[str(x) for x in raw_exclude if x],
                 enabled=data.get("enabled", True),
                 notify=data.get("notify", []) or [],
-                retry=int(data.get("retry", 0) or 0),
+                retry=None if data.get("retry") is None else int(data["retry"] or 0),
                 retry_delay=int(data.get("retry_delay", 10) or 10),
                 timeout_minutes=int(data.get("timeout_minutes", 60) or 60),
                 description=data.get("description", "") or "",
@@ -222,6 +240,7 @@ def discover_jobs(
                 overlap=data.get("overlap"),
                 catchup=data.get("catchup"),
                 timezone=data.get("timezone"),
+                unit_tests=None if data.get("unit_tests") is None else _as_bool(data["unit_tests"]),
                 after=[str(x) for x in data.get("after") or [] if x] if isinstance(data.get("after"), list) else [],
             ))
         except yaml.YAMLError as e:
@@ -257,6 +276,19 @@ def _find_job(project_dir: Path, name: str) -> Job | None:
 # ---------------------------------------------------------------------------
 # Save / delete
 # ---------------------------------------------------------------------------
+
+
+def setting_problem(data: dict) -> str | None:
+    """What is wrong with the time zone or the channels in ``data``, or None."""
+    from havn.engine.pipeline_alerts import CHANNELS
+    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
+
+    try:
+        load_zone(data.get("timezone"))
+    except ScheduleTimezoneError as e:
+        return str(e)
+    unknown = [str(n) for n in data.get("notify") or [] if str(n) not in (*CHANNELS, "none")]
+    return f"there is no alert channel {unknown[0]!r}, only {', '.join(CHANNELS)} and none" if unknown else None
 
 
 def save_job(project_dir: Path, job_data: dict) -> Path:
@@ -301,9 +333,13 @@ def save_job(project_dir: Path, job_data: dict) -> Path:
         schedules = [str(job_data["cron"]).strip()]
     for sched in schedules:
         if not is_valid_schedule(sched):
-            raise ValueError(
-                f"Invalid schedule (expected cron 5-field or 'every N unit'): {sched!r}"
-            )
+            raise ValueError(f"The schedule {sched!r} cannot be used: {schedule_problem(sched)}")
+    now = discover_jobs(project_dir, problems=[])
+    name = str(job_data.get("name", "job"))
+    problem = after_problem(name, schedules, now)
+    # One that was there already does not stand in the way of another change.
+    if problem and not any(j.name == name and j.schedules == schedules for j in now):
+        raise ValueError(f"The job cannot be saved: {problem}")
 
     # Normalize tags
     tags = job_data.get("tags") or []
@@ -340,6 +376,9 @@ def save_job(project_dir: Path, job_data: dict) -> Path:
     elif "full_refresh" in out_data:
         out_data["full_refresh"] = False
 
+    if "unit_tests" in out_data and out_data["unit_tests"] is None:
+        out_data.pop("unit_tests")
+
     path = orch_dir / f"{slug}.yml"
     # The file ends up holding exactly ``out_data``. When it already exists
     # it is edited in place rather than regenerated, so comments on keys that
@@ -349,6 +388,19 @@ def save_job(project_dir: Path, job_data: dict) -> Path:
     with yamlio.edit_yaml(path, create=dict) as doc:
         yamlio.sync_mapping(doc, out_data)
     return path
+
+
+def point_after_at(project_dir: Path, old: str, new: str) -> None:
+    """Let the jobs that start after job ``old`` start after ``new``, which has taken its place."""
+    from havn import yamlio
+
+    for job in discover_jobs(project_dir, problems=[]):
+        moved = [f"after {new}" if after_which(s) == old else s for s in job.schedules]
+        if moved == job.schedules or job.name == new:
+            continue
+        with yamlio.edit_yaml(job.file_path) as doc:
+            yamlio.set_value(doc, "schedules", list(dict.fromkeys(moved)))
+            yamlio.set_value(doc, "cron", moved[0])
 
 
 def delete_job(project_dir: Path, name: str) -> bool:

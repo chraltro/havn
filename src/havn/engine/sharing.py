@@ -31,6 +31,7 @@ from typing import Any
 
 import duckdb
 
+from havn.clock import stamp
 from havn.engine.governed_query import QueryIdentity
 
 logger = logging.getLogger("havn.engine.sharing")
@@ -61,10 +62,14 @@ def hash_token(token: str) -> str:
 def _row_to_share(row: tuple) -> dict:
     (sid, dashboard_id, mode, _token_hash, token_hint, view_as_user, view_as_role,
      label, expires_at, revoked_at, revoked_by, created_by, created_at,
-     last_viewed_at, view_count) = row
+     last_viewed_at, view_count, answer, names) = row
     return {
         "id": sid,
         "dashboard_id": dashboard_id,
+        #: The slug of a saved answer, in a link that is not to a dashboard.
+        "answer": answer,
+        #: The sender chose to show the names the simple view shows people.
+        "names": bool(names),
         "mode": mode,
         "token_hint": token_hint,
         "view_as_user": view_as_user,
@@ -84,16 +89,12 @@ def _row_to_share(row: tuple) -> dict:
 _SHARE_COLUMNS = (
     "id, dashboard_id, mode, token_hash, token_hint, view_as_user, view_as_role, "
     "label, expires_at, revoked_at, revoked_by, created_by, created_at, "
-    "last_viewed_at, view_count"
+    "last_viewed_at, view_count, answer, names"
 )
 
 
 def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, (_dt.datetime, _dt.date)):
-        return value.isoformat()
-    return str(value)
+    return stamp(value)
 
 
 def _now() -> _dt.datetime:
@@ -131,6 +132,8 @@ def create_share(
     view_as_user: str | None = None,
     view_as_role: str | None = None,
     max_public_days: int | None = None,
+    answer: str | None = None,
+    names: bool = False,
 ) -> tuple[dict, str | None]:
     """Create a share. Returns ``(share, token)``; ``token`` is set for public links only.
 
@@ -139,7 +142,7 @@ def create_share(
     ensure_sharing_tables(conn)
     if mode not in SHARE_MODES:
         raise ShareError(400, f"mode must be one of: {', '.join(SHARE_MODES)}")
-    if not conn.execute("SELECT 1 FROM _havn.dashboards WHERE id = ?", [dashboard_id]).fetchone():
+    if not answer and not conn.execute("SELECT 1 FROM _havn.dashboards WHERE id = ?", [dashboard_id]).fetchone():
         raise ShareError(404, "Dashboard not found")
     if expires_at is not None and expires_at <= _now():
         raise ShareError(400, "expires_at must be in the future")
@@ -171,11 +174,11 @@ def create_share(
         """
         INSERT INTO _havn.dashboard_shares
             (id, dashboard_id, mode, token_hash, token_hint, view_as_user,
-             view_as_role, label, expires_at, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             view_as_role, label, expires_at, created_by, created_at, answer, names)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         [share_id, dashboard_id, mode, token_hash, token_hint, view_as_user,
-         view_as_role, label or "", expires_at, created_by, _now()],
+         view_as_role, label or "", expires_at, created_by, _now(), answer, names],
     )
     return get_share(conn, share_id), token
 
@@ -248,6 +251,13 @@ def delete_shares_for_dashboard(conn: duckdb.DuckDBPyConnection, dashboard_id: s
     return len(rows)
 
 
+def delete_shares_for_answer(conn: duckdb.DuckDBPyConnection, slug: str) -> int:
+    try:
+        return len(conn.execute("DELETE FROM _havn.dashboard_shares WHERE answer = ? RETURNING id", [slug]).fetchall())
+    except duckdb.CatalogException:
+        return 0
+
+
 @dataclass
 class ResolvedShare:
     share: dict
@@ -292,7 +302,7 @@ def resolve_share(
         raise ShareError(410, "This link has been revoked")
     if share["status"] == "expired":
         raise ShareError(410, "This link has expired")
-    if not conn.execute(
+    if not share["answer"] and not conn.execute(
         "SELECT 1 FROM _havn.dashboards WHERE id = ?", [share["dashboard_id"]]
     ).fetchone():
         raise ShareError(404, "The dashboard behind this link no longer exists")
@@ -306,12 +316,14 @@ def resolve_share(
         role = _user_role(conn, share["view_as_user"])
         if role is None:
             raise ShareError(403, "This link's view-as user no longer exists")
-        identity = QueryIdentity(username=share["view_as_user"], role=role, source="share")
+        identity = QueryIdentity(username=share["view_as_user"], role=role, source="share", on_page=True,
+                                 simple_view=share["names"])
     else:
         role = share["view_as_role"]
         if role not in VIEW_AS_ROLES:
             raise ShareError(403, "This link has no valid view-as identity")
-        identity = QueryIdentity(username=f"share:{share['id']}", role=role, source="share")
+        identity = QueryIdentity(username=f"share:{share['id']}", role=role, source="share", on_page=True,
+                                 simple_view=share["names"])
     return ResolvedShare(share=share, identity=identity)
 
 

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from "react";
 import { api, type AuthStatus, type UserInfo } from "./api";
+import { viewAs } from "./viewAs";
 import { isSimplePath, lockedToSimple, rememberView } from "./simple/entry";
 
 interface AuthState {
@@ -16,6 +17,8 @@ interface AuthState {
   retry: () => void;
   handleLogin: (user: UserInfo) => void;
   handleLogout: () => void;
+  /** The person has just signed out by themselves. */
+  left: boolean;
   isAuthenticated: boolean;
   /** Whether the role signed in may do this. The server decides; this keeps buttons it would refuse off the page. */
   can: (permission: Permission) => boolean;
@@ -167,8 +170,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (authEnabled && signedInAs && !authRequired) api.sessionOpened();
   }, [authEnabled, signedInAs, authRequired]);
   useEffect(() => {
-    if (authEnabled && signedInAs) remember(signedInAs);
+    if (authEnabled && signedInAs && !viewAs()) remember(signedInAs);
   }, [authEnabled, signedInAs]);
+  const [left, setLeft] = useState(false);
   const handleLogout = useCallback(() => {
     api.sessionClosed();
     api.setToken(null);
@@ -181,6 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setCurrentUser(null);
     setAuthRequired(true);
+    setLeft(true);
   }, []);
 
   const isAuthenticated = authChecked && !authRequired;
@@ -192,7 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, unreachable, retry: checkAuth, handleLogin, handleLogout, isAuthenticated, can }}
+      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, unreachable, retry: checkAuth, handleLogin, handleLogout, left, isAuthenticated, can }}
     >
       {children}
     </AuthContext.Provider>
@@ -210,6 +215,11 @@ const everything = () => true;
 /** Who is signed in, or null where nobody signs in (no provider around it). */
 export function useMe(): AuthState["currentUser"] {
   return useContext(AuthContext)?.currentUser ?? null;
+}
+
+/** Whether people sign in here. */
+export function useSignInOn(): boolean {
+  return useContext(AuthContext)?.authEnabled ?? false;
 }
 
 /** ``can`` of whoever is signed in. Where nobody signs in (no provider around it), everything goes. */

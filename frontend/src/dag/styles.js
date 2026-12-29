@@ -1,3 +1,5 @@
+import { FOLDS } from "../Name";
+
 export const styles = {
   container: { display: "flex", flexDirection: "column", flex: 1, height: "100%", minHeight: 0, overflow: "hidden" },
   header: { display: "flex", alignItems: "center", justifyContent: "flex-end", padding: "8px 12px", borderBottom: "1px solid var(--havn-border)", fontSize: "13px", flexShrink: 0 },
@@ -25,7 +27,7 @@ export const styles = {
   // Column lineage panel
   lineagePanel: { width: 360, minWidth: 260, borderLeft: "1px solid var(--havn-border)", background: "var(--havn-bg-secondary)", display: "flex", flexDirection: "column", overflow: "hidden", flexShrink: 0, resize: "horizontal", direction: "rtl" },
   lineagePanelHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid var(--havn-border)", gap: 8, direction: "ltr" },
-  lineagePanelTitle: { fontSize: 12, fontWeight: 600, color: "var(--havn-accent)", fontFamily: "var(--havn-font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  lineagePanelTitle: { fontSize: 12, fontWeight: 600, color: "var(--havn-accent)", fontFamily: "var(--havn-font-mono)", ...FOLDS },
   lineagePanelLabel: { fontSize: 10, fontWeight: 600, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: "0.6px", padding: "10px 12px 4px", direction: "ltr" },
   lineagePanelBody: { flex: 1, overflow: "auto", padding: "0 0 8px", direction: "ltr" },
   lineageEmpty: { padding: "16px 12px", color: "var(--havn-text-dim)", fontSize: 11 },

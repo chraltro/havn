@@ -10,20 +10,24 @@ import usePhone from "../usePhone";
 import { MOD_KEY } from "../platform";
 import { completionFits } from "./queryAutocomplete";
 import { useDismiss } from "../a11y";
-import { session, getHistory, getSavedParams, saveHistory } from "./session";
-import { fmt, detectParams, coerceParamValue, hasLimitClause, DEFAULT_LIMIT } from "./sqlText";
+import { session, getHistory, getSavedParams, saveHistory, withoutRepeats } from "./session";
+import { fmt, detectParams, coerceParamValue, hasLimitClause, statementsIn, statementAt, DEFAULT_LIMIT } from "./sqlText";
+import { marksOf, placeInBox } from "./errorPlace";
+import SqlBox from "./SqlBox";
 import { st } from "./styles";
 import { SchemaSidebar } from "./SchemaSidebar";
 import { useCompletions } from "./useCompletions";
 import { CompletionList } from "./CompletionList";
 import { ParameterRow } from "./ParameterRow";
 import { HistoryMenu } from "./HistoryMenu";
+import { SavedMenu } from "./SavedMenu";
 import { ResultsTable } from "./ResultsTable";
+import Elapsed from "../Elapsed";
 
 const EDITOR_MIN_HEIGHT = 80;
 const RESULTS_MIN_HEIGHT = 160; // room kept below the editor for toolbar + results
 
-export default function QueryPanel({ addOutput, onOpenModel }) {
+export default function QueryPanel({ addOutput, onOpenModel, canDrop = false, showConfirm, onTablesChanged }) {
   // Use ref-based value to preserve browser undo stack (controlled textarea breaks Ctrl+Z)
   const sqlRef = useRef("");
   const [sql, _setSql] = useState("");
@@ -52,6 +56,23 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const [formatting, setFormatting] = useState(false);
   const [error, setError] = useState(session.error);
   const [history, setHistory] = useState(getHistory);
+  const [saved, setSaved] = useState([]);
+  // The server keeps what each person ran. What this browser kept before that
+  // goes there the first time, and nothing is asked for on the way.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      let store = await api.getQueryHistory();
+      const known = new Set(store.history.map((h) => h.sql));
+      const only = getHistory().filter((h) => h.sql && !known.has(h.sql)).slice(0, 100);
+      if (only.length) store = await api.keepQueries(only.map(({ sql: text, ts, params }) => ({ sql: text, ts, ...(params ? { params } : {}) })));
+      if (!alive) return;
+      setSaved(store.saved);
+      setHistory(store.history);
+      saveHistory(store.history);
+    })().catch(() => { /* what the browser has is still listed */ });
+    return () => { alive = false; };
+  }, []);
   const [tables, setTables] = useState([]);
   const [tablesKnown, setTablesKnown] = useState(false);
   const [tablesError, setTablesError] = useState(null);
@@ -63,6 +84,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const [viewMode, setViewMode] = useState(session.viewMode);
   const [explainResult, setExplainResult] = useState(null);
   const textareaRef = useRef(null);
+  const goRef = useRef(null);
   const historyRef = useRef(null);
   const [maskingPolicies, setMaskingPolicies] = useState({});
   const canWrite = useCan()("write");
@@ -167,6 +189,11 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
     return () => { alive = false; };
   }, []);
 
+  function addToHistory(entry) {
+    setHistory((h) => withoutRepeats([entry, ...h]));
+    saveHistory(withoutRepeats([entry, ...getHistory()]));
+  }
+
   // Pick up prefilled query — polls briefly to catch async prefills (e.g. onboarding sets it after 200ms)
   useEffect(() => {
     let attempts = 0;
@@ -185,21 +212,23 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
         try { previous = (localStorage.getItem("havn_query_draft") || "").trim(); } catch { /* ignore */ }
       }
       if (previous && previous !== next.trim()) {
-        const kept = [{ sql: previous, ts: new Date().toISOString() }, ...getHistory().filter((h) => h.sql !== previous)];
-        setHistory(kept);
-        saveHistory(kept);
+        const draft = { sql: previous, ts: new Date().toISOString() };
+        addToHistory(draft);
+        Promise.resolve(api.keepQueries?.([draft])).catch(() => {});
       }
       setSql(next);
       if (autoRun) setTimeout(() => runQuery(), 0);
       return true;
     }
-    if (check()) return;
+    window.addEventListener("havn-prefill-query", check);
+    const stop = () => window.removeEventListener("havn-prefill-query", check);
+    if (check()) return stop;
     // Poll for up to 500ms in case prefill is set after mount
     const interval = setInterval(() => {
       attempts++;
       if (check() || attempts >= 5) clearInterval(interval);
     }, 100);
-    return () => clearInterval(interval);
+    return () => { stop(); clearInterval(interval); };
   }, []);
 
   // Close the history dropdown on Escape or an outside click; Escape puts
@@ -207,15 +236,18 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const historyBtnRef = useRef(null);
   useDismiss(historyOpen, () => { setHistoryOpen(false); setConfirmClear(false); }, [historyRef], historyBtnRef);
 
-  // The query to execute: the textarea selection if one exists, else the full editor content
+  // The query to execute: the selected text, or else the statement the cursor is in
   function getEditorQuery() {
     const ta = textareaRef.current;
     const full = sqlRef.current;
     if (ta && ta.selectionStart !== ta.selectionEnd) {
       const sel = full.substring(ta.selectionStart, ta.selectionEnd).trim();
-      if (sel) return { query: sel, isSelection: true };
+      if (sel) return { query: sel, isSelection: true, start: full.indexOf(sel, ta.selectionStart) };
     }
-    return { query: full.trim(), isSelection: false };
+    const all = statementsIn(full);
+    if (all.length < 2) return { query: full.trim(), isSelection: false, start: full.length - full.trimStart().length };
+    const at = statementAt(all, ta ? ta.selectionStart : full.length);
+    return { query: all[at].text, isSelection: false, start: full.indexOf(all[at].text, all[at].start), of: `statement ${at + 1} of ${all.length}` };
   }
 
   // Collect typed values for the $params used by queryText; missing names block execution
@@ -252,8 +284,9 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   // says (the toggle's new state is not visible to this call yet).
   async function runQuery(opts = {}) {
     if (queryRunning || session.running) return;
-    const { query, isSelection } = getEditorQuery();
+    const { query, isSelection, of, start } = getEditorQuery();
     if (!query) return;
+    session.asked = { text: sqlRef.current, start };
     const { params, missing } = collectParams(query);
     if (missing.length > 0) {
       reportMissingParams(missing);
@@ -268,31 +301,32 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
     queryAbortRef.current = controller;
     // Default limit goes in the request body; the server wraps the query safely
     const applyLimit = (opts.limit ?? limitEnabled) && !hasLimitClause(query);
-    addOutput("info", `Running query${isSelection ? " (selection)" : ""}${applyLimit ? ` (limit ${DEFAULT_LIMIT})` : ""}...`);
+    addOutput("info", `Running query${isSelection ? " (selection)" : of ? ` (${of})` : ""}${applyLimit ? ` (limit ${DEFAULT_LIMIT})` : ""}...`);
     // The run writes its outcome to the module session, not only to this
     // component: if the user switches tabs mid-run, this instance unmounts
     // and the next one picks the result up from there.
     const run = (async () => {
       const started = performance.now();
+      const ran = { sql: query, ts: new Date().toISOString() };
+      if (params && Object.keys(params).length > 0) ran.params = params;
       try {
         const data = await api.runQuery(query, controller.signal, {
           params,
           limit: applyLimit ? DEFAULT_LIMIT : undefined,
+          remember: true,
         });
         data.elapsedMs = Math.round(performance.now() - started);
         data.autoLimited = applyLimit;
+        data.statement = of;
         session.results = data;
         session.error = null;
         session.runSeq += 1;
-        const entry = { sql: query, ts: new Date().toISOString() };
-        if (params && Object.keys(params).length > 0) entry.params = params;
-        const newHistory = [entry, ...getHistory().filter((h) => h.sql !== query)];
-        setHistory(newHistory);
-        saveHistory(newHistory);
+        addToHistory({ ...ran, status: "ok", duration_ms: data.elapsedMs, rows: data.rows.length });
         addOutput("info", `Query: ${data.rows.length} row${data.rows.length !== 1 ? "s" : ""} (${data.columns.length} cols)${data.truncated ? "; results capped for display. Use Export CSV for full results." : ""}`);
       } catch (e) {
         if (e.name === "AbortError" || controller.signal.aborted) {
           addOutput("info", "Query cancelled.");
+          addToHistory(ran);
         } else {
           // Suppress "Warehouse not found" in the OUTPUT panel (not actionable); inline error still shows
           const msg = e.message || "";
@@ -302,15 +336,16 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
           // query's error, where they read as this query's result.
           session.results = null;
           session.error = msg;
+          addToHistory({ ...ran, status: "failed", duration_ms: Math.round(performance.now() - started), error: msg });
           if (!isEmptyWarehouse) {
-            addOutput("error", `Query error: ${msg}`);
+            addOutput("error", `Query error: ${placeInBox(msg, session.asked).message}`);
           }
         }
       } finally {
         session.running = null;
       }
     })();
-    session.running = { promise: run, controller };
+    session.running = { promise: run, controller, since: Date.now() };
     await run;
     setResults(session.results);
     setError(session.error);
@@ -348,8 +383,9 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
 
   async function explainQuery() {
     if (explaining) return;
-    const { query } = getEditorQuery();
+    const { query, start } = getEditorQuery();
     if (!query) return;
+    session.asked = { text: sqlRef.current, start };
     const { params, missing } = collectParams(query);
     if (missing.length > 0) {
       reportMissingParams(missing);
@@ -369,7 +405,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
       // The old plan was cleared above; staying on the Plan view would leave
       // the results area blank under the error.
       setViewMode((m) => (m === "plan" ? "table" : m));
-      addOutput("error", `Explain error: ${e.message}`);
+      addOutput("error", `Explain error: ${placeInBox(e.message, session.asked).message}`);
     } finally {
       setExplaining(false);
     }
@@ -464,6 +500,28 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
     }, 0);
   }
 
+  async function dropTable({ schema, name }) {
+    const table = `${schema}.${name}`;
+    try {
+      const about = await api.aboutDropping(schema, name);
+      const kind = about.is_view ? "view" : "table";
+      const lines = [`Drop the ${kind} ${table}?`];
+      if (about.keeps_history) lines.push(`${about.built_by} adds to it at each run. Its earlier rows do not come back when it is built again.`);
+      else if (about.built_by) lines.push(`${about.built_by} makes it again at the next build.`);
+      else if (about.loaded_by.length) lines.push(`${about.loaded_by.join(", ")} fills it, and makes it again at the next load.`);
+      else lines.push("Nothing in the project makes it again. This cannot be undone.");
+      if (about.read_by.length) lines.push(`Read by ${about.read_by.join(", ")}, which will fail until it is back.`);
+      if (!(await showConfirm(`Drop ${kind}`, lines.join(" "), `Drop ${kind}`, true))) return;
+      await api.dropTable(schema, name);
+      addOutput("success", `Dropped ${table}`);
+      loadTables();
+      onTablesChanged?.();
+    } catch (e) {
+      setError(`${table} was not dropped: ${e.message}`);
+      addOutput("error", `${table} was not dropped: ${e.message}`);
+    }
+  }
+
   // With nothing written yet, a table's name alone is not a query: Run would only answer with a syntax error.
   function insertTable(name) {
     insertAtCursor(sqlRef.current.trim() ? name : fmt(`SELECT * FROM ${name}`));
@@ -493,17 +551,15 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
     return suggestions;
   }
 
+  // The server counts the lines of the statement it was given; the box may have more above it.
+  const said = useMemo(() => placeInBox(error, session.asked), [error]);
+  const marks = useMemo(() => marksOf(said.places, sql, "The error is about this line"), [said, sql]);
+  useEffect(() => {
+    if (said.places.length) goRef.current?.show(said.places[0].line);
+  }, [said]);
+
   const suggestions = getSuggestions();
   const detectedParams = detectParams(sql);
-  // Masking is per table.column; the result grid only knows column names.
-  const maskedColumns = useMemo(() => {
-    const acc = {};
-    for (const [key, method] of Object.entries(maskingPolicies || {})) {
-      const col = key.split(".").pop();
-      if (!acc[col]) acc[col] = method;
-    }
-    return acc;
-  }, [maskingPolicies]);
 
   return (
     <div
@@ -532,6 +588,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               onInsert={(text) => { insertAtCursor(text); setTablesOpen(false); }}
               onInsertTable={(name) => { insertTable(name); setTablesOpen(false); }}
               maskingPolicies={maskingPolicies} onOpenModel={onOpenModel}
+              onDrop={canDrop ? dropTable : undefined}
             />
           </div>
         )}
@@ -541,8 +598,11 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
         <div ref={queryAreaRef} className="havn-query-area" style={st.queryArea}>
           {/* SQL textarea */}
           <div className="havn-query-editor" style={{ ...st.editorWrapper, height: visibleEditorHeight }}>
-            <textarea
-              ref={textareaRef}
+            <SqlBox
+              boxRef={textareaRef}
+              goRef={goRef}
+              text={sql}
+              marks={marks}
               defaultValue=""
               onInput={(e) => {
                 const v = e.target.value; const cur = e.target.selectionStart;
@@ -561,8 +621,6 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
                 if (performance.now() - lastInputAtRef.current > 150) hideCompletions();
               }}
               placeholder="SELECT * FROM ..."
-              style={{ ...st.textarea, height: "100%", resize: "none" }}
-              spellCheck={false}
               aria-label="SQL query editor"
               aria-autocomplete="list"
               aria-controls={acItems.length > 0 ? "query-ac-list" : undefined}
@@ -583,7 +641,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
             onDoubleClick={resetEditorHeight}
           />}
           <div className="havn-wide-only" style={st.shortcutHint}>
-            <span style={st.shortcutKey}>{MOD_KEY}+Enter</span> run selection or all &nbsp;·&nbsp;
+            <span style={st.shortcutKey}>{MOD_KEY}+Enter</span> run selection or statement at cursor &nbsp;·&nbsp;
             <span style={st.shortcutKey}>{MOD_KEY}+Shift+F</span> format &nbsp;·&nbsp;
             <span style={st.shortcutKey}>Tab</span> autocomplete
           </div>
@@ -601,7 +659,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
                 Cancel
               </button>
             ) : (
-              <button onClick={() => runQuery()} disabled={!sql.trim()} style={!sql.trim() ? st.runBtnDisabled : st.runBtn} aria-label="Run query" title="Run the query, or only the selected text if you have a selection">
+              <button onClick={() => runQuery()} disabled={!sql.trim()} style={!sql.trim() ? st.runBtnDisabled : st.runBtn} aria-label="Run query" title="Run the statement the cursor is in, or the selected text">
                 Run <span className="havn-wide-only" style={st.shortcut}>{MOD_KEY}+Enter</span>
               </button>
             )}
@@ -629,8 +687,9 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
             <button
               onClick={async () => {
                 if (exporting) return;
-                const { query } = getEditorQuery();
+                const { query, start } = getEditorQuery();
                 if (!query) return;
+                session.asked = { text: sqlRef.current, start };
                 const { params, missing } = collectParams(query);
                 if (missing.length > 0) {
                   reportMissingParams(missing);
@@ -658,6 +717,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               {exporting ? "Exporting…" : "Export CSV"}
             </button>
 
+            <SavedMenu saved={saved} setSaved={setSaved} sql={sql} onPick={replaceAllUndoable} />
             {/* History dropdown */}
             <HistoryMenu
               history={history} setHistory={setHistory} historyOpen={historyOpen}
@@ -689,8 +749,13 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" }}>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: "8px", minWidth: 0 }}>
                   <span style={st.errorLabel}>Error</span>
-                  <span style={st.errorMessage}>{error}</span>
+                  <span style={st.errorMessage}>{said.message}</span>
                 </div>
+                {said.places.length > 0 && (
+                  <button className="havn-go-to-line" onClick={() => goRef.current?.goTo(said.places[0].line, said.places[0].col)}>
+                    Go to line {said.places[0].line}
+                  </button>
+                )}
                 <button
                   onClick={() => { session.error = null; setError(null); }}
                   style={st.errorDismiss}
@@ -706,7 +771,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
             <div ref={resultTabsRef} style={{ display: "flex", gap: 0, borderBottom: "1px solid var(--havn-border)", padding: "0 12px" }}>
               {results && (
                 <button aria-pressed={viewMode === "table"} onClick={() => setViewMode("table")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "table" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "table" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
-                  Table ({results.rows.length})
+                  Table ({results.rows.length}){results.statement && `, ${results.statement}`}
                 </button>
               )}
               {results && (
@@ -733,7 +798,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
             // and marked, so it is not mistaken for the new query's rows.
             <ResultsTable
               setLimitEnabled={setLimitEnabled} results={results} runSeq={runSeq}
-              queryRunning={queryRunning} runQuery={runQuery} maskedColumns={maskedColumns}
+              queryRunning={queryRunning} runQuery={runQuery}
             />
           )}
           {viewMode === "chart" && results && (
@@ -749,7 +814,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
             <div style={st.emptyState}>
               <div style={st.emptyText} role="status">
                 {queryRunning
-                  ? "Running query…"
+                  ? <>Running query… {session.running && <Elapsed since={session.running.since} />}</>
                   : sql.trim() ? (phone ? "Tap Run to see the rows" : `Press ${MOD_KEY}+Enter to run your query`) : "Write a SQL query above to get started"}
               </div>
             </div>

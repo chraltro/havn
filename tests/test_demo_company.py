@@ -312,6 +312,8 @@ def rechecked(root: Path, pb_id: str, change: str) -> dict:
     ("cost_growth", "UPDATE gold.cost_growth_by_account SET cost_year_before = cost_year_before * 1.2",
      "metric_cost_increase_percent"),
     ("overdue_per_customer", "UPDATE gold.overdue_by_customer SET days_overdue = days_overdue + 1", "metric_days_overdue"),
+    ("overdue_per_customer", "UPDATE gold.overdue_by_customer SET overdue_31_60 = overdue_31_60 + 1", "metric_overdue_31_60"),
+    ("outstanding_per_customer", "UPDATE gold.outstanding_by_customer SET overdue = overdue * 0.9", "metric_outstanding_overdue"),
     ("bank_balance_per_month", "UPDATE gold.bank_balance_by_month SET months_left = months_left + 1", "metric_months_left"),
 ])
 def test_a_wrong_second_number_is_not_green(both, pb_id, change, differs):
@@ -326,7 +328,8 @@ def test_one_wrong_row_of_a_second_number_is_found(both):
                     "UPDATE gold.gross_margin_by_month SET sales = sales + CASE posting_month "
                     "WHEN (SELECT MAX(posting_month) FROM gold.gross_margin_by_month) THEN 300000 "
                     "WHEN (SELECT MIN(posting_month) FROM gold.gross_margin_by_month) THEN -300000 ELSE 0 END")
-    assert got["control_ledger_sales"]["status"] == "pass"
+    # The total agrees with the ledger and the months do not, which the control says itself.
+    assert got["control_ledger_sales"]["status"] == "warn"
     assert got["metric_gross_margin_percent"]["status"] == "fail"
     assert "the rows behind it give" in got["metric_gross_margin_percent"]["detail"]
 
@@ -341,3 +344,14 @@ def test_questions_wait_for_their_source(both):
     plain = {view: {c for c, _ in cols} for view, cols in library.ACCOUNTING_V1.items()}
     assert set(library.playbooks()) - {pb.id for pb in library.eligible_playbooks(plain)} == {
         "margin_per_product_group_month", "days_late_per_customer", "bank_balance_per_month"}
+
+
+def test_the_ages_of_the_overdue_bills_add_up_to_what_is_overdue(both):
+    conn = duckdb.connect(str(both / "warehouse.duckdb"), read_only=True)
+    try:
+        (overdue, ages, oldest), = conn.execute(
+            "SELECT SUM(overdue), SUM(overdue_1_30 + overdue_31_60 + overdue_61_90 + overdue_over_90), SUM(overdue_over_90) "
+            "FROM gold.overdue_by_customer").fetchall()
+    finally:
+        conn.close()
+    assert overdue == ages and overdue > oldest > 0

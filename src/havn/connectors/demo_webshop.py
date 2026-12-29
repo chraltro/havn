@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from havn.connectors.demo_accounting import sample_script
+from havn.connectors.demo_accounting import carries_generator, sample_script
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -65,4 +65,7 @@ class DemoWebshopConnector(BaseConnector):
         tables: list[str],
         target_schema: str = "landing",
     ) -> str:
-        return sample_script(self.name, self.display_name, "build_shop", "demo_shop_", SHOP_TABLES, tables, target_schema)
+        return sample_script(self.name, self.display_name, SHOP_TABLES, tables, target_schema)
+
+    def has_own_copy(self, script: str) -> bool:
+        return carries_generator(script)

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
 import { moment, span } from "../format";
+import { saysPeriod } from "../parts/ReportBody";
 import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
 import Heading from "../parts/Heading";
@@ -26,7 +27,7 @@ function Row({ report }: { report: ReportCard }) {
     <li>
       <Link className="sv-option" href={`/simple/reports/${encodeURIComponent(report.id)}`}>
         <span className="sv-option-name">
-          {report.title}, {span(locale, report.period)}
+          {saysPeriod(locale, report) ? report.title : `${report.title}, ${span(locale, report.period)}`}
         </span>
         <span className="sv-option-text">
           {report.company}. {state}

@@ -159,11 +159,28 @@ def instrument_run(
     kind: str = "transform",
     name: str | None = None,
     attributes: dict | None = None,
+    trigger: str | None = None,
 ) -> Iterator[RunState | None]:
-    """Wrap one pipeline run. Nested calls for the same run id are no-ops."""
+    """Wrap one pipeline run. Nested calls for the same run id are no-ops.
+
+    ``trigger`` is what started it, for a run where nobody said so with
+    ``run_origin.started``.
+    """
     if not pipeline_run_id or active_run(pipeline_run_id) is not None:
         yield active_run(pipeline_run_id)
         return
+    from havn.engine.run_origin import note_run, within
+
+    note_run(conn, pipeline_run_id, kind, name, trigger)
+    with within(pipeline_run_id), _instrumented(conn, project_dir, pipeline_run_id, kind, name, attributes) as state:
+        yield state
+
+
+@contextmanager
+def _instrumented(
+    conn: Any, project_dir: Path | str | None, pipeline_run_id: str, kind: str, name: str | None,
+    attributes: dict | None,
+) -> Iterator[RunState | None]:
     try:
         settings = project_settings(project_dir)
         state = RunState(pipeline_run_id, kind, name or kind, settings)
@@ -299,9 +316,9 @@ class BuildProbe:
         self.duration_ms: int | None = None
         self.row_count: int | None = None
 
-    def done(self, duration_ms: int, row_count: int) -> None:
+    def done(self, duration_ms: int, row_count: int | None) -> None:
         self.duration_ms = int(duration_ms)
-        self.row_count = int(row_count)
+        self.row_count = None if row_count is None else int(row_count)
 
 
 def _want_plan(conn: Any, perf: Any, model: Any) -> bool:

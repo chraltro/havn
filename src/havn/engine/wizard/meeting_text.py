@@ -19,13 +19,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
+from havn.engine.governance.viewer import on_page, unmasked
 from havn.engine.wizard import explain, figures, meeting, text_check
 from havn.engine.wizard.periods import MONTHS_IN, Period, add_months
 
@@ -34,6 +36,9 @@ TIER = "builder"
 #: The box at the top of a report, which no slug can be. The others are called by their answer's slug.
 SUMMARY = "@summary"
 SUMMARY_SENTENCES, COMMENT_SENTENCES = 5, 3
+
+#: Words that take the report's own months for all there are.
+_OF_ALL = re.compile(r"(?:there are|we have|has) (?:any )?figures for|(?:finnes|har|fins) (?:vi )?tall for|\bnoensinne\b|\bnoen gang\b|\bever\b", re.IGNORECASE)
 
 SYSTEM = """\
 You draft the words in a report that a board or a management group reads before a meeting. The company's own people
@@ -46,12 +51,14 @@ Leave out what is not in "write": an empty list.
 
 The comments, one for each section id in "write":
 - One to three sentences on what the number shows for the period and the one or two things that stand out: the change from
-  last year or the period before, one group that is most of it or that moved, a month unlike the others. The number, the
+  last year or the period before and what moved the number most, one group that is most of it, a month unlike the others. The number, the
   changes in percent, a small table and a chart stand right beside the comment. Do not repeat them all: say what they add
   up to, and leave out what is ordinary.
 - Use figures from that section only, and give at least one for each sentence with a claim.
-- A section with "stands_as_of" shows how things stand on that day, not in the period. Say it like that. A section with
-  "stands" has no day in the data: say no date about it.
+- A section with "stands_as_of" shows how things stand on that day, not in the period. Its first sentence names the day:
+  "Per 28. desember 2026 skyldte kundene ...". One with "stands_for" is about that period, and not the one of the report:
+  name it. A section with "stands" has no day in the data: say no date about it. One with "added_up_from" is everything
+  from that day to "added_up_to", and not the period of the report: its first sentence says so.
 - When "about" says that the number covers only a part of the company, such as the webshop, the first sentence names that
   part. "scope", when it is there, is the words to use.
 
@@ -60,10 +67,16 @@ The summary, when "summary" is in "write":
   words, with the one figure that shows it best: "Kvartalet ble svakere enn i fjor: ...". Then what matters most, good and
   bad, in order of weight, each with one figure or two. Leave the rest to the sections. Last what the report cannot show,
   when a reader would need it. Follow what the report was asked to be about.
+- A sentence with a figure from a section with "stands_as_of" or "stands_for" names that day or period in the same sentence.
+  Without it the reader takes the figure for one of the report's period.
 - Connect the numbers when they belong together ("Salget falt, men marginen holdt seg"), but only by setting them side by
   side.
 
-""" + explain.FIGURES + """
+""" + explain.FIGURES.replace("""- For the highest or lowest of all there are figures for, say so: "the highest there are figures for". "The highest since
+  December 2024" says that December 2024 was higher.
+""", """- For a highest or lowest, name the months it is of, as its figure has them: "the highest from January 2025 to October
+  2026". There can be later figures than the report has, so never write "the highest there are figures for" or "ever".
+""") + """
 - Make no promise on behalf of the company. Do not write "we". Do not call a sum large, old or risky when no figure says so.
 
 How to write it: in the language given, sentences under 25 words with at most two figures each, everyday words, no jargon,
@@ -127,6 +140,7 @@ def _figures(conn, answer: dict, section: dict, metrics: dict, user: dict, p: Pe
     def facts(a: dict, until=None):
         return explain.facts(conn, a, metrics, user, project_dir=project_dir, locale=locale, stand_ins=names, until=until)
 
+    p = meeting.period_of(section, p)
     metric = answer["spec"]["metrics"][0]
     words = explain._Words(explain._unit(units_of(answer, metrics, locale)[metric]), locale, "month")
     # The report's period, or the part of it there are figures for.
@@ -139,7 +153,7 @@ def _figures(conn, answer: dict, section: dict, metrics: dict, user: dict, p: Pe
         got = facts(plain)
     elif grain:
         # What moved the number is asked of the report's period, whichever one the question was about.
-        moved = {"comparison": {**answer["comparison"], "period": p.start.isoformat(), "compared_with": None, "assumed": None}} \
+        moved = {"comparison": {**answer["comparison"], "period": p.start.isoformat(), "compared_with": None, "assumed": None, "moves": None}} \
             if answer.get("comparison") else {}
         got = facts({**_in_grain(plain, grain, period=p.start.isoformat()), **moved}, p.end)
         if got and got[0]["now"][0].get("period") not in (figures.say_period(p.start, grain, locale), figures.say_span(p.start, ends, locale)):
@@ -230,7 +244,9 @@ class Draft:
         def plain(s: text_check.Sentence, first: bool) -> list[str]:
             own = every if s.box == SUMMARY else next(x.figures for x in self.sections if x.slug == s.box)
             scope = next(x.about.get("scope") for x in self.sections if x.slug == s.box) if first and s.box != SUMMARY else None
-            wrong = explain.plain_check(s, own, self.locale, scope=scope)
+            wrong = [*explain.plain_check(s, own, self.locale, scope=scope), *self._undated(s, first, of)]
+            if m := _OF_ALL.search(s.text):
+                wrong.append(f'"{m.group(0)}": there can be later figures than the report has; name the months instead')
             return wrong if s.uses else [*wrong, "it does not say which figures it is from"]
 
         limits = {"report": self.report, "sections": {s.id: {**s.about, **s.extra} for s in self.sections}}
@@ -245,7 +261,11 @@ class Draft:
                 if box != SUMMARY:
                     self.skipped[box] = "dropped"
                 continue
-            text, salt = " ".join(s.text for s in kept), secrets.token_hex(16)
+            said = [s.text for s in kept]
+            if box != SUMMARY:
+                own = next(x for x in self.sections if x.slug == box)
+                said += [x] if (x := explain.without_a_reason(kept, own.facts, own.figures, self.locale)) else []
+            text, salt = " ".join(said), secrets.token_hex(16)
             about = {of[i].slug: of[i] for s in kept for i in s.uses}
             out[box] = {"version": explain.VERSION, "text": text, "salt": salt, "names": self.names.marks(text, salt), "by": by,
                         "period": self.period, "locale": self.locale,
@@ -255,6 +275,16 @@ class Draft:
                         "sent": {slug: {"digest": explain._digest(s.facts, self.names, salt), "built_at": s.built_at}
                                  for slug, s in sorted(about.items())}}
         return out
+
+    @staticmethod
+    def _undated(s: text_check.Sentence, first: bool, of: dict[str, _Section]) -> list[str]:
+        """What is wrong with a sentence that gives a figure of another time than the report's without saying so."""
+        if s.box != SUMMARY and not first:
+            return []
+        days = {str(of[i].extra.get("stands_as_of") or of[i].extra.get("stands_for") or "") for i in s.uses if i in of} - {""}
+        # The year may be left out of a day: the report has it.
+        return [f"it has a figure that stands for {day}, and not for the report's period: name that in the sentence"
+                for day in sorted(days) if re.sub(r",? \d{4}$", "", day).lower() not in s.text.lower()]
 
     def _named(self, box: str) -> str:
         """What the model calls ``box``."""
@@ -302,6 +332,13 @@ def prepare(conn, project_dir: Path, report: dict, metrics: dict, user: dict, lo
         if s["kind"] == "as_of":
             day = figures.say_period(s["as_of"], "day", locale)
             extra = {"stands_as_of": day} if day else {"stands": "as in the newest data, on no day that is known"}
+            if s.get("held"):
+                first, end = (figures.day_of(d) for d in s["held"])
+                extra = {"added_up_from": figures.say_period(first, "day", locale),
+                         "added_up_to": figures.say_period(end - timedelta(days=1), "day", locale)}
+        if s.get("period"):
+            own = meeting.period_of(s, p)
+            extra = {"stands_for": figures.say_span(own.start, own.end, locale)}
         if s.get("data_until"):
             extra["data_ends_with"] = figures.say_period(s["data_until"], "month", locale)
         sid = f"s{len(sections) + 1}"
@@ -363,7 +400,7 @@ def write(report: dict, metrics: dict, user: dict, *, config, project_dir: Path,
 
     wizard = load_wizard_config(config)
     with read() as conn:
-        draft = prepare(conn, project_dir, report, metrics, {**user, "simple_view": True}, locale, boxes)
+        draft = prepare(conn, project_dir, report, metrics, on_page(user), locale, boxes)
     check()
     made: dict[str, dict] = {}
     with write_to() as conn:
@@ -408,7 +445,7 @@ def _current(conn, project_dir: Path, content: dict, now: dict, entry: dict, met
         if built == sent["built_at"] and built and None not in built.values():
             continue
         names = StandIns()
-        got = _figures(conn, answer, sections[slug], metrics, {**user, "simple_view": True}, p, project_dir=project_dir,
+        got = _figures(conn, answer, sections[slug], metrics, on_page(user), p, project_dir=project_dir,
                        locale=entry["locale"], names=names)
         if got is None or explain._digest(got[0], names, entry["salt"]) != sent["digest"]:
             return False
@@ -421,6 +458,7 @@ def shown(conn, project_dir: Path, report: dict, content: dict, metrics: dict, u
     ``outdated`` when the figures are others than those a draft was written
     from, whether a person has taken it over or not.
     """
+    from havn.engine.account_names import in_text
     from havn.engine.ai.gate import find_values, put_back
 
     kept = report.get("drafts") or {}
@@ -440,7 +478,7 @@ def shown(conn, project_dir: Path, report: dict, content: dict, metrics: dict, u
         if values is None:
             values = find_values(entry["names"], entry["salt"], _names_behind(conn, project_dir, entry["figures"], metrics, user))
         if values is not None:
-            out[box]["draft"] = {"text": figures.keep_together(put_back(entry["text"], values)), "written_at": entry["written_at"],
+            out[box]["draft"] = {"text": figures.keep_together(in_text(put_back(entry["text"], values), str(content.get("locale")))), "written_at": entry["written_at"],
                                  "by": entry["by"]}
     return out
 
@@ -453,7 +491,7 @@ def _names_behind(conn, project_dir: Path, slugs, metrics: dict, user: dict) -> 
     """Every name the answers are split by, as ``user`` reads them: a text may name one the short table leaves out."""
     out: list[Any] = []
     for slug in slugs:
-        for values in _names_by_column(conn, project_dir, slug, metrics, user).values():
+        for values in _names_by_column(conn, project_dir, slug, metrics, on_page(user)).values():
             out += values
     return out
 
@@ -469,7 +507,7 @@ def _names_by_column(conn, project_dir: Path, slug: str, metrics: dict, user: di
     if not spec.dimensions:
         return {}
     every = QuerySpec(metrics=spec.metrics[:1], dimensions=spec.dimensions, filters=spec.filters, start=spec.start, end=spec.end)
-    got = answers.read_rows(conn, compile_spec(every, metrics), {**user, "simple_view": True})
+    got = answers.read_rows(conn, compile_spec(every, metrics), user)
     return {c: list({row[i] for row in got["rows"]} - {None}) for i, c in enumerate(got["columns"][:-1])}
 
 
@@ -480,18 +518,51 @@ def to_freeze(conn, project_dir: Path, content: dict, drafts: dict | None, metri
     are found here: ``named`` on a section, by column. ``summary_from`` is the
     sections a summary drafted by the language model was written from.
     """
-    words = "\n".join([content["summary"], *(s["comment"] for s in content["sections"])])
+    words = "\n".join([content["summary"], *(x for s in content["sections"] for x in (s["comment"], s["title"], s.get("about") or "", *(s.get("notes") or [])))])
     sections = []
     for s in content["sections"]:
         named = {}
         if words.strip() and s["problem"] is None:
-            for column, values in _names_by_column(conn, project_dir, s["slug"], metrics, user).items():
+            for column, values in _names_by_column(conn, project_dir, s["slug"], metrics, unmasked(user)).items():
                 found = [v for v in values if isinstance(v, str) and meeting.name_pattern([v]).search(words)]
                 if found:
                     named[column] = found
         sections.append({**s, "named": named} if named else s)
     kept = ((drafts or {}).get("texts") or {}).get(SUMMARY) or {}
-    return {**content, "sections": sections, "summary_from": sorted(kept.get("figures") or {})}
+    return {**content, "sections": sections, "summary_from": sorted(kept.get("figures") or {}), "wrote": who_wrote(content, drafts),
+            "taken": only_taken_over(drafts or {}).get("texts") or None}
+
+
+def _wrote(text: str, model: str) -> str:
+    """Whose words ``text`` is, beside the draft ``model`` the language model wrote: ``model``, ``person`` or ``both``.
+
+    Hidden names stand as stand-ins in the draft, and as themselves in the text.
+    """
+    from difflib import SequenceMatcher
+
+    from havn.engine.ai.gate import stand_ins_in
+
+    mine, theirs = text.split(), model.split()
+    names = "|".join(re.escape(n) for n in set(stand_ins_in(" ".join(theirs)))) or r"(?!)"
+    pattern = ".+?".join(re.escape(part) for part in re.split(names, " ".join(theirs)))
+    if re.fullmatch(pattern, " ".join(mine), re.DOTALL):
+        return "model"
+    return "both" if SequenceMatcher(None, mine, theirs, autojunk=False).ratio() > 0.3 else "person"
+
+
+def who_wrote(content: dict, drafts: dict | None) -> str | None:
+    """Who the words are by: ``model`` when they stand as the language model wrote them, ``both`` or ``person``.
+
+    None when there are no words.
+    """
+    texts = (drafts or {}).get("texts") or {}
+    said = {SUMMARY: content["summary"], **{s["slug"]: s["comment"] for s in content["sections"]}}
+    said = {box: text for box, text in said.items() if (text or "").strip()}
+    # A draft taken over before this was kept was at least begun by the model.
+    kinds = {texts[box].get("wrote") or "both" if box in texts else "person" for box in said}
+    if not said:
+        return None
+    return kinds.pop() if len(kinds) == 1 else "both"
 
 
 def taken_over(drafts: dict, saved: dict[str, str], seen: dict[str, str] | None) -> dict:
@@ -504,9 +575,11 @@ def taken_over(drafts: dict, saved: dict[str, str], seen: dict[str, str] | None)
     for box, text in saved.items():
         if box not in texts:
             continue
-        about = texts.pop(box)["figures"]
+        was = texts.pop(box)
+        about = was["figures"]
         if text.strip():
-            texts[box] = {"figures": {slug: (seen or about).get(slug, d) for slug, d in about.items()}}
+            wrote = _wrote(text, was["text"]) if was.get("text") else "person" if was.get("wrote") == "person" else "both"
+            texts[box] = {"figures": {slug: (seen or about).get(slug, d) for slug, d in about.items()}, "wrote": wrote}
     return {**drafts, "texts": texts}
 
 

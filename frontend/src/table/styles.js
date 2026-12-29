@@ -7,6 +7,7 @@ export const S = {
     fontSize: "12px",
     fontFamily: "var(--havn-font-mono)",
   },
+  reportTable: { fontFamily: "var(--havn-font)", fontSize: "13px", fontVariantNumeric: "tabular-nums" },
   th: {
     textAlign: "left",
     padding: "6px 12px",
@@ -87,6 +88,11 @@ export const S = {
     color: "var(--havn-text)",
     outline: "none",
   },
+  // Over the end of the header row where nothing else gives the button a place.
+  toolsOver: { position: "absolute", right: 2, top: 2, zIndex: 6 },
+  toolsBtn: { background: "var(--havn-bg)", border: "none", borderRadius: "var(--havn-radius, 4px)", color: "var(--havn-text-secondary)", padding: "2px 6px", cursor: "pointer", fontSize: 13 },
+  menuRow: { display: "block", width: "100%", background: "none", border: "none", padding: "5px 12px", cursor: "pointer", fontSize: 12, fontFamily: "var(--havn-font)", color: "var(--havn-text)", textAlign: "left", whiteSpace: "nowrap" },
+  menuTitle: { padding: "6px 12px 2px", borderTop: "1px solid var(--havn-border)", marginTop: 4, fontSize: 11, color: "var(--havn-text-secondary)" },
   columnMenu: {
     position: "absolute",
     right: 0,
@@ -149,6 +155,10 @@ if (typeof document !== "undefined" && !document.getElementById("havn-sortable-t
   sheet.id = "havn-sortable-table-styles";
   sheet.textContent = `
     .havn-st-ctx-item:hover { background: rgba(99,102,241,0.1); }
+    .havn-table-tools { opacity: 0; transition: opacity 0.12s; }
+    :is(.havn-has-table-tools, .havn-report-table):is(:hover, :focus-within) .havn-table-tools { opacity: 1; }
+    @media (hover: none) { .havn-table-tools { opacity: 1; } }
+    @media print { .havn-table-tools { display: none; } }
     table.havn-sortable-table tr:hover td { background-color: rgba(99,102,241,0.06); }
   `;
   document.head.appendChild(sheet);

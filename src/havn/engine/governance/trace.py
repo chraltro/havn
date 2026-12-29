@@ -470,6 +470,26 @@ class Tracer:
         name = node.name.lower()
         return self.passed_on(source, inside.selects[names.index(name)]) if names.count(name) == 1 else None
 
+    def counts(self, scope: Any, node: exp.Expression) -> bool:
+        """Whether ``node`` is how many there are of something, and nothing else: ``COUNT(DISTINCT name)`` names nobody.
+
+        A count with a condition inside it, ``COUNT(CASE WHEN name = 'Kari' ...)``, says something of the value.
+        """
+        while isinstance(node, (exp.Alias, exp.Paren, exp.Cast, exp.TryCast)):
+            node = node.this
+        if isinstance(node, exp.Count):
+            given = node.this.expressions if isinstance(node.this, exp.Distinct) else [node.this]
+            return bool(given) and all(isinstance(g, exp.Star) or (isinstance(g, exp.Column) and not isinstance(g.this, exp.Star))
+                                       for g in given) and not node.expressions
+        if not isinstance(node, exp.Column) or isinstance(node.this, exp.Star) or not column_is_plain(node):
+            return False
+        _, source = self._source(scope, node.table)
+        inside = getattr(source, "expression", None)
+        if source is None or isinstance(source, exp.Table) or not isinstance(inside, exp.Select):
+            return False
+        names, name = self.outer_names(node.table, source) or self.names(inside), node.name.lower()
+        return names.count(name) == 1 and self.counts(source, inside.selects[names.index(name)])
+
     def row_making(self) -> Origin:
         """What decides how many rows one row becomes, anywhere in the query: the arguments of ``unnest`` and its like.
 

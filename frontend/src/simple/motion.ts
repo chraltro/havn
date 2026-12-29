@@ -18,8 +18,10 @@ export function animate(el: HTMLElement, frames: Keyframe[], duration: number) {
 }
 
 /** Whether the window is as narrow as a phone held upright; follows the window as it changes. */
-export function useNarrow(): boolean {
-  const query = "(max-width: 560px)";
+export const useNarrow = () => useMedia("(max-width: 560px)");
+
+/** Whether the screen is as `query` says, and again when it changes. */
+export function useMedia(query: string): boolean {
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(query).matches);
   useEffect(() => {
     const media = window.matchMedia?.(query);
@@ -27,6 +29,6 @@ export function useNarrow(): boolean {
     const follow = () => setNarrow(media.matches);
     media.addEventListener("change", follow);
     return () => media.removeEventListener("change", follow);
-  }, []);
+  }, [query]);
   return narrow;
 }

@@ -4,6 +4,16 @@ Every `havn` command. `havn --help` and `havn <command> --help` print the same o
 
 Most commands take `--project, -p` with the folder of the project (the current one if you leave it out), and many take `--env, -e` with an [environment](environments.md).
 
+## With `havn serve` running
+
+Only one process can have the warehouse open. When the server has it, the server carries the command out and the command prints what it says. The user who started the server needs nothing for this; see [Commands and a running server](auth.md#commands-and-a-running-server). Three things differ:
+
+- A command that writes (`transform`, `run`, `seed`, `stream`, `jobs run`, `deploy` and so on) is refused while another run is in progress, as in the web UI.
+- `havn transform` builds one model at a time.
+- With Ctrl-C you stop watching. The server finishes the command.
+
+These do not go through the server, and need it stopped: `havn users create` and `delete` (use **Settings**), `havn migrate`, `havn backup-restore`, `havn clear`, `havn poll start`, and `havn live` and `havn watch` in the foreground (the server runs live models itself, and watches files with `havn serve --watch`). An environment whose warehouse the server does not have open is opened directly.
+
 ## Project Management
 
 ### havn init
@@ -110,7 +120,7 @@ A backup holds the warehouse as of one moment. The command copies the database f
 
 Only the process that has a DuckDB file open can copy it safely, so:
 
-- With `havn serve` running, the server takes the backup and the command reports it. If the server runs with `--auth`, set `HAVN_TOKEN` to the token of an editor or admin (see [Tokens](auth.md#tokens)).
+- With `havn serve` running, the server takes the backup and the command reports it. If the server runs with `--auth` and somebody else started it, set `HAVN_TOKEN` to the token of an editor or admin (see [Tokens](auth.md#tokens-for-programs)).
 - With another process holding the warehouse, or a write that does not finish within a minute, no backup is made. The command says why and exits with status 1, so a scheduled `havn backup` that failed can be noticed.
 
 ### havn backup-list
@@ -214,7 +224,7 @@ havn seed [--force] [--schema NAME] [--env NAME] [--project PATH]
 Build SQL models in dependency order.
 
 ```bash
-havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequential] [--workers N] [--env NAME] [--skip-check] [--event-time-start TS] [--event-time-end TS] [--defer/--no-defer] [--defer-snapshot] [--verbose] [--project PATH]
+havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequential] [--workers N] [--env NAME] [--skip-check] [--event-time-start TS] [--event-time-end TS] [--defer/--no-defer] [--defer-snapshot] [--unit-tests/--no-unit-tests] [--verbose] [--project PATH]
 ```
 
 | Flag | Default | Description |
@@ -226,6 +236,7 @@ havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequenti
 | `--sequential` | false | Disable parallel execution; run models one at a time (independent models run concurrently by default) |
 | `--workers, -w` | 4 | Max parallel workers |
 | `--env, -e` | none | Environment override |
+| `--unit-tests/--no-unit-tests` | the project's setting | Run the models' [unit tests](unit-tests.md#before-a-build) first and hold back a model whose test fails |
 | `--skip-check` | false | No effect, and the command says so: `havn transform` runs no check before the build. Kept so that scripts which pass it still run; `havn check` is the check |
 | `--event-time-start` | none | Backfill microbatch models from this event time (UTC), e.g. `2024-01-01` |
 | `--event-time-end` | none | Backfill microbatch models up to this event time (UTC), exclusive |
@@ -394,8 +405,8 @@ havn api /api/lineage/gold.orders
 The addresses are in the [API reference](api-reference.md).
 
 `havn query`, `havn tables`, `havn history` and `havn api` go to the server when
-one is running for the project. If it has sign-in, set `HAVN_TOKEN` to a token
-(see [Tokens](auth.md#tokens)); you then see what that user may see.
+one is running for the project. With `HAVN_TOKEN` set to a token (see
+[Tokens](auth.md#tokens-for-programs)) you see what that user may see.
 
 ## Semantic Layer
 
@@ -482,7 +493,11 @@ Run model unit tests: fixture rows in, expected rows out.
 
 ```bash
 havn test [--model NAME] [--verbose] [--env NAME] [--project PATH]
+havn test --example [--model NAME] > tests/unit/NAME.yml
 ```
+
+`--example` prints a test to start from. With `--model` it has that model's own
+tables and columns.
 
 Each test runs its model against the mock rows declared in `tests/unit/*.yml`
 on a throwaway in-memory DuckDB, so nothing is read from or written to the
@@ -547,7 +562,7 @@ havn lineage MODEL [--json] [--project PATH]
 
 ### havn impact
 
-Analyze downstream impact of changing a model or column.
+Analyze downstream impact of changing a model or column: the models made from it, and the dashboards, reports, saved answers, metrics and exports that read them.
 
 ```bash
 havn impact MODEL [--column NAME] [--json] [--project PATH]
@@ -636,7 +651,7 @@ havn diff [TARGETS...] [--target SCHEMA] [--format FMT] [--rows] [--full] [--aga
 | `--format, -f` | `table` | Output format: `table` or `json` |
 | `--rows` | false | Print sample rows |
 | `--full` | false | Print every changed row |
-| `--against` | none | Only models whose files differ from a git branch, tag or commit |
+| `--against` | none | Only models whose files differ from a git branch, tag or commit, and the models below them whose rows change |
 | `--snapshot` | none | Compare with a snapshot made by `havn snapshot create` |
 | `--exit-nonzero-on-change` | false | Exit with code 2 when a model has changed rows or columns, or cannot be compared (for CI) |
 
@@ -646,7 +661,7 @@ havn diff gold.orders        # one model, with details
 havn diff --against main     # models you have changed on this branch
 ```
 
-See [Versioning](versioning.md) for how rows are matched.
+A model below a changed one is compared as it will be once that one is built, and the table names the model it reads. See [Versioning](versioning.md) for how rows are matched.
 
 ## Connectors
 
@@ -683,7 +698,7 @@ havn connectors list                  # connections in this project
 havn connectors available             # types there are
 havn connectors test NAME             # test the connection
 havn connectors sync NAME             # run its ingest script
-havn connectors regenerate NAME       # write the script again from the settings
+havn connectors regenerate NAME       # write the script again from the settings; shows what is lost and asks (`--yes`: does not ask)
 havn connectors remove NAME           # delete the script and the settings
 ```
 
@@ -788,10 +803,12 @@ havn pii [RELATION] [--env NAME] [--project PATH]
 
 ### havn branch
 
-A warehouse per git branch: build what the branch changed, diff it against the base. Requires `branches: {enabled: true}` in `project.yml`; see [Branches](branches.md).
+A warehouse per git branch: build what the branch changed, diff it against the base. Needs `branches: {enabled: true}` in `project.yml`, which a project made by `havn init` has; see [Branches](branches.md).
 
 ```bash
 havn branch status
+havn branch enable
+havn branch disable
 havn branch build
 havn branch diff [MODELS...]
 havn branch list
@@ -802,6 +819,8 @@ havn branch clean
 | Subcommand | Description |
 |------------|-------------|
 | `status` | Which branch and warehouse are active, what is built locally, what is deferred |
+| `enable` | Give each branch a warehouse of its own (`branches.enabled` in `project.yml`) |
+| `disable` | Let every branch build into one warehouse; warehouses that exist are kept |
 | `build` | Build the models this branch changed (`state:modified+` against the base); everything else is read from the base, read-only |
 | `diff [MODELS]...` | Data diff of the branch's models against the base: schema and rows |
 | `list` | Branch warehouses on disk, and whether their git branch still exists |
@@ -910,7 +929,7 @@ havn changes discard CHANGE_SET_ID
 
 | Subcommand | Description |
 |------------|-------------|
-| `list` | List change sets; `--all` includes applied and discarded |
+| `list` | List the change sets that wait. When none does, those applied or discarded; `--all` shows both |
 | `show` | Files and verification report; `--diff` shows the file diffs |
 | `verify` | Re-run verification (through `havn serve` when it is running) |
 | `apply` | Write a verified change set into the project; `--force` applies even though verification failed |
@@ -984,7 +1003,7 @@ Manage platform users for `havn serve --auth`. See [Auth](auth.md).
 ```bash
 havn users list [--json] [--project PATH]
 havn users create USERNAME PASSWORD [--role admin|editor|viewer] [--project PATH]
-havn users create USERNAME --password-stdin [--attribute KEY=VALUE]... [--project PATH]
+havn users create USERNAME --password-stdin [--attribute KEY=VALUE]... [--no-python] [--project PATH]
 havn users delete USERNAME [--project PATH]
 ```
 
@@ -1166,10 +1185,18 @@ havn explain MODEL [--analyze] [--raw] [--json] [--project PATH]
 Restore a model's table to the state captured by a past run, then rebuild what depends on it.
 
 ```bash
-havn restore MODEL --run RUN_ID [--cascade | --no-cascade] [--env NAME] [--project PATH]
+havn restore MODEL --run RUN_ID [--cascade | --no-cascade] [--hold | --no-hold] [--env NAME] [--project PATH]
 ```
 
-`--run, -r` is required; find run ids with `havn rewind runs`. `--cascade` (the default) re-runs the downstream models.
+`--run, -r` is required; find run ids with `havn rewind runs`. `--cascade` (the default) re-runs the downstream models. `--hold` (the default) keeps the table as it is until `havn release`; with `--no-hold` the next build writes over it.
+
+### havn release
+
+Let builds write a restored table again. Without a name it lists the tables that are held.
+
+```bash
+havn release [MODEL] [--env NAME] [--project PATH]
+```
 
 ### havn rewind
 
@@ -1214,15 +1241,16 @@ Pull requests inside the project, without GitHub. They need a git repository. Se
 
 ```bash
 havn pr [--status open|merged|closed]
-havn pr create [--branch NAME] [--title TEXT] [--description TEXT] [--base main] [--author NAME] [--no-approval]
+havn pr create [--branch NAME] [--title TEXT] [--description TEXT] [--base BRANCH] [--author NAME] [--no-approval]
 havn pr show ID
-havn pr diff ID
+havn pr diff ID [--lines]
 havn pr build ID
 havn pr review ID [--ai]
 havn pr comment ID "TEXT" [--author NAME]
 havn pr approve ID [--reviewer NAME]
 havn pr request-changes ID [--reviewer NAME] [--reason TEXT]
 havn pr merge ID [--user NAME]
+havn pr undo ID [--user NAME]
 havn pr close ID [--user NAME]
 ```
 

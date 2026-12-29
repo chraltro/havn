@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { api } from "../api";
 import { useFilesChanged } from "../filesChanged";
 import { isPythonModelPath } from "../modelFiles";
@@ -6,7 +6,8 @@ import { isPythonModelPath } from "../modelFiles";
 /** Opening a file from anywhere in the app, and reloading the open one. */
 export function useOpenFile({
   files, loadFiles, addOutput, showConfirm, setActiveTab, activeFile, setActiveFile, activeFileRef,
-  setFileContent, setFileLang, dirty, setDirty, dirtyRef, fileHashRef, setPreview, setPreviewError,
+  setFileContent, setFileLang, setDirty, dirtyRef, fileHashRef, setPreview, setPreviewError,
+  fileContentRef, activeTab, askConflict, tabs,
 }) {
   // Bumped by every openFile call; a slower readFile for an earlier click
   // checks it and drops its result instead of replacing the newer file.
@@ -16,32 +17,26 @@ export function useOpenFile({
   const [goToLine, setGoToLine] = useState(null);
   const [notebookPath, setNotebookPath] = useState(null);
   const [modelNotebookName, setModelNotebookName] = useState(null);
-  // Agent file conflict dialog state
-  const [agentConflict, setAgentConflict] = useState(null);
-  const agentConflictResolveRef = useRef(null);
 
   async function openFile(path, opts = {}) {
     const seq = ++openFileSeqRef.current;
     path = path.replace(/\\/g, "/");
     if (path.endsWith(".dpnb")) {
-      // Opening a notebook over unsaved edits stranded them: the buffer kept
-      // the text, but coming back to that file meant discarding it.
-      if (dirty && activeFile && activeFile !== path) {
-        const ok = await showConfirm("Unsaved changes", `Discard unsaved changes to ${activeFile} and open ${path}?`, "Discard", true);
-        if (!ok || seq !== openFileSeqRef.current) return;
+      if (activeFile !== path) {
+        if (!opts.closing) tabs.keepActive();
         setDirty(false);
       }
       setNotebookPath(path);
       setActiveFile(path);
       fileHashRef.current = null; // the notebook panel saves notebooks itself
       setActiveTab("Editor");
-      return;
+      return true;
     }
     if ((path.endsWith(".sql") || isPythonModelPath(path)) && path.startsWith("transform/") && opts.notebookView) {
       const parts = path.replace("transform/", "").replace(/\.(sql|py)$/, "").split("/");
       if (parts.length >= 2) {
         setModelNotebookName(`${parts[0]}.${parts[1]}`);
-        return;
+        return true;
       }
     }
     // If the user is "opening" the file that's already in the editor (e.g.
@@ -50,12 +45,9 @@ export function useOpenFile({
     // we'd lose the in-memory dirty buffer.
     if (activeFile === path) {
       setActiveTab("Editor");
-      return;
+      return true;
     }
-    if (dirty && activeFile) {
-      const ok = await showConfirm("Unsaved changes", "Discard unsaved changes and open another file?", "Discard", true);
-      if (!ok || seq !== openFileSeqRef.current) return;
-    }
+    if (showKept(path, opts)) return true;
     try {
       const data = await api.readFile(path);
       if (seq !== openFileSeqRef.current) return;
@@ -87,18 +79,57 @@ export function useOpenFile({
         if (!ok || seq !== openFileSeqRef.current) return;
       }
 
-      setActiveFile(path);
-      setFileContent(content);
-      fileHashRef.current = data.file_hash || null;
-      setFileLang(data.language);
-      setDirty(false);
-      setPreview(null);
-      setPreviewError(null);
-      setActiveTab("Editor");
+      show(path, { ...data, content }, opts);
+      return true;
     } catch (e) {
       if (seq !== openFileSeqRef.current) return;
       addOutput("error", `Failed to open: ${e.message}`);
+      if (e.status === 404) tabs.forget(path);
     }
+  }
+
+  // Put a file in the editor. The one that leaves it keeps its unsaved text, unless it is being closed.
+  function show(path, { content, file_hash, language }, { closing = false, unsaved = false } = {}) {
+    if (!closing) tabs.keepActive();
+    setActiveFile(path);
+    setFileContent(content);
+    fileHashRef.current = file_hash || null;
+    setFileLang(language);
+    setDirty(unsaved);
+    setPreview(null);
+    setPreviewError(null);
+    setActiveTab("Editor");
+  }
+
+  // Unsaved text that was left in a tab is shown as it was. It says so if the file has changed since.
+  function showKept(path, opts) {
+    const kept = tabs.take(path);
+    if (!kept) return false;
+    show(path, { content: kept.content, file_hash: kept.hash, language: kept.lang }, { ...opts, unsaved: true });
+    setTimeout(() => syncRef.current(), 0);
+    return true;
+  }
+
+  async function closeFile(path) {
+    if (tabs.isDirty(path)) {
+      const ok = await showConfirm("Unsaved changes", `Close ${path} without saving it?`, "Close without saving", true);
+      if (!ok) return;
+    }
+    if (path === activeFileRef.current) {
+      const at = tabs.paths.indexOf(path);
+      const next = tabs.paths[at + 1] || tabs.paths[at - 1];
+      if (!next || !(await openFile(next, { closing: true }))) {
+        setActiveFile(null);
+        setFileContent("");
+        setDirty(false);
+        fileHashRef.current = null;
+      }
+    }
+    tabs.forget(path);
+  }
+
+  function closeOthers() {
+    for (const path of tabs.paths) if (path !== activeFileRef.current && !tabs.isDirty(path)) tabs.forget(path);
   }
 
   // Resolve "schema.name" to the file that declares the model. The folder is
@@ -155,23 +186,14 @@ export function useOpenFile({
       setActiveTab("Editor");
       return;
     }
-    // The same guard as openFile: jumping to an error or a model in another
-    // file replaced the buffer and dropped unsaved edits without asking.
-    if (dirty && activeFile) {
-      const ok = await showConfirm("Unsaved changes", `Discard unsaved changes to ${activeFile} and open ${path}?`, "Discard", true);
-      if (!ok || seq !== openFileSeqRef.current) return;
+    if (showKept(path)) {
+      setTimeout(() => setGoToLine({ line, col: col || 1 }), 50);
+      return;
     }
     try {
       const data = await api.readFile(path);
       if (seq !== openFileSeqRef.current) return;
-      setActiveFile(path);
-      setFileContent(data.content);
-      fileHashRef.current = data.file_hash || null;
-      setFileLang(data.language);
-      setDirty(false);
-      setPreview(null);
-      setPreviewError(null);
-      setActiveTab("Editor");
+      show(path, data);
       setTimeout(() => setGoToLine({ line, col: col || 1 }), 50);
     } catch (e) {
       if (seq !== openFileSeqRef.current) return;
@@ -184,22 +206,49 @@ export function useOpenFile({
   useFilesChanged(() => {
     modelsCacheRef.current = null;
     loadFiles();
+    syncWithDisk();
   });
+
+  // Take over what is on disk when the open file changed there (Git, another
+  // tab, a terminal). The editor kept showing the old text, and the next save
+  // put it back. Unsaved edits stay, and saving them shows the difference.
+  const warnedRef = useRef(null);
+  async function syncWithDisk() {
+    const file = activeFileRef.current;
+    if (!file || !fileHashRef.current) return;
+    try {
+      const data = await api.readFile(file);
+      if (activeFileRef.current !== file || (data.file_hash || null) === fileHashRef.current) return;
+      if (!dirtyRef.current) {
+        setFileContent(data.content);
+        fileHashRef.current = data.file_hash || null;
+        addOutput("info", `${file} changed on disk, and is read again.`);
+      } else if (warnedRef.current !== data.file_hash) {
+        warnedRef.current = data.file_hash;
+        addOutput("warn", `${file} changed on disk. Your unsaved changes are kept; saving shows you both.`);
+      }
+    } catch { /* the file may be gone; a save writes it again */ }
+  }
+  const syncRef = useRef(syncWithDisk);
+  syncRef.current = syncWithDisk;
+  useEffect(() => { if (activeTab === "Editor") syncRef.current(); }, [activeTab]);
+  useEffect(() => {
+    const onFocus = () => syncRef.current();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
 
   // Reload the currently open file from disk (used when agent edits it)
   async function reloadActiveFile() {
     const file = activeFileRef.current;
     if (!file) return;
-    if (dirtyRef.current) {
-      // User has unsaved changes — show custom dialog
-      const choice = await new Promise((resolve) => {
-        agentConflictResolveRef.current = resolve;
-        setAgentConflict({ path: file });
-      });
-      if (choice !== "load") return;
-    }
     try {
       const data = await api.readFile(file);
+      if (dirtyRef.current) {
+        if ((data.file_hash || null) === fileHashRef.current) return;
+        const choice = await askConflict({ path: file, disk: data.content, mine: fileContentRef.current, language: data.language, by: "The agent" });
+        if (choice !== "load" || activeFileRef.current !== file) return;
+      }
       setFileContent(data.content);
       fileHashRef.current = data.file_hash || null;
       setDirty(false);
@@ -208,16 +257,8 @@ export function useOpenFile({
     }
   }
 
-  function resolveAgentConflict(choice) {
-    setAgentConflict(null);
-    if (agentConflictResolveRef.current) {
-      agentConflictResolveRef.current(choice);
-      agentConflictResolveRef.current = null;
-    }
-  }
-
   return {
-    goToLine, setGoToLine, notebookPath, modelNotebookName, setModelNotebookName, agentConflict,
-    openFile, resolveModelPath, openFileAtLine, reloadActiveFile, resolveAgentConflict,
+    goToLine, setGoToLine, notebookPath, modelNotebookName, setModelNotebookName,
+    openFile, closeFile, closeOthers, resolveModelPath, openFileAtLine, reloadActiveFile,
   };
 }

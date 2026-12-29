@@ -121,6 +121,7 @@ def run_stream(
     """
     from havn.engine.pipeline_engine import run_pipeline
     from havn.engine.pipeline_plan import stream_spec
+    from havn.engine.run_origin import current
 
     stream_config = config.streams.get(name)
     if stream_config is None:
@@ -162,7 +163,9 @@ def run_stream(
 
         spec = stream_spec(name, stream_config, force=force, user=user, trigger=trigger,
                            echo=trigger != "ui")
-        run = run_pipeline(spec, project_dir, config, conn, sink, sleep=sleep)
+        origin = current()
+        run = run_pipeline(spec, project_dir, config, conn, sink, sleep=sleep,
+                           cancel=origin.cancel if origin is not None else None)
     finally:
         if own_conn:
             try:

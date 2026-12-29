@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { useCopy } from "../context";
+import PasswordInput from "../../PasswordInput";
 import Sentence from "./Sentence";
 
 export interface FieldSpec {
@@ -69,14 +70,24 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
         </select>
       ) : field.type === "sentence" ? (
         <Sentence {...common} value={value} maxLength={maxLength} placeholder={field.placeholder} onChange={onChange} />
+      ) : field.type === "secret" ? (
+        <PasswordInput
+          {...common}
+          words={{ show: t("field.eye_show"), hide: t("field.eye_hide") }}
+          maxLength={maxLength}
+          autoComplete={field.autocomplete ?? "new-password"}
+          spellCheck={false}
+          placeholder={field.placeholder}
+          onChange={(e) => onChange(e.target.value)}
+        />
       ) : (
         <input
           {...common}
           maxLength={maxLength}
-          type={field.type === "secret" ? "password" : "text"}
+          type="text"
           inputMode={field.type === "number" ? "decimal" : field.type === "url" ? "url" : undefined}
-          autoComplete={field.type === "secret" ? (field.autocomplete ?? "new-password") : "off"}
-          spellCheck={field.type === "secret" || field.type === "url" ? false : undefined}
+          autoComplete="off"
+          spellCheck={field.type === "url" ? false : undefined}
           placeholder={field.placeholder}
           onChange={(e) => onChange(e.target.value)}
         />

@@ -96,3 +96,15 @@ describe("theme variables", () => {
     }
   });
 });
+
+describe("the shared page and paper", () => {
+  it("have the colours of the light theme", () => {
+    const css = fs.readFileSync(path.join(SRC, "simple", "simple.css"), "utf8");
+    const light = COLOR_THEMES["havn-light"].vars;
+    const blocks = [...css.matchAll(/\.sv-root\.sv-paper[^{]*\{([^}]*)\}/g)].map((m) => [...m[1].matchAll(/(--havn-[\w-]+): (#[0-9a-f]+) !important/g)]);
+    expect(blocks.filter((b) => b.length)).toHaveLength(2);
+    for (const [onPaper, block] of blocks.filter((b) => b.length).entries())
+      // Paper is white, and what is light grey on the screen is only a tint there.
+      for (const [, name, value] of block) if (!onPaper || !name.startsWith("--havn-bg")) expect(value, name).toBe(light[name].toLowerCase());
+  });
+});

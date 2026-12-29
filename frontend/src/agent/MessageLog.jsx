@@ -1,13 +1,35 @@
-import React from "react";
+import React, { useState } from "react";
 import ChangeSetCard from "../ChangeSetCard";
+import { btn } from "../buttonStyle";
 import { AGENTS } from "./agents";
 import { st } from "./styles";
 import { ToolEntry } from "./ToolEntry";
 import { renderMarkdown } from "./markdown";
 
+/** The agent's review is only here until somebody keeps it. Nothing is kept unasked: whoever sees the change can read it. */
+function KeepReview({ review, onKeep }) {
+  const [state, setState] = useState(null); // "busy" or what went wrong
+  const keep = async () => {
+    setState("busy");
+    try {
+      await onKeep(review);
+      setState(null);
+    } catch (e) {
+      setState(e.message || "It could not be kept");
+    }
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, padding: "10px 12px" }}>
+      <button type="button" style={btn} disabled={state === "busy"} onClick={keep}>{state === "busy" ? "Posting" : "Post as comments on the change"}</button>
+      <span style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>Each remark goes to its line. Everybody who sees the change can read them.</span>
+      {state && state !== "busy" && <span role="alert" style={{ fontSize: 12, color: "var(--havn-red)" }}>{state}</span>}
+    </div>
+  );
+}
+
 export function MessageLog({
   onOpenFile, onSelectTable, showConfirm, selectedAgent, messagesEndRef, availableAgents,
-  onFileChangedRef, agentAvailability, messages, isStreaming, groupedMessages,
+  onFileChangedRef, agentAvailability, messages, isStreaming, groupedMessages, review, onKeepReview,
 }) {
   return (
     <div style={st.log}>
@@ -133,6 +155,7 @@ export function MessageLog({
           </div>
         ) : null;
       })()}
+      {review && <KeepReview review={review} onKeep={onKeepReview} />}
       <div ref={messagesEndRef} />
     </div>
   );

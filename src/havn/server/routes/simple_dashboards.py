@@ -10,6 +10,7 @@ they do to the answer behind it.
 from __future__ import annotations
 
 import logging
+from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -25,7 +26,9 @@ from havn.server.routes.simple import (
     _answer_or_404,
     _has,
     _job_failed,
+    _last_sync,
     _jobs,
+    _links_on,
     _locale,
     _metrics,
     _require_enabled,
@@ -50,12 +53,27 @@ class DashboardChange(BaseModel):
     order: list[str] | None = Field(default=None, max_length=500)
     #: The suggested question that is not to be shown any more, as it is written.
     drop_suggestion: str | None = Field(default=None, max_length=2000)
-    #: Show this one on the front page, in place of the one that is there.
-    front: bool = False
+    #: Give up the places the tiles have here for the ones they have in the engineer view.
+    as_engineer: bool = False
+    #: Show this one on the front page, in place of what is there, or take it away from there.
+    front: bool | None = None
+    #: The first and the last day it is there instead of the usual one; an empty list takes the days away.
+    front_dates: list[date] | None = Field(default=None, max_length=2)
+    #: The period everybody meets who has not chosen one of their own.
+    period: str | None = Field(default=None, max_length=30)
+    #: ``{"name", "background", "font"}`` of engine/dashboards/themes.py; an empty one is how havn usually looks.
+    theme: dict | None = None
+
+
+class NewCopy(BaseModel):
+    title: str = Field(default="", max_length=200)
 
 
 class NewTile(BaseModel):
-    answer: str
+    #: What it shows: a saved answer, a text or a picture (a ``data:`` address).
+    answer: str | None = None
+    text: str | None = Field(default=None, max_length=5000)
+    picture: str | None = Field(default=None, max_length=1_500_000)
     form: str | None = None
     size: str | None = None
     step: str | None = None
@@ -67,6 +85,10 @@ class NewTile(BaseModel):
 class TileChange(BaseModel):
     form: str | None = None
     size: str | None = None
+    #: How high its chart is: low or high; an empty one is the usual.
+    height: str | None = Field(default=None, max_length=10)
+    #: What a tile that is a text says.
+    text: str | None = Field(default=None, max_length=5000)
     #: What the numbers are shown per: day, week, month, quarter or year.
     step: str | None = None
     #: How many rows or bars it shows; 0 leaves it to the question and the size.
@@ -89,10 +111,10 @@ def _user(request: Request, permission: str) -> dict:
 
 
 def _dashboard(conn, dashboard_id: str, user: dict) -> dict:
-    from havn.engine.dashboards.store import load_dashboard
+    from havn.engine.dashboards.store import in_simple_view, load_dashboard
     from havn.engine.wizard.access import may_open_dashboard
 
-    d = load_dashboard(conn, dashboard_id)
+    d = in_simple_view(load_dashboard(conn, dashboard_id))
     if d is None or not may_open_dashboard(d, user):
         raise HTTPException(404, "Dashboard not found")
     return d
@@ -106,6 +128,17 @@ def _for_change(conn, dashboard_id: str, user: dict) -> dict:
     return d
 
 
+def _name(user: dict) -> str:
+    return str(user.get("username") or "local")
+
+
+def _step(conn, dashboard_id: str, user: dict):
+    """What is written inside can be taken back with one press."""
+    from havn.engine.dashboards import history
+
+    return history.step(conn, dashboard_id, _name(user))
+
+
 def _tile(d: dict, tile_id: str) -> dict:
     for w in d["widgets"]:
         if w["id"] == tile_id:
@@ -115,9 +148,9 @@ def _tile(d: dict, tile_id: str) -> dict:
 
 def _summary(d: dict, titles: dict[str, str]) -> dict:
     from havn.engine.dashboards.queries import runs_query
-    from havn.engine.dashboards.store import in_reading_order, source_of
+    from havn.engine.dashboards.store import in_reading_order, in_simple_view, source_of
 
-    tiles = [w for w in in_reading_order(d) if runs_query(w)]
+    tiles = [w for w in in_reading_order(in_simple_view(d)) if runs_query(w)]
     return {
         "id": d["id"], "title": d["name"], "updated_at": _stamp(d["updated_at"]),
         "answers": [w["source_ref"] for w in tiles if source_of(w) == "answer"],
@@ -136,8 +169,12 @@ def _changed(conn, dashboard_id: str, user: dict, locale: str) -> dict:
     """The answer to every change: the dashboard's summary as it is now."""
     from havn.engine.dashboards import store
 
-    store.touch(conn, dashboard_id, str(user.get("username") or "local"))
-    return _summary(store.load_dashboard(conn, dashboard_id), _titles(locale))
+    from havn.engine.dashboards import history
+
+    store.touch(conn, dashboard_id, _name(user))
+    d = store.load_dashboard(conn, dashboard_id)
+    return {**_summary(d, _titles(locale)), "steps": history.left(dashboard_id, _name(user)),
+            "own_places": isinstance(d["settings"].get(store.PLACES), dict)}
 
 
 @router.get("/api/simple/dashboards")
@@ -145,16 +182,57 @@ def list_dashboards(request: Request, conn: DbConnReadOnly) -> dict:
     """Names only: the dashboards, and the answers that can be put on one."""
     user = _user(request, "read")
     from havn.engine.dashboards import store
+    from havn.engine.dashboards.windows import workspace_today
     from havn.engine.wizard.access import may_open_dashboard
+    from havn.engine.wizard.warehouse import columns_in
 
     titles = _titles(_locale(request))
     found = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
     return {
         "dashboards": [_summary(d, titles) for d in found],
-        "front": (store.front_of(found, set(titles)) or {}).get("id"),
+        "front": (store.front_of(found, set(titles), workspace_today(_get_config())) or {}).get("id"),
+        "bin": _bin(conn, user) if _has(user, "write") else [],
         "answers": [{"slug": slug, "title": title} for slug, title in titles.items()],
+        # Without any there is nothing to make a dashboard of, and connecting a source comes first.
+        "has_data": bool(titles) or bool(columns_in(conn, ("landing", "bronze", "silver", "gold"))),
         "can": {"change": _has(user, "write"), "build": _has(user, "write", "execute")},
     }
+
+
+def _bin(conn, user: dict) -> list[dict]:
+    from havn.engine.dashboards import bin as deleted
+    from havn.engine.wizard.access import may_open_dashboard
+
+    return [{"id": x["id"], "title": x["name"], "by": x["deleted_by"] or None, "deleted_at": _stamp(x["deleted_at"]),
+             "until": _stamp(x["deleted_at"] + timedelta(days=deleted.KEEP_DAYS))}
+            for x in deleted.content(conn) if may_open_dashboard(x["dashboard"], user)]
+
+
+@router.post("/api/simple/dashboards/{dashboard_id}/take-out")
+def take_out_of_bin(dashboard_id: str, request: Request, conn: DbConn) -> dict:
+    """Put a deleted dashboard back."""
+    user = _user(request, "write")
+    from havn.engine.dashboards import bin as deleted
+    from havn.engine.dashboards import store
+    from havn.engine.wizard import answers
+
+    if dashboard_id not in {x["id"] for x in _bin(conn, user)}:
+        raise HTTPException(404, "Dashboard not found")
+    answers.put_back(_get_project_dir(), deleted.take_out(conn, dashboard_id, _name(user)))
+    return _summary(store.load_dashboard(conn, dashboard_id), _titles(_locale(request)))
+
+
+@router.post("/api/simple/dashboards/{dashboard_id}/copy")
+def copy_dashboard(dashboard_id: str, body: NewCopy, request: Request, conn: DbConn) -> dict:
+    """Another one like it, to change without touching the first."""
+    user = _user(request, "write")
+    from havn.engine.dashboards import store
+    from havn.engine.wizard.copy import t
+
+    _dashboard(conn, dashboard_id, user)
+    d = store.load_dashboard(conn, dashboard_id)
+    made = store.copy(conn, d, body.title.strip() or t("dashboard.copy", _locale(request), title=d["name"]), user=_name(user))
+    return _summary(store.load_dashboard(conn, made), _titles(_locale(request)))
 
 
 @router.post("/api/simple/dashboards")
@@ -163,9 +241,11 @@ def create_dashboard(body: NewDashboard, request: Request, conn: DbConn) -> dict
     from havn.engine.dashboards import store
 
     widgets = [store.answer_widget(_answer_or_404(body.answer))] if body.answer else []
+    # The answers are what the front page has until somebody says that a dashboard is to be there.
+    waits = store.NOT_ON_FRONT if (titles := _titles(_locale(request))) and not _front(conn, user, titles) else {}
     try:
         made = store.create_from_answers(conn, body.title, widgets, user=str(user.get("username") or "local"),
-                                         settings={"simple": True})
+                                         settings={"simple": True, **waits})
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     return _summary(store.load_dashboard(conn, made), _titles(_locale(request)))
@@ -197,24 +277,37 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
 
 def _shown(conn, run, user: dict) -> dict:
     """Everything the page shows that stays the same until the data, the rules or the dashboard change."""
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.plan import caveat
+    from havn.engine.dashboards import history, store, themes
+    from havn.engine.dashboards.windows import DEFAULT_PERIOD, valid_period
+    from havn.engine.wizard import answers, definitions, samples
+    from havn.engine.wizard.plan import caveat_now
 
     d, locale = run.dashboard, run.locale
     shown = run.view()
     jobs: dict[str, list[str]] = {}
+    read: list[dict] = []
     for tile in shown["tiles"]:
         if not tile["trust"]:
             continue
         tile["trust"]["updated_at"] = _stamp(run.trust(_tile(d, tile["id"]))["updated_at"])
         a = answers.load_answer(_get_project_dir(), tile["answer"]) if tile["answer"] else {}
-        tile["caveat"] = caveat(a, locale) if a else None
+        read.append(a)
+        tile["caveat"] = caveat_now(conn, a, run.metrics, user, locale, run.period.range.start, run.period.range.end) if a else None
         tile["trust"]["refresh"] = {"running": False, "failed": _job_failed(conn, a)}
         jobs[tile["id"]] = _jobs(a)
+    try:
+        names = definitions.on_dashboard(run)
+    except Exception:  # noqa: BLE001 - the tiles are what the page is for
+        logger.warning("The numbers with one name were not compared", exc_info=True)
+        names = []
     ideas = d["settings"].get("suggestions")
     behind = _jobs_behind(d)
-    return {"id": d["id"], "title": d["name"], "front": _front(conn, user, _titles(locale)) == d["id"],
-            "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown,
+    saved = d["settings"].get("period")
+    return {"id": d["id"], "title": d["name"], "theme": themes.of(d["settings"]), "front_dates": store.front_dates(d),
+            "usual_period": saved if saved and valid_period(saved) else DEFAULT_PERIOD, "front": _front(conn, user, _titles(locale)) == d["id"],
+            "own_colours": history.own_colours(d), "own_places": isinstance(d["settings"].get(store.PLACES), dict),
+            "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown, "names": names,
+            "samples": samples.behind(_get_project_dir(), read, locale),
             "_jobs": {"tiles": jobs, "behind": behind, "failed": _failed_sources(conn, behind, locale)}}
 
 
@@ -226,20 +319,23 @@ def _as_it_is_now(conn, body: dict, user: dict) -> dict:
         if tile["trust"]:
             tile["trust"]["refresh"]["running"] = not set(jobs["tiles"].get(tile["id"]) or []).isdisjoint(going)
     running = [name for name in going if name in jobs["behind"]]
-    return {**body,
+    from havn.engine.dashboards import history
+
+    return {**body, "steps": history.left(body["id"], _name(user)),
             "refresh": {"jobs": len(jobs["behind"]), "running": bool(running), "done": _ended(conn, running),
                         "total": len(running), "failed": [] if running else jobs["failed"]},
             "can": {"change": _has(user, "write"), "ask": _has(user, "write", "execute"),
-                    "refresh": _has(user, "execute")}}
+                    "refresh": _has(user, "execute"), "share": _has(user, "write") and _links_on()}}
 
 
 def _front(conn, user: dict, titles: dict[str, str]) -> str | None:
     """The id of the dashboard ``user`` gets on the front page."""
     from havn.engine.dashboards import store
+    from havn.engine.dashboards.windows import workspace_today
     from havn.engine.wizard.access import may_open_dashboard
 
     seen = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
-    return (store.front_of(seen, set(titles)) or {}).get("id")
+    return (store.front_of(seen, set(titles), workspace_today(_get_config())) or {}).get("id")
 
 
 def _jobs_behind(d: dict) -> list[str]:
@@ -284,15 +380,21 @@ def _ended(conn, running: list[str]) -> int:
 
 
 def _failed_sources(conn, names: list[str], locale: str) -> list[str]:
-    from havn.engine.wizard.flows.new_source import connections, source_label
+    """The names of what a failed job loads: those that stopped, or all of them when it was the building that did."""
+    from havn.engine.ingest_sources import project_sources
+    from havn.engine.orchestration import _find_job
+    from havn.engine.wizard.flows.new_source import source_label
 
-    known = connections(_get_project_dir())
-    out = []
+    project_dir = _get_project_dir()
+    sources = {str(entry.get("script")): (name, entry) for name, entry in project_sources(project_dir).items()}
+    out: list[str] = []
     for name in names:
         if _job_failed(conn, {"job": name}):
-            source = name.removeprefix("simple-")
-            out.append(source_label(source, known[source], locale) if source in known else name)
-    return out
+            job = _find_job(project_dir, name)
+            loads = [t for t in (job.targets if job else []) if t in sources]
+            stopped = [t for t in loads if _last_sync(conn, t)[2] not in ("success", None)]
+            out += [source_label(*sources[t], locale) for t in stopped or loads] or [name]
+    return list(dict.fromkeys(out))
 
 
 @router.get("/api/simple/dashboards/{dashboard_id}/refresh")
@@ -320,35 +422,92 @@ def change_dashboard(dashboard_id: str, body: DashboardChange, request: Request,
     user = _user(request, "write")
     from havn.engine.dashboards import store
 
-    if body.front:
+    if body.front is not None or body.front_dates is not None:
         # Where it is shown is not what is on it: the guard on published ones is about their contents.
         _dashboard(conn, dashboard_id, user)
-        store.show_on_front(conn, dashboard_id)
-        if body.model_dump(exclude_defaults=True) == {"front": True}:
+        dates = body.front_dates
+        if dates and (len(dates) != 2 or dates[1] < dates[0]):
+            from havn.engine.wizard.copy import t
+
+            raise HTTPException(400, t("front.dates", _locale(request)))
+        with _step(conn, dashboard_id, user):
+            if body.front:
+                store.show_on_front(conn, dashboard_id)
+            elif body.front is False:
+                store.take_off_front(conn, dashboard_id)
+            if dates is not None:
+                store.update_settings(conn, dashboard_id, {store.FRONT_DATES: [x.isoformat() for x in dates] or None})
+        if not set(body.model_dump(exclude_defaults=True)) - {"front", "front_dates"}:
             return _summary(store.load_dashboard(conn, dashboard_id), _titles(_locale(request)))
     d = _for_change(conn, dashboard_id, user)
-    if body.title is not None:
-        try:
-            store.rename(conn, dashboard_id, body.title)
-        except store.DashboardError as e:
-            raise HTTPException(400, str(e))
-    if body.order is not None:
-        store.reorder(conn, d, body.order)
-    ideas = d["settings"].get("suggestions")
-    if body.drop_suggestion is not None and isinstance(ideas, list):
-        store.update_settings(conn, dashboard_id,
-                              {"suggestions": [s for s in ideas if s != body.drop_suggestion]})
+    from havn.engine.dashboards import themes
+    from havn.engine.dashboards.windows import valid_period
+
+    if body.period is not None and not valid_period(body.period):
+        raise HTTPException(400, "Unknown period")
+    try:
+        theme = themes.read(body.theme)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    with _step(conn, dashboard_id, user):
+        if body.period is not None:
+            store.update_settings(conn, dashboard_id, {"period": body.period})
+        if body.theme is not None:
+            store.update_settings(conn, dashboard_id, {themes.KEY: theme})
+        if body.title is not None:
+            try:
+                store.rename(conn, dashboard_id, body.title)
+            except store.DashboardError as e:
+                raise HTTPException(400, str(e))
+        if body.order is not None:
+            store.reorder(conn, d, body.order)
+        if body.as_engineer:
+            store.update_settings(conn, dashboard_id, {store.PLACES: None})
+        ideas = d["settings"].get("suggestions")
+        if body.drop_suggestion is not None and isinstance(ideas, list):
+            store.update_settings(conn, dashboard_id,
+                                  {"suggestions": [s for s in ideas if s != body.drop_suggestion]})
     return _changed(conn, dashboard_id, user, _locale(request))
 
 
+def _only_here(conn, d: dict, locale: str) -> list[dict]:
+    """The answers on ``d`` that are on no other dashboard and in no report."""
+    from havn.engine import meeting_store
+    from havn.engine.dashboards import store
+    from havn.engine.wizard import answers
+
+    def on(widgets: list[dict]) -> set[str]:
+        return {w["source_ref"] for w in widgets if store.source_of(w) == "answer"}
+
+    left = on(d["widgets"]) - {x for other in store.list_dashboards(conn) if other["id"] != d["id"] for x in on(other["widgets"])}
+    left -= {x for r in [*meeting_store.list_reports(conn), *meeting_store.list_schedules(conn)] for x in r["answers"] or []}
+    titles = _titles(locale)
+    return [{"slug": a["slug"], "title": titles.get(a["slug"], a["slug"])} for a in answers.list_answers(_get_project_dir()) if a["slug"] in left]
+
+
+@router.get("/api/simple/dashboards/{dashboard_id}/only-here")
+def only_here(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """What is left on the front page when the dashboard is deleted, to be asked about first."""
+    d = _dashboard(conn, dashboard_id, _user(request, "write"))
+    return {"answers": [a["title"] for a in _only_here(conn, d, _locale(request))]}
+
+
 @router.delete("/api/simple/dashboards/{dashboard_id}")
-def delete_dashboard(dashboard_id: str, request: Request, conn: DbConn) -> dict:
-    """Remove the dashboard. The answers on it stay."""
+def delete_dashboard(dashboard_id: str, request: Request, conn: DbConn, answers: bool = False) -> dict:
+    """Move the dashboard to the bin. The answers on it stay, or with ``answers`` those that are nowhere else go with it."""
     user = _user(request, "write")
     from havn.engine.dashboards import store
 
-    _dashboard(conn, dashboard_id, user)
-    store.delete(conn, dashboard_id)
+    from havn.engine.sharing import delete_shares_for_answer
+    from havn.engine.wizard import answers as saved
+
+    d, project_dir = _dashboard(conn, dashboard_id, user), _get_project_dir()
+    files = saved.take_files(project_dir, [a["slug"] for a in _only_here(conn, d, _locale(request))]) if answers else {}
+    store.delete(conn, dashboard_id, _name(user), files)
+    for slug in files:
+        saved.delete_answer(project_dir, slug)
+        saved.delete_checks(project_dir, slug)
+        delete_shares_for_answer(conn, slug)
     return {"deleted": dashboard_id}
 
 
@@ -357,10 +516,26 @@ def add_tile(dashboard_id: str, body: NewTile, request: Request, conn: DbConn) -
     user = _user(request, "write")
     from havn.engine.dashboards import store
 
-    d, answer = _for_change(conn, dashboard_id, user), _answer_or_404(body.answer)
+    from havn.engine.dashboards import stills
+    from havn.engine.wizard.copy import t
+
+    d = _for_change(conn, dashboard_id, user)
+    if body.answer is None:
+        text = (body.text or "").strip()
+        try:
+            picture = stills.cleaned(body.picture) if body.picture else None
+        except stills.PictureError as e:
+            raise HTTPException(400, t(str(e), _locale(request)))
+        if not text and not picture:
+            raise HTTPException(400, "A tile shows an answer, a text or a picture")
+        with _step(conn, dashboard_id, user):
+            added = store.add_widget(conn, d, store.still_widget(text, picture, body.title.strip()), body.at)
+        return {**_changed(conn, dashboard_id, user, _locale(request)), "added": added}
+    answer = _answer_or_404(body.answer)
     try:
-        added = store.add_answer(conn, d, answer, form=body.form, size=body.size, title=body.title.strip(), at=body.at,
-                                 step=body.step)
+        with _step(conn, dashboard_id, user):
+            added = store.add_answer(conn, d, answer, form=body.form, size=body.size, title=body.title.strip(), at=body.at,
+                                     step=body.step)
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     return {**_changed(conn, dashboard_id, user, _locale(request)), "added": added}
@@ -376,7 +551,7 @@ def run_form(widget: dict, answer: dict) -> str | None:
 
 @router.patch("/api/simple/dashboards/{dashboard_id}/tiles/{tile_id}")
 def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Request, conn: DbConn) -> dict:
-    """Form, length of time, number of rows, order, look, size and name. A widget with SQL of its own is changed where the SQL is."""
+    """Form, length of time, number of rows, order, look, size, height, text and name. A widget with SQL of its own is changed where the SQL is."""
     user = _user(request, "write")
     from havn.engine.dashboards import forms, store
 
@@ -419,18 +594,26 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
         if unread:
             raise HTTPException(400, f"Not a colour: {', '.join(unread)}")
         config = look.merged(config, look.spread(settings, body.form or run_form(w, answer), answer))
+    if body.height is not None:
+        if body.height and body.height not in forms.HEIGHTS:
+            raise HTTPException(400, "A tile is low or high")
+        config = forms.with_height(config, body.height)
+    if body.text is not None:
+        if w["widget_type"] != "text" or not body.text.strip():
+            raise HTTPException(400, "This tile has no text to change")
+        config = {**config, "content": body.text.strip()}
     if config != (w.get("config") or {}):
         changes["config"] = config
     if body.title is not None:
         changes["title"] = " ".join(body.title.split())[:store.MAX_TITLE]
-    if changes:
-        store.update_widget(conn, dashboard_id, tile_id, changes)
-    if body.size is not None:
-        if body.size not in forms.SIZES:
-            raise HTTPException(400, "A tile is small or wide")
-        if forms.size_of(w["position"]) != body.size:
+    if body.size is not None and body.size not in forms.SIZES:
+        raise HTTPException(400, "A tile is small, wide or full")
+    with _step(conn, dashboard_id, user):
+        if changes:
+            store.update_widget(conn, dashboard_id, tile_id, changes)
+        if body.size is not None and forms.size_of(w["position"]) != body.size:
             w["position"] = {**w["position"], "w": forms.WIDTH[body.size]}
-            store.save_order(conn, dashboard_id, store.in_reading_order(d))
+            store.arrange(conn, d, store.in_reading_order(d))
     return _changed(conn, dashboard_id, user, _locale(request))
 
 
@@ -441,8 +624,8 @@ def remove_tile(dashboard_id: str, tile_id: str, request: Request, conn: DbConn)
 
     d = _for_change(conn, dashboard_id, user)
     _tile(d, tile_id)
-    # A page an engineer laid out keeps the places it has.
-    store.take_away(conn, d, tile_id, close_up=bool(d["settings"].get("simple")))
+    with _step(conn, dashboard_id, user):
+        store.take_away(conn, d, tile_id)
     return _changed(conn, dashboard_id, user, _locale(request))
 
 
@@ -454,9 +637,36 @@ def restore_tile(dashboard_id: str, tile_id: str, request: Request, conn: DbConn
 
     d = _for_change(conn, dashboard_id, user)
     try:
-        store.put_back(conn, d, tile_id, close_up=bool(d["settings"].get("simple")))
+        with _step(conn, dashboard_id, user):
+            store.put_back(conn, d, tile_id)
     except KeyError:
         raise HTTPException(404, "The tile can no longer be brought back. Add it again.")
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
+    return _changed(conn, dashboard_id, user, _locale(request))
+
+
+@router.post("/api/simple/dashboards/{dashboard_id}/undo")
+def undo(dashboard_id: str, request: Request, conn: DbConn) -> dict:
+    """Take back the last thing the caller did to the dashboard in the simple view."""
+    return _back_or_forth(conn, dashboard_id, request, "undo")
+
+
+@router.post("/api/simple/dashboards/{dashboard_id}/redo")
+def redo(dashboard_id: str, request: Request, conn: DbConn) -> dict:
+    return _back_or_forth(conn, dashboard_id, request, "redo")
+
+
+def _back_or_forth(conn, dashboard_id: str, request: Request, way: str) -> dict:
+    user = _user(request, "write")
+    from havn.engine.dashboards import history, store
+    from havn.engine.wizard.copy import t
+
+    _for_change(conn, dashboard_id, user)
+    try:
+        moved = (history.undo if way == "undo" else history.redo)(conn, dashboard_id, _name(user))
+    except store.DashboardError as e:
+        raise HTTPException(400, str(e))
+    if not moved:
+        raise HTTPException(409, t(f"steps.no_{way}", _locale(request)))
     return _changed(conn, dashboard_id, user, _locale(request))

@@ -699,12 +699,32 @@ _READ_LEAD_KEYWORDS = frozenset({
 _READ_QUERY_NODES = frozenset({"SELECT_NODE", "SET_OPERATION_NODE", "RECURSIVE_CTE_NODE", "CTE_NODE"})
 
 
+def duckdb_tokens(sql: str) -> list[tuple[int, object]]:
+    """DuckDB's own words of ``sql``: where each begins, and its kind.
+
+    DuckDB counts in bytes. Here a position is one in the Python text, so that
+    ``sql[position:]`` is right after a letter such as å too.
+    """
+    import duckdb
+
+    tokens = duckdb.tokenize(sql)
+    if sql.isascii():
+        return tokens
+    raw = sql.encode("utf-8", "surrogatepass")
+    out, at, seen = [], 0, 0
+    for offset, kind in tokens:
+        seen += sum((b & 0xC0) != 0x80 for b in raw[at:offset])
+        at = offset
+        out.append((seen, kind))
+    return out
+
+
 def _first_keyword(query: str) -> str:
     """The first token of ``query`` lowercased, comments skipped by DuckDB's lexer."""
     import duckdb
 
     try:
-        tokens = duckdb.tokenize(query)
+        tokens = duckdb_tokens(query)
     except Exception:
         return ""
     for k, (offset, kind) in enumerate(tokens):
@@ -721,9 +741,8 @@ def _first_keyword(query: str) -> str:
 
 def _explain_target(query: str) -> str | None:
     """Return the statement text an ``EXPLAIN [ANALYZE] [(opts)]`` wraps."""
-    import duckdb
 
-    tokens = duckdb.tokenize(query)
+    tokens = duckdb_tokens(query)
     k = 1  # tokens[0] is EXPLAIN itself
     if k < len(tokens):
         m = _IDENT_RE.match(query, tokens[k][0])
@@ -1155,7 +1174,7 @@ def _has_path_like_token(query: str) -> bool:
     import duckdb
 
     try:
-        tokens = duckdb.tokenize(query)
+        tokens = duckdb_tokens(query)
     except Exception:
         return False
     for k, (offset, kind) in enumerate(tokens):

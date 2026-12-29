@@ -11,7 +11,7 @@ export const SECTIONS = [
   { id: "Overview", label: "Home", slug: "", icon: "home", tabs: [] },
   { id: "Build", label: "Build", slug: "build", aliases: ["develop"], icon: "code", tabs: ["Editor", "Orchestration", "Git"] },
   { id: "Data", label: "Data", slug: "data", aliases: ["explore"], icon: "data", tabs: ["Query", "Ask", "Tables", "DAG", "Dashboards", "Reports", "Data Sources"] },
-  { id: "Observe", label: "Observe", slug: "observe", icon: "pulse", tabs: ["Quality", "Performance", "Live", "Unit Tests", "Sentinel", "Diff", "Runs"] },
+  { id: "Observe", label: "Observe", slug: "observe", icon: "pulse", tabs: ["Quality", "Performance", "Live", "Unit Tests", "Schema drift", "Diff", "Runs"] },
   { id: "Ship", label: "Ship", slug: "ship", icon: "ship", tabs: [] },
   { id: "Configure", label: "Settings", slug: "settings", aliases: ["configure"], icon: "gear", secondary: true, tabs: ["Settings", "Masking", "Governance", "Wiki", "Docs"] },
 ];
@@ -45,6 +45,9 @@ for (const s of SECTIONS) {
   SECTION_DEFAULT[s.id] = s.tabs.length > 0 ? s.tabs[0] : s.id;
 }
 
+// Pages that have had another name, by the end of their old address.
+const RENAMED = { sentinel: "Schema drift" };
+
 const tabSlug = (tab) => tab.toLowerCase().replace(/\s+/g, "-");
 
 // URL routing helpers
@@ -63,7 +66,7 @@ export function pathToTab(pathname) {
   if (!section) return "Overview";
   if (parts.length === 1) return SECTION_DEFAULT[section.id];
   // A tab that moved sections (e.g. /develop/data-sources) is still found.
-  const tab = section.tabs.find((t) => tabSlug(t) === parts[1])
+  const tab = RENAMED[parts[1]] || section.tabs.find((t) => tabSlug(t) === parts[1])
     || SECTIONS.flatMap((s) => s.tabs).find((t) => tabSlug(t) === parts[1]);
   return tab || SECTION_DEFAULT[section.id];
 }
@@ -116,11 +119,11 @@ const ABOUT = {
   Dashboards: "charts and tiles",
   Reports: "scheduled reports",
   "Data Sources": "connections to other systems and what they load",
-  Quality: "assertions, contracts, freshness, profiles and anomalies",
+  Quality: "every check with its result: assertions, contracts, unit tests, freshness, profiles, anomalies and schema drift",
   Performance: "slow models and advice",
   Live: "models that keep themselves up to date",
   "Unit Tests": "model tests with fixed rows in and out",
-  Sentinel: "changes in the shape of the sources",
+  "Schema drift": "changes in the columns of the tables that are loaded from outside",
   Diff: "what a transform would change",
   Runs: "the log of what has been run",
   Ship: "changes under review: what they touch, how the data moves, and whether they may go in",

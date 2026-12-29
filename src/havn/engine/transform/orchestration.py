@@ -15,6 +15,9 @@ from havn.console import HavnConsole
 from rich.markup import escape
 
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.holds import held
+from havn.engine.other_dialects import with_hint
+from havn.engine.unbuilt import not_built_yet
 from havn.engine.pipeline_alerts import send_assertion_alert
 
 from .bind import with_file_line
@@ -75,6 +78,7 @@ def run_transform(
     batch_range: BatchRange | None = None,
     defer: object | None = None,
     assertion_alerts: bool = True,
+    unit_tests: bool | None = None,
 ) -> dict[str, str]:
     """Run the full transformation pipeline.
 
@@ -110,6 +114,8 @@ def run_transform(
         assertion_alerts: Send ``alerts.on_assertion_failure`` when an
             assertion rejects a model. Off for builds that are a trial or
             are undone on failure (a PR, a branch warehouse, a deploy).
+        unit_tests: Run the models' unit tests first and hold back a model
+            whose test fails. None follows ``quality.unit_tests_before_build``.
 
     Returns:
         Dict of model_name -> status ("built", "skipped", "error")
@@ -188,13 +194,14 @@ def run_transform(
                 pipeline_run_id=pipeline_run_id, db_config=db_config,
                 all_models=all_models, batch_range=batch_range,
                 query_rewriter=query_rewriter, assertion_alerts=assertion_alerts,
+                unit_tests=unit_tests,
             )
         return _run_transform_sequential(
             conn, models, force,
             project_dir=project_dir, rewind_config=rewind_config, run_id=run_id,
             pipeline_run_id=pipeline_run_id, all_models=all_models,
             batch_range=batch_range, query_rewriter=query_rewriter,
-            assertion_alerts=assertion_alerts,
+            assertion_alerts=assertion_alerts, unit_tests=unit_tests,
         )
 
 
@@ -281,6 +288,43 @@ def _evaluate_deny_rules(
     return out
 
 
+def refused_models(
+    conn: duckdb.DuckDBPyConnection,
+    models: list[SQLModel],
+    project_dir: Path | None,
+    *,
+    unit_tests: bool | None = None,
+) -> dict[str, tuple[str, str]]:
+    """``{model: (status, reason)}`` for what must not be built in this run.
+
+    A model a ``policies.deny`` rule forbids ("policy_denied"), and one whose
+    unit tests fail ("error"). Asked before anything is built, so the tables
+    of a model with a failing test stay as they were, and callers hold back
+    what is below it like any other failure. ``unit_tests`` None follows
+    ``quality.unit_tests_before_build``.
+    """
+    out = {
+        name: ("policy_denied", f"policy_denied: {reason}")
+        for name, reason in _evaluate_deny_rules(models, project_dir).items()
+    }
+    if project_dir is None:
+        return out
+    if unit_tests is None:
+        try:
+            from havn.config import load_project
+
+            unit_tests = load_project(project_dir).quality.unit_tests_before_build
+        except Exception as e:
+            logger.debug("Could not load project config for unit tests: %s", e)
+            unit_tests = True
+    if unit_tests:
+        from havn.engine.unit_tests import failing_before_build
+
+        for name, reason in failing_before_build(project_dir, models, conn).items():
+            out.setdefault(name, ("error", reason))
+    return out
+
+
 def _parent_built(model: SQLModel, results: dict[str, str]) -> bool:
     """Whether any of ``model``'s parents was built earlier in this run."""
     return any(results.get(dep) == "built" for dep in model.depends_on)
@@ -292,12 +336,19 @@ class ModelOutcome:
 
     status: str  # a run_transform status: built, skipped, error, assertion_failed, ...
     duration_ms: int = 0
-    row_count: int = 0
+    row_count: int | None = 0
     error: str | None = None
     # The assertions evaluated on this build, passed or not. The live runner
     # rolls a refresh back when an error assertion fails, which also rolls
     # back their stored results, and saves them again from here.
     assertion_results: list = field(default_factory=list)
+
+    def checks(self) -> dict | None:
+        """How many of the model's checks held and how many did not. None when none ran."""
+        if not self.assertion_results:
+            return None
+        passed = sum(1 for ar in self.assertion_results if ar.passed)
+        return {"passed": passed, "failed": len(self.assertion_results) - passed}
 
 
 def _source_freshness_gate(
@@ -438,7 +489,7 @@ def build_one_model(
     py_output: list[str] = []
 
     def failed(e: Exception) -> ModelOutcome:
-        why = with_file_line(str(e), model.query)
+        why = with_file_line(with_hint(not_built_yet(str(e), model.query, model.path), model.query), model.query)
         if log_runs:
             log_run(
                 conn, "transform", model.full_name, "error", error=why,
@@ -468,6 +519,14 @@ def build_one_model(
             conn, model, pipeline_run_id
         ).status
         return ModelOutcome(results[model.full_name])
+
+    kept = held(conn, model.full_name)
+    if kept:
+        say(f"  [yellow]hold[/yellow]  {label}: {escape(kept)}")
+        results[model.full_name] = "skipped"
+        if log_runs:
+            log_run(conn, "transform", model.full_name, "skipped", log_output=kept, pipeline_run_id=pipeline_run_id)
+        return ModelOutcome("skipped", error=kept)
 
     if not changed:
         say(f"  [dim]skip[/dim]  {label}")
@@ -580,6 +639,11 @@ def build_one_model(
         return failed(e)
 
 
+def _print_refused(name: str, status: str, reason: str) -> None:
+    word = "deny" if status == "policy_denied" else "fail"
+    console.print(f"  [red]{word}[/red]  [bold]{escape(name)}[/bold]: {escape(reason.removeprefix('policy_denied: '))}")
+
+
 def _print_assertions(say: Callable[..., None], assertion_results: list) -> None:
     """One line per evaluated assertion: pass, FAIL (error) or WARN (warn)."""
     for ar in assertion_results:
@@ -616,7 +680,10 @@ def _report_worker_result(model: SQLModel | None, model_name: str, result: objec
     label = f"[bold]{escape(model_name)}[/bold]{materialized}"
     status = result.status
     if status == "skipped":
-        console.print(f"  [dim]skip[/dim]  {label}")
+        if result.error:
+            console.print(f"  [yellow]hold[/yellow]  {label}: {escape(result.error)}")
+        else:
+            console.print(f"  [dim]skip[/dim]  {label}")
         return
     if status == "inlined":
         console.print(f"  [dim]inline[/dim]  {label}")
@@ -728,20 +795,26 @@ def detect_run_anomalies(
     if not run_profiles:
         return
     try:
-        from havn.engine.anomaly import detect_all_anomalies, log_anomalies, alert_anomalies
-        anomalies = detect_all_anomalies(conn, run_profiles)
+        from havn.config import AnomalyDetectionConfig, load_project
+        from havn.engine.anomaly import alert_anomalies, detect_all_anomalies, log_anomalies, without_figures
+
+        cfg = load_project(project_dir) if project_dir and (project_dir / "project.yml").exists() else None
+        watch = cfg.quality.anomaly_detection if cfg else AnomalyDetectionConfig()
+        if not watch.enabled:
+            return
+        anomalies = detect_all_anomalies(conn, run_profiles, watch.lookback, watch.threshold)
         if anomalies:
             log_anomalies(conn, anomalies)
+            anomalies = without_figures(conn, anomalies, project_dir)
             for a in anomalies:
                 console.print(
                     f"         [yellow]anomaly[/yellow]  {a.model}: {a.message} (z={a.z_score})"
                 )
             # Send alerts if configured
             try:
-                if project_dir:
-                    from havn.config import load_project
-                    cfg = load_project(project_dir)
-                    alert_anomalies(anomalies, cfg.alerts, conn)
+                if cfg:
+                    alerts = cfg.alerts.model_copy(update={"channels": watch.notify}) if watch.notify else cfg.alerts
+                    alert_anomalies(anomalies, alerts, conn)
             except Exception as alert_err:
                 logger.debug("Anomaly alerting skipped: %s", alert_err)
     except Exception as anom_err:
@@ -760,6 +833,7 @@ def _run_transform_sequential(
     batch_range: BatchRange | None = None,
     query_rewriter: Callable[[str], str] | None = None,
     assertion_alerts: bool = True,
+    unit_tests: bool | None = None,
 ) -> dict[str, str]:
     """Run models sequentially (original behavior + assertions + profiling).
 
@@ -787,15 +861,17 @@ def _run_transform_sequential(
     # Apply project-level deny rules to seed the blocked set. Done here so
     # the same logic runs whether we're sequential or parallel — and so
     # forbidden models never get sent to a worker.
-    for full_name, reason in _evaluate_deny_rules(ordered, project_dir).items():
-        console.print(f"  [red]deny[/red]  [bold]{full_name}[/bold]: {reason}")
-        results[full_name] = "policy_denied"
+    for full_name, (status, reason) in refused_models(
+        conn, ordered, project_dir, unit_tests=unit_tests,
+    ).items():
+        _print_refused(full_name, status, reason)
+        results[full_name] = status
         blocked.add(full_name)
         try:
             log_run(
                 conn, "transform", full_name, "error",
                 0, 0,
-                error=f"policy_denied: {reason}",
+                error=reason,
                 pipeline_run_id=pipeline_run_id,
             )
         except Exception:
@@ -830,6 +906,7 @@ def _run_transform_parallel(
     batch_range: BatchRange | None = None,
     query_rewriter: Callable[[str], str] | None = None,
     assertion_alerts: bool = True,
+    unit_tests: bool | None = None,
 ) -> dict[str, str]:
     """Run models in parallel by DAG tiers.
 
@@ -884,7 +961,7 @@ def _run_transform_parallel(
                 project_dir=project_dir, rewind_config=rewind_config, run_id=run_id,
                 pipeline_run_id=pipeline_run_id, all_models=all_models,
                 batch_range=batch_range, query_rewriter=query_rewriter,
-                assertion_alerts=assertion_alerts,
+                assertion_alerts=assertion_alerts, unit_tests=unit_tests,
             )
 
     # Resolve database path explicitly (only used when db_config is None).
@@ -903,7 +980,7 @@ def _run_transform_parallel(
             project_dir=project_dir, rewind_config=rewind_config, run_id=run_id,
             pipeline_run_id=pipeline_run_id, all_models=all_models,
             batch_range=batch_range, query_rewriter=query_rewriter,
-            assertion_alerts=assertion_alerts,
+            assertion_alerts=assertion_alerts, unit_tests=unit_tests,
         )
 
     results: dict[str, str] = {}
@@ -911,15 +988,16 @@ def _run_transform_parallel(
 
     # Apply deny rules in the parallel path too. We pre-populate ``results``
     # with denied models so every tier-skip check below treats them as blocking.
-    deny_results = _evaluate_deny_rules(models, project_dir)
-    for full_name, reason in deny_results.items():
-        console.print(f"  [red]deny[/red]  [bold]{full_name}[/bold]: {reason}")
-        results[full_name] = "policy_denied"
+    for full_name, (status, reason) in refused_models(
+        conn, models, project_dir, unit_tests=unit_tests,
+    ).items():
+        _print_refused(full_name, status, reason)
+        results[full_name] = status
         try:
             log_run(
                 conn, "transform", full_name, "error",
                 0, 0,
-                error=f"policy_denied: {reason}",
+                error=reason,
                 pipeline_run_id=pipeline_run_id,
             )
         except Exception:

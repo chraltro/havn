@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from "react";
 import { clickable } from "../a11y";
 import { isSystemSchema, schemaCompare } from "../schemaOrder";
 import Waiting from "../Waiting";
+import { revealRow } from "../revealRow";
+import Name, { FOLDS } from "../Name";
 
 /* ------------------------------------------------------------------ */
 /* Schema tree (sidebar)                                               */
@@ -51,9 +53,7 @@ export function SchemaTree({ tables, selectedTable, onSelectTable, filter, loadF
 
   // Auto-scroll to selected table
   useEffect(() => {
-    if (selectedTable && activeTableRef.current) {
-      activeTableRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
+    if (selectedTable) revealRow(activeTableRef.current);
   }, [selectedTable]);
 
   if (tables.length === 0 && waiting) return <div style={stStyles.empty}><Waiting label="Loading tables" /></div>;
@@ -98,14 +98,13 @@ export function SchemaTree({ tables, selectedTable, onSelectTable, filter, loadF
                   onClick={() => onSelectTable(t.schema, t.name)}
                   {...clickable(() => onSelectTable(t.schema, t.name), `Open table ${key}`)}
                   aria-current={isActive ? "true" : undefined}
-                  // Long names are cut off with an ellipsis; the tooltip has all of it.
                   title={key}
                 >
                   <span style={{
                     ...stStyles.typeIcon,
                     color: t.type === "VIEW" ? "var(--havn-purple)" : "var(--havn-accent)",
                   }}>{t.type === "VIEW" ? "V" : "T"}</span>
-                  <span style={isActive ? stStyles.tableNameActive : stStyles.tableName}>{t.name}</span>
+                  <span style={isActive ? stStyles.tableNameActive : stStyles.tableName}><Name>{t.name}</Name></span>
                 </div>
               );
             })}
@@ -137,6 +136,6 @@ const stStyles = {
   schemaCount: { fontSize: "10px", color: "var(--havn-text-dim)", marginLeft: "auto" },
   tableRow: { display: "flex", alignItems: "center", gap: "6px", padding: "3px 8px 3px 28px", cursor: "pointer", fontSize: "11.5px", fontFamily: "var(--havn-font-mono)", margin: "0 4px", borderRadius: "3px" },
   typeIcon: { fontSize: "9px", fontWeight: 700, flexShrink: 0 },
-  tableName: { color: "var(--havn-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  tableNameActive: { color: "var(--havn-accent)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  tableName: { color: "var(--havn-text-secondary)", ...FOLDS },
+  tableNameActive: { color: "var(--havn-accent)", fontWeight: 500, ...FOLDS },
 };

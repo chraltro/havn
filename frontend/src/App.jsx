@@ -7,7 +7,7 @@ import OverviewPanel from "./OverviewPanel";
 import HomePanel from "./HomePanel";
 import NavRail from "./NavRail";
 import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed } from "./navigation";
-import RunSummary from "./RunSummary";
+import RunSummary, { concerns } from "./RunSummary";
 import SessionGate from "./SessionGate";
 import ResizeHandle from "./ResizeHandle";
 import useResizable from "./useResizable";
@@ -20,12 +20,13 @@ import CommandPalette from "./CommandPalette";
 import { useAuth, useCan } from "./AuthContext";
 import { WarehouseProvider, useWarehouse } from "./WarehouseContext";
 import { PipelineProvider, usePipeline } from "./PipelineContext";
-import { isModelFile, isRunnable } from "./modelFiles";
+import { isModelFile, isRunnable, modelNameFromPath } from "./modelFiles";
 import { preloadAll, whenIdle, PanelFallback } from "./lazyLoad";
 import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
 import { styles } from "./shell/styles";
 import "./shell/phone.css";
 import usePhone from "./usePhone";
+import { notifyFilesChanged } from "./filesChanged";
 import { useConfirm } from "./shell/useConfirm";
 import { useTabNavigation } from "./shell/useTabNavigation";
 import { useOnboarding } from "./shell/useOnboarding";
@@ -35,6 +36,7 @@ import { useShortcuts } from "./shell/useShortcuts";
 import { useEditorBuffer } from "./shell/useEditorBuffer";
 import { isExportScript, useEditorPreview } from "./shell/useEditorPreview";
 import { useOpenFile } from "./shell/useOpenFile";
+import { FileTabs } from "./shell/FileTabs";
 import { useSaveAndRun } from "./shell/useSaveAndRun";
 import { useFileActions } from "./shell/useFileActions";
 import { AppHeader } from "./shell/AppHeader";
@@ -57,6 +59,7 @@ function AppContent() {
   // A git checkout moved the server onto another warehouse (branch
   // warehouses): reload what the sidebar shows and say where the data is now.
   const handleBranchChange = useCallback((b) => {
+    notifyFilesChanged();
     refreshAll();
     const name = b?.branch || "a detached HEAD";
     addOutput(
@@ -74,7 +77,7 @@ function AppContent() {
   const [bindStatus, setBindStatus] = useState(null);
   const [previewHeight, onPreviewResize, onPreviewResizeStart] = useResizable("havn_editor_preview_height", 200, 80, 600);
 
-  const { confirmDialog, showConfirm, resolveConfirm } = useConfirm();
+  const { confirmDialog, showConfirm, resolveConfirm, fileConflict, askConflict, resolveFileConflict } = useConfirm();
 
   // Hint system triggers
   const setHintTrigger = useHintTriggerFn();
@@ -150,7 +153,7 @@ function AppContent() {
     preloadAll([NewModelDialog]);
   }), []);
 
-  const { recentStatus, attentionCount, setAttentionCount } = useRunStatus({ running, runSummary });
+  const { recentStatus, attentionCount, setAttentionCount, steps } = useRunStatus({ running, runSummary });
 
   const { paletteOpen, setPaletteOpen, rememberFocusForPalette } = usePalette();
 
@@ -158,7 +161,7 @@ function AppContent() {
 
   const {
     activeFile, setActiveFile, activeFileRef, fileContent, setFileContent, fileLang, setFileLang,
-    dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash,
+    dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs: fileTabs,
   } = useEditorBuffer();
 
   const {
@@ -167,12 +170,12 @@ function AppContent() {
   } = useEditorPreview({ addOutput, activeFile, fileContent });
 
   const {
-    goToLine, setGoToLine, notebookPath, modelNotebookName, setModelNotebookName, agentConflict,
-    openFile, resolveModelPath, openFileAtLine, reloadActiveFile, resolveAgentConflict,
+    goToLine, setGoToLine, notebookPath, modelNotebookName, setModelNotebookName,
+    openFile, closeFile, closeOthers, resolveModelPath, openFileAtLine, reloadActiveFile,
   } = useOpenFile({
     files, loadFiles, addOutput, showConfirm, setActiveTab, activeFile, setActiveFile,
-    activeFileRef, setFileContent, setFileLang, dirty, setDirty, dirtyRef, fileHashRef, setPreview,
-    setPreviewError,
+    activeFileRef, setFileContent, setFileLang, setDirty, dirtyRef, fileHashRef, setPreview,
+    setPreviewError, fileContentRef, activeTab, askConflict, tabs: fileTabs,
   });
 
   const {
@@ -180,8 +183,8 @@ function AppContent() {
     handleBuildSelection, handleRunLintWithReload,
   } = useSaveAndRun({
     running, addOutput, runTransformAll, runLint, runCurrentScript, runSingleModel, runSelection,
-    runContracts, showConfirm, setHintTrigger, activeFile, activeFileRef, fileContent,
-    setFileContent, dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash,
+    runContracts, askConflict, setHintTrigger, activeFile, activeFileRef, fileContent,
+    setFileContent, dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs: fileTabs,
   });
 
   // A link from elsewhere (the simple view's "open in the engineer view") names the file to open.
@@ -208,7 +211,7 @@ function AppContent() {
     else sessionStorage.removeItem(OPEN_FILE_KEY);
   }, [activeFile]);
 
-  const { deleteConfirm, createFile, deleteFile, moveFile, resolveDeleteConfirm } = useFileActions({ loadFiles, addOutput, activeFile, setActiveFile, setFileContent, setDirty, openFile });
+  const { deleteConfirm, createFile, openCreated, deleteFile, moveFile, resolveDeleteConfirm } = useFileActions({ loadFiles, addOutput, activeFile, setActiveFile, setFileContent, setDirty, openFile, tabs: fileTabs });
 
   function handleSelectTable(schema, name) {
     setSelectedTable(`${schema}.${name}`);
@@ -236,6 +239,7 @@ function AppContent() {
       language={fileLang}
       onChange={(val) => {
         fileContentRef.current = val; // a save right after the keystroke reads this
+        dirtyRef.current = true;
         setFileContent(val);
         setDirty(true);
       }}
@@ -289,11 +293,11 @@ function AppContent() {
       {/* Top bar: where you are, the omnibox, run status, actions, env, user */}
       <AppHeader
         currentUser={currentUser} handleLogout={handleLogout} running={running}
-        cancelPipeline={cancelPipeline} runContracts={runContracts} runPipeline={runPipeline}
+        steps={steps} cancelPipeline={cancelPipeline} runContracts={runContracts} runPipeline={runPipeline}
         handleBranchChange={handleBranchChange} showConfirm={showConfirm} activeTab={activeTab}
         currentSectionDef={currentSectionDef} subTabs={subTabs} recentStatus={recentStatus}
         setPaletteOpen={setPaletteOpen} rememberFocusForPalette={rememberFocusForPalette}
-        handleRunLintWithReload={handleRunLintWithReload}
+        handleRunLintWithReload={handleRunLintWithReload} navigateToTab={navigateToTab}
       />
 
       <div style={styles.main}>
@@ -357,6 +361,13 @@ function AppContent() {
             </div>
           )}
 
+          {shownTab === "Editor" && (
+            <FileTabs
+              paths={fileTabs.paths} activeFile={activeFile} isDirty={fileTabs.isDirty}
+              onOpen={openFile} onClose={closeFile} onCloseOthers={closeOthers}
+            />
+          )}
+
           {/* Panel */}
           <div style={styles.panel} data-havn-guide="main-panel">
             {/* One boundary for every page: a page still downloading shows
@@ -409,7 +420,7 @@ function AppContent() {
                   addOutput={addOutput}
                   onOpenFile={openFile}
                   onNavigate={navigateToTab}
-                  onMerged={refreshAll}
+                  onMerged={() => { notifyFilesChanged(); refreshAll(); }}
                 />
               </ErrorBoundary>
             )}
@@ -467,18 +478,18 @@ function AppContent() {
               </ErrorBoundary>
               )
             )}
-            {shownTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
+            {shownTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} canDrop={!currentUser || currentUser.role === "admin"} showConfirm={showConfirm} onTablesChanged={refreshAll} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
             {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel waiting={!known.tables} loadError={loadErrors.tables} onRetry={refreshAll} selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
             {shownTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
             {shownTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel tables={tables} addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
             {shownTab === "DAG" && <ErrorBoundary name="DAG"><DAGPanel onOpenFile={openFile} showConfirm={showConfirm} /></ErrorBoundary>}
-            {shownTab === "Git" && <ErrorBoundary name="Git"><GitReviewsPanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Git" && <ErrorBoundary name="Git"><GitReviewsPanel showConfirm={showConfirm} onNavigate={navigateToTab} /></ErrorBoundary>}
             {shownTab === "Orchestration" && <ErrorBoundary name="Orchestration"><OrchestrationPanel showConfirm={showConfirm} /></ErrorBoundary>}
-            {shownTab === "Sentinel" && <ErrorBoundary name="Sentinel"><SentinelPanel /></ErrorBoundary>}
+            {shownTab === "Schema drift" && <ErrorBoundary name="Schema drift"><SentinelPanel /></ErrorBoundary>}
             {shownTab === "Diff" && <ErrorBoundary name="Diff"><DiffPanel api={api} addOutput={addOutput} /></ErrorBoundary>}
             {shownTab === "Docs" && <ErrorBoundary name="Docs"><DocsPanel /></ErrorBoundary>}
-            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel addOutput={addOutput} /></ErrorBoundary>}
+            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel onNavigate={navigateToTab} addOutput={addOutput} /></ErrorBoundary>}
             {shownTab === "Unit Tests" && <ErrorBoundary name="Unit Tests"><UnitTestsPanel /></ErrorBoundary>}
             {shownTab === "Performance" && <ErrorBoundary name="Performance"><PerformancePanel /></ErrorBoundary>}
             {shownTab === "Live" && <ErrorBoundary name="Live"><LivePanel /></ErrorBoundary>}
@@ -486,14 +497,14 @@ function AppContent() {
             {shownTab === "Masking" && <ErrorBoundary name="Masking"><MaskingPanel showConfirm={showConfirm} /></ErrorBoundary>}
             {shownTab === "Governance" && <ErrorBoundary name="Governance"><GovernancePanel showConfirm={showConfirm} /></ErrorBoundary>}
             {shownTab === "Wiki" && <ErrorBoundary name="Wiki"><WikiPanel /></ErrorBoundary>}
-            {shownTab === "Runs" && <ErrorBoundary name="Runs"><HistoryPanel onOpenFile={openFile} /></ErrorBoundary>}
+            {shownTab === "Runs" && <ErrorBoundary name="Runs"><HistoryPanel onOpenFile={openFile} onNavigate={navigateToTab} /></ErrorBoundary>}
             {shownTab === "Resources" && <ErrorBoundary name="Resources"><ResourcePanel /></ErrorBoundary>}
             {shownTab === "Settings" && <ErrorBoundary name="Settings"><SettingsPanel onShowGuide={showGuide} showConfirm={showConfirm} /></ErrorBoundary>}
             </Suspense>
           </div>
 
           {/* Run summary */}
-          {runSummary && (
+          {runSummary && (shownTab !== "Editor" || !isTransformFile || concerns(runSummary, modelNameFromPath(activeFile))) && (
             <div data-havn-hint="run-summary">
               <RunSummary
                 summary={runSummary}
@@ -503,6 +514,8 @@ function AppContent() {
               />
             </div>
           )}
+
+          {!onboardingOpen && <Hint page={activeTab} onNavigate={navigateToTab} />}
 
           {/* Output */}
           {!phone && !outputCollapsed && <ResizeHandle
@@ -550,12 +563,11 @@ function AppContent() {
         )}
       </div>
 
-      {!onboardingOpen && <Hint page={activeTab} onNavigate={navigateToTab} />}
       <Onboarding onComplete={handleOnboardingComplete} isOpen={onboardingOpen} onNavigate={navigateToTab} tables={tables} onSelectTable={handleSelectTable} files={files} onOpenFile={openFile} isSample={isSampleProject} onClearSample={confirmClearSample} />
 
       <AppDialogs
         deleteConfirm={deleteConfirm} resolveDeleteConfirm={resolveDeleteConfirm}
-        agentConflict={agentConflict} resolveAgentConflict={resolveAgentConflict}
+        fileConflict={fileConflict} resolveFileConflict={resolveFileConflict}
         confirmDialog={confirmDialog} resolveConfirm={resolveConfirm}
       />
 
@@ -581,12 +593,7 @@ function AppContent() {
           <Suspense fallback={null}>
             <NewModelDialog
               onClose={() => setShowNewDialog(false)}
-              onCreated={(result) => {
-                loadFiles();
-                if (result.path) {
-                  addOutput("info", `Created ${result.path}`);
-                }
-              }}
+              onCreated={(result) => openCreated(result.path)}
             />
           </Suspense>
         </ErrorBoundary>
@@ -596,10 +603,12 @@ function AppContent() {
       <CommandPalette
         isOpen={paletteOpen}
         onClose={() => setPaletteOpen(false)}
+        onOpened={loadFiles}
         files={files}
         tables={tables}
         streams={streams}
         onOpenFile={(path) => { openFile(path); }}
+        onSelectTable={handleSelectTable}
         onNavigate={(tab) => { navigateToTab(tab); }}
         onRunStream={(name) => { runStream(name); }}
       />
@@ -649,7 +658,7 @@ export default function App() {
     );
   }
   if (!authChecked) {
-    return <div style={styles.loading}><Waiting /></div>;
+    return <div style={styles.loading}><Waiting label="Checking who is signed in" /></div>;
   }
 
   // Embed mode: render only the dashboard with no chrome

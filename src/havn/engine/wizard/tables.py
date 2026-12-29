@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from havn.engine.wizard import library
@@ -12,10 +13,10 @@ SCHEMAS = ("landing", "bronze")
 
 def owners(project_dir: Path) -> dict[str, str]:
     """``schema.table`` → the wizard's connection that made it. A table loaded some other way is absent."""
-    from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.ingest_sources import project_sources
 
     out: dict[str, str] = {}
-    for name, entry in connections(project_dir).items():
+    for name, entry in project_sources(project_dir).items():
         src = library.source(str(entry.get("connector") or ""))
         made = [f"landing.{t}" for t in entry.get("tables") or []] + [str(v) for v in entry.get("views") or []]
         for table in made + (list(src.pack_visibility) if src else []):
@@ -43,4 +44,40 @@ def source_tables(conn, project_dir: Path) -> list[dict]:
             continue
         out.append({"schema": schema, "name": table, "source": owner.get(key), "columns": len(columns),
                     "undecided": len(undecided.get(key, ()))})
+    return out
+
+
+#: What a table of the shared shapes holds, by the end of its name, in every source that has it.
+_HOLDS = ("shop_order_line", "order_line", "shop_order", "shop_product", "ledger_account", "ledger_posting", "customer", "invoice", "order", "product")
+
+
+def _norwegian(text: str) -> bool:
+    return bool(re.search(r"[æøåÆØÅ]|\b(og|fra|til|med|hver|som|av)\b", text))
+
+
+def in_words(project_dir: Path, names: list[str], locale: str, descriptions: dict[str, str] | None = None, *, tidied: bool = False) -> list[str]:
+    """What each table is, for somebody who has never seen its name: "Kontoplanen fra Tripletex".
+
+    ``descriptions`` are the models' own, written for engineers in one
+    language: they are used when it is the reader's. ``tidied`` says it of a
+    table that is a source's own, made ready, where both are in one list.
+    """
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.flows.new_source import connections, source_label
+
+    known, whose = connections(project_dir), owners(project_dir)
+    out = []
+    for name in names:
+        schema, _, table = name.lower().partition(".")
+        owner = whose.get(name.lower())
+        source = source_label(owner, known[owner], locale) if owner in known else None
+        holds = next((h for h in _HOLDS if table == h or table.endswith(f"_{h}")), None) if schema in SCHEMAS else None
+        said = t(f"table.{holds.removeprefix('shop_')}", locale) if holds else None
+        words = t("table.from", locale, what=said, source=source) if said and source else said or source
+        if words and tidied and schema == "bronze":
+            words = t("table.tidied", locale, what=words)
+        own = (descriptions or {}).get(name.lower()) or ""
+        if not words and own and _norwegian(own) == (locale == "nb"):
+            words = own
+        out.append(words or (t(f"table.in_{schema}", locale) if schema in ("silver", "gold") else name))
     return out

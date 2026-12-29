@@ -1,3 +1,4 @@
+import { isCode } from "../../table/totals";
 import ExportFileView, { type ViewKind } from "../../ExportFileView";
 import { simple } from "../api";
 import { useCopy } from "../context";
@@ -28,7 +29,8 @@ function fileColumns(names: string[], rows: any[][]) {
   return names.map((label, i) => {
     const values = rows.map((r) => r[i]).filter((v) => v !== null && v !== undefined);
     const type = values.length && values.every((v) => typeof v === "number") ? "DOUBLE" : "VARCHAR";
-    return { name: `c${i}`, label: label || " ", type };
+    // Account 6540 is a name, and is not to look like an amount.
+    return { name: isCode(label, values) ? `c${i}_id` : `c${i}`, label: label || " ", type };
   });
 }
 
@@ -78,7 +80,7 @@ export default function Shown({ child, label }: { child: ShownChild; label: stri
         {c.caption && <p className="sv-small">{c.caption}</p>}
         {columns.length > 0 && rows.length > 0 && (
           <div className="sv-wide">
-            <DataTable table={{ columns, rows, row_count: rows.length, truncated: false }} label={c.title} />
+            <DataTable table={{ columns, rows, row_count: rows.length, truncated: false }} label={c.title} inFull />
           </div>
         )}
       </section>

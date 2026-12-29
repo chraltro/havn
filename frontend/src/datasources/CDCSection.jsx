@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
 import WideTable from "../WideTable";
+import { clockText } from "../timeAgo";
 
 const thStyle = { textAlign: 'left', padding: '8px 12px', borderBottom: '1px solid var(--havn-border)', color: 'var(--havn-text-secondary)', fontSize: 11, textTransform: 'uppercase' };
 const tdStyle = { padding: '8px 12px', borderBottom: '1px solid var(--havn-border)' };
@@ -68,7 +69,7 @@ export function CDCSection({ addOutput }) {
                 }}>{c.cdc_mode || c.mode || '–'}</span>
               </td>
               <td style={tdStyle}><code style={{ fontSize: 12 }}>{c.watermark || c.high_watermark || '–'}</code></td>
-              <td style={tdStyle}>{c.last_sync || c.synced_at || '–'}</td>
+              <td style={tdStyle}>{clockText(c.last_sync_at || c.last_sync || c.synced_at) || '–'}</td>
               <td style={tdStyle}>{c.rows_synced != null ? c.rows_synced.toLocaleString() : '–'}</td>
               <td style={tdStyle}>
                 {confirmReset === (c.connector || c.name) ? (

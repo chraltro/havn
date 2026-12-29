@@ -1,14 +1,18 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCopy } from "../context";
 import { whole } from "../format";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
-import type { Decisions, ReviewTable } from "../types";
+import type { Decisions, ReviewTable, SeenByPeople } from "../types";
 import Button from "./Button";
 
 const tableKey = (t: ReviewTable) => `${t.schema}.${t.name}`;
 
 export function decisionsOf(tables: ReviewTable[]): Decisions {
   return Object.fromEntries(tables.map((t) => [tableKey(t), Object.fromEntries(t.columns.map((c) => [c.name, c.visible]))]));
+}
+
+export function peopleOf(tables: ReviewTable[]): SeenByPeople {
+  return Object.fromEntries(tables.map((t) => [tableKey(t), t.columns.filter((c) => c.people).map((c) => c.name).sort()]));
 }
 
 export function countHidden(d: Decisions) {
@@ -43,6 +47,8 @@ interface Props {
   tables: ReviewTable[];
   decisions: Decisions;
   onChange: (d: Decisions) => void;
+  people: SeenByPeople;
+  onPeople: (p: SeenByPeople) => void;
   disabled?: boolean;
 }
 
@@ -56,12 +62,26 @@ interface Move {
 }
 
 /** Hidden columns first, each with its reason; the visible ones below, by table. */
-export default function ColumnPicker({ tables, decisions, onChange, disabled }: Props) {
+export default function ColumnPicker({ tables, decisions, onChange, people, onPeople, disabled }: Props) {
   const { locale, t } = useCopy();
   const root = useRef<HTMLDivElement>(null);
   const move = useRef<Move | null>(null);
   const find = (key: string) => root.current?.querySelector<HTMLElement>(`[data-col=${JSON.stringify(key)}]`);
   const listOf = (table: string) => root.current?.querySelector<HTMLElement>(`[data-list=${JSON.stringify(table)}]`);
+
+  const letPeople = (table: string, column: string, see: boolean) => {
+    const others = (people[table] ?? []).filter((c) => c !== column);
+    onPeople({ ...people, [table]: see ? [...others, column].sort() : others });
+  };
+
+  // A column that is believed to be private asks once more. The way out stands where the button was, so a press too many opens nothing.
+  const [asking, setAsking] = useState<string | null>(null);
+  const wasAsking = useRef<string | null>(null);
+  useEffect(() => {
+    if (asking) root.current?.querySelector<HTMLElement>("[data-ask-no]")?.focus({ preventScroll: true });
+    else if (wasAsking.current) find(wasAsking.current)?.focus({ preventScroll: true });
+    wasAsking.current = asking;
+  }, [asking]);
 
   const set = (table: string, column: string, visible: boolean) => {
     const key = `${table}.${column}`;
@@ -79,6 +99,8 @@ export default function ColumnPicker({ tables, decisions, onChange, disabled }: 
         focus: (mates[i + 1] ?? mates[i - 1])?.dataset.col ?? null,
       };
     }
+    wasAsking.current = null;
+    setAsking(null);
     onChange({ ...decisions, [table]: { ...decisions[table], [column]: visible } });
   };
 
@@ -108,6 +130,25 @@ export default function ColumnPicker({ tables, decisions, onChange, disabled }: 
     else settle();
   }, [decisions]);
 
+  const who = (table: string, column: string, name: string) => {
+    const see = people[table]?.includes(column) ?? false;
+    return (
+      <>
+        {" "}
+        {t(see ? "columns.people" : "columns.nobody")}{" "}
+        <button
+          type="button"
+          className="sv-textlink"
+          disabled={disabled}
+          aria-label={`${t(see ? "columns.from_people" : "columns.let_people")}: ${name}`}
+          onClick={() => letPeople(table, column, !see)}
+        >
+          {t(see ? "columns.from_people" : "columns.let_people")}
+        </button>
+      </>
+    );
+  };
+
   const rows = tables.flatMap((table) =>
     table.columns.filter((c) => !decisions[tableKey(table)]?.[c.name]).map((column) => ({ table, column })),
   );
@@ -122,17 +163,33 @@ export default function ColumnPicker({ tables, decisions, onChange, disabled }: 
             <li key={`${tableKey(table)}.${column.name}`}>
               <span className="sv-col">{column.label ?? column.name}</span>
               <span className="sv-small">
-                {column.reason
-                  ? t("columns.because", { table: table.label, reason: column.reason })
-                  : t("columns.by_you", { table: table.label })}
+                <span>
+                  {column.reason
+                    ? t("columns.because", { table: table.label, reason: column.reason })
+                    : t("columns.by_you", { table: table.label })}
+                </span>
+                {!column.fixed && who(tableKey(table), column.name, column.label ?? column.name)}
               </span>
-              {!column.fixed && (
+              {!column.fixed && asking === `${tableKey(table)}.${column.name}` && (
+                <span className="sv-ask-again" role="group" aria-label={t("columns.ask", { column: column.label ?? column.name })}>
+                  <span>{t("columns.ask", { column: column.label ?? column.name })}</span>
+                  <Button small disabled={disabled} onClick={() => set(tableKey(table), column.name, true)}>
+                    {t("columns.ask_yes")}
+                  </Button>
+                  <Button small data-ask-no disabled={disabled} onClick={() => setAsking(null)}>
+                    {t("action.cancel")}
+                  </Button>
+                </span>
+              )}
+              {!column.fixed && asking !== `${tableKey(table)}.${column.name}` && (
                 <Button
                   small
                   disabled={disabled}
                   data-col={`${tableKey(table)}.${column.name}`}
                   aria-label={t("columns.show_named", { column: column.label ?? column.name, table: table.label })}
-                  onClick={() => set(tableKey(table), column.name, true)}
+                  onClick={() =>
+                    column.reason ? setAsking(`${tableKey(table)}.${column.name}`) : set(tableKey(table), column.name, true)
+                  }
                 >
                   {t("columns.show")}
                 </Button>

@@ -127,6 +127,13 @@ def _sources_signature(project_dir: Path) -> tuple:
             except OSError:
                 continue
             entries.append((str(path), st.st_mtime_ns, st.st_size))
+    # Unit tests decide whether a model may be built, see _load_models.
+    for path in (project_dir / "tests" / "unit").rglob("*.y*ml"):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        entries.append((str(path), st.st_mtime_ns, st.st_size))
     for name in ("project.yml",):
         p = project_dir / name
         if p.exists():
@@ -166,7 +173,7 @@ class LiveRunner:
         self._models: list[SQLModel] = []
         self._model_map: dict[str, SQLModel] = {}
         self._graph = LiveGraph(models={})
-        self._denied: dict[str, str] = {}  # model -> the policies.deny reason
+        self._denied: dict[str, str] = {}  # model -> why it must not be built
         self._signature: tuple | None = None
         self._next_sig_check = 0.0
         self.discovery_error: str | None = None
@@ -544,7 +551,7 @@ class LiveRunner:
                     self._record_recovery(cur, name, None)
                 return RefreshResult(name, "idle")
             if name in self._denied:
-                result = RefreshResult(name, "error", error=f"policy_denied: {self._denied[name]}",
+                result = RefreshResult(name, "error", error=self._denied[name],
                                        reason=reason)
                 self._record_failure(cur, name, result)
                 return result
@@ -773,7 +780,7 @@ class LiveRunner:
             self.discovery_error = str(e)
             logger.warning("live: model discovery failed, keeping the last good set: %s", e)
             return
-        from havn.engine.transform.orchestration import _evaluate_deny_rules, _hash_full_dag
+        from havn.engine.transform.orchestration import _hash_full_dag, refused_models
 
         try:
             _hash_full_dag(models, models)
@@ -781,7 +788,12 @@ class LiveRunner:
             self.discovery_error = str(e)
             return
         graph = LiveGraph.build(models)
-        denied = _evaluate_deny_rules(models, self.project_dir)
+        # Tests of its own only for what this runner builds; without a
+        # connection the fixtures' types come from their own values.
+        denied = {name: reason for name, (_, reason) in refused_models(
+            None, models, self.project_dir, unit_tests=False).items()}
+        denied |= {name: reason for name, (_, reason) in refused_models(
+            None, [m for m in models if m.live], self.project_dir).items()}
         with self._lock:
             self._models = models
             self._denied = denied

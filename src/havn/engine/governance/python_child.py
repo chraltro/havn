@@ -628,8 +628,9 @@ def _makes(args) -> bool:
     return isinstance(flags, int) and bool(flags & os.O_CREAT)
 
 
-def _install_guards(protected: list[str]) -> None:
-    norm_roots = [os.path.normcase(os.path.abspath(p)) for p in protected]
+def _install_guards(protected: list[str], raw_files: list[str] = ()) -> None:
+    norm_roots = [os.path.normcase(os.path.abspath(p)) for p in [*protected, *raw_files]]
+    norm_raw = {os.path.normcase(f(p)) for p in raw_files for f in (os.path.abspath, os.path.realpath)}
     # What /proc tells of another process: the environment of the server is there.
     others = re.compile(rf"/proc/(?!{os.getpid()}(?:/|$))\d+(?:/|$)")
 
@@ -657,12 +658,16 @@ def _install_guards(protected: list[str]) -> None:
     def hook(event, args):
         if event == "open":
             if args and _is_protected(args[0]):
+                if norm_raw & {os.path.normcase(f(os.fsdecode(args[0]))) for f in (os.path.abspath, os.path.realpath)}:
+                    raise PermissionError(
+                        f"A table with a column masked for you was loaded from {args[0]!r}, which holds the real "
+                        "values. Read the table instead, or ask an administrator to run the script.")
                 raise PermissionError(f"{args[0]!r} is part of the warehouse and cannot be opened from a governed script")
             if (args and _let_in and _reads(args) and (os.path.isfile(args[0]) or _makes(args))
                     and (folder := _made_since(args[0]))):
                 raise PermissionError(
                     f"{args[0]!r} was made or replaced after this session started, in {folder!r}, which "
-                    "also holds the warehouse. A governed script can write there but not read it back. "
+                    "also holds the warehouse or a file kept from you. A governed script can write there but not read it back. "
                     "Write the file to a folder that was already there, such as output/."
                 )
             return
@@ -1003,7 +1008,7 @@ def _begin_preview(project: str, scratch: str) -> None:
 
 
 def _run_script(path: str, source: str, db: GovernedDB, out: str | None = None, preview: bool | None = None,
-                scratch: str | None = None, project: str | None = None) -> dict:
+                scratch: str | None = None, project: str | None = None, company: str | None = None) -> dict:
     namespace = {"db": db, "__file__": path, "__name__": os.path.splitext(os.path.basename(path))[0],
                  "__builtins__": builtins}
     if out:
@@ -1013,6 +1018,7 @@ def _run_script(path: str, source: str, db: GovernedDB, out: str | None = None, 
         namespace["out"] = pathlib.Path(out)
     if preview is not None:
         namespace["preview"] = bool(preview)
+        namespace["company"] = company or ""
     if scratch:
         _begin_preview(project or os.getcwd(), scratch)
     try:
@@ -1048,7 +1054,8 @@ def main() -> int:
     sys.stdin = io.StringIO("")
     if hello.get("cwd"):
         os.chdir(hello["cwd"])
-    sealed = _seal(list(hello.get("protected", [])))
+    raw_files = list(hello.get("raw_files", []))
+    sealed = _seal([*hello.get("protected", []), *raw_files])
     from multiprocessing.connection import Client
 
     conn = Client((hello["host"], int(hello["port"])), authkey=bytes.fromhex(hello["authkey"]))
@@ -1059,7 +1066,7 @@ def main() -> int:
             __import__(name)
         except Exception:
             pass
-    _install_guards(list(hello.get("protected", [])))
+    _install_guards(list(hello.get("protected", [])), raw_files)
     del hello
     channel.send({"op": "hello", "isolated": isolated, "sealed": sealed, "pid": os.getpid()})
     db = GovernedDB(channel)
@@ -1078,7 +1085,7 @@ def main() -> int:
         op = msg.get("op")
         if op == "run_script":
             result = _run_script(msg["path"], msg["source"], db, msg.get("out"), msg.get("preview"),
-                                 msg.get("scratch"), msg.get("project"))
+                                 msg.get("scratch"), msg.get("project"), msg.get("company"))
             sys.stdout.flush()
             sys.stderr.flush()
             channel.send({"op": "done", **result})

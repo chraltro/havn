@@ -8,6 +8,7 @@ const MAX_HISTORY = 50;
 export const session = {
   results: null,
   error: null,
+  asked: null,        // { text, start }: the box as it was, and where in it the statement last sent begins
   viewMode: "table",
   limitEnabled: true,
   runSeq: 0,          // bumps per result, so the table resets its sort/filters/column state
@@ -19,6 +20,12 @@ export function getHistory() {
   try {
     return JSON.parse(localStorage.getItem("havn_query_history") || "[]");
   } catch { return []; }
+}
+
+/** Newest first, and the same text only once. */
+export function withoutRepeats(h) {
+  const seen = new Set();
+  return h.filter((e) => !seen.has(e.sql) && seen.add(e.sql));
 }
 
 export function saveHistory(h) {

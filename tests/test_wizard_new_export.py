@@ -66,18 +66,18 @@ def test_an_export_from_a_sentence(project, provider):  # noqa: F811
         step = body["step"]
         (table,) = kinds(step, "table")
         assert table["title"] == "customers.xlsx" and table["rows"] and "rows" in table["caption"]
-        assert any("customers.xlsx with" in n["value"] for n in kinds(step, "note"))
+        assert any("From the trial run: customers.xlsx with" in n["value"] for n in kinds(step, "note"))
         assert "db.execute" not in json.dumps(step), "the script is not what a simple-view user reads"
         assert not list((project / "export").glob("*.py")) and not (project / "output").exists(), "nothing is saved yet"
 
-        body = step_to(c, body, "save", expect="schedule")
+        done = step_to(c, body, "save", expect="export_done")
+        assert done["step"]["props"]["forward"] == "/simple/exports/customer_list?made=1"
         saved = project / "export/customer_list.py"
         assert "# @havn: isolate=true" in saved.read_text()
         assert (project / "output/customer_list/customers.xlsx").is_file()
         assert query("SELECT status FROM _havn.run_log WHERE run_type = 'export'") == [("success",)]
 
-        done = step_to(c, body, "save", {"selected": "weekly"}, expect="export_done")
-        assert done["step"]["props"]["forward"] == "/simple/exports/customer_list"
+        assert c.put("/api/simple/exports/customer_list/schedule", json={"selected": "weekly"}).status_code == 200
         job = (project / "orchestration/export-customer-list.yml").read_text()
         assert "export/customer_list.py" in job and "0 7 * * 1" in job
 
@@ -160,7 +160,7 @@ def test_a_key_is_asked_for_in_a_form_and_stays_out_of_the_session(project, prov
         body = step_to(c, body, "save", expect="keys")
         (field,) = body["step"]["props"]["fields"]
         assert (field["name"], field["type"]) == ("MAILER_KEY", "secret")
-        body = step_to(c, body, "save", {"fields": {"MAILER_KEY": "s3cr3t-value-1234"}}, expect="schedule")
+        body = step_to(c, body, "save", {"fields": {"MAILER_KEY": "s3cr3t-value-1234"}}, expect="export_done")
         assert "s3cr3t-value-1234" in (project / ".env").read_text()
         stored = json.dumps(c.get(f"/api/wizard/sessions/{body['session']['id']}").json())
         assert "s3cr3t-value-1234" not in stored
@@ -173,7 +173,7 @@ def test_an_export_is_changed_in_words(project, provider):  # noqa: F811
     fake = provider["p"] = Scripted(write_export=[written(), written(file="clients")])
     with client_for(project) as c:
         connect_sample(c)
-        step_to(c, start(c), "save", expect="schedule")
+        step_to(c, start(c), "save", expect="export_done")
         assert c.post("/api/wizard/sessions", json={"kind": "new_export", "locale": "en", "source": "nope"}).status_code == 404
 
         r = c.post("/api/wizard/sessions", json={"kind": "new_export", "locale": "en", "source": "customer_list"})
@@ -188,7 +188,7 @@ def test_an_export_is_changed_in_words(project, provider):  # noqa: F811
         # Changing once more from the preview keeps the same file name.
         r = answer(c, body, "change", None, "")
         assert r.status_code == 200 and r.json()["step"]["error"]
-        step_to(c, r.json(), "save", expect="schedule")
+        step_to(c, r.json(), "save", expect="export_done")
         assert "clients.xlsx" in (project / "export/customer_list.py").read_text()
         assert [p.name for p in (project / "export").glob("*.py")] == ["customer_list.py"]
 
@@ -219,7 +219,7 @@ def test_a_pdf_and_a_drawing_are_shown_as_they_look(project, provider):  # noqa:
         for page in pdf["pages"]:
             assert c.get(f"{at}/{page}").headers["content-type"] == "image/png"
 
-        step_to(c, body, "save", expect="schedule")
+        step_to(c, body, "save", expect="export_done")
         files = {f["name"] for f in c.get("/api/simple/exports/customer_list").json()["files"]}
         assert files == {"board.pdf", "chart.svg", "customers.xlsx"}
         pages = c.get("/api/simple/exports/customer_list/pages/board.pdf").json()["pages"]

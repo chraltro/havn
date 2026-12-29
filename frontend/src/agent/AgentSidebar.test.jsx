@@ -148,6 +148,29 @@ describe("AgentSidebar", () => {
     expect(tabs.length).toBe(3);
   });
 
+  it("sends a review when the agent is ready, and keeps the answer on the change when asked", async () => {
+    render(<AgentSidebar isOpen={true} onToggle={() => {}} pendingPrompt={{ prompt: "Read this", prId: "pr-1" }} onPromptConsumed={() => {}} />);
+    await new Promise((r) => setTimeout(r, 10));
+    const ws = MockWebSocket.instances[0];
+    const sent = () => ws.sentMessages.filter((m) => m.type === "message");
+    expect(sent()).toEqual([]);
+    act(() => ws._receive({ type: "ready" }));
+    expect(sent().map((m) => m.message)).toEqual(["Read this"]);
+
+    act(() => ws._receive({ type: "chunk", content: "I will look." }));
+    act(() => ws._receive({ type: "chunk", chunk_type: "tool_use", content: "Read" }));
+    act(() => ws._receive({ type: "chunk", content: "a.sql:1: No name" }));
+    expect(screen.queryByRole("button", { name: /Post as comments/ })).toBeNull();
+    act(() => ws._receive({ type: "done" }));
+
+    global.fetch.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([{ id: "c1" }]) });
+    fireEvent.click(screen.getByRole("button", { name: "Post as comments on the change" }));
+    expect(await screen.findByText("Posted on the change, 1 comment")).toBeInTheDocument();
+    const call = global.fetch.mock.calls.find(([url]) => url.endsWith("/prs/pr-1/ai-review"));
+    expect(JSON.parse(call[1].body)).toEqual({ text: "a.sql:1: No name", author: "Claude Code" });
+    expect(screen.queryByRole("button", { name: /Post as comments/ })).toBeNull();
+  });
+
   it("unlocks the input when the socket drops mid-stream", async () => {
     render(<AgentSidebar isOpen={true} onToggle={() => {}} />);
     await new Promise((r) => setTimeout(r, 10));

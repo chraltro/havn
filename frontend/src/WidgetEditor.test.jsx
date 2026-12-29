@@ -4,10 +4,12 @@ import { render, screen, fireEvent, act, cleanup, waitFor } from "@testing-libra
 
 vi.mock("./api", () => ({
   api: {
+    getCurrency: () => Promise.resolve({ set: null, used: "NOK" }),
     listTables: vi.fn(() => Promise.resolve([])),
     describeTable: vi.fn(() => Promise.resolve({ columns: [] })),
     sampleTable: vi.fn(() => Promise.resolve(null)),
     runQuery: vi.fn(() => Promise.resolve({ columns: [], rows: [] })),
+    widgetSource: vi.fn(),
   },
 }));
 // Charts measure the DOM; the editor's save/close logic is what is under test.
@@ -98,6 +100,53 @@ describe("the preview", () => {
     expect(screen.getByText("Lowest, highest and target")).toBeTruthy();
     expect(screen.queryByText("Reference Lines")).toBeNull();
   });
+
+  it("gives all bars one color, and one its own, without a field for each name", async () => {
+    ctx.updateWidget.mockResolvedValue({ id: "w1" });
+    ctx.widgetData = { w1: { columns: ["who", "total"], rows: [["a", 1], ["b", 2], ["c", 3]], row_count: 3 } };
+    await renderEditor({ ...EXISTING, widget_type: "chart", chart_type: "hbar" });
+    fireEvent.click(screen.getByRole("button", { name: "Series Colors" }));
+    expect(screen.queryByLabelText("b")).toBeNull();
+    fireEvent.change(screen.getByLabelText("All bars"), { target: { value: "#12355b" } });
+    fireEvent.change(screen.getByLabelText("+ Give one bar its own color"), { target: { value: "b" } });
+    fireEvent.change(screen.getByLabelText("b"), { target: { value: "#ff0000" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    expect(ctx.updateWidget.mock.lastCall[1].config.seriesColors).toEqual({ total: "#12355b", b: "#ff0000" });
+  });
+
+  it("saves the names that have a color, but not the few that a filter has left", async () => {
+    ctx.updateWidget.mockResolvedValue({ id: "w1" });
+    const rows = [["2026-01-01", "North", 1], ["2026-01-01", "South", 2], ["2026-02-01", "North", 3], ["2026-02-01", "South", 4]];
+    ctx.widgetData = { w1: { columns: ["month", "who", "n"], rows, row_count: 4 } };
+    const save = async () => {
+      await renderEditor({ ...EXISTING, widget_type: "chart", chart_type: "stacked" });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+      cleanup();
+      return ctx.updateWidget.mock.lastCall[1].config.colorNames;
+    };
+    expect(await save()).toEqual(["North", "South"]);
+    ctx.globalFilters = { who: "South" };
+    expect(await save()).toBeUndefined();
+    ctx.globalFilters = {};
+  });
+
+  it("writes numbers by a pattern, and a table by the column", async () => {
+    ctx.updateWidget.mockResolvedValue({ id: "w1" });
+    ctx.widgetData = { w1: { columns: ["day", "total"], rows: [["2026-03-05", 1234567]], row_count: 1 } };
+    await renderEditor({ ...EXISTING, widget_type: "table" });
+    fireEvent.change(screen.getByLabelText("Column to format"), { target: { value: "total" } });
+    fireEvent.change(screen.getByLabelText("Number format"), { target: { value: "own" } });
+    const field = screen.getByLabelText("Pattern");
+    fireEvent.change(field, { target: { value: "" } });
+    expect(field).toHaveValue("");
+    fireEvent.change(field, { target: { value: "#,##0.0,," } });
+    expect(screen.getByText("1.2")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Column to format"), { target: { value: "day" } });
+    fireEvent.change(screen.getByLabelText("Date format"), { target: { value: "DD.MM.YYYY" } });
+    expect(screen.getByText("05.03.2026")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    expect(ctx.updateWidget.mock.lastCall[1].config.columnFormats).toEqual({ total: { format: "#,##0.0,," }, day: { date: "DD.MM.YYYY" } });
+  });
 });
 
 describe("WidgetEditor table loading", () => {
@@ -127,19 +176,31 @@ describe("WidgetEditor table loading", () => {
     expect(screen.getByRole("alert").textContent).toContain("Could not load silver.b: no such table");
     expect(screen.queryByText("col_a")).toBeNull();
   });
+
+  it("adds up a number that was just chosen", async () => {
+    api.listTables.mockResolvedValue([{ schema: "silver", name: "a" }]);
+    api.describeTable.mockResolvedValue({ columns: [{ name: "shop", type: "VARCHAR" }, { name: "actual_tnok", type: "DOUBLE" }, { name: "order_id", type: "INTEGER" }] });
+    await renderEditor(NEW_CHART);
+    fireEvent.click(screen.getByRole("button", { name: /^.?\s*a$/ }));
+    await act(async () => {});
+    for (const name of ["shop", "actual_tnok", "order_id"]) fireEvent.click(screen.getByText(name).parentElement.querySelector("input"));
+    const chosen = screen.getAllByRole("combobox").filter((s) => [...s.options].some((o) => o.value === "SUM")).map((s) => s.value);
+    expect(chosen).toEqual(["SUM", ""]);
+  });
 });
 
-describe("WidgetEditor", () => {  it("stays open with the settings intact when the save fails", async () => {
+describe("WidgetEditor", () => {
+  it("stays open with the settings intact when the save fails", async () => {
     ctx.updateWidget.mockResolvedValue(null);
     await renderEditor(EXISTING);
-    fireEvent.change(screen.getByPlaceholderText("Widget title"), { target: { value: "Orders by day" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Orders by day" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Changes not saved");
     expect(onClose).not.toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByPlaceholderText("Widget title")).toHaveValue("Orders by day");
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Orders by day");
   });
 
   it("adds the widget once on a double click", async () => {
@@ -162,7 +223,7 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     const confirm = vi.spyOn(window, "confirm");
     await renderEditor(EXISTING);
 
-    fireEvent.keyDown(screen.getByPlaceholderText("Widget title"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Title" }), { key: "Escape" });
 
     expect(confirm).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -171,7 +232,7 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
   it("asks before Escape throws edits away", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await renderEditor(EXISTING);
-    const titleInput = screen.getByPlaceholderText("Widget title");
+    const titleInput = screen.getByRole("textbox", { name: "Title" });
     fireEvent.change(titleInput, { target: { value: "Renamed" } });
 
     fireEvent.keyDown(titleInput, { key: "Escape" });
@@ -210,7 +271,7 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     ctx.updateWidget.mockResolvedValue({ ...answer, chart_type: "bar" });
     await renderEditor(answer);
     fireEvent.click(screen.getByRole("button", { name: "Bar" }));
-    fireEvent.change(screen.getByPlaceholderText("Widget title"), { target: { value: "Money in" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Money in" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
 
     const [id, saved] = ctx.updateWidget.mock.calls[0];
@@ -221,11 +282,54 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     expect(saved).not.toHaveProperty("source");
   });
 
+  it("asks nothing after a look at the other tab, and keeps the query", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    await renderEditor(EXISTING);
+    fireEvent.click(screen.getByRole("button", { name: "Visual" }));
+    fireEvent.click(screen.getByRole("button", { name: "SQL" }));
+    expect(screen.getByRole("textbox", { name: "SQL Query" })).toHaveValue("SELECT 1");
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Title" }), { key: "Escape" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the query behind a saved answer, and where it is calculated", async () => {
+    const answer = { ...EXISTING, id: "w5", widget_type: "chart", chart_type: "line", title: "", sql_query: "", source: "answer", source_ref: "revenue" };
+    ctx.widgetData = { w5: { columns: ["month", "revenue"], rows: [["2026-01-01", 1]], tile: { title: "Revenue per month" } } };
+    api.widgetSource.mockResolvedValue({ sql: "SELECT month, revenue FROM gold.sales", models: [{ name: "gold.sales", file: "transform/gold/sales.sql" }] });
+    await renderEditor(answer);
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveAttribute("placeholder", "Revenue per month");
+    fireEvent.click(screen.getByRole("button", { name: "SQL" }));
+    expect(await screen.findByText("SELECT month, revenue FROM gold.sales")).toBeInTheDocument();
+    expect(api.widgetSource).toHaveBeenCalledWith("d1", "w5");
+    expect(screen.getByRole("link", { name: "gold.sales" })).toHaveAttribute("href", "/build?file=transform%2Fgold%2Fsales.sql");
+    fireEvent.click(screen.getByRole("button", { name: "Start from this query" }));
+    expect(screen.getByRole("textbox", { name: "SQL Query" })).toHaveValue("SELECT month, revenue FROM gold.sales");
+  });
+
+  it("names every choice on a column, and keeps how a column is read", async () => {
+    api.listTables.mockResolvedValue([{ schema: "gold", name: "sales" }]);
+    api.describeTable.mockResolvedValue({ columns: [{ name: "year", type: "INTEGER" }, { name: "region", type: "VARCHAR" }] });
+    ctx.addWidget.mockResolvedValue({ id: "w9" });
+    await renderEditor({ ...NEW_TEXT, widget_type: "chart", chart_type: "bar", config: {} });
+    fireEvent.click(screen.getByRole("button", { name: /^.?\s*sales$/ }));
+    await act(async () => {});
+    if (!screen.queryByRole("combobox", { name: "year: Summarize" })) fireEvent.click(screen.getByText("year"));
+    const summarize = screen.getByRole("combobox", { name: "year: Summarize" });
+    expect(screen.getAllByText("Summarize").length).toBeGreaterThan(0);
+    fireEvent.change(summarize, { target: { value: "" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "year: Read as" }), { target: { value: "category" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" })); });
+    expect(ctx.addWidget.mock.calls[0][0].config._visual.readAs).toEqual({ year: "category" });
+    api.listTables.mockImplementation(() => Promise.resolve([]));
+    api.describeTable.mockImplementation(() => Promise.resolve({ columns: [] }));
+  });
+
   it("asks with the app's confirm dialog when it has one", async () => {
     const confirm = vi.spyOn(window, "confirm");
     const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await renderEditor(EXISTING, { showConfirm });
-    const titleInput = screen.getByPlaceholderText("Widget title");
+    const titleInput = screen.getByRole("textbox", { name: "Title" });
     fireEvent.change(titleInput, { target: { value: "Renamed" } });
 
     fireEvent.keyDown(titleInput, { key: "Escape" });

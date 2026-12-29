@@ -28,6 +28,9 @@ Tests live in ``tests/unit/*.yml`` inside the project:
             - {customer_id: 2, name: "Bo", order_count: 0}
           ordered: false
 
+The columns the expected rows name are the ones compared. ``all_columns:
+true`` makes the test fail on a column it does not name.
+
 Execution, per test:
 
 1. ``duckdb.connect(":memory:")``, extensions loaded, macros registered.
@@ -53,13 +56,16 @@ from __future__ import annotations
 
 import csv
 import datetime as _dt
+import hashlib
 import io
+import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import duckdb
 import sqlglot
@@ -122,6 +128,7 @@ class ExpectedRows:
     rows: list[Any] = field(default_factory=list)
     columns: list[str] = field(default_factory=list)   # required for list-form rows
     ordered: bool = False
+    all_columns: bool = False           # a column the test does not name fails it
 
 
 @dataclass
@@ -273,33 +280,180 @@ def load_unit_tests(project_dir: str | Path) -> tuple[list[UnitTestCase], list[s
         try:
             default_model = _check_model(raw.get("model"))
         except UnitTestError as e:
-            errors.append(f"{rel}: {e}")
+            errors.append(LoadProblem(f"{rel}: {e}"))
             continue
 
         entries = raw.get("tests")
         if entries is None:
-            errors.append(f"{rel}: missing 'tests' list")
+            errors.append(LoadProblem(f"{rel}: missing 'tests' list", default_model))
             continue
         if not isinstance(entries, list):
-            errors.append(f"{rel}: 'tests' must be a list")
+            errors.append(LoadProblem(f"{rel}: 'tests' must be a list", default_model))
             continue
 
         for entry in entries:
             try:
                 case = _parse_case(entry, default_model=default_model, source_path=rel)
             except UnitTestError as e:
-                errors.append(f"{rel}: {e}")
+                own = entry.get("model") if isinstance(entry, dict) else None
+                errors.append(LoadProblem(f"{rel}: {e}", own or default_model))
                 continue
             if case.key in seen:
-                errors.append(
+                errors.append(LoadProblem(
                     f"{rel}: duplicate test {case.name!r} for {case.model} "
-                    f"(first defined in {seen[case.key]})"
-                )
+                    f"(first defined in {seen[case.key]})",
+                    case.model,
+                ))
                 continue
             seen[case.key] = rel
             tests.append(case)
 
     return tests, errors
+
+
+class LoadProblem(str):
+    """Why a test was not loaded, with the model it is for when the file says so."""
+
+    model: str | None
+
+    def __new__(cls, text: str, model: Any = None) -> LoadProblem:
+        out = super().__new__(cls, text)
+        out.model = model.strip().lower() if isinstance(model, str) else None
+        return out
+
+
+# --------------------------------------------------------------------------
+# How each test went last time
+# --------------------------------------------------------------------------
+
+
+def _last_file(project_dir: str | Path) -> Path:
+    return Path(project_dir) / ".havn" / "metadata" / "unit_tests.json"
+
+
+def _mark(case: UnitTestCase, model: Any | None) -> str:
+    """Changes when the test or its model does: an outcome says nothing about another version of either."""
+    text = model.path.read_text(encoding="utf-8", errors="replace") if model is not None and model.path else ""
+    return hashlib.sha256(repr((case.given, case.expect, text)).encode()).hexdigest()[:16]
+
+
+def _read_last(project_dir: str | Path) -> dict[str, dict]:
+    try:
+        kept = json.loads(_last_file(project_dir).read_text(encoding="utf-8"))
+        return kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _keep_last(project_dir: Path, marked: list[tuple[UnitTestCase, str, UnitTestResult]]) -> None:
+    """Keep the outcomes for the next one who looks, whether the tests ran in a terminal, a build or the browser."""
+    at = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    path = _last_file(project_dir)
+    try:
+        known = {c.key for c in load_unit_tests(project_dir)[0]}
+        kept = {k: v for k, v in _read_last(project_dir).items() if k in known}
+        kept.update({c.key: {"at": at, "mark": mark, "result": r.to_dict()} for c, mark, r in marked})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(f".{path.name}.{os.getpid()}.partial")
+        partial.write_text(json.dumps(kept, default=str), encoding="utf-8")
+        os.replace(partial, path)
+    except OSError as e:
+        logger.debug("Could not keep how the unit tests went: %s", e)
+
+
+def last_outcomes(project_dir: str | Path, cases: list[UnitTestCase]) -> dict[str, dict]:
+    """``{key: outcome with "at"}`` for the ``cases`` that have run since they and their model were changed."""
+    kept = _read_last(project_dir)
+    if not kept:
+        return {}
+    find = _models_by_name(project_dir)
+    out = {}
+    for c in cases:
+        if (e := kept.get(c.key)) and e.get("mark") == _mark(c, find(c.model)):
+            out[c.key] = {**(e.get("result") or {}), "at": e.get("at")}
+    return out
+
+
+def _models_by_name(project_dir: str | Path) -> Callable[[str], Any | None]:
+    from havn.engine.transform import discover_all_models
+
+    models = {m.full_name.lower(): m for m in discover_all_models(Path(project_dir))}
+    short: dict[str, Any] = {}
+    for m in models.values():
+        short.setdefault(m.name.lower(), m)
+    return lambda name: models.get(name.lower()) or short.get(name.lower())
+
+
+EXAMPLE = """\
+# tests/unit/customers.yml
+model: silver.customers
+tests:
+  - name: counts orders per customer
+    given:                      # every table the model reads, with a few rows
+      bronze.customers:
+        columns: {customer_id: INTEGER, name: VARCHAR}
+        rows:
+          - {customer_id: 1, name: "Ann"}
+      bronze.orders:
+        columns: {order_id: INTEGER, customer_id: INTEGER}
+        rows:
+          - {order_id: 7, customer_id: 1}
+    expect:                     # only the columns the test is about
+      rows:
+        - {customer_id: 1, order_count: 1}
+"""
+
+
+def example_for(model: Any, catalog: dict[str, list[tuple[str, str]]]) -> str:
+    """A test for ``model`` to fill in: its tables with their columns, one empty row each, and what it gives."""
+    def name(column: str) -> str:
+        return column if re.fullmatch(r"[A-Za-z_]\w*", column) else json.dumps(column, ensure_ascii=False)
+
+    def row(columns: list[str]) -> str:
+        return "{" + ", ".join(f"{name(c)}: null" for c in columns) + "}"
+
+    lines = [f"# tests/unit/{model.name}.yml", f"model: {model.full_name}", "tests:", "  - name: what this test shows",
+             "    given:" if model.depends_on else "    given: {}"]
+    for dep in model.depends_on:
+        columns = catalog.get(dep.lower()) or [("column_name", "VARCHAR")]
+        lines += [f"      {dep}:", "        columns:", *(f'          {name(c)}: "{t}"' for c, t in columns),
+                  "        rows:", f"          - {row([c for c, _ in columns])}"]
+    made = [c for c, _ in catalog.get(model.full_name.lower(), [])] or ["column_name"]
+    return "\n".join([*lines, "    expect:                     # only the columns the test is about",
+                      "      rows:", f"        - {row(made)}"]) + "\n"
+
+
+def failing_before_build(
+    project_dir: str | Path,
+    models: list[Any],
+    conn: duckdb.DuckDBPyConnection | None = None,
+) -> dict[str, str]:
+    """``{model: reason}`` for each of ``models`` that a unit test of its own fails for.
+
+    A test that cannot run counts as failing, as it does for ``havn test``. A
+    file so broken that it does not say which model it tests holds back
+    nothing, and is logged.
+    """
+    if not unit_tests_dir(project_dir).is_dir():
+        return {}
+    by_name = {m.full_name.lower(): m.full_name for m in models}
+    for m in models:
+        by_name.setdefault(m.name.lower(), m.full_name)
+    cases, problems = load_unit_tests(project_dir)
+    chosen = [c for c in cases if c.model.lower() in by_name]
+    reasons: dict[str, list[str]] = {}
+    for problem in problems:
+        name = by_name.get(getattr(problem, "model", None) or "")
+        if name:
+            reasons.setdefault(name, []).append(f"unit test cannot be read: tests/unit/{problem}")
+        elif getattr(problem, "model", None) is None:
+            logger.warning("Unit test file skipped: tests/unit/%s", problem)
+    if chosen:
+        catalog = catalog_from_connection(conn) if conn is not None else {}
+        for r in run_unit_tests(project_dir, cases=chosen, catalog=catalog, keep=True).results:
+            if r.status != "pass":
+                reasons.setdefault(by_name[r.model.lower()], []).append(f"unit test '{r.name}' failed: {r.message}")
+    return {name: "; ".join(said) for name, said in reasons.items()}
 
 
 def _check_model(value: Any) -> str | None:
@@ -382,6 +536,13 @@ def _parse_mock(ref: str, spec: Any, label: str) -> MockTable:
     return MockTable(ref=ref, columns=columns, rows=rows)
 
 
+def _column_name(name: str) -> str:
+    """Any name a file or a table can give a column. It is always quoted in the SQL."""
+    if not name.strip() or not name.isprintable():
+        raise ValueError(f"Invalid column: {name!r}")
+    return name
+
+
 def _parse_columns(cols_raw: Any, label: str) -> dict[str, str]:
     columns: dict[str, str] = {}
     if isinstance(cols_raw, dict):
@@ -393,7 +554,7 @@ def _parse_columns(cols_raw: Any, label: str) -> dict[str, str]:
         raise UnitTestError(f"{label}: 'columns' must be a mapping or a list")
     for col, col_type in items:
         try:
-            name = validate_identifier(str(col), "column")
+            name = _column_name(str(col))
         except ValueError as e:
             raise UnitTestError(f"{label}: {e}")
         if name.lower() in {c.lower() for c in columns}:
@@ -450,7 +611,7 @@ def _rows_from_csv(text: str, label: str) -> list[dict]:
     header = [h.strip() for h in rows[0]]
     for col in header:
         try:
-            validate_identifier(col, "column")
+            _column_name(col)
         except ValueError as e:
             raise UnitTestError(f"{label}: {e}")
     out: list[dict] = []
@@ -523,13 +684,17 @@ def _parse_expect(raw: Any, label: str) -> ExpectedRows:
     if not isinstance(ordered, bool):
         raise UnitTestError(f"{label}: 'ordered' must be true or false")
 
+    all_columns = raw.get("all_columns", False)
+    if not isinstance(all_columns, bool):
+        raise UnitTestError(f"{label}: 'all_columns' must be true or false")
+
     rows = _parse_rows(raw, f"{label}: expect", declared=columns)
     for row in rows:
         if isinstance(row, list) and not columns:
             raise UnitTestError(
                 f"{label}: expect rows given as lists need an 'expect.columns' declaration"
             )
-    return ExpectedRows(rows=rows, columns=columns, ordered=ordered)
+    return ExpectedRows(rows=rows, columns=columns, ordered=ordered, all_columns=all_columns)
 
 
 # --------------------------------------------------------------------------
@@ -586,6 +751,7 @@ def run_unit_tests(
     catalog: dict[str, list[tuple[str, str]]] | None = None,
     cases: list[UnitTestCase] | None = None,
     sample_limit: int = _SAMPLE_LIMIT,
+    keep: bool = False,
 ) -> UnitTestRunResult:
     """Load and run the project's unit tests.
 
@@ -599,6 +765,7 @@ def run_unit_tests(
         cases: Pre-loaded tests, skipping discovery (used by callers that
             already listed them).
         sample_limit: Max differing rows reported per test.
+        keep: Remember how each test went, for :func:`last_outcomes`.
     """
     from havn.engine.transform import discover_all_models
 
@@ -633,6 +800,10 @@ def run_unit_tests(
                 sample_limit=sample_limit,
             )
         )
+
+    if keep:
+        named = [models.get(c.model.lower()) or by_short.get(c.model.lower()) for c in cases]
+        _keep_last(Path(project_dir), [(c, _mark(c, m), r) for c, m, r in zip(cases, named, result.results)])
 
     result.duration_ms = int((time.perf_counter() - started) * 1000)
     return result
@@ -738,9 +909,17 @@ def _run_case(
         res.columns = [c for c, _ in actual_columns]
 
         expected_columns = _expected_column_names(case.expect)
-        mismatch = _column_mismatch(res.columns, expected_columns)
+        mismatch = _column_mismatch(res.columns, expected_columns, every=case.expect.all_columns)
         if mismatch:
             return finish("fail", mismatch)
+        if expected_columns:
+            # The test is about the columns it names.
+            named = {c.lower() for c in expected_columns}
+            for column, _ in actual_columns:
+                if column.lower() not in named:
+                    conn.execute(f"ALTER TABLE {_ACTUAL_TABLE} DROP COLUMN {_quoted(column)}")
+            actual_columns = [c for c in actual_columns if c[0].lower() in named]
+            res.columns = [c for c, _ in actual_columns]
 
         try:
             lossy = _create_expected_table(conn, case.expect, actual_columns)
@@ -875,14 +1054,14 @@ def _create_mock_table(
                 "a SELECT * model is being tested against a narrower table"
             )
 
-    ddl_cols = ", ".join(f'"{name}" {col_type}' for name, col_type in columns)
+    ddl_cols = ", ".join(f'{_quoted(name)} {col_type}' for name, col_type in columns)
     conn.execute(f"CREATE TEMP TABLE {table_name} ({ddl_cols})")
 
     names = [name for name, _ in columns]
     values = [_row_values(row, names, mock.ref) for row in mock.rows]
     if values:
         placeholders = ", ".join("?" for _ in names)
-        quoted = ", ".join(f'"{n}"' for n in names)
+        quoted = ", ".join(_quoted(n) for n in names)
         try:
             conn.executemany(
                 f"INSERT INTO {table_name} ({quoted}) VALUES ({placeholders})", values
@@ -961,7 +1140,12 @@ def _expected_column_names(expect: ExpectedRows) -> list[str]:
     return _row_column_names(expect.rows)
 
 
-def _column_mismatch(actual: list[str], expected: list[str]) -> str:
+def _quoted(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _column_mismatch(actual: list[str], expected: list[str], *, every: bool) -> str:
+    """Why the columns do not fit. One the test does not name counts only when it says ``all_columns: true``."""
     if not expected:
         return ""
     actual_set = {c.lower() for c in actual}
@@ -969,7 +1153,9 @@ def _column_mismatch(actual: list[str], expected: list[str]) -> str:
     if actual_set == expected_set:
         return ""
     only_expected = sorted(expected_set - actual_set)
-    only_actual = sorted(actual_set - expected_set)
+    only_actual = sorted(actual_set - expected_set) if every else []
+    if not only_expected and not only_actual:
+        return ""
     parts = []
     if only_expected:
         parts.append(f"expected but not produced: {', '.join(only_expected)}")
@@ -992,7 +1178,7 @@ def _create_expected_table(
     ``order_count: 1`` compare equal to a BIGINT and ``amount: 5.0`` equal to
     a DECIMAL: the row hash then sees the same string on both sides.
     """
-    ddl_cols = ", ".join(f'"{name}" {col_type}' for name, col_type in actual_columns)
+    ddl_cols = ", ".join(f'{_quoted(name)} {col_type}' for name, col_type in actual_columns)
     conn.execute(
         f'CREATE TEMP TABLE {_EXPECTED_TABLE} ("{_POS_COLUMN}" BIGINT, {ddl_cols})'
     )
@@ -1059,7 +1245,7 @@ def _lossy_expected_values(
     if not checked or not values:
         return []
     names = [name for name, _ in actual_columns]
-    select_cols = ", ".join(f'"{n}"' for n in names)
+    select_cols = ", ".join(_quoted(n) for n in names)
     stored = {
         row[0]: row[1:]
         for row in conn.execute(
@@ -1095,7 +1281,7 @@ def _compare_unordered(
 ) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
     """Multiset comparison: duplicates count, order does not."""
     hash_expr = _row_hash_expr(columns)
-    select_cols = ", ".join(f'"{c}"' for c in columns)
+    select_cols = ", ".join(_quoted(c) for c in columns)
     for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
         conn.execute(
             f"CREATE TEMP TABLE {alias} AS SELECT {select_cols}, "
@@ -1128,7 +1314,7 @@ def _compare_ordered(
 ) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
     """Positional comparison: row N of the output must equal row N of expect."""
     hash_expr = _row_hash_expr(columns)
-    select_cols = ", ".join(f'"{c}"' for c in columns)
+    select_cols = ", ".join(_quoted(c) for c in columns)
     for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
         conn.execute(
             f"CREATE TEMP TABLE {alias} AS SELECT {_POS_COLUMN}, {select_cols}, "

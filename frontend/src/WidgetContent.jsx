@@ -4,14 +4,21 @@ import Note from "./charts/Note";
 import { displayNames, withoutNulls } from "./charts/SavedChart";
 import WidgetChart from "./charts/WidgetChart";
 import SortableTable from "./SortableTable";
+import { plainName } from "./plainName";
 
 /*
  * What a widget shows, the same on the canvas, on a published page and in the
  * preview of its editor.
  */
 
+/** What each column is called for somebody who reads: the name it was given, else readable words. */
+export const headings = (columns, config) => displayNames(columns, config).map(plainName);
+
 /** Widgets that show what they are given and have no query. */
 export const isStill = (widget) => ["text", "image", "divider"].includes(widget.widget_type);
+
+/** A line, and a note or a picture that was asked to, stand on the page itself, without a box around them. */
+export const standsBare = (widget) => widget.widget_type === "divider" || (isStill(widget) && !!widget.config?.plain);
 
 function Still({ widget }) {
   const config = widget.config || {};
@@ -22,7 +29,7 @@ function Still({ widget }) {
   }
   // Older notes keep their text where a query would be.
   const text = config.content || widget.sql_query;
-  return text ? <div style={st.text}><Note text={text} /></div> : <div style={st.missing}>Nothing written yet</div>;
+  return text ? <div style={st.text}><Note text={text} look={config} /></div> : <div style={st.missing}>Nothing written yet</div>;
 }
 
 /**
@@ -35,9 +42,11 @@ export default function WidgetContent({ widget, data, onPick }) {
 
 function Result({ widget, data, onPick }) {
   const { widget_type: type, chart_type: form } = widget;
-  const config = widget.config || {};
+  const saved = widget.config || {};
+  // The project's own currency, for an amount that does not say another.
+  const config = useMemo(() => (saved.currency || !data.currency ? saved : { ...saved, currency: data.currency }), [saved, data.currency]);
   const rows = useMemo(() => withoutNulls(data.rows, config.nullHandling), [data.rows, config.nullHandling]);
-  if (type === "kpi") return <Kpi columns={data.columns} rows={data.rows} config={config} />;
+  if (type === "kpi") return <Kpi columns={data.columns} rows={data.rows} config={config} unit={data.tile?.unit} />;
   if (type === "chart") {
     const { series, labels, grain, rest, unit, usual } = data.tile ?? {};
     return (
@@ -49,13 +58,18 @@ function Result({ widget, data, onPick }) {
   return (
     <SortableTable
       fill
+      report
       columns={data.columns}
-      labels={displayNames(data.columns, config)}
+      labels={headings(data.columns, config)}
       columnTypes={data.column_types}
+      hiddenColumns={data.masked}
       rows={rows}
       conditionalRules={config.conditionalRules}
       showSummary={config.showSummary}
+      columnFormats={config.columnFormats}
+      currency={config.currency}
       truncated={data.truncated}
+      countBelow
     />
   );
 }

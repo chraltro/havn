@@ -1,0 +1,58 @@
+import { cell, isNumeric } from "./format";
+import type { Locale, Table } from "./types";
+
+/** By which column, and which way. Null for the table's own order. */
+export type Order = { at: number; down: boolean } | null;
+
+const bare = (text: string) => text.toLowerCase().replace(/[\s,]/g, "");
+
+/** The rows where some cell has what is written, as it is read on the page: "1 234" and "1234" both find 1 234,50. */
+export function found(locale: Locale, table: Table, rows: any[][], places: (number | undefined)[], words: string): any[][] {
+  const wanted = bare(words);
+  if (!wanted) return rows;
+  return rows.filter((row) => table.columns.some((c, j) => bare(cell(locale, row[j], c, places[j])).includes(wanted)));
+}
+
+/** `rows` in another order. What is empty stands last whichever way it goes. */
+export function sorted(locale: Locale, table: Table, rows: any[][], order: Order): any[][] {
+  if (!order) return rows;
+  const { at, down } = order;
+  const amounts = isNumeric(table.columns[at].type);
+  const words = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+  const empty = (v: unknown) => v === null || v === undefined || v === "" || (amounts && !Number.isFinite(Number(v)));
+  return [...rows].sort((a, b) => {
+    const [x, y] = [a[at], b[at]];
+    if (empty(x) || empty(y)) return Number(empty(x)) - Number(empty(y));
+    return (amounts ? Number(x) - Number(y) : words.compare(String(x), String(y))) * (down ? -1 : 1);
+  });
+}
+
+/** The next order when the heading of a column is pressed: amounts begin with the largest, and the third press gives the table's own order back. */
+export function pressed(table: Table, order: Order, at: number): Order {
+  const first = isNumeric(table.columns[at].type);
+  if (order?.at !== at) return { at, down: first };
+  return order.down === first ? { at, down: !first } : null;
+}
+
+export const totalOf = (rows: any[][], at: number): number => rows.reduce((n, r) => n + (Number(r[at]) || 0), 0);
+
+/** The columns a table can have a sum for each value of: words or dates that come again, in two groups or more. */
+export function grouping(table: Table): number[] {
+  return table.columns.flatMap((c, j) => {
+    if (c.hidden || c.adds || isNumeric(c.type)) return [];
+    const values = new Set(table.rows.map((r) => String(r[j])));
+    return values.size > 1 && values.size <= table.rows.length / 2 ? [j] : [];
+  });
+}
+
+/** `rows` put together by what they have in column `by`, in the order the first of each stands. */
+export function groups(table: Table, rows: any[][], by: number | null): { rows: any[][] }[] | null {
+  if (by === null || by >= table.columns.length) return null;
+  const found = new Map<string, any[][]>();
+  for (const row of rows) {
+    const key = String(row[by]);
+    if (!found.has(key)) found.set(key, []);
+    found.get(key)!.push(row);
+  }
+  return [...found.values()].map((own) => ({ rows: own }));
+}

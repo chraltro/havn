@@ -20,12 +20,17 @@ SPLITS = ("stacked", "grouped", "stacked100", "lines")
 #: Forms whose pieces are read as parts of a sum.
 SUMS = ("stacked", "stacked100", "pie")
 FORMS = ("figure", "line", "column", "combo", *SPLITS, "bars", "pie", "table")
-SIZES = ("small", "wide")
+SIZES = ("small", "wide", "full")
 
-#: Grid columns of a dashboard, and what a small and a wide tile take of them.
+#: Grid columns of a dashboard, and what a narrow, a wide and a full tile take of them.
 GRID_COLUMNS = 24
-WIDTH = {"small": 8, "wide": 16}
+WIDTH = {"small": 8, "wide": 16, "full": GRID_COLUMNS}
 HEIGHT = {"figure": 4, **{f: 5 for f in FORMS if f != "figure"}}
+
+#: How high the chart of a tile is drawn in the simple view, when somebody chose that. The engineer view has the grid for it.
+HEIGHTS = ("low", "high")
+#: Forms with a height of their own: as many lines as there are rows, or one number.
+_NO_HEIGHT = ("figure", "bars", "table", "text")
 
 _STORED = {"figure": ("kpi", None), "line": ("chart", "line"), "column": ("chart", "bar"), "combo": ("chart", "combo"),
            "stacked": ("chart", "stacked"), "grouped": ("chart", "grouped"), "stacked100": ("chart", "stacked100"),
@@ -376,9 +381,24 @@ def rows_of(widget: dict, shape: dict) -> int | None:
 
 def size_of(position: dict | None) -> str:
     try:
-        return "wide" if float((position or {}).get("w") or 0) > GRID_COLUMNS / 2 else "small"
+        width = float((position or {}).get("w") or 0)
+        return "full" if width >= GRID_COLUMNS else "wide" if width > GRID_COLUMNS / 2 else "small"
     except (TypeError, ValueError):
         return "small"
+
+
+def height_of(widget: dict, form: str | None) -> str | None:
+    """The height somebody chose for a tile: "" for the usual one, and None for a form that has its own."""
+    if form is None or form in _NO_HEIGHT:
+        return None
+    chosen = (widget.get("config") or {}).get("height")
+    return chosen if chosen in HEIGHTS else ""
+
+
+def with_height(config: dict, height: str) -> dict:
+    """``config`` with the height a tile's chart is drawn in; an empty one is the usual."""
+    kept = {k: v for k, v in config.items() if k != "height"}
+    return {**kept, "height": height} if height else kept
 
 
 def steps_for(shape: dict) -> list[str]:

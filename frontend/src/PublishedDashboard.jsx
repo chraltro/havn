@@ -8,6 +8,7 @@ import { GRID_COLS, readingOrder } from "./gridLayout";
 import DashboardFilterBar from "./DashboardFilterBar";
 import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES } from "./themes";
+import PasswordInput from "./PasswordInput";
 import { accountProblem } from "./LoginPage";
 
 /*
@@ -200,7 +201,7 @@ export default function PublishedDashboard({ shareKey }) {
     editMode: false,
     setEditMode: () => {},
     globalFilters,
-    crossFilter: null,
+    crossFilters: [],
     widgetData,
     parameters,
     setFilter,
@@ -364,7 +365,7 @@ function SignIn({ onSignedIn }) {
         <label style={s.label} htmlFor="pub-user">Username</label>
         <input id="pub-user" style={s.input} value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" autoFocus />
         <label style={s.label} htmlFor="pub-pass">Password</label>
-        <input id="pub-pass" type="password" style={s.input} value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" />
+        <PasswordInput words={{ show: "Show the password", hide: "Hide the password" }} id="pub-pass" style={s.input} value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" />
         {error && <div style={s.error} role="alert">{error}</div>}
         <button type="submit" style={s.primary} disabled={busy || !username || !password}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>

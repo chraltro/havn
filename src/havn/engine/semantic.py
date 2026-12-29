@@ -27,6 +27,8 @@ as defense in depth (the API and MCP surfaces do).
 
 from __future__ import annotations
 
+import re
+
 from havn.textio import read_project_text
 
 from dataclasses import dataclass, field
@@ -60,7 +62,11 @@ class MetricDef:
     dimensions: list[str] = field(default_factory=list)
     time_dimension: str | None = None
     filters: list[str] = field(default_factory=list)
+    label: str = ""                 # what it is called on screen
+    unit: str = ""                  # "NOK", "%"
     source_path: str = ""           # file the metric was defined in (for error messages)
+    from_sql: str = ""              # a query in place of ``model``, before there is one
+    week_starts: int = 0            # the day its weeks begin on: 0 is Monday, 6 is Sunday
 
     def to_dict(self) -> dict:
         return {
@@ -68,11 +74,45 @@ class MetricDef:
             "model": self.model,
             "measure": self.measure,
             "description": self.description,
+            "label": self.label,
+            "unit": self.unit,
             "dimensions": list(self.dimensions),
             "time_dimension": self.time_dimension,
             "filters": list(self.filters),
             "source_path": self.source_path,
         }
+
+
+def _period_of(column: str, grain: str, week_starts: int) -> str:
+    """The first day of the period ``column`` is in."""
+    if grain != "week" or not week_starts:
+        return f"DATE_TRUNC('{grain}', {column})"
+    ahead = 7 - week_starts
+    return f"CAST(DATE_TRUNC('week', {column} + INTERVAL {ahead} DAY) - INTERVAL {ahead} DAY AS DATE)"
+
+
+_WEEK = re.compile(r"date_trunc\s*\(\s*'week'", re.IGNORECASE)
+_AHEAD = re.compile(r"interval\s*\(?\s*'?([1-6])'?\s*\)?\s*days?\b", re.IGNORECASE)
+
+
+def week_in(sql: str) -> int | None:
+    """The day a week begins on in ``sql``, or None when it counts no weeks. A day added first moves it from Monday."""
+    if not _WEEK.search(sql):
+        return None
+    ahead = _AHEAD.search(sql[_WEEK.search(sql).start():])
+    return 7 - int(ahead[1]) if ahead else 0
+
+
+def _follow_the_week(project_dir: Path, metrics: dict[str, MetricDef]) -> None:
+    """Give each metric the day the workspace's week begins on, or the one its model has rows for."""
+    from havn.engine.wizard import house
+
+    if not (starts := house.load(project_dir)["week_starts"]):
+        return
+    for metric in metrics.values():
+        path = Path(project_dir) / "transform" / f"{metric.model.replace('.', '/', 1)}.sql"
+        own = week_in(read_project_text(path)) if path.is_file() else None
+        metric.week_starts = starts if own is None else own
 
 
 def _check_expression(expr: str, label: str) -> str:
@@ -143,6 +183,8 @@ def _parse_metric(raw: dict, source_path: str) -> MetricDef:
         model=model,
         measure=measure,
         description=str(raw.get("description", "")),
+        label=str(raw.get("label") or "").strip(),
+        unit=str(raw.get("unit") or "").strip(),
         dimensions=dims,
         time_dimension=time_dimension,
         filters=filters,
@@ -190,6 +232,7 @@ def load_metrics(project_dir: Path) -> tuple[dict[str, MetricDef], list[str]]:
                 )
                 continue
             metrics[metric.name] = metric
+    _follow_the_week(project_dir, metrics)
     return metrics, errors
 
 
@@ -346,7 +389,7 @@ def compile_metric(
     time_col = q(metric.time_dimension) if metric.time_dimension else None
     select_parts: list[str] = []
     if grain:
-        select_parts.append(f"DATE_TRUNC('{grain}', {time_col}) AS {q(grain)}")
+        select_parts.append(f"{_period_of(time_col, grain, metric.week_starts)} AS {q(grain)}")
     select_parts.extend(q(d) for d in dimensions)
     select_parts.append(f"{metric.measure} AS {q(metric.name)}")
     n_group = len(select_parts) - 1
@@ -366,7 +409,7 @@ def compile_metric(
     lines = [
         "SELECT",
         "    " + ",\n    ".join(select_parts),
-        "FROM " + ".".join(q(part) for part in metric.model.split(".")),
+        f"FROM ({metric.from_sql}) AS x" if metric.from_sql else "FROM " + ".".join(q(part) for part in metric.model.split(".")),
     ]
     if where_parts:
         lines.append("WHERE " + "\n  AND ".join(where_parts))

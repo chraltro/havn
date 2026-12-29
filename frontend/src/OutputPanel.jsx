@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { useEffect, useRef, useMemo } from "react";
 import { clickable } from "./a11y";
 import usePhone from "./usePhone";
@@ -168,7 +169,7 @@ export default function OutputPanel({ output, onClear, height = 80, onOpenFile, 
         {phone && collapsed && last ? (
           <span className="havn-output-last" style={{ color: (typeStyles[last.type] || typeStyles.info).color }}>{last.message}</span>
         ) : (
-          <span style={styles.count}>{output.length > 0 ? `${output.length} entries` : ""}</span>
+          <span style={styles.count}>{output.length > 0 ? many(output.length, "entry") : ""}</span>
         )}
         <button onClick={onClear} style={styles.clearBtn} aria-label="Clear output">
           Clear

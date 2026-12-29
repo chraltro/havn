@@ -3,11 +3,14 @@ import React from "react";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import editor from "./WidgetEditor.jsx?raw";
 import stills from "./StillForm.jsx?raw";
+import interactions from "./WidgetInteractions.jsx?raw";
+import formats from "./NumberFormat.jsx?raw";
 
-const source = editor + stills;
+const source = editor + stills + interactions + formats;
 
 vi.mock("./api", () => ({
-  api: { listTables: vi.fn(), describeTable: vi.fn(), sampleTable: vi.fn(), runQuery: vi.fn() },
+  api: {
+    getCurrency: () => Promise.resolve({ set: null, used: "NOK" }), listTables: vi.fn(), describeTable: vi.fn(), sampleTable: vi.fn(), runQuery: vi.fn() },
 }));
 
 const { api } = await import("./api");
@@ -65,7 +68,7 @@ describe("the widget editor in Norwegian", () => {
     expect(screen.getByRole("button", { name: /Kjør forhåndsvisning/ })).toBeInTheDocument();
     expect(screen.getByText("Forhåndsvisning")).toBeInTheDocument();
     expect(screen.getByText("Skriv en spørring og trykk Ctrl+Enter")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Tittel på flisen")).toHaveValue("Orders");
+    expect(screen.getByRole("textbox", { name: "Tittel" })).toHaveValue("Orders");
     expect(screen.getByRole("button", { name: /Diagram$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tabell$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Nøkkeltall$/ })).toBeInTheDocument();
@@ -102,7 +105,7 @@ describe("the widget editor in Norwegian", () => {
   it("asks before edits are thrown away, in Norwegian", async () => {
     const showConfirm = vi.fn().mockResolvedValue(false);
     await renderEditor(SQL_CHART, { showConfirm });
-    const title = screen.getByPlaceholderText("Tittel på flisen");
+    const title = screen.getByRole("textbox", { name: "Tittel" });
     fireEvent.change(title, { target: { value: "Renamed" } });
     await act(async () => { fireEvent.keyDown(title, { key: "Escape" }); });
     expect(showConfirm).toHaveBeenCalledWith("Forkast endringer", "Vil du forkaste endringene i denne flisen?", "Forkast", true);
@@ -150,6 +153,7 @@ function used() {
     ...[...AGG_OPTIONS, ...FILTER_OPS, ...DATE_GROUPING_OPTIONS].map((option) => option.label),
     ...DATE_GROUPING_OPTIONS.map((option) => option.value).filter(Boolean),
     ...["Chart", "KPI Card", "Table", "Text", "Color", "Size", "Solid", "Dashed", "Dotted", "Above", "Center", "Below", "answer", "metric"],
+    ...["Plain", "Compact (K/M/B)", "Percentage", "Currency", "Thousands", "Millions", "Billions", "Share of the whole", "Total of a stack"],
   ]);
 }
 

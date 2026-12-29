@@ -25,6 +25,8 @@ export interface BiTable {
   name: string;
   /** What the model says it holds; empty where nobody wrote that down. */
   description: string;
+  /** What the saved answers that show it are called, in each language. */
+  answers?: Partial<Record<"nb" | "en", string>>[];
 }
 
 /** What stands between a person and the PostgreSQL endpoint: nothing, or one thing to say. */
@@ -35,6 +37,21 @@ export function biState({ postgres }: BiConnection): BiState {
   if (postgres.local_only) return "local";
   return postgres.encrypted ? "ready" : "open";
 }
+
+/** The switch in Settings, for administrators. */
+export interface BiEndpoint {
+  on: boolean;
+  port: number;
+  cert: string;
+  key: string;
+  /** Why the switch cannot be used here, where it cannot. */
+  fixed_by: string | null;
+  postgres: BiPostgres;
+}
+
+export const biEndpoint = () => request<BiEndpoint>("/bi/endpoint");
+export const switchBiEndpoint = (body: { on: boolean; port?: number; cert?: string; key?: string }) =>
+  request<BiEndpoint>("/bi/endpoint", { method: "PUT", body: JSON.stringify(body) });
 
 /** Someone the server refuses is told so in its own words. */
 export const biConnection = () => request<BiConnection>("/bi/connection", { accept: [403] });

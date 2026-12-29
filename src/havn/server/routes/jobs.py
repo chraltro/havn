@@ -8,12 +8,14 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
+from havn.clock import stamp
 from havn.engine.utils import serialize_value
 from havn.server.deps import (
     PageLimit,
     DbConn,
     DbConnReadOnly,
     DETAILS_KEPT_BACK,
+    _get_config,
     _get_project_dir,
     _is_governed,
     _require_permission,
@@ -66,12 +68,18 @@ class CreateJobRequest(BaseModel):
     schedules: list[str] | None = Field(default=None, max_length=50)
     tags: list[str] = Field(default_factory=list, max_length=20)
     enabled: bool = True
-    notify: list[str] = Field(default_factory=list)
-    retry: int = Field(default=0, ge=0, le=10)
+    # Alert channels (slack, webhook, log), or none. Empty: the project's.
+    notify: list[str] = Field(default_factory=list, max_length=10)
+    # None: a load that fails in a scheduled run is tried twice more.
+    retry: int | None = Field(default=None, ge=0, le=10)
     retry_delay: int = Field(default=10, ge=0, le=3600)
     timeout_minutes: int = Field(default=60, ge=1, le=1440)
     description: str = ""
     full_refresh: bool = True
+    # None follows the project's `quality.unit_tests_before_build`.
+    unit_tests: bool | None = None
+    # An IANA name, or "local". Empty: the project's.
+    timezone: str | None = Field(default=None, max_length=100)
 
     @field_validator("target")
     @classmethod
@@ -102,6 +110,8 @@ class UpdateJobRequest(BaseModel):
     timeout_minutes: int | None = None
     description: str | None = None
     full_refresh: bool | None = None
+    unit_tests: bool | None = None
+    timezone: str | None = Field(default=None, max_length=100)
 
     @field_validator("target")
     @classmethod
@@ -116,7 +126,34 @@ class UpdateJobRequest(BaseModel):
         return _validate_target_list(v)
 
 
+class JobPlanRequest(BaseModel):
+    targets: list[str] = Field(default_factory=list, max_length=200)
+    exclude: list[str] | None = Field(default=None, max_length=200)
+    resolve: str = Field(default="none", pattern="^(upstream|none)$")
+
+    @field_validator("targets", "exclude")
+    @classmethod
+    def _validate_targets(cls, v: list[str] | None) -> list[str] | None:
+        return _validate_target_list(v)
+
+
 # --- Helpers ---
+
+
+def _check_settings(data: dict) -> None:
+    from havn.engine.orchestration.jobs import setting_problem
+
+    problem = setting_problem(data)
+    if problem:
+        raise HTTPException(400, f"The job cannot be saved: {problem}")
+
+
+def _runs_in(job, config) -> str:
+    """The time zone the job's schedules are read in, as the scheduler reads them."""
+    from havn.engine.starts import zone_text
+
+    zone = str(job.timezone if job.timezone is not None else config.scheduler.timezone or "").strip()
+    return zone_text(None if zone.lower() == "local" else zone)
 
 
 def _get_dag(project_dir):
@@ -143,8 +180,8 @@ def _run_row_to_dict(row) -> dict:
         "steps_skipped": row[6] or 0,
         "duration_ms": row[7],
         "trigger": row[8],
-        "started_at": str(row[9]) if row[9] else None,
-        "finished_at": str(row[10]) if row[10] else None,
+        "started_at": stamp(row[9]),
+        "finished_at": stamp(row[10]),
         "error": row[11],
         "step_details": step_details or [],
     }
@@ -164,13 +201,28 @@ def _runs_shown_to(user: dict, conn, runs: list[dict]) -> list[dict]:
 # --- Jobs endpoints ---
 
 
+def _next_runs(jobs: list, last_started: dict[str, str | None]) -> dict[str, str | None]:
+    """When each job starts next by the clock, in the time zone it runs in."""
+    import datetime
+
+    from havn.engine.scheduler import collect_schedules
+    from havn.engine.starts import job_next_run
+
+    specs, _, _ = collect_schedules(_get_project_dir(), _get_config(), jobs=jobs)
+    out = {}
+    for spec in specs:
+        if spec.kind == "job":
+            began = last_started.get(spec.name)
+            out[spec.name] = stamp(job_next_run(spec, datetime.datetime.fromisoformat(began) if began else None))
+    return out
+
+
 @router.get("/api/jobs")
 def list_jobs(request: Request, conn: DbConnReadOnly):
     _require_permission(request, "read")
     from havn.engine.orchestration import (
         discover_jobs,
         ensure_job_runs_table,
-        get_earliest_next_run,
     )
 
     project_dir = _get_project_dir()
@@ -189,7 +241,7 @@ def list_jobs(request: Request, conn: DbConnReadOnly):
         for r in rows:
             last_runs[r[0]] = {
                 "status": r[1],
-                "started_at": str(r[2]) if r[2] else None,
+                "started_at": stamp(r[2]),
                 "duration_ms": r[3],
                 "steps_completed": r[4],
                 "steps_total": r[5],
@@ -208,10 +260,15 @@ def list_jobs(request: Request, conn: DbConnReadOnly):
             sparklines.setdefault(row[0], []).append({
                 "status": row[1],
                 "duration_ms": row[2],
-                "started_at": str(row[3]) if row[3] else None,
+                "started_at": stamp(row[3]),
             })
     except Exception:
         pass
+    from havn.engine.pipeline_alerts import alerts_of, who_is_told
+
+    config = _get_config()
+    tested = config.quality.unit_tests_before_build
+    next_runs = _next_runs(jobs, {name: run["started_at"] for name, run in last_runs.items()})
     result = []
     for job in jobs:
         schedules = job.schedules or ([job.cron] if job.cron else [])
@@ -226,20 +283,34 @@ def list_jobs(request: Request, conn: DbConnReadOnly):
             "tags": job.tags,
             "enabled": job.enabled,
             "notify": job.notify,
+            "told": who_is_told(alerts_of(config.alerts, job.notify)),
+            "timezone": job.timezone,
+            "runs_in": _runs_in(job, config),
             "retry": job.retry,
             "retry_delay": job.retry_delay,
             "timeout_minutes": job.timeout_minutes,
             "full_refresh": job.full_refresh,
+            "unit_tests": tested if job.unit_tests is None else job.unit_tests,
             "description": job.description,
             "file": job.file_path.name,
             "sparkline": sparklines.get(job.name, []),
             "last_run": last_runs.get(job.name),
-            "next_run": get_earliest_next_run(
-                schedules,
-                last_fire_iso=(last_runs.get(job.name) or {}).get("started_at"),
-            ) if job.enabled and schedules else None,
+            "next_run": next_runs.get(job.name),
         })
     return result
+
+
+@router.post("/api/jobs/plan")
+def plan_of(req: JobPlanRequest, request: Request, conn: DbConnReadOnly):
+    """What a job with these targets would run now, before it is saved."""
+    _require_permission(request, "read")
+    from havn.engine.orchestration import preview_plan
+
+    project_dir = _get_project_dir()
+    if not req.targets:
+        raise HTTPException(400, "Must provide 'targets'")
+    return preview_plan(req.targets, _get_dag(project_dir), project_dir, conn=conn,
+                        resolve=req.resolve, exclude=req.exclude or None)
 
 
 @router.get("/api/jobs/{name}")
@@ -247,8 +318,8 @@ def get_job(name: str, request: Request, conn: DbConnReadOnly):
     _require_permission(request, "read")
     from havn.engine.orchestration import (
         _find_job,
+        discover_jobs,
         ensure_job_runs_table,
-        get_earliest_next_run,
         preview_plan,
     )
 
@@ -272,7 +343,7 @@ def get_job(name: str, request: Request, conn: DbConnReadOnly):
             [job.name],
         ).fetchone()
         if row and row[0]:
-            last_fire_iso = str(row[0])
+            last_fire_iso = stamp(row[0])
     except Exception:
         pass
     return {
@@ -289,9 +360,12 @@ def get_job(name: str, request: Request, conn: DbConnReadOnly):
         "retry_delay": job.retry_delay,
         "timeout_minutes": job.timeout_minutes,
         "full_refresh": job.full_refresh,
+        "unit_tests": _get_config().quality.unit_tests_before_build if job.unit_tests is None else job.unit_tests,
         "notify": job.notify,
+        "timezone": job.timezone,
+        "runs_in": _runs_in(job, _get_config()),
         "file": job.file_path.name,
-        "next_run": get_earliest_next_run(schedules, last_fire_iso=last_fire_iso) if job.enabled and schedules else None,
+        "next_run": _next_runs(discover_jobs(project_dir, problems=[]), {job.name: last_fire_iso}).get(job.name),
         "plan": plan,
     }
 
@@ -373,6 +447,9 @@ def create_job(req: CreateJobRequest, request: Request):
 
     project_dir = _get_project_dir()
     data = req.model_dump(exclude_none=True)
+    _check_settings(data)
+    if not (data.get("timezone") or "").strip():
+        data.pop("timezone", None)
     # Must have at least one of target/targets
     if not data.get("targets") and not data.get("target"):
         raise HTTPException(400, "Must provide 'targets' (list) or 'target' (string)")
@@ -398,6 +475,12 @@ def update_job(name: str, req: UpdateJobRequest, request: Request):
     try:
         with yamlio.edit_yaml(job.file_path) as data:
             updates = req.model_dump(exclude_none=True)
+            _check_settings(updates)
+            # Sent empty, these two go back to what holds when the file does not say.
+            for key in ("retry", "timezone"):
+                if key in req.model_fields_set and updates.get(key) in (None, ""):
+                    updates.pop(key, None)
+                    yamlio.delete_key(data, key)
             # If `targets` is sent, replace both targets and the mirrored target field
             if "targets" in updates:
                 yamlio.set_value(data, "targets", updates["targets"])
@@ -411,13 +494,17 @@ def update_job(name: str, req: UpdateJobRequest, request: Request):
             if "schedules" in updates:
                 new_schedules = updates["schedules"] or []
                 # Validate each schedule
-                from havn.engine.orchestration import is_valid_schedule
+                from havn.engine.orchestration import after_problem, discover_jobs, is_valid_schedule
+                from havn.engine.orchestration.schedules import schedule_problem
 
                 for sched in new_schedules:
                     # The shared validator: checks every cron field and accepts
                     # "every N unit" intervals, which a 5-token count rejected.
                     if not is_valid_schedule(sched):
-                        raise HTTPException(400, f"Invalid schedule (cron 5-field or 'every N unit'): {sched}")
+                        raise HTTPException(400, f"The schedule {sched!r} cannot be used: {schedule_problem(sched)}")
+                problem = after_problem(job.name, new_schedules, discover_jobs(project_dir, problems=[]))
+                if problem:
+                    raise HTTPException(400, f"The job cannot be saved: {problem}")
                 yamlio.set_value(data, "schedules", new_schedules)
                 yamlio.set_value(data, "cron", new_schedules[0] if new_schedules else "")
                 updates.pop("schedules", None)

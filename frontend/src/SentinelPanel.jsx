@@ -3,6 +3,7 @@ import Waiting from "./Waiting";
 import { api } from "./api";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
+import { clockText } from "./timeAgo";
 
 const SEVERITY_COLORS = {
   breaking: "var(--havn-red)",
@@ -42,6 +43,7 @@ export default function SentinelPanel() {
     try {
       const result = await api.runSentinelCheck();
       setCheckResult(result);
+      loadSources();
     } catch (e) {
       setError(e.message || "Check failed");
     } finally {
@@ -113,12 +115,12 @@ export default function SentinelPanel() {
 
   useEffect(() => {
     if (view === "diffs") loadDiffs();
-    if (view === "history") loadSources();
+    else loadSources();
   }, [view]);
 
   // Auto-refresh when pipeline completes
   useEffect(() => {
-    const handler = () => { if (view === "diffs") loadDiffs(); if (view === "history") loadSources(); };
+    const handler = () => { if (view === "diffs") loadDiffs(); else loadSources(); };
     window.addEventListener("havn-data-changed", handler);
     return () => window.removeEventListener("havn-data-changed", handler);
   }, [view]);
@@ -160,16 +162,38 @@ export default function SentinelPanel() {
       {/* Check view */}
       {view === "check" && (
         <div style={st.body}>
+          <p style={{ ...st.dim, margin: "0 0 12px", maxWidth: 760, lineHeight: 1.5 }}>
+            A source table can change without warning: a column gets another name or type, or is gone. havn keeps what the columns of every table loaded from outside were, compares, and says which models a change touches.
+          </p>
           <div style={st.actionBar}>
             <button onClick={runCheck} disabled={loading} style={st.btn}>
               {loading ? "Checking..." : "Run schema check"}
             </button>
             {checkResult && (
               <span style={st.dim}>
-                {checkResult.sources_checked} source(s) checked, {checkResult.diffs?.length || 0} change(s)
+                {checkResult.sources_checked} {checkResult.sources_checked === 1 ? "table" : "tables"} checked, {checkResult.diffs?.length || 0} changed
               </span>
             )}
           </div>
+
+          {!checkResult && sources.length > 0 && (
+            <WideTable style={st.table}>
+              <thead><tr><th style={st.th}>Table</th><th style={st.th}>Last checked</th><th style={st.th}>Result</th></tr></thead>
+              <tbody>
+                {sources.map((s) => (
+                  <tr key={s.name}>
+                    <td style={{ ...st.td, fontWeight: 600 }}>{s.name}</td>
+                    <td style={st.td}>{clockText(s.checked_at, true) || "Never"}</td>
+                    <td style={st.td}>
+                      {!s.exists ? <span style={st.dim}>Not in the warehouse</span> : !s.checked_at ? <span style={st.dim}>Not checked</span>
+                        : s.changes ? <button type="button" onClick={() => setView("diffs")} style={{ ...st.linkBtn, color: s.breaking ? "var(--havn-red)" : "var(--havn-yellow)" }}>{s.changes} {s.changes === 1 ? "change" : "changes"}{s.breaking ? ", breaking" : ""}</button>
+                          : <span style={{ color: "var(--havn-green)" }}>No changes</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </WideTable>
+          )}
 
           {checkResult && checkResult.diffs && checkResult.diffs.length === 0 && (
             <div style={st.success}>No schema changes detected.</div>
@@ -180,7 +204,7 @@ export default function SentinelPanel() {
               <div style={st.diffHeader}>
                 <span style={st.diffSource}>{diff.source_name}</span>
                 {diff.has_breaking && <span style={st.breakingBadge}>BREAKING</span>}
-                <span style={st.dim}>{diff.changes.length} change(s)</span>
+                <span style={st.dim}>{diff.changes.length} {diff.changes.length === 1 ? "change" : "changes"}</span>
               </div>
 
               {/* Changes table */}
@@ -261,7 +285,7 @@ export default function SentinelPanel() {
       {/* Diffs view */}
       {view === "diffs" && (
         <div style={st.body}>
-          {loading && <div style={st.dim}><Waiting /></div>}
+          {loading && <div style={st.dim}><Waiting label="Loading earlier changes" /></div>}
 
           <div className="havn-stack" style={st.splitView}>
             {/* Diff list */}
@@ -282,7 +306,7 @@ export default function SentinelPanel() {
                 >
                   <div style={{ fontWeight: 600, fontSize: 12 }}>{d.source_name}</div>
                   <div style={{ fontSize: 11, color: "var(--havn-text-dim)" }}>
-                    {d.created_at?.slice(0, 19)} &middot; {d.changes?.length || 0} change(s)
+                    {clockText(d.created_at, true)} &middot; {d.changes?.length || 0} {d.changes?.length === 1 ? "change" : "changes"}
                     {d.changes?.some(c => c.severity === "breaking") && (
                       <span style={{ color: "var(--havn-red)", marginLeft: 6 }}>BREAKING</span>
                     )}
@@ -366,10 +390,10 @@ export default function SentinelPanel() {
                     <div key={i} style={st.historyItem}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <span style={{ fontSize: 11, color: "var(--havn-text-dim)" }}>
-                          {snap.captured_at?.slice(0, 19)}
+                          {clockText(snap.captured_at, true)}
                         </span>
                         <span style={{ fontSize: 10, color: "var(--havn-text-dim)" }}>
-                          {snap.columns?.length} col(s) &middot; {snap.schema_hash?.slice(0, 8)}
+                          {snap.columns?.length} {snap.columns?.length === 1 ? "column" : "columns"} &middot; {snap.schema_hash?.slice(0, 8)}
                         </span>
                       </div>
                       <div style={{ marginTop: 4, fontSize: 11 }}>
@@ -410,6 +434,7 @@ const st = {
   actionBar: { display: "flex", alignItems: "center", gap: 12, marginBottom: 12 },
   btn: { padding: "4px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
   dim: { color: "var(--havn-text-dim)", fontSize: 12 },
+  linkBtn: { background: "none", border: "none", padding: 0, font: "inherit", cursor: "pointer", textDecoration: "underline" },
   success: { padding: 12, background: "color-mix(in srgb, var(--havn-green) 8%, transparent)", color: "var(--havn-green)", borderRadius: "var(--havn-radius-lg)", fontSize: 12, fontWeight: 500 },
   diffCard: { border: "1px solid var(--havn-border)", borderRadius: 6, marginBottom: 12, overflow: "hidden" },
   diffHeader: { display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: "var(--havn-bg-secondary)", borderBottom: "1px solid var(--havn-border)" },

@@ -17,6 +17,8 @@ import logging
 import os
 from pathlib import Path
 
+from havn.textio import read_project_text
+
 logger = logging.getLogger("havn.local_state")
 
 #: Relative to ``.havn/``.
@@ -31,8 +33,10 @@ IGNORED = (
     "export-previews/",
     # Agent change sets and `havn ask --continue` history.
     "changesets/", "ask/",
+    # What each person ran and saved on the query page.
+    "queries/",
     # Lock and pid files.
-    "serve.json", "live.json", "scheduler/", "streaming/",
+    "serve.json", "serve.key", "live.json", "scheduler/", "streaming/",
 )
 
 
@@ -40,6 +44,39 @@ def root_gitignore_lines() -> list[str]:
     """The entries as ``havn init`` writes them in the project's ``.gitignore``."""
     # Its own *.duckdb lines cover every directory already.
     return [f".havn/{entry}" for entry in IGNORED if not entry.startswith("*")]
+
+
+def gitignore_lines() -> list[str]:
+    """Everything a project's ``.gitignore`` has to hold: secrets, warehouses and local state."""
+    return [
+        # Every environment's warehouse (warehouse.duckdb, prod.duckdb, ...).
+        "*.duckdb", "*.duckdb.wal",
+        "__pycache__/", "*.pyc", ".venv/", ".env", ".havn-env", "output/", "_snapshots/",
+        *root_gitignore_lines(),
+        # Installed package sources are reproducible from havn_packages.lock,
+        # which IS committed. Only the checkout is ignored.
+        "havn_packages/",
+    ]
+
+
+def complete_gitignore(project_dir: Path) -> int:
+    """Write the project's ``.gitignore``, or add the lines it lacks. Returns how many were added to one there.
+
+    An existing one without ``.env`` or ``*.duckdb`` would let secrets and the
+    warehouse be committed.
+    """
+    path = Path(project_dir) / ".gitignore"
+    lines = gitignore_lines()
+    if not path.exists():
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        return 0
+    text = read_project_text(path)
+    present = {line.strip() for line in text.splitlines()}
+    missing = [line for line in lines if line not in present]
+    if missing:
+        with open(path, "a", encoding="utf-8", newline="\n") as f:
+            f.write(("\n" if text and not text.endswith("\n") else "") + "# Added by havn\n" + "\n".join(missing) + "\n")
+    return len(missing)
 
 
 def ensure_ignored(project_dir: Path) -> list[str]:

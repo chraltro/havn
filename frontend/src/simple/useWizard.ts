@@ -8,6 +8,19 @@ import type { Payload } from "./types";
 export const FIRST_POLL_MS = 200;
 export const BACKOFF_MS = [2000, 5000];
 
+/** How long and how often a cancel that did not get through is sent again. */
+export const TELL_EVERY_MS = 5000;
+const TELL_FOR = 120;
+
+/** Stop the work on the server as soon as it can be reached, also after the page is left. */
+function tellLater(id: string, tries = TELL_FOR) {
+  setTimeout(() => {
+    simple.cancel(id).catch((e) => {
+      if (!(e instanceof StatusError) && tries > 1) tellLater(id, tries - 1);
+    });
+  }, TELL_EVERY_MS);
+}
+
 let seed: Payload | null = null;
 
 /** Hand over a session just created, so its page opens on the first step without loading it again. */
@@ -36,6 +49,8 @@ export interface Wizard {
    */
   send: Send;
   cancel: () => void;
+  /** Cancelled here, while the server could not be told. */
+  left: boolean;
 }
 
 export function useWizard(id: string): Wizard {
@@ -45,10 +60,13 @@ export function useWizard(id: string): Wizard {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [offline, setOffline] = useState(false);
   const [gone, setGone] = useState(false);
+  const [left, setLeft] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const again = useRef<(() => void) | null>(null);
   const busy = useRef(false);
+  const offlineNow = useRef(offline);
+  offlineNow.current = offline;
   const current = useRef(view);
   current.current = view;
 
@@ -99,18 +117,20 @@ export function useWizard(id: string): Wizard {
     if (!pending || !sessionId) return;
     let stopped = false;
     let fails = 0;
+    let asked = 0;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       clearTimeout(timer);
+      const mine = ++asked;
       try {
         const p = await simple.session(sessionId);
-        if (stopped) return;
+        if (stopped || mine !== asked) return;
         fails = 0;
         setOffline(false);
         show(p);
         if (p.step.pending) timer = setTimeout(poll, p.step.poll_ms || 800);
       } catch (e) {
-        if (stopped) return;
+        if (stopped || mine !== asked) return;
         if (e instanceof StatusError) {
           setGone(true);
           return;
@@ -122,9 +142,15 @@ export function useWizard(id: string): Wizard {
       }
     };
     timer = setTimeout(poll, FIRST_POLL_MS);
+    // A phone that has been locked, or has its network back, does not wait for the next turn.
+    const awake = () => document.visibilityState !== "hidden" && poll();
+    window.addEventListener("online", awake);
+    document.addEventListener("visibilitychange", awake);
     return () => {
       stopped = true;
       clearTimeout(timer);
+      window.removeEventListener("online", awake);
+      document.removeEventListener("visibilitychange", awake);
     };
   }, [sessionId, stepId, pending, show]);
 
@@ -170,14 +196,26 @@ export function useWizard(id: string): Wizard {
     [post],
   );
 
+  // Getting out never waits for the network, nor for something else that is on its way.
   const cancel = useCallback(() => {
     const now = current.current;
-    if (now) post(() => simple.cancel(now.session.id));
-  }, [post]);
+    if (!now) return;
+    const { id: sid } = now.session;
+    const out = () => {
+      setLeft(true);
+      tellLater(sid);
+    };
+    if (offlineNow.current) return out();
+    setSending(true);
+    simple
+      .cancel(sid)
+      .then(show, (e) => (e instanceof StatusError ? setGone(true) : out()))
+      .finally(() => setSending(false));
+  }, [show]);
 
   const retry = useCallback(() => {
     again.current?.();
   }, []);
 
-  return { view, sending, fieldErrors, offline, retry, gone, refused, send, cancel };
+  return { view, sending, fieldErrors, offline, retry, gone, refused, send, cancel, left };
 }

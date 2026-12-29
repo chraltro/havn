@@ -1,7 +1,7 @@
 """Data import wizard engine.
 
 Supports importing data from:
-- CSV/Parquet/JSON files
+- CSV, Excel, Parquet and JSON files
 - PostgreSQL, MySQL, SQLite connections
 - HTTP/API endpoints
 
@@ -16,8 +16,9 @@ from pathlib import Path
 
 import duckdb
 
-from havn.engine.csv_reader import csv_problem, csv_reader
+from havn.engine.csv_reader import csv_problem, csv_rows
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.holding import columns_before, hold_new
 from havn.engine.connector import _sanitize_name
 from havn.engine.connector_script import dsn
 from havn.engine.secrets import redact
@@ -38,7 +39,7 @@ def told(e: Exception, params: dict | None = None) -> str:
 
 
 def _source(conn: duckdb.DuckDBPyConnection, path: Path) -> str:
-    """The table function that reads ``path``. Raises ValueError for a file nothing here reads."""
+    """What to select from for the rows of ``path``. Raises ValueError for a file nothing here reads."""
     ext = path.suffix.lower()
     read = {
         ".csv": "csv",
@@ -46,18 +47,58 @@ def _source(conn: duckdb.DuckDBPyConnection, path: Path) -> str:
         **dict.fromkeys((".json", ".jsonl", ".ndjson"), "read_json('{}', auto_detect=true)"),
     }.get(ext)
     if read is None:
-        if ext in (".xlsx", ".xls"):
-            raise ValueError("An Excel file is read by the Spreadsheet connector: Recurring Connector, then Spreadsheet.")
         raise ValueError(f"Unsupported file type: {ext or path.name}")
     if path.stat().st_size == 0:
         raise ValueError(f"{path.name} is empty.")
     if ext == ".csv":
-        return csv_reader(conn, str(path))
+        return f"({csv_rows(conn, str(path))})"
     return read.replace("{}", _sql_literal(str(path)))
 
 
-def preview_file(file_path: str, limit: int = 100) -> dict:
-    """Preview data from a local file (CSV, Parquet, JSON)."""
+def _is_excel(path: Path) -> bool:
+    return path.suffix.lower() in (".xlsx", ".xlsm", ".xls")
+
+
+def _cut_short(path: Path) -> bool:
+    """Whether an Excel file begins like one and holds nothing more, as after a download that stopped."""
+    with path.open("rb") as f:
+        head = f.read(4096)
+    return head.startswith(b"PK") and head[:4] != b"PK\x03\x04" and b"\n" not in head
+
+
+def _load_excel(conn: duckdb.DuckDBPyConnection, path: Path, sheet: str | None, table: str) -> list[str]:
+    """Make ``table`` (quoted) from one sheet, read as the simple view and the Spreadsheet connector read it.
+
+    Returns the names of the sheets, the one that was read first.
+    """
+    from havn.connectors.spreadsheet import named
+    from havn.connectors.spreadsheet_reader import SheetError, body, convert, fill, find_columns, find_header, read_sheet
+
+    if _cut_short(path):
+        raise ValueError(f"{path.name} is damaged, or was not downloaded to the end. Get it again, or save it again in Excel.")
+    try:
+        found = read_sheet(path, sheet or None)
+        header = find_header(found)
+        columns = named(find_columns(found, header))
+    except SheetError as e:
+        if e.reason == "old_excel":
+            raise ValueError("This is an old Excel file (.xls), or one with a password. Save it as .xlsx without a password.") from e
+        raise ValueError(f"{path.name}: {e}") from e
+    rows = [[convert(r[c["at"]], c) if c["at"] < len(r) else None for c in columns] for r in body(found, header)[0]]
+    declared = ", ".join(f'"{c["name"]}" {c["sql"]}' for c in columns)
+    conn.execute("BEGIN")
+    try:
+        conn.execute(f"CREATE OR REPLACE TABLE {table} ({declared})")
+        fill(conn, table, columns, rows)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return [found.sheet, *(s for s in found.sheets if s != found.sheet)] if found.sheet else []
+
+
+def preview_file(file_path: str, limit: int = 100, sheet: str | None = None) -> dict:
+    """Preview data from a local file (CSV, Excel, Parquet, JSON). An Excel file's ``sheets`` begin with the one shown."""
     path = Path(file_path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -65,7 +106,13 @@ def preview_file(file_path: str, limit: int = 100) -> dict:
     conn = duckdb.connect(":memory:")
     try:
         safe_limit = int(limit)
-        query = f"SELECT * FROM {_source(conn, path)} LIMIT {safe_limit}"
+        sheets: list[str] = []
+        source = "sheet"
+        if _is_excel(path):
+            sheets = _load_excel(conn, path, sheet, source)
+        else:
+            source = _source(conn, path)
+        query = f"SELECT * FROM {source} LIMIT {safe_limit}"
 
         result = conn.execute(query)
         columns = [desc[0] for desc in result.description]
@@ -85,6 +132,7 @@ def preview_file(file_path: str, limit: int = 100) -> dict:
             "total_preview": len(rows),
             "source": file_path,
             "source_type": path.suffix.lower().lstrip("."),
+            "sheets": sheets,
         }
     finally:
         conn.close()
@@ -129,6 +177,7 @@ def import_file(
     file_path: str,
     target_schema: str = "landing",
     target_table: str | None = None,
+    sheet: str | None = None,
 ) -> dict:
     """Import a file into the warehouse as a landing table."""
     import time
@@ -144,12 +193,16 @@ def import_file(
     quoted_name = f'"{target_schema}"."{table_name}"'
 
     ensure_meta_table(db_conn)
+    before = columns_before(db_conn)
     db_conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
 
     start = time.perf_counter()
 
     try:
-        db_conn.execute(f"CREATE OR REPLACE TABLE {quoted_name} AS SELECT * FROM {_source(db_conn, path)}")
+        if _is_excel(path):
+            _load_excel(db_conn, path, sheet, quoted_name)
+        else:
+            db_conn.execute(f"CREATE OR REPLACE TABLE {quoted_name} AS SELECT * FROM {_source(db_conn, path)}")
 
         row_count = db_conn.execute(f"SELECT COUNT(*) FROM {quoted_name}").fetchone()[0]
         duration_ms = int((time.perf_counter() - start) * 1000)
@@ -161,6 +214,7 @@ def import_file(
             "table": full_name,
             "rows": row_count,
             "duration_ms": duration_ms,
+            "held": hold_new(db_conn, before),
         }
     except Exception as e:
         duration_ms = int((time.perf_counter() - start) * 1000)
@@ -196,6 +250,7 @@ def import_from_connection(
         safe_source = f'_import_src."{src_parts[0]}"."{src_parts[1]}"'
 
     ensure_meta_table(db_conn)
+    before = columns_before(db_conn)
     db_conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
 
     conn_string = _build_connection_string(connection_type, params)
@@ -233,6 +288,7 @@ def import_from_connection(
             "table": full_name,
             "rows": row_count,
             "duration_ms": duration_ms,
+            "held": hold_new(db_conn, before),
         }
     except Exception as e:
         duration_ms = int((time.perf_counter() - start) * 1000)

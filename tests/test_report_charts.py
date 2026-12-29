@@ -38,6 +38,11 @@ def test_numbers_are_written_as_in_the_browser():
     wrong = []
     for kind, locale, v, *rest in json.loads((ROOT / "frontend/src/test/numbers.json").read_text(encoding="utf-8")):
         said = (charts.value_text(v, locale) if kind == "value" else charts.axis_text(v, rest[0], locale) if kind == "axis"
+                else charts.axis_text(v, rest[0], locale, top=rest[1]) if kind == "scale"
+                else charts.percent_text(v, locale, [v, rest[0]]) if kind == "share"
+                else charts.axis_text(v, rest[0], locale, True) if kind == "whole"
+                else charts.format_number(v, rest[0], rest[1], None, locale, rest[2]) if kind == "units"
+                else charts.date_writer(rest[0])(charts.day_in(v), locale) if kind == "date"
                 else charts.format_number(v, rest[0], rest[1], rest[2], locale))
         if said != rest[-1]:
             wrong.append((kind, locale, v, *rest, said))
@@ -91,6 +96,15 @@ def test_a_chart_says_what_it_leaves_out_and_uses_the_language_of_the_project():
     assert {"Sum", "+1\u00a0500", "\u2212500", "1\u00a0000"} <= set(texts(fig))
 
 
+def test_a_waterfall_starts_and_pauses_on_the_ground():
+    rows = [["Result 2025", 805.6], ["More sales", 300], ["Gross profit", 1105.6], ["Wages", -200], ["Result 2026", 905.6]]
+    fig = drawn(widget("waterfall", ["what", "n"], rows, totalBars=["Gross profit"]))
+    bars = [(round(p.get_y(), 1), round(p.get_y() + p.get_height(), 1)) for p in fig.axes[0].patches[:5]]
+    assert bars == [(0, 805.6), (805.6, 1105.6), (0, 1105.6), (1105.6, 905.6), (0, 905.6)]
+    said = texts(fig)
+    assert "+300" in " ".join(said) and not any(t.startswith("+805") or t.startswith("+1") for t in said)
+
+
 def test_settings_reach_the_report():
     fig = drawn(widget("bar", ["month", "n"], [[m, 1000 * i] for i, m in enumerate(MONTHS, 1)], numberFormat="currency", currency="EUR",
                        dateFormat="YYYY", xAxisLabel="When", yAxisLabel="How much", hideYLabels=True,
@@ -130,7 +144,7 @@ def test_amounts_in_dollars_are_not_read_as_a_formula():
     pytest.importorskip("matplotlib")
     from matplotlib.text import Text
 
-    fig = drawn(widget("progress", ["name", "n", "goal"], [["$a$", 5, 10]], numberFormat="currency"))
+    fig = drawn(widget("progress", ["name", "n", "goal"], [["$a$", 5, 10]], numberFormat="currency", currency="USD"))
     assert "$5.00 / $10.00" in texts(fig) and not any(t.get_parse_math() for t in fig.findobj(Text))
 
 
@@ -199,6 +213,19 @@ def test_a_currency_someone_chose_is_that_of_the_amounts():
     assert "n (EUR)" in [t.lower().replace("eur", "EUR") for t in texts(drawn(widget("bar", ["who", "n"], [["a", 1], ["b", 3]], numberFormat="currency", currency="EUR")))]
 
 
+@pytest.mark.parametrize("kind", ["combo", "line"])
+def test_a_line_is_read_on_the_right_when_someone_has_asked_for_it(kind):
+    rows = [[MONTHS[0], 900000, 31], [MONTHS[1], 1200000, 35]]
+    columns = ["month", "Revenue", "Margin %"]
+
+    def names(**config):
+        fig = drawn(widget(kind, columns, rows, **config))
+        return [a.get_ylabel() for a in fig.axes[0].figure.axes if a.yaxis.get_label_position() == "right"]
+
+    assert names() == [] and names(rightColumns=["gone"]) == []
+    assert names(rightColumns=["Margin %"]) == ["Margin %"]
+
+
 def test_a_target_past_the_longest_lying_bar_is_on_the_chart():
     fig = drawn(widget("hbar", ["who", "n"], [["a", 30], ["b", 50]], referenceLines=[{"value": 90, "label": "Target"}]))
     low, high = fig.axes[0].get_xlim()
@@ -246,7 +273,9 @@ def test_an_amount_kept_with_all_its_decimals_is_written_as_a_number():
 def test_a_table_in_a_report_has_the_colours_and_the_empty_cells_of_the_dashboard():
     rules = [{"column": "amount", "op": ">", "value": 1000, "bgColor": "#ff0000"}, {"op": ">", "value": 5, "bgColor": "url(x)"}]
     html = render.render_html(_report(_table(conditionalRules=rules, nullHandling="na")))
-    assert html.count("font-weight:600\">1,200.50") == 1 and "url(x)" not in html
+    assert html.count("background:#ff0000;color:#000000;font-weight:600\">1,200.50") == 1 and "url(x)" not in html
+    own = [{"op": ">", "value": 1000, "bgColor": None, "color": "#e4572e"}]
+    assert ";color:#e4572e;font-weight:600\">1,200.50" in render.render_html(_report(_table(conditionalRules=own)))
     assert ">N/A<" in html
     assert render.table_cells(_table(nullHandling="zero"), _table()["rows"])[0][1][3] == "0"
 
@@ -265,6 +294,12 @@ def test_a_key_figure_takes_its_colour_and_can_stand_alone():
             "config": {"kpiConditionalRules": [{"op": ">=", "value": 100, "color": "#22aa55"}]}}
     k = charts.kpi_of(card)
     assert k["color"] == "#22aa55" and k["delta_pct"] == 20
+    # A percentage moves by points: 40.7 % to 34.5 % is not 15 % down.
+    margin = {"columns": ["margin", "previous_period"], "rows": [[34.47, 40.71]], "tile": {"form": "figure", "unit": "%"},
+              "config": {"comparison_column": "previous_period"}}
+    assert render._delta(charts.kpi_of(margin), "nb") == "\u22126,2 prosentpoeng"
+    assert render._delta(charts.kpi_of(margin), "en") == "-6.2 percentage points"
+    assert render._delta(charts.kpi_of({**margin, "tile": {}, "rows": [[0.3447, 0.4071]], "config": {"kpiValueFormat": "percent"}}), "en") == "-6.2 percentage points"
     k = charts.kpi_of({**card, "config": {"noComparison": True}})
     assert k["color"] is None and k["delta_pct"] is None and k["comparison_column"] is None
 
@@ -381,3 +416,68 @@ def test_the_names_of_bubbles_that_stand_together_are_not_written_over_each_othe
     assert {"Molde", "Oslo"} <= {t.get_text() for t in named}
     boxes = [t.get_window_extent() for t in named]
     assert not [(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:] if a.overlaps(b)]
+
+
+def test_a_column_is_read_as_somebody_said():
+    columns, rows = ["year", "sales"], [[2024, 10], [2025, 12]]
+    assert [c.numeric for c in charts.columns_of(columns, rows)] == [True, True]
+    said = charts.columns_of(columns, rows, {"year": "category"})
+    assert [c.numeric for c in said] == [False, True]
+    assert charts.plotted(said) == (0, [1])
+
+
+def test_the_columns_somebody_has_chosen_are_on_the_axes():
+    columns, rows = ["region", "city", "sales", "cost"], [["North", "Oslo", 10, 4], ["South", "Bergen", 12, 5]]
+    cols = charts.columns_of(columns, rows)
+    assert charts.chosen_places("bar", columns, cols, {"x": "city", "y": "cost"}) == (1, [3])
+    assert charts.chosen_places("bar", columns, cols, {}) is None
+    fig = drawn(widget("bar", columns, rows, columnEncoding={"x": "city", "y": "cost"}))
+    assert "Bergen" in texts(fig) and "North" not in texts(fig)
+
+
+def test_a_series_keeps_its_color_when_the_others_are_filtered_away():
+    whole = charts.colors_of({"colorNames": ["North", "South", "East"]}, ["North", "South", "East"])
+    assert whole == charts.colors_of({}, ["North", "South", "East"])
+    assert charts.colors_of({"colorNames": ["North", "South", "East"]}, ["South"]) == [whole[1]]
+    assert charts.colors_of({"colorNames": ["North", "South"]}, ["West", "South"]) == [charts.SERIES_COLORS[2], whole[1]]
+    alone = charts.read(widget("stacked", ["month", "who", "n"], [[MONTHS[0], "South", 5], [MONTHS[1], "South", 6]], colorNames=["North", "South"]))
+    assert alone.columns[1:] == ["South"]
+
+
+def test_all_columns_have_one_color_and_one_its_own():
+    from matplotlib.colors import to_hex
+
+    fig = drawn(widget("bar", ["who", "n"], [["a", 1], ["b", 2], ["c", 3]], seriesColors={"n": "#111111", "b": "#222222"}))
+    assert [to_hex(p.get_facecolor()) for p in fig.axes[0].patches] == ["#111111", "#222222", "#111111"]
+
+
+def test_a_report_has_the_numbers_the_key_and_the_axis_somebody_has_set():
+    rows = [[MONTHS[0], 41, 52], [MONTHS[1], 43, 54]]
+    said = texts(drawn(widget("line", ["month", "a", "b"], rows, showDataLabels=True, labelSeries=["b"], legendPosition="right")))
+    assert {"52", "54"} <= set(said) and not {"41", "43"} & set(said) and {"a", "b"} <= {t.lower() for t in said}
+    bare = texts(drawn(widget("hbar", ["who", "n"], [["a", 37], ["b", 91]], showDataLabels=False)))
+    assert "100" in bare and "37" not in bare
+    for place in ("bottom", "left"):
+        assert drawn(widget("line", ["month", "a", "b"], rows, legendPosition=place))
+    # A column that is only said in the box at a mark is not on paper.
+    assert "Orders" not in texts(drawn(widget("line", ["month", "a", "orders"], rows, tipColumns=["orders"])))
+
+
+def test_a_table_and_a_key_figure_are_written_as_somebody_has_asked():
+    formats = {"amount": {"units": "thousands", "decimals": 2}, "year": {"format": "0.0"}}
+    data = _report(_table(columnFormats=formats, showSummary=True))
+    text = render.render_text(data)
+    assert "Amount (in thousands)" in text and " 1.20 " in text and "2025.0" in text
+    assert render.table_totals(data["widgets"][0], data)[2] == "1.50"
+    card = charts.kpi_of({"columns": ["n"], "rows": [[1033412]], "config": {"displayUnits": "thousands", "kpiColor": "#12355b"}})
+    assert (card["display"], card["color"]) == ("1,033", "#12355b")
+    assert charts.units_note({"displayUnits": "thousands"}, "Sales", "nb") == "i tusen"
+    assert charts.units_note({"displayUnits": "thousands"}, "Sales, NOK thousand", "en") is None
+
+
+def test_groups_stand_without_the_number_they_are_sorted_by():
+    from havn.engine.report_charts import without_order
+
+    assert without_order(["1 Not yet due", "2 1–30 days", "3 31–60 days", "Other"], "Other") == ["Not yet due", "1–30 days", "31–60 days", "Other"]
+    for names in (["1 day", "2 days", "3 days"], ["3 Sales", "4 Goods", "5 Pay"], ["1 A", "2 B"], ["1 A", "2 B", "C"], []):
+        assert without_order(names) == names

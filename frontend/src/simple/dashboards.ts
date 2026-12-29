@@ -1,17 +1,20 @@
 import { request } from "../api";
 import type { SavedConfig } from "../charts/SavedChart";
+import type { NoteLook } from "../charts/Note";
 import type { ChartConfig } from "../charts/types";
 import type { WidgetData } from "../charts/WidgetChart";
 import { safeGetItem, safeSetItem } from "../safeStorage";
 import { seen } from "./seen";
-import type { Check, FigureOf, Locale, Picture, Table, Unfinished } from "./types";
+import type { Theme } from "./themes";
+import type { Check, FigureOf, Lead, Locale, OneName, Picture, Table, Unfinished } from "./types";
 
-export { choosePeriod, chosenPeriod } from "../chosenPeriod";
+export { WITH_THIS_MONTH, choosePeriod, chosenPeriod, forgetPeriod } from "../chosenPeriod";
 
 /* Dashboards as the server gives them, and the calls that change them. */
 
 export type Form = "figure" | "line" | "column" | "combo" | "stacked" | "grouped" | "stacked100" | "lines" | "bars" | "pie" | "table";
-export type Size = "small" | "wide";
+export type Size = "small" | "wide" | "full";
+export type Height = "" | "low" | "high";
 /** The length of time one point or bar stands for. */
 export type Grain = "day" | "week" | "month" | "quarter" | "year";
 
@@ -34,11 +37,23 @@ export interface Refresh {
   failed: string[];
 }
 
+export interface DeletedBoard {
+  id: string;
+  title: string;
+  by: string | null;
+  deleted_at: string | null;
+  until: string | null;
+}
+
 export interface DashboardList {
   dashboards: DashboardCard[];
   /** The one the front page shows. */
   front: string | null;
   answers: { slug: string; title: string }[];
+  /** There is something to make a dashboard of. */
+  has_data?: boolean;
+  /** Deleted ones that can still be brought back, the last one first. */
+  bin?: DeletedBoard[];
   can: { change: boolean; build: boolean };
 }
 
@@ -78,6 +93,8 @@ export interface Tile {
   id: string;
   source: "sql" | "answer" | "metric";
   size: Size;
+  /** How high its chart is, where that can be chosen; an empty one is the usual. */
+  height?: Height | null;
   /** The answer's slug, for a tile that shows one. */
   answer: string | null;
   /** The tile has a name of its own. */
@@ -96,6 +113,8 @@ export interface Tile {
   text?: string;
   /** A picture in the place of a text. */
   image?: { src: string; fit: string } | null;
+  /** How a text is written, and whether it stands on the page without a box. */
+  note?: (NoteLook & { plain?: boolean }) | null;
   chart_type?: string | null;
   config?: Record<string, unknown>;
   /** The colour someone gave the tile in the engineer view, and what it says when it has no numbers. */
@@ -103,9 +122,17 @@ export interface Tile {
   empty_text?: string | null;
   /** How the engineer view draws it, where that is another chart or by settings this view has no words for. */
   made?: Made | null;
-  result?: { columns: string[]; column_types?: string[]; rows: any[][]; truncated: boolean; adds?: string[] } | null;
+  result?: { columns: string[]; column_types?: string[]; rows: any[][]; row_count?: number; truncated: boolean; adds?: string[] } | null;
   metric?: string;
   label?: string;
+  /** What the largest name is the largest of, as in `Headline`. */
+  among?: string | null;
+  /** What the figure is called, where the answer has several and the title does not say which one it is. */
+  called?: string | null;
+  /** The question is which of them it is: the name that answers it, and its number. */
+  lead?: Lead | null;
+  /** Whether to drop one of the names, where that is what the answer is about. */
+  said?: string | null;
   unit?: string | null;
   /** How the number differs from what was asked. */
   caveat?: string | null;
@@ -115,8 +142,23 @@ export interface Tile {
   timed: boolean;
   /** The dashboard's period decides what this tile shows. */
   in_period: boolean;
+  /** Its name says which time it is of, so it stays at that whatever the page's period is. */
+  fixed?: boolean;
+  /** The day a figure with no time in it stands at, or the period its name gives. */
+  as_of?: string | null;
+  /** The dates chosen are a part of a longer stretch the numbers cannot be cut in: `from` and `to` are then all of it. */
+  whole_only?: "month" | "quarter" | "year" | null;
+  about?: [string, string] | null;
+  /** The period of the figure is not over; `day` is the last one it holds, when that is known. */
+  so_far?: { day: string | null } | null;
+  /** Its name says "per month" and the figure is of several: what it then is of all of them. */
+  over?: "sum" | "one" | "last" | null;
   value?: number | null;
   change?: TileChange | null;
+  /** The same against the year before, for a month or a quarter. */
+  year_change?: TileChange | null;
+  /** The numbers begin here, too late for the period to be held against the one before. */
+  begins?: string | null;
   points?: [string, number | null][];
   mark?: string | null;
   from?: string | null;
@@ -138,12 +180,13 @@ export interface Tile {
   /** How many rows or bars the question or someone on this page asked for. */
   rows?: number | null;
   /** The answer's other numbers over the same dates. */
-  also?: { label: string; value: number; unit: string | null }[];
+  /** `when`, `first` and `own` where one of the two has months without the other: the figure over the months both have. */
+  also?: { label: string; value: number; unit: string | null; when?: string; first?: string; own?: number }[];
   /** What `form` is drawn from when it takes more than `points` and `bars`. */
   picture?: Picture | null;
   look?: ChartConfig | null;
   table?: Table | null;
-  problem: null | "empty" | "hidden" | "failed" | "deleted";
+  problem: null | "empty" | "few" | "hidden" | "failed" | "deleted";
   trust: Trust | null;
 }
 
@@ -166,18 +209,33 @@ export interface Dashboard {
   title: string;
   /** Questions havn suggested asking next. */
   suggestions: string[];
+  /** Names that stand for more than one number on it. */
+  names?: OneName[];
+  /** The sources with invented data it is made of. */
+  samples?: string[];
+  /** How many things this person can take back, and do again. */
+  steps?: { undo: number; redo: number };
+  /** The tiles lie in another way here than in the engineer view. */
+  own_places?: boolean;
+  /** Colours somebody has mixed for a tile here, to choose again. */
+  own_colours?: string[];
+  theme?: Theme | null;
+  /** The first and the last day it is on the front page instead of the usual one. */
+  front_dates?: [string, string] | null;
+  /** The period of the dashboard itself, whatever this reader has chosen. */
+  usual_period?: string;
   period: Period;
   tiles: Tile[];
   /** The front page shows this one. */
   front: boolean;
   refresh: Refresh;
-  can: { change: boolean; ask: boolean; refresh: boolean };
+  can: { change: boolean; ask: boolean; refresh: boolean; share?: boolean };
 }
 
 const send = (method: string, data?: unknown) => ({
   method,
   ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-  accept: [400, 403, 404],
+  accept: [400, 403, 404, 409],
 });
 const at = (id: string) => `/simple/dashboards/${encodeURIComponent(id)}`;
 const tileAt = (id: string, tile: string) => `${at(id)}/tiles/${encodeURIComponent(tile)}`;
@@ -188,22 +246,28 @@ export const dashboards = {
     request<Dashboard>(`${at(id)}?${new URLSearchParams({ ...(period ? { period } : {}), locale })}`, { accept: [403, 404] }),
   create: (title: string, answer: string | null, locale: Locale) =>
     request<DashboardCard>(`/simple/dashboards?locale=${locale}`, send("POST", { title, answer })),
-  change: (id: string, data: { title?: string; order?: string[]; drop_suggestion?: string; front?: boolean }, locale: Locale) =>
+  change: (id: string, data: { title?: string; order?: string[]; drop_suggestion?: string; front?: boolean; as_engineer?: boolean; front_dates?: string[]; period?: string; theme?: Theme }, locale: Locale) =>
     request<DashboardCard>(`${at(id)}?locale=${locale}`, send("PATCH", data)),
-  remove: (id: string) => request(at(id), send("DELETE")),
+  remove: (id: string, answers = false) => request(`${at(id)}${answers ? "?answers=true" : ""}`, send("DELETE")),
+  /** The titles of the answers that are on this dashboard only. */
+  onlyHere: (id: string) => request<{ answers: string[] }>(`${at(id)}/only-here`),
+  copy: (id: string, locale: Locale) => request<DashboardCard>(`${at(id)}/copy?locale=${locale}`, send("POST", {})),
+  takeOut: (id: string, locale: Locale) => request<DashboardCard>(`${at(id)}/take-out?locale=${locale}`, send("POST")),
   progress: (id: string) => request<Refresh>(`${at(id)}/refresh`),
   refresh: (id: string) => request(`${at(id)}/refresh`, { method: "POST", accept: [409] }),
-  add: (id: string, tile: { answer: string; form?: string; step?: Grain | null; size?: Size; title?: string; at?: number }, locale: Locale) =>
+  add: (id: string, tile: { answer?: string; text?: string; picture?: string; form?: string; step?: Grain | null; size?: Size; title?: string; at?: number }, locale: Locale) =>
     request<DashboardCard & { added: string }>(`${at(id)}/tiles?locale=${locale}`, send("POST", tile)),
-  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; rows?: number; along?: number; rest?: "together" | "out" | ""; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
+  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; height?: Height; text?: string; rows?: number; along?: number; rest?: "together" | "out" | ""; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("PATCH", data)),
-  restoreTile: (id: string, tile: string, locale: Locale) =>
-    request<DashboardCard>(`${tileAt(id, tile)}/restore?locale=${locale}`, send("POST", {})),
+  back: (id: string, way: "undo" | "redo", locale: Locale) => request<DashboardCard>(`${at(id)}/${way}?locale=${locale}`, send("POST", {})),
   removeTile: (id: string, tile: string, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("DELETE")),
 };
 
 export const PERIODS = ["last12", "this_year", "last_year", "all"] as const;
+/** Named by where today is; engine/dashboards/windows.py says their dates. */
+export const DAYS = ["today", "yesterday", "this_week", "last_week", "last7"] as const;
+export const ROLLING = [...DAYS, "this_month", "last_month"] as const;
 
 /** What a dashboard read in one period is kept under, on every page that shows it. */
 export const dashboardKey = (id: string, period: string | null, locale: Locale) => `dashboard\n${id}\n${period ?? ""}\n${locale}`;

@@ -105,6 +105,20 @@ Impact analysis for silver.customers
     gold.email_analytics -> gold.marketing_segments
 ```
 
+Below it stands who sees the change: the dashboards, reports, saved answers,
+metrics, exports and notebooks that read the model, or one made from it.
+
+```
+  Used by 1 dashboard, 1 metric:
+    dashboard: Management report  through gold.customer_summary
+    metric: customers
+```
+
+The model's own page in the editor has the same list under **Used by**, and so
+have the DAG, Diff and Ship pages, and the question before a model is deleted.
+What reads the warehouse from outside, such as Power BI, is not known to havn
+unless it is declared in `exposures.yml` ([Sources](sources.md#exposures)).
+
 JSON output:
 
 ```bash

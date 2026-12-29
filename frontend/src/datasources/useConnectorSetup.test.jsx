@@ -40,4 +40,14 @@ describe("useConnectorSetup", () => {
     expect(setup.mock.calls.map((c) => c.at(-1))).toEqual([false, true]);
     expect(props.setView).toHaveBeenLastCalledWith("home");
   });
+
+  it("sends an emptied schedule as none, so the connector's own does not come back", async () => {
+    const setup = vi.spyOn(api, "setupConnector").mockResolvedValue(done);
+    const { result } = start();
+    act(() => result.current.startSetup({ ...CSV, default_schedule: "0 6 * * *" }));
+    expect(result.current.schedule).toBe("0 6 * * *");
+    act(() => result.current.setSchedule(""));
+    await act(() => result.current.doSetup());
+    expect(setup.mock.calls[0][5]).toBe("");
+  });
 });

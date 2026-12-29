@@ -1,3 +1,4 @@
+import {  } from "../plural";
 import { STATUS_META as LIVE_STATUS, fmtLag } from "../LivePanel";
 import { NODE_W, NODE_H } from "./layout";
 
@@ -13,6 +14,21 @@ export function fitLabel(ctx, text, maxWidth) {
     keep -= 1;
   }
   return `${text.slice(0, 1)}\u2026`;
+}
+
+/** The lines of a name in a box: folded after "_", "." or "-" but not before the file ending, at most `most` of them, the last one cut when it still does not fit. */
+export function foldLabel(ctx, text, maxWidth, most = 2) {
+  const lines = [];
+  let rest = text || "";
+  while (rest && lines.length < most - 1 && ctx.measureText(rest).width > maxWidth) {
+    const parts = rest.split(/(?<=[_-])(?=.)|(?<=\.)(?=.)(?!\w{1,5}$)/);
+    let line = "";
+    while (parts.length > 1 && ctx.measureText(line + parts[0]).width <= maxWidth) line += parts.shift();
+    if (!line) break;
+    lines.push(line);
+    rest = parts.join("");
+  }
+  return rest ? [...lines, fitLabel(ctx, rest, maxWidth)] : lines;
 }
 import { SCHEMA_COLORS } from "./colors";
 import { formatRowDelta } from "./rowDelta";
@@ -227,7 +243,7 @@ export function drawDag({
     ctx.font = `600 11px ${fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(fitLabel(ctx, n.label, NODE_W - 20), pos.x + NODE_W / 2, pos.y + 16);
+    foldLabel(ctx, n.label, NODE_W - 28).forEach((line, i) => ctx.fillText(line, pos.x + NODE_W / 2, pos.y + 16 + i * 14));
 
     // Rewind mode: show row count + delta
     if (rewindMode && snap) {
@@ -235,7 +251,7 @@ export function drawDag({
       ctx.fillStyle = getCV("--havn-text-secondary") || "#8b949e";
       ctx.font = `500 10px ${monoFamily}`;
       ctx.textAlign = "center";
-      ctx.fillText(`${rowStr} rows`, pos.x + NODE_W / 2, pos.y + NODE_H - 14, NODE_W - 16);
+      ctx.fillText(`${rowStr} ${rowStr === "1" ? "row" : "rows"}`, pos.x + NODE_W / 2, pos.y + NODE_H - 14, NODE_W - 16);
 
       // Delta from previous run
       const delta = formatRowDelta(snap.row_count, prevSnap?.row_count);

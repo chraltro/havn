@@ -26,7 +26,7 @@ export const styles = {
   // Header right side
   headerRight: { display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 },
   userInfo: { display: "flex", alignItems: "center", gap: "6px", marginLeft: "4px" },
-  userName: { fontSize: "11.5px", color: "var(--havn-text-secondary)", fontWeight: 500 },
+  userName: { background: "none", border: "none", padding: "2px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: "11.5px", color: "var(--havn-text-secondary)", fontWeight: 500 },
   userRole: { fontSize: "10px", color: "var(--havn-text-secondary)", background: "var(--havn-btn-bg)", padding: "2px 8px", borderRadius: "10px", fontWeight: 500, textTransform: "capitalize" },
   logoutBtn: { padding: "3px 8px", background: "none", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px" },
 
@@ -68,6 +68,12 @@ export const styles = {
     background: "none", border: "none", padding: 0, cursor: "pointer",
     textDecoration: "underline dotted", textUnderlineOffset: "3px",
   },
+  fileTabs: { display: "flex", alignItems: "stretch", overflowX: "auto", flexShrink: 0, background: "var(--havn-bg-secondary)", borderBottom: "1px solid var(--havn-border)" },
+  fileTab: { display: "flex", alignItems: "center", flexShrink: 0, borderRight: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)" },
+  fileTabActive: { background: "var(--havn-bg)", color: "var(--havn-text)" },
+  fileTabName: { padding: "5px 2px 5px 10px", background: "none", border: "none", color: "inherit", cursor: "pointer", fontSize: "11.5px", whiteSpace: "nowrap", fontFamily: "var(--havn-font-mono)" },
+  fileTabClose: { padding: "5px 8px 5px 4px", background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "13px", lineHeight: 1 },
+  fileTabOthers: { padding: "5px 10px", background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px", whiteSpace: "nowrap", flexShrink: 0 },
   modifiedDot: { color: "var(--havn-accent)", fontWeight: 700 },
 
   // Panel

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import { StatusError } from "../api";
+import { useAgain } from "../useAgain";
 import { peekEarly, same, seen, takeEarly } from "../seen";
 
-export type Failure = { kind: "missing" | "refused" | "failed"; message: string };
+export type Failure = { kind: "missing" | "refused" | "failed"; message: string; /** The server answered, and this is what it said. */ told?: boolean };
 
 /**
  * Load a page's data, and load it again without taking the old data off the screen.
@@ -72,7 +73,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], name?: () =>
     } catch (e) {
       if (mine !== run.current) return;
       const status = e instanceof StatusError ? e.status : 0;
-      setFailure({ kind: status === 404 ? "missing" : status === 403 ? "refused" : "failed", message: (e as Error).message });
+      setFailure({ kind: status === 404 ? "missing" : status === 403 ? "refused" : "failed", message: (e as Error).message, told: !!(e as { status?: number }).status });
     } finally {
       if (reading.current === mine) reading.current = 0;
     }
@@ -89,5 +90,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], name?: () =>
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
+  // Only the network, or a server on its way up: a page that is missing or refused stays so.
+  useAgain(failure?.kind === "failed" && !failure.told, reload);
   return { data, setData, failure, reload, interrupt };
 }

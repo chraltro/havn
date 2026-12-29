@@ -10,6 +10,8 @@ import typer
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, app, console
+from havn.clock import said
+from havn.console import plain
 
 _ProjectOpt = Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")]
 _EnvOpt = Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")]
@@ -124,7 +126,7 @@ def _print_answer(result: dict, *, show_sql: bool) -> None:
                 console.print(f"[bold]fresh[/bold]  {f['model']}: never built")
             else:
                 mark = "[yellow]stale[/yellow]" if f.get("is_stale") else "[green]fresh[/green]"
-                console.print(f"[bold]fresh[/bold]  {f['model']}: built {f['last_run_at']} "
+                console.print(f"[bold]fresh[/bold]  {f['model']}: built {said(f['last_run_at'])} "
                               f"({f['hours_since_run']}h ago) {mark}")
         if show_sql and result.get("sql"):
             console.print("\n[bold]SQL[/bold]")
@@ -203,7 +205,7 @@ def ask_cmd(
     _save_history(project_dir, history + [{"question": question, "spec": result.get("spec")}])
 
     if json_output:
-        print(json.dumps(result, indent=2, default=str))
+        plain(json.dumps(result, indent=2, default=str))
     else:
         _print_answer(result, show_sql=sql)
 
@@ -256,7 +258,7 @@ def _run_eval(project_dir: Path, env: str | None, patterns: list[str], json_outp
         report["load_errors"] = errors
 
     if json_output:
-        print(json.dumps(report, indent=2, default=str))
+        plain(json.dumps(report, indent=2, default=str))
     else:
         table = Table(title=f"ask eval ({report.get('provider', '')})")
         table.add_column("", width=4)
@@ -307,10 +309,18 @@ def changes_list(
 def _list_changes(project_dir: Path, show_all: bool) -> None:
     from havn.engine.changesets import list_change_sets
 
-    items = list_change_sets(project_dir, include_closed=show_all)
+    items = list_change_sets(project_dir, limit=200)
     if not items:
         console.print("[dim]No change sets.[/dim]")
         return
+    waiting = [cs for cs in items if cs.status not in ("applied", "discarded")]
+    if waiting and not show_all:
+        closed, items = len(items) - len(waiting), waiting
+    else:
+        # What an answer or a table was made with is looked up here long after it was applied.
+        closed = 0
+        if not waiting:
+            console.print("Nothing is waiting. These have been applied or discarded.")
     table = Table(title="Change sets")
     for col in ("Id", "Status", "Source", "Title", "Files", "Updated"):
         table.add_column(col)
@@ -320,6 +330,8 @@ def _list_changes(project_dir: Path, show_all: bool) -> None:
         table.add_row(cs.id, f"[{color}]{cs.status}[/{color}]", cs.source, cs.title,
                       str(len(cs.files)), cs.updated_at)
     console.print(table)
+    if closed:
+        console.print(f"[dim]{closed} more applied or discarded: havn changes list --all[/dim]")
 
 
 @changes_app.command("show")

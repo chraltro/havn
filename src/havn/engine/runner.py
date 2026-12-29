@@ -300,6 +300,15 @@ def _run_notebook_as_script(
     }
 
 
+def said(e: BaseException) -> str:
+    """What an exception says. ``assert`` and a bare ``raise`` say nothing and ``sys.exit(1)`` only a number,
+    and a failure without a reason was taken for no failure."""
+    text = str(e)
+    if isinstance(e, SystemExit) and (not text or text.lstrip("-").isdigit()):
+        return f"The script ended with exit code {text or 0}"
+    return text if text.strip() else type(e).__name__
+
+
 def _traceback_of(e: BaseException, script_path: Path) -> str:
     """The traceback from the script's own code on, with the project's files named from the project folder.
 
@@ -363,14 +372,22 @@ def run_script(
             them (see ``havn.engine.governance``). None -- CLI runs,
             scheduled jobs, the file watcher -- runs in-process as the
             system, which owns the warehouse file.
-        cancel: Set to stop the script (a cancelled pipeline run). The
+        cancel: Set to stop the script (a cancelled pipeline run); the
+            operation it is part of has one of its own (``run_origin``). The
             result's status is then ``"cancelled"``; see ``_run_supervised``.
             A governed child process is not stopped by it and runs to its end.
 
     Returns:
-        Dict with keys: script, status, duration_ms, log_output, error
+        Dict with keys: script, status, duration_ms, log_output, error,
+        and ``held`` with the new columns an ingest script brought that were
+        masked, when there are any; see ``havn.engine.holding``
     """
+    from havn.engine.holding import columns_before, hold_new, told
     from havn.engine.resource_manager import current_task, get_resource_manager
+    from havn.engine.run_origin import current
+
+    if cancel is None and (origin := current()) is not None:
+        cancel = origin.cancel
 
     # Never start a script on a connection a timed-out script still holds:
     # DuckDB connections are not thread-safe, so the two would race. Checked
@@ -396,8 +413,8 @@ def run_script(
         task = current_task()
         if task is not None:
             manager.register_cancel(task.task_id, conn.interrupt)
-        # Whoever may see the run may not be allowed to see the secrets it used.
-        return redact_result(_run_script_body(
+        before = columns_before(conn) if script_type == "ingest" else None
+        result = _run_script_body(
             conn,
             script_path,
             script_type=script_type,
@@ -407,7 +424,13 @@ def run_script(
             force=force,
             run_as=run_as,
             cancel=cancel,
-        ))
+        )
+        # A script that failed can have loaded some tables first; one still running holds the connection.
+        held = [] if orphaned_script(conn) else hold_new(conn, before)
+        if held:
+            result = {**result, "held": held, "log_output": f"{result.get('log_output') or ''}\n{told(held)}".lstrip()}
+        # Whoever may see the run may not be allowed to see the secrets it used.
+        return redact_result(result)
 
 
 def _project_dir_of(script_path: Path) -> Path | None:
@@ -424,20 +447,26 @@ def output_dir(script_path: Path, project_dir: Path | None) -> Path:
     return out
 
 
-def apart_viewer(run_as):
+def apart_viewer(run_as, script_type: str = "export"):
     """Who a script that asks to be kept apart (``# @havn: isolate=true``) reads as when nothing governs
-    the run: the person who started it, or the pipeline, seeing what the simple view's own pages show."""
+    the run: the person who started it, or the pipeline.
+
+    An export sees what the simple view's own pages show, so what is hidden from everybody there is in no file.
+    """
+    page = script_type == "export"
     from dataclasses import replace
 
     from havn.engine.governance import Viewer, viewer_from_user
 
     if run_as is None:
-        return Viewer(username="pipeline", role="admin", simple_view=True)
-    return replace(viewer_from_user(run_as), simple_view=True)
+        return Viewer(username="pipeline", role="admin", simple_view=True, on_page=page)
+    return replace(viewer_from_user(run_as), simple_view=True, on_page=page)
 
 
-def governed_viewer(conn, run_as, project_dir: Path | None):
+def governed_viewer(conn, run_as, project_dir: Path | None, *, page: bool = False):
     """The Viewer to govern a run for, or None for the in-process path.
+
+    ``page`` is for an export that is kept apart: see :func:`apart_viewer`.
 
     An administrator's own run is not governed for a mask made in the simple
     view, also on a server without accounts, where such a mask exempts nobody:
@@ -451,9 +480,12 @@ def governed_viewer(conn, run_as, project_dir: Path | None):
     from havn.engine.governance import is_governed, viewer_from_user
 
     viewer = viewer_from_user(run_as)
+    viewer = replace(viewer, on_page=False)
     if viewer.is_admin and not viewer.agent:
         viewer = replace(viewer, simple_view=True)
-    return viewer if is_governed(conn, viewer, project_dir) else None
+    if not is_governed(conn, viewer, project_dir):
+        return None
+    return replace(viewer, on_page=page and viewer.simple_view)
 
 
 def _run_script_body(
@@ -469,6 +501,13 @@ def _run_script_body(
 ) -> dict:
     """Inner implementation — unchanged script-execution logic."""
     ensure_meta_table(conn)
+
+    from havn.engine.no_python import is_no_python
+
+    if is_no_python(run_as):
+        msg = "This account cannot run Python. Somebody else can run the script, or a schedule."
+        console.print(f"  [red]fail[/red] [bold]{script_path.name}[/bold]: {msg}")
+        return {"script": script_path.name, "status": "error", "duration_ms": 0, "log_output": "", "error": msg}
 
     # --- Circuit breaker guard ---
     if use_circuit_breaker:
@@ -531,13 +570,13 @@ def _run_script_body(
     console.print(f"  [blue]run [/blue] {label}")
 
     project_dir = _project_dir_of(script_path)
-    viewer = governed_viewer(conn, run_as, project_dir)
+    apart = pragmas.get("isolate", "").lower() in ("true", "1", "yes")
+    viewer = governed_viewer(conn, run_as, project_dir, page=apart and script_type == "export")
     # Only a script that uses the folder gets one made for it.
     uses_out = script_type == "export" and re.search(r"\bout\b", _source_cache or "") is not None
     out = output_dir(script_path, project_dir) if uses_out else None
-    apart = pragmas.get("isolate", "").lower() in ("true", "1", "yes")
     if viewer is None and apart:
-        viewer = apart_viewer(run_as)
+        viewer = apart_viewer(run_as, script_type)
     if viewer is not None and script_path.suffix != ".dpnb":
         return _run_governed_py(
             conn, script_path, _source_cache or read_project_text(script_path), viewer,
@@ -588,11 +627,11 @@ def _run_script_body(
         if sup["error"] is not None:
             e = sup["error"]
             error_msg = _traceback_of(e, script_path)
-            log_run(conn, script_type, script_path.name, "error", duration_ms, error=str(e), log_output=error_msg, pipeline_run_id=pipeline_run_id)
-            console.print(f"  [red]fail[/red] {label}: {redact(str(e))}")
+            log_run(conn, script_type, script_path.name, "error", duration_ms, error=said(e), log_output=error_msg, pipeline_run_id=pipeline_run_id)
+            console.print(f"  [red]fail[/red] {label}: {redact(said(e))}")
             if use_circuit_breaker:
                 _get_circuit_breaker()._record_failure(script_path.name)
-            return {"script": script_path.name, "status": "error", "duration_ms": duration_ms, "log_output": error_msg, "error": str(e)}
+            return {"script": script_path.name, "status": "error", "duration_ms": duration_ms, "log_output": error_msg, "error": said(e)}
         result = sup["value"]
         duration_ms = result["duration_ms"]
         log_run(
@@ -632,7 +671,10 @@ def _run_script_body(
                 "__builtins__": __builtins__,
             }
             if script_type == "export":
+                from havn.engine.exports import company_name
+
                 namespace["preview"] = False
+                namespace["company"] = company_name(_project_dir_of(script_path))
                 if out is not None:
                     namespace["out"] = out
             try:
@@ -684,14 +726,14 @@ def _run_script_body(
 
         from havn.engine.deps import augment_import_error
         log_output = augment_import_error(log_output, e)
-        error_summary = augment_import_error(str(e), e)
+        error_summary = augment_import_error(said(e), e)
 
         log_run(conn, script_type, script_path.name, "error", duration_ms, error=error_summary, log_output=log_output, pipeline_run_id=pipeline_run_id)
         console.print(f"  [red]fail[/red] {label}: {redact(error_summary)}")
 
         if use_circuit_breaker:
             _get_circuit_breaker()._record_failure(script_path.name)
-        return {"script": script_path.name, "status": "error", "duration_ms": duration_ms, "log_output": log_output, "error": str(e)}
+        return {"script": script_path.name, "status": "error", "duration_ms": duration_ms, "log_output": log_output, "error": said(e)}
 
     duration_ms = int(sup["elapsed"] * 1000)
     log_output = stdout_capture.getvalue() + stderr_capture.getvalue()
@@ -830,6 +872,12 @@ def _extract_row_count(output: str) -> int:
     return total
 
 
+def scripts_in(folder: Path) -> list[Path]:
+    """The scripts a run of ``folder`` starts, in that order. One that begins with ``_`` is for the others to share."""
+    found = [*folder.glob("*.py"), *folder.glob("*.dpnb")]
+    return sorted((p for p in found if not p.name.startswith("_")), key=lambda p: p.name)
+
+
 def run_scripts_in_dir(
     conn: duckdb.DuckDBPyConnection,
     scripts_dir: Path,
@@ -856,9 +904,7 @@ def run_scripts_in_dir(
         console.print(f"[yellow]No {script_type}/ directory found[/yellow]")
         return []
 
-    py_scripts = list(scripts_dir.glob("*.py"))
-    nb_scripts = list(scripts_dir.glob("*.dpnb"))
-    scripts = sorted(py_scripts + nb_scripts, key=lambda p: p.name)
+    scripts = scripts_in(scripts_dir)
 
     if targets and targets != ["all"]:
         target_set = {t.removesuffix(".py").removesuffix(".dpnb") for t in targets}
@@ -870,8 +916,6 @@ def run_scripts_in_dir(
 
     results = []
     for script in scripts:
-        if script.name.startswith("_"):
-            continue
         result = run_script(conn, script, script_type, pipeline_run_id=pipeline_run_id, force=force,
                             run_as=run_as)
         results.append(result)
@@ -879,6 +923,8 @@ def run_scripts_in_dir(
         # every later script would be refused anyway, so stop here.
         if result.get("orphaned"):
             console.print(f"[red]Stopping: {script.name} is still running after its timeout[/red]")
+            break
+        if result["status"] == "cancelled":
             break
         # Stop on error for ingest (data integrity)
         if script_type == "ingest" and result["status"] == "error":

@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 import typer
 
 from havn.cli import _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
 from havn.textio import read_project_text
 
 
@@ -129,10 +130,26 @@ def _init_from_remote(name: str, directory: Optional[Path], url: str) -> None:
                 shutil.copy2(item, dest)
 
     console.print(f"[green]Project '{name}' created at {target} from {url}[/green]")
+    _start_history(target)
     readme = target / "README.md"
     if readme.exists():
         console.print()
         console.print(f"[dim]See {readme} for next steps.[/dim]")
+
+
+def _start_history(target: Path) -> None:
+    """Every project has its history from the first day. One inside a repository already has it."""
+    from havn.engine.git import is_git_repo, start_history
+
+    if is_git_repo(target):
+        return
+    done = start_history(target)
+    if done["success"] and not done["committed"]:
+        console.print("[yellow]A git repository is made, but nothing could be committed. Run havn checkpoint to see why.[/yellow]")
+    elif done["success"]:
+        console.print("[dim]Its history is kept with git from now on. The first commit is made.[/dim]")
+    else:
+        console.print(f"[yellow]No history is kept of changes to the project: {done['error']}.[/yellow]")
 
 
 def _init_target(name: str, directory: Optional[Path]) -> tuple[Path, str]:
@@ -308,32 +325,11 @@ def init(
 
     # Config files (both empty and sample projects)
     _write(target / ".env", ENV_TEMPLATE, encoding="utf-8")
-    from havn.engine.local_state import root_gitignore_lines
+    from havn.engine.local_state import complete_gitignore
 
-    gitignore_text = "\n".join([
-        # Every environment's warehouse (warehouse.duckdb, prod.duckdb, ...).
-        "*.duckdb", "*.duckdb.wal",
-        "__pycache__/", "*.pyc", ".venv/", ".env", ".havn-env", "output/", "_snapshots/",
-        *root_gitignore_lines(),
-        # Installed package sources are reproducible from havn_packages.lock,
-        # which IS committed. Only the checkout is ignored.
-        "havn_packages/",
-    ]) + "\n"
-    gitignore = target / ".gitignore"
-    if gitignore.exists():
-        # Kept, not overwritten (--force) -- but an existing .gitignore that
-        # lacks .env or *.duckdb would let secrets and the warehouse be
-        # committed, so the havn lines it is missing are appended.
-        existing_text = read_project_text(gitignore)
-        present = {line.strip() for line in existing_text.splitlines()}
-        missing = [line for line in gitignore_text.splitlines() if line not in present]
-        if missing:
-            sep = "\n" if existing_text and not existing_text.endswith("\n") else ""
-            with open(gitignore, "a", encoding="utf-8", newline="\n") as f:
-                f.write(sep + "# Added by havn init\n" + "\n".join(missing) + "\n")
-            console.print(f"[yellow]Added {len(missing)} havn line(s) to the existing .gitignore[/yellow]")
-    else:
-        _write(gitignore, gitignore_text, encoding="utf-8")
+    added = complete_gitignore(target)
+    if added:
+        console.print(f"[yellow]Added {added} havn line(s) to the existing .gitignore[/yellow]")
     # .havn/ holds shareable PR state. .havn/prs/ travels with the repo (commit
     # the JSON files there to share PRs with collaborators); .havn/pr-build/ is
     # a transient worktree directory and is gitignored above.
@@ -365,6 +361,7 @@ def init(
     console.print(f"[green]Project '{escape(name)}' created at {escape(str(target))}[/green]")
     if skipped:
         console.print(f"[yellow]Kept {len(skipped)} existing file(s):[/yellow] " + ", ".join(skipped))
+    _start_history(target)
     console.print()
     console.print("Structure:")
     for d in dirs:
@@ -474,6 +471,7 @@ def _job_errors(project_dir: Path, models: list) -> list[str]:
 
 
 @app.command()
+@through_server()
 def validate(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
     bind: Annotated[Optional[bool], typer.Option("--bind/--no-bind", help="Resolve model SQL through the DuckDB binder (default: on when a warehouse exists)")] = None,
@@ -700,6 +698,7 @@ def validate(
 
 
 @app.command()
+@through_server()
 def status(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -947,6 +946,7 @@ def _generate_commit_message(staged_files: list[str]) -> str:
 
 
 @app.command()
+@through_server()
 def context(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -1079,7 +1079,6 @@ def _backup_via_server(
     Exits with status 1, saying what to do, when that is not possible.
     """
     import json
-    import os
     import urllib.error
     import urllib.request
 
@@ -1087,8 +1086,8 @@ def _backup_via_server(
 
     from havn.cli.query import _pid_alive
     from havn.engine.backup import BackupError, move_backup
+    from havn.engine import server_client
     from havn.engine.server_client import error_message
-    from havn.textio import read_project_text
 
     def fail(message: str) -> typer.Exit:
         console.print(f"[red]Backup failed:[/red] {escape(message)}", soft_wrap=True)
@@ -1105,14 +1104,11 @@ def _backup_via_server(
     if pid is not None and not _pid_alive(int(pid)):
         raise fail(str(locked))
 
-    headers = {"Content-Type": "application/json"}
-    token = os.environ.get("HAVN_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    elif info.get("auth"):
+    headers = server_client.headers(project_dir)
+    if "Authorization" not in headers and info.get("auth"):
         raise fail(
-            "havn serve is running with authentication and has the warehouse open. Set HAVN_TOKEN "
-            "to an API token of an editor or admin so it can take the backup, or stop it and retry."
+            "havn serve is running with authentication and has the warehouse open. Run this as the user who "
+            "started it, set HAVN_TOKEN to an API token of an editor or admin, or stop the server and retry."
         )
     # The server answers on loopback when it listens on every address.
     if host in ("0.0.0.0", "::", ""):
@@ -1175,7 +1171,7 @@ def backup(
     _backups/manifest.json with those counts and a SHA-256 checksum.
 
     A running havn serve has the warehouse open, so it takes the backup itself
-    (set HAVN_TOKEN when it runs with --auth). When no consistent backup can
+    (somebody else than the user who runs it sets HAVN_TOKEN). When no consistent backup can
     be made, the command says why and exits with status 1.
     """
     from rich.markup import escape

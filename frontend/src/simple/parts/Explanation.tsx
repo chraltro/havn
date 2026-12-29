@@ -3,18 +3,58 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import { when } from "../format";
 import type { Explanation as Text } from "../types";
+import Button from "./Button";
 
 export const EXPLAIN_POLL_MS = 1500;
 
+/** The sentence under the number, written by whoever is on the page. */
+export interface OwnWords {
+  open: boolean;
+  set: (open: boolean) => void;
+  /** Empty words are the page's own sentence again. */
+  save: (text: string) => Promise<void>;
+}
+
+function Words({ start, own }: { start: string; own: OwnWords }) {
+  const { t } = useCopy();
+  const [text, setText] = useState(start);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await own.save(text.trim());
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="sv-field sv-writing">
+      <textarea aria-label={t("explain.edit")} rows={3} maxLength={2000} autoFocus value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+      <p className="sv-small sv-hint">{t("explain.edit_help")}</p>
+      <div className="sv-draft-choice">
+        <Button small disabled={busy} onClick={save}>
+          {t("explain.edit_save")}
+        </Button>
+        <Button small kind="quiet" disabled={busy} onClick={() => own.set(false)}>
+          {t("action.cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** What the numbers say: the language model's text, or `fallback`, the page's own sentence. */
-export default function Explanation({ text, fallback, writing, onWrite }: {
+export default function Explanation({ text, fallback, writing, onWrite, own }: {
   text?: Text | null;
   fallback: ReactNode;
   writing?: boolean;
   /** Given when the text can be written, or written again. */
   onWrite?: () => void;
+  /** Given to someone who may write it themselves. */
+  own?: OwnWords;
 }) {
   const { locale, t } = useCopy();
+  if (own?.open) return <Words start={text?.text ?? (typeof fallback === "string" ? fallback : "")} own={own} />;
   return (
     <>
       <p className="sv-cap">{text ? text.text : fallback}</p>
@@ -23,7 +63,14 @@ export default function Explanation({ text, fallback, writing, onWrite }: {
           {writing ? (
             t("explain.writing")
           ) : text ? (
-            t("explain.by", { who: text.by ?? t("explain.model"), when: when(locale, text.written_at) })
+            <>
+              {text.own ? t("explain.own", { who: text.by ?? "", when: when(locale, text.written_at) }).replace(/ {2,}/, " ") : t("explain.by", { who: text.by ?? t("explain.model"), when: when(locale, text.written_at) })}{" "}
+              {own && (
+                <button type="button" className="sv-textlink sv-noprint" onClick={() => own.set(true)}>
+                  {t("explain.edit")}
+                </button>
+              )}
+            </>
           ) : (
             <button type="button" className="sv-textlink" onClick={() => onWrite!()}>
               {t("explain.write")}

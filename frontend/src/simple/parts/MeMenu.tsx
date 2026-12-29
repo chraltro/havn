@@ -1,0 +1,64 @@
+import { useId, useState } from "react";
+import { useAuth } from "../../AuthContext";
+import { useCopy, useEngineerLink } from "../context";
+import { chooseLook, useHighContrast, useLook } from "../look";
+import { navigate } from "../route";
+import Link from "./Link";
+import { useMenu } from "./useMenu";
+
+const MAY = { viewer: "see", editor: "ask", admin: "connect" } as const;
+
+/** Who is signed in and what they may do, their settings and the way out. In the top right corner of every page. */
+export default function MeMenu() {
+  const { t } = useCopy();
+  const { authEnabled, currentUser, handleLogout } = useAuth();
+  const engineer = useEngineerLink();
+  const dark = useLook() === "dark";
+  const contrast = useHighContrast();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const { box, onKeyDown } = useMenu(open, setOpen);
+  const me = authEnabled ? currentUser : null;
+  const name = me ? me.display_name || me.username : t("nav.menu");
+  const [first, ...rest] = name.split(" ");
+  const may = me && MAY[me.role as keyof typeof MAY];
+  const signOut = () => {
+    navigate("/simple", { replace: true });
+    handleLogout();
+  };
+  return (
+    <span className="sv-menu sv-more sv-me" ref={box} onKeyDown={onKeyDown}>
+      <button type="button" aria-label={name} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+        {first}
+        {!!rest.length && <span className="sv-me-rest"> {rest.join(" ")}</span>}
+      </button>
+      {open && (
+        <span className="sv-menu-list" role="menu" id={id} aria-label={name}>
+          {may && (
+            <span className="sv-menu-said" role="presentation">
+              {t(`settings.can_${may}`)}
+            </span>
+          )}
+          <Link role="menuitem" href="/simple/settings" onClick={() => setOpen(false)}>
+            {t("settings.title")}
+          </Link>
+          {!contrast && (
+            <button type="button" role="menuitem" onClick={() => chooseLook(dark ? "light" : "dark")}>
+              {t(dark ? "look.to_light" : "look.to_dark")}
+            </button>
+          )}
+          {engineer && (
+            <Link role="menuitem" href="/">
+              {t("nav.engineer")}
+            </Link>
+          )}
+          {me && (
+            <button type="button" role="menuitem" className="sv-menu-new" onClick={signOut}>
+              {t("nav.sign_out")}
+            </button>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}

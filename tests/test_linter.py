@@ -198,3 +198,99 @@ def test_cli_lint_fix_refuses_inside_havn_packages(tmp_path):
     said = " ".join(result.output.split())
     assert "havn_packages" in said.replace(" ", "")
     assert "packagesinstall" in said.replace(" ", "")
+
+
+def test_what_a_fix_would_change_is_shown_and_not_written(project):
+    from havn.lint.linter import lint_fixes
+
+    _, transform_dir, sql_file = project
+    sql_file.write_text("@config materialized=table, schema=gold\n\nSELECT DISTINCT(a) FROM bronze.t WHERE a = NULL\n")
+    before = sql_file.read_text()
+    changes = lint_fixes(transform_dir)
+    assert sql_file.read_text() == before
+    assert [c["path"] for c in changes] == ["transform/gold/model.sql"] and changes[0]["before"] == before
+    lint(transform_dir, fix=True)
+    assert sql_file.read_text() == changes[0]["after"] != before
+    assert lint_fixes(transform_dir) == []
+
+
+HAVN_WROTE = """\
+@config materialized=table, schema=gold
+@assert row_count > 0
+WITH a AS (
+  SELECT month, "Dato" FROM silver.b
+)
+SELECT
+  a.month,
+  CAST(a.dato AS DATE) AS dato
+FROM a
+LEFT JOIN silver.c c ON c.month = a.month
+ AND c.dato = a.dato"""
+
+
+@pytest.mark.parametrize("own_file", [True, False])
+def test_the_editor_and_the_terminal_give_a_file_the_same_marks(project, own_file):
+    """Capitals and layout were marked in the editor and called clean in the terminal."""
+    from havn.templates import SQLFLUFF_TEMPLATE
+
+    project_dir, transform_dir, sql_file = project
+    if own_file:
+        (project_dir / ".sqlfluff").write_text(SQLFLUFF_TEMPLATE)
+    sql_file.write_text(HAVN_WROTE + "\nWHERE a.dato = NULL AND a.dato > (select max(dato) from silver.c)\n")
+    _, in_terminal, _ = lint(transform_dir)
+    _, in_editor, _, _ = lint_file(sql_file, project_dir)
+    assert in_editor == in_terminal
+    assert "CV05" in {v["code"] for v in in_editor}
+    assert not {v["code"][:2] for v in in_editor} & {"LT", "CP"}
+
+
+def test_a_rule_the_project_asks_for_is_marked_in_both(project):
+    project_dir, transform_dir, sql_file = project
+    (project_dir / ".sqlfluff").write_text("[sqlfluff]\ndialect = duckdb\nrules = CP01\n")
+    sql_file.write_text("SELECT t.id from bronze.t AS t\n")
+    assert [v["code"] for v in lint(transform_dir)[1]] == ["CP01"]
+    assert [v["code"] for v in lint_file(sql_file, project_dir)[1]] == ["CP01"]
+
+
+def test_a_date_column_may_be_called_month(project):
+    project_dir, transform_dir, sql_file = project
+    sql_file.write_text("SELECT t.sold_at AS month, t.kind AS select_ FROM bronze.t AS t\n")
+    assert lint(transform_dir)[1] == []
+    (project_dir / ".sqlfluff").write_text(
+        "[sqlfluff]\ndialect = duckdb\n[sqlfluff:rules:references.keywords]\nignore_words = year\n")
+    assert [v["code"] for v in lint(transform_dir)[1]] == ["RF04"]
+
+
+def test_what_havn_writes_is_in_the_style_of_the_project(project):
+    from havn.lint.linter import _same_query, fixed_text, tidied
+    from havn.templates import SQLFLUFF_TEMPLATE
+
+    project_dir = project[0]
+    assert tidied(HAVN_WROTE, project_dir) == HAVN_WROTE
+    (project_dir / ".sqlfluff").write_text(SQLFLUFF_TEMPLATE)
+    after = tidied(HAVN_WROTE, project_dir)
+    assert after.startswith("@config materialized=table, schema=gold\n@assert row_count > 0\n")
+    assert "\n    a.month,\n" in after and "LEFT JOIN silver.c AS c" in after and after.endswith("\n")
+    assert tidied(after, project_dir) == after
+    assert not _same_query("SELECT 1 AS a", "SELECT 2 AS a")
+    assert tidied("SELECT (", project_dir) == "SELECT ("
+    # One rule at a time leaves the rest of the file alone.
+    assert fixed_text("SELECT  1 as a\n", project_dir, rules=["CP01"]) == "SELECT  1 AS a\n"
+
+
+def test_format_answers_with_text_and_writes_nothing(project, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import havn.server.app as server_app
+
+    project_dir, _, sql_file = project
+    (project_dir / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
+    monkeypatch.setattr(server_app, "PROJECT_DIR", project_dir)
+    monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
+    before = sorted(p.name for p in project_dir.rglob("*.sql"))
+    sent = "@config materialized=table\n\nSELECT  1 as a\n"
+    client = TestClient(server_app.app)
+    one = client.post("/api/format-sql", json={"sql": sent, "rules": ["CP01"]}).json()["formatted"]
+    assert one == "@config materialized=table\n\nSELECT  1 AS a\n"
+    assert "SELECT 1 AS a" in client.post("/api/format-sql", json={"sql": sent}).json()["formatted"]
+    assert sorted(p.name for p in project_dir.rglob("*.sql")) == before and sql_file.read_text() == MODEL_SQL

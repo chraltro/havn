@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import PageLimit, _get_project_dir, _require_permission
+from havn.server.deps import PageLimit, _get_auth_enabled, _get_project_dir, _require_permission
 
 router = APIRouter()
 logger = logging.getLogger("havn.server")
@@ -26,6 +26,10 @@ class UnstageRequest(BaseModel):
 
 class CommitRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=5000)
+
+
+class UndoRequest(BaseModel):
+    commit: str = Field(..., min_length=4, max_length=64)
 
 
 class PullRequest(BaseModel):
@@ -104,14 +108,48 @@ def get_git_log(request: Request, limit: PageLimit = 20) -> list[dict]:
 
 @router.get("/api/git/diff")
 def get_git_diff(request: Request, file: str | None = None, staged: bool = False) -> dict:
-    """Get diff text."""
-    _require_permission(request, "read")
-    from havn.engine.git import git_diff, is_git_repo
+    """The lines that were changed, in one file or in all of them; a new file is all new lines."""
+    user = _require_permission(request, "read")
+    from havn.engine.git import is_git_repo
+    from havn.engine.git_changes import file_change, read_changes
+    from havn.server.routes.files import kept_from
 
     project_dir = _get_project_dir()
     if not is_git_repo(project_dir):
-        return {"diff": ""}
-    return {"diff": git_diff(project_dir, file=file, staged=staged)}
+        return {"diff": "", "files": []}
+    withheld = kept_from(user, project_dir)
+    if file is not None:
+        change = file_change(project_dir, file, staged=staged, withheld=withheld)
+        files = [change] if change else []
+    else:
+        files = read_changes(project_dir, "diff", *(["--cached"] if staged else []), withheld=withheld)
+    return {"diff": "".join(f"--- {f['old_path'] or f['path']}\n+++ {f['path']}\n{f['patch']}" for f in files), "files": files}
+
+
+@router.get("/api/git/commits/{commit}")
+def get_git_commit(commit: str, request: Request) -> dict:
+    """One commit: its message, who made it, and the lines it changed."""
+    user = _require_permission(request, "read")
+    from havn.engine.git_changes import commit_changes
+    from havn.server.routes.files import kept_from
+
+    project_dir = _get_project_dir()
+    found = commit_changes(project_dir, commit, withheld=kept_from(user, project_dir))
+    if found is None:
+        raise HTTPException(404, "There is no such commit")
+    return found
+
+
+@router.post("/api/git/undo")
+def post_git_undo(request: Request, req: UndoRequest) -> dict:
+    """Take a commit back with a new commit, in the name of the person who is signed in."""
+    user = _require_permission(request, "write")
+    from havn.engine.git_changes import undo_commit
+
+    done = undo_commit(_get_project_dir(), req.commit, author=_author(user))
+    if not done["success"]:
+        raise HTTPException(400, done["error"])
+    return done
 
 
 @router.get("/api/git/branches")
@@ -159,12 +197,14 @@ class InitRequest(BaseModel):
 
 @router.post("/api/git/init")
 def post_git_init(request: Request, req: InitRequest) -> dict:
-    """Initialize a new git repository in the project directory."""
-    _require_permission(request, "write")
-    from havn.engine.git import git_init
+    """Make the project a git repository and commit what is in it.
 
-    project_dir = _get_project_dir()
-    result = git_init(project_dir, initial_branch=req.initial_branch)
+    Secrets, warehouses and the ``data/`` folder are left out of the commit.
+    """
+    user = _require_permission(request, "write")
+    from havn.engine.git import start_history
+
+    result = start_history(_get_project_dir(), author=_author(user), initial_branch=req.initial_branch)
     if not result.get("success"):
         raise HTTPException(400, result.get("error", "git init failed"))
     return result
@@ -200,16 +240,21 @@ def post_git_unstage(request: Request, req: UnstageRequest) -> dict:
     return {"status": "unstaged", "files": req.files}
 
 
+def _author(user: dict) -> str | None:
+    """The name a commit gets; None when sign-in is off, and git's own identity is the person's."""
+    return (user.get("display_name") or user.get("username")) if _get_auth_enabled() else None
+
+
 @router.post("/api/git/commit")
 def post_git_commit(request: Request, req: CommitRequest) -> dict:
-    """Create a commit."""
-    _require_permission(request, "write")
+    """Create a commit, in the name of the person who is signed in."""
+    user = _require_permission(request, "write")
     from havn.engine.git import git_commit, is_git_repo
 
     project_dir = _get_project_dir()
     if not is_git_repo(project_dir):
         raise HTTPException(400, "Not a git repository")
-    result = git_commit(project_dir, req.message)
+    result = git_commit(project_dir, req.message, author=_author(user))
     if result is None:
         raise HTTPException(500, "Failed to create commit. Are there staged changes?")
     return result
@@ -218,13 +263,13 @@ def post_git_commit(request: Request, req: CommitRequest) -> dict:
 @router.post("/api/git/pull")
 def post_git_pull(request: Request, req: PullRequest) -> dict:
     """Pull from remote."""
-    _require_permission(request, "write")
+    user = _require_permission(request, "write")
     from havn.engine.git import git_pull, is_git_repo
 
     project_dir = _get_project_dir()
     if not is_git_repo(project_dir):
         raise HTTPException(400, "Not a git repository")
-    return git_pull(project_dir, remote=req.remote, branch=req.branch)
+    return git_pull(project_dir, remote=req.remote, branch=req.branch, author=_author(user))
 
 
 @router.post("/api/git/push")

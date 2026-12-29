@@ -24,17 +24,19 @@ plan:
   steps:
     nb:
       - Finner fakturaer med utestående beløp og legger til kundenavn.
-      - Summerer utestående beløp per kunde.
+      - Summerer utestående beløp per kunde, og hvor mye av det som er forfalt.
       - Sammenligner totalen med summen av utestående på alle fakturaer.
     en:
       - Finds invoices with an amount outstanding and adds customer names.
-      - Adds up the amount outstanding per customer.
+      - Adds up the amount outstanding per customer, and how much of it is overdue.
       - Compares the total with the sum outstanding over all invoices.
   assumptions:
     nb:
       - Utestående er beløpet regnskapssystemet oppgir som ubetalt, med mva.
+      - Forfalt måles på den siste fakturadatoen i dataene.
     en:
       - Outstanding is the amount the accounting system reports as unpaid, including VAT.
+      - Overdue is measured on the latest invoice date in the data.
   files:
     - path: transform/silver/open_invoices.sql
       content: |
@@ -59,6 +61,7 @@ plan:
         @config materialized=table, schema=gold
         @description Unpaid amount per customer over invoices that are not settled
         @col outstanding: Sum of the unpaid amounts including VAT
+        @col overdue: The part of outstanding that fell due before the latest invoice date in the data
         @col open_invoices: Number of invoices with an amount outstanding
         @col oldest_due_date: Earliest due date among them
         @assert row_count > 0
@@ -68,6 +71,8 @@ plan:
             customer_id,
             customer_name,
             SUM(amount_outstanding) AS outstanding,
+            SUM(CASE WHEN due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
+                THEN amount_outstanding ELSE 0 END) AS overdue,
             COUNT(*) AS open_invoices,
             MIN(due_date) AS oldest_due_date
         FROM silver.open_invoices
@@ -80,10 +85,18 @@ plan:
             model: gold.outstanding_by_customer
             measure: SUM(outstanding)
             dimensions: [customer_name]
+          - name: outstanding_overdue
+            description: The part of the unpaid amount that is past its due date, including VAT
+            model: gold.outstanding_by_customer
+            measure: SUM(overdue)
+            dimensions: [customer_name]
   answer:
     slug: outstanding-per-customer
-    spec: {metrics: [outstanding], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [outstanding desc], limit: 5000}
+    spec: {metrics: [outstanding, outstanding_overdue], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [outstanding desc], limit: 5000}
     chart: {type: bar, x: customer_name, y: outstanding, series: null}
+    labels:
+      nb: {customer_name: Kunde, outstanding: Utestående, outstanding_overdue: Herav forfalt, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, amount_outstanding: Utestående}
+      en: {customer_name: Customer, outstanding: Outstanding, outstanding_overdue: Of which overdue, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, amount_outstanding: Outstanding}
   drill:
     sql: >-
       SELECT invoice_number, invoice_date, due_date, customer_name, amount_outstanding
@@ -93,6 +106,14 @@ plan:
     params: [customer_name]
     measure_column: amount_outstanding
     aggregate: sum
+    also:
+      - metric: outstanding_overdue
+        sql: >-
+          SELECT CASE WHEN due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
+          THEN amount_outstanding ELSE 0 END AS part
+          FROM silver.open_invoices WHERE customer_name IS NOT DISTINCT FROM $customer_name
+        measure_column: part
+        aggregate: sum
   controls:
     - id: invoices_outstanding
       label:
@@ -100,3 +121,13 @@ plan:
         en: Outstanding over all invoices
       sql: SELECT SUM(amount_outstanding) AS value FROM bronze.acc_invoice
       strict: true
+    - id: invoices_outstanding_overdue
+      label:
+        nb: Forfalte beløp på alle fakturaer
+        en: Overdue amounts over all invoices
+      sql: >-
+        SELECT SUM(CASE WHEN due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
+        THEN amount_outstanding ELSE 0 END) AS value FROM bronze.acc_invoice
+      metric: outstanding_overdue
+      strict: true
+      may_be_zero: true

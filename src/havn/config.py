@@ -107,6 +107,8 @@ class StreamConfig(BaseModel):
     overlap: Any = None   # "skip" | "queue"
     catchup: Any = None   # bool
     timezone: Any = None  # IANA name, or "local"
+    # Unit tests before a model is built; None = `quality.unit_tests_before_build`.
+    unit_tests: bool | None = None
 
 
 SCHEDULER_OVERLAP_POLICIES = ("skip", "queue")
@@ -182,6 +184,16 @@ def _parse_server(raw: Any) -> ServerConfig:
             public_port=_port(pg.get("public_port"), "server.postgres.public_port"),
         ),
     )
+
+
+class BackupConfig(BaseModel):
+    """``backup:`` in project.yml: the copy ``havn serve`` takes of the warehouse each night."""
+    model_config = ConfigDict(extra="ignore")
+
+    nightly: bool = True
+    at: str = Field("03:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    #: Nightly ones to keep. Backups somebody took themselves are not counted, and not removed.
+    keep: int = Field(7, ge=1, le=365)
 
 
 class SchedulerConfig(BaseModel):
@@ -291,6 +303,9 @@ class QualityConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     anomaly_detection: AnomalyDetectionConfig = Field(default_factory=AnomalyDetectionConfig)
+    # Run a model's unit tests before it is built; one that fails holds back the model and what is
+    # below it. A job, a stream and `havn transform` can each say otherwise.
+    unit_tests_before_build: bool = True
 
 
 class AlertsConfig(BaseModel):
@@ -781,11 +796,14 @@ class ProjectConfig(BaseModel):
     name: str = "default"
     description: str = ""
     sample: bool = False
+    #: The currency of the amounts, such as NOK. None: the one of the accounts, where they say.
+    currency: str | None = None
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     connections: dict[str, ConnectionConfig] = Field(default_factory=dict)
     streams: dict[str, StreamConfig] = Field(default_factory=dict)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
+    backup: BackupConfig = Field(default_factory=BackupConfig)
     lint: LintConfig = Field(default_factory=LintConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     quality: QualityConfig = Field(default_factory=QualityConfig)
@@ -835,6 +853,16 @@ def _mapping(value: Any, name: str) -> dict[str, Any]:
 
 def _text(value: Any, default: str) -> str:
     return default if value is None or isinstance(value, (list, dict)) else str(value)
+
+
+def _currency(value: Any) -> str | None:
+    code = str(value or "").strip().upper()
+    if not code:
+        return None
+    if not re.fullmatch(r"[A-Z]{3}", code):
+        logging.getLogger("havn.config").warning("project.yml: currency is %r. Write three letters, such as NOK", value)
+        return None
+    return code
 
 
 def _yaml_kind(value: Any) -> str:
@@ -1195,6 +1223,7 @@ def load_project(
             overlap=stream_raw.get("overlap"),
             catchup=stream_raw.get("catchup"),
             timezone=stream_raw.get("timezone"),
+            unit_tests=stream_raw.get("unit_tests"),
         )
 
     # Lint
@@ -1264,6 +1293,7 @@ def load_project(
             threshold=float(anomaly_raw.get("threshold", 2.0)),
             notify=anomaly_raw.get("notify", []),
         ),
+        unit_tests_before_build=quality_raw.get("unit_tests_before_build", True),
     )
 
     # Alerts
@@ -1367,11 +1397,13 @@ def load_project(
         name=_text(raw.get("name"), project_dir.name),
         description=_text(raw.get("description"), ""),
         sample=bool(raw.get("sample", False)),
+        currency=_currency(raw.get("currency")),
         database=database,
         connections=connections,
         streams=streams,
         scheduler=_parse_scheduler(raw.get("scheduler")),
         server=_parse_server(raw.get("server")),
+        backup=_parse_section(BackupConfig, raw.get("backup"), "backup"),
         lint=lint,
         alerts=alerts,
         quality=quality,

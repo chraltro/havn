@@ -775,7 +775,18 @@ def _needs_build(
         return True
     if model.materialized == "incremental" and _rerun_safe(model):
         return True
-    return _has_changed(conn, model) or _is_blocked(conn, model) or _inputs_newer(conn, model)
+    return (_has_changed(conn, model) or _is_gone(conn, model) or _is_blocked(conn, model)
+            or _inputs_newer(conn, model))
+
+
+def _is_gone(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
+    """Whether what the model built has been dropped since."""
+    if model.materialized == "ephemeral":
+        return False
+    return conn.execute(
+        "SELECT 1 FROM information_schema.tables WHERE table_catalog = current_database() "
+        "AND lower(table_schema) = lower(?) AND lower(table_name) = lower(?)", [model.schema, model.name],
+    ).fetchone() is None
 
 
 # Run types that load raw data into the warehouse outside the model DAG.
@@ -927,7 +938,7 @@ def _update_state(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     duration_ms: int,
-    row_count: int,
+    row_count: int | None,
 ) -> None:
     """Update the model state after a successful run.
 

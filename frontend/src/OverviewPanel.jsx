@@ -1,3 +1,4 @@
+import { noun } from "./plural";
 import React, { useState, useEffect } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
@@ -344,7 +345,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
                         {...clickable(openTarget, `Open ${run.target}`)}
                       >{run.target}</span>
                       <span style={st.runMeta}>
-                        {run.rows_affected > 0 && <span>{formatRows(run.rows_affected)} rows</span>}
+                        {run.rows_affected > 0 && <span>{formatRows(run.rows_affected)} {noun(run.rows_affected, "row")}</span>}
                         {run.duration_ms > 0 && <span>{run.duration_ms}ms</span>}
                       </span>
                       <span style={st.runTime}>{timeAgo(run.started_at)}</span>
@@ -385,7 +386,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
                       >{s.name}</button>
                       <span style={st.schemaStat}>{s.tables} table{s.tables !== 1 ? "s" : ""}</span>
                       {s.views > 0 && <span style={st.schemaStat}>{s.views} view{s.views !== 1 ? "s" : ""}</span>}
-                      <span style={st.schemaRows}>{formatRows(s.total_rows)} rows</span>
+                      <span style={st.schemaRows}>{formatRows(s.total_rows)} {noun(s.total_rows, "row")}</span>
                     </div>
                   ))}
                 </div>

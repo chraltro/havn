@@ -10,9 +10,12 @@ from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _exit_model_not_found, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.console import plain
 
 
 @app.command()
+@through_server()
 def diff(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Models to diff (e.g. gold.earthquake_summary)")] = None,
     target: Annotated[Optional[str], typer.Option("--target", "-t", help="Diff all models in a schema")] = None,
@@ -51,7 +54,7 @@ def diff(
                 console.print(f"[red]Snapshot '{snapshot}' not found.[/red]")
                 raise typer.Exit(1)
             if format == "json":
-                typer.echo(json_mod.dumps(snap_results, indent=2, default=str))
+                plain(json_mod.dumps(snap_results, indent=2, default=str))
             else:
                 _print_snapshot_diff(snap_results)
         finally:
@@ -79,7 +82,7 @@ def diff(
                 filter_targets.append(model_by_path[f])
         if not filter_targets:
             if format == "json":
-                typer.echo("[]")
+                plain("[]")
             else:
                 console.print(f"[green]No model SQL files changed vs {against}. Nothing to diff.[/green]")
             return
@@ -88,6 +91,14 @@ def diff(
     try:
         ensure_meta_table(conn)
         diff_targets = targets or filter_targets
+        below: set[str] = set()
+        if filter_targets and not targets:
+            from havn.engine.selectors import select_models
+            from havn.engine.transform import discover_all_models
+
+            reach = select_models([f"{m}+" for m in filter_targets], discover_all_models(project_dir, config), conn=conn).selected
+            below = set(reach) - set(filter_targets)
+            diff_targets = [*filter_targets, *sorted(below)]
         if targets:
             from havn.engine.transform import discover_all_models
 
@@ -109,17 +120,18 @@ def diff(
             project_config=config,
             full=full,
         )
+        results = [r for r in results if r.model not in below or _has_changes([r])]
 
         if not results:
             if format == "json":
-                typer.echo("[]")
+                plain("[]")
             else:
                 console.print("[yellow]No models found to diff.[/yellow]")
             return
 
         if format == "json":
             json_out = [_diff_result_to_dict(r) for r in results]
-            typer.echo(json_mod.dumps(json_out, indent=2, default=str))
+            plain(json_mod.dumps(json_out, indent=2, default=str))
         else:
             _print_diff_summary(results)
             # Detailed output for a single model; an error is only in the
@@ -145,7 +157,7 @@ def _has_changes(results) -> bool:
         if r.error:
             # Treat errors as changes — CI should investigate either way.
             return True
-        if r.is_new:
+        if r.is_new or r.old_inputs:
             return True
         if (r.added or 0) + (r.removed or 0) + (r.modified or 0) > 0:
             return True
@@ -165,6 +177,8 @@ def _diff_result_to_dict(r) -> dict:
         "total_after": r.total_after,
         "is_new": r.is_new,
         "error": r.error,
+        "because": r.because,
+        "old_inputs": r.old_inputs,
         "schema_changes": [
             {"column": sc.column, "change_type": sc.change_type,
              "old_type": sc.old_type, "new_type": sc.new_type}
@@ -173,11 +187,17 @@ def _diff_result_to_dict(r) -> dict:
         "sample_added": r.sample_added,
         "sample_removed": r.sample_removed,
         "sample_modified": r.sample_modified,
+        "sample_before": r.sample_before,
+        "primary_key": r.primary_key,
+        "changed_columns": r.changed_columns,
+        "key_problem": r.key_problem,
     }
 
 
 def _print_diff_summary(results) -> None:
     """Print a summary table of diff results."""
+    from havn.engine.diff_words import say_changed
+
     table = Table(title="Diff Summary")
     table.add_column("Model", style="bold", overflow="fold")
     table.add_column("Before", justify="right")
@@ -212,13 +232,24 @@ def _print_diff_summary(results) -> None:
                 parts.append(f"~{changes} col")
             schema_label = "[blue]" + ", ".join(parts) + "[/blue]"
 
-        table.add_row(r.model, before, after, added, removed, modified, schema_label)
+        name = f"{r.model}\n[dim]reads {', '.join(r.because)}[/dim]" if r.because else r.model
+        table.add_row(name, before, after, added, removed, modified, schema_label)
 
     console.print(table)
+    for r in results:
+        if r.changed_columns:
+            console.print(f"[bold]{r.model}[/bold] changed in {escape(say_changed(r.changed_columns))}")
+        if r.key_problem and (r.added or r.removed):
+            console.print(f"[yellow]{r.model}: {escape(r.key_problem)}, so a changed row counts as one removed and one added.[/yellow]")
+    stale = [r.model for r in results if r.old_inputs]
+    if stale:
+        console.print(f"[yellow]{', '.join(stale)} read a changed model from Python, and were compared with its rows as they are now.[/yellow]")
 
 
 def _print_diff_detail(r, show_rows: bool = False) -> None:
     """Print detailed diff output for a single model."""
+    from havn.engine.diff_words import before_and_after
+
     if r.error:
         console.print(f"\n[red]Error diffing {escape(r.model)}: {escape(r.error)}[/red]")
         return
@@ -242,7 +273,7 @@ def _print_diff_detail(r, show_rows: bool = False) -> None:
             _print_sample_table(r.sample_removed)
         if r.sample_modified:
             console.print(f"\n[yellow]Modified rows ({r.modified}):[/yellow]")
-            _print_sample_table(r.sample_modified)
+            _print_sample_table(before_and_after(r.sample_modified, r.sample_before))
 
 
 def _print_sample_table(rows: list[dict]) -> None:

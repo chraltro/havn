@@ -1,5 +1,9 @@
 import React from "react";
+import { FilePicker } from "./FilePicker";
+import { ScheduleSays } from "./ScheduleSays";
 import { st } from "./styles";
+
+export const READS = { spreadsheet: ".xlsx,.csv", csv: ".csv,.parquet,.pq,.json,.jsonl,.ndjson" };
 
 /** Steps of the connector setup wizard. Props are what useConnectorSetup returns. */
 export function ConnectorSetupWizard({
@@ -41,6 +45,9 @@ export function ConnectorSetupWizard({
                 placeholder={p.description}
               />
               {p.description && <span style={st.hint}>{p.description}</span>}
+              {p.param_type === "path" && (
+                <FilePicker accept={READS[selectedType.name]} onPicked={(path) => setConfigValues((now) => ({ ...now, [p.name]: path }))} />
+              )}
             </div>
           ))}
           <div style={st.formRow}>
@@ -124,7 +131,7 @@ export function ConnectorSetupWizard({
             <div style={st.summaryRow}><span style={st.summaryLabel}>Name</span><span style={st.mono}>{connectionName}</span></div>
             <div style={st.summaryRow}><span style={st.summaryLabel}>Schema</span><span style={st.mono}>{connTargetSchema}</span></div>
             <div style={st.summaryRow}><span style={st.summaryLabel}>Resources</span><span>{selectedResources.length || "auto-detect"}</span></div>
-            {schedule && <div style={st.summaryRow}><span style={st.summaryLabel}>Schedule</span><span style={st.mono}>{schedule}</span></div>}
+            <ScheduleSays schedule={schedule} schema={connTargetSchema} tables={selectedResources} />
           </div>
           <div style={st.actions}>
             <button onClick={doSetup} disabled={setting} style={st.btnPrimary}>

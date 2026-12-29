@@ -59,6 +59,48 @@ def get_branch(request: Request) -> dict:
     return branch_payload(_get_config())
 
 
+@router.get("/api/branch/numbers")
+def get_branch_numbers(request: Request) -> dict:
+    """Which branch the tables come from, and which of them the main branch would build otherwise."""
+    _require_permission(request, "read")
+    from havn.engine.branches import numbers_from
+    from havn.server.deps import _get_auth_enabled
+
+    config = _get_config()
+    conn = _cursor_or_memory()
+    try:
+        info = numbers_from(config, conn)
+    finally:
+        conn.close()
+    return {**info, "warehouse": config.database.path, "sign_in": _get_auth_enabled()}
+
+
+class BranchChoice(BaseModel):
+    enabled: bool
+
+
+@router.put("/api/branch/own-warehouse")
+def put_branch_choice(request: Request, req: BranchChoice) -> dict:
+    """Give each branch a warehouse of its own from now on, or keep one for all."""
+    _require_permission(request, "write")
+    from havn.engine.branches import choose
+    from havn.server.deps import _clear_config_cache, _get_project_dir, _switch_blocker, reset_shared_conn
+
+    blocker = _switch_blocker(1)
+    if blocker:
+        raise HTTPException(409, f"Wait until it is finished: {blocker}")
+    before = _get_config().database.path
+    try:
+        choose(_get_project_dir(), req.enabled)
+    except (OSError, ValueError) as e:
+        raise HTTPException(400, f"project.yml could not be changed: {e}") from e
+    _clear_config_cache()
+    config = _get_config()
+    if config.database.path != before:
+        reset_shared_conn()
+    return branch_payload(config)
+
+
 @router.get("/api/branch/status")
 def get_branch_status(request: Request) -> dict:
     """What is built on the branch, what is read from the base, what is stale."""
@@ -135,11 +177,12 @@ def post_branch_diff(
                 entry["sample_added"] = []
                 entry["sample_removed"] = []
                 entry["sample_modified"] = []
+                entry["sample_before"] = []
                 if entry.get("error"):
                     entry["error"] = DETAILS_KEPT_BACK
             entry["counts_withheld"] = uncounted(entry.get("model"))
             if entry["counts_withheld"]:
-                entry.update(before=None, after=None, added=None, removed=None, modified=None)
+                entry.update(before=None, after=None, added=None, removed=None, modified=None, changed_columns=[], key_problem=None)
     except (BranchError, DeferError) as e:
         raise HTTPException(400, str(e)) from e
     finally:

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { BACKOFF_MS, FIRST_POLL_MS, seedSession, useWizard } from "../useWizard";
+import { BACKOFF_MS, FIRST_POLL_MS, seedSession, TELL_EVERY_MS, useWizard } from "../useWizard";
 import type { Payload } from "../types";
 import { payload, serve } from "./helpers";
 
@@ -152,6 +152,45 @@ describe("useWizard", () => {
     await tick(1);
     expect(calls.length).toBe(3);
     expect(BACKOFF_MS).toEqual([2000, 5000]);
+  });
+
+  it("gets out without the network, and tells the server when it is back", async () => {
+    let down = true;
+    const calls = serve(() => (down ? new TypeError("Failed to fetch") : { body: review }));
+    const { result } = open(pending);
+    await tick(FIRST_POLL_MS);
+    expect(result.current).toMatchObject({ offline: true, left: false });
+    act(() => result.current.cancel());
+    expect(result.current).toMatchObject({ left: true, sending: false });
+    await tick(TELL_EVERY_MS);
+    down = false;
+    calls.length = 0;
+    await tick(TELL_EVERY_MS);
+    expect(calls.map((c) => c.at)).toContain(`POST /wizard/sessions/${id}/cancel`);
+    calls.length = 0;
+    await tick(TELL_EVERY_MS * 3);
+    expect(calls.filter((c) => c.at.endsWith("/cancel"))).toEqual([]);
+  });
+
+  it("gets out of a network that never answers", async () => {
+    vi.stubGlobal("fetch", (_: string, init: RequestInit) =>
+      new Promise((_ok, no) => init.signal?.addEventListener("abort", () => no(new DOMException("", "AbortError")))));
+    const { result } = open(pending);
+    act(() => result.current.cancel());
+    await tick(6_000);
+    expect(result.current.left).toBe(true);
+  });
+
+  it("asks at once when the network is back", async () => {
+    let down = true;
+    serve(() => (down ? new TypeError("Failed to fetch") : { body: review }));
+    const { result } = open(pending);
+    await tick(FIRST_POLL_MS);
+    down = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    await tick();
+    expect(result.current.offline).toBe(false);
+    expect(result.current.view?.step.id).toBe(review.step.id);
   });
 
   it("does not let a late poll bring back an older step", async () => {

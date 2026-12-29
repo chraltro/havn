@@ -12,7 +12,7 @@ A connector loads data from a database, a service or a file into the `landing` s
 | Google BigQuery | `bigquery` | Tables from BigQuery |
 | Amazon Redshift | `redshift` | Tables from Redshift |
 | Databricks | `databricks` | Tables from a Databricks SQL warehouse or Unity Catalog |
-| CSV / File Upload | `csv` | One CSV, Parquet or JSON file, from disk or a URL |
+| CSV, Parquet or JSON file | `csv` | One file, from the project's folder, elsewhere on the machine or a web address |
 | Spreadsheet | `spreadsheet` | One sheet of an `.xlsx` or CSV file, with Norwegian numbers and dates |
 | S3 / GCS | `s3_gcs` | CSV, Parquet or JSON files in an S3 or Google Cloud Storage bucket |
 | Google Sheets | `google_sheets` | One sheet of a public or shared spreadsheet |
@@ -33,11 +33,12 @@ A connector loads data from a database, a service or a file into the `landing` s
 
 Open **Data Sources** under **Data**. It offers three ways in:
 
-- **Upload file**: load one CSV, Parquet or JSON file once. You see the first rows before you import.
-- **Database Import**: copy one table once from PostgreSQL, MySQL or SQLite.
+- **Upload file**: load one Excel, CSV, Parquet or JSON file once. You see the first rows before you import. A column where every value is an amount written like `196 000,00` becomes numbers.
+- **Database Import**: copy one table once from PostgreSQL, MySQL or SQLite. Snowflake, BigQuery, Databricks and
+  Redshift stand in the same list and lead to their connector.
 - **Recurring Connector**: choose a connector, fill in its parameters, test the connection, pick the tables, and set a schedule.
 
-**Manage Connectors** lists the connectors you have, with buttons to sync, test, regenerate the script and remove.
+**Manage Connectors** lists the connectors you have, with the schedule and the next run of each. **Edit** changes the settings, such as a path, and the schedule. The connection is tested first, and the script is written again. When you have edited the script yourself, havn shows the lines that would be lost and saves nothing until you say so. **Regenerate** shows the same before it writes the script again. A password you leave empty stays as it is.
 
 ### On the Command Line
 
@@ -69,7 +70,7 @@ havn connect postgres --config ./postgres.json
 
 1. `ingest/connector_<name>.py`, an ordinary ingest script. You may edit it. **Regenerate** overwrites it.
 2. An entry under `connections:` in `project.yml`.
-3. A stream `sync-<name>` in `project.yml`, which runs the script and then builds every model. Most connectors have a default schedule, such as `0 6 * * *` for the databases; the scheduler has to be running for it to matter. See [Scheduler](scheduler.md).
+3. A stream `sync-<name>` in `project.yml`, which runs the script and then builds the models that read what it loaded, with everything built from them. Most connectors have a default schedule, such as `0 6 * * *` for the databases; the scheduler has to be running for it to matter. See [Scheduler](scheduler.md).
 4. Secrets in `.env`. A password, key or token is saved there under a name such as `PROD_POSTGRES_PASSWORD`, and `project.yml` and the script refer to that name.
 
 ## Managing Connectors
@@ -151,6 +152,7 @@ havn connect databricks --host adb-123.4.azuredatabricks.net --token dapi... \
 | `POST /api/connectors/setup` | execute | Set one up: also `connection_name`, `tables`, `target_schema`, `schedule` |
 | `POST /api/connectors/sync/{connection_name}` | execute | Run it now |
 | `POST /api/connectors/regenerate/{connection_name}` | execute | Write the script again |
+| `PUT /api/connectors/{connection_name}` | execute | Change settings or the schedule |
 | `DELETE /api/connectors/{connection_name}` | write | Remove it |
 
 For a one-time import, `POST /api/upload` takes a file as form data and saves it in `data/` in the project. `POST /api/import/preview-file` and `POST /api/import/file` then take its `file_path`, and the import also a `target_schema` and a `target_table`. `POST /api/import/from-connection` copies one table from a database: `connection_type`, `params`, `source_table`, `target_schema`, `target_table`.

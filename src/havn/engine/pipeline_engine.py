@@ -338,7 +338,7 @@ class _Run:
         try:
             with instrument_run(
                 main, project_dir=self.project_dir, pipeline_run_id=self.run_id,
-                kind=spec.operation, name=spec.name or None,
+                kind=spec.operation, name=spec.name or None, trigger=spec.job_trigger,
             ):
                 carry = ""  # the failures of an earlier step, which stop the later ones
                 first_error: str | None = None
@@ -396,7 +396,7 @@ class _Run:
         from havn.engine.database import log_run
         from havn.engine.prebuild_gate import run_prebuild_gate
         from havn.engine.transform.discovery import blocked_models
-        from havn.engine.transform.orchestration import _evaluate_deny_rules
+        from havn.engine.transform.orchestration import refused_models
 
         spec = self.spec
         tally = self.tally
@@ -437,13 +437,15 @@ class _Run:
         selected = {m.full_name for m in models}
         results: dict[str, str] = {}
         blocked: set[str] = (blocked_models(main) - selected) if models else set()
-        denied = _evaluate_deny_rules(models, self.project_dir) if (models and not carry) else {}
-        for name, reason in denied.items():
-            results[name] = "policy_denied"
+        refused = refused_models(
+            main, models, self.project_dir, unit_tests=spec.unit_tests,
+        ) if (models and not carry) else {}
+        for name, (status, reason) in refused.items():
+            results[name] = status
             blocked.add(name)
             try:
                 log_run(main, "transform", name, "error", 0, 0,
-                        error=f"policy_denied: {reason}", pipeline_run_id=self.run_id)
+                        error=reason, pipeline_run_id=self.run_id)
             except Exception:
                 pass
 
@@ -486,16 +488,17 @@ class _Run:
                 pipeline_run_id=self.run_id, run_profiles=self.run_profiles, echo=spec.echo,
             )
             error = outcome.error
-            if outcome.status == "policy_denied":
-                error = f"policy_denied: {denied.get(model.full_name, '')}".rstrip(": ")
+            if model.full_name in refused:
+                error = refused[model.full_name][1]
             return {"status": outcome.status, "duration_ms": outcome.duration_ms,
-                    "row_count": outcome.row_count, "error": error}
+                    "row_count": outcome.row_count, "error": error, "checks": outcome.checks(),
+                    "refused": model.full_name in refused}
 
         def retryable(res: dict) -> bool:
             # A script still running after its timeout owns its cursor;
             # running it again would race it. Assertion failures, stale
             # sources and denials come out the same on a second try.
-            return res.get("status") == "error" and not res.get("orphaned")
+            return res.get("status") == "error" and not res.get("orphaned") and not res.get("refused")
 
         def exec_node(nid: str) -> None:
             node = nodes[nid]
@@ -576,7 +579,7 @@ class _Run:
                 materialized=node.model.materialized if node.kind == "transform" else None,
                 status=res.get("status", "error"), duration_ms=res.get("duration_ms", 0),
                 row_count=res.get("row_count", 0), rows_affected=res.get("rows_affected", 0),
-                error=res.get("error"), held=held_back,
+                error=res.get("error"), held=held_back, checks=res.get("checks"),
             )
 
         def hold_back(nid: str, reasons: list[str], *, failed: bool) -> None:

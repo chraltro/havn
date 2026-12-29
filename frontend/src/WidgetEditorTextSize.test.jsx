@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 
 vi.mock("./api", () => ({
   api: {
+    getCurrency: () => Promise.resolve({ set: null, used: "NOK" }),
     listTables: vi.fn(() => Promise.resolve([])),
     describeTable: vi.fn(() => Promise.resolve({ columns: [] })),
     sampleTable: vi.fn(() => Promise.resolve(null)),
@@ -49,7 +50,7 @@ describe("the size of a chart's text in the widget editor", () => {
   it("is normal until one is chosen, and is saved with the widget", async () => {
     const select = await open(CHART);
     expect(select).toHaveValue("normal");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Small", "Normal", "Large"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Small", "Normal", "Large", "Very large"]);
 
     fireEvent.change(select, { target: { value: "large" } });
     expect(select).toHaveValue("large");
@@ -63,4 +64,14 @@ describe("the size of a chart's text in the widget editor", () => {
     fireEvent.change(select, { target: { value: "normal" } });
     expect(JSON.parse(JSON.stringify(await saved()))).toEqual({});
   });
+});
+
+it("shows an amount in the project's currency until another is written", async () => {
+  await open({ ...CHART, config: { numberFormat: "currency" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Number Format" })); });
+  const code = screen.getByRole("textbox", { name: "Currency code" });
+  expect(code).toHaveValue("");
+  expect(code).toHaveAttribute("placeholder", "NOK");
+  fireEvent.change(code, { target: { value: "sek" } });
+  expect(await saved()).toMatchObject({ numberFormat: "currency", currency: "SEK" });
 });

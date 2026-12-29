@@ -15,6 +15,8 @@ from typing import Annotated, Any, Optional
 import typer
 
 from havn.cli import _exit_model_not_found, _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.clock import said
 
 
 def _ms(ms: Any) -> str:
@@ -54,6 +56,7 @@ _SEV_STYLE = {"high": "red", "medium": "yellow", "low": "cyan"}
 
 
 @app.command("perf")
+@through_server()
 def perf_cmd(
     model: Annotated[Optional[str], typer.Argument(help="A model to show in detail, e.g. gold.orders")] = None,
     days: Annotated[int, typer.Option("--days", "-d", help="Look-back window in days")] = 7,
@@ -249,7 +252,7 @@ def _show_model(conn, project_dir, config, model, limit, show_plan, as_json) -> 
     for h in history[:limit]:
         st = h.get("status")
         t.add_row(
-            str(h.get("finished_at") or "")[:19].replace("T", " "),
+            said(h.get("finished_at")),
             f"[green]{st}[/green]" if st == "success" else f"[red]{st}[/red]",
             _ms(h.get("duration_ms")), _rows(h.get("rows_out")), _rows(h.get("rows_in")),
             _rows(h.get("rows_scanned")), "yes" if h.get("plan_captured") else "",
@@ -340,7 +343,7 @@ def _show_runs(conn, limit, as_json) -> None:
     t.add_column("Failures", justify="right")
     for r in rows:
         t.add_row(
-            r["pipeline_run_id"][:8], str(r["started_at"])[:19].replace("T", " "), str(r["builds"]),
+            r["pipeline_run_id"][:8], said(r["started_at"]), str(r["builds"]),
             _ms(r["wall_ms"]), _ms(r["busy_ms"]), str(r["failures"] or 0),
         )
     console.print(t)

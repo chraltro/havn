@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRID_COLS, at, nextPlace, placed, readingOrder } from "./gridLayout";
+import { GRID_COLS, at, nextPlace, placed, readingOrder, sizeOnPage } from "./gridLayout";
 
 const w = (id, x, y, width, h, locked) => ({ id, position: { x, y, w: width, h }, config: locked ? { locked: true } : {} });
 const after = (widgets, id, to) => {
@@ -62,5 +62,19 @@ describe("a new widget", () => {
     expect(nextPlace([w("a", 1, 1, 8, 4), w("b", 9, 1, 12, 6)], 8, 4)).toEqual({ x: 1, y: 7, w: 8, h: 4 });
     // A tall one from the row above stands in the way.
     expect(nextPlace([w("a", 9, 1, 16, 8), w("b", 1, 4, 8, 4)], 8, 4)).toEqual({ x: 1, y: 9, w: 8, h: 4 });
+  });
+});
+
+describe("the size of a widget on the page behind", () => {
+  it("is measured on the grid, and is not known without one", () => {
+    expect(sizeOnPage({ x: 1, y: 1, w: 12, h: 4 })).toBeNull();
+    const grid = document.createElement("div");
+    grid.dataset.dashboardColumns = "24";
+    Object.defineProperty(grid, "clientWidth", { value: 24 * 40 - 12 + 32 });
+    document.body.append(grid);
+    expect(sizeOnPage({ x: 1, y: 1, w: 12, h: 4 })).toEqual({ width: 12 * 40 - 12, height: 4 * 76 - 12 });
+    grid.dataset.dashboardColumns = "1";
+    expect(sizeOnPage({ x: 1, y: 1, w: 12, h: 4 }).width).toBe(24 * 40 - 12);
+    grid.remove();
   });
 });

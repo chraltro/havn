@@ -1,8 +1,10 @@
+import { many, noun } from "./plural";
 import { copyText } from "./clipboard";
 import React, { useState, useEffect, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";
+import { beforeAndAfter, keyProblem, sayChanged } from "./changedRows";
 
 /*
  * Data changes for the checked-out branch (branch warehouses).
@@ -129,7 +131,7 @@ export default function BranchDataChanges({ addOutput }) {
           <div style={st.refs}>
             <span style={st.ref}>{status.branch}</span><span aria-hidden="true">→</span>
             <span style={st.ref}>{status.base?.label}</span>
-            <span>· {local.length} of {models.total ?? 0} models built on this branch, {(models.deferred || []).length} read from {status.base?.label}</span>
+            <span>· {local.length} of {many(models.total ?? 0, "model")} built on this branch, {(models.deferred || []).length} read from {status.base?.label}</span>
           </div>
           <div style={{ ...st.dim, marginTop: 6, fontSize: 12 }}>
             Warehouse <span style={st.mono}>{status.warehouse?.path}</span>
@@ -192,7 +194,7 @@ function DiffRow({ e }) {
   const samples = [
     ["Added", e.sample_added, e.added],
     ["Removed", e.sample_removed, e.removed],
-    ["Modified (branch values)", e.sample_modified, e.modified],
+    ["Modified", beforeAndAfter(e.sample_modified, e.sample_before), e.modified],
   ].filter(([, rows]) => rows && rows.length);
   return (
     <div style={st.row} data-testid="branch-diff-row">
@@ -200,13 +202,15 @@ function DiffRow({ e }) {
         <span style={st.mono}>{e.model}</span>
         <span style={{ ...st.badge, color: tone.color, borderColor: tone.color }}>{STATUS_LABEL[e.status] || e.status}</span>
         <span style={st.nums}>
-          <span>{n(e.before)} → {n(e.after)} rows</span>
+          <span>{n(e.before)} → {n(e.after)} {noun(e.after, "row")}</span>
           {e.added ? <span style={st.ok}> +{n(e.added)}</span> : null}
           {e.removed ? <span style={st.bad}> −{n(e.removed)}</span> : null}
           {e.modified ? <span style={st.warn}> ~{n(e.modified)}</span> : null}
         </span>
       </div>
       {e.error && <div style={{ ...st.bad, fontSize: 12, marginTop: 4 }}>{e.error}</div>}
+      {e.changed_columns?.length > 0 && <div style={{ ...st.dim, fontSize: 12, marginTop: 4 }}>Changed in {sayChanged(e.changed_columns)}</div>}
+      {keyProblem(e) && <div style={{ ...st.warn, fontSize: 12, marginTop: 4 }}>{keyProblem(e)}</div>}
       {e.status === "not_built" && <div style={{ ...st.dim, fontSize: 12, marginTop: 4 }}>Planned for this branch but not built yet.</div>}
       {e.schema_changes?.length > 0 && (
         <div style={st.schema}>

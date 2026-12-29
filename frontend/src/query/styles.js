@@ -54,12 +54,17 @@ export const st = {
   shortcut: { fontSize: "10px", opacity: 0.7 },
   fmtBtn: { padding: "5px 10px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "12px", fontWeight: 500, display: "flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" },
 
-  historyWrapper: { position: "relative", marginLeft: "auto" },
+  historyWrapper: { position: "relative" },
   historyBtn: { background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text-secondary)", cursor: "pointer", padding: "5px 10px", fontSize: "12px", fontWeight: 500, display: "flex", alignItems: "center", gap: "4px", whiteSpace: "nowrap" },
   historyCount: { fontSize: "10px", background: "var(--havn-bg-tertiary)", padding: "0 5px", borderRadius: "8px", color: "var(--havn-text-dim)", fontWeight: 500 },
   historyDropdown: { position: "absolute", top: "100%", right: 0, marginTop: "4px", background: "var(--havn-bg-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)", zIndex: 100, width: "400px", maxHeight: "300px", overflow: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.3)" },
   historyHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 12px", fontSize: "11px", fontWeight: 600, color: "var(--havn-text-secondary)", borderBottom: "1px solid var(--havn-border)" },
   historyClear: { background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "10px", fontWeight: 500, padding: "0 2px", textDecoration: "underline" },
+  historyFailed: { fontSize: "10px", color: "var(--havn-red)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
+  historySearch: { display: "block", width: "calc(100% - 24px)", margin: "8px 12px", padding: "5px 8px", fontSize: "12px", background: "var(--havn-bg)", color: "var(--havn-text)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)", boxSizing: "border-box" },
+  savedRow: { display: "flex", alignItems: "stretch", borderBottom: "1px solid var(--havn-border)" },
+  savedForm: { display: "flex", gap: "6px", padding: "8px 12px", borderBottom: "1px solid var(--havn-border)" },
+  savedError: { padding: "6px 12px", fontSize: "11px", color: "var(--havn-red)" },
   historyEmpty: { padding: "16px", color: "var(--havn-text-dim)", fontSize: "12px", textAlign: "center" },
   historyItem: { display: "block", width: "100%", padding: "6px 12px", background: "none", border: "none", borderBottom: "1px solid var(--havn-border)", color: "var(--havn-text)", cursor: "pointer", textAlign: "left", fontSize: "12px" },
   historySQL: { fontFamily: "var(--havn-font-mono)", fontSize: "11px", color: "var(--havn-text)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
@@ -69,7 +74,6 @@ export const st = {
 
 
   editorWrapper: { flexShrink: 0, borderBottom: "1px solid var(--havn-border)", position: "relative" },
-  textarea: { width: "100%", height: "100%", padding: "12px 14px", background: "var(--havn-bg)", border: "none", color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: "13px", resize: "none", outline: "none", boxSizing: "border-box", lineHeight: 1.6, display: "block" },
   shortcutHint: { height: "22px", display: "flex", alignItems: "center", padding: "0 10px", gap: "2px", fontSize: "10px", color: "var(--havn-text-dim)", background: "var(--havn-bg)", borderBottom: "1px solid var(--havn-border)", flexShrink: 0 },
   shortcutKey: { background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "3px", padding: "0 4px", fontSize: "10px", fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)" },
   acDropdown: { position: "absolute", zIndex: 30, width: `${AC_WIDTH}px`, maxWidth: "calc(100% - 8px)", maxHeight: `${AC_MAX_HEIGHT}px`, overflowY: "auto", background: "var(--havn-bg-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)", boxShadow: "0 6px 20px rgba(0, 0, 0, 0.3)", padding: "3px 0", boxSizing: "border-box" },

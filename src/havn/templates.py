@@ -74,6 +74,11 @@ connections: {{}}
   #   user: ${{POSTGRES_USER}}
   #   password: ${{POSTGRES_PASSWORD}}
 
+# Each git branch builds into a database of its own, so work that is not
+# merged never changes the tables of the main branch.
+branches:
+  enabled: true
+
 # Pipelines live in orchestration/ as individual YAML job files. Edit them
 # in the web UI (Develop -> Orchestration) or directly on disk. The starter
 # jobs in this sample project run the earthquake pipeline end-to-end.
@@ -156,6 +161,11 @@ connections: {{}}
   #   database: production
   #   user: ${{POSTGRES_USER}}
   #   password: ${{POSTGRES_PASSWORD}}
+
+# Each git branch builds into a database of its own, so work that is not
+# merged never changes the tables of the main branch.
+branches:
+  enabled: true
 
 # Pipelines live in orchestration/ as individual YAML job files.
 # Create them via the web UI (Develop -> Orchestration) or add YAML

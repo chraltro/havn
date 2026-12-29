@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const runQuery = vi.fn();
 vi.mock("./api", () => ({ api: { runQuery: (...a) => runQuery(...a) } }));
@@ -17,7 +17,7 @@ function renderBar(filters, extra = {}, barProps = {}) {
     parameters: {},
     setParameter: vi.fn(),
     clearCrossFilter: vi.fn(),
-    crossFilter: null,
+    crossFilters: [],
     savedViews: [],
     saveView: vi.fn(),
     loadView: vi.fn(),
@@ -44,6 +44,21 @@ afterEach(() => {
 });
 
 describe("DashboardFilterBar", () => {
+  it("says what was pressed in words", () => {
+    const pressed = (column, value) => ({ crossFilters: [{ sourceWidgetId: "w", column, value }] });
+    renderBar([], pressed("month", "2026-03-01"));
+    expect(screen.getByText("Month: March 2026")).toBeInTheDocument();
+    renderBar([{ id: "f", label: "Kunde", type: "text", column: "customer_name" }], pressed("customer_name", "Fjord"));
+    expect(screen.getByText("Kunde: Fjord")).toBeInTheDocument();
+  });
+
+  it("lets go of one pressed mark and keeps the others", () => {
+    renderBar([], { crossFilters: [{ sourceWidgetId: "a", column: "month", value: "2026-03-01" }, { sourceWidgetId: "b", column: "customer", value: "Fjord" }] });
+    expect(screen.getByText("Month: March 2026")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByText("Customer: Fjord").parentElement).getByRole("button"));
+    expect(ctx.clearCrossFilter).toHaveBeenCalledWith("b");
+  });
+
   it("asks before deleting a saved view", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderBar([], { savedViews: [{ id: "v1", name: "Q3" }] });

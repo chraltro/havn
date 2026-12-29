@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fileName, tableFile } from "../download";
+import { covers, fileName, fileNameOf, tableFile } from "../download";
+import type { Headline } from "../types";
 import type { Table } from "../types";
 
 const table: Table = {
@@ -34,9 +35,18 @@ describe("the numbers as a file", () => {
     expect(line).toBe('2026-10-01;"\'=HYPERLINK(""x"")";-20');
   });
 
-  it("names the file in letters every browser keeps", () => {
-    expect(fileName("Bruttofortjeneste per måned")).toBe("Bruttofortjeneste per maned.csv");
-    expect(fileName('Salg: "øst" / vest?')).toBe("Salg ost vest.csv");
+  it("says in the file's name what the numbers are, for when and whose, each once", () => {
+    const head = { grain: "month", period: "2026-11-01" } as Headline;
+    const months = { ...table, columns: [{ name: "month", type: "DATE" }], rows: [["2026-11-01"], ["2025-01-01"], [null]] };
+    expect(fileNameOf("Resultat per måned", covers("nb", months, head), "Nordlys AS")).toBe("Resultat per måned, januar 2025 til november 2026, Nordlys AS.csv");
+    expect(covers("nb", { ...months, columns: [{ name: "customer", type: "VARCHAR" }] }, head)).toBe("november 2026");
+    expect(covers("en", table, { grain: null, period: null, as_of: "2026-11-30" } as Headline)).toBe("as of 30 Nov 2026");
+    expect(fileNameOf("Resultat november 2026", "november 2026", null)).toBe("Resultat november 2026.csv");
+  });
+
+  it("names the file with its own letters", () => {
+    expect(fileName("Bruttofortjeneste per måned")).toBe("Bruttofortjeneste per måned.csv");
+    expect(fileName('Salg: "øst" / vest?')).toBe("Salg øst vest.csv");
     expect(fileName("  ")).toBe("havn.csv");
   });
 });

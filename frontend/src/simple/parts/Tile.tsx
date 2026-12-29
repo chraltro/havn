@@ -1,33 +1,39 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import Bars from "../../charts/Bars";
 import Kpi, { kpiText, type KpiConfig } from "../../charts/Kpi";
 import Note from "../../charts/Note";
 import SavedChart, { type SavedConfig } from "../../charts/SavedChart";
 import WidgetChart from "../../charts/WidgetChart";
-import { ruleColor, ruleStyle, type CellRule } from "../../charts/rules";
-import { surface } from "../../charts/style";
+import { cellWriter, headingNote, type ColumnFormat } from "../../charts/cellFormat";
+import { ruleStyle, type CellRule } from "../../charts/rules";
+import { surface, unitsNote } from "../../charts/style";
 import { builtLabel, nameOf, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
 import { number, periodText, spanText, TAG, valueText } from "../../charts/format";
 import { totalOf } from "../../table/totals";
 import { useCopy } from "../context";
 import type { Form, Tile as TileData, TileChange } from "../dashboards";
-import { cell, isNumeric, lastMonth, when, whole } from "../format";
+import { cellUnit, amountIn, cell, dateText, decimals, isNumeric, monthsIn, sentence, when, whole } from "../format";
 import { ofOne } from "../chartLook";
-import { columnLabel, type StringId } from "../strings";
-import { besideFigure, checksLine, figureOf, trustLine, unfinishedText } from "../summary";
-import type { Locale, Picture as PictureData, Table } from "../types";
+import { columnLabel, tr, type StringId } from "../strings";
+import { saidAlready, besideFigure, checksLine, figureOf, largest, movedAt, soFar, trustLine, unfinishedText } from "../summary";
+import type { ChartConfig } from "../../charts/types";
+import type { Column, Locale, Picture as PictureData, Table } from "../types";
+import { Caveat } from "./Basis";
 import Link from "./Link";
 import Mark from "./Mark";
-import Picture, { useLeftOut } from "./Picture";
+import Picture, { totalOfAll, useLeftOut } from "./Picture";
 import { openTile } from "./openTile";
+import { pressedOf, wornBy } from "./pressed";
+import TableScroll from "./TableScroll";
 import ToAnswer from "./ToAnswer";
-import TileCaveat from "./TileCaveat";
 import { useNarrow } from "../motion";
 
 /** What a tile on a big screen tries first. It then shows as many rows as there is height for. */
 const ROWS_LARGE = 12;
 const LINES_LARGE = 30;
+/** With fewer than this in sight a list says too little there. */
+const FEW_LARGE = 4;
 /**
  * How many rows there is room for on the front page. The server has cut the list for a dashboard.
  * It is three on a phone, where it should fit in one look, and what fills the tile beside a chart on a wide screen.
@@ -44,7 +50,7 @@ function few<T>(items: T[], most: number | null, order?: PictureData["order"], e
 }
 
 /** How many rows a tile on a big screen has height for, found by leaving out one at a time until nothing is cut. */
-function useRoom(tile: TileData, large: number | undefined): [RefObject<HTMLDivElement | null>, number] {
+function useRoom(tile: TileData, large: number | undefined, cramped?: (tile: string) => void): [RefObject<HTMLDivElement | null>, number] {
   const at = useRef<HTMLDivElement>(null);
   const first = tile.form === "table" ? LINES_LARGE : ROWS_LARGE;
   const [found, setFound] = useState({ tile, large, rows: first });
@@ -52,7 +58,9 @@ function useRoom(tile: TileData, large: number | undefined): [RefObject<HTMLDivE
   const listed = tile.form === "bars" || tile.form === "table";
   useLayoutEffect(() => {
     const el = at.current;
-    if (large && el && rows > 1 && el.scrollHeight > el.clientHeight + 1) setFound({ tile, large, rows: listed ? rows - 1 : 1 });
+    if (!large || !el || rows <= 1 || el.scrollHeight <= el.clientHeight + 1) return;
+    if (!listed || rows <= FEW_LARGE) cramped?.(tile.id);
+    setFound({ tile, large, rows: listed ? rows - 1 : 1 });
   });
   // Letters of another width than those it was measured with.
   useEffect(() => {
@@ -65,7 +73,7 @@ function useRoom(tile: TileData, large: number | undefined): [RefObject<HTMLDivE
   return [at, rows];
 }
 
-function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: TileData): string {
+export function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: Pick<TileData, "unit" | "grain" | "to" | "look">, next = false): string {
   const sign = { signDisplay: "exceptZero", maximumFractionDigits: 1 } as const;
   const unit = tile.unit;
   const amount =
@@ -75,34 +83,61 @@ function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileC
         ? t("tile.points", { value: number(locale, c.difference, sign) })
         : c.percent !== null
           ? new Intl.NumberFormat(TAG[locale], { ...sign, style: "percent" }).format(c.percent / 100)
-          : `${c.difference > 0 ? "+" : ""}${valueText(locale, c.difference, unit)}`;
+          : `${c.difference > 0 ? "+" : ""}${amountIn(locale, tile.look?.amounts, c.difference, unit)}`;
   const then =
     c.kind === "last12"
       ? t("tile.last12_before")
       : c.kind === "before"
         ? periodText(locale, c.then[0]!, tile.grain)
         : spanText(locale, c.then[0]!, c.then[1]!);
-  // The newest month is still running, so the change is about the whole ones before it.
+  // The newest month is still running, so the change is about the whole ones before it, and their sum stands with it.
   const shorter = c.now[1] && tile.to && c.kind !== "before" && c.now[1] < tile.to.slice(0, 10);
-  if (!shorter) return t("tile.change", { change: amount, period: then });
-  return t("tile.change_until", { change: amount, month: lastMonth(locale, c.now[1]!), period: then });
+  // After the first one the months and their sum have been said.
+  if (!shorter || next) return t("tile.change", { change: next && c.difference === 0 ? amount.toLowerCase() : amount, period: then });
+  return t("tile.change_until", {
+    months: sentence(monthsIn(locale, { start: c.now[0]!, end: c.now[1]! })),
+    value: amountIn(locale, tile.look?.amounts, c.previous + c.difference, unit),
+    change: c.difference === 0 ? amount.toLowerCase() : amount,
+    period: then,
+  });
 }
 
-function SmallTable({ table, label, most, measured, config }: { table: Table; label: string; most: number | null; measured?: boolean; config?: Record<string, unknown> | null }) {
+/** The number a table is about, no further in than after two names: that is what fits beside them on a tile. */
+function nearer(table: Table, of?: string): Table {
+  const at = table.columns.findIndex((c) => c.name === of);
+  if (at <= 2) return table;
+  const move = <T,>(row: T[]): T[] => [...row.slice(0, 2), row[at], ...row.slice(2, at), ...row.slice(at + 1)];
+  return { ...table, columns: move(table.columns), rows: table.rows.map(move), ...(table.sums ? { sums: move(table.sums) } : {}) };
+}
+
+function SmallTable({ table: given, label, most, measured, plain, config, amounts, of }: { table: Table; label: string; most: number | null; measured?: boolean; plain?: boolean; config?: Record<string, unknown> | null; amounts?: ChartConfig["amounts"]; of?: string }) {
   const { locale, t } = useCopy();
+  const table = useMemo(() => nearer(given, of), [given, of]);
+  // Only the number the tile is about is known to be an amount in kroner.
+  const thousands = (c: Column) => amounts === "thousand" && c.name === of;
   const rules = config?.conditionalRules as CellRule[] | undefined;
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
+  // Written the way somebody has asked for in the engineer view.
+  const asked = table.columns.map((c) => (config?.columnFormats as Record<string, ColumnFormat> | undefined)?.[c.name]);
+  const ways = asked.map((a) => cellWriter(a, locale, config?.currency as string | undefined));
+  const heads = table.columns.map((c, j) => [columnLabel(locale, c.name, c.label), headingNote(asked[j], c.label ?? c.name, locale)] as const);
   const shown = few(table.rows, most, undefined, null, measured).items;
-  const totals = table.columns.map((c, j) => (isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null));
+  const places = table.columns.map((c, j) => (thousands(c) ? 0 : decimals(table.rows.map((row) => row[j]), c.type, amounts !== "ore")));
+  // The sum of some of the rows is not the total.
+  const complete = table.rows.length >= (table.row_count ?? 0);
+  const totals = table.sums ?? table.columns.map((c, j) => (complete && isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null));
+  const first = totals.findIndex((v) => v === null);
+  const cutRows = table.row_count > shown.length && [t("table.shown", { shown: shown.length, total: whole(locale, table.row_count) }), table.truncated && t("table.truncated", { total: whole(locale, table.row_count) })].filter(Boolean).join(" ");
   return (
     <>
-      <div className="sv-table-scroll" role="region" aria-label={label} tabIndex={0}>
+      <TableScroll label={label} columns={table.columns.length} small fit={measured} note={cutRows}>
         <table className="sv-table">
           <thead>
             <tr>
-              {table.columns.map((c) => (
-                <th key={c.name} scope="col" className={isNumeric(c.type) ? "sv-num" : undefined}>
-                  {columnLabel(locale, c.name, c.label)}
+              {table.columns.map((c, j) => (
+                <th key={c.name} scope="col" className={isNumeric(c.type) ? "sv-num" : undefined} data-main={c.name === of ? "" : undefined}>
+                  {heads[j][0]}
+                  {heads[j][1] && ` (${heads[j][1]})`}
                   {c.hidden && <span className="sv-th-note">{t("table.hidden")}</span>}
                 </th>
               ))}
@@ -112,32 +147,26 @@ function SmallTable({ table, label, most, measured, config }: { table: Table; la
             {shown.map((row, i) => (
               <tr key={i}>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} style={ruleStyle(ruleColor(rules, [c.name, c.label ?? undefined], row[j]))}>
-                    {cell(locale, row[j], c) || <span className="sv-none">{t("value.none")}</span>}
+                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} style={ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
+                    {ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], thousands(c)) || <span className={j === 0 ? "sv-none" : "sv-sr"}>{t("value.none")}</span>}
                   </td>
                 ))}
               </tr>
             ))}
           </tbody>
-          {!!config?.showSummary && (
+          {(!!config?.showSummary || (table.sums && !plain)) && (
             <tfoot>
               <tr>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined}>
-                    {totals[j] !== null ? cell(locale, totals[j], c) : j === 0 ? t("table.sum") : null}
+                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} data-said={j === first ? "" : undefined}>
+                    {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], thousands(c)) : j === first ? (table.row_count > shown.length ? t("table.sum_of", { count: whole(locale, table.row_count) }) : t("table.sum")) : null}
                   </td>
                 ))}
               </tr>
             </tfoot>
           )}
         </table>
-      </div>
-      {table.row_count > shown.length && (
-        <p className="sv-small sv-tile-note">
-          {t("table.shown", { shown: shown.length, total: whole(locale, table.row_count) })}
-          {table.truncated && ` ${t("table.truncated", { total: whole(locale, table.row_count) })}`}
-        </p>
-      )}
+      </TableScroll>
     </>
   );
 }
@@ -150,9 +179,21 @@ export function settled(locale: Locale, tile: TileData): boolean {
   return line.tone === "pass" && !line.partly && !refresh.running && !refresh.failed;
 }
 
+/** Said once for a board: which of its figures passed every check. Null when none did, and the tiles say why. */
+export function useAllChecked(): (tiles: TileData[], others?: { fine: (string | null)[]; figures: number }) => string | null {
+  const { locale, t } = useCopy();
+  return (tiles, others) => {
+    const fine = [...tiles.filter((x) => settled(locale, x)).map((x) => x.trust!.updated_at), ...(others?.fine ?? [])];
+    const figures = tiles.filter((x) => x.form !== "text").length + (others?.figures ?? 0);
+    if (!fine.length) return null;
+    const oldest = fine.filter(Boolean).sort()[0];
+    return oldest ? t(fine.length === figures ? "front.all_checked" : "front.rest_checked", { when: when(locale, oldest) }) : t("trust.checked_only");
+  };
+}
+
 /**
- * Whether the figure is checked, and how old it is. It is on every tile, whatever it says. With `quiet`, a page
- * that says it once for all its tiles leaves it out where everything passed.
+ * Whether the figure is checked, and how old it is. With `quiet`, a page that says it once for all its tiles
+ * leaves it out where everything passed.
  */
 export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) {
   const { locale, t } = useCopy();
@@ -199,28 +240,53 @@ const leastOf = (type: string, large: number, fill: boolean) => (large && fill ?
 /** Charts that need less height than the rest, or for bars only a least one. */
 const SHORT: Record<string, number> = { progress: 100, bullet: 100, gauge: 190, hbar: 120 };
 
+/** What a chosen height does to the usual one. On a big screen the tile decides. */
+const HEIGHT: Record<string, number> = { low: 0.65, "": 1, high: 1.7 };
+
+/** What a chosen size does to the figure: the largest can be read across a room. */
+const GROWN: Record<string, number> = { small: 0.75, large: 1.5, huge: 2.4 };
+
 const PROBLEM = { failed: "tile.failed", hidden: "tile.hidden", deleted: "tile.deleted" } as const;
 
+type Dated = Pick<TileData, "in_period" | "fixed" | "grain" | "from" | "to" | "mark" | "about" | "as_of" | "so_far" | "over">;
+
 /** The stretch of time the figure is of. A year still running is named by the months it holds. */
-const datesOf = (locale: Locale, tile: TileData): string | null | undefined =>
-  tile.in_period || tile.grain === "year"
+const datesOf = (locale: Locale, tile: Dated): string | null | undefined =>
+  tile.in_period || tile.fixed || tile.grain === "year"
     ? tile.from && tile.to && spanText(locale, tile.from, tile.to)
     : tile.mark && periodText(locale, tile.mark, tile.grain);
+
+/** The time beside the figure: its dates and how far they have come, or the day it stands at. */
+export function timeBeside(locale: Locale, tile: Dated): string | null | undefined {
+  if (tile.about) return periodText(locale, tile.about[1], tile.about[0]);
+  if (tile.as_of) return tr(locale, "report.as_of", { when: dateText(locale, tile.as_of) });
+  const at = datesOf(locale, tile);
+  if (!at) return at;
+  const by = soFar(locale, at, tile.so_far);
+  return tile.over ? tr(locale, `figure.over_${tile.over}`, { when: by }) : by;
+}
 
 /** What the tile shows: its figure, its chart, or why there is none. */
 export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href }: { tile: TileData; large?: number; rows?: number; said?: string | null; plain?: boolean; href?: string | null }) {
   const { locale, t } = useCopy();
   const { form, problem } = tile;
   const name = tile.title;
-  const brief = useNarrow() ? PLAIN_NARROW : PLAIN_WIDE;
+  const narrow = useNarrow();
+  const against = useMemo(() => movedAt(locale, tile.points ?? [], tile.grain, tile.unit), [locale, tile.points, tile.grain, tile.unit]);
+  const brief = narrow ? PLAIN_NARROW : PLAIN_WIDE;
   const most = large ? rows : plain && !tile.chosen?.rows ? brief : null;
   // Another number of rows was just chosen: what is here of them shows at once.
   const asked = tile.rows && !tile.bar_ends ? (tile.bars ?? []).slice(0, tile.rows) : (tile.bars ?? []);
   const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends, !!large);
   // Asked before anything returns: a tile that goes empty with the period is still the same tile.
-  const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends });
+  const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends }, {
+    total: tile.lead ? null : totalOfAll(tile.of, tile.value),
+    drawn: bars.map((b) => b[1]),
+    write: (v) => amountIn(locale, tile.look?.amounts, v, tile.unit),
+  });
   if (tile.image) return <img className="hv-image" src={tile.image.src} alt={tile.title} style={{ objectFit: tile.image.fit as "contain" }} />;
-  if (form === "text") return <div className="sv-tile-text"><Note text={tile.text ?? ""} /></div>;
+  if (form === "text") return <div className="sv-tile-text"><Note text={tile.text ?? ""} look={tile.note} /></div>;
+  if (problem === "few") return <p className="sv-cap">{t("tile.few")}</p>;
   if (problem === "empty" && tile.empty_text) return <p className="sv-cap">{tile.empty_text}</p>;
   if (problem === "empty") return <p className="sv-cap">{t(tile.in_period ? "tile.empty" : "tile.empty_always")}</p>;
   if (problem)
@@ -232,12 +298,16 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
     );
   if (tile.source === "sql") return <SqlBody tile={tile} large={large} rows={rows} />;
 
-  const at = datesOf(locale, tile);
+  const at = timeBeside(locale, tile);
   const figure = tile.value === null || tile.value === undefined ? null : figureOf(locale, tile.value, tile.of);
-  const has = figure !== null;
-  const beside = has ? besideFigure(locale, tile.of, valueText(locale, tile.value!, tile.unit), tile.share) : "";
+  const has = figure !== null || !!tile.lead;
+  const how = tile.look?.amounts;
+  const say = (v: number, unit = tile.unit) => amountIn(locale, how, v, unit);
+  // Whether to drop a product says more than the sums of its numbers do.
+  const beside = has ? tile.said || besideFigure(locale, tile.of, say(tile.value!), tile.share, tile.lead) : "";
+  const top = has ? largest(locale, tile, (v) => say(v)) : null;
   const text = large ? 20 * large : 12.5;
-  const marked = tile.mark && tile.in_period && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
+  const marked = tile.mark && (tile.in_period || tile.fixed) && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
   // Another form was just chosen, and its numbers are on their way.
   const picture = tile.picture && (tile.picture.form === form || PICTURED[tile.picture.form]?.includes(form)) ? tile.picture : null;
   const bare = picture?.form === "bars" && picture.rest ? picture.rows.slice(0, -1) : (picture?.rows ?? []);
@@ -245,33 +315,47 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
   // With fewer bars than there were, the rest is more than it says.
   const all = drawn?.items.length === bare.length;
   const own = ofOne(tile.look, tile.metric);
-  const height = large ? 120 * large : plain ? 130 : 200;
+  const grown = (large ? 1 : HEIGHT[tile.height ?? ""]) ?? 1;
+  const height = large ? 120 * large : (plain && narrow ? 160 : 200) * grown;
+  // The number of a tile that is a number, as large as somebody has asked for.
+  const grownBy = form === "figure" ? GROWN[tile.look?.textSize ?? ""] : undefined;
   const made = tile.made && tile.chart_type === tile.made.chart_type ? tile.made : null;
-  const card = made?.widget_type === "kpi" && figure ? kpiText(figure.value, made.config as KpiConfig, locale, (v) => valueText(locale, v)) : null;
+  const card = made?.widget_type === "kpi" && figure ? kpiText(figure.value, made.config as KpiConfig, locale, (v) => say(v, null)) : null;
   const chart = made?.widget_type === "chart" && made.rows.length ? made : null;
   const fill = rows === 1 || !OWN_HEIGHT.includes(chart?.chart_type ?? "");
   // These say the number themselves.
   const meter = !!chart && METERS.includes(chart.chart_type ?? "");
   const wordFor = (c: string) => made?.labels?.[c] ?? (form === "table" || tile.metric === c ? columnLabel(locale, c) : c === "previous_period" ? nameOf(c, locale) : c);
-  const span = figure && [figure.said, at !== said && at].filter(Boolean).join(", ");
+  const span = top && [...top.said, at !== said && at && !saidAlready(top.said, at) && at, top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
   return (
     <>
       {has && !meter && (
-        <p className="sv-tile-figure">
-          {card ? <span style={card.color ? { color: card.color } : undefined}>{card.text}</span> : valueText(locale, figure.value, tile.unit)}
+        <p
+          className={`sv-tile-figure${tile.lead ? " sv-named" : ""}${grownBy ? " sv-tile-grown" : ""}`}
+          style={grownBy ? ({ "--sv-grown": grownBy } as CSSProperties) : undefined}
+        >
+          {tile.lead ? top!.text : card ? <span style={card.color ? { color: card.color } : undefined}>{card.text}</span> : top!.text}
           {span && <small>{span}</small>}
         </p>
       )}
       {meter && span && <p className="sv-tile-change">{span}</p>}
       {card && (made!.config as KpiConfig).kpiSubtitle && <p className="sv-tile-change">{(made!.config as KpiConfig).kpiSubtitle}</p>}
       {beside && <p className="sv-tile-change">{beside}</p>}
-      {has && tile.change && <p className="sv-tile-change">{changeText(locale, t, tile.change, tile)}</p>}
-      {has && form !== "table" && !!tile.also?.length && (
+      {has && (tile.change || tile.year_change) && (
+        <p className="sv-tile-change">{(plain ? [tile.change ?? tile.year_change] : [tile.change, tile.year_change]).filter((c) => !!c).map((c, i) => changeText(locale, t, c, tile, i > 0)).join(", ")}</p>
+      )}
+      {has && form !== "table" && !tile.said && !!tile.also?.length && (
         <p className="sv-tile-change">
-          {tile.also.map((a) => t("figure.also_alone", { label: a.label, value: valueText(locale, a.value, a.unit) })).join(" ")}
+          {(tile.also.length > 4 ? tile.also.slice(0, 1) : tile.also)
+            .map((a) =>
+              a.when
+                ? t("figure.also_when", { label: a.label, when: a.when, value: say(a.value, a.unit), first: a.first!, own: say(a.own!) })
+                : t("figure.also_alone", { label: a.label, value: say(a.value, a.unit) }),
+            )
+            .join(" ")}
         </p>
       )}
-      <TileCaveat text={tile.caveat} href={href} />
+      <Caveat text={tile.caveat} short={plain} />
       {picture && picture.form !== form && (
         <p className="sv-tile-apart">
           {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: t(`form.${form}` as StringId), drawn: t(`form.${picture.form}` as StringId) })}
@@ -284,7 +368,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           config={chart.config}
           name={name}
           locale={locale}
-          height={leastOf(chart.chart_type ?? "", large, fill)}
+          height={leastOf(chart.chart_type ?? "", large, fill) * grown}
           fill={fill}
           text={text}
           print={680}
@@ -300,6 +384,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           height={height}
           fill={picture.form !== "bars"}
           text={text}
+          total={tile.lead ? null : totalOfAll(tile.of, tile.value)}
         />
       )}
       {!chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
@@ -311,6 +396,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           marked={marked}
           name={name}
           config={own}
+          against={against}
           locale={locale}
           height={height}
           fill
@@ -325,8 +411,10 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           name={name}
           color={Array.isArray(own?.palette) ? own.palette[0] : undefined}
           colors={tile.look?.seriesColors}
+          losses={tile.look?.losses}
           lines={tile.look?.referenceLines}
           textSize={tile.look?.textSize}
+          amounts={how ?? "whole"}
           adds={tile.adds}
           whole={tile.whole}
           locale={locale}
@@ -334,11 +422,12 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
         />
       )}
       {!chart && form === "table" && tile.table && (
-        <SmallTable table={tile.table} label={name} most={most} measured={!!large} config={made?.config} />
+        <SmallTable table={tile.table} label={name} most={most} measured={!!large} plain={plain} config={made?.config} amounts={how} of={tile.metric} />
       )}
+      {how === "thousand" && form !== "figure" && <p className="sv-tile-note">{t("tile.in_thousands")}</p>}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
       {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
-      {tile.unfinished && !tile.covers && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
+      {tile.unfinished && !(has && tile.so_far) && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
     </>
   );
 }
@@ -393,18 +482,36 @@ function SqlBody({ tile, large, rows: room }: { tile: TileData; large: number; r
       table={{
         columns: result.columns.map((name, i) => ({ name, type: result.column_types?.[i], label: names[name] })),
         rows: result.rows,
-        row_count: result.rows.length,
+        row_count: result.row_count ?? result.rows.length,
         truncated: result.truncated,
       }}
     />
   );
 }
 
+/** Whether the name of a tile says which month its number is of. */
+function namesTime(locale: Locale, tile: TileData): boolean {
+  const day = tile.as_of ?? tile.about?.[1] ?? tile.from;
+  const title = tile.title.toLowerCase();
+  return !!day && periodText(locale, day, tile.about?.[0] === "year" ? "year" : "month").toLowerCase().split(" ").every((word) => title.includes(word));
+}
+
+/** Whether the number is of a time of its own, and nothing but the line beside it would say so. */
+function ownTime(locale: Locale, tile: TileData): boolean {
+  return !tile.in_period && tile.source !== "sql" && !tile.fixed && !namesTime(locale, tile);
+}
+
 /** Says so when the period above does not decide what this tile shows. */
 export function PeriodNote({ tile }: { tile: TileData }) {
   const { locale, t } = useCopy();
-  if (tile.in_period || tile.form === "text" || (tile.problem && tile.problem !== "empty")) return null;
-  const at = !tile.problem && datesOf(locale, tile);
+  if (tile.in_period && tile.whole_only && tile.from && tile.to)
+    return <p className="sv-tile-apart">{t(`period.whole_${tile.whole_only}`, { period: spanText(locale, tile.from, tile.to) })}</p>;
+  if (tile.in_period || tile.form === "text" || (tile.problem && tile.problem !== "empty" && tile.problem !== "few")) return null;
+  // The line beside the figure has its day, and that the period does not change it.
+  const beside = tile.lead || (typeof tile.value === "number" && figureOf(locale, tile.value, tile.of));
+  if (beside && !tile.problem && tile.source !== "sql" && timeBeside(locale, tile)) return null;
+  if (tile.as_of) return <p className="sv-tile-apart">{t("period.as_of", { when: dateText(locale, tile.as_of) })}</p>;
+  const at = !tile.problem && (tile.about ? periodText(locale, tile.about[1], tile.about[0]) : datesOf(locale, tile));
   return (
     <p className="sv-tile-apart">
       {at ? t("period.shows", { period: at }) : t(tile.timed || tile.source === "sql" ? "period.not_affected" : "period.no_time")}
@@ -422,25 +529,32 @@ interface Props {
   href?: string | null;
   /** The front page: a smaller chart, and the first rows of a table. */
   plain?: boolean;
+  /** The page says once for all its tiles that they are checked. */
+  quiet?: boolean;
+  /** Told when there is not height enough on the big screen for what the tile shows. */
+  cramped?: (tile: string) => void;
   children?: ReactNode;
 }
 
 /** One tile as it is read. The title is the link; a click anywhere on the tile that is not on a control follows it too. */
-export default function Tile({ tile, large, said, href, plain, children }: Props) {
-  const [body, rows] = useRoom(tile, large);
+export default function Tile({ tile, large, said, href, plain, quiet = plain, cramped, children }: Props) {
+  const [body, rows] = useRoom(tile, large, cramped);
+  const { locale } = useCopy();
+  const state = useMemo(() => (href ? { ...pressedOf(locale, tile, timeBeside(locale, tile)), worn: wornBy(tile) } : null), [href, locale, tile]);
+  const units = unitsNote(tile.made?.config, tile.title, locale);
   return (
-    <article className={`sv-tile${href ? " sv-tile-open" : ""}`} style={surface(tile.background)} onClick={openTile(href)}>
-      {tile.title && <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>}
+    <article className={`sv-tile${href ? " sv-tile-open" : ""}${tile.note?.plain ? " sv-tile-bare" : ""}`} style={surface(tile.background)} onClick={openTile(href, state)}>
+      {tile.title && <h2>{href ? <Link href={href} state={state}>{tile.title}</Link> : tile.title}{units && <span className="sv-small">{` ${units}`}</span>}</h2>}
       {children}
       {!plain && <PeriodNote tile={tile} />}
       <div ref={body} className="sv-tile-body">
-        <ToAnswer href={href}>
+        <ToAnswer href={href} state={state}>
           <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} href={href} />
         </ToAnswer>
       </div>
       <div className="sv-tile-foot">
         {plain && <PeriodNote tile={tile} />}
-        <TrustLine tile={tile} quiet={plain} />
+        <TrustLine tile={tile} quiet={quiet} />
       </div>
     </article>
   );

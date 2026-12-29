@@ -1,5 +1,6 @@
 connector: tripletex
 aliases: [tripletex]
+currency: NOK
 label: {nb: Tripletex, en: Tripletex}
 description:
   nb: Kunder, fakturaer og hovedbok fra selskapet ditt i Tripletex.
@@ -89,6 +90,8 @@ provides: accounting.v1
 pack:
   files:
     - path: transform/bronze/acc_customer.sql
+      # What earlier versions wrote, which connecting again may replace.
+      replaces: [92c095650ff2548781c699626f170a96dfe84ad8775edd5268c4df074ee591f3]
       content: |
         @config materialized=view, schema=bronze
         @description Customers from Tripletex in the shared accounting shape (accounting.v1)
@@ -97,13 +100,15 @@ pack:
         SELECT
             CAST(id AS VARCHAR) AS customer_id,
             CAST(name AS VARCHAR) AS customer_name,
-            CAST(organization_number AS VARCHAR) AS org_number,
+            NULLIF(trim(CAST(organization_number AS VARCHAR)), '') AS org_number,
             CAST(email AS VARCHAR) AS email,
             CAST(phone_number AS VARCHAR) AS phone,
             CAST(city AS VARCHAR) AS city,
             CAST(NOT is_inactive AS BOOLEAN) AS is_active
         FROM landing.tripletex_customer
     - path: transform/bronze/acc_invoice.sql
+      # What earlier versions wrote, which connecting again may replace.
+      replaces: [96370c9c3c91e88d73a2e81f2505de1fe360e5d3947a9f04f163ed37f9e7b835]
       content: |
         @config materialized=view, schema=bronze
         @description Invoices and credit notes from Tripletex in the shared accounting shape (accounting.v1). Historical project invoices are left out: they were invoiced before the company used Tripletex and have no posting in the ledger
@@ -112,7 +117,7 @@ pack:
 
         SELECT
             CAST(id AS VARCHAR) AS invoice_id,
-            CAST(invoice_number AS VARCHAR) AS invoice_number,
+            NULLIF(trim(CAST(invoice_number AS VARCHAR)), '') AS invoice_number,
             CAST(customer_id AS VARCHAR) AS customer_id,
             CAST(invoice_date AS DATE) AS invoice_date,
             CAST(invoice_due_date AS DATE) AS due_date,

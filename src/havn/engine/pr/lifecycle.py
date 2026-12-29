@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from havn.engine.git import _run_git, _validate_branch_name, is_git_repo, project_prefix
@@ -155,10 +157,50 @@ def add_comment(
         comment_type=comment_type if comment_type in ("human", "ai_review") else "human",
         file=file,
         line=line,
+        commit=pr_head_sha(project_dir, pr) if file else None,
     )
     pr.comments.append(comment)
     _save_pr(project_dir, pr)
     return comment
+
+
+#: Where a finding starts: ``transform/gold/a.sql:12: text``, also in a list, in bold or as code.
+_FINDING = re.compile(r"^[\s>*#\-\d.)]*[`*\[]*(?P<file>[\w./\-]+\.\w+):(?:L|line )?(?P<line>\d+)(?:-\d+)?[`*\]]*(?:\([^)]*\))?[`*]*\s*[:,.\-]*\s*", re.I)
+
+
+def keep_review(project_dir: Path, pr_id: str, author: str, text: str) -> list[PRComment]:
+    """Keep a language model's review on the change: what names a changed file and a line there, the rest as one comment."""
+    pr = _load_pr(project_dir, pr_id)
+    if pr is None:
+        raise ValueError(f"PR '{pr_id}' not found")
+    if not text.strip():
+        raise ValueError("The review is empty")
+    changed = pr_changed_files(project_dir, pr)
+    general: list[str] = []
+    findings: list[tuple[str, int, list[str]]] = []
+    into = general
+    for row in text.strip().splitlines():
+        found = _FINDING.match(row)
+        path = found and next((f for f in changed if f == found["file"] or f.endswith(f"/{found['file']}")), None)
+        if found and path:
+            into = [row[found.end():].removeprefix("**").strip()]
+            findings.append((path, int(found["line"]), into))
+        elif row.startswith("#") and into is not general:
+            into = general
+            into.append(row)
+        else:
+            into.append(row)
+    head, now = pr_head_sha(project_dir, pr), _now_iso()
+    kept = [
+        PRComment(id=f"c-{uuid.uuid4().hex[:8]}", author=author, body=body, created_at=now, comment_type="ai_review",
+                  file=file, line=line, commit=head)
+        for file, line, body in [
+            *([(None, None, "\n".join(general).strip())]), *((f, n, "\n".join(b).strip()) for f, n, b in findings)]
+        if body
+    ]
+    pr.comments.extend(kept)
+    _save_pr(project_dir, pr)
+    return kept
 
 
 def _same_person(a: str | None, b: str | None) -> bool:
@@ -177,6 +219,17 @@ def pr_changed_files(project_dir: Path, pr: PullRequest) -> list[str]:
     if pr.status == "merged" and pr.merge_commit:
         return diff_files_between(project_dir, f"{pr.merge_commit}^1", pr.merge_commit)
     return diff_files_between(project_dir, pr.base_ref, pr.head_ref)
+
+
+def pr_changed_lines(project_dir: Path, pr: PullRequest, withheld: Callable[[Path], bool] | None = None) -> list[dict]:
+    """The same files as ``pr_changed_files``, each with its lines (``git_changes.read_changes``)."""
+    from havn.engine.git_changes import read_changes
+
+    if pr.status == "merged" and pr.merge_commit:
+        return read_changes(project_dir, "diff", f"{pr.merge_commit}^1", pr.merge_commit, withheld=withheld)
+    if _run_git(project_dir, "merge-base", pr.base_ref, pr.head_ref).returncode:
+        return read_changes(project_dir, "diff", pr.base_ref, pr.head_ref, withheld=withheld)
+    return read_changes(project_dir, "diff", f"{pr.base_ref}...{pr.head_ref}", withheld=withheld)
 
 
 def same_code(project_dir: Path, a: str | None, b: str | None) -> bool:

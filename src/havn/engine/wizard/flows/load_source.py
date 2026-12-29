@@ -8,15 +8,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from havn.engine.ingest_sources import project_sources
 from havn.engine.wizard import failures, jobs, placing, warehouse
+from havn.engine.wizard.access import is_own_file, may_connect
 from havn.engine.wizard.copy import num
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow, spreadsheet
-from havn.engine.wizard.flows.new_source import connections, source_label
+from havn.engine.wizard.flows.new_source import source_label
 from havn.engine.wizard.steps import action, make_step
 
 
 def _begin(ctx: Ctx, source: str) -> str:
-    entry = connections(ctx.rt.project_dir)[source]
+    entry = project_sources(ctx.rt.project_dir)[source]
     ctx.data.update({"connection": source, "label": source_label(source, entry, ctx.locale)})
     return "loading"
 
@@ -29,7 +31,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.circuit_breaker import default_breaker
 
     rt, name = ctx.rt, ctx.data["connection"]
-    entry = connections(rt.project_dir).get(name)
+    entry = project_sources(rt.project_dir).get(name)
     if entry is None:  # disconnected in another tab
         ctx.data["reason"] = ctx.t("load_source.gone", source=ctx.data["label"])
         return "load_failed"
@@ -44,6 +46,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     with rt.read_cursor() as cur:
         ctx.data["rows"] = sum(warehouse.row_count(cur, "landing", t) for t in entry.get("tables") or []
                                if warehouse.table_exists(cur, "landing", t))
+    ctx.data["held"] = [str(h["column"]) for h in run.get("held") or []]
     handle.task("load", "done", ctx.t("choose_tables.rows", rows=num(ctx.data["rows"], ctx.locale)))
 
     change = placing.Change(connection=name, tables=list(entry.get("tables") or []))
@@ -72,6 +75,8 @@ def why(project_dir: Path, name: str, entry: dict, error: str, locale: str) -> s
 
 def _loaded_step(ctx: Ctx) -> dict:
     text = ctx.t("load_source.done", source=ctx.data["label"], rows=num(ctx.data["rows"], ctx.locale))
+    if ctx.data.get("held"):
+        text += " " + ctx.t("load_source.held", columns=", ".join(ctx.data["held"][:5]))
     if ctx.data.get("not_built"):
         text += " " + ctx.t("load_source.not_built", tables=", ".join(ctx.data["not_built"][:5]))
     return make_step("loaded", "message", ctx.t("load_source.done_title"),
@@ -81,11 +86,11 @@ def _loaded_step(ctx: Ctx) -> dict:
 
 
 def _failed_step(ctx: Ctx) -> dict:
-    entry = connections(ctx.rt.project_dir).get(ctx.data["connection"])
+    entry = project_sources(ctx.rt.project_dir).get(ctx.data["connection"])
     actions = [action("sources", ctx.t("removed.sources"), "quiet", href="/simple/sources")]
     if entry:
         is_file = entry.get("connector") == spreadsheet.CONNECTOR
-        if can_connect(ctx.user) and has_login(entry):
+        if (may_connect(ctx.user) or is_own_file(entry, ctx.user)) and has_login(entry):
             actions.append(action("login", ctx.t("load_source.new_file" if is_file else "load_source.new_login"), "secondary"))
         actions.append(action("retry", ctx.t("action.retry"), "primary"))
     return make_step("load_failed", "message", ctx.t("load_source.failed_title", source=ctx.data["label"]),
@@ -98,13 +103,6 @@ def _failed_handle(ctx: Ctx, answer: Answer) -> Go:
     from havn.engine.wizard import flows
 
     return Go("@session", session=flows.create(ctx.rt, "new_source", ctx.user, ctx.locale, source=ctx.data["connection"]))
-
-
-def can_connect(user: dict) -> bool:
-    from havn.engine.auth import has_permission
-    from havn.engine.wizard.flows.new_source import FLOW as CONNECT
-
-    return all(has_permission(user.get("role", ""), p) for p in CONNECT.permissions)
 
 
 def has_login(entry: dict) -> bool:

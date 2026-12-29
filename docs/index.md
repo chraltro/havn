@@ -56,7 +56,7 @@ havn keeps its own records (what was built, run history, users) in the schema `_
 | **Home** | State of the project, recent runs, what needs attention |
 | **Build** | Editor with files, models and notebooks; Orchestration (jobs); Git with status and pull requests |
 | **Data** | Query, Ask, Tables, DAG, Dashboards, Reports, Data Sources |
-| **Observe** | Quality, Performance, Live, Unit Tests, Sentinel, Diff, Runs |
+| **Observe** | Quality, Performance, Live, Unit Tests, Schema drift, Diff, Runs |
 | **Ship** | Review a change, merge it, deploy it |
 | **Settings** | Settings (theme, scheduler, secrets, users, alerts, lint), Masking, Governance, Wiki, Docs |
 
@@ -71,6 +71,7 @@ An assistant sidebar can answer questions about the project and change files. `h
 - [Getting Started](getting-started.md): install, first project, first pipeline
 - [Configuration](configuration.md): everything in `project.yml`, and secrets
 - [What havn Supports](limitations.md): feature by feature, and what is missing
+- [Coming from Snowflake](from-snowflake.md): what things are called here
 - [Upgrading](upgrading.md): what happens to the warehouse when you install a new version
 
 ### Core Concepts

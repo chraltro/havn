@@ -140,7 +140,7 @@ def _check_field(f: dict, value: Any, locale: str) -> tuple[Any, str | None]:
     blank = value is None or (isinstance(value, str) and not value.strip())
     if blank:
         if f.get("required"):
-            return None, t("field.required", locale)
+            return None, t({"file": "upload.missing", "select": "field.choose"}.get(ftype, "field.required"), locale)
         return None, None
     if ftype == "number":
         try:
@@ -262,7 +262,12 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
                     out[key][col["name"]] = v
         if missing:
             raise FieldErrors({"decisions": t("field.decisions", locale) + " " + ", ".join(missing[:10])})
-        return {"decisions": out}
+        given = values.get("people")
+        if not isinstance(given, dict):
+            return {"decisions": out}
+        # Hidden from the language model, and shown to people. Anything else that is hidden is hidden from everybody.
+        return {"decisions": out, "people": {
+            key: [c for c in given.get(key) or [] if isinstance(c, str) and cols.get(c) is False] for key, cols in out.items()}}
 
     if comp == "table_preview" and props.get("choices"):
         return _preview_values(props, action_id, values, locale)

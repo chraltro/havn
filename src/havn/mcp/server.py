@@ -195,7 +195,7 @@ class MCPServer:
             return None
         req = urllib.request.Request(
             base + path, data=json.dumps(body).encode("utf-8") if body is not None else None,
-            headers=server_client.headers(agent=self._masked()), method=method,
+            headers=server_client.headers(self.project_dir, agent=self._masked()), method=method,
         )
         try:
             with server_client.open_request(req, 60) as resp:
@@ -882,7 +882,7 @@ class MCPServer:
         except Exception as e:
             logger.debug("No catalog available for unit tests: %s", e)
 
-        result = run_unit_tests(self.project_dir, model=model, catalog=catalog)
+        result = run_unit_tests(self.project_dir, model=model, catalog=catalog, keep=True)
         return result.to_dict()
 
     def _tool_list_metrics(self, args: dict) -> dict:

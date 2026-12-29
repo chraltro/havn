@@ -8,6 +8,7 @@ from typing import Annotated, Optional
 import typer
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
 
 
 def _schemas(project_dir: Path, config, models) -> dict[str, list[tuple[str, str]]]:
@@ -40,6 +41,7 @@ def _schemas(project_dir: Path, config, models) -> dict[str, list[tuple[str, str
 
 
 @app.command("rename-column")
+@through_server()
 def rename_column(
     model: Annotated[str, typer.Argument(help="Model that defines the column, e.g. silver.customers")],
     column: Annotated[str, typer.Argument(help="Current column name")],

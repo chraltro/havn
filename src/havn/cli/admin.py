@@ -10,6 +10,9 @@ from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.clock import said
+from havn.console import plain
 
 
 # --- serve ---
@@ -41,7 +44,7 @@ def serve(
     setup_logging()
     project_dir = _resolve_project(project_dir)
 
-    from havn.engine import server_client
+    from havn.engine import server_client, server_key
 
     other = server_client.running(project_dir)
     if other is not None and other.get("env") == env:
@@ -158,9 +161,15 @@ def serve(
 
     pg_settings = _postgres_settings(project_dir, host, pg_port, pg_host, pg_cert, pg_key, pg_tls, proxies,
                                      pg_proxy_protocol)
-    if pg_settings is not None:
-        from havn.server import pgwire
+    from havn.server import pgwire
 
+    pgwire.server.serve_setup = pgwire.server.ServeSetup(
+        lambda to_port, to_cert, to_key: _postgres_settings(
+            project_dir, host, to_port, pg_host, pg_cert or to_cert, pg_key or to_key, pg_tls, proxies,
+            pg_proxy_protocol),
+        fixed=pg_port is not None,
+    )
+    if pg_settings is not None:
         try:
             pg_server = pgwire.start_for_serve(pg_settings)
         except pgwire.SettingsError as e:
@@ -205,6 +214,7 @@ def serve(
             "auth": auth,
             "env": env,
         }), encoding="utf-8")
+        server_key.create(project_dir)
     else:
         console.print(
             f"[yellow]Commands such as havn query keep going to the server at port {other.get('port')}, "
@@ -212,6 +222,9 @@ def serve(
         )
     import signal
 
+    from havn.server import nightly_backup
+
+    nightly_backup.start_for_serve()
     terminated = False
 
     def _on_sigterm(_signum, _frame):
@@ -231,12 +244,12 @@ def serve(
         try:
             if _json.loads(serve_info.read_text(encoding="utf-8")).get("pid") == _os.getpid():
                 serve_info.unlink()
+                server_key.drop(project_dir)
         except Exception:
             pass
-        if pg_settings is not None:
-            from havn.server import pgwire
-
-            pgwire.stop_for_serve()
+        nightly_backup.stop_for_serve()
+        # Also when it was turned on in Settings while the server ran.
+        pgwire.stop_for_serve()
         if scheduler is not None:
             # No new runs; cancel queued ones and give running ones the
             # scheduler's grace period. Its workers are daemon threads, so
@@ -316,6 +329,7 @@ app.add_typer(snapshot_app)
 
 
 @snapshot_app.command("create")
+@through_server(writes=True)
 def snapshot_create(
     name: Annotated[Optional[str], typer.Argument(help="Snapshot name (auto-generated if omitted)")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -339,6 +353,7 @@ def snapshot_create(
 
 
 @snapshot_app.command("list")
+@through_server()
 def snapshot_list(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -371,7 +386,7 @@ def snapshot_list(
             manifest = s.get("file_manifest", {})
             table.add_row(
                 s["name"],
-                str(s["created_at"])[:19],
+                said(s["created_at"]),
                 str(len(sigs) if isinstance(sigs, dict) else 0),
                 str(len(manifest) if isinstance(manifest, dict) else 0),
             )
@@ -381,6 +396,7 @@ def snapshot_list(
 
 
 @snapshot_app.command("delete")
+@through_server(writes=True)
 def snapshot_delete(
     name: Annotated[str, typer.Argument(help="Snapshot name to delete")],
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -536,6 +552,7 @@ app.add_typer(users_app)
 
 
 @users_app.command("list")
+@through_server()
 def users_list(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
     json_output: Annotated[bool, typer.Option("--json", help="Print the users as JSON, for a script to read")] = False,
@@ -553,7 +570,7 @@ def users_list(
         if json_output:
             import json
 
-            typer.echo(json.dumps(users, ensure_ascii=False))
+            plain(json.dumps(users, ensure_ascii=False))
             return
         if not users:
             console.print("[yellow]No users. Create one with: havn users create <username> <password>[/yellow]")
@@ -570,7 +587,7 @@ def users_list(
                 u["username"],
                 f"[{role_style}]{u['role']}[/{role_style}]",
                 u["display_name"] or "",
-                u["last_login"] or "never",
+                said(u["last_login"]) or "never",
             )
         console.print(table)
     finally:
@@ -584,10 +601,12 @@ def users_create(
     role: Annotated[str, typer.Option("--role", "-r", help="Role: admin, editor, viewer")] = "viewer",
     password_stdin: Annotated[bool, typer.Option("--password-stdin", help="Read the password from standard input")] = False,
     attribute: Annotated[Optional[list[str]], typer.Option("--attribute", "-a", help="Attribute as key=value, for example simple_only=true (repeatable)")] = None,
+    no_python: Annotated[bool, typer.Option("--no-python", help="For an editor: SQL only, so that masks hold for them everywhere")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
     """Create a new user."""
     from havn.config import load_project
+    from havn.engine.audit import log_from_command_line
     from havn.engine.auth import (
         MIN_PASSWORD_LENGTH,
         create_user,
@@ -605,6 +624,8 @@ def users_create(
             console.print(f"[red]--attribute {escape(given)} {why}.[/red]")
             raise typer.Exit(1)
         attributes[key] = value.strip()
+    if no_python:
+        attributes["no_python"] = "true"
     try:
         attributes = normalize_attributes(attributes)
     except ValueError as e:
@@ -630,8 +651,14 @@ def users_create(
         user = create_user(conn, username, password, role)
         if attributes:
             set_user_attributes(conn, username, attributes)
+        log_from_command_line(conn, "user_create", username, " ".join([f"role={role}", *(f"{k}={v}" for k, v in attributes.items())]))
         conn.commit()
         console.print(f"[green]User '{user['username']}' created with role '{user['role']}'[/green]")
+        from havn.engine.no_python import is_no_python
+
+        if role == "editor" and not is_no_python({"role": role, "attributes": attributes}):
+            console.print("[yellow]This role can read everything, masked or not, since it can run Python.[/yellow] "
+                          "[dim]--no-python takes that away.[/dim]")
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
@@ -646,6 +673,7 @@ def users_delete(
 ) -> None:
     """Delete a user."""
     from havn.config import load_project
+    from havn.engine.audit import log_from_command_line
     from havn.engine.auth import LastAdminError, delete_user
     from havn.engine.database import open_warehouse
 
@@ -654,6 +682,11 @@ def users_delete(
     conn = open_warehouse(config, project_dir)
     try:
         if delete_user(conn, username):
+            from havn.engine.query_store import remove_person
+
+            log_from_command_line(conn, "user_delete", username)
+
+            remove_person(project_dir, username)
             console.print(f"[green]User '{username}' deleted.[/green]")
         else:
             console.print(f"[red]User '{username}' not found.[/red]")

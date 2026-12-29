@@ -225,6 +225,7 @@ class GovernedProcess:
             "cwd": str(self.cwd) if self.cwd else "",
             "warehouse": str(self.warehouse) if self.warehouse else "",
             "protected": [str(p) for p in self.session.protected],
+            "raw_files": [str(p) for p in self.session.raw_files],
             "preload": list(_PRELOAD),
         }
         try:
@@ -489,6 +490,12 @@ class ScriptOutcome:
     extra: dict = field(default_factory=dict)
 
 
+def _company(project_dir: Path | None) -> str:
+    from havn.engine.exports import company_name
+
+    return company_name(project_dir)
+
+
 def run_governed_script(
     conn: duckdb.DuckDBPyConnection,
     script_path: Path,
@@ -505,7 +512,7 @@ def run_governed_script(
     """Run a .py script in a governed child process for ``viewer``.
 
     ``out_dir`` is the folder the script is given as ``out`` and ``preview`` what it is told about
-    the run. With ``scratch`` the run is a preview and changes nothing: what it does to the warehouse
+    the run; a script told that is an export, and gets the name of the ``company`` too. With ``scratch`` the run is a preview and changes nothing: what it does to the warehouse
     is rolled back, a file it writes in the project is written under ``scratch``, and the child opens
     no connection. What the session noted on the way (a file that would go elsewhere) is in
     ``extra["notes"]``.
@@ -526,7 +533,7 @@ def run_governed_script(
             done = process.run(
                 {"op": "run_script", "path": str(script_path), "source": source,
                  **({"out": str(out_dir)} if out_dir is not None else {}),
-                 **({"preview": bool(preview)} if preview is not None else {}),
+                 **({"preview": bool(preview), "company": _company(project_dir)} if preview is not None else {}),
                  **({"scratch": str(scratch), "project": str(project_dir or script_path.parent)}
                     if scratch is not None else {})},
                 timeout=timeout, idle_timeout=idle_timeout,

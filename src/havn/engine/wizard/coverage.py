@@ -55,8 +55,18 @@ class Coverage:
         """Whether the data reaches ``end``, the first day after a period."""
         return self.last + _dt.timedelta(days=self.quiet) >= end
 
+    def upto(self, start: _dt.date, end: _dt.date, today: _dt.date) -> _dt.date | None:
+        """The last day there is something in, of a period that is still running; None for one that is over."""
+        last = min(self.last, today)
+        return last if end > today and not self.monthly and start <= last else None
+
     def whole(self, start: _dt.date, end: _dt.date) -> bool:
         return self.from_start(start) and self.to_end(end)
+
+
+def so_far(cover: Coverage | None, start: _dt.date, end: _dt.date, today: _dt.date) -> dict | None:
+    """``{"day"}`` for a figure of a period that is not over: the last day it holds, None when no day is known."""
+    return {"day": cover.upto(start, end, today) if cover else None} if end > today else None
 
 
 # ---------------------------------------------------------------------------
@@ -232,10 +242,12 @@ def _list(names: list[str], locale: str) -> str:
     return f" {t('covers.and', locale)} ".join(names)
 
 
-def note(cover: Coverage | None, shown: Iterable[_dt.date], grain: str | None, locale: str, held: Iterable[_dt.date] = ()) -> str | None:
+def note(cover: Coverage | None, shown: Iterable[_dt.date], grain: str | None, locale: str, held: Iterable[_dt.date] = (),
+         today: _dt.date | None = None) -> str | None:
     """What to say next to the periods ``shown`` (their first days, a period of ``grain`` each) that are not whole.
 
-    ``held`` are those whose number for an earlier period was left out.
+    ``held`` are those whose number for an earlier period was left out. The period that is still running on
+    ``today`` is not mentioned: how far it has come stands beside its figure.
     """
     from havn.engine.wizard.copy import t
 
@@ -243,7 +255,8 @@ def note(cover: Coverage | None, shown: Iterable[_dt.date], grain: str | None, l
         return None
     days = sorted(set(shown))
     early = [d for d in days if not cover.from_start(d)]
-    late = [d for d in days if not cover.to_end(_next(d, str(grain))) and d <= cover.last]
+    late = [d for d in days if not cover.to_end(_next(d, str(grain))) and d <= cover.last
+            and (today is None or _next(d, str(grain)) <= today)]
     out = []
     if early or late:
         def when(day: _dt.date) -> str:

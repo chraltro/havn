@@ -14,7 +14,8 @@ def project(tmp_path):
     for layer in ("bronze", "silver", "gold"):
         (tmp_path / "transform" / layer).mkdir(parents=True)
     (tmp_path / "transform" / "bronze" / "orders.sql").write_text(
-        "@config materialized=table, schema=bronze\n\n"
+        "@config materialized=table, schema=bronze\n"
+        "@source_freshness landing.orders, max_age=6h, on=loaded_at, severity=warn\n\n"
         "SELECT * FROM landing.orders\n"
     )
     (tmp_path / "transform" / "silver" / "enriched.sql").write_text(
@@ -77,6 +78,9 @@ def test_home_after_build(client, project):
         "max_age_seconds, age_seconds, is_stale, severity, checked_at) VALUES "
         "('f1', 'bronze.orders', 'landing.orders', 'loaded_at', 21600, 93600, true, 'warn', now())"
     )
+    (project / "contracts").mkdir()
+    (project / "contracts" / "report.yml").write_text(
+        "contracts:\n  - name: report_ok\n    model: gold.report\n    assertions: ['n > 5']\n")
     from havn.engine.contracts import _ensure_contracts_table
 
     _ensure_contracts_table(conn)
@@ -96,7 +100,7 @@ def test_home_after_build(client, project):
     tiles = data["tiles"]
     assert tiles["models"]["up_to_date"] == 3  # bronze, silver, gold.report
     assert tiles["models"]["never_built"] == 2  # gold.broken failed, gold.blocked skipped
-    assert tiles["checks"] == {"passed": 1, "failed": 1, "warned": 1, "contracts_failed": 1}
+    assert tiles["checks"] == {"passed": 1, "failed": 1, "warned": 1, "not_run": 1, "contracts_failed": 1}
     assert tiles["last_run"]["status"] == "failed"
     assert tiles["warehouse"]["size_bytes"] > 0
 
@@ -164,3 +168,97 @@ def test_home_ignores_results_for_removed_checks(client, project):
     assert not any(
         a["kind"] == "assertion" and "no_nulls" in a["detail"] for a in data["attention"]
     )
+
+
+def _say_failed(project, *rows):
+    from havn.engine.database import ensure_meta_table, log_run
+
+    conn = duckdb.connect(str(project / "warehouse.duckdb"))
+    ensure_meta_table(conn)
+    for run_type, target in rows:
+        log_run(conn, run_type, target, "error", error="Catalog Error: something")
+    conn.close()
+
+
+def _builds(client):
+    return {a["subject"]: a["path"] for a in client.get("/api/home").json()["attention"] if a["kind"] == "build"}
+
+
+def test_home_forgets_a_failure_when_its_file_is_gone(client, project):
+    for folder, name in (("ingest", "pay.py"), ("export", "send.py")):
+        (project / folder).mkdir()
+        (project / folder / name).write_text("print(1)\n")
+    _say_failed(project, ("ingest", "pay.py"), ("export", "send.py"), ("transform", "gold.report"), ("import", "landing.budget"))
+    assert _builds(client) == {
+        "pay.py": "ingest/pay.py", "send.py": "export/send.py", "gold.report": "transform/gold/report.sql", "landing.budget": None}
+    (project / "ingest" / "pay.py").unlink()
+    (project / "transform" / "gold" / "report.sql").unlink()
+    assert set(_builds(client)) == {"send.py", "landing.budget"}
+
+
+def test_home_forgets_what_a_removed_model_or_contract_said(client, project):
+    from havn.engine.contracts import _ensure_contracts_table
+
+    client.post("/api/transform", json={"force": True})
+    conn = duckdb.connect(str(project / "warehouse.duckdb"))
+    _ensure_contracts_table(conn)
+    conn.execute("INSERT INTO _havn.contract_results (contract_name, model, passed, severity) VALUES ('gone', 'gold.report', false, 'error')")
+    conn.execute(
+        "INSERT INTO _havn.source_freshness (id, model_path, source_table, on_column, max_age_seconds, age_seconds, is_stale, "
+        "severity, checked_at) VALUES ('f1', 'bronze.orders', 'landing.old', 'at', 1, 2, true, 'error', now()), "
+        "('f2', 'gold.gone', 'landing.orders', 'at', 1, 2, true, 'error', now())")
+    conn.execute(
+        "INSERT INTO _havn.anomaly_log (id, model_name, metric, current_value, mean_value, stddev_value, z_score, direction, "
+        "message, detected_at) VALUES ('a1', 'gold.gone', 'row_count', 3, 50, 5, -9, 'low', 'x', now())")
+    conn.close()
+    data = client.get("/api/home").json()
+    assert not [a for a in data["attention"] if a["kind"] in ("contract", "anomaly")]
+    assert [a["subject"] for a in data["attention"] if a["kind"] == "freshness"] == ["landing.orders"]
+    assert data["tiles"]["checks"]["contracts_failed"] == 0
+
+
+def test_an_entry_put_away_comes_back_when_it_fails_again(client, project):
+    client.post("/api/transform", json={"force": True})
+    broken = next(a for a in client.get("/api/home").json()["attention"] if a["subject"] == "gold.broken")
+    after = client.post("/api/home/dismiss", json={"key": broken["key"]}).json()
+    assert "gold.broken" not in [a["subject"] for a in after["attention"]]
+    assert [a["subject"] for a in after["dismissed"]] == ["gold.broken"]
+    # It still counts as failing on the tiles and in its layer.
+    gold = next(layer for layer in after["layers"] if layer["schema"] == "gold")
+    assert {m["name"]: m["status"] for m in gold["models"]}["broken"] == "failing"
+    back = client.post("/api/home/dismiss", json={"key": broken["key"], "dismissed": False}).json()
+    assert "gold.broken" in [a["subject"] for a in back["attention"]] and back["dismissed"] == []
+    client.post("/api/home/dismiss", json={"key": broken["key"]})
+    client.post("/api/transform", json={"force": True})
+    again = client.get("/api/home").json()
+    assert "gold.broken" in [a["subject"] for a in again["attention"]] and again["dismissed"] == []
+    assert client.post("/api/home/dismiss", json={"key": "nothing"}).status_code == 404
+
+
+def test_home_shows_what_the_simple_view_warns_about(client, project):
+    from havn.engine.wizard import answers
+
+    client.post("/api/transform", json={"force": True})
+    (project / "simple" / "answers").mkdir(parents=True)
+    (project / "simple" / "answers" / "freight.yml").write_text(
+        "title: {en: Freight per order, nb: Frakt per ordre}\nmodels: [gold.report]\nsql: SELECT n FROM gold.report\n")
+    path = answers.checks_path(project, "freight")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    checks = [{"id": "answer_runs", "label": {"nb": "x", "en": "The answer is not empty"}, "status": "pass"},
+              {"id": "sources", "label": {"nb": "Alle", "en": "Every source is checked"}, "status": "warn",
+               "detail": {"nb": "ikke kontrollert", "en": "not checked against Tripletex"}}]
+    path.write_text(json.dumps({"checked_at": "2026-12-28T12:46:43+00:00", "checks": checks}))
+    data = client.get("/api/home").json()
+    seen = [a for a in data["attention"] if a["kind"] == "answer"]
+    assert [(a["title"], a["subject"], a["severity"]) for a in seen] == [("Answer: Freight per order", "freight", "warn")]
+    assert seen[0]["detail"] == "Not checked against Tripletex"
+    # First of the warnings, after everything that is wrong.
+    warnings = [a for a in data["attention"] if a["severity"] == "warn"]
+    assert warnings[0]["kind"] == "answer" and "since" not in seen[0]
+    client.post("/api/home/dismiss", json={"key": seen[0]["key"]})
+    path.write_text(json.dumps({"checked_at": "2026-12-29T12:46:43+00:00", "checks": checks}))
+    assert not [a for a in client.get("/api/home").json()["attention"] if a["kind"] == "answer"]
+    checks[0]["status"] = "fail"
+    path.write_text(json.dumps({"checked_at": "2026-12-30T12:46:43+00:00", "checks": checks}))
+    again = [a for a in client.get("/api/home").json()["attention"] if a["kind"] == "answer"]
+    assert [(a["severity"], a["detail"]) for a in again] == [("error", "Does not hold: The answer is not empty · Not checked against Tripletex")]

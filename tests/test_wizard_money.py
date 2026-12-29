@@ -1,0 +1,55 @@
+"""Which numbers are money, and which of them are bad news below zero."""
+
+from __future__ import annotations
+
+import pytest
+
+from havn.engine.semantic import MetricDef
+from havn.engine.wizard import money
+
+
+def metric(measure: str, name: str = "m") -> MetricDef:
+    return MetricDef(name=name, model="gold.t", measure=measure)
+
+
+@pytest.mark.parametrize("measure, label, said", [
+    ("SUM(revenue)", None, True),
+    ("SUM(sales) - SUM(cost_of_goods) - SUM(shipping_cost)", None, True),
+    ("SUM(freight_cost) / NULLIF(SUM(orders), 0)", None, True),
+    ("SUM(quantity * unit_price)", None, True),
+    ("SUM(CASE WHEN account = 3000 THEN amount ELSE 0 END)", None, True),
+    ("SUM(salgsinntekt)", None, True),
+    ("SUM(units_sold)", None, False),
+    ("COUNT(*)", None, False),
+    ("SUM(CASE WHEN paid THEN 1 ELSE 0 END)", None, False),
+    ("MAX(days_overdue)", None, False),
+    ("SUM(overtime_hours)", None, False),
+    ("100 * SUM(profit) / NULLIF(SUM(sales), 0)", None, False),
+    ("SUM(sales_tnok)", None, False),
+    ("SUM(amount_usd)", None, False),
+    ("SUM(amount)", "Antall fakturaer", False),
+    ("SUM(something)", None, False),
+])
+def test_an_amount_is_told_from_what_is_counted(measure, label, said):
+    assert money.is_money(metric(measure), label, "NOK") is said
+
+
+def test_the_currency_stands_after_an_amount_and_nothing_after_a_count():
+    metrics = {"sales": metric("SUM(revenue)", "sales"), "sold": metric("SUM(units_sold)", "sold"), "days": metric("SUM(cost)", "days")}
+    answer = {"spec": {"metrics": ["sales", "sold", "days"]}, "units": {"days": {"nb": "tusen kr", "en": "thousand kr"}},
+              "labels": {"nb": {"sales": "Salg (kr)"}}}
+    assert money.units(answer, metrics, "nb", "NOK") == {"sales": "kr", "sold": None, "days": "tusen kr"}
+    assert money.units(answer, metrics, "nb", "EUR")["sales"] == "EUR"
+    assert money.units(answer, metrics, "nb", None)["sales"] is None, "no currency is better than a wrong one"
+    assert money.named("Salg (kr)", "kr") == "Salg" and money.named("Salg (kr)", None) == "Salg (kr)"
+
+
+@pytest.mark.parametrize("measure, name, label, bad", [
+    ("SUM(result)", "result_per_month", None, True),
+    ("SUM(sales) - SUM(other_costs)", "product_profit", "Resultat etter alle kostnader", True),
+    ("SUM(actual_sales) - SUM(budget_sales)", "deviation", "Avvik", True),
+    ("SUM(cost_change)", "cost_change", "Endring", False),
+    ("SUM(revenue)", "revenue", "Omsetning", False),
+])
+def test_a_loss_is_told_from_a_cost_that_fell(measure, name, label, bad):
+    assert money.is_earned(metric(measure, name), label) is bad

@@ -69,6 +69,23 @@ describe("one export", () => {
   const server = (over: Partial<ExportPage> = {}, more: Handler = () => ({ body: {} })): Handler => (at, init) =>
     at === "GET /simple/exports/kundeliste" ? { body: page(over) } : more(at, init);
 
+  it("fetches its file at once when it has just been made, and only then", async () => {
+    const calls = serve((at) => (at.includes("/files/") ? { body: "x" } : { body: page({}) }));
+    const fetches = () => calls.filter((c) => c.at.includes("/files/"));
+    show(<Export name="kundeliste" />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(fetches()).toHaveLength(0);
+    cleanup();
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    window.history.replaceState(null, "", "/simple/exports/kundeliste?made=1");
+    show(<Export name="kundeliste" />);
+    expect(await screen.findByText(/^Filen er lastet ned/)).toBeInTheDocument();
+    expect(fetches()).toHaveLength(1);
+    expect(window.location.search).toBe("");
+    window.history.replaceState(null, "", "/");
+  });
+
   it("says so when nothing on the server starts the schedule", async () => {
     const weekly = { ...page({}).schedule, scheduler_runs: false };
     serve(server({ schedule: weekly }));

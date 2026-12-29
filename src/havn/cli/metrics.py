@@ -9,6 +9,7 @@ import typer
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, console
+from havn.console import plain
 
 metrics_app = typer.Typer(
     help="Semantic layer: declarative metrics defined in metrics/*.yml.",
@@ -115,7 +116,7 @@ def metric_sql(
     project_dir = _resolve_project(project_dir)
     sql = _compile(project_dir, name, by or [], grain, start, end, limit)
     # Plain print (not rich) so output can be piped into other tools.
-    print(sql)
+    plain(sql)
 
 
 @metrics_app.command("query")
@@ -166,10 +167,10 @@ def metric_query(
         writer.writerow(columns)
         for row in rows:
             writer.writerow(row)
-        print(buf.getvalue().rstrip())
+        plain(buf.getvalue().rstrip())
     elif json_output:
         import json as _json
-        print(_json.dumps([dict(zip(columns, row)) for row in rows], indent=2, default=str))
+        plain(_json.dumps([dict(zip(columns, row)) for row in rows], indent=2, default=str))
     else:
         table = Table(title=name)
         for col in columns:

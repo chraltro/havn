@@ -13,7 +13,7 @@ import logging
 import os
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -53,6 +53,9 @@ def free_slug(project_dir: Path, slug: str) -> str:
 
 
 def _write(path: Path, data: dict) -> None:
+    if (data.get("comparison") or {}).get("moves"):
+        # Worked out from the question's words each time the file is read.
+        data = {**data, "comparison": {k: v for k, v in data["comparison"].items() if k != "moves"}}
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -87,13 +90,16 @@ def from_plan(plan: dict) -> dict:
 
 def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, session_id: str,
                  change_set_id: str | None, models: list[str], sources: list[str], goal: str = "",
-                 clarifications: list[dict] | None = None, replaces: dict | None = None) -> str:
+                 clarifications: list[dict] | None = None, replaces: dict | None = None,
+                 put_right: list[dict] | None = None) -> str:
     """Write the answer file for a confirmed plan; returns the slug it got.
 
     ``replaces`` is the saved answer it takes the place of: the slug stays, so
     dashboards and reports show the new one. ``goal`` and ``clarifications``
     are what the user asked for, for the next time the answer is changed.
     """
+    from havn.engine.wizard import written_for
+
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     before = replaces or {}
     slug = before.get("slug") or free_slug(project_dir, str((plan.get("answer") or {}).get("slug") or "answer"))
@@ -105,10 +111,12 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
         "assumptions": plan.get("assumptions"),
         **from_plan(plan),
         "models": models,
+        "written_for": written_for.now(project_dir, models, from_plan(plan)),
         "sources": sources,
         "origin": origin,
         "goal": goal,
         "clarifications": clarifications or [],
+        **({"put_right": put_right} if put_right else {}),
         "created_by": before.get("created_by") or user,
         "created_at": before.get("created_at") or now,
         **({"changed_by": user, "changed_at": now} if before else {}),
@@ -136,6 +144,13 @@ def _read(path: Path) -> dict:
 
 
 def load_answer(project_dir: Path, slug: str) -> dict:
+    from havn.engine.wizard.fixed_dates import with_the_data
+
+    return with_the_data(_stored(project_dir, slug))
+
+
+def _stored(project_dir: Path, slug: str) -> dict:
+    """The answer as its file has it."""
     path = _path(project_dir, slug)
     if not path.is_file():
         raise KeyError(slug)
@@ -145,7 +160,7 @@ def load_answer(project_dir: Path, slug: str) -> dict:
 
 
 def update_answer(project_dir: Path, slug: str, **changes: Any) -> dict:
-    data = load_answer(project_dir, slug)
+    data = _stored(project_dir, slug)
     data.update(changes)
     _write(_path(project_dir, slug), data)
     return data
@@ -165,7 +180,36 @@ def delete_answer(project_dir: Path, slug: str) -> bool:
     return True
 
 
+def take_files(project_dir: Path, slugs: Iterable[str]) -> dict[str, str]:
+    """``{slug: file}`` of saved answers, for :func:`put_back`."""
+    return {slug: _path(project_dir, slug).read_text(encoding="utf-8") for slug in slugs}
+
+
+def put_back(project_dir: Path, files: dict[str, str]) -> None:
+    """Write answers that were deleted again. One that has a new answer in its place is left."""
+    for slug, text in files.items():
+        path = _path(project_dir, slug)
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+
+def titles_by_table(project_dir: Path) -> dict[str, list[dict]]:
+    """What the answers that show each model are called, in both languages, by the model's name in lower case."""
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard.copy import pick
+
+    metrics, out = load_metrics(Path(project_dir))[0], {}
+    for a in list_answers(project_dir):
+        shown = {str(metrics[m].model).lower() for m in map(str, (a.get("spec") or {}).get("metrics") or []) if m in metrics}
+        for table in shown:
+            out.setdefault(table, []).append({locale: pick(a.get("title"), locale) or a["slug"] for locale in ("nb", "en")})
+    return out
+
+
 def list_answers(project_dir: Path) -> list[dict]:
+    from havn.engine.wizard.fixed_dates import with_the_data
+
     d = answers_dir(project_dir)
     if not d.is_dir():
         return []
@@ -176,14 +220,14 @@ def list_answers(project_dir: Path) -> list[dict]:
         except (yaml.YAMLError, OSError):
             continue
         data["slug"] = path.stem
-        out.append(data)
+        out.append(with_the_data(data))
     out.sort(key=lambda a: str(a.get("created_at") or ""), reverse=True)
     return out
 
 
-def answer_sql(answer: dict, metrics: dict) -> str:
-    """The answer's query. A spec over time that names no order reads newest first."""
-    from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+def answer_spec(answer: dict):
+    """What the answer reads. A spec over time that names no order reads newest first."""
+    from havn.engine.ai.spec import OrderTerm, QuerySpec
 
     spec = QuerySpec.from_dict(answer["spec"])
     if spec.grain and not spec.order_by:
@@ -191,7 +235,14 @@ def answer_sql(answer: dict, metrics: dict) -> str:
     if spec.limit and spec.limit >= RESULT_ROW_CAP:
         # The read stops at the cap by itself, and then says that rows are missing.
         spec.limit = None
-    return compile_spec(spec, metrics)
+    return spec
+
+
+def answer_sql(answer: dict, metrics: dict) -> str:
+    """The answer's query."""
+    from havn.engine.ai.spec import compile_spec
+
+    return compile_spec(answer_spec(answer), metrics)
 
 
 def _beside(head: dict, metrics: list[str], names: list[str], table: dict, units: dict) -> list[dict]:
@@ -209,7 +260,8 @@ def _beside(head: dict, metrics: list[str], names: list[str], table: dict, units
     return out
 
 
-def _picture(conn, answer: dict, metrics: dict, user: dict, locale: str, grain: str | None, day: Any) -> dict | None:
+def _picture(conn, answer: dict, metrics: dict, user: dict, locale: str, grain: str | None, day: Any,
+             currency: str | None = None) -> dict | None:
     """What the answer's chart is drawn from (:mod:`havn.engine.dashboards.pictures`), or None when it has none.
 
     A chart per name in an answer over time is of the period the figure is of,
@@ -224,6 +276,7 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, locale: str, grain: 
         # One number over time is drawn from the headline's own periods.
         return None
     reader, r = tiles.Reader(conn, answer, metrics, user, locale=locale), None
+    reader.currency = currency
     if grain and form in ("bars", "pie"):
         if day is None:
             return None
@@ -278,14 +331,29 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale:
     A number for a period before that the data only has a part of is taken out
     of ``table`` too, which is why the figure is read before the rows are shown.
     """
+    from havn.engine.dashboards import tiles
     from havn.engine.dashboards.tiles import _next
-    from havn.engine.wizard import compare, coverage
+    from havn.engine.wizard import compare, coverage, small_groups
 
-    out = {**_headline(conn, answer, metrics, user, table, locale), "covers": None}
+    answer = small_groups.guard(conn, project_dir, answer, user)
+    out = {**_headline(conn, answer, metrics, user, table, locale, project_dir), "covers": None}
+    if out["few"]:
+        out["covers"] = small_groups.note(answer, locale)
     grain, day = out["grain"], compare._day(out["period"])
+    # What a drop is about is told in words, and its totals are not of the same things.
+    if not grain and out["value"] is not None and not out["impossible"] and not out["lead"] and not out["comparison"] and not out["said"]:
+        out["also"] = [{"metric": a["metric"], "value": a["value"], "previous": None, "unit": a["unit"]}
+                       for a in tiles._beside(tiles.Reader(conn, answer, metrics, user, locale=locale), None)]
+    if out["held"] and not out["impossible"]:
+        out["so_far"] = coverage.so_far(coverage.of(conn, metrics.get(out["metric"]), user, project_dir), *out["held"], date.today())
     if out["impossible"] or not grain or grain == "day" or day is None:
         return out
     cover = coverage.of(conn, metrics.get(out["metric"]), user, project_dir)
+    ends = compare._day((out["span"] or [None, None])[1]) or _next(day, grain)
+    out["so_far"] = coverage.so_far(cover, day, ends, date.today())
+    if out["unfinished"] and out["unfinished"]["until"] is None and cover is not None:
+        newest = out["unfinished"]["at"]
+        out["unfinished"]["day"] = cover.upto(newest, _next(newest, grain), date.today())
     if cover is None:
         return out
     before = compare._day(out["previous_period"])
@@ -293,7 +361,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale:
             and not (cover.whole(before, _next(before, grain)) and cover.whole(day, _next(day, grain)))):
         out.update(previous=None, previous_period=None, also=[{**a, "previous": None} for a in out["also"]])
     try:
-        out["covers"] = _uncovered(conn, answer, metrics, user, table, out, cover, day, locale)
+        out["covers"] = " ".join(filter(None, [_uncovered(conn, answer, metrics, user, table, out, cover, day, locale), out["covers"]])) or None
     except Exception:  # noqa: BLE001 - the figure still shows; the reason is logged for the engineer
         logger.warning("What answer %s covers could not be told", answer.get("slug"), exc_info=True)
     return out
@@ -317,10 +385,20 @@ def _uncovered(conn, answer: dict, metrics: dict, user: dict, table: dict, head:
     if drawn and drawn["grain"] and not drawn.get("split"):
         left_out |= coverage.blank(drawn["rows"], [drawn["x"], *(s["metric"] for s in drawn["series"])], 0, held)
     head["also"] = [a for a in head["also"] if day not in held.get(a["metric"], ())]
-    return coverage.note(cover, shown, grain, locale, left_out)
+    return coverage.note(cover, shown, grain, locale, left_out, date.today())
 
 
-def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale: str = "en") -> dict:
+def _split_said(conn, answer: dict, metrics: dict, user: dict, locale: str) -> str | None:
+    from havn.engine.wizard import splitting
+
+    try:
+        found = splitting.measure(lambda sql: read_rows(conn, sql, user)["rows"], answer, metrics)
+    except Exception:  # noqa: BLE001 - somebody who may not read the books gets the numbers without the sentence
+        return None
+    return splitting.sentence(answer, found["share"] if found and not found["off"] else None, locale)
+
+
+def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale: str = "en", project_dir: Path | None = None) -> dict:
     """The one figure that stands for the answer, and the facts a sentence about it may use.
 
     The figure is the metric itself with the dimensions taken away (per period
@@ -332,9 +410,11 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     the period still in ``period``: the newest one is an answer to something else.
     """
     from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+    from havn.engine.currency import project_currency
     from havn.engine.dashboards import forms, numbered, pictures, tiles
     from havn.engine.dashboards.look import of_answer
-    from havn.engine.wizard import compare
+    from havn.engine.wizard import compare, dropping, money, small_groups
+    from havn.engine.wizard.plan import scope
     from havn.engine.wizard.reconcile import mostly_outside, out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
@@ -347,12 +427,16 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     def run(sql: str) -> list:
         return read_rows(conn, sql, user)["rows"]
 
-    totals = run(compile_spec(spec, metrics))
+    whole = small_groups.hide(conn, answer, metrics, spec, read_rows(conn, compile_spec(spec, metrics), user), locale)
+    totals = whole["rows"]
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
                            "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False,
-                           "comparison": None, "also": [], "picture": None, "of": None, "share": None, "unfinished": None,
-                           "look": of_answer(answer) or None, "span": None, "previous_span": None,
-                           "as_of": None if grain else as_of(conn, answer, user)}
+                           "comparison": None, "also": [], "picture": None, "of": None, "share": None, "unfinished": None, "lead": None,
+                           "called": pictures.called(answer, locale, metrics), "among": scope(answer, locale),
+                           "look": money.look(of_answer(answer), answer, metrics, locale), "span": None, "previous_span": None, "held": None,
+                           "as_of": None, "about": None, "so_far": None, "said": None, "few": bool(whole.get("few") or table.get("few"))}
+    if not grain:
+        out.update(standing(conn, project_dir, answer, user, metrics=metrics))
     names = [c.lower() for c in table["columns"]]
     if metric.lower() in names and mostly_outside([r[names.index(metric.lower())] for r in table["rows"]], answer):
         # New data can make a number that was right impossible. It is then no answer to show.
@@ -363,7 +447,7 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     if grain:
         out["periods"] = [[r[0], r[-1]] for r in totals]
     if grain and answer.get("period") and (day := compare._day(answer["period"])):
-        asked = compare.bucket(day, grain)
+        asked = compare.bucket(day, grain, metrics[metric].week_starts)
         at = next((i for i, r in enumerate(totals) if str(r[0])[:10] == str(asked)), None)
         if at is None:
             out["period"] = asked
@@ -385,11 +469,14 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     if out_of_bounds(out["value"], answer):
         return {**out, "value": None, "previous": None, "periods": [], "comparison": None, "impossible": True}
     out["share"] = pictures.all_or_none(out["value"], answer)
-    out["picture"] = _picture(conn, answer, metrics, user, locale, grain, out["period"] if out["value"] is not None else None)
+    currency = project_currency(project_dir) if project_dir is not None else None
+    out["picture"] = _picture(conn, answer, metrics, user, locale, grain, out["period"] if out["value"] is not None else None, currency)
     if grain and not dims and grain.lower() in names and not table["truncated"]:
-        out["also"] = _beside(out, spec_metrics[1:], names, table, pictures.units_of(answer, metrics, locale))
+        out["also"] = _beside(
+            out, spec_metrics[1:], names, table, money.units(answer, metrics, locale, currency))
     if grain in ("quarter", "year") and not out["comparison"] and out["value"] is not None:
         _covered(out, answer, metrics, run)
+    out["stands"] = pictures.stands_at(answer, metrics.get(metric), out["period"], grain)
     form = forms.default_form(answer, metrics)
     if grain and out["periods"]:
         out["unfinished"] = tiles.unfinished(tiles.Reader(conn, answer, metrics, user, locale=locale),
@@ -400,9 +487,10 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
         return out
     at = names.index(metric.lower())
     rows = [r for r in table["rows"] if r[at] is not None and (not grain or r[0] == out["period"])]
-    out["count"] = len(rows)
+    # The figure is of the groups that are too small to show as well.
+    out["count"] = len(rows) + sum(1 for i in table.get("few") or [] if not grain or table["rows"][i][0] == out["period"])
     if form in LISTS and out["value"] is not None:
-        out["of"] = pictures.figure_of(answer, metrics, len(rows) if len(dims) == 1 else None, out["picture"])
+        out["of"] = pictures.figure_of(answer, metrics, out["count"] if len(dims) == 1 else None, out["picture"])
     label_at = names.index(dims[0].lower()) if len(dims) == 1 and dims[0].lower() in names else None
     if rows and label_at is not None and dims[0].lower() not in {m.lower() for m in table.get("masked") or []}:
         # The question's own order says which of them it is about: the first of the lowest, or the largest.
@@ -413,8 +501,13 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
         rows = [r for r in rows if isinstance(r[by_at], (int, float, Decimal))]
         if rows:
             best = (min if lowest else max)(rows, key=lambda r: r[by_at])
-            shown = numbered.names({r[label_at] for r in rows}, dims[0] in (answer.get("numbered") or []))
+            shown = numbered.names({r[label_at] for r in rows}, dims[0] in (answer.get("numbered") or []), locale, dims[0])
             out["top"] = {"label": shown.get(best[label_at], best[label_at]), "value": best[by_at], "lowest": lowest, "metric": by}
+            if out["value"] is not None and pictures.asks_which(answer):
+                out["lead"] = {k: out["top"][k] for k in ("label", "value")}
+            if found := dropping.said(answer, names, rows, shown, locale):
+                out["said"], out["said_short"] = " ".join(filter(None, [found["text"], _split_said(conn, answer, metrics, user, locale)])), found["short"]
+                out["lead"], out["also"] = found.get("lead", out["lead"]), []
     return out
 
 
@@ -424,7 +517,7 @@ def policies_for(conn, project_dir: Path, user: dict):
     from havn.engine.governance.viewer import viewer_from_user
 
     viewer = viewer_from_user(user)
-    return get_snapshot(conn, project_dir, simple_view=viewer.simple_view).for_viewer(viewer)
+    return get_snapshot(conn, project_dir, simple_view=viewer.simple_view, on_page=viewer.on_page).for_viewer(viewer)
 
 
 def masked_columns(conn, project_dir: Path, sql: str, columns: list[str], user: dict) -> list[str]:
@@ -455,11 +548,12 @@ def relations_behind(answer: dict) -> set[str]:
     return out
 
 
-def data_until(answer: dict, one: Callable[[str], Any]) -> date | None:
+def data_until(answer: dict, one: Callable[[str], Any], project_dir: Path | None = None) -> date | None:
     """The day an answer without time in it is about: the last date in the data that it counts up to.
 
     Such an answer measures what is overdue or recent on the newest date of
-    its own tables, and its controls and the rows behind it say which:
+    its own tables, and its controls, the rows behind it and its models in
+    ``project_dir`` say which:
     ``(SELECT MAX(invoice_date) FROM bronze.acc_invoice)``. ``one`` gives the
     value a query returns, or None. None when the answer names no such date.
     """
@@ -467,16 +561,21 @@ def data_until(answer: dict, one: Callable[[str], Any]) -> date | None:
     from sqlglot import exp
 
     from havn.engine.wizard.figures import day_of
+    from havn.engine.wizard.plan import sql_body
 
     asked: dict[str, None] = {}
     texts = [c.get("sql") for c in answer.get("controls") or []] + [(answer.get("drill") or {}).get("sql")]
+    for name in (answer.get("models") or []) if project_dir is not None else []:
+        file = Path(project_dir) / "transform" / f"{str(name).replace('.', '/', 1)}.sql"
+        texts.append(sql_body(file.read_text(encoding="utf-8")) if file.is_file() else None)
     for text in filter(None, texts):
         try:
             tree = sqlglot.parse_one(re.sub(r"\$\w+", "NULL", str(text)), read="duckdb")
         except sqlglot.errors.SqlglotError:
             continue
         for select in tree.find_all(exp.Select):
-            newest = select.find(exp.Max) if select is not tree and len(select.expressions) == 1 and not select.args.get("where") else None
+            whole = select is not tree and len(select.expressions) == 1 and not (select.args.get("where") or select.args.get("group"))
+            newest = select.find(exp.Max) if whole else None
             table = select.find(exp.Table)
             columns = list(newest.find_all(exp.Column)) if newest else []
             if table is None or not table.db or len(columns) != 1 or len(list(select.find_all(exp.Table))) != 1:
@@ -487,7 +586,7 @@ def data_until(answer: dict, one: Callable[[str], Any]) -> date | None:
     return max((d for v in map(one, asked) if (d := day_of(v)) and d <= today), default=None)
 
 
-def as_of(conn, answer: dict, user: dict) -> date | None:
+def as_of(conn, answer: dict, user: dict, project_dir: Path | None = None) -> date | None:
     """:func:`data_until` as ``user`` reads the data."""
     from havn.engine.masking_rewriter import MaskedColumnAccessError
 
@@ -498,47 +597,177 @@ def as_of(conn, answer: dict, user: dict) -> date | None:
             return None
         return rows[0][0] if rows else None
 
-    return data_until(answer, one)
+    return data_until(answer, one, project_dir)
+
+
+def standing(conn, project_dir: Path | None, answer: dict, user: dict, title: str | None = None,
+             metrics: dict | None = None) -> dict:
+    """What an answer without time in it is about: ``{"as_of": the day it stands at, "about": (kind, first day)}``.
+
+    The day or the period its name or question gives. When they give none, the last date in the data that it counts
+    up to, else the day its data was loaded, and with ``metrics`` the dates it is added up over in ``held``. Both are
+    None when the question names more than one time: no single date is then true of the number, and its name says
+    which one it is.
+    """
+    from havn.engine.wizard import fixed_dates, meeting
+    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.plan import column_labels
+
+    metric = str(((answer.get("spec") or {}).get("metrics") or [""])[0]).lower()
+    named = [title or pick(answer.get("title"), "nb"), column_labels(answer, "nb").get(metric), answer.get("goal")]
+    for text in named:
+        if text and (found := fixed_dates.the_time(text)):
+            kind, first, _ = found
+            return {"as_of": first, "about": None} if kind == "day" else {"as_of": None, "about": (kind, first)}
+    if fixed_dates.names_a_time(*named):
+        return {"as_of": None, "about": None}
+    day = as_of(conn, answer, user, project_dir)
+    if day is None and project_dir is not None:
+        loaded = meeting.loaded_at(conn, project_dir, answer)
+        day = loaded.date() if loaded is not None else None
+    return {"as_of": day, "about": None, **({"held": held(conn, answer, metrics, user)} if metrics else {})}
+
+
+def held(conn, answer: dict, metrics: dict, user: dict) -> list[date] | None:
+    """The first day and the day after the last one of what a number is added up over, when no period was asked for.
+
+    Whole months where the data has one date a month. None for a number that is not added up over dates, such as what
+    is owed now.
+    """
+    from havn.engine.dashboards import tiles
+    from havn.engine.wizard.periods import aligned
+
+    reader = tiles.Reader(conn, answer, metrics, user)
+    if reader.grain:
+        return None
+    if not reader.dated:
+        return _held_behind(conn, answer, user)
+    try:
+        days = [d for d, _ in reader.series("day")]
+    except Exception:  # noqa: BLE001 - the figure still shows, with the day it stands at
+        logger.warning("The dates behind answer %s could not be read", answer.get("slug"), exc_info=True)
+        return None
+    if not days:
+        return None
+    unit = next((u for u in ("year", "quarter", "month") if all(aligned(d, u) for d in days)), "day")
+    return [days[0], tiles._next(days[-1], unit)]
+
+
+def _held_behind(conn, answer: dict, user: dict) -> list[date] | None:
+    """:func:`held` for a number whose table has no date left in it: from the first to the last day of all the rows behind it."""
+    import sqlglot
+    from sqlglot import exp
+
+    from havn.engine.wizard.due_dates import DUE
+    from havn.engine.wizard.figures import day_of
+
+    drill = answer.get("drill") or {}
+    if drill.get("aggregate") not in ("sum", "count", "ratio") or answer.get("balance"):
+        return None
+    try:
+        tree = sqlglot.parse_one(str(drill["sql"]), read="duckdb")
+    except (KeyError, sqlglot.errors.SqlglotError):
+        return None
+    if not isinstance(tree, exp.Select) or tree.args.get("limit") or tree.args.get("group"):
+        return None
+    given = (exp.Parameter, exp.Placeholder)
+    if where := tree.args.get("where"):
+        # Without the name that was pressed: the rows of all of them.
+        kept = [c for c in ([*where.this.flatten()] if isinstance(where.this, exp.And) else [where.this]) if not c.find(*given)]
+        tree.set("where", exp.Where(this=exp.and_(*kept)) if kept else None)
+    names = [n.lower() for n in tree.named_selects]
+    dates = [n for n in names if n.endswith(("date", "_day", "dato")) or n in ("day", "dato")]
+    # What is owed is counted on a day, not over the days its bills are from.
+    if tree.find(*given) or len(dates) != 1 or any(DUE.search(n) for n in names):
+        return None
+    tree.set("order", None)
+    day = exp.column(dates[0], quoted=True)
+    ends = exp.select(exp.Min(this=day), exp.Max(this=day.copy())).from_(tree.subquery("behind"))
+    try:
+        row = read_rows(conn, ends.sql(dialect="duckdb"), user)["rows"][0]
+    except Exception:  # noqa: BLE001 - the figure still shows, with the day it stands at
+        logger.warning("The dates of the rows behind answer %s could not be read", answer.get("slug"), exc_info=True)
+        return None
+    first, last = (day_of(v) if v is not None else None for v in row)
+    return [first, last + timedelta(days=1)] if first and last else None
 
 
 def is_limited(conn, project_dir: Path, relations: Iterable[str], user: dict) -> bool:
-    """Whether a masking or row policy limits ``user`` on one of ``relations`` or a table under it."""
+    """Whether a masking or row policy limits ``user`` on one of ``relations`` or a table under it.
+
+    A name that everybody sees as stars changes no number, and does not count. A number hidden from everybody follows
+    into what is made of it, so only the relation itself is looked at. See :mod:`.hidden`.
+    """
+    from havn.engine.masking import SIMPLE_VIEW, STAND_IN
+
     policies = policies_for(conn, project_dir, user)
     if not policies.subject_to_policies:
         return False
-    limited = policies.masked | set(policies.rows) | set(policies.opaque)
+    masked: dict[bool, set] = {True: set(), False: set()}
+    for p in policies.masks:
+        if p["method"] != STAND_IN:
+            masked[p.get("origin") == SIMPLE_VIEW].add((p["schema_name"].lower(), p["table_name"].lower()))
+    limited = masked[False] | set(policies.rows) | set(policies.opaque)
     for name in relations:
         schema, _, table = name.partition(".")
         key = (schema, table)
-        if key in limited or limited & set(policies.snapshot.catalog.closure(key)):
+        if key in limited or key in masked[True] or limited & set(policies.snapshot.catalog.closure(key)):
             return True
     return False
 
 
-def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user: dict, locale: str) -> list[dict]:
-    """``checks`` in ``locale``, as ``user`` may see them.
+def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user: dict, locale: str, day: Any = None) -> list[dict]:
+    """``checks`` in ``locale``, as ``user`` may see them, about the period that begins on ``day`` or else the newest.
 
     The checks compare totals over every row, read as the system. Someone a
     masking or row policy limits on any table behind the answer gets which
     checks there are and how they went, without the figures or names in them.
     """
+    from havn.engine.wizard import by_period, hidden, written_for
+    from havn.engine.wizard.copy import pick, t
     from havn.engine.wizard.reconcile import in_locale
 
-    checks = in_locale(checks, locale)
-    if is_limited(conn, project_dir, relations_behind(answer), user):
+    # What is worked out per period is said of the one the page shows.
+    checks = [{k: v for k, v in c.items() if k != "periods"} | ({"detail": by_period.said(
+        c["periods"], str(day or answer.get("period") or max(c["periods"]["values"]))[:10], locale, pick(c["periods"].get("tail"), locale))}
+        if c.get("periods") else {}) for c in checks]
+    # The same sum is a part of two numbers in one answer, and is checked for both. It is said once.
+    once: dict[tuple, dict] = {}
+    for c in in_locale(checks, locale):
+        once.setdefault((str(c.get("label")), c.get("status"), str(c.get("detail"))), c)
+    checks = list(once.values())
+    if any(c.get("status") == "fail" for c in checks) and written_for.changed(project_dir, answer):
+        # They hold the new calculation against the old one. That is news about the calculation, and no error in it.
+        checks = [{"id": "calculation_changed", "label": t("check.calculation_changed", locale), "status": "warn"},
+                  *({**c, "status": "warn"} if c.get("status") == "fail" else c for c in checks)]
+    if is_limited(conn, project_dir, relations_behind(answer), user) or hidden.of_answer(conn, project_dir, answer, {}):
         return [{k: c[k] for k in ("id", "label", "status") if k in c} for c in checks]
     return checks
 
 
+def put_right(found: list[dict] | None, locale: str, *, figures: bool) -> list[str]:
+    """What failed while the answer was made and what was changed, a line for each. Without ``figures`` no amount is in it."""
+    from havn.engine.wizard.copy import pick, t
+
+    out = []
+    for f in found or []:
+        detail = pick(f.get("detail"), locale) if figures else None
+        out.append(" ".join(filter(None, [
+            f"{pick(f.get('label'), locale)}: {str(detail).rstrip('.')}." if detail else f"{pick(f.get('label'), locale)}.",
+            pick(f.get("changed"), locale) or t("repair.done", locale)])))
+    return out
+
+
 def checked_against(project_dir: Path, answer: dict, checks: list[dict], sources: Any, locale: str) -> list[str]:
     """What the controls that agree were read from, as a person says it: "regnskapet", or a spreadsheet's own name."""
+    from havn.engine.ingest_sources import project_sources
     from havn.engine.wizard import library
     from havn.engine.wizard.copy import COPY, t
-    from havn.engine.wizard.flows.new_source import connections, source_label
+    from havn.engine.wizard.flows.new_source import source_label
     from havn.engine.wizard.plan import table_refs
 
     agreed = {str(c.get("id")) for c in checks if c.get("status") == "pass"}
-    known, out = connections(project_dir), []
+    known, out = project_sources(project_dir), []
     for control in answer.get("controls") or []:
         if f"control_{control.get('id')}" not in agreed:
             continue
@@ -556,11 +785,16 @@ def checked_against(project_dir: Path, answer: dict, checks: list[dict], sources
     return out
 
 
-def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: int = RESULT_ROW_CAP) -> dict:
-    """Run ``sql`` as ``user`` through the governed read path."""
+def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: int = RESULT_ROW_CAP, live: bool = False) -> dict:
+    """Run ``sql`` as ``user`` through the governed read path.
+
+    A locked month has the rows it was locked with, unless what the models say now is asked for (``live``).
+    """
+    from havn.engine import locked_months
     from havn.engine.read_path import run_read_query
 
-    result = run_read_query(conn, sql, user=user, params=params, limit=limit, task_label="simple view")
+    result = run_read_query(conn, sql, user=user, params=params, limit=limit, task_label="simple view",
+                            hold=None if live else locked_months.holder(conn))
     # The read path keeps DECIMAL as text for /api/query. The simple view sums
     # and compares these, so they become Decimal here and turn into floats only
     # when a response is serialised: a float carries 15 to 17 digits, and a
@@ -576,6 +810,39 @@ def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: 
                     pass
     return {"columns": result.columns, "column_types": result.column_types, "rows": rows,
             "row_count": result.row_count, "truncated": result.truncated}
+
+
+def read_answer(conn, answer: dict, metrics: dict, user: dict, locale: str, read: Callable[..., dict] = read_rows) -> dict:
+    """The rows of an answer, without the numbers that are about too few persons."""
+    from havn.engine.dashboards import numbered
+    from havn.engine.wizard import small_groups
+
+    got = small_groups.hide(conn, answer, metrics, answer_spec(answer), read(conn, answer_sql(answer, metrics), user), locale)
+    first = metrics.get(str(((answer.get("spec") or {}).get("metrics") or [""])[0]))
+    got["rows"] = numbered.from_the_first_day(got, answer_spec(answer).order_by, first.week_starts if first else 0)
+    return got
+
+
+def opens(answer: dict) -> list[str]:
+    """The answer's metrics that have rows behind each number of theirs: the first, and those ``drill.also`` tells of."""
+    drill = answer.get("drill") or {}
+    metrics = [str(m) for m in (answer.get("spec") or {}).get("metrics") or []]
+    if not drill.get("sql") or not metrics:
+        return []
+    also = {str(a.get("metric")).lower() for a in drill.get("also") or []}
+    return [metrics[0], *(m for m in metrics[1:] if m.lower() in also)]
+
+
+def drill_of(answer: dict, metric: str) -> dict:
+    """``answer`` with the rows behind ``metric`` in place of those behind its first number."""
+    if metric not in opens(answer):
+        raise KeyError(metric)
+    drill = answer["drill"]
+    how = next((a for a in drill.get("also") or [] if str(a.get("metric")).lower() == metric.lower()), None)
+    if how is None:
+        return answer
+    own = {k: v for k, v in how.items() if v is not None and k != "metric"}
+    return {**answer, "drill": {**drill, "denominator_column": None, "scale": None, **own}}
 
 
 def drill_params(answer: dict, row: dict) -> dict:
@@ -595,7 +862,7 @@ def drill_params(answer: dict, row: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 #: What of a check the person sees; ``summary`` is for repair calls and stays out.
-CHECK_FIELDS = ("id", "label", "status", "detail", "left", "right", "difference")
+CHECK_FIELDS = ("id", "label", "status", "detail", "left", "right", "difference", "periods")
 
 
 def checks_path(project_dir: Path, slug: str) -> Path:
@@ -629,6 +896,13 @@ def save_explanation(project_dir: Path, slug: str, text: dict) -> None:
     """Keep ``text`` beside the answer's checks, one in each language."""
     data = load_checks(project_dir, slug)
     _write_checks(project_dir, slug, {**data, "explanations": {**(data.get("explanations") or {}), text["locale"]: text}})
+
+
+def drop_explanation(project_dir: Path, slug: str, locale: str) -> None:
+    """Leave the text about an answer in ``locale`` out: the page has a sentence of its own."""
+    data = load_checks(project_dir, slug)
+    if locale in (data.get("explanations") or {}):
+        _write_checks(project_dir, slug, {**data, "explanations": {k: v for k, v in data["explanations"].items() if k != locale}})
 
 
 def explanation_in(stored: dict, locale: str) -> dict | None:
@@ -669,6 +943,7 @@ def as_plan(answer: dict) -> dict:
     """The answer file in the shape :func:`havn.engine.wizard.reconcile.reconcile` reads."""
     from havn.engine.wizard.plan import ANSWER_EXTRAS
 
-    return {"answer": {k: answer.get(k) for k in ("spec", "chart", *ANSWER_EXTRAS)},
+    return {"title": answer.get("title"), "models": list(answer.get("models") or []),
+            "answer": {k: answer.get(k) for k in ("spec", "chart", *ANSWER_EXTRAS)},
             "drill": answer.get("drill") or {}, "controls": answer.get("controls") or [],
             "links": answer.get("links") or [], "accepts_zero": bool(answer.get("accepts_zero"))}

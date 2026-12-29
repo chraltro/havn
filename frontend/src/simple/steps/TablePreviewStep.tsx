@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useCopy } from "../context";
 import { whole } from "../format";
 import DataTable from "../parts/DataTable";
 import Field from "../parts/Field";
 import Mark from "../parts/Mark";
 import type { Table } from "../types";
+import { leftIn } from "./drafts";
 import StepShell, { type StepProps } from "./StepShell";
 
 interface Option {
@@ -12,9 +13,33 @@ interface Option {
   label: string;
 }
 
+/** Where a cell is. The sheet only when several are put together. */
+interface Place {
+  row: number;
+  sheet?: string;
+}
+
+interface Choice {
+  key: string;
+  label: string;
+  kind: string;
+  misfits: Record<string, number>;
+  /** Holds the numbers that say who a person is. */
+  birth?: boolean;
+  filled?: number;
+  /** The first cells that cannot be read, by kind. `text` is null in a private column. */
+  unread?: Record<string, (Place & { text: string | null })[]>;
+  /** In how many ways the ones that can be read are written, by kind. */
+  ways?: Record<string, number>;
+  /** Hours and minutes as they are written, and the number they are read as. */
+  hours?: [string, number];
+  without?: Place[];
+  spellings?: string[][];
+}
+
 /** What a file looks like before it is loaded, and what the user can say about it. */
 interface Choices {
-  choices: { key: string; label: string; kind: string; misfits: Record<string, number> }[];
+  choices: Choice[];
   kinds: Option[];
   /** Not there for sheets that are put together: each has its own. */
   header?: { value: string; options: Option[] };
@@ -34,16 +59,71 @@ export default function TablePreviewStep(p: StepProps) {
 }
 
 const Preview = (p: StepProps) => (
-  <div className="sv-wide">
-    <DataTable table={p.step.props as Table} label={p.step.title} hiddenWords="table.hidden_model" />
-  </div>
+  <Covered table={p.step.props as Table}>
+    {(table) => <DataTable still inFull table={table} label={p.step.title} hiddenWords="table.hidden_model" />}
+  </Covered>
 );
+
+const COVER = "•••••";
+
+/** Private columns are covered until somebody asks for them: a preview fills the screen before anybody has. */
+function Covered({ table, children }: { table: Table; children: (table: Table) => ReactNode }) {
+  const { t } = useCopy();
+  const [open, setOpen] = useState(false);
+  const covered = table.columns.filter((c) => c.private);
+  const shown =
+    open || !covered.length
+      ? table
+      : {
+          ...table,
+          columns: table.columns.map((c) => (c.private ? { ...c, type: "VARCHAR" } : c)),
+          rows: table.rows.map((r) => r.map((v, i) => (table.columns[i].private && v !== null ? COVER : v))),
+        };
+  return (
+    <>
+      {covered.length > 0 && (
+        <p className="sv-inline sv-covered">
+          <span className="sv-small">
+            {t(open ? "file.uncovered" : "file.covered", { columns: covered.map((c) => c.label ?? c.name).join(", ") })}
+          </span>
+          <button type="button" className="sv-textlink" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {t(open ? "file.cover" : "file.uncover")}
+          </button>
+        </p>
+      )}
+      <div className="sv-wide">{children(shown)}</div>
+    </>
+  );
+}
 
 function FilePreview(p: StepProps) {
   const { locale, t } = useCopy();
   const { choices, kinds, header, notes } = p.step.props as Choices;
   const rows = whole(locale, (p.step.props as Table).row_count);
-  const [picked, setPicked] = useState(() => Object.fromEntries(choices.map((c) => [c.key, c.kind])));
+  const [picked, setPicked] = useState<Record<string, string>>(() => {
+    const before = leftIn(p.session.id, p.step)?.values?.kinds;
+    return Object.fromEntries(choices.map((c) => [c.key, before?.[c.key] ?? c.kind]));
+  });
+  const placed = (list: Place[]) =>
+    t("file.rows", { rows: list.map((u) => (u.sheet ? `${u.sheet} ${u.row}` : String(u.row))).join(", ") });
+  /** The cells that are lost, so that they can be found and put right in the file. */
+  const cells = (list: NonNullable<Choice["unread"]>[string], lost: number) => {
+    if (!list.length) return "";
+    const seen = list.every((u) => u.text === null)
+      ? placed(list)
+      : list.map((u) => t("file.cell", { row: u.sheet ? `${u.sheet} ${u.row}` : u.row, text: u.text ?? COVER })).join(", ");
+    return `${seen}${lost > list.length ? " …" : "."}`;
+  };
+  const said = (c: Choice, kind: string, lost: number): string[] => {
+    if (kind === "skip") return c.birth ? [t("file.birth")] : [];
+    const out: string[] = [];
+    const ways = c.ways?.[kind] ?? 0;
+    if (!lost && ways > 1) out.push(t("file.ways", { ways, total: whole(locale, c.filled ?? 0) }));
+    if (kind === "number" && c.hours) out.push(t("file.hours", { from: c.hours[0], to: c.hours[1].toLocaleString(locale === "nb" ? "nb-NO" : "en-GB") }));
+    if (c.without?.length) out.push(`${t("file.without", { count: c.without.length })} ${placed(c.without)}.`);
+    if (kind === "text") if (c.spellings?.length) out.push(t("file.spellings", { words: c.spellings.map((s) => s.join(" / ")).join(", ") }));
+    return out.length ? [out.join(" ")] : [];
+  };
   return (
     <StepShell
       {...p}
@@ -90,10 +170,16 @@ function FilePreview(p: StepProps) {
                   <span className="sv-line" role="status">
                     <Mark tone="warn" />
                     <span>
-                      {t(picked[c.key] === "date" ? "file.not_dates" : "file.not_numbers", { count: whole(locale, lost), total: rows })}
+                      {t(picked[c.key] === "date" ? "file.not_dates" : "file.not_numbers", { count: whole(locale, lost), total: rows })}{" "}
+                      {cells(c.unread?.[picked[c.key]] ?? [], lost)}
                     </span>
                   </span>
                 )}
+                {said(c, picked[c.key], lost).map((line) => (
+                  <span key={line} className="sv-small sv-said">
+                    {line}
+                  </span>
+                ))}
               </li>
             );
           })}

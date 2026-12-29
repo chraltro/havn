@@ -9,6 +9,8 @@ import logging
 
 import duckdb
 
+from havn.clock import stamp
+
 logger = logging.getLogger("havn.audit")
 
 # Valid audit actions
@@ -19,7 +21,12 @@ VALID_ACTIONS = frozenset({
     "export",
     "file_edit",
     "file_delete",
+    "table_drop",
     "login",
+    "token_created",
+    "token_withdrawn",
+    "view_as",
+    "command_line",
     "config_change",
     "auth_failed",
     "permission_denied",
@@ -28,7 +35,12 @@ VALID_ACTIONS = frozenset({
     "masking_policy_create",
     "masking_policy_update",
     "masking_policy_delete",
+    "row_policy_create",
+    "row_policy_update",
+    "row_policy_delete",
     "ai_visibility_change",
+    "hidden_values_shown",
+    "numbers_settings_change",
     "user_create",
     "user_update",
     "user_delete",
@@ -50,6 +62,16 @@ VALID_ACTIONS = frozenset({
     "changeset_apply",
     "changeset_discard",
 })
+
+#: Who may do or see what, and who changed it: the access log in Settings.
+ACCESS_ACTIONS = (
+    "user_create", "user_update", "user_delete",
+    "masking_policy_create", "masking_policy_update", "masking_policy_delete",
+    "row_policy_create", "row_policy_update", "row_policy_delete",
+    "ai_visibility_change",
+    "dashboard_publish", "dashboard_unpublish", "meeting_report_share", "meeting_report_unshare",
+    "token_created", "token_withdrawn", "secret_change", "view_as",
+)
 
 
 def ensure_audit_table(conn: duckdb.DuckDBPyConnection) -> None:
@@ -160,12 +182,28 @@ def log_audit(
     )
 
 
+def log_from_command_line(conn: duckdb.DuckDBPyConnection, action: str, resource: str, detail: str | None = None) -> None:
+    """The same entry as the server writes, for a command that opens the warehouse itself."""
+    import getpass
+
+    try:
+        who = getpass.getuser()
+    except (OSError, KeyError, ImportError):
+        who = "somebody"
+    try:
+        log_audit(conn, user=f"{who} (command line)", action=action, resource=resource, detail=detail)
+    except duckdb.Error:
+        logger.warning("Could not write to the audit log", exc_info=True)
+
+
 def query_audit_log(
     conn: duckdb.DuckDBPyConnection,
     limit: int = 100,
     user: str | None = None,
     action: str | None = None,
     resource: str | None = None,
+    *,
+    access: bool = False,
 ) -> list[dict]:
     """Query audit log entries with optional filters.
 
@@ -176,6 +214,7 @@ def query_audit_log(
     user : Filter by username
     action : Filter by action type
     resource : Filter by resource (substring match)
+    access : Only what changed who may do or see something (ACCESS_ACTIONS)
 
     Returns
     -------
@@ -193,6 +232,9 @@ def query_audit_log(
     if action is not None:
         conditions.append("action = ?")
         params.append(action)
+    if access:
+        conditions.append(f"action IN ({', '.join('?' * len(ACCESS_ACTIONS))})")
+        params.extend(ACCESS_ACTIONS)
     if resource is not None:
         conditions.append("resource ILIKE ?")
         params.append(f"%{resource}%")
@@ -208,7 +250,7 @@ def query_audit_log(
         SELECT id, "user", action, resource, detail, ip_address, "timestamp"
         FROM _havn.audit_log
         {where}
-        ORDER BY "timestamp" DESC
+        ORDER BY "timestamp" DESC, id DESC
         LIMIT ?
         """,
         params,
@@ -222,7 +264,7 @@ def query_audit_log(
             "resource": r[3],
             "detail": r[4],
             "ip_address": r[5],
-            "timestamp": str(r[6]) if r[6] else None,
+            "timestamp": stamp(r[6]),
         }
         for r in rows
     ]

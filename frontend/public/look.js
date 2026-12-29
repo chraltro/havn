@@ -1,6 +1,7 @@
-// The page's colours before the first paint. The simple view and a shared
-// report are light, the engineer view is dark, and which one "/" opens is
-// known only when the server has answered. The application takes over from here.
+// The page's colours before the first paint. The simple view is what the device
+// or the person has chosen, a shared report is light, the engineer view is dark,
+// and which one "/" opens is known only when the server has answered. The
+// application takes over from here.
 (function () {
   var saved = function (key) {
     try {
@@ -17,7 +18,9 @@
     // Nobody has been here before: the blank page stays blank until it is known.
     else if (!saved("havn_color_theme")) document.documentElement.style.setProperty("--havn-bg", "Canvas");
   }
-  if (shared || (simple && saved("havn_simple_theme") !== "dark")) {
+  var chosen = saved("havn_simple_theme");
+  var dark = chosen === "dark" || (chosen !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+  if (shared || (simple && !dark)) {
     document.documentElement.style.setProperty("--havn-bg", shared ? "#FFFFFF" : "#F4F6F8");
     document.documentElement.style.setProperty("--havn-text", "#0B0E14");
     document.documentElement.style.colorScheme = "light";

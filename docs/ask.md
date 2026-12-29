@@ -48,6 +48,14 @@ A spec the model gets wrong (an undeclared dimension, an unknown metric) is
 sent back once with the errors. If the second attempt is still wrong, the
 question is reported as unanswerable with those errors.
 
+### Earlier conversations
+
+A conversation is there when you come back from another tab, and what you
+asked in the last 14 days is listed on the empty page. The server keeps the
+question, the query spec and the SQL for each person in `.havn/queries/`, never
+the numbers. They are read again when you open one, by the rules that hold for
+you then.
+
 ### Exploratory SQL (off by default)
 
 With `ai.exploratory_sql: true`, an unanswerable question offers **Try
@@ -264,7 +272,7 @@ as not carried over.
 | Scratch build | Affected models (changed plus everything downstream) built as tables into a temporary database attached next to the warehouse; references between them point at the scratch copies. |
 | Assertions | Each rebuilt model's `@assert` lines, on the scratch copy. |
 | Contracts | Contracts on affected models, on the scratch copy. A changed contract on an unaffected model runs on the real table. |
-| Data diff | Each scratch copy against the real table: rows added, removed and modified (with `-- havn:primary_key`), schema changes, a few sample rows (masked for your role). |
+| Data diff | Each scratch copy against the real table: rows added, removed and modified, and in which columns (found by the key of the model, such as `@grain`), schema changes, a few sample rows (masked for your role). |
 
 Nothing is written to the warehouse during verification, and the scratch
 database is deleted afterwards. **Ready to apply** appears only when no check

@@ -61,6 +61,16 @@ from . import (
     _0006_simple_view_masks,
     _0007_meeting_drafts,
     _0008_passwords_in_logs,
+    _0009_held_models,
+    _0010_named_tokens,
+    _0011_shared_answers,
+    _0012_dashboard_bin,
+    _0013_locked_months,
+    _0014_password_links,
+    _0015_report_choices,
+    _0016_run_origins,
+    _0017_numbers_seen,
+    _0018_number_totals,
 )
 
 logger = logging.getLogger("havn.migrations")
@@ -89,6 +99,16 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(6, "simple_view_masks", _0006_simple_view_masks.up),
     Migration(7, "meeting_drafts", _0007_meeting_drafts.up),
     Migration(8, "passwords_in_logs", _0008_passwords_in_logs.up),
+    Migration(9, "held_models", _0009_held_models.up),
+    Migration(10, "named_tokens", _0010_named_tokens.up),
+    Migration(11, "shared_answers", _0011_shared_answers.up),
+    Migration(12, "dashboard_bin", _0012_dashboard_bin.up),
+    Migration(13, "locked_months", _0013_locked_months.up),
+    Migration(14, "password_links", _0014_password_links.up),
+    Migration(15, "report_choices", _0015_report_choices.up),
+    Migration(16, "run_origins", _0016_run_origins.up),
+    Migration(17, "numbers_seen", _0017_numbers_seen.up),
+    Migration(18, "number_totals", _0018_number_totals.up),
 )
 
 CURRENT_VERSION = MIGRATIONS[-1].version

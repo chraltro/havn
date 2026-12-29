@@ -74,6 +74,11 @@ describe("a colour chosen by hand", () => {
     const pie = tile({ form: "pie", look: {}, picture: { form: "pie", rows: [["Cy", 3], ["Bo", 2], [null, 1]], series: [], names: 5, shown: 2, rest: true } } as unknown as Partial<Tile>);
     const slices = coloured(pie, "en");
     expect(new Set(slices.map((i) => colourShown(pie, slices, i))).size).toBe(3);
+    // One colour for all of the chart: the spots are its shades, as the slices are.
+    const pink = { ...pie, look: { seriesColors: { revenue: COLOURS.pink } } } as Tile;
+    expect(new Set(slices.slice(0, 2).map((i) => colourShown(pink, slices, i).includes(COLOURS.pink)))).toEqual(new Set([true]));
+    expect(colourShown({ ...bars, look: { seriesColors: { revenue: COLOURS.pink } } } as Tile, items, items[0])).toBe(COLOURS.pink);
+    expect(colourShown({ ...bars, look: { seriesColors: { revenue: COLOURS.pink } } } as Tile, items, items[1])).toBe(COLOURS.pink);
     expect(colourShown(pie, slices, slices[2])).toBe("var(--hv-rest)");
   });
 

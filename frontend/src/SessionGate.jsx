@@ -9,8 +9,8 @@ import LoginPage from "./LoginPage";
  * the login page: what they had typed is there when they are back.
  */
 export default function SessionGate({ children }) {
-  const { authRequired, currentUser, needsSetup, handleLogin } = useAuth();
-  if (authRequired && !currentUser) return <LoginPage onLogin={handleLogin} needsSetup={needsSetup} />;
+  const { authRequired, currentUser, needsSetup, handleLogin, left } = useAuth();
+  if (authRequired && !currentUser) return <LoginPage onLogin={handleLogin} needsSetup={needsSetup} left={left} />;
   return (
     <>
       {authRequired && (

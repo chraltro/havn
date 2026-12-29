@@ -83,7 +83,7 @@ def _held_warehouse(error: BaseException) -> str:
                 break
     return (
         f"{who} has the warehouse{f' {file[1]}' if file else ''} open, and only one process can. "
-        "Stop it and try again, or do this in the web UI."
+        "This command does not go through a running server. Stop it and try again, or do this in the web UI."
     )
 
 
@@ -116,7 +116,12 @@ def _resolve_project(project_dir: Path | None = None) -> Path:
 
 def _load_config(project_dir: Path, env: str | None = None):
     """Load project config with optional environment override."""
+    from havn.cli.through_server import in_server
     from havn.config import ProjectConfigError, UnknownEnvironmentError, load_project
+    if in_server() and not env:
+        from havn.server.deps import _get_config
+
+        return _get_config()
     try:
         # The CLI is strict about a stale .havn-env: the user is right there
         # to fix it, and a silent fallback would build into another warehouse.

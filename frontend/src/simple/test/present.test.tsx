@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import Home from "../pages/Home";
-import Present, { screens, TURN_MS } from "../pages/Present";
+import Present, { screens } from "../pages/Present";
 import type { Dashboard as DashboardData, DashboardList, Tile } from "../dashboards";
 import { EngineerContext } from "../context";
 import { serve, show, type Handler } from "./helpers";
@@ -66,19 +66,18 @@ describe("on a big screen", () => {
 
   it("holds two rows at a time, and no row is short", () => {
     const got = screens(seven);
-    expect(got.map((rows) => rows.map((r) => r.reduce((n, [, w]) => n + w, 0)))).toEqual([[3, 3], [3]]);
+    expect(got.map((rows) => rows.map((r) => r.reduce((n, [, w]) => n + w, 0)))).toEqual([[6, 6], [6]]);
   });
 
-  it("gives a long list, and a chart of several numbers, more than a third", () => {
-    const [, second, third] = seven;
-    const names = (n: number, series = 1) => ({ form: series > 1 ? "grouped" : "bars", grain: null, rows: Array.from({ length: n }, (_, i) => [`N${i}`, ...Array(series).fill(i)]), series: Array(series).fill({ name: null, metric: "m", unit: null, panel: 0, mark: "column", rest: false }), names: n, shown: n, order: "desc" });
-    const with_ = (picture: object, form = "bars") => screens([{ ...seven[0], form, picture } as Tile, second, third])[0][0][0][1];
-    expect(with_(names(3))).toBe(1);
-    expect(with_(names(8))).toBe(2);
-    expect(with_(names(3, 3))).toBe(2);
-    // Over time a few names fit under each other, seven do not.
-    expect(with_({ ...names(12, 2), grain: "month" }, "lines")).toBe(1);
-    expect(with_({ ...names(12, 7), grain: "month" }, "lines")).toBe(2);
+  it("has the board as it was made, and half the height for a row of numbers", () => {
+    const sized = (sizes: string[], form = "column") => seven.slice(0, sizes.length).map((x, i) => ({ ...x, id: `${form}${i}`, size: sizes[i], form, caveat: null }) as Tile);
+    const widths = (tiles: Tile[], tight?: Set<string>) => screens(tiles, tight).map((rows) => rows.map((r) => r.map(([, w]) => w)));
+    expect(widths(sized(["wide", "small", "small", "wide"]))).toEqual([[[4, 2], [2, 4]]]);
+    // Two wide ones share a row, as on the page.
+    expect(widths(sized(["wide", "wide"]))).toEqual([[[3, 3]]]);
+    expect(widths([...sized(["small", "small", "small"], "figure"), ...sized(["wide", "small", "full"])])).toEqual([[[2, 2, 2], [4, 2], [6]]]);
+    // One that showed too little there gets the height of the screen, and the rest keep their order.
+    expect(widths(sized(["small", "wide", "full", "full"]), new Set(["column2"]))).toEqual([[[2, 4]], [[6]], [[6]]]);
   });
 
   it("goes to the next tiles and back with the keys, and leaves with Escape", async () => {
@@ -107,12 +106,14 @@ describe("on a big screen", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       show(<Present id={ID} />);
-      expect(await screen.findByRole("button", { name: "Stopp blaingen" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Stopp" })).toBeInTheDocument();
       expect(screen.getByRole("status")).toHaveTextContent("1 / 2");
-      await act(() => vi.advanceTimersByTimeAsync(TURN_MS));
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
       expect(screen.getByRole("status")).toHaveTextContent("2 / 2");
-      await act(() => vi.advanceTimersByTimeAsync(TURN_MS));
+      fireEvent.change(screen.getByLabelText("Hvor lenge hver side står"), { target: { value: "5" } });
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
       expect(screen.getByRole("status")).toHaveTextContent("1 / 2");
+      expect(localStorage.getItem("havn_present_seconds")).toBe("5");
     } finally {
       vi.useRealTimers();
     }
@@ -193,9 +194,22 @@ describe("the front page", () => {
     expect(await screen.findByRole("link", { name: recorded.dashboard.title })).toHaveAttribute("href", `/simple/d/${ID}`);
     expect(screen.getAllByRole("article")).toHaveLength(recorded.dashboard.tiles.length);
     // The answers that are not on it are listed below, with what they are worth.
-    const others = within(screen.getByRole("heading", { name: "Andre svar" }).closest("section")!);
+    const others = within(screen.getByRole("heading", { name: "Lagrede svar" }).closest("section")!);
     expect(others.getAllByRole("listitem")).toHaveLength(1);
     expect(others.getByRole("listitem")).toHaveTextContent(/Omsetning per måned.*230.*kontrollert/i);
+  });
+
+  it("lists five of many saved answers, and never leaves out one that did not pass", async () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ ...card(`s${i}`, `Svar ${i}`), checks: [{ id: "x", label: "x", status: i === 7 ? "fail" : "pass" }], status: i === 7 ? "failed" : "ok" }));
+    serve((at, init) => (at.startsWith("GET /simple/home") ? { body: { ...home, answers: many } } : answers()(at, init)));
+    show(<Home />);
+    const others = within((await screen.findByRole("heading", { name: "Lagrede svar" })).closest("section")!);
+    const listed = () => others.getAllByRole("listitem").map((x) => within(x).getByRole("link").textContent);
+    await waitFor(() => expect(listed()).toEqual(["Svar 0", "Svar 1", "Svar 2", "Svar 3", "Svar 4", "Svar 7"]));
+    await userEvent.click(others.getByRole("button", { name: "Vis 3 til" }));
+    expect(listed()).toHaveLength(9);
+    await userEvent.click(others.getByRole("button", { name: "Vis færre" }));
+    expect(listed()).toHaveLength(6);
   });
 
   it("says once that the figures are checked, and on a tile only what is not as it should be", async () => {

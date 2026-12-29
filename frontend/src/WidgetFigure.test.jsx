@@ -1,0 +1,32 @@
+import { describe, it, expect } from "vitest";
+import React from "react";
+import { render, screen } from "@testing-library/react";
+import WidgetFigure, { WidgetNotes, figureText } from "./WidgetFigure";
+
+const CHART = { widget_type: "chart", chart_type: "combo" };
+const TILE = {
+  form: "combo", unit: null, grain: "month", in_period: true, from: "2026-01-01", to: "2027-01-01", change: null, covers: null,
+  figure: { value: 1961315.65, also: [{ label: "Revenue this year", value: 17413421, unit: null }], unfinished: { at: "2026-12-01", until: null } },
+};
+
+describe("the number over a saved answer", () => {
+  it("is there with its dates, the numbers beside it and what is missing, as in the simple view", () => {
+    render(<><WidgetFigure widget={CHART} tile={TILE} /><WidgetNotes widget={CHART} tile={TILE} /></>);
+    expect(screen.getByText("1,961,316")).toBeInTheDocument();
+    expect(screen.getByText("2026")).toBeInTheDocument();
+    expect(screen.getByText("Revenue this year: 17,413,421.")).toBeInTheDocument();
+    expect(screen.getByText("December 2026 is not finished yet.")).toBeInTheDocument();
+  });
+
+  it("is what the names that are shown come to, and says what all of them are", () => {
+    const tile = { ...TILE, form: "bars", figure: { value: 100, of: { kind: "listed", value: 80, count: 10, of: 37, order: "desc", ends: null } } };
+    expect(figureText({ ...CHART, chart_type: "hbar" }, tile)).toMatchObject({ value: "80", more: "All 37 together: 100." });
+  });
+
+  it("is not on a widget that says its number itself, or has its own SQL", () => {
+    expect(figureText({ widget_type: "kpi" }, TILE)).toBeNull();
+    expect(figureText({ ...CHART, chart_type: "gauge" }, TILE)).toBeNull();
+    expect(figureText(CHART, undefined)).toBeNull();
+    expect(render(<WidgetNotes widget={CHART} />).container.innerHTML).toBe("");
+  });
+});

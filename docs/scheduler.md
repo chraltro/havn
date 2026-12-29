@@ -321,7 +321,7 @@ Watcher: Transform completed
 
 ### Via API
 
-`GET /api/scheduler` returns the scheduled streams with their time zone, overlap policy and next run. Scheduled jobs are in `GET /api/jobs`.
+`GET /api/scheduler` returns the scheduled streams with their time zone, overlap policy and next run. Scheduled jobs are in `GET /api/jobs`. `GET /api/scheduler/starts` lists everything that starts by itself, also reports, the nightly backup and live models, and says whether a scheduler is running.
 
 ```json
 {
@@ -342,7 +342,7 @@ Watcher: Transform completed
 }
 ```
 
-`GET /api/scheduler/history?limit=50&name=daily-etl&status=failed` returns `{"history": [...]}`, newest first, with `scheduled_for`, `started_at` and `finished_at` as UTC timestamps, `lateness_ms`, `duration_ms`, `status`, `trigger` (`schedule` or `catchup`) and `error`. Both endpoints need read permission.
+`GET /api/scheduler/history?limit=50&name=daily-etl&status=failed` returns `{"history": [...]}`, newest first, with `scheduled_for`, `started_at` and `finished_at` as UTC timestamps, `lateness_ms`, `duration_ms`, `status`, `trigger` (`schedule`, `catchup` or `after job`) and `error`. Both endpoints need read permission.
 
 ## Deployment Considerations
 

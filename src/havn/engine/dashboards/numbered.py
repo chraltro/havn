@@ -11,6 +11,8 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from havn.engine import account_names
+
 _NUMBERED = re.compile(r"(\d{1,2})[.:)]?[ \u00a0]+(?=[^\d\s])(.+)", re.DOTALL)
 
 #: Names anyone would put in order by a number of their own.
@@ -43,10 +45,33 @@ def is_numbered(values: Iterable[Any], known: bool = False) -> bool:
     return len(names) == len(found) == len({m[1] for m in found}) and (known or names <= _CALENDAR)
 
 
-def names(values: Iterable[Any], known: bool = False) -> dict[Any, Any]:
-    """Each of ``values`` with how it is shown, where that is another way."""
+def names(values: Iterable[Any], known: bool = False, locale: str = "nb", column: str | None = None) -> dict[Any, Any]:
+    """Each of ``values`` in ``column`` with how it is shown in ``locale``, where that is another way."""
     values = list(values)
-    return {v: plain(v) for v in values if v is not None} if is_numbered(values, known) else {}
+    if is_numbered(values, known):
+        return {v: plain(v) for v in values if v is not None}
+    return account_names.names(values, locale, column)
+
+
+_WEEK = {n: i % 7 for names in ("mandag tirsdag onsdag torsdag fredag lørdag søndag", "man tir ons tor fre lør søn",
+                                "monday tuesday wednesday thursday friday saturday sunday", "mon tue wed thu fri sat sun")
+         for i, n in enumerate(names.split())}
+
+
+def from_the_first_day(got: dict, order_by: list, week_starts: int) -> list[list]:
+    """The rows of ``got`` from the day the week begins on, where they are in order by weekdays with a number."""
+    rows, columns = got["rows"], [c.lower() for c in got["columns"]]
+    if not week_starts or not order_by or str(order_by[0].field).lower() not in columns:
+        return rows
+    at = columns.index(str(order_by[0].field).lower())
+    if not is_numbered(r[at] for r in rows):
+        return rows
+    days = [_WEEK.get(str(plain(r[at]) or "").strip().lower()) for r in rows]
+    known = [d for d in days if d is not None]
+    # Another order, such as the largest first, is what somebody asked for.
+    if len(known) < len({r[at] for r in rows}) or None in days or days != sorted(days):
+        return rows
+    return [r for _, r in sorted(zip(days, rows), key=lambda x: (x[0] - week_starts) % 7)]
 
 
 def in_plan(plan: dict) -> list[str]:

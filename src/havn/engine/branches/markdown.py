@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from havn.engine.diff_words import before_and_after, say_changed
+
 
 MARKDOWN_MARKER = "<!-- havn-data-diff -->"
 # GitHub rejects issue comments over 65,536 characters.
@@ -141,14 +143,20 @@ def _format_markdown(report: dict, *, max_samples: int) -> str:
                     details.append(
                         f"- `{sc['column']}`: {sc.get('old_type')} → {sc.get('new_type')}"
                     )
+            if e.get("changed_columns"):
+                details.append(f"- changed in {_cell(say_changed(e['changed_columns'], 10), 600)}")
+            if e.get("key_problem"):
+                details.append(f"- {_cell(e['key_problem'], 300)}, so a changed row counts as one removed and one added")
             samples: list[str] = []
             if max_samples:
                 for key, label, total in (
                     ("sample_added", "Added", e.get("added")),
                     ("sample_removed", "Removed", e.get("removed")),
-                    ("sample_modified", "Modified (branch values)", e.get("modified")),
+                    ("sample_modified", "Modified", e.get("modified")),
                 ):
                     rows = e.get(key) or []
+                    if key == "sample_modified":
+                        rows = before_and_after(rows, e.get("sample_before") or [])
                     if not rows:
                         continue
                     n = min(len(rows), max_samples)

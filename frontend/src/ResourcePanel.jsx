@@ -161,6 +161,7 @@ function TaskTable({ tasks, onCancel, showCancel }) {
         <tr>
           <th>Category</th>
           <th>Label</th>
+          <th>Started by</th>
           <th>Status</th>
           <th>Duration</th>
           <th>Rows</th>
@@ -181,6 +182,7 @@ function TaskTable({ tasks, onCancel, showCancel }) {
               {t.category}
             </td>
             <td>{t.label}</td>
+            <td>{t.by || ""}</td>
             <td>{t.status}</td>
             <td>{formatDuration(t.duration_ms)}</td>
             <td>{t.rows_processed || 0}</td>

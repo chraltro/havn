@@ -115,6 +115,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
           <Bars
             rows={rows.map((r) => [r[0] === null ? null : String(r[0]), r[1] === null ? null : Number(r[1])])}
             aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : numbersOf(locale, own, s.unit, beside[i]).value(Number(r[i + 2])))).join(", "))}
+            heads={others.length === 1 ? [word(series[0].name), word(others[0].name)] : undefined}
             caption={say(locale, "beside", { first: word(series[0].name), others: others.map((s) => word(s.name)).join(", ") })}
             unit={series[0].unit === "%" ? "%" : null}
             write={chosen ? numbersOf(locale, own, series[0].unit === "%" ? "%" : null).value : undefined}

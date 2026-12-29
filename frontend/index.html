@@ -37,6 +37,10 @@
         -moz-osx-font-smoothing: grayscale;
       }
 
+      #wait { position: fixed; inset: 0; display: grid; place-items: center; animation: wait 0.2s 0.2s both; }
+      #root:not(:empty) ~ #wait { display: none; }
+      @keyframes wait { from { opacity: 0; } }
+
       /* Show text exactly as it is. The mono fonts (JetBrains Mono, Fira Code)
          draw ***, !=, ->, <=, == and www as ligatures, so a query result
          holding "***@gmail.com" displayed as something else and SQL showed
@@ -188,6 +192,8 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- What a slow line shows until the page itself is there. -->
+    <div id="wait"><img src="/logo.svg" alt="havn" width="40" height="40" /></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

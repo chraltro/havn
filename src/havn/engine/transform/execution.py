@@ -9,7 +9,11 @@ from typing import Callable
 import duckdb
 
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.holds import held
+from havn.engine.other_dialects import with_hint
+from havn.engine.unbuilt import not_built_yet
 from havn.engine.perf.capture import run_build_statement
+from havn.engine.sign_in_tables import mentions
 from havn.engine.utils import validate_identifier
 
 from .bind import with_file_line
@@ -369,7 +373,7 @@ def execute_model(
     query_rewriter: Callable[[str], str] | None = None,
     python_output: list[str] | None = None,
 ) -> tuple[int, int]:
-    """Execute a single model. Returns (duration_ms, row_count).
+    """Execute a single model. Returns (duration_ms, row_count); the count is None for a view.
 
     ``python_output`` collects what a Python model's function printed, for
     the run log. SQL models print nothing and leave it alone.
@@ -394,6 +398,8 @@ def execute_model(
     from havn.engine.resource_manager import get_resource_manager
 
     check_config_values(model)
+    if not model.is_python and mentions(model.query):
+        raise ValueError(f"{model.full_name} reads the tables people sign in with (_havn.users or _havn.tokens). A model may not.")
 
     if model.materialized == "ephemeral":
         # Nothing to build: consumers carry the query as a CTE. The only work
@@ -472,7 +478,8 @@ def execute_model(
             run_build_statement(conn, ddl, full_refresh=model.materialized == "table")
             duration_ms = int((time.perf_counter() - start) * 1000)
 
-            row_count = 0
+            # A view holds no rows of its own, and 0 would read as an empty table.
+            row_count = None
             if kind == "table":
                 result = conn.execute(f"SELECT count(*) FROM {model.full_name}").fetchone()
                 row_count = result[0] if result else 0
@@ -480,7 +487,7 @@ def execute_model(
         TRANSFORM_DURATION.labels(schema=model.schema, status="success").observe(
             duration_ms / 1000.0
         )
-        ROWS_PROCESSED.labels(category="transform").inc(row_count)
+        ROWS_PROCESSED.labels(category="transform").inc(row_count or 0)
         return duration_ms, row_count
 
 
@@ -568,7 +575,7 @@ def _log_build(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     duration_ms: int,
-    row_count: int,
+    row_count: int | None,
     schema_changes: list[str],
     assertion_results: list[AssertionResult],
     pipeline_run_id: str | None = None,
@@ -656,6 +663,11 @@ def _execute_single_model(
 
         changed = force or upstream_built or _needs_build(conn, model)
 
+        kept = held(conn, model.full_name)
+        if kept:
+            log_run(conn, "transform", model.full_name, "skipped", log_output=kept, pipeline_run_id=pipeline_run_id)
+            return model.full_name, ModelResult(status="skipped", error=kept)
+
         if not changed:
             try:
                 log_run(conn, "transform", model.full_name, "skipped", 0, 0, pipeline_run_id=pipeline_run_id)
@@ -732,7 +744,7 @@ def _execute_single_model(
 
     except Exception as e:
         printed = "".join(py_output)
-        why = with_file_line(str(e), model.query)
+        why = with_file_line(with_hint(not_built_yet(str(e), model.query, model.path), model.query), model.query)
         try:
             log_run(
                 conn, "transform", model.full_name, "error", error=why,

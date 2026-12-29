@@ -26,8 +26,8 @@ def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict 
     from havn.engine.wizard.plan import caveat, scope
 
     wizard = load_wizard_config(ctx.rt.config())
-    if not wizard.share_results:
-        return None
+    if not wizard.share_results or answer.get("drop"):
+        return None  # the second is answered by the numbers themselves (dropping.py)
     try:
         ctx.rt.provider(explain.TIER)
     except (AIConfigError, ValueError):

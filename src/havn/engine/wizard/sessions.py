@@ -72,6 +72,8 @@ class Session:
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "finished": self.finished,
+            # Their own words, back to the one who wrote them.
+            "asked": next((x.strip()[:600] for k in ("change", "typed", "goal") if isinstance(x := self.data.get(k), str) and x.strip()), None),
             "job": {"status": self.job.get("status")} if self.job else None,
         }
 

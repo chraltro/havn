@@ -3,6 +3,7 @@ import { pivotByColor, splitBy } from "../charts/columns";
 import { counts, fold } from "../charts/fold";
 import type { SavedConfig } from "../charts/SavedChart";
 import { oneColor, restColor, colorsOf } from "../charts/style";
+import { ofOne, ofSeveral } from "./chartLook";
 import { columnLabel, tr } from "./strings";
 import type { Tile as TileData } from "./dashboards";
 import type { Locale } from "./types";
@@ -56,7 +57,7 @@ export function counted(tile: TileData, locale: Locale): Counted | null {
     const { result, chart_type: type } = tile;
     if (tile.form !== "chart" || !type || !result?.rows.length) return null;
     const config = tile.config as SavedConfig | undefined;
-    const split = pivotByColor(result.columns, result.rows, splitBy(type, result.columns, result.rows, config?.columnEncoding));
+    const split = pivotByColor(result.columns, result.rows, splitBy(type, result.columns, result.rows, config?.columnEncoding, config?._visual?.readAs, config?.colorNames));
     const [columns, rows] = split ? [split.columns, split.rows] : [result.columns, result.rows];
     const found = counts(type, columns, rows, !!split);
     if (!found || (found.names < LEAST && (found.along ?? 0) < LEAST)) return null;
@@ -116,8 +117,10 @@ export function colourNow(look: ChartConfig | null | undefined, item: Coloured):
 
 /** The colour `item` is drawn in: chosen, or the one it has by its place. */
 export function colourShown(tile: TileData, items: Coloured[], item: Coloured): string {
-  const look = tile.look ?? {};
-  if (item.rest) return restColor(look, item.of);
+  // The chart reads its look the same way: what the whole of it was given goes for every name without its own.
+  const several = !!tile.picture && (!!tile.picture.split || tile.picture.form === "pie");
+  const look = (several ? ofSeveral(tile.look, [], tile.metric ?? undefined) : ofOne(tile.look, tile.metric)) ?? {};
+  if (item.rest) return restColor(tile.look ?? {}, item.of);
   const names = items.filter((i) => !i.whole && !i.rest);
   const own = item.whole ? undefined : item.of;
   const alone = item.whole || names.length < 2 || (tile.form === "bars" && !tile.picture?.split);
@@ -125,7 +128,7 @@ export function colourShown(tile: TileData, items: Coloured[], item: Coloured): 
 }
 
 /** What has no text of a chart to make larger or smaller. */
-export const UNSIZED = ["figure", "table", "text", "chart"];
+export const UNSIZED = ["table", "text", "chart"];
 
 /** Forms where the numbers can be written at the marks; bars have them always. */
 export const VALUES_ON = ["line", "column", "combo", "stacked", "grouped", "stacked100", "lines", "pie"];

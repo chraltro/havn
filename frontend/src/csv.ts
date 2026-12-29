@@ -1,15 +1,15 @@
 const PLAIN: Record<string, string> = { æ: "ae", ø: "o", å: "a", Æ: "Ae", Ø: "O", Å: "A" };
 
-/** A name every browser keeps: some drop one with letters outside a to z, and the file then has no ending. */
+/** `title` as a file is called, with its own letters and without the signs a file system refuses. */
 export function fileName(title: string, ending = "csv"): string {
   const name = title
-    .replace(/[æøåÆØÅ]/g, (c) => PLAIN[c])
-    .normalize("NFKD")
-    .replace(/[^\w .-]+/g, " ")
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}_ .,-]+/gu, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 80)
-    .trim();
+    .replace(/ (?=[.,])/g, "")
+    .replace(/^[ .,]+/, "")
+    .slice(0, 120)
+    .replace(/[ .,]+$/, "");
   return `${name || "havn"}.${ending}`;
 }
 

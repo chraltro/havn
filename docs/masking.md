@@ -2,7 +2,7 @@
 
 A masking policy hides the values of a column from the people who should not see them. It names a table, a column, a method, and the roles that still see the real values. Everybody else gets the masked value, in every query, table preview, dashboard and export.
 
-Masking needs [sign-in](auth.md) to be useful: havn has to know who is asking. It protects data from viewers. An editor can run Python and change models, and an admin manages the policies.
+Masking needs [sign-in](auth.md) to be useful: havn has to know who is asking. It protects data from viewers, and from an editor who [cannot run Python](auth.md#roles). Any other editor can read everything, masked or not, since Python that a schedule starts runs as the system. An admin manages the policies.
 
 ## Adding a Policy
 
@@ -120,6 +120,8 @@ A person who sees a column masked cannot use it in `WHERE`, `HAVING`, `ORDER BY`
 
 `GROUP BY` on the column alone works, and the groups are those of the real values: a count per customer still has one row per customer, each of them named `***`. This tells how many different values there are and which rows have the same one. It never tells a value. When that is too much to tell, leave the column out of the table people read, or hide the rows with a [row policy](governance.md).
 
+A model saved by somebody who sees a column masked follows the same rule: it may not filter, sort or join on the column, however it is named on the way there, since a model is built on the real values and the rows that are left would tell. The same holds for a check (`@assert`, a contract) that asks for the value, and for a change that makes a column masked in a model that filters on it. Somebody who sees the column can save the model.
+
 ## How It Is Applied
 
 The values are masked where the table is read. Before a query runs, havn puts a subquery in place of every table that has a masked column, and the subquery gives the masked values. The rest of the query only has those, whatever it says and however it names the column. A query that havn cannot follow is refused when it names a table with masked columns.
@@ -133,6 +135,8 @@ Commands, jobs and schedules run as the system and see the real values.
 A coding agent is never exempt. The assistant in the sidebar and the [MCP server](mcp.md) read every masked column masked, also when an administrator uses them. On Linux the sidebar's shell cannot open the warehouse file, its copies or `.env` either; [In the agent sidebar](ask.md#what-the-agent-can-see) says what cannot be closed.
 
 When somebody turns a column off for the language model in the [simple view](simple-view.md#a-hidden-column-is-masked-in-the-engineer-view), havn makes a policy for it. The page marks it with "Set in the simple view", and `origin` is `simple_view` in the API. You can change its method and roles. If you delete it, the simple view asks about the column again.
+
+A load does the same for a new column that looks like pay, absence, health, a birth number or a bank account: an uploaded file, a database import, a sync, or a script in `ingest/`. Only administrators read it until one of them deletes or changes the policy. A policy that was deleted is not made again by the next load. A project without accounts holds nothing back.
 
 The policies are stored in `_havn.masking_policies` in the warehouse, so each environment has its own.
 

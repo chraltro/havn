@@ -16,10 +16,30 @@ havn test -v                   # show the rows that differ
 havn check                     # validation + assertions + contracts + unit tests
 ```
 
+## Before a build
+
+The unit tests of a model run before the model is built: in a job, a stream,
+`havn transform` and every Run button. If one fails, the model is not built,
+and neither is anything that reads from it. Their tables stay as they were
+and the run is reported as failed, with the name of the test. The build of a
+change under Ship fails too.
+
+To build anyway, untick "Run unit tests first" on a job (`unit_tests: false`
+in its file), set `unit_tests: false` on a stream, or pass `--no-unit-tests` to
+`havn transform`. To turn it off everywhere:
+
+```yaml
+# project.yml
+quality:
+  unit_tests_before_build: false
+```
+
 ## File format
 
 Unit tests live in `tests/unit/*.yml` (or `.yaml`) inside your project.
-`havn init` scaffolds one worked example there.
+`havn init` scaffolds one worked example there. `havn test --example` prints one,
+and `havn test --example --model silver.customers` prints one with the tables and
+columns of that model, to fill in.
 
 ```yaml
 # tests/unit/customers.yml
@@ -52,8 +72,9 @@ tests:
 | `given` | One entry per upstream table. Every upstream must be here. |
 | `given.<table>.columns` | Optional column name to DuckDB type mapping. Recommended. |
 | `given.<table>.rows` | Lists (positional) or mappings (by name). |
-| `expect.rows` | The rows the model must produce. |
+| `expect.rows` | The rows the model must produce, with the columns the test is about. The others are not compared. |
 | `expect.columns` | Required only when `expect.rows` uses the list form. |
+| `expect.all_columns` | `true` makes the test fail on a column it does not name. Default `false`. |
 | `expect.ordered` | `true` compares row N to row N. Default `false`. |
 
 !!! note "Quoting parameterized types"
@@ -123,7 +144,8 @@ do: two identical output rows need two identical expected rows. Set
 whose `ORDER BY` is part of its contract.
 
 A failure reports three things: rows that were expected but not produced,
-rows that were produced but not expected, and column-set mismatches.
+rows that were produced but not expected, and expected columns the model does not
+have.
 
 ## Warehouse-free, on purpose
 
@@ -183,7 +205,9 @@ curl -X POST http://localhost:3000/api/unit-tests/run \
      -d '{"model": "silver.customers"}'
 ```
 
-The web UI has the same thing under **Observe > Unit Tests**, and AI agents
+The web UI has the same thing under **Observe > Unit Tests**. It shows how each
+test went last, whether it ran there, in a terminal or before a build, until the
+test or its model is changed. AI agents
 can call the `run_unit_tests` MCP tool.
 
 ## Related Pages

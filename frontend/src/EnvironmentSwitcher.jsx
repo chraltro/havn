@@ -12,9 +12,9 @@ export const GIT_CHECKOUT_EVENT = "havn:git-checkout";
  * Environment indicator and switcher.
  * Shows the current environment and lets users switch between configured environments.
  *
- * With branch warehouses on (`branches.enabled` in project.yml) it also shows
- * the checked-out git branch, because the branch decides which warehouse the
- * UI is showing. The server follows a checkout by itself; this component
+ * In a git project it also shows the checked-out branch, because the numbers
+ * come from it: from a warehouse of its own, or, in yellow, from the one that
+ * every branch builds into. The server follows a checkout by itself; this component
  * polls `/api/branch` so the bar, and through `onBranchChange` the tables and
  * files, follow it too.
  */
@@ -35,7 +35,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const branchesOn = !!env?.branch?.enabled;
+  const branchesOn = !!env?.branch?.in_repo || !!env?.branch?.enabled;
 
   const checkBranch = useCallback(async () => {
     let b;
@@ -79,7 +79,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
   useDismiss(open, () => setOpen(false), [ref], triggerRef);
 
   if (loading || !env) return null;
-  const branch = env.branch?.enabled ? env.branch : null;
+  const branch = env.branch?.enabled || env.branch?.in_repo ? env.branch : null;
   if (env.available.length === 0 && !branch) return null;
 
   const handleSwitch = async (envName) => {
@@ -215,7 +215,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
  *
  * Accent when the UI shows a branch warehouse, plain on a main branch (or
  * when the branch warehouse is off for another reason, which the tooltip
- * gives). Amber while the server waits to switch: it does not move the
+ * gives). Amber when a branch builds into the warehouse everybody reads, and while the server waits to switch: it does not move the
  * warehouse while a build or another request is using it.
  */
 export function BranchBadge({ branch, databasePath }) {
@@ -228,13 +228,15 @@ export function BranchBadge({ branch, databasePath }) {
     title = `Checked out ${pending.branch || "another branch"}; its warehouse opens when nothing is using the current one (${pending.reason}).`;
   } else if (branch.active) {
     title = `Branch warehouse ${databasePath || branch.warehouse?.path || ""}. Models this branch has not built are read from ${base} (${branch.base?.path || ""}), read-only.`;
+  } else if (branch.shared) {
+    title = `This server runs ${name}. It builds into ${databasePath || branch.base?.path || "the database"}, which every branch uses. See Ship.`;
   } else {
     title = `Git branch ${name}: ${branch.reason}.`;
   }
-  const kind = pending ? "pending" : branch.active ? "branch" : "main";
+  const kind = pending ? "pending" : branch.active ? "branch" : branch.shared ? "shared" : "main";
   return (
     <div
-      style={{ ...st.badge, ...(branch.active && !pending ? st.branchPill : null), ...(pending ? st.pendingPill : null) }}
+      style={{ ...st.badge, ...(branch.active && !pending ? st.branchPill : null), ...(pending || branch.shared ? st.pendingPill : null) }}
       title={title}
       data-testid="branch-badge"
       data-kind={kind}

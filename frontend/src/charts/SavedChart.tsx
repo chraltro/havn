@@ -1,17 +1,18 @@
 import { useMemo } from "react";
 import Chart, { type ChartProps } from "./Chart";
-import { analyzeColumns, builtLabel, numberIn, pivotByColor, plotted, splitBy } from "./columns";
+import { analyzeColumns, builtLabel, numberIn, pivotByColor, placeOf, plotted, splitBy } from "./columns";
 import { fold } from "./fold";
-import type { Locale } from "./format";
+import { calendarDate, date, valueText, type Locale } from "./format";
 import { restColor } from "./style";
-import type { ChartConfig, Row } from "./types";
+import type { Cell, ChartConfig, Row } from "./types";
+import { word } from "./words";
 
 /** What a saved widget says about its columns, on top of how its chart looks. */
 export interface SavedConfig extends ChartConfig {
-  columnEncoding?: { x?: string; y?: string; color?: string } | null;
+  columnEncoding?: { x?: string; y?: string; color?: string; size?: string } | null;
   nullHandling?: string | null;
   /** `table` is there for a widget made in the builder: its columns have the builder's names. */
-  _visual?: { columnDisplayNames?: Record<string, string> | null; table?: unknown } | null;
+  _visual?: { columnDisplayNames?: Record<string, string> | null; table?: unknown; readAs?: Record<string, string> | null } | null;
 }
 
 /** Nulls as the widget asks for them. Left alone, a chart has a gap there. */
@@ -33,6 +34,38 @@ function wholeOf(columns: string[], rows: Row[], adds: string[]): number | null 
 export const displayNames = (columns: string[], config?: SavedConfig | null, locale: Locale = "en"): string[] =>
   columns.map((c) => config?._visual?.columnDisplayNames?.[c] || (config?._visual?.table ? builtLabel(c, locale) : c));
 
+/** The columns somebody has put on the axes of a chart without a series per name, or nothing where nobody has. */
+function chosenPlaces(type: string, columns: string[], rows: Row[], config?: SavedConfig | null): { x?: number; y?: number[] } {
+  const said = config?.columnEncoding;
+  const [x, y, size] = [said?.x, said?.y, said?.size].map((name) => placeOf(columns, name));
+  if (type === "bubble" && Math.max(x, y, size) >= 0) {
+    const left = analyzeColumns(columns, rows, config?.readAs).filter((c) => c.isNumeric && ![x, y, size].includes(c.index)).map((c) => c.index);
+    const [along, up, area] = [x, y, size].map((i) => (i >= 0 ? i : (left.shift() ?? -1)));
+    return along >= 0 && up >= 0 && area >= 0 ? { x: along, y: [up, area] } : {};
+  }
+  if (x < 0 && y < 0) return {};
+  const usual = plotted(analyzeColumns(columns, rows, config?.readAs));
+  const along = x >= 0 ? x : usual.x;
+  const up = y >= 0 ? [y] : usual.y.filter((i) => i !== along);
+  return up.length && !up.includes(along) ? { x: along, y: up } : {};
+}
+
+/** The columns a chart is drawn from, and those that are only said in the box at a mark. */
+function withoutTips(columns: string[], rows: Row[], tips?: string[] | null): { columns: string[]; rows: Row[]; only: string[] } {
+  const only = columns.filter((c) => tips?.includes(c));
+  if (!only.length || only.length >= columns.length - 1) return { columns, rows, only: [] };
+  const kept = columns.map((_, i) => i).filter((i) => !only.includes(columns[i]));
+  return { columns: kept.map((i) => columns[i]), rows: rows.map((r) => kept.map((i) => r[i])), only };
+}
+
+/** A cell in the box at a mark: a number and a day as they are written elsewhere, and text as it is. */
+function tipText(v: Cell, locale: Locale): string {
+  if (v === null || v === undefined || v === "") return word(locale, "no_number");
+  const day = typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? calendarDate(v) : null;
+  if (day) return date(locale, day, { day: "numeric", month: "short", year: "numeric" });
+  return typeof v === "number" ? valueText(locale, v) : String(v);
+}
+
 type Props = Omit<ChartProps, "x" | "y" | "config"> & {
   config?: SavedConfig | null;
   /** Every column after the first is drawn, as in the rows of a saved answer. */
@@ -42,15 +75,18 @@ type Props = Omit<ChartProps, "x" | "y" | "config"> & {
 };
 
 /** The chart of a saved widget, from the rows its query gives. `onPick` gets the column as the query names it. */
-export default function SavedChart({ type, columns, rows, config, every, adds, rest, left, onPick, ...props }: Props) {
+export default function SavedChart({ type, columns: all, rows: allRows, config: saved, every, adds, rest, left, onPick, ...props }: Props) {
+  const { columns, rows, only } = useMemo(() => withoutTips(all, allRows, saved?.tipColumns), [all, allRows, saved?.tipColumns]);
   const shown = useMemo(() => {
-    const pivoted = every ? null : pivotByColor(columns, rows, splitBy(type, columns, rows, config?.columnEncoding));
+    const config = saved?._visual?.readAs ? { ...saved, readAs: saved._visual.readAs } : saved;
+    const pivoted = every ? null : pivotByColor(columns, rows, splitBy(type, columns, rows, config?.columnEncoding, config?.readAs, config?.colorNames));
     // A saved answer comes with the names there are to show.
     const data = every ? { columns, rows, rest, left } : fold(type, (pivoted ?? { columns }).columns, (pivoted ?? { rows }).rows, !!pivoted, config, props.locale ?? "en");
     const names = displayNames(data.columns, config, props.locale);
     const named = new Map(data.columns.map((c, i) => [c, names[i]]));
     const own = config?.seriesColors;
     const whole = !every && !pivoted && adds?.length ? wholeOf(columns, rows, adds) : null;
+    const placed = every || pivoted ? null : chosenPlaces(type, columns, rows, config);
     return {
       source: data.columns,
       columns: names,
@@ -58,26 +94,45 @@ export default function SavedChart({ type, columns, rows, config, every, adds, r
       left: data.left,
       rows: withoutNulls(data.rows, config?.nullHandling),
       // Each value of the colour column is a series, however many there are.
-      y: pivoted || every ? names.slice(1).map((_, i) => i + 1) : undefined,
+      x: pivoted || every ? 0 : placed?.x,
+      y: pivoted || every ? names.slice(1).map((_, i) => i + 1) : placed?.y,
       // Colours and columns are saved under the names the query gives.
       config: {
         ...config,
         ...(whole ? { adds: true, whole } : {}),
+        ...(pivoted ? { byName: true } : {}),
         seriesColors: { ...(data.rest ? { [data.rest]: restColor(config ?? {}, data.rest) } : {}), ...Object.fromEntries(Object.entries(own ?? {}).map(([k, v]) => [named.get(k) ?? k, v])) },
         settled: every || !!config?.rows,
         comboBarColumns: config?.comboBarColumns?.map((c) => named.get(c) ?? c),
+        ...(config?.readAs ? { readAs: Object.fromEntries(Object.entries(config.readAs).map(([k, v]) => [named.get(k) ?? k, v])) } : {}),
+        colorNames: config?.colorNames && displayNames(config.colorNames, config, props.locale),
+        labelSeries: config?.labelSeries && displayNames(config.labelSeries, config, props.locale),
+        rightColumns: config?.rightColumns?.map((c) => named.get(c) ?? c),
       },
     };
-  }, [type, columns, rows, config, every, adds, rest, left, props.locale]);
+  }, [type, columns, rows, saved, every, adds, rest, left, props.locale]);
+  const also = useMemo(() => {
+    const names = displayNames(only, saved, props.locale);
+    // A chart with a series per name has many rows at each place, and none of them speaks for it.
+    if (!only.length || shown.config.byName) return undefined;
+    const at = shown.x ?? plotted(analyzeColumns(columns, rows, saved?._visual?.readAs)).x;
+    const places = only.map((c) => all.indexOf(c));
+    const said = new Map(allRows.map((r) => [String(r[all.indexOf(columns[at])]), r] as const).reverse());
+    return (raw: Cell) => {
+      const row = said.get(String(raw));
+      return row ? places.map((p, i) => ({ name: names[i], value: tipText(row[p], props.locale ?? "en") })) : [];
+    };
+  }, [all, allRows, columns, rows, only, saved, shown, props.locale]);
   return (
     <Chart
       {...props}
+      also={also}
       rest={shown.rest}
       left={shown.left}
       type={type}
       columns={shown.columns}
       rows={shown.rows}
-      x={shown.y && 0}
+      x={shown.x}
       y={shown.y}
       config={shown.config}
       onPick={onPick && ((name, value) => onPick(shown.source[shown.columns.indexOf(name)], value))}

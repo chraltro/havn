@@ -17,13 +17,21 @@ Bodies are JSON, and a field with `?` may be left out. Errors come as `{"detail"
 | Method | Path | Permission | What it does |
 |---|---|---|---|
 | POST | `/api/query` | read | Run one query that only reads. Body: `sql`, `limit?`, `offset?`, `params?` |
+| GET | `/api/query/history` | read | What you ran in the last days, and the queries you have saved |
+| POST | `/api/query/history` | read | Put queries in your history without running them. Body: `queries` |
+| DELETE | `/api/query/history` | read | Empty your history. Saved queries stay |
+| POST | `/api/query/saved` | read | Save a query for yourself. Body: `name`, `sql`, `replace?` |
+| DELETE | `/api/query/saved` | read | Delete one you saved. `?name=` |
 | POST | `/api/query/explain` | read | The query plan. Body: `sql`, `params?` |
 | POST | `/api/query/explain-analyze` | read | Runs the query and gives the plan with timings, as text and as a tree |
 | POST | `/api/query/profile` | read | Runs the query and gives the plan with the time of each step |
 | POST | `/api/query/export-csv` | read | The whole result as CSV, without a limit on rows. Body: `sql`, `params?` |
 | GET | `/api/tables` | read | Tables and views: `[{schema, name, type}]`. `?schema=gold` for one schema |
+| GET | `/api/tables/contents` | read | How much is in each table: rows, columns, first and last date, vouchers, and when it was built. Only the name where the counts are kept from you |
 | GET | `/api/tables/{schema}/{table}` | read | The columns: `{schema, name, columns: [{name, type, nullable}]}` |
 | GET | `/api/tables/{schema}/{table}/sample` | read | Some rows. `?limit=100&offset=0` |
+| GET | `/api/tables/{schema}/{table}/drop` | administrator | What builds, loads and reads a table, to know before dropping it |
+| DELETE | `/api/tables/{schema}/{table}` | administrator | Drops a table or view. Its masks and row policies are kept for a new one of the same name |
 | GET | `/api/tables/{schema}/{table}/profile` | read | Empty values, distinct values, lowest, highest and average for each column |
 | GET | `/api/autocomplete` | read | Names of tables and columns |
 
@@ -56,6 +64,8 @@ The data itself goes over the [PostgreSQL endpoint and the OData feed](bi-tools.
 | Method | Path | Permission | What it does |
 |---|---|---|---|
 | GET | `/api/bi/connection` | read | `{username, postgres: {enabled, host, port, database, encrypted, tls, local_only}, odata: {url}}`. With the endpoint off, `postgres` is `{enabled: false}` |
+| GET | `/api/bi/endpoint` | manage_users | `{on, port, cert, key, fixed_by, postgres}`: the PostgreSQL endpoint as Settings shows it. `fixed_by` says why it cannot be switched here |
+| PUT | `/api/bi/endpoint` | manage_users | `{on, port, cert, key}` opens or closes the port at once and saves it in `project.yml` |
 | GET | `/api/bi/tables` | read | `{tables: [{schema, name, description}]}`: the tables and views an outside tool can open, each model with its description. `_havn` is left out |
 | GET | `/api/bi/powerbi.pbids` | read | A Power BI data source file for the endpoint. `?mode=DirectQuery` or `Import`. 409 when the endpoint is off |
 | GET | `/api/bi/tableau.tds` | read | A Tableau data source file for one table. `?schema=gold&table=orders`. 404 for a table that does not exist, 409 when the endpoint is off |
@@ -82,7 +92,7 @@ The data itself goes over the [PostgreSQL endpoint and the OData feed](bi-tools.
 | POST | `/api/bind` | read | Find the output columns and errors of SQL that is not saved. Body: `content`, `path?` |
 | POST | `/api/sql/ctes` | read | The `WITH` parts of a query, with a preview query for each. Body: `content`, `line?` |
 | POST | `/api/format-sql` | read | Format SQL. Body: `sql` |
-| POST | `/api/diff` | read | Compare what the SQL gives with the tables. Body: `targets?`, `target_schema?`, `full?`, `mode?` (`all`, `changed` or `single`) |
+| POST | `/api/diff` | read | Compare what the SQL gives with the tables. Body: `targets?`, `target_schema?`, `full?`, `mode?` (`all`, `changed` or `single`). Rows that changed are found by the key of the model (`primary_key`, or `key_problem`), `changed_columns` has `{column, rows}`, and `sample_before` has what those columns held in each row of `sample_modified` |
 | GET | `/api/macros` | read | Macros that SQL can use |
 
 ### POST /api/transform
@@ -112,7 +122,8 @@ A selector that matches nothing gives 400 with its name, because a typing error 
 | GET | `/api/dag/orchestration` | read | The graph that the job editor shows |
 | GET | `/api/lineage` | read | Where each column comes from, for all models |
 | GET | `/api/lineage/{model_name}` | read | The same for one model: `{model, columns, depends_on}` |
-| GET | `/api/impact/{model_name}` | read | What a change to a model touches. `?column=` for one column |
+| GET | `/api/impact/{model_name}` | read | What a change to a model touches, and in `uses` who sees it. `?column=` for one column |
+| GET | `/api/used-by` | read | `?table=gold.orders`, several times for several. `downstream` models, and `uses`: dashboards, reports (with `write`), saved answers, metrics, exports, notebooks and exposures, each with `through`, the model further down that it reads |
 | GET | `/api/rename/references` | read | Every place a column is written. `?model=silver.customers&column=customer_id` |
 | POST | `/api/rename/plan` | read | What a rename would change. Writes nothing. Body: `model`, `column`, `new_name`, `force?` |
 | POST | `/api/rename/apply` | write | Rename in every file, or in none. Body as above, with `hashes?` |
@@ -165,7 +176,7 @@ Only one of these runs at a time in a project. Starting another gives 409, or `"
 | GET | `/api/stream/active` | read | What is running now |
 | POST | `/api/stream/cancel` | execute | Stop what is running |
 | GET | `/api/history` | read | What has run. `?limit=50`; `&skipped=false` leaves out models found unchanged |
-| GET | `/api/history/runs` | read | The same, one row per run |
+| GET | `/api/history/runs` | read | The same, one row per run, with the job or stream (`name`), `trigger`, `started_by`, `started_at` and `planned_for` |
 | GET | `/api/history/runs/{pipeline_run_id}` | read | The models of one run |
 | GET | `/api/history/runs/{pipeline_run_id}/comparison` | read | A run next to the one before it |
 
@@ -189,6 +200,7 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 |---|---|---|---|
 | GET | `/api/jobs` | read | The jobs, with the last and next run |
 | POST | `/api/jobs` | write | Make a job. Body: `name` and the fields of the job file |
+| POST | `/api/jobs/plan` | read | What targets would run, before a job is saved. Body: `targets`, `exclude?`, `resolve?` |
 | GET | `/api/jobs/{name}` | read | One job |
 | PATCH | `/api/jobs/{name}` | write | Change the fields you send |
 | DELETE | `/api/jobs/{name}` | write | Delete it |
@@ -199,7 +211,8 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | GET | `/api/job-runs/{run_id}` | read | One run with its steps |
 | POST | `/api/job-runs/{run_id}/cancel` | execute | Stop it |
 | GET | `/api/step-preview/{schema_name}/{table_name}` | read | Some rows of the table a step has built. `?limit=10` |
-| GET | `/api/scheduler` | read | Streams with a schedule, and their next run |
+| GET | `/api/scheduler` | read | Streams with a schedule, their next run, and the project's time zone |
+| GET | `/api/scheduler/starts` | read | Everything that starts by itself, with time, time zone and last run, and the tables no schedule refreshes (`standing_still`). Reports need write |
 | GET | `/api/scheduler/history` | read | What the scheduler has started, missed and skipped. `?limit=&name=&status=` |
 
 ## Quality
@@ -221,11 +234,15 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | GET | `/api/anomalies` | read | Unusual changes in the data. `?model=&limit=` |
 | GET | `/api/anomalies/{model_name}` | read | The same for one model |
 | GET | `/api/anomalies/{model_name}/history` | read | The numbers behind them |
+| GET | `/api/anomalies/watched` | read | What is watched: for each model how many builds it has (`builds`, `builds_needed`), the number columns whose sum and average are compared (`summed`) and those that are not (`not_summed`) |
 | GET | `/api/anomalies/config` | read | The settings |
 | PUT | `/api/anomalies/config` | write | Change them. Body: `enabled?`, `lookback?`, `threshold?`. See [Quality](quality.md) for what they affect |
 | GET | `/api/alerts` | read | Alerts that were sent. `?limit=50` |
-| POST | `/api/alerts/test` | execute | Send a test. Body: `channel`, `slack_webhook_url?`, `webhook_url?` |
+| GET | `/api/alerts/settings` | read | Who is told when a run fails, and what is sent. An address is given as its host only |
+| PUT | `/api/alerts/settings` | admin | Save them. Body: `slack_webhook_url?`, `webhook_url?`, `on_success?`, `on_failure?`, `on_assertion_failure?`. An empty address removes it |
+| POST | `/api/alerts/test` | execute | Send a test. Body: `channel`, `slack_webhook_url?`, `webhook_url?`. Without an address the saved one is used |
 | POST | `/api/lint` | execute | Check the SQL files. `?fix=true` also corrects them |
+| GET | `/api/lint/fixes` | write | What a fix would change in each file. Changes nothing |
 | POST | `/api/lint/start` | execute | The same in the background |
 | POST | `/api/lint/file` | write | Check one file. Body: `path`, `fix?`, `content?` |
 | GET | `/api/lint/config` | read | The content of `.sqlfluff` |
@@ -239,7 +256,7 @@ See [Sentinel](sentinel.md).
 | Method | Path | Permission | What it does |
 |---|---|---|---|
 | POST | `/api/sentinel/check` | read | Look for changes in the sources now |
-| GET | `/api/sentinel/sources` | read | The sources that are watched |
+| GET | `/api/sentinel/sources` | read | The sources, whether each exists, when it was last checked (`checked_at`), how many `changes` that found and whether one is `breaking` |
 | GET | `/api/sentinel/diffs` | read | Changes that were found. `?limit=50` |
 | GET | `/api/sentinel/impacts/{diff_id}` | read | The models a change touches |
 | GET | `/api/sentinel/history/{source_name}` | read | Earlier columns of a source. `?limit=20` |
@@ -258,10 +275,11 @@ See [Connectors](connectors.md).
 | POST | `/api/connectors/test` | execute | Try settings without saving them. Body: `connector_type`, `config` |
 | POST | `/api/connectors/discover` | execute | The tables that can be fetched. Body: `connector_type`, `config` |
 | POST | `/api/connectors/setup` | execute | Test, write the ingest script and save |
-| POST | `/api/connectors/regenerate/{connection_name}` | execute | Write the script again |
+| PUT | `/api/connectors/{connection_name}` | execute | Change settings or the schedule. Body: `config?` with only what changes, `schedule?`, `overwrite?`. `status` is `edited`, with the `change`, when the script has edits that would be lost: nothing is saved then |
+| POST | `/api/connectors/regenerate/{connection_name}` | execute | Write the script again. `?dry_run=true` only gives the `change` |
 | POST | `/api/connectors/sync/{connection_name}` | execute | Fetch now |
 | DELETE | `/api/connectors/{connection_name}` | write | Delete the script and the settings |
-| POST | `/api/import/preview-file` | execute | The first rows of an uploaded file. Body: `file_path`, `target_schema?`, `target_table?` |
+| POST | `/api/import/preview-file` | execute | The first rows of an uploaded file. Body: `file_path`, from the project's folder, `target_schema?`, `target_table?`, `sheet?` of an Excel file |
 | POST | `/api/import/file` | execute | Load it into a table. Same body |
 | POST | `/api/import/test-connection` | execute | Try a database. Body: `connection_type`, `params` |
 | POST | `/api/import/from-connection` | execute | Copy a table once. Body: `connection_type`, `params`, `source_table`, `target_schema?`, `target_table?` |
@@ -329,6 +347,8 @@ See [Semantic Layer](semantic-layer.md) and [Ask](ask.md).
 | POST | `/api/semantic/compile` | read | Only the SQL. Same body |
 | GET | `/api/ask/status` | read | Whether a language model is set up |
 | POST | `/api/ask` | read | Answer a question. Body: `question`, `history?`, `exploratory?`, `summarize?` |
+| GET | `/api/ask/conversations` | read | What you asked in the last days, without the numbers |
+| DELETE | `/api/ask/conversations` | read | Forget what you asked |
 | POST | `/api/ask/accept-metric` | write | Save a suggested metric. Body: `definition`, `path?` |
 | POST | `/api/ask/eval` | read | Test questions with known answers. Body: `paths?` |
 
@@ -347,11 +367,14 @@ See [Dashboards and Sharing](dashboards-sharing.md).
 | DELETE | `/api/dashboards/{dashboard_id}` | write | Delete it |
 | POST | `/api/dashboards/{dashboard_id}/clone` | write | Copy it. `?name=` |
 | GET | `/api/dashboards/{dashboard_id}/export` | read | The dashboard as JSON |
+| GET | `/api/dashboards/{dashboard_id}/standing-still` | read | The tables behind the dashboard that no schedule refreshes |
 | POST | `/api/dashboards/{dashboard_id}/widgets` | write | Add a widget. Body: `widget_type`, `position`, `chart_type?`, `title?`, `sql_query?`, `config?`, `filters?`, `cache_ttl?`, `sort_order?`, `source?`, `source_ref?`, and `id?` to bring a deleted widget back under its old id |
 | PUT | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Change a widget. The same fields |
 | DELETE | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Remove a widget |
 | PATCH | `/api/dashboards/{dashboard_id}/widgets/positions` | write | Move widgets. Body: `positions` |
-| POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/query` | read | Run the query of one widget. Body: `filters?`, `parameters?`, `timeout?`, `draft?` (`widget_type`, `chart_type`, `rows`, `along`, `rest`, `split`: the widget as it would be with these, without saving them). `adds` in the result names the columns whose rows are parts of one sum |
+| GET | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/source` | write | The query behind a widget, also where it shows an answer or a metric, as `sql`, and the tables it reads with the file of each model, as `models` |
+| POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/query` | read | Run the query of one widget. Body: `filters?`, `parameters?`, `timeout?`, `drill?` (the marks that were pressed, as `[{column, value}]`: the widget as the steps in its `config.drill_down.by` divide it), `draft?` (`widget_type`, `chart_type`, `rows`, `along`, `rest`, `split`: the widget as it would be with these, without saving them). `adds` in the result names the columns whose rows are parts of one sum |
+| POST | `/api/dashboards/drill-choices` | write | The columns a chart can be opened by when a mark is pressed. Body: `sql_query`, `parameters?`. `problem` says why there are none |
 | POST | `/api/dashboards/{dashboard_id}/query-batch` | read | Run all of them, or those in `widgets?`. Body: `filters?`, `parameters?`, `fresh?`. Each result has `duration_ms` and `read_at` |
 | DELETE | `/api/dashboards/{dashboard_id}/cache` | write | Forget saved results |
 
@@ -420,8 +443,13 @@ See [Versioning](versioning.md). Snapshots (`havn snapshot`) are only on the com
 | GET | `/api/rewind/sample/{run_id}/{model_name}` | read | Some rows. `?limit=` |
 | GET | `/api/rewind/downstream/{model_name}` | read | The models that read this one |
 | POST | `/api/rewind/restore` | execute | Put a model back. Body: `run_id`, `model_name`, `cascade?` |
+| GET | `/api/rewind/holds` | read | The tables builds leave alone, and who put them back |
+| GET | `/api/rewind/builders/{model_name}` | read | The scheduled jobs that build a model |
+| POST | `/api/rewind/release` | execute | Let builds write a restored table again. Body: `model_name` |
 | POST | `/api/rewind/gc` | execute | Delete what is too old |
 | GET | `/api/backups` | read | All backups |
+| GET | `/api/backup/nightly` | read | `{supported, nightly, at, keep, running, next, problem}`. `problem` says why the last night was skipped |
+| PUT | `/api/backup/nightly` | manage_users | `{nightly, at, keep}`, saved in `project.yml` |
 | POST | `/api/backup` | write | Make one. Body: `note?`, `verify?`, `db_path?` |
 | POST | `/api/backup/verify` | read | Check one. `?path=` |
 | POST | `/api/backup/restore` | write | Go back to one. Body: `backup_path`, `verify?` |
@@ -435,16 +463,18 @@ See [Versioning](versioning.md). Snapshots (`havn snapshot`) are only on the com
 |---|---|---|---|
 | GET | `/api/git/status` | read | Branch, changed files and last commit. `{is_git_repo: false}` when there is no repository |
 | GET | `/api/git/log` | read | Commits. `?limit=20` |
-| GET | `/api/git/diff` | read | Changes as text. `?file=&staged=false` |
-| GET | `/api/git/branches` | read | Branches: `[{name, current}]` |
+| GET | `/api/git/diff` | read | Changed lines: `diff` as text, and `files` with `path`, `status`, `added`, `removed` and `patch`. `?file=&staged=false`. A new file is all new lines. The lines of a file with values that are masked for you are left out (`withheld`) |
+| GET | `/api/git/commits/{commit}` | read | One commit: message, author, date, and `files` with their lines |
+| GET | `/api/git/branches` | read | Branches: `[{name, is_current, is_remote, is_default}]` |
 | GET | `/api/git/remote` | read | The address of the remote |
 | GET | `/api/git/stash` | read | Changes put aside |
 | POST | `/api/git/init` | write | Make the project a repository. Body: `initial_branch?` |
 | POST | `/api/git/stage` | write | Choose files for the next commit. Body: `files` |
 | POST | `/api/git/unstage` | write | Take them out again. Body: `files` |
 | POST | `/api/git/commit` | write | Commit. Body: `message` |
-| POST | `/api/git/pull` | write | Body: `remote?`, `branch?` |
-| POST | `/api/git/push` | write | Body: `remote?`, `branch?` |
+| POST | `/api/git/undo` | write | Take a commit back with a new commit. Body: `commit`. 400 when its lines have changed since |
+| POST | `/api/git/pull` | write | Body: `remote?`, `branch?`. Answers how many `commits` came |
+| POST | `/api/git/push` | write | Body: `remote?`, `branch?`. Answers how many `commits` went |
 | POST | `/api/git/branch` | write | Make a branch. Body: `name`, `checkout?` |
 | DELETE | `/api/git/branch` | write | Delete a branch. `?name=` |
 | POST | `/api/git/checkout` | write | Change branch. Body: `branch` |
@@ -462,16 +492,18 @@ The [pull requests](pull-requests.md) inside havn:
 | GET | `/api/prs/{pr_id}` | read | One of them |
 | PATCH | `/api/prs/{pr_id}` | write; admin to change the approval rule | Change `title`, `description` or `require_approval` |
 | GET | `/api/prs/{pr_id}/review` | read | Everything the **Ship** page shows |
-| GET | `/api/prs/{pr_id}/diff` | read | The files that differ |
+| GET | `/api/prs/{pr_id}/diff` | read | The files that differ, and in `changes` their lines, as in `/api/git/diff` |
 | GET | `/api/prs/{pr_id}/lineage-impact` | read | The models the change touches |
 | GET | `/api/prs/{pr_id}/review-prompt` | read | A text for an AI assistant |
 | GET | `/api/prs/{pr_id}/build` | read | The last build |
 | POST | `/api/prs/{pr_id}/build` | execute | Build the branch and compare the data |
 | GET | `/api/prs/{pr_id}/comments` | read | Comments |
 | POST | `/api/prs/{pr_id}/comments` | write | Add one. Body: `body`, `author?`, `comment_type?`, `file?`, `line?` |
+| POST | `/api/prs/{pr_id}/ai-review` | write | Keep an AI review. Body: `text`, `author?`. A row that starts with `path:line:` becomes a comment on that line |
 | POST | `/api/prs/{pr_id}/approve` | write | Approve. Body: `reviewer?`, `reason?` |
 | POST | `/api/prs/{pr_id}/request-changes` | write | Ask for changes. Same body |
 | POST | `/api/prs/{pr_id}/merge` | execute | Merge. Body: `user?` |
+| POST | `/api/prs/{pr_id}/undo` | execute | Take a merged change out of the base branch, with a new commit. Body: `user?` |
 | POST | `/api/prs/{pr_id}/close` | write | Close without merging. Body: `user?` |
 
 With sign-in on, the name of the author or reviewer is always the user who signed in.
@@ -481,6 +513,8 @@ With sign-in on, the name of the author or reviewer is always the user who signe
 | Method | Path | Permission | What it does |
 |---|---|---|---|
 | GET | `/api/branch` | read | The branch and its warehouse |
+| GET | `/api/branch/numbers` | read | Which branch the tables come from |
+| PUT | `/api/branch/own-warehouse` | write | Give each branch a warehouse of its own, or keep one for all. Body: `enabled` |
 | GET | `/api/branch/status` | read | What is built on the branch, and what is read from the base |
 | POST | `/api/branch/build` | execute | Build what the branch has changed. Body: `force?`, `prune?`, `plan?` |
 | POST | `/api/branch/diff` | read | Compare the data with the base. Body: `models?`, `full?` |
@@ -522,7 +556,7 @@ Changes proposed by an agent, tested before they are used. See [Ask](ask.md).
 |---|---|---|---|
 | GET | `/api/changesets` | write | All of them. `?open=true` for those not yet used |
 | POST | `/api/changesets` | write | Propose one; it is tested at once. Body: `files`, `title?`, `source?`, `change_set_id?`, `verify?` |
-| GET | `/api/changesets/{cs_id}` | write | Its files and the test report |
+| GET | `/api/changesets/{cs_id}` | write | Its files, the lines they change (`changes`) and the test report |
 | POST | `/api/changesets/{cs_id}/verify` | write | Test it again |
 | POST | `/api/changesets/{cs_id}/apply` | write | Write the files into the project, all or none |
 | POST | `/api/changesets/{cs_id}/discard` | write | Throw it away |
@@ -534,18 +568,25 @@ See [Authentication](auth.md).
 | Method | Path | Permission | What it does |
 |---|---|---|---|
 | POST | `/api/auth/login` | none | Sign in: `username`, `password`. Answers `{token, username}` |
+| POST | `/api/auth/new-password` | the key in the link | Choose a new password with a link from an administrator. Body: `key`, `password`. Without `password`, the answer is only who the link is for |
+| PUT | `/api/auth/password` | signed in | Change your own password. Body: `password` (the one you have), `new`. Your other sessions and tokens end |
+| GET | `/api/auth/tokens` | signed in | Your own [tokens for programs](auth.md#tokens-for-programs) |
+| POST | `/api/auth/tokens` | signed in | Make one. Body: `name`, `days`, `password` |
+| DELETE | `/api/auth/tokens/{token_id}` | signed in | Withdraw one of your tokens |
+| POST | `/api/command-line` | the key in `.havn/serve.key` | Used by [commands on the same machine](auth.md#commands-and-a-running-server) |
 | GET | `/api/auth/me` | any user | Who the token belongs to |
 | GET | `/api/auth/status` | none | `{auth_enabled, needs_setup}` |
 | POST | `/api/auth/setup` | none | Make the first user. Body: `username`, `password`, `role?`, `display_name?`, `setup_code?` |
+| POST | `/api/auth/new-password` | the key in the link | Choose a new password with a link from an administrator. Body: `key`, `password`. Without `password`, the answer is only who the link is for |
 | GET | `/api/users` | admin | All users, without passwords |
-| POST | `/api/users` | admin | Add one. Body: `username`, `password`, `role?`, `display_name?` |
+| POST | `/api/users` | admin | Add one. Body: `username`, `password?`, `role?`, `display_name?`, `no_python?`, `simple_only?`. Without `password` the answer has `link` (`path`, `hours`) where the person chooses one. When the simple view is off, a `password` is made instead, and is in this one answer |
 | PUT | `/api/users/{username}` | admin | Change `role`, `password` or `display_name` |
 | PUT | `/api/users/{username}/attributes` | admin | Replace the attributes. Body: `attributes` |
 | DELETE | `/api/users/{username}` | admin | Delete the user and the user's tokens |
 | GET | `/api/secrets` | admin | The names in `.env`, with masked values |
 | POST | `/api/secrets` | admin | Save one. Body: `key`, `value` |
 | DELETE | `/api/secrets/{key}` | admin | Delete one |
-| GET | `/api/audit` | manage_users | Who did what. `?limit=100&user=&action=&resource=` |
+| GET | `/api/audit` | manage_users | Who did what. `?limit=100&user=&action=&resource=`. `access=true`: only who gave or took away access |
 
 While setup is needed on a server started with `HAVN_SETUP_CODE`, the answer from `/api/auth/status` also has `"setup_code_required": true`. With `HAVN_SETUP=off`, `needs_setup` is always `false`.
 
@@ -606,6 +647,10 @@ See [Performance](performance.md) and [Resources](resources.md). Plans and error
 | GET | `/api/resources/stream` | read | The same as server-sent events |
 | PUT | `/api/resources/allocation` | write | Change the limits of a category. Body: `category`, `memory_gb`, `threads`, `max_concurrent` |
 | POST | `/api/resources/cancel/{task_id}` | execute | Cancel a task |
+| GET | `/api/running` | read | The runs and queries of this moment, with who started each and for how long. The text of somebody else's query is for administrators |
+| POST | `/api/running/{run_id}/stop` | read | Stop one of them. Your own query with read, anything else with execute |
+| GET | `/api/config/currency` | read | The currency amounts are shown in |
+| PUT | `/api/config/currency` | write | Write it in `project.yml`. Body: `currency` |
 | GET | `/api/config/database` | read | The memory and thread limits of DuckDB |
 | PUT | `/api/config/database` | write | Change them in `project.yml`. Body: `memory_limit?`, `threads?` |
 | GET | `/api/circuits` | read | Scripts that failed three times in a row, which havn skips for a minute before it tries again |
@@ -625,6 +670,7 @@ See [Observability](observability.md) and [Telemetry](telemetry.md).
 | GET | `/api/metrics/models` | read | Numbers for each model |
 | GET | `/api/metrics/slow-queries` | read | Queries that took five seconds or more. `?limit=` |
 | GET | `/api/home` | read | Everything on the **Home** page |
+| POST | `/api/home/dismiss` | write | Put an entry of `attention` away until it goes wrong again, or bring it back. Body: `key`, `dismissed` (default true). Gives the same as `GET /api/home` |
 | GET | `/api/overview` | read | An older summary: schemas, tables, rows, recent runs and connectors |
 
 ### GET /api/health
@@ -660,9 +706,11 @@ Needs `read`. The same picture with names: `schedules` lists each stream, job an
 - `tiles.checks`: `passed`, `failed`, `warned`, `contracts_failed`, from the latest result of each check that is still in its model
 - `tiles.last_run`: the latest run
 - `tiles.warehouse`: `size_bytes` and `last_backup`
-- `attention`: up to 25 items `{kind, severity, title, subject, detail, at, path, sql}`, errors first. `kind` is `build`, `assertion`, `contract`, `freshness` or `anomaly`. `sql` gives the rows that fail a check
+- `attention`: up to 25 items `{kind, severity, title, subject, detail, at, path, sql}`, errors first. `kind` is `build`, `assertion`, `contract`, `freshness`, `anomaly` or `answer` (a saved answer with a check that does not hold, as the simple view shows it), or one of `config`, `deploy`, `held` and `backup`, which have no `key` and cannot be put away. A failure of a file that is gone is left out. `sql` gives the rows that fail a check
+- `dismissed`: the entries somebody has put away, with `dismissed_by`
 - `attention_total`: how many there are without the limit of 25
 - `runs`: the runs of the last 24 hours, oldest first
+- `steps`: how many scripts and models a run takes: `ingest`, `transform`, `export`
 - `layers`: `[{schema, models: [{name, full_name, path, status, ...}]}]`. `status` is `failing`, `blocked`, `changed`, `never_built`, `fresh` or `source`
 
 ## Documentation and the Wiki

@@ -1,10 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 
-const getPr = vi.fn();
-const addPrComment = vi.fn();
-const getPrDiff = vi.fn();
+const createPr = vi.fn(() => Promise.resolve({}));
 
 const PR = {
   id: "PR-1", title: "Only paid orders", description: "", status: "open", author: "astrid",
@@ -16,25 +14,21 @@ vi.mock("./api", () => ({
   api: {
     listPrs: () => Promise.resolve([PR]),
     getPrStateStatus: () => Promise.resolve({ is_git_repo: true, dirty: false, unpushed_count: 0 }),
-    getPr: (...args) => getPr(...args),
-    getPrBuild: () => Promise.resolve(null),
-    getPrDiff: (...args) => getPrDiff(...args),
-    addPrComment: (...args) => addPrComment(...args),
+    createPr: (...args) => createPr(...args),
+    getGitStatus: () => Promise.resolve({ is_git_repo: true }),
+    getGitBranches: () => Promise.resolve([
+      { name: "feature/hr", is_current: true, is_remote: false, is_default: false },
+      { name: "master", is_current: false, is_remote: false, is_default: true },
+    ]),
   },
 }));
-vi.mock("./AuthContext", () => ({ useAuth: () => ({ currentUser: { username: "astrid" } }) }));
+vi.mock("./AuthContext", () => ({ useAuth: () => ({ authEnabled: true, currentUser: { username: "astrid" } }) }));
 
 const { default: ReviewsPanel } = await import("./ReviewsPanel");
 
-beforeEach(() => {
-  getPr.mockReset().mockResolvedValue(PR);
-  addPrComment.mockReset();
-  getPrDiff.mockReset().mockResolvedValue({ files: [] });
-});
-
 describe("ReviewsPanel", () => {
   it("filters by status with a real tab list", async () => {
-    render(<ReviewsPanel showConfirm={vi.fn()} />);
+    render(<ReviewsPanel />);
     await screen.findByText("Only paid orders");
     const merged = screen.getByRole("tab", { name: "Merged" });
     expect(screen.getByRole("tab", { name: "Open" }).getAttribute("aria-selected")).toBe("true");
@@ -44,35 +38,22 @@ describe("ReviewsPanel", () => {
     expect(screen.queryByText("Only paid orders")).toBeNull();
   });
 
-  it("opens a pull request from the keyboard and posts a comment once", async () => {
-    let finish;
-    addPrComment.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-    render(<ReviewsPanel showConfirm={vi.fn()} />);
-
+  it("opens a change on the one page where it is read and approved", async () => {
+    const onNavigate = vi.fn();
+    render(<ReviewsPanel onNavigate={onNavigate} />);
     fireEvent.keyDown(await screen.findByRole("button", { name: /Open pull request PR-1/ }), { key: "Enter" });
-    fireEvent.click(await screen.findByRole("tab", { name: "Comments" }));
-    fireEvent.change(screen.getByPlaceholderText("Leave a comment…"), { target: { value: "Looks good" } });
-
-    const post = screen.getByRole("button", { name: "Post comment" });
-    fireEvent.click(post);
-    fireEvent.click(post);
-
-    expect(addPrComment).toHaveBeenCalledTimes(1);
-    expect(post.disabled).toBe(true);
-    expect(post.textContent).toBe("Posting…");
-    await act(async () => { finish({}); });
+    expect(onNavigate).toHaveBeenCalledWith("Ship:PR-1");
   });
 
-  it("says the diff could not be loaded instead of 'No files changed'", async () => {
-    getPrDiff.mockRejectedValueOnce(new Error("git diff failed"));
-    render(<ReviewsPanel showConfirm={vi.fn()} />);
+  it("suggests branches that exist, and signs with the person who is signed in", async () => {
+    render(<ReviewsPanel onNavigate={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "+ New PR" }));
+    await waitFor(() => expect(screen.getByLabelText("Base branch").value).toBe("master"));
+    expect(screen.getByLabelText("Head branch").value).toBe("feature/hr");
+    expect(screen.queryByRole("textbox", { name: "Author" })).toBeNull();
 
-    fireEvent.keyDown(await screen.findByRole("button", { name: /Open pull request PR-1/ }), { key: "Enter" });
-
-    expect((await screen.findByRole("alert")).textContent).toContain("Could not load changed files: git diff failed");
-    expect(screen.queryByText("No files changed.")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("No files changed.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "HR" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create PR" })); });
+    expect(createPr).toHaveBeenCalledWith({ title: "HR", description: "", head_ref: "feature/hr", base_ref: "master", require_approval: true });
   });
 });

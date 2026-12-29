@@ -4,9 +4,12 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const getHome = vi.fn();
 const restoreDeploy = vi.fn();
-vi.mock("./api", () => ({ api: { getHome: (...a) => getHome(...a), restoreDeploy: (...a) => restoreDeploy(...a) } }));
+const takeBackup = vi.fn();
+const dismissAttention = vi.fn();
+vi.mock("./api", () => ({ api: { takeBackup: () => takeBackup(), dismissAttention: (...a) => dismissAttention(...a), getHome: (...a) => getHome(...a), restoreDeploy: (...a) => restoreDeploy(...a) } }));
 
-const { default: HomePanel, fmtDuration, fmtBytes, runLabel } = await import("./HomePanel");
+const { default: HomePanel, fmtDuration, fmtBytes } = await import("./HomePanel");
+const { runName } = await import("./runOrigin");
 
 const HOME = {
   project_name: "harbour",
@@ -50,9 +53,10 @@ function renderHome(props = {}) {
 describe("HomePanel", () => {
   beforeEach(() => { getHome.mockReset(); getHome.mockResolvedValue(HOME); });
 
-  it("names a run by its one target or its step count", () => {
-    expect(runLabel({ model_count: 1, target: "gold.orders" })).toBe("gold.orders");
-    expect(runLabel({ model_count: 6, target: "bronze.x" })).toBe("6 steps");
+  it("names a run by its job, its one target or its step count", () => {
+    expect(runName({ name: "hr-nightly", model_count: 2, target: "hr.py" })).toBe("hr-nightly");
+    expect(runName({ model_count: 1, target: "gold.orders" })).toBe("gold.orders");
+    expect(runName({ model_count: 6, target: "bronze.x" })).toBe("6 steps");
   });
 
   it("offers to start fresh only where the server would do it", async () => {
@@ -79,6 +83,19 @@ describe("HomePanel", () => {
     expect(screen.getByText("1 failing")).toBeTruthy();
     expect(screen.getByText("no backup yet")).toBeTruthy();
     expect(h.onAttentionCount).toHaveBeenCalledWith(1);
+  });
+
+  it("takes a backup from the tile, and is calm about a first night to come", async () => {
+    const backup = { supported: true, running: true, at: "03:30", problem: null };
+    const withBackup = (last_backup) => ({ ...HOME, tiles: { ...HOME.tiles, warehouse: { size_bytes: 1024, last_backup, backup } } });
+    getHome.mockResolvedValue(withBackup(null));
+    takeBackup.mockResolvedValue({});
+    renderHome();
+    expect(await screen.findByText("first backup soon")).toBeTruthy();
+    getHome.mockResolvedValue(withBackup({ timestamp: new Date().toISOString(), verified: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
+    expect(await screen.findByText("verified")).toBeTruthy();
+    expect(takeBackup).toHaveBeenCalledTimes(1);
   });
 
   it("offers the next action on each attention item", async () => {
@@ -164,5 +181,58 @@ describe("HomePanel", () => {
     renderHome();
     fireEvent.click(await screen.findByText("Retry"));
     await waitFor(() => expect(getHome).toHaveBeenCalledTimes(2));
+  });
+
+  it("puts an entry away until it happens again, and brings it back", async () => {
+    const failed = { kind: "build", severity: "error", title: "Ingest failed: pay.py", subject: "pay.py", detail: "no", at: "2026-12-28T14:34:57.275+01:00", path: "ingest/pay.py", sql: null, key: "k1" };
+    getHome.mockResolvedValue({ ...HOME, attention: [failed] });
+    dismissAttention.mockReset()
+      .mockResolvedValueOnce({ ...HOME, attention: [], dismissed: [{ ...failed, dismissed_by: "kari" }] })
+      .mockResolvedValueOnce({ ...HOME, attention: [failed], dismissed: [] });
+    const h = renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
+    expect(h.onNavigate).toHaveBeenLastCalledWith(`DAG:Rewind:${Date.parse(failed.at)}`);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss: Ingest failed: pay.py" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show 1 dismissed" }));
+    expect(dismissAttention).toHaveBeenLastCalledWith("k1", true);
+    expect(h.onAttentionCount).toHaveBeenLastCalledWith(0);
+    expect(screen.getByText(/dismissed by kari/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Bring back: Ingest failed: pay.py" }));
+    expect(await screen.findByRole("button", { name: "Dismiss: Ingest failed: pay.py" })).toBeInTheDocument();
+    expect(dismissAttention).toHaveBeenLastCalledWith("k1", false);
+  });
+
+  it("shows a saved answer the simple view warns about, with the way to it", async () => {
+    getHome.mockResolvedValue({ ...HOME, attention: [{ kind: "answer", severity: "warn", title: "Answer: Freight per order", subject: "freight-per-order",
+      detail: "Every source is checked: not checked against Tripletex", at: null, path: null, sql: null, key: "k2" }] });
+    renderHome();
+    expect(await screen.findByText(/not checked against Tripletex/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the answer" }).getAttribute("href")).toBe("/simple/a/freight-per-order");
+  });
+
+  it("says before the press what will run and whether anything is sent out", async () => {
+    getHome.mockResolvedValue({ ...HOME, steps: { ingest: 2, transform: 14, export: 1 } });
+    renderHome();
+    expect(await screen.findByRole("button", { name: /Run and export/ })).toBeInTheDocument();
+    expect(screen.getByText("Loads 2 sources, builds 14 models and runs 1 export. The exports send data out.")).toBeInTheDocument();
+  });
+
+  it("explains the colours that are there, and only those", async () => {
+    renderHome();
+    const legend = await screen.findByRole("list", { name: "What the colours mean" });
+    expect(legend.textContent).toBe("failing: the last build or a check failedfresh: built from the file as it is now");
+  });
+
+  it("looks again once a minute, so that what a job put right goes away", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderHome();
+      await screen.findByText("Check failed in silver.orders");
+      getHome.mockResolvedValue({ ...HOME, attention: [] });
+      vi.advanceTimersByTime(61_000);
+      expect(await screen.findByText("Nothing needs attention")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

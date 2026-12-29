@@ -49,7 +49,7 @@ def shell(
     server = _server_base(project_dir)
     if server:
         console.print(f"[dim]havn serve detected at {server}; queries will route through it.[/dim]")
-        runner = _ServerRunner(server)
+        runner = _ServerRunner(server, project_dir)
     elif not _warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
@@ -226,7 +226,9 @@ class _LocalRunner:
         self.conn = conn
 
     def execute(self, sql: str) -> tuple[list[str], list[tuple]]:
-        result = self.conn.execute(sql)
+        from havn.engine.listings import spell_out_tables
+
+        result = self.conn.execute(spell_out_tables(sql))
         if result.description is None:
             return [], []
         cols = [d[0] for d in result.description]
@@ -238,8 +240,9 @@ class _LocalRunner:
 
 
 class _ServerRunner:
-    def __init__(self, base: str) -> None:
+    def __init__(self, base: str, project_dir: Path) -> None:
         self.base = base
+        self.project_dir = project_dir
 
     def execute(self, sql: str) -> tuple[list[str], list[tuple]]:
         import json as _json
@@ -249,8 +252,8 @@ class _ServerRunner:
         from havn.engine import server_client
 
         req = urllib.request.Request(
-            f"{self.base}/api/query", data=_json.dumps({"sql": sql}).encode("utf-8"),
-            headers=server_client.headers(), method="POST",
+            f"{self.base}/api/query", data=_json.dumps({"sql": sql, "remember": True}).encode("utf-8"),
+            headers=server_client.headers(self.project_dir), method="POST",
         )
         try:
             with server_client.open_request(req, 300) as resp:

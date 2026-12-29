@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from decimal import Decimal
 from pathlib import Path
 
@@ -240,7 +241,74 @@ def test_a_line_of_totals_on_each_sheet_is_said(project):  # noqa: F811
         body = to_preview(c, xlsx({"Jan": month, "Feb": month}, []), "Salg", "salg.xlsx", expect="choose_sheets")
         body = step_to(c, body, "continue", {"selected": ["Jan", "Feb"], "together": True}, expect="preview")
         props = body["step"]["props"]
-        assert props["row_count"] == 4 and any("on 2 of the sheets is a total" in n["text"] for n in props["notes"]), props["notes"]
+        assert props["row_count"] == 4 and any("counted twice" in n["text"] for n in props["notes"]), props["notes"]
+        assert "Left out: 2 rows of totals." in body["step"]["body"]
+
+
+def rota(names: list[str], *rows) -> str:
+    return grid(["Vaktliste 2026"], names, *rows, ["Sum", "", "", "", 20])
+
+
+def shifts() -> bytes:
+    """Two sheets with the same list under headers that are written a little differently, as people keep them."""
+    first = rota(["Navn", "Fødselsnummer", "Dato", "Avdeling", "Timer"],
+                 ["Kari Nordmann", "01010112345", "1/7-26", "Butikk", "7:30"], ["Ola Hansen", "02020223456", "02.07.2026", "butikk", 7.5],
+                 *[["Kari Nordmann", "01010112345", f"{d}.07.2026", "Butikk", "7,5"] for d in range(3, 12)])
+    second = rota(["Ansatt navn", "Fødselsnr.", "Dato vakt", "Avd.", "Ant. timer"],
+                  ["Ola Hansen", "02020223456", "1/10-26", "Lager", "4:15"], ["Ola Hansen", "02020223456", "02.10.2026", "Lager", 5])
+    return xlsx({"Jul-Sep": first, "Okt-Nov": second}, [])
+
+
+def test_a_list_kept_by_hand_is_read_as_a_person_reads_it(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, shifts(), "Vaktliste", "vaktliste.xlsx", expect="choose_sheets")
+        props = body["step"]["props"]
+        assert "Left out: 1 title line and 1 row of totals." in props["options"][0]["description"]
+        assert "Navn, Fødselsnummer, Dato, Avdeling, Timer" in props["options"][0]["description"], "every column is named"
+        assert props["toggle"]["label"] == "The sheets look alike. Put them together in one table?"
+        assert "Navn and Ansatt navn; Fødselsnummer and Fødselsnr.; Dato and Dato vakt" in props["toggle"]["help"]
+
+        body = step_to(c, body, "continue", {"selected": ["Jul-Sep", "Okt-Nov"], "together": True}, expect="preview")
+        props = body["step"]["props"]
+        assert "13 rows. Left out: 2 title lines and 2 rows of totals." in body["step"]["body"]
+        assert [x["name"] for x in props["columns"] if x.get("private")] == ["Navn", "Fødselsnummer"]
+        by = {x["key"]: x for x in props["choices"]}
+        assert by["Dato"]["kind"] == "date" and by["Dato"]["ways"]["date"] == 2 and by["Dato"]["misfits"]["date"] == 0
+        assert by["Timer"]["kind"] == "number" and by["Timer"]["hours"] == ["7:30", 7.5]
+        assert by["Avdeling"]["spellings"] == [["Butikk", "butikk"]]
+        assert by["Fødselsnummer"]["kind"] == "skip" and by["Fødselsnummer"]["birth"]
+        assert by["Navn"]["unread"]["number"][0] == {"sheet": "Jul-Sep", "row": 3, "text": None}, "what is covered is not written beside it"
+        assert by["Dato"]["unread"]["number"][-1]["sheet"] == "Jul-Sep"
+
+        finish(c, body)
+        assert "fodselsnummer" not in [r[0] for r in query("DESCRIBE landing.sheet_vaktliste")]
+        assert query("SELECT CAST(dato AS VARCHAR), timer, sheet FROM landing.sheet_vaktliste WHERE sheet = 'Okt-Nov' ORDER BY 1") == [
+            ("2026-10-01", 4.25, "Okt-Nov"), ("2026-10-02", 5, "Okt-Nov")]
+
+        # The script that loads it again finds each sheet's own headers.
+        from havn.server.wizard_runtime import ServerRuntime
+
+        assert ServerRuntime().run_script("ingest/connector_sheet_vaktliste.py", {"username": "local", "role": "admin"})["status"] == "success"
+        assert query("SELECT count(*) FROM landing.sheet_vaktliste") == [(13,)]
+
+
+def test_birth_numbers_come_in_when_somebody_says_yes(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, shifts(), "Vaktliste", "vaktliste.xlsx", expect="choose_sheets")
+        body = step_to(c, body, "continue", {"selected": ["Jul-Sep"], "together": False}, expect="preview")
+        finish(c, body, kinds={"Fødselsnummer": "text"})
+        assert query("SELECT count(DISTINCT fodselsnummer) FROM landing.sheet_vaktliste") == [(2,)]
+
+
+def test_one_step_back_keeps_the_file_and_the_name(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, "Vare;Pris\nHammer;199\nSag;249\n".encode(), "Priser", "priser.csv")
+        body = step_to(c, body, "back", expect="upload")
+        body = step_to(c, body, "back", expect="choose_source")
+        fields = step_to(c, body, "continue", {"selected": ["spreadsheet"]}, expect="upload")["step"]["props"]["fields"]
+        assert [f["value"] for f in fields] == ["priser.csv", "Priser"]
+        r = answer(c, choose(c), "continue", {"fields": {"name": "X"}})
+        assert "Choose a file first." in r.text
 
 
 def test_sheets_kept_apart(project):  # noqa: F811
@@ -416,7 +484,7 @@ def test_connecting_the_accounts_later_tells_too(project):  # noqa: F811
         assert "0 of 1 customer names in Ordre are in the accounts." in body["step"]["props"]["text"]
 
 
-def test_a_locked_user_may_upload_and_an_editor_may_not(project):  # noqa: F811
+def test_a_locked_user_may_upload_and_so_may_an_editor(project):  # noqa: F811
     from havn.engine.wizard.access import simple_only_may_open
 
     assert simple_only_may_open("/api/wizard/sessions/ws_0123456789ab/upload") and simple_only_may_open("/api/simple/tables")
@@ -427,8 +495,112 @@ def test_a_locked_user_may_upload_and_an_editor_may_not(project):  # noqa: F811
     class Rt:
         project_dir = project
 
+    spreadsheet.check_can_upload(Rt(), body["session"]["id"], {"username": body["session"]["user"], "role": "editor"})
     with pytest.raises(flows.Forbidden):
-        spreadsheet.check_can_upload(Rt(), body["session"]["id"], {"username": body["session"]["user"], "role": "editor"})
+        spreadsheet.check_can_upload(Rt(), body["session"]["id"], {"username": body["session"]["user"], "role": "viewer"})
     with pytest.raises(sessions.SessionNotFound):
         spreadsheet.check_can_upload(Rt(), body["session"]["id"], {"username": "someone", "role": "editor"})
     assert json.dumps(body)
+
+
+def test_an_editor_adds_her_own_file_and_asks_for_the_rest(project, monkeypatch):  # noqa: F811
+    import havn.server.app as server_app
+    from havn.engine.auth import authenticate, create_user
+    from havn.server.deps import _get_shared_conn
+
+    with client_for(project) as c:
+        cur = _get_shared_conn().cursor()
+        tokens = {}
+        for name, role, shown in (("kari", "admin", "Kari Nordmann"), ("sam", "editor", "Samira"), ("ed", "editor", "Ed")):
+            create_user(cur, name, "long-enough-pass-1", role, shown)
+            tokens[name] = authenticate(cur, name, "long-enough-pass-1")
+        cur.close()
+        monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
+
+        def as_(name: str) -> None:
+            c.headers["Authorization"] = f"Bearer {tokens[name]}"
+
+        as_("sam")
+        body = start(c, "new_source")
+        assert [o["id"] for o in body["step"]["props"]["options"]] == ["spreadsheet", "ask"]
+        # Nobody gets past the choice by naming a system instead.
+        assert answer(c, body, "continue", {"selected": ["tripletex"]}).status_code == 400
+        body = step_to(c, body, "continue", {"selected": ["ask"]}, expect="ask_admin")
+        assert "Kari Nordmann" in body["step"]["body"]
+        body = step_to(c, body, "send", {"fields": {"what": " Tripletex  "}}, expect="asked_admin")
+        assert "Kari Nordmann" in body["step"]["props"]["text"]
+        assert c.get("/api/simple/home").json()["asked"] == []
+        assert c.get("/api/simple/data-use").json()["administrators"] == "Kari Nordmann"
+
+        add(c, BUDGET, "Budsjett")
+        (source,) = c.get("/api/simple/home").json()["sources"]
+        assert source["mine"] and source["rows"] == 2
+        new = {"kind": "new_source", "source": "sheet_budsjett"}
+        assert start(c, "new_source", source="sheet_budsjett")["step"]["state"] == "upload"
+        as_("ed")
+        assert not c.get("/api/simple/home").json()["sources"][0]["mine"]
+        for kind in ("new_source", "remove_source", "source_tables"):
+            assert c.post("/api/wizard/sessions", json={**new, "kind": kind}).status_code == 403, kind
+
+        as_("kari")
+        (ask,) = c.get("/api/simple/home").json()["asked"]
+        assert (ask["name"], ask["what"]) == ("Samira", "Tripletex")
+        as_("ed")
+        assert c.delete(f"/api/simple/asked/{ask['id']}").status_code == 403
+        as_("kari")
+        assert c.delete(f"/api/simple/asked/{ask['id']}").status_code == 200
+        assert c.get("/api/simple/home").json()["asked"] == []
+        assert "tripletex" in [o["id"] for o in start(c, "new_source")["step"]["props"]["options"]]
+
+        as_("sam")
+        body = start(c, "remove_source", source="sheet_budsjett")
+        body = settle(c, answer(c, body, "remove").json())
+        assert body["step"]["state"] == "removed" and c.get("/api/simple/home").json()["sources"] == []
+
+
+def test_how_often_says_that_a_file_does_not_change_by_itself(monkeypatch):
+    from types import SimpleNamespace
+
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.flows import new_question
+
+    ctx = SimpleNamespace(locale="nb", data={}, t=lambda key, **v: t(key, "nb", **v),
+                          rt=SimpleNamespace(project_dir=Path("."), config=lambda: None, read_cursor=nullcontext))
+    file, system = {"connector": "spreadsheet", "label": "Vakter"}, {"connector": "tripletex", "label": "Tripletex"}
+    monkeypatch.setattr("havn.engine.wizard.meeting_schedule.scheduler_runs", lambda cur: True)
+    monkeypatch.setattr(new_question, "schedule_timezone", lambda config: "Europe/Oslo")
+
+    def asked(**sources) -> dict:
+        monkeypatch.setattr(new_question, "_feeding", lambda ctx: sources)
+        monkeypatch.setattr(new_question, "_unknown_scripts", lambda ctx: [])
+        monkeypatch.setattr(new_question, "_fed_by", lambda ctx: ", ".join(e["label"] for e in sources.values()))
+        return new_question._schedule_step(ctx)
+
+    alone, both, neither = asked(a=file), asked(a=file, b=system), asked(b=system)
+    assert "Tallene kommer fra en fil: Vakter. De endres når du laster opp en ny" in alone["body"]
+    assert alone["props"]["selected"] == "manual" and len(alone["props"]["options"]) == 4
+    assert "Vakter er lastet opp som fil, og endres bare når du laster opp en ny." in both["body"] and both["props"]["selected"] == "daily"
+    assert "fil" not in neither["body"]
+
+
+def test_what_came_in_can_be_ticked_off(project):  # noqa: F811
+    with client_for(project) as c:
+        add(c, "Dato;Varegruppe;Beløp;År\n01.01.2026;A;10,50;2026\n01.02.2026;B;20;2026\nSum;;30,50;\n".encode(), "Budsjett")
+        (t,) = c.get("/api/simple/sources/sheet_budsjett/contents").json()["tables"]
+        assert (t["label"], t["rows"], t["first"], t["last"]) == ("Budsjett", 2, "2026-01-01", "2026-02-01")
+        assert t["sums"] == [{"column": "belop", "label": "Beløp", "sum": 30.5}], "a year is not added up"
+        assert c.get("/api/simple/sources/nothing/contents").status_code == 404
+        (row,) = [x for x in c.get("/api/tables/contents").json() if x["schema"] == "landing"]
+        assert (row["name"], row["rows"], row["columns"], row["last"]) == ("sheet_budsjett", 2, 4, "2026-02-01") and row["built_at"]
+
+
+def test_the_ledger_says_its_vouchers_and_its_debit_and_credit():
+    import duckdb
+
+    from havn.engine.wizard.contents import table_contents
+
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE posting AS SELECT * FROM (VALUES (DATE '2025-12-31', 7, 100.5), (DATE '2025-12-31', 7, -100.5), "
+                 "(DATE '2026-01-02', 7, 20), (DATE '2026-01-02', 7, -20)) t(posting_date, voucher_number, amount)")
+    got = table_contents(conn, "main", "posting", lambda sql: {"rows": conn.execute(sql).fetchall()})
+    assert (got["rows"], got["vouchers"], float(got["debit"]), float(got["credit"])) == (4, 2, 120.5, -120.5), "7 is another voucher next year"

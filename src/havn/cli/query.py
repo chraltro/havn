@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -9,6 +10,8 @@ import typer
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.clock import said
+from havn.console import plain
 
 
 @app.command()
@@ -57,7 +60,9 @@ def query(
                 limit=limit or 50_000, project_dir=project_dir)
             _print_rows(data["columns"], data["rows"], csv, json_output)
             return
-        result = conn.execute(sql)
+        from havn.engine.listings import spell_out_tables
+
+        result = conn.execute(spell_out_tables(sql))
         if result.description is None:
             console.print("[yellow]Query executed successfully (no results returned).[/yellow]")
             return
@@ -68,7 +73,9 @@ def query(
     except Exception as e:
         from rich.markup import escape
 
-        err_msg = str(e)
+        from havn.engine.other_dialects import with_hint
+
+        err_msg = with_hint(str(e), sql)
         if "read-only mode" in err_msg:
             _err_console().print("[red]Query error:[/red] havn query is read-only. Use [bold]havn run[/bold] for write operations.")
         else:
@@ -104,11 +111,11 @@ def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, via: st
         writer.writerow(columns)
         for row in rows:
             writer.writerow(row)
-        typer.echo(buf.getvalue().rstrip("\n"))
+        plain(buf.getvalue().rstrip("\n"))
         return
     if json_output:
         data = [dict(zip(columns, [_json_safe(v) for v in row])) for row in rows]
-        typer.echo(json_mod.dumps(data, indent=2, default=str))
+        plain(json_mod.dumps(data, indent=2, default=str))
         return
     from rich.markup import escape
     from rich.text import Text
@@ -244,7 +251,7 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
         return None
     req = urllib.request.Request(
         base + path, data=_json.dumps(body).encode("utf-8") if body is not None else None,
-        headers=server_client.headers(), method=method,
+        headers=server_client.headers(project_dir), method=method,
     )
     try:
         with server_client.open_request(req, 60) as resp:
@@ -268,7 +275,8 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
 
 def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=None) -> tuple[list, list, str, bool] | None:
     """Run ``sql`` on a running ``havn serve``: ``(columns, rows, server_label, truncated)``, or None without one."""
-    payload: dict = {"sql": sql}
+    # Typed by a person, and so worth finding again on the query page.
+    payload: dict = {"sql": sql, "remember": sys.stdout.isatty()}
     if limit > 0:
         # The server stops at the limit; without it, -n 10 still moved up
         # to 50,000 rows over HTTP to print ten.
@@ -427,7 +435,7 @@ def history(
         what="Could not read the history")
     if answer is not None:
         runs, server_label = answer
-        rows = [[r.get(c) for c in ("run_type", "target", "status", "started_at", "duration_ms", "rows_affected",
+        rows = [[said(r[c]) if c == "started_at" and r.get(c) else r.get(c) for c in ("run_type", "target", "status", "started_at", "duration_ms", "rows_affected",
                                     "error")] for r in runs]
     else:
         if not _warehouse_exists(config, project_dir):
@@ -508,7 +516,7 @@ def api_read(
 ) -> None:
     """Print what the running server answers on an address (GET), as JSON.
 
-    Signs in with HAVN_TOKEN when the server has sign-in on.
+    Signs in with HAVN_TOKEN, or with the key of the server you started yourself.
     """
     import json as json_mod
 
@@ -520,4 +528,4 @@ def api_read(
     if answer is None:
         _err_console().print("[yellow]No havn server is running for this project. Start one with havn serve.[/yellow]")
         raise typer.Exit(1)
-    typer.echo(json_mod.dumps(answer[0], indent=1, ensure_ascii=False))
+    plain(json_mod.dumps(answer[0], indent=1, ensure_ascii=False))

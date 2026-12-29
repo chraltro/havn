@@ -84,7 +84,7 @@ export function useCompletions({ sqlRef, setSql, tables, textareaRef }) {
   // the bottom of the panel. It floats over the toolbar instead of pushing it.
   function completionPosition(ta, cursor) {
     const wrapper = ta.parentElement;
-    const area = wrapper.parentElement;
+    const area = wrapper.closest(".havn-query-area") || wrapper;
     const caret = caretCoordinates(ta, cursor);
     const top = caret.top - ta.scrollTop;
     const left = Math.max(4, Math.min(caret.left - ta.scrollLeft, wrapper.clientWidth - AC_WIDTH - 4));

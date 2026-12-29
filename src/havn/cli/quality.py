@@ -9,9 +9,12 @@ import typer
 from rich.table import Table
 
 from havn.cli import _exit_model_not_found, _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
+from havn.clock import said
 
 
 @app.command()
+@through_server()
 def check(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Specific models to check")] = None,
     unit_tests: Annotated[bool, typer.Option("--unit-tests/--no-unit-tests", help="Also run model unit tests from tests/unit/")] = True,
@@ -170,6 +173,7 @@ def check(
 
 
 @app.command()
+@through_server()
 def freshness(
     hours: Annotated[float, typer.Option("--hours", "-h", help="Max age in hours before a model is stale")] = 24.0,
     alert: Annotated[bool, typer.Option("--alert", help="Send alerts for stale models")] = False,
@@ -203,6 +207,7 @@ def freshness(
             include_sources=sources,
             source_min_rows=source_min_rows,
             transform_dir=project_dir / "transform" if sources else None,
+            project_dir=project_dir,
         )
         if not results:
             console.print("[yellow]No model state found. Run a transform first.[/yellow]")
@@ -224,9 +229,13 @@ def freshness(
             if is_stale:
                 stale_models.append(r)
             status = "[red]STALE[/red]" if is_stale else "[green]fresh[/green]"
+            if r["kind"] == "gone":
+                status = "[yellow]file gone[/yellow]"
+            elif r["last_run_at"] is None:
+                status = "[dim]inlined[/dim]" if r.get("inlined") else "[dim]not built[/dim]"
             row_cells = [
                 r["model"],
-                r["last_run_at"][:19] if r["last_run_at"] else "never",
+                said(r["last_run_at"]) or "never",
                 f"{hours_ago}h" if hours_ago is not None else "?",
                 str(r["row_count"]) if r["row_count"] else "",
             ]
@@ -264,6 +273,7 @@ def freshness(
 
 
 @app.command()
+@through_server(writes=True)
 def profile(
     model: Annotated[Optional[str], typer.Argument(help="Model name (e.g. gold.earthquake_summary)")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -332,6 +342,10 @@ def profile(
                 "SELECT model_path, row_count, column_count, profiled_at "
                 "FROM _havn.model_profiles ORDER BY model_path"
             ).fetchall()
+            from havn.engine.transform.presence import presence
+
+            there = presence(conn, project_dir, [r[0] for r in rows])
+            rows = [r for r in rows if r[0] in there]
             if not rows:
                 console.print("[yellow]No profile data. Run havn transform first.[/yellow]")
                 return
@@ -349,6 +363,7 @@ def profile(
 
 
 @app.command()
+@through_server()
 def assertions(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -397,6 +412,7 @@ def assertions(
 
 
 @app.command()
+@through_server()
 def contracts(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Contract names or model names to run")] = None,
     history: Annotated[bool, typer.Option("--history", help="Show contract history instead of running")] = False,
@@ -446,7 +462,7 @@ def contracts(
             for r in results:
                 status = "[green]PASS[/green]" if r["passed"] else "[red]FAIL[/red]"
                 sev = "[yellow]warn[/yellow]" if r["severity"] == "warn" else r["severity"]
-                table.add_row(r["contract_name"], r["model"], status, sev, r["checked_at"][:19])
+                table.add_row(r["contract_name"], r["model"], status, sev, said(r["checked_at"]))
             console.print(table)
             return
 

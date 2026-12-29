@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useDismiss } from "./a11y";
 import Chart from "./charts/Chart";
 import { analyzeColumns, detectBestChart, pivotByColor, splitBy } from "./charts/columns";
 import { png, svgMarkup } from "./charts/export";
@@ -93,12 +94,7 @@ export default function ChartPanel({ columns, rows, forcedType, compact, wide, o
 function Menu({ label, button, children, right }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e) => !ref.current?.contains(e.target) && setOpen(false);
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [open]);
+  useDismiss(open, () => setOpen(false), [ref]);
   return (
     <div ref={ref} style={{ position: "relative", marginLeft: right ? "auto" : undefined }}>
       <button onClick={() => setOpen(!open)} style={right ? st.exportBtn : st.addBtn} aria-label={label} title={label} aria-expanded={open}>

@@ -26,6 +26,11 @@ export function isIntervalSchedule(expr) {
   return INTERVAL_RE.test(expr || "");
 }
 
+/** The job an "after <job>" schedule waits for, or null. */
+export function afterWhich(expr) {
+  return /^\s*after\s+(?:job\s+)?(\S.*?)\s*$/i.exec(expr || "")?.[1] ?? null;
+}
+
 export function parseIntervalSchedule(expr) {
   const m = INTERVAL_RE.exec(expr || "");
   if (!m) return null;
@@ -48,12 +53,14 @@ function describeInterval(expr) {
 // A schedule expression is valid if it's either a real cron OR an interval.
 export function isValidSchedule(expr) {
   if (!expr || !expr.trim()) return false;
+  if (afterWhich(expr)) return true;
   if (isIntervalSchedule(expr)) return parseIntervalSchedule(expr) != null;
   return parseCron(expr) != null;
 }
 
 // Next N runs for a schedule expression. Works for both cron and interval.
 export function nextRunsForSchedule(expr, count = 5, lastFireIso = null) {
+  if (afterWhich(expr)) return [];
   if (isIntervalSchedule(expr)) {
     const p = parseIntervalSchedule(expr);
     if (!p) return [];
@@ -68,55 +75,85 @@ export function nextRunsForSchedule(expr, count = 5, lastFireIso = null) {
   return nextRuns(expr, count);
 }
 
-// Parse a single cron field into a set of allowed numeric values.
-// Returns Set<number> or null if invalid.
-function fieldAllowed(field, minVal, maxVal) {
-  if (field === "*" || field === "?") {
-    const s = new Set();
-    for (let i = minVal; i <= maxVal; i++) s.add(i);
-    return s;
-  }
+const names = (list, from) => Object.fromEntries(list.map((n, i) => [n.toUpperCase(), i + from]));
+
+// The fields as the server reads them (engine/cron.py): lowest, highest, and the names a value can have.
+const FIELDS = [
+  ["minute", 0, 59, {}],
+  ["hour", 0, 23, {}],
+  ["day of month", 1, 31, {}],
+  ["month", 1, 12, names(MONTH_SHORT, 1)],
+  ["day of week", 0, 7, names(WEEKDAY_SHORT, 0)],
+];
+const ALIASES = {
+  "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0",
+  "@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *",
+};
+
+function valueOf(text, [field, low, high, known]) {
+  if (text.toUpperCase() in known) return known[text.toUpperCase()];
+  if (!/^\d+$/.test(text)) throw new Error(`${field}: "${text}" is not a number`);
+  const value = parseInt(text, 10);
+  if (value < low || value > high) throw new Error(`${field}: ${value} is outside ${low}-${high}`);
+  return value;
+}
+
+// The values one field allows. Throws what is wrong with it.
+function fieldAllowed(text, spec) {
+  const [field, low, high] = spec;
   const set = new Set();
-  const parts = String(field).split(",");
-  for (const part of parts) {
-    if (!part) return null;
-    let base = part;
-    let step = 1;
-    if (base.includes("/")) {
-      const [b, st] = base.split("/");
-      base = b;
-      step = parseInt(st, 10);
-      if (!isFinite(step) || step <= 0) return null;
+  for (const part of text.split(",")) {
+    if (!part) throw new Error(`${field}: something is missing in "${text}"`);
+    const [head, step, ...more] = part.split("/");
+    if (more.length || (step !== undefined && !(/^\d+$/.test(step) && parseInt(step, 10) > 0))) {
+      throw new Error(`${field}: "${part}" has no whole number after the /`);
     }
-    let lo, hi;
-    if (base === "*") {
-      lo = minVal; hi = maxVal;
-    } else if (base.includes("-")) {
-      const [l, h] = base.split("-");
-      lo = parseInt(l, 10);
-      hi = parseInt(h, 10);
-    } else {
-      lo = parseInt(base, 10);
-      hi = lo;
+    let lo = low;
+    let hi = high;
+    if (head.includes("-")) {
+      const at = head.indexOf("-");
+      lo = valueOf(head.slice(0, at), spec);
+      hi = valueOf(head.slice(at + 1), spec);
+      if (lo > hi) throw new Error(`${field}: ${head} goes backwards`);
+    } else if (head !== "*") {
+      lo = valueOf(head, spec);
+      if (step === undefined) hi = lo;
     }
-    if (!isFinite(lo) || !isFinite(hi)) return null;
-    if (lo < minVal || hi > maxVal || lo > hi) return null;
-    for (let v = lo; v <= hi; v += step) set.add(v);
+    for (let v = lo; v <= hi; v += parseInt(step ?? "1", 10)) set.add(v);
   }
   return set;
 }
 
+function readCron(expr) {
+  const parts = (ALIASES[expr.trim().toLowerCase()] ?? expr.trim()).split(/\s+/);
+  if (parts.length !== 5) {
+    throw new Error(`A schedule has 5 fields (minute, hour, day of month, month, day of week), and this has ${parts.length}. "every 30 minutes" and "after <job>" can also be used.`);
+  }
+  const [min, hour, dom, mon, dow] = parts.map((part, i) => fieldAllowed(part, FIELDS[i]));
+  if (dow.delete(7)) dow.add(0);
+  return { min, hour, dom, mon, dow, parts };
+}
+
 export function parseCron(expr) {
   if (!expr || !expr.trim()) return null;
-  const parts = expr.trim().split(/\s+/);
-  if (parts.length !== 5) return null;
-  const min = fieldAllowed(parts[0], 0, 59);
-  const hour = fieldAllowed(parts[1], 0, 23);
-  const dom = fieldAllowed(parts[2], 1, 31);
-  const mon = fieldAllowed(parts[3], 1, 12);
-  const dow = fieldAllowed(parts[4], 0, 6);
-  if (!min || !hour || !dom || !mon || !dow) return null;
-  return { min, hour, dom, mon, dow, parts };
+  try {
+    return readCron(expr);
+  } catch {
+    return null;
+  }
+}
+
+/** What is wrong with a schedule, naming the field, or null. */
+export function scheduleProblem(expr) {
+  if (!expr?.trim()) return "The schedule is empty";
+  if (isValidSchedule(expr)) return null;
+  if (/^\s*every\b/i.test(expr)) return 'Write it as "every 30 minutes", with a whole number and minutes, hours, days, weeks, months or years';
+  try {
+    readCron(expr);
+    return null;
+  } catch (e) {
+    return e.message[0].toUpperCase() + e.message.slice(1);
+  }
 }
 
 function matchesCron(parsed, date) {
@@ -131,15 +168,10 @@ function matchesCron(parsed, date) {
   const dowPart = parsed.parts[4];
   const domMatch = parsed.dom.has(date.getDate());
   const dowMatch = parsed.dow.has(date.getDay());
-  const domRestricted = domPart !== "*" && domPart !== "?";
-  const dowRestricted = dowPart !== "*" && dowPart !== "?";
-  if (domRestricted && dowRestricted) {
-    if (!domMatch && !dowMatch) return false;
-  } else {
-    if (domRestricted && !domMatch) return false;
-    if (dowRestricted && !dowMatch) return false;
-  }
-  return true;
+  // As the server: a field that starts with * is not a restriction.
+  const domRestricted = !domPart.startsWith("*");
+  const dowRestricted = !dowPart.startsWith("*");
+  return domRestricted && dowRestricted ? domMatch || dowMatch : domMatch && dowMatch;
 }
 
 function nextRuns(expr, count = 5, maxMinutes = 60 * 24 * 400) {
@@ -163,14 +195,14 @@ function nextRuns(expr, count = 5, maxMinutes = 60 * 24 * 400) {
 // summarize.
 export function describeCron(expr) {
   if (!expr || !expr.trim()) return "No schedule, runs on demand only";
+  if (afterWhich(expr)) return `When ${afterWhich(expr)} has succeeded`;
   // Interval schedules route to their own describer
   if (isIntervalSchedule(expr)) {
     const desc = describeInterval(expr);
     return desc || "Invalid interval expression";
   }
-  const parts = expr.trim().split(/\s+/);
-  if (parts.length !== 5) return "Invalid schedule (expected cron 5-field or 'every N unit')";
-  if (!parseCron(expr)) return "Invalid cron expression";
+  const parts = parseCron(expr)?.parts;
+  if (!parts) return scheduleProblem(expr);
 
   const [m, h, dom, mon, dow] = parts;
 
@@ -179,9 +211,7 @@ export function describeCron(expr) {
 
   const timeStr = () => {
     if (minAsInt == null || hourAsInt == null) return null;
-    const ampm = hourAsInt < 12 ? "AM" : "PM";
-    const h12 = hourAsInt === 0 ? 12 : hourAsInt > 12 ? hourAsInt - 12 : hourAsInt;
-    return `${h12}:${String(minAsInt).padStart(2, "0")} ${ampm}`;
+    return `${String(hourAsInt).padStart(2, "0")}:${String(minAsInt).padStart(2, "0")}`;
   };
 
   const everyN = (field) => {
@@ -212,18 +242,10 @@ export function describeCron(expr) {
   // Weekday patterns
   if (dom === "*" && mon === "*" && dow !== "*") {
     const t = timeStr();
-    const dows = dow.split(",").map((x) => parseInt(x, 10)).filter((n) => !isNaN(n));
-    if (dow === "1-5") return t ? `Every weekday at ${t}` : `Every weekday`;
-    if (dow === "0,6" || dow === "6,0") return t ? `Every weekend at ${t}` : `Every weekend`;
-    if (dows.length === 1) {
-      return t
-        ? `Every ${WEEKDAY_NAMES[dows[0]]} at ${t}`
-        : `Every ${WEEKDAY_NAMES[dows[0]]}`;
-    }
-    if (dows.length > 1) {
-      const list = dows.map((d) => WEEKDAY_SHORT[d]).join(", ");
-      return t ? `Every ${list} at ${t}` : `Every ${list}`;
-    }
+    const dows = [...parseCron(expr).dow].sort((x, y) => (x || 7) - (y || 7));
+    const which = { "1,2,3,4,5": "weekday", "6,0": "weekend", "1,2,3,4,5,6,0": "day" }[dows.join(",")]
+      ?? (dows.length === 1 ? WEEKDAY_NAMES[dows[0]] : dows.map((d) => WEEKDAY_SHORT[d]).join(", "));
+    return t ? `Every ${which} at ${t}` : `Every ${which}`;
   }
 
   // Specific day-of-month

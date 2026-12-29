@@ -3,7 +3,7 @@ import { useCopy } from "../context";
 import Button from "../parts/Button";
 import Field from "../parts/Field";
 import Mark from "../parts/Mark";
-import { useDraft } from "./drafts";
+import { leftIn, useDraft } from "./drafts";
 import StepShell, { type StepProps } from "./StepShell";
 
 interface Option {
@@ -27,19 +27,22 @@ export default function ChoiceStep(p: StepProps) {
   const id = useId();
   const options: Option[] = step.props.options;
   const multiple = !!step.props.multiple;
-  const [selected, setSelected] = useState<string[]>(step.props.selected ?? []);
-  const [text, setText] = useDraft(step.id, "text", step.props.text ?? "");
+  const [before] = useState(() => leftIn(p.session.id, step));
+  const [selected, setSelected] = useState<string[]>(before?.values?.selected ?? step.props.selected ?? []);
+  const [text, setText] = useDraft(step.id, "text", before?.text ?? step.props.text ?? "");
   const extra = step.props.toggle as { name: string; label: string; help?: string; value: boolean } | undefined;
-  const [on, setOn] = useState(!!extra?.value);
+  const [on, setOn] = useState<boolean>(!!((extra && before?.values?.[extra.name]) ?? extra?.value));
   const free = step.free_text.enabled;
+  // What can be written instead, after something that could not be done.
+  const tries: string[] = step.props.tries ?? [];
   const typed = text.trim();
   // Pressing the primary action with nothing chosen or typed says what it waits for.
   const [nudged, setNudged] = useState(false);
   const nudge = nudged && !typed && !(multiple && selected.length) ? t(options.length ? "choice.pick_or_type" : "choice.type_first") : undefined;
   const toggle = (o: string) => setSelected((now) => (now.includes(o) ? now.filter((x) => x !== o) : [...now, o]));
 
-  // Where pressing an option is the only answer, the button that sends has nothing to send.
-  const actions = multiple || free ? step.actions : step.actions.filter((a) => a.kind !== "primary");
+  // Where pressing an option is the answer, the button that sends has nothing to send before something is typed.
+  const actions = multiple || typed || !options.length ? step.actions : step.actions.filter((a) => a.kind !== "primary" || a.href);
 
   return (
     <StepShell
@@ -80,7 +83,7 @@ export default function ChoiceStep(p: StepProps) {
         </ul>
       ) : (
         options.length > 0 && (
-          <ul className="sv-rows sv-options">
+          <ul className="sv-rows sv-options sv-act">
             {options.map((o) => (
               <li key={o.id}>
                 <button
@@ -123,6 +126,16 @@ export default function ChoiceStep(p: StepProps) {
           error={fieldErrors.text ?? fieldErrors.selected ?? nudge}
           disabled={sending}
         />
+      )}
+      {!!tries.length && (
+        <p className="sv-ask-ready sv-tries">
+          <span className="sv-small">{t("choice.tries")}</span>
+          {tries.map((words) => (
+            <button key={words} type="button" className="sv-textlink" disabled={sending} onClick={() => setText(words)}>
+              {words}
+            </button>
+          ))}
+        </p>
       )}
     </StepShell>
   );

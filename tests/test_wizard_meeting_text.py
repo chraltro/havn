@@ -32,7 +32,7 @@ def sales(shop, monkeypatch):  # noqa: F811
     project, conn = shop
     monkeypatch.setattr(meeting, "current_checks", lambda *a: {"checks": [], "checked_at": None})
     conn.execute("UPDATE gold.sales SET customer = 'Hemmelig AS' WHERE customer = 'A'")
-    gate.set_visibility(conn, "gold", "sales", {"day": True, "customer": False, "amount": True}, "kari", project_dir=project)
+    gate.set_visibility(conn, "gold", "sales", {"day": True, "customer": False, "amount": True}, "kari", people=["customer"], project_dir=project)
     gate.set_visibility(conn, "gold", "owed", {"customer": True, "amount": True}, "kari", project_dir=project)
     answer(project, "rev", "revenue", dims=("customer",))
     answer(project, "owed", "owed", grain=None, dims=("customer",), models=["gold.owed"])
@@ -196,7 +196,7 @@ def test_a_draft_waits_beside_the_words_until_somebody_saves_it(sales):
     store.change_drafts(conn, report["id"], lambda d: meeting_text.taken_over(d, {"rev": "Hemmelig AS var størst."}, None))
     page = on_page(sales, report["id"])
     assert page["rev"] == {"draft": None, "outdated": False, "skipped": None} and page[SUMMARY]["draft"]
-    assert set(store.get_report(conn, report["id"])["drafts"]["texts"]["rev"]) == {"figures"}
+    assert set(store.get_report(conn, report["id"])["drafts"]["texts"]["rev"]) == {"figures", "wrote"}
 
     # New figures: neither the draft nor the saved text is shown as if it were about them.
     conn.execute("UPDATE gold.sales SET amount = amount + 1 WHERE day = DATE '2026-11-05'")
@@ -287,3 +287,29 @@ def test_a_scheduled_report_comes_with_drafts_when_there_is_a_model(scheduled, m
 
 def test_the_purposes_are_known():
     assert {meeting_text.PURPOSE, text_check.PURPOSE} <= set(llm.PURPOSES)
+
+
+def test_a_figure_of_another_day_than_the_reports_says_its_day(sales):
+    project, conn = sales
+    d = prepare(sales, report_for(sales, "month:2026-10"))
+    owed = next(s for s in d.sections if s.slug == "owed")
+    owed.extra.clear()
+    owed.extra["stands_as_of"] = "28. desember 2026"
+    of = {f.id: s for s in d.sections for f in s.figures}
+    figure = ids(d, owed.id, value="10")[:1]
+
+    def wrong(text: str, box: str, first: bool) -> list[str]:
+        return d._undated(text_check.Sentence(text, figure, box), first, of)
+
+    assert "28. desember 2026" in wrong("Kundene skylder 10 i alt.", SUMMARY, False)[0]
+    assert wrong("Per 28. desember skyldte kundene 10 i alt.", SUMMARY, False) == []
+    assert wrong("Kundene skylder 10 i alt.", "owed", True) and not wrong("Kundene skylder 10 i alt.", "owed", False)
+
+
+def test_a_report_never_takes_its_own_months_for_all_there_are(sales):
+    d = prepare(sales, report_for(sales, "month:2026-10"))
+    end = next(f for f in d.sections[0].figures if ", the highest of all" in f.what)
+    assert "to oktober 2026" in end.what and "there are figures for" not in end.what
+    d.boxes = ["rev"]
+    write = lambda text: d.write(Model(*[{"summary": [], "comments": [{"section": "s1", "sentences": [said(text, end.id)]}]}] * 2), Model(follows), "Claude")  # noqa: E731
+    assert write(f"Det høyeste det finnes tall for, var {end.value}.") == {}

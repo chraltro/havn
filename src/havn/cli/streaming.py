@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from havn.clock import said
 from havn.textio import read_project_text
 
 import logging
@@ -15,6 +16,7 @@ import typer
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import through_server
 
 logger = logging.getLogger("havn.cli.streaming")
 
@@ -59,6 +61,7 @@ def _load_connector_config(project_dir: Path, connector: str, env: str | None) -
 
 
 @poll_app.command("once")
+@through_server(writes=True)
 def poll_once(
     connector: Annotated[str, typer.Option("--connector", "-c", help="Connector name")],
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment")] = None,
@@ -219,6 +222,7 @@ def poll_stop(
 
 
 @poll_app.command("status")
+@through_server()
 def poll_status(
     project_dir: Annotated[
         Optional[Path], typer.Option("--project", "-p", help="Project directory")
@@ -272,7 +276,7 @@ def poll_status(
             connector,
             e["cdc_mode"],
             e["watermark"] or "-",
-            e["last_sync_at"][:19] if e["last_sync_at"] else "-",
+            said(e["last_sync_at"]) or "-",
             str(e["rows_synced"]),
             running,
         )

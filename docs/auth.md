@@ -45,13 +45,13 @@ The code guards account creation only, and has no effect once a user exists. hav
 | `editor` | The same, and also edit files, build models, run scripts and jobs, import data and deploy | `read`, `write`, `execute` |
 | `admin` | Everything, including users, secrets, masking policies and row policies | `read`, `write`, `execute`, `manage_users`, `manage_secrets` |
 
-An editor can run Python on the server, so give that role only to people you trust with the machine. [Governance](governance.md) describes what is limited for editors who see masked or filtered data, and what is not.
+An editor can run Python on the server, so this role can read everything, masked or not. Give it only to people you trust with the machine. For anybody else there is one choice on an editor, **Cannot run Python**, under **Settings > Settings > Users** (`--no-python` for `havn users create`, the attribute `no_python`). Such a person builds models in SQL, runs jobs and makes dashboards, and masks and row policies hold for them everywhere. They cannot save or run scripts, notebooks and Python models, change `project.yml`, connect or import data, install packages, deploy, or read and write files with SQL. Steps of a job or a run that are scripts fail when they start it; a schedule runs them as before. [Governance](governance.md) describes what is limited for editors who see masked or filtered data, and what is not.
 
 Two more things decide what somebody sees: [masking](masking.md) hides the values of a column, and [row policies](governance.md#row-policies) hide rows. A user with the attribute `simple_only` can only open the [simple view](simple-view.md).
 
 ## Users
 
-Administrators manage users under **Settings > Settings**, in the section **Users**. There you can add and delete users, change their role, and set their attributes, which row policies can read. To change a display name or somebody else's password, use the API. Everybody can change their own password in the simple view, under **Settings**.
+Administrators manage users under **Settings > Settings**, in the section **Users**. There you can add and delete users, change their role, and set their attributes, which row policies can read. To change a display name or somebody else's password, use the API. Everybody can change their own password under **Settings**, in both views. In the engineer view a click on your name goes there.
 
 The only administrator cannot be deleted or given another role. Make somebody else an administrator first.
 
@@ -64,12 +64,12 @@ havn users delete analyst
 
 A password given as an argument ends up in the shell history; `--password-stdin` reads it from standard input instead. `-a` sets an attribute.
 
-These commands open the warehouse, so stop `havn serve` first.
+`create` and `delete` open the warehouse, so stop `havn serve` first, or use **Settings**.
 
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /api/users` | All users, with role, attributes and last sign-in |
-| `POST /api/users` | Add one: `username`, `password`, `role`, `display_name` |
+| `POST /api/users` | Add one: `username`, `password`, `role`, `display_name`, `simple_only`. Leave out `password` and one is made, in the answer to this one request |
 | `PUT /api/users/{username}` | Change `role`, `password` or `display_name`. Send only what changes. |
 | `PUT /api/users/{username}/attributes` | Set attributes: `{"attributes": {"region": "north"}}` |
 | `DELETE /api/users/{username}` | Delete the user and end the user's sessions |
@@ -90,7 +90,27 @@ curl -X POST http://localhost:3000/api/auth/login \
 curl http://localhost:3000/api/tables -H "Authorization: Bearer $HAVN_TOKEN"
 ```
 
-A token works for 30 days. There are no separate tokens for programs: make a user for the program and sign in as that user. The commands that go through a running server, such as `havn query`, `havn tables`, `havn history`, `havn shell`, `havn metrics query`, `havn ask`, `havn live` and `havn mcp`, read the token from the environment variable `HAVN_TOKEN`.
+A token from signing in works for 30 days.
+
+### Tokens for programs
+
+Under **Settings > Settings**, in the section **Tokens**, everyone makes tokens for their own scripts, Excel files and commands on other machines. Give it a name, choose how long it works (at most a year) and type your password. The token is shown once; havn keeps only its hash.
+
+A program with your token works as you: the same role, masks and row policies. Withdraw a token in the same list and it is refused at once. A new password ends all of them, and so does deleting the user. For a program that should do less than you, make a user for it and sign in as that user to make the token.
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/auth/tokens` | Your tokens: name, when it was made, when it stops working |
+| `POST /api/auth/tokens` | Make one: `name`, `days` (1 to 365, 90 if left out), `password`. The answer has the token |
+| `DELETE /api/auth/tokens/{id}` | Withdraw one |
+
+### Commands and a running server
+
+While `havn serve` runs, it has the warehouse open, and no other process can open it. Commands that read, build, check and list therefore go through the server, and print the same as without it. See [the CLI reference](cli-reference.md#with-havn-serve-running) for the ones that do not.
+
+The user of the operating system who started the server needs no token for this. The server makes a new key each time it starts and writes it to `.havn/serve.key`, which only that user can read. The key works from the same machine only, not through a proxy, and ends with the server. Such a command is logged as `command line` in the audit log, and like a command without a server it is held to no mask or role. That person could stop the server and open the file, so the key gives them nothing new.
+
+Everybody else sets `HAVN_TOKEN`. It works for the commands that ask a question: `havn query`, `havn tables`, `havn history`, `havn shell`, `havn api`, `havn metrics query`, `havn ask`, `havn live`, `havn reports`, `havn backup` and `havn mcp`. When `HAVN_TOKEN` is set, those use it rather than the key.
 
 `GET /api/auth/me` tells who a token belongs to. `GET /api/auth/status` tells whether sign-in is on and whether the first user is missing. It needs no token.
 
@@ -135,8 +155,9 @@ havn records who did what in `_havn.audit_log`:
 - changes to users, secrets, masking policies, row policies and what the language model may see
 - connectors that are added or run
 - shared dashboards, reports, questions to Ask, and change sets
+- tokens made and withdrawn, and commands that write and went through the server
 
-`GET /api/audit` returns it, newest first. `limit`, `user`, `action` and `resource` narrow it down. Only an administrator can read it. File edits are not recorded; use git for those. Nothing is ever deleted from the log.
+`GET /api/audit` returns it, newest first. `limit`, `user`, `action` and `resource` narrow it down. `access=true` gives only what changed who may do or see something: users, masks, row rules, shared links, tokens and secrets. The same list is under Settings, Users, Access log. Users, masks and row rules changed on the command line are in it too. Only an administrator can read it. File edits are not recorded; use git for those. Nothing is ever deleted from the log.
 
 ## Secrets
 

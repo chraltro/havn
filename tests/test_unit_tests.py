@@ -1033,3 +1033,82 @@ tests:
 """,
     )
     assert only(run_unit_tests(project)).status == "fail"
+
+
+def test_the_page_shows_how_a_test_went_in_the_terminal(project, runner, client):
+    from havn.cli import app
+
+    assert client.get("/api/unit-tests").json()["tests"][0]["last"] is None
+    assert runner.invoke(app, ["test", "--project", str(project)]).exit_code == 0
+    last = client.get("/api/unit-tests").json()["tests"][0]["last"]
+    assert last["status"] == "pass" and last["at"].endswith("+00:00")
+
+    # An outcome is about the model and the test as they were.
+    model = project / "transform/silver/customers.sql"
+    model.write_text(model.read_text().replace("SELECT", "SELECT DISTINCT", 1))
+    assert client.get("/api/unit-tests").json()["tests"][0]["last"] is None
+
+    write_test(project, BASE_TEST_YML.replace("order_count: 1", "order_count: 7"))
+    assert runner.invoke(app, ["test", "--project", str(project)]).exit_code == 1
+    last = client.get("/api/unit-tests").json()["tests"][0]["last"]
+    assert last["status"] == "fail" and last["missing_count"] == 1
+
+
+def test_a_test_can_be_about_one_column(project):
+    only_count = BASE_TEST_YML.replace('{customer_id: 1, name: "Ann", order_count: 1}', "{order_count: 1}").replace(
+        '{customer_id: 2, name: "Bo", order_count: 0}', "{order_count: 0}")
+    write_test(project, only_count)
+    res = only(run_unit_tests(project))
+    assert res.status == "pass" and res.columns == ["order_count"], res.message
+
+    write_test(project, only_count.replace("{order_count: 0}", "{order_count: 4}"))
+    res = only(run_unit_tests(project))
+    assert res.status == "fail" and res.missing_rows == [{"order_count": 4}] and res.unexpected_rows == [{"order_count": 0}]
+
+    write_test(project, only_count + "      all_columns: true\n")
+    res = only(run_unit_tests(project))
+    assert res.status == "fail" and "produced but not expected: customer_id, name" in res.message
+
+
+def test_a_first_test_can_be_written_from_the_help(project, runner):
+    from havn.cli import app
+
+    shown = runner.invoke(app, ["test", "--example"])
+    assert shown.exit_code == 0
+    write_test(project, shown.output)
+    assert only(run_unit_tests(project)).status == "pass"
+
+    with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
+        conn.execute("CREATE SCHEMA bronze; CREATE TABLE bronze.customers (customer_id INTEGER, name VARCHAR, \"born on\" DATE)")
+    own = runner.invoke(app, ["test", "--example", "--model", "customers", "--project", str(project)])
+    assert own.exit_code == 0 and '"born on": "DATE"' in own.output, own.output
+    write_test(project, own.output)
+    # It loads as it stands: what is left is to fill in the rows.
+    assert run_unit_tests(project).load_errors == []
+    assert only(run_unit_tests(project)).status != "pass"
+    assert runner.invoke(app, ["test", "--example", "--model", "nope", "--project", str(project)]).exit_code == 1
+
+
+def test_a_column_from_a_file_can_have_any_name(project):
+    """`Født dato` and `kunde "nr"` come straight out of a CSV, and can be tested as they are."""
+    (project / "transform/bronze").mkdir(parents=True, exist_ok=True)
+    (project / "transform/bronze/people.sql").write_text(
+        "@config materialized=table, schema=bronze\n\n"
+        'SELECT "Født dato" AS "Født dato", "kunde ""nr""" AS nr FROM landing.people\n', encoding="utf-8")
+    write_test(project, '''
+model: bronze.people
+tests:
+  - name: keeps the columns
+    given:
+      landing.people:
+        columns:
+          "Født dato": DATE
+          "kunde \\"nr\\"": INTEGER
+        rows:
+          - {"Født dato": 2001-05-06, "kunde \\"nr\\"": 7}
+    expect:
+      rows:
+        - {"Født dato": 2001-05-06, nr: 7}
+''')
+    result = only(run_unit_tests(project))
+    assert result.status == "pass", result.message

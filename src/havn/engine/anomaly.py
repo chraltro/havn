@@ -1,5 +1,9 @@
 """Anomaly detection via statistical profiling.
 
+Watched for each model: the row count, the average share of empty cells, the
+average number of distinct values, and the sum and the average of each number
+column (:func:`~havn.engine.transform.quality.summed_columns`).
+
 Tracks profile metrics over N runs and alerts when current values deviate
 significantly from historical baselines using Z-score analysis.
 """
@@ -9,7 +13,8 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -22,6 +27,9 @@ logger = logging.getLogger("havn.anomaly")
 DEFAULT_LOOKBACK = 30
 DEFAULT_THRESHOLD = 2.0
 MIN_HISTORY = 3
+# Builds of the same data hold the same number, so the usual spread is nothing and
+# any change would be endlessly far from it. This share of the mean is then the spread.
+STEADY_SPREAD = 0.05
 
 
 @dataclass
@@ -29,7 +37,7 @@ class AnomalyResult:
     """A single anomaly detection result for one metric of one model."""
 
     model: str
-    metric: str  # "row_count", "null_percentage", "distinct_count"
+    metric: str  # "row_count", "null_percentage", "distinct_count", "sum(column)", "avg(column)"
     current_value: float
     mean: float
     stddev: float
@@ -54,9 +62,9 @@ def _stddev(values: list[float], mean_val: float) -> float:
 
 def _format_number(val: float) -> str:
     """Format a number for human-readable display."""
-    if val >= 1_000_000:
+    if abs(val) >= 1_000_000:
         return f"{val / 1_000_000:.1f}M"
-    if val >= 1_000:
+    if abs(val) >= 1_000:
         return f"{val / 1_000:.1f}K"
     if val == int(val):
         return f"{int(val)}"
@@ -78,11 +86,13 @@ def _check_metric(
     current: float,
     history: list[float],
     threshold: float,
+    least_spread: float = 0.0,
 ) -> AnomalyResult | None:
     """Check a single metric against its historical values.
 
     Returns an AnomalyResult if the check could be performed, or None if
-    the metric should be skipped (not enough data, zero stddev, etc.).
+    the metric should be skipped (not enough data, or it was always 0).
+    ``least_spread`` is the smallest spread to measure by, as a share of the mean.
     """
     # Filter out None values
     valid = [v for v in history if v is not None]
@@ -93,6 +103,9 @@ def _check_metric(
     mean_val = _mean(valid)
     std_val = _stddev(valid, mean_val)
 
+    if std_val == 0.0 and current == mean_val:
+        return None
+    std_val = max(std_val, abs(mean_val) * (least_spread or (STEADY_SPREAD if std_val == 0.0 else 0.0)))
     if std_val == 0.0:
         return None
 
@@ -134,10 +147,13 @@ def _get_profile_history(
     population standard deviation, so with five or fewer runs no spike could
     cross the default threshold of 2.0, and every later z-score was damped.
     """
+    from havn.engine.database import meta_column_exists
+
     try:
+        totals = "number_totals" if meta_column_exists(conn, "profile_history", "number_totals") else "NULL"
         rows = conn.execute(
-            """
-            SELECT row_count, null_percentages, distinct_counts
+            f"""
+            SELECT row_count, null_percentages, distinct_counts, {totals}
             FROM _havn.profile_history
             WHERE model_path = ? AND id IS DISTINCT FROM ?
             ORDER BY profiled_at DESC
@@ -160,7 +176,12 @@ def _get_profile_history(
             distinct_cts = json.loads(row[2]) if row[2] else {}
         except (json.JSONDecodeError, TypeError):
             pass
+        try:
+            number_totals = json.loads(row[3]) if row[3] else {}
+        except (json.JSONDecodeError, TypeError):
+            number_totals = {}
         result.append({
+            "number_totals": number_totals,
             "row_count": row[0],
             "null_percentages": null_pcts,
             "distinct_counts": distinct_cts,
@@ -231,6 +252,16 @@ def detect_anomalies(
         if dc is not None:
             results.append(dc)
 
+    # 4. The sum of each number column, and its average where the sum says nothing.
+    for column, figures in current_profile.number_totals.items():
+        for name in ("sum", "avg"):
+            before = [h["number_totals"][column][name] for h in history if column in h["number_totals"]]
+            found = _check_metric(model_name, f"{name}({column})", figures[name], before, threshold, STEADY_SPREAD)
+            if found is not None:
+                results.append(found)
+            if found is None or found.is_anomaly:
+                break
+
     return results
 
 
@@ -285,6 +316,29 @@ def log_anomalies(
             )
         except Exception as e:
             logger.warning("Failed to log anomaly for %s: %s", a.model, e)
+
+
+def without_figures(
+    conn: duckdb.DuckDBPyConnection, anomalies: list[AnomalyResult], project_dir: Path | None,
+) -> list[AnomalyResult]:
+    """The anomalies as they may be sent and printed: no figures from a table that somebody may only read in part."""
+    from havn.engine.governance import viewer_policies
+
+    try:
+        vp = viewer_policies(conn, {"username": "", "role": "viewer"}, project_dir)
+        base, known = vp.governed_base_tables(), vp.snapshot.catalog
+
+        def kept(model: str) -> bool:
+            key = tuple(model.lower().split(".", 1))
+            return key in vp.rows or key in vp.masked or key in vp.opaque or bool(set(known.closure(key)) & base)
+    except Exception as e:
+        logger.warning("Could not see which figures to keep back: %s", e)
+
+        def kept(model: str) -> bool:
+            return True
+
+    return [replace(a, message=f"{a.metric} is far from the usual. The figures are under Quality, Anomalies.") if kept(a.model) else a
+            for a in anomalies]
 
 
 def alert_anomalies(

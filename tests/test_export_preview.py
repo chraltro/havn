@@ -240,3 +240,29 @@ def test_a_preview_keeps_what_is_looked_at_for_the_one_who_made_it(shop, monkeyp
     assert again["files"][0]["view"]["token"] != view["token"]
     assert not (root / ".havn/export-previews" / view["token"]).exists(), "a kept preview is gone after a day"
     assert exports.pdf_pages(root, exports.kept_file(root, again["files"][0]["view"]["token"], "0.pdf", "kari")) == []
+
+
+def test_a_file_says_whose_numbers_it_holds_and_the_preview_finds_the_table_under_it(shop):
+    root, conn = shop
+    body = '''\
+        """Customers"""
+        # @havn: isolate=true
+        from havn.files import write_xlsx
+        write_xlsx(out / "Kunder på vei.xlsx", ["Navn"], db.execute("SELECT name FROM gold.customers").fetchall(),
+                   above=[f"{company}. Kunder, 2026", "Hentet fra Tripletex"])
+        print(company)
+    '''
+    path = script(root, "customers", body)
+    shown = exports.preview(conn, path, project_dir=root)
+    assert shown["ok"], shown["error"]
+    (file,) = shown["files"]
+    assert file["above"] == ["shop. Kunder, 2026", "Hentet fra Tripletex"]
+    assert (file["columns"], file["row_count"], file["name"]) == (["Navn"], 3, "output/customers/Kunder på vei.xlsx")
+    assert run_script(conn, path, "export")["status"] == "success"
+    assert exports.describe(root / "output/customers/Kunder på vei.xlsx")["above"][0] == "shop. Kunder, 2026"
+    # The books that are connected say whose they are better than the project does.
+    from havn.engine.wizard.flows.new_source import _connections_path
+
+    _connections_path(root).parent.mkdir(parents=True, exist_ok=True)
+    _connections_path(root).write_text('{"tripletex": {"company": {"name": "Nordlys AS"}}}')
+    assert exports.company_name(root) == "Nordlys AS"

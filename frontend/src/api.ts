@@ -1,3 +1,5 @@
+import { viewAs } from "./viewAs";
+
 // ---- Type definitions ----
 
 export interface AuthStatus {
@@ -220,6 +222,12 @@ export interface QueryResult {
 }
 
 /** Named values bound to $name placeholders via DuckDB prepared statements. */
+export interface SavedQuery { name: string; sql: string; saved_at: string }
+export interface QueryStore {
+  history: { sql: string; ts: string; status: "ok" | "failed" | "kept"; params?: QueryParams; duration_ms?: number; rows?: number; error?: string }[];
+  saved: SavedQuery[];
+  days: number;
+}
 export type QueryParams = Record<string, string | number | boolean | null>;
 
 export interface TransformResult {
@@ -302,6 +310,9 @@ export interface DashboardExport {
   widgets: Record<string, unknown>[];
   version: number;
 }
+
+/** A mark that is pressed in a chart. */
+export type Pressed = { widget: string; column: string; value: unknown };
 
 export interface WidgetQueryResult {
   columns: string[];
@@ -458,6 +469,8 @@ export interface RunSummary {
   status: "success" | "failed";
   models: ModelResult[];
   totalRows: number;
+  /** The checks the built models have, all together. Left out when none ran. */
+  checks?: { passed: number; failed: number };
   duration: number;
   errors: number;
   /** What went wrong, in the order it was reported: a model or script by name, or no name for the run itself. */
@@ -485,6 +498,24 @@ export interface PipelineRun {
   error_count: number;
   skipped_count: number;
   total_rows: number;
+  /** The job or stream it was, when it was one. */
+  name?: string | null;
+  trigger?: string | null;
+  started_by?: string | null;
+  planned_for?: string | null;
+}
+
+/** A run or a query at this moment. */
+export interface RunningItem {
+  id: string;
+  kind: "run" | "query";
+  label: string;
+  trigger: string;
+  started_by: string | null;
+  planned_for: string | null;
+  seconds: number;
+  can_stop: boolean;
+  stopping: boolean;
 }
 
 export interface RunComparison {
@@ -507,6 +538,9 @@ export interface SecretEntry {
   key: string;
   is_set: boolean;
   masked_value: string;
+  /** Null for one written straight into the file. */
+  changed_by?: string | null;
+  changed_at?: string | null;
 }
 
 export interface UserEntry {
@@ -526,6 +560,15 @@ export interface StreamConfig {
 
 // ---- Orchestration job types ----
 
+/** Who is told when a run fails. An address is only the machine it is on. */
+export interface AlertSettings {
+  told: string[];
+  addresses: { slack: string | null; webhook: string | null };
+  on_success: boolean;
+  on_failure: boolean;
+  on_assertion_failure: boolean;
+}
+
 export interface OrchestrationJob {
   name: string;
   target: string;            // legacy single-target (= targets[0])
@@ -535,8 +578,11 @@ export interface OrchestrationJob {
   schedules: string[];       // preferred multi-schedule list
   tags: string[];
   enabled: boolean;
-  notify: string[];
-  retry: number;
+  notify: string[];          // alert channels, or "none"; empty = the project's
+  told: string[];            // the channels a failure reaches
+  timezone: string | null;   // as the file says; null = the project's
+  runs_in: string;           // the one that holds
+  retry: number | null;      // null = loads in a scheduled run are tried twice more
   retry_delay: number;
   timeout_minutes: number;
   description: string;
@@ -719,6 +765,12 @@ function signedInAgain(signal?: AbortSignal | null): Promise<void> {
   });
 }
 
+/** What every request carries: who is signed in, and whom they look as. */
+const credentials = (token: string | null): Record<string, string> => ({
+  ...(token && { Authorization: `Bearer ${token}` }),
+  ...(viewAs() && { "X-Havn-View-As": encodeURIComponent(viewAs()!) }),
+});
+
 /** The server refused ``sent``. Whoever signed in after it was sent keeps their session. */
 function refused(sent: string | null) {
   if (authToken !== sent) return;
@@ -735,7 +787,7 @@ export async function signedFetch(path: string, init: RequestInit = {}): Promise
     const sent = authToken;
     const res = await fetch(`${BASE}${path}`, {
       ...init,
-      headers: { ...(init.headers as Record<string, string>), ...(sent ? { Authorization: `Bearer ${sent}` } : {}) },
+      headers: { ...(init.headers as Record<string, string>), ...credentials(sent) },
     });
     if (res.status !== 401) return res;
     refused(sent);
@@ -870,7 +922,7 @@ export function readAhead(paths: string[]) {
   for (const path of paths) {
     const waiting = ahead.get(path);
     if (waiting && Date.now() - waiting.at < READ_AHEAD_MS) continue;
-    const got = fetch(`${BASE}${path}`, { headers: authToken ? { Authorization: `Bearer ${authToken}` } : {} }).then((res) => {
+    const got = fetch(`${BASE}${path}`, { headers: credentials(authToken) }).then((res) => {
       if (!res.ok) throw new Error(`Error (${res.status})`);
       return res.json();
     });
@@ -942,9 +994,7 @@ async function askedOnce<T>(path: string, options: RequestOptions): Promise<T> {
     ...(fetchOptions.headers as Record<string, string> || {}),
   };
   const sentToken = authToken;
-  if (authToken) {
-    headers["Authorization"] = `Bearer ${authToken}`;
-  }
+  Object.assign(headers, credentials(authToken));
 
   const canRetry = isRetryable(fetchOptions.method, retryable);
   let lastError: Error | null = null;
@@ -1052,6 +1102,32 @@ async function askedOnce<T>(path: string, options: RequestOptions): Promise<T> {
   throw lastError || new Error("Request failed");
 }
 
+export interface BackupEntry {
+  filename: string;
+  path: string;
+  timestamp: string;
+  size_bytes: number;
+  verified: boolean;
+  nightly?: boolean;
+  exists?: boolean;
+  note?: string;
+}
+
+export interface NightlyBackup {
+  supported: boolean;
+  nightly: boolean;
+  at: string;
+  keep: number;
+  running: boolean;
+  next: string | null;
+  problem: string | null;
+}
+
+/** What the simple view keeps in a dashboard's settings: OWN_SETTINGS in store.py. */
+const SIMPLE_SETTINGS = ["simple", "simple_places", "own_colours", "front", "front_dates", "theme", "suggestions"];
+
+const withoutSimple = (settings: unknown) => Object.fromEntries(Object.entries(settings as object).filter(([key]) => !SIMPLE_SETTINGS.includes(key)));
+
 export const api = {
   // Auth
   setToken: (token: string | null) => {
@@ -1078,6 +1154,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ username, password, display_name, setup_code }),
     }),
+  /** With a link from an administrator. Without a password it only says who the link is for. */
+  newPassword: (key: string, password?: string) =>
+    request<{ username: string; token?: string }>("/auth/new-password", { method: "POST", body: JSON.stringify({ key, password }) }),
   getMe: () => request<UserInfo>("/auth/me"),
 
   // Coding agents
@@ -1085,14 +1164,22 @@ export const api = {
 
   // Users
   listUsers: () => request<UserEntry[]>("/users"),
-  createUser: (username: string, password: string, role: string, display_name?: string) =>
-    request("/users", {
-      method: "POST",
-      body: JSON.stringify({ username, password, role, display_name }),
-    }),
-  updateUser: (username: string, data: Partial<{ role: string; password: string; display_name: string }>) =>
+  /** Without a password one is made, and is in the answer. */
+  createUser: (user: { username: string; password?: string; role: string; display_name?: string; no_python?: boolean; simple_only?: boolean }) =>
+    request<{ username: string; role: string; display_name: string; password?: string }>("/users", { method: "POST", body: JSON.stringify(user) }),
+  getAccessLog: (limit: number) =>
+    request<{ id: number; user: string; action: string; resource: string; detail: string | null; timestamp: string }[]>(`/audit?access=true&limit=${limit}`),
+  updateUser: (username: string, data: Partial<{ role: string; password: string; display_name: string; no_python: boolean }>) =>
     request(`/users/${username}`, { method: "PUT", body: JSON.stringify(data) }),
   deleteUser: (username: string) => request(`/users/${username}`, { method: "DELETE" }),
+
+  // The tokens you make for programs
+  listTokens: () => request<{ id: string; name: string; created_at: string; expires_at: string }[]>("/auth/tokens"),
+  changePassword: (password: string, next: string) =>
+    request<{ status: string }>("/auth/password", { method: "PUT", body: JSON.stringify({ password, new: next }) }),
+  createToken: (name: string, days: number, password: string) =>
+    request<{ id: string; name: string; token: string }>("/auth/tokens", { method: "POST", body: JSON.stringify({ name, days, password }) }),
+  withdrawToken: (id: string) => request(`/auth/tokens/${id}`, { method: "DELETE" }),
 
   // Secrets
   listSecrets: () => request<SecretEntry[]>("/secrets"),
@@ -1214,6 +1301,8 @@ export const api = {
   getActiveStream: () => request<{ running: boolean; operation?: string | null; operation_label?: string | null; stream_name?: string | null; started_at?: number | null; total_events: number; finished: boolean; status?: string | null; duration_seconds?: number | null }>("/stream/active"),
   startStream: (name: string, force: boolean = false) =>
     request<{ status: string; stream_name: string }>(`/stream/${name}/start?force=${force}`, { method: "POST" }),
+  /** What a fix would change, file for file. Changes nothing. */
+  getLintFixes: () => request<{ files: { path: string; before: string; after: string }[] }>("/lint/fixes"),
   startLint: (fix: boolean = false) =>
     request<{ status: string; operation: string }>(`/lint/start?fix=${fix}`, { method: "POST" }),
   startContracts: () =>
@@ -1284,16 +1373,26 @@ export const api = {
   },
 
   // Query
-  runQuery: (sql: string, signal?: AbortSignal, extra?: { params?: QueryParams; limit?: number }) =>
+  runQuery: (sql: string, signal?: AbortSignal, extra?: { params?: QueryParams; limit?: number; remember?: boolean }) =>
     request<QueryResult>("/query", {
       method: "POST",
       body: JSON.stringify({
         sql,
         ...(extra?.params && Object.keys(extra.params).length ? { params: extra.params } : {}),
         ...(extra?.limit ? { limit: extra.limit } : {}),
+        ...(extra?.remember ? { remember: true } : {}),
       }),
       signal,
     }),
+  /** The answers saved in the simple view, by name. */
+  listAnswers: () => request<{ answers: { slug: string; title: string }[] }>("/simple/home?quick=true").then((home) => home.answers),
+  getQueryHistory: () => request<QueryStore>("/query/history"),
+  keepQueries: (queries: { sql: string; ts?: string; params?: QueryParams }[]) =>
+    request<QueryStore>("/query/history", { method: "POST", body: JSON.stringify({ queries }) }),
+  clearQueryHistory: () => request("/query/history", { method: "DELETE" }),
+  saveQuery: (name: string, sql: string, replace = false) =>
+    request<SavedQuery>("/query/saved", { method: "POST", body: JSON.stringify({ name, sql, replace }) }),
+  deleteSavedQuery: (name: string) => request(`/query/saved?name=${encodeURIComponent(name)}`, { method: "DELETE" }),
   explainQuery: (sql: string, params?: QueryParams) =>
     request<{ plan: Record<string, unknown>; raw: string }>("/query/explain", {
       method: "POST",
@@ -1324,16 +1423,23 @@ export const api = {
     // has read the blob (Firefox does this), so give it a moment.
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   },
-  formatSql: (sql: string) =>
-    request<{ formatted: string }>("/format-sql", { method: "POST", body: JSON.stringify({ sql }) }),
+  /** With `rules` only what breaks those is fixed. Writes nothing. */
+  formatSql: (sql: string, rules?: string[]) =>
+    request<{ formatted: string }>("/format-sql", { method: "POST", body: JSON.stringify({ sql, rules }) }),
   getSlowQueries: (limit: number = 50) =>
     request("/metrics/slow-queries?limit=" + limit),
 
   // Tables
   listTables: (schema: string | null = null) =>
     request<TableInfo[]>(`/tables${schema ? `?schema=${schema}` : ""}`),
+  /** How much is in each table: rows, columns, dates, vouchers, and when it was built. */
+  listTableContents: () => request<Record<string, any>[]>("/tables/contents"),
   describeTable: (schema: string, table: string) =>
     request<TableDescription>(`/tables/${schema}/${table}`),
+  aboutDropping: (schema: string, table: string) =>
+    request<{ is_view: boolean; built_by: string | null; keeps_history: boolean; loaded_by: string[]; read_by: string[] }>(`/tables/${schema}/${table}/drop`),
+  dropTable: (schema: string, table: string) =>
+    request<{ status: string; table: string }>(`/tables/${schema}/${table}`, { method: "DELETE" }),
   sampleTable: (schema: string, table: string, limit: number = 100) =>
     request<QueryResult>(`/tables/${schema}/${table}/sample?limit=${limit}`),
 
@@ -1365,6 +1471,13 @@ export const api = {
   getOverview: () => request("/overview"),
   // Home page: health tiles, attention queue, last-24h runs, layers.
   getHome: () => request<any>("/home"),
+  dismissAttention: (key: string, dismissed: boolean) =>
+    request<any>("/home/dismiss", { method: "POST", body: JSON.stringify({ key, dismissed }) }),
+  listBackups: () => request<BackupEntry[]>("/backups"),
+  takeBackup: () => request<BackupEntry>("/backup", { method: "POST", body: JSON.stringify({}) }),
+  getNightlyBackup: () => request<NightlyBackup>("/backup/nightly"),
+  setNightlyBackup: (body: { nightly: boolean; at: string; keep: number }) =>
+    request<NightlyBackup>("/backup/nightly", { method: "PUT", body: JSON.stringify(body) }),
   clearSampleProject: () => request("/project/clear-sample", { method: "POST" }),
 
   // Connector health
@@ -1372,16 +1485,22 @@ export const api = {
 
   // Scheduler
   getScheduler: () => request("/scheduler"),
+  getStarts: () => request("/scheduler/starts"),
+  /** What on a dashboard no schedule refreshes. */
+  getStandingStill: (id: string) =>
+    request<{ tables: { name: string; script: string | null }[]; reads: string[]; scheduler_runs: boolean }>(
+      `/dashboards/${encodeURIComponent(id)}/standing-still`,
+    ),
   getSchedulerHistory: (name: string, limit: number = 50) =>
     request(`/scheduler/history?name=${encodeURIComponent(name)}&limit=${limit}`),
 
   // Notebooks
   listNotebooks: () => request("/notebooks"),
   getNotebook: (name: string) => request(`/notebooks/open/${name}`),
-  saveNotebook: (name: string, notebook: unknown) =>
-    request(`/notebooks/save/${name}`, {
+  saveNotebook: (name: string, notebook: unknown, expectedHash?: string | null) =>
+    request<{ status: string; file_hash?: string }>(`/notebooks/save/${name}`, {
       method: "POST",
-      body: JSON.stringify({ notebook }),
+      body: JSON.stringify({ notebook, ...(expectedHash ? { expected_hash: expectedHash } : {}) }),
     }),
   createNotebook: (name: string, title: string = "") =>
     request(`/notebooks/create/${name}?title=${encodeURIComponent(title)}`, {
@@ -1395,15 +1514,15 @@ export const api = {
     }),
 
   // Import
-  previewFile: (file_path: string, target_schema: string, target_table: string) =>
+  previewFile: (file_path: string, target_schema: string, target_table: string, sheet?: string) =>
     request("/import/preview-file", {
       method: "POST",
-      body: JSON.stringify({ file_path, target_schema, target_table }),
+      body: JSON.stringify({ file_path, target_schema, target_table, sheet }),
     }),
-  importFile: (file_path: string, target_schema: string, target_table: string) =>
+  importFile: (file_path: string, target_schema: string, target_table: string, sheet?: string) =>
     request("/import/file", {
       method: "POST",
-      body: JSON.stringify({ file_path, target_schema, target_table }),
+      body: JSON.stringify({ file_path, target_schema, target_table, sheet }),
     }),
   testConnection: (connection_type: string, params: Record<string, unknown>) =>
     request("/import/test-connection", {
@@ -1434,6 +1553,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ connector_type, connection_name, config, tables, target_schema, schedule, replace }),
     }),
+  /** Only what changes. An answer with `status` "edited" saved nothing: the script has edits, and `change` holds them. */
+  editConnector: (connection_name: string, body: { config?: Record<string, unknown>; schedule?: string; overwrite?: boolean }) =>
+    request(`/connectors/${connection_name}`, { method: "PUT", body: JSON.stringify(body) }),
+  /** What would change in the script if it were written again. */
+  previewConnectorScript: (connection_name: string) =>
+    request(`/connectors/regenerate/${connection_name}?dry_run=true`, { method: "POST", body: "{}" }),
   regenerateConnector: (connection_name: string, config?: Record<string, unknown>) =>
     request(`/connectors/regenerate/${connection_name}`, {
       method: "POST",
@@ -1466,6 +1591,9 @@ export const api = {
     const qs = params.toString();
     return request(`/git/diff${qs ? "?" + qs : ""}`);
   },
+  getGitCommit: (hash: string) => request(`/git/commits/${encodeURIComponent(hash)}`),
+  gitUndo: (commit: string) =>
+    request<{ hash: string; message: string; files: string[] }>("/git/undo", { method: "POST", body: JSON.stringify({ commit }) }),
   getGitBranches: () => request("/git/branches"),
   getGitStash: () => request("/git/stash"),
   getGitRemote: () => request("/git/remote"),
@@ -1528,6 +1656,9 @@ export const api = {
 
   // Branch warehouses (a warehouse per git branch)
   getBranch: () => request("/branch"),
+  getBranchNumbers: () => request("/branch/numbers"),
+  setBranchWarehouses: (enabled: boolean) =>
+    request("/branch/own-warehouse", { method: "PUT", body: JSON.stringify({ enabled }) }),
   getBranchStatus: () => request("/branch/status"),
   buildBranch: (opts: { force?: boolean; prune?: boolean; plan?: boolean } = {}) =>
     request("/branch/build", { method: "POST", body: JSON.stringify(opts) }),
@@ -1559,6 +1690,8 @@ export const api = {
   // Model notebook view
   getModelNotebookView: (modelName: string) => request(`/models/${modelName}/notebook-view`),
   // Everything the editor workbench shows for the model defined in `path`.
+  /** What people see of these tables: dashboards, reports, answers, metrics and exports, also through the models made from them. */
+  getUsedBy: (tables: string[]) => request(`/used-by?${tables.map((t) => `table=${encodeURIComponent(t)}`).join("&")}`),
   getModelWorkbench: (path: string) => request(`/models/workbench?path=${encodeURIComponent(path)}`),
 
   // Run a Python model's function on the editor buffer; returns its first rows.
@@ -1623,12 +1756,16 @@ export const api = {
   ask: (
     question: string,
     history: { question: string; spec: Record<string, unknown> | null }[] = [],
-    options: { exploratory?: boolean; summarize?: boolean } = {},
+    options: { exploratory?: boolean; summarize?: boolean; conversation?: string } = {},
   ) =>
     request<Record<string, any>>("/ask", {
       method: "POST",
       body: JSON.stringify({ question, history, ...options }),
     }),
+  /** What this person asked in the last days: how each was answered, and not the numbers. */
+  getAskConversations: () =>
+    request<{ conversations: { id: string; at: string; turns: { question: string; answer: Record<string, any> }[] }[]; days: number }>("/ask/conversations"),
+  clearAskConversations: () => request("/ask/conversations", { method: "DELETE" }),
   acceptSuggestedMetric: (definition: Record<string, unknown>, path: string | null = null) =>
     request<{ path: string }>("/ask/accept-metric", {
       method: "POST",
@@ -1658,6 +1795,9 @@ export const api = {
 
   // Alerts
   getAlertHistory: (limit: number = 50) => request(`/alerts?limit=${limit}`),
+  getAlertSettings: () => request<AlertSettings>("/alerts/settings"),
+  saveAlertSettings: (settings: Partial<Omit<AlertSettings, "told" | "addresses">> & { slack_webhook_url?: string; webhook_url?: string }) =>
+    request<AlertSettings>("/alerts/settings", { method: "PUT", body: JSON.stringify(settings) }),
   testAlert: (channel: string, config: { slack_webhook_url?: string; webhook_url?: string }) =>
     request("/alerts/test", { method: "POST", body: JSON.stringify({ channel, ...config }) }),
 
@@ -1708,6 +1848,7 @@ export const api = {
   getAnomalyConfig: () => request("/anomalies/config"),
   updateAnomalyConfig: (config: { enabled?: boolean; lookback?: number; threshold?: number }) =>
     request("/anomalies/config", { method: "PUT", body: JSON.stringify(config) }),
+  getWatchedNumbers: () => request("/anomalies/watched"),
   getModelProfileHistory: (model: string, limit: number = 30) =>
     request(`/anomalies/${encodeURIComponent(model)}/history?limit=${limit}`),
 
@@ -1727,10 +1868,14 @@ export const api = {
   getRunSnapshots: (runId: string) => request(`/rewind/snapshots/${runId}`),
   getSnapshotSample: (runId: string, modelName: string, limit: number = 100) =>
     request(`/rewind/sample/${runId}/${modelName}?limit=${limit}`),
-  restoreSnapshot: (runId: string, modelName: string, cascade: boolean = true) =>
+  getHolds: () => request<Record<string, { held_at: string | null; held_by: string | null; reason: string }>>("/rewind/holds"),
+  releaseModel: (modelName: string) =>
+    request("/rewind/release", { method: "POST", body: JSON.stringify({ model_name: modelName }) }),
+  getModelBuilders: (modelName: string) => request<{ name: string; next_run: string | null }[]>(`/rewind/builders/${modelName}`),
+  restoreSnapshot: (runId: string, modelName: string, cascade: boolean = true, hold: boolean = true) =>
     request("/rewind/restore", {
       method: "POST",
-      body: JSON.stringify({ run_id: runId, model_name: modelName, cascade }),
+      body: JSON.stringify({ run_id: runId, model_name: modelName, cascade, hold }),
     }),
   getDownstreamModels: (modelName: string) => request(`/rewind/downstream/${modelName}`),
   runRewindGC: () => request("/rewind/gc", { method: "POST" }),
@@ -1765,7 +1910,8 @@ export const api = {
   updateDashboard: (id: string, updates: Record<string, unknown>) =>
     request(`/dashboards/${id}`, {
       method: "PUT",
-      body: JSON.stringify(updates),
+      // What the simple view keeps there is decided there: what this page knew of it may be old, and the server has it.
+      body: JSON.stringify(updates.settings ? { ...updates, settings: withoutSimple(updates.settings) } : updates),
     }),
   deleteDashboard: (id: string) =>
     request(`/dashboards/${id}`, { method: "DELETE" }),
@@ -1800,15 +1946,22 @@ export const api = {
 
   // Dashboard widget queries
   // `period` is the dashboard's period for widgets that follow one: last12, this_year, last_year, all or YYYY-MM.
-  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, draft?: Record<string, unknown>): Promise<WidgetQueryResult> =>
+  /** The query behind a widget, and the files of the models it reads. */
+  widgetSource: (dashboardId: string, widgetId: string): Promise<{ sql: string; models: { name: string; file: string | null }[] }> => request(`/dashboards/${dashboardId}/widgets/${widgetId}/source`),
+  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, draft?: Record<string, unknown>, { click, drill }: { click?: Pressed[]; drill?: { column: string; value: unknown }[] } = {}): Promise<WidgetQueryResult> =>
     request(`/dashboards/${dashboardId}/widgets/${widgetId}/query`, {
       method: "POST",
-      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(draft ? { draft } : {}) }),
+      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(draft ? { draft } : {}), ...(click ? { click } : {}), ...(drill ? { drill } : {}) }),
     }),
-  queryDashboardBatch: (dashboardId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, { widgets, fresh }: { widgets?: string[]; fresh?: boolean } = {}) =>
+  drillChoices: (sql_query: string, parameters: Record<string, unknown> = {}) =>
+    request<{ columns: { column: string; type: string; timed: boolean }[]; problem?: string }>("/dashboards/drill-choices", {
+      method: "POST",
+      body: JSON.stringify({ sql_query, parameters }),
+    }),
+  queryDashboardBatch: (dashboardId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, { widgets, fresh, click }: { widgets?: string[]; fresh?: boolean; click?: Pressed[] } = {}) =>
     request<{ results: Record<string, WidgetQueryResult> }>(`/dashboards/${dashboardId}/query-batch`, {
       method: "POST",
-      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(widgets ? { widgets } : {}), ...(fresh ? { fresh } : {}) }),
+      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(widgets ? { widgets } : {}), ...(fresh ? { fresh } : {}), ...(click ? { click } : {}) }),
     }),
   clearDashboardCache: (dashboardId: string) =>
     request(`/dashboards/${dashboardId}/cache`, { method: "DELETE" }),
@@ -1864,6 +2017,9 @@ export const api = {
   listJobs: () => request<OrchestrationJob[]>("/jobs"),
   getJob: (name: string) =>
     request<OrchestrationJob & { plan: JobPlan }>(`/jobs/${encodeURIComponent(name)}`),
+  /** What a job with these targets would run now, before it is saved. */
+  planJob: (data: { targets: string[]; resolve?: string; exclude?: string[] }) =>
+    request<JobPlan>("/jobs/plan", { method: "POST", body: JSON.stringify(data), retryable: true }),
   getJobPlan: (name: string) =>
     request<JobPlan>(`/jobs/${encodeURIComponent(name)}/plan`),
   runJob: (name: string) =>
@@ -1960,6 +2116,10 @@ export const api = {
       `/prs/${encodeURIComponent(id)}/merge`,
       { method: "POST", body: JSON.stringify({ user }) },
     ),
+  undoMerge: (id: string, user: string = "local") =>
+    request<{ commit: string; base_ref: string }>(`/prs/${encodeURIComponent(id)}/undo`, { method: "POST", body: JSON.stringify({ user }) }),
+  keepAiReview: (id: string, text: string, author: string) =>
+    request<PRComment[]>(`/prs/${encodeURIComponent(id)}/ai-review`, { method: "POST", body: JSON.stringify({ text, author }) }),
   getPrReviewPrompt: async (id: string): Promise<string> => {
     // Plain-text endpoint — bypass the JSON wrapper
     const res = await signedFetch(`/prs/${encodeURIComponent(id)}/review-prompt`);
@@ -1967,7 +2127,7 @@ export const api = {
     return await res.text();
   },
   getPrDiff: (id: string) =>
-    request<{ files: string[]; base_ref: string; head_ref: string }>(
+    request<{ files: string[]; changes: any[]; base_ref: string; head_ref: string }>(
       `/prs/${encodeURIComponent(id)}/diff`,
     ),
   getPrLineageImpact: (id: string) =>
@@ -1996,6 +2156,14 @@ export const api = {
     request<{ memory_limit: string; threads: number | null }>("/config/database"),
   updateDatabaseConfig: (body: { memory_limit?: string | null; threads?: number | null }) =>
     request<{ status: string }>("/config/database", { method: "PUT", body: JSON.stringify(body) }),
+
+  // The currency of the project's amounts: `set` in project.yml, or read from the accounts.
+  getCurrency: () => request<{ set: string | null; used: string | null }>("/config/currency"),
+  updateCurrency: (currency: string) =>
+    request<{ set: string | null; used: string | null }>("/config/currency", { method: "PUT", body: JSON.stringify({ currency }) }),
+
+  getRunning: () => request<RunningItem[]>("/running"),
+  stopRunning: (id: string) => request<{ status: string }>(`/running/${encodeURIComponent(id)}/stop`, { method: "POST" }),
 
   // Resources
   getResources: () => request<ResourceSnapshot>("/resources"),

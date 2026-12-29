@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import re
 import shutil
 import tempfile
@@ -23,9 +24,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger("havn.exports")
+
 PREVIEW_ROWS = 20
 PREVIEW_COLUMNS = 40
 PREVIEW_FILES = 20
+MAX_ABOVE = 30
 PREVIEW_TIMEOUT = 120.0
 MAX_CELL = 200
 MAX_OUTPUT = 4000
@@ -56,6 +60,20 @@ def check_script(source: str) -> None:
         ast.parse(source)
     except SyntaxError as e:
         raise ExportError(f"The script is not valid Python: {e.msg} (line {e.lineno})") from e
+
+
+def company_name(project_dir: Path | None) -> str:
+    """Whose numbers an export is of: what its script is given as ``company``."""
+    from havn.config import load_project
+    from havn.engine.wizard.flows.new_report import report_company
+
+    if project_dir is None:
+        return ""
+    try:
+        return report_company(Path(project_dir), load_project(Path(project_dir)).name)
+    except Exception as e:  # noqa: BLE001 - a name is no reason to stop an export
+        logger.info("The company of an export is not known: %s", type(e).__name__)
+        return Path(project_dir).name
 
 
 def script_path(project_dir: Path, name: str) -> Path:
@@ -110,7 +128,7 @@ def preview(conn, path: Path, source: str | None = None, *, run_as=None, project
     source = read_project_text(path) if source is None else source
     check_script(source)
     project_dir = Path(project_dir).resolve()
-    viewer = governed_viewer(conn, run_as, project_dir) or apart_viewer(run_as)
+    viewer = governed_viewer(conn, run_as, project_dir, page=True) or apart_viewer(run_as)
     scratch = Path(tempfile.mkdtemp(prefix="havn-preview-")).resolve()
     out = scratch / "output" / Path(path).stem
     try:
@@ -247,14 +265,28 @@ def _table(path: Path) -> dict:
 
     sheets = read_sheets(path)
     first = sheets[0]
-    rows = first.rows
+    above, rows = _over(first)
     columns = [str(c) if c is not None else "" for c in rows[0]][:PREVIEW_COLUMNS] if rows else []
     body = [[_shown(v) for v in (list(r) + [None] * len(columns))[:len(columns)]] for r in rows[1:PREVIEW_ROWS + 1]]
-    out: dict[str, Any] = {"columns": columns, "rows": body, "row_count": max(len(rows) - 1, 0)}
+    out: dict[str, Any] = {"columns": columns, "rows": body, "row_count": max(len(rows) - 1, 0), **({"above": above} if above else {})}
     if len(sheets) > 1:
-        out["sheets"] = [{"name": s.sheet, "row_count": max(len(s.rows) - 1, 0)} for s in sheets]
+        out["sheets"] = [{"name": s.sheet, "row_count": max(len(_over(s)[1]) - 1, 0)} for s in sheets]
         out["sheet"] = first.sheet
     return out
+
+
+def _over(sheet) -> tuple[list[str], list]:
+    """The lines of text over a table, such as whose numbers they are, and the table under the empty row after them."""
+    rows, numbers = sheet.rows, sheet.numbers
+    lines: list[str] = []
+    for i, row in enumerate(rows[:MAX_ABOVE]):
+        if lines and numbers[i] > numbers[i - 1] + 1:
+            return lines, rows[i:]
+        filled = [c for c in row if c not in (None, "")]
+        if len(filled) != 1 or not isinstance(filled[0], str):
+            break
+        lines.append(filled[0][:MAX_CELL])
+    return [], rows
 
 
 def _parquet(path: Path) -> dict:

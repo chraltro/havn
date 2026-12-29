@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { s } from "./styles";
-import { parseIntervalSchedule, detectFieldMode, buildField, WEEKDAY_NAMES, MONTH_NAMES, MONTH_SHORT, WEEKDAY_SHORT } from "./cron";
+import { afterWhich, parseIntervalSchedule, detectFieldMode, buildField, WEEKDAY_NAMES, MONTH_NAMES, MONTH_SHORT, WEEKDAY_SHORT } from "./cron";
 
 const COMMON_PRESETS = [
   { label: "Every minute",                          cron: "* * * * *" },
@@ -11,10 +11,10 @@ const COMMON_PRESETS = [
   { label: "Every 2 hours",                         cron: "0 */2 * * *" },
   { label: "Every 6 hours",                         cron: "0 */6 * * *" },
   { label: "Every day at midnight",                 cron: "0 0 * * *" },
-  { label: "Every day at 6:00 AM",                  cron: "0 6 * * *" },
-  { label: "Every weekday at 9:00 AM (Mon–Fri)",    cron: "0 9 * * 1-5" },
-  { label: "Every Monday at 9:00 AM",               cron: "0 9 * * 1" },
-  { label: "Every Friday at 5:00 PM",               cron: "0 17 * * 5" },
+  { label: "Every day at 06:00",                  cron: "0 6 * * *" },
+  { label: "Every weekday at 09:00 (Mon–Fri)",    cron: "0 9 * * 1-5" },
+  { label: "Every Monday at 09:00",               cron: "0 9 * * 1" },
+  { label: "Every Friday at 17:00",               cron: "0 17 * * 5" },
   { label: "Every Saturday at midnight",            cron: "0 0 * * 6" },
   { label: "1st of every month at midnight",        cron: "0 0 1 * *" },
   { label: "15th of every month at midnight",       cron: "0 0 15 * *" },
@@ -54,6 +54,30 @@ export function CommonTab({ parts, setParts }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/* After another job --------------------------------------------------- */
+export function AfterTab({ jobs, afterExpr, setAfterExpr }) {
+  const now = afterWhich(afterExpr) || "";
+  return (
+    <div style={{ padding: "12px 4px" }}>
+      <div style={{ fontSize: 12, color: "var(--havn-text-dim)", marginBottom: 10 }}>
+        Start this job when another one has succeeded, whoever started that one. A run that failed starts nothing.
+      </div>
+      {jobs.length === 0 ? (
+        <div style={{ fontSize: 13 }}>There is no other job yet.</div>
+      ) : (
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+          After
+          <select value={now} onChange={(e) => setAfterExpr(e.target.value ? `after ${e.target.value}` : "")} style={{ ...s.input, width: 280 }}>
+            <option value="">Choose a job</option>
+            {now && !jobs.includes(now) && <option value={now}>{now}</option>}
+            {jobs.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+      )}
     </div>
   );
 }

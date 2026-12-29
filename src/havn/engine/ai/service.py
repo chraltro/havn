@@ -41,7 +41,7 @@ def call_server(project_dir: Path, method: str, path: str, body: dict | None = N
     req = urllib.request.Request(
         base + path,
         data=json.dumps(body).encode("utf-8") if body is not None else None,
-        headers=server_client.headers(),
+        headers=server_client.headers(project_dir),
         method=method,
     )
     try:

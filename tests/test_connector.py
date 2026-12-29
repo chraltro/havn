@@ -583,6 +583,46 @@ def test_setup_connector_csv(tmp_path):
     assert "sync-test_csv" in yml["streams"]
 
 
+def test_a_sync_stream_builds_only_what_reads_the_loaded_table(tmp_path, monkeypatch):
+    from havn.config import load_project
+    from havn.engine.stream_runner import run_stream
+
+    project_dir = _scaffold_project(tmp_path)
+    (project_dir / "data").mkdir()
+    (project_dir / "data" / "staff.csv").write_text("id,name\n1,Alice\n")
+    # The path is from the project's folder, wherever havn is started.
+    monkeypatch.chdir(tmp_path)
+    answer = setup_connector(project_dir, "csv", "hr", {"path": "data/staff.csv"}, schedule="30 5 * * *")
+    assert answer["status"] == "success", answer
+    stream = yaml.safe_load((project_dir / "project.yml").read_text())["streams"]["sync-hr"]
+    assert stream["steps"][1] == {"transform": ["source:landing.staff+"]}
+
+    config = load_project(project_dir)
+    assert run_stream(config, project_dir, "sync-hr").ok, "nothing reads it yet, which is no failure"
+    for name, sql in {"bronze/staff": "SELECT * FROM landing.staff", "silver/names": "SELECT name FROM bronze.staff",
+                      "bronze/other": "SELECT 1 AS n"}.items():
+        path = project_dir / "transform" / f"{name}.sql"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(sql + "\n")
+    assert run_stream(config, project_dir, "sync-hr").ok
+    conn = duckdb.connect(str(project_dir / "warehouse.duckdb"), read_only=True)
+    built = conn.execute("SELECT table_schema || '.' || table_name FROM information_schema.tables "
+                         "WHERE table_schema IN ('bronze', 'silver')").fetchall()
+    conn.close()
+    assert sorted(built) == [("bronze.staff",), ("silver.names",)]
+
+
+@pytest.mark.parametrize("given, kept", [(None, "0 6 * * *"), ("", None), ("5 4 * * *", "5 4 * * *")])
+def test_an_empty_schedule_is_none_and_not_the_connectors_own(tmp_path, monkeypatch, given, kept):
+    from havn.connectors.csv_file import CSVConnector
+
+    monkeypatch.setattr(CSVConnector, "default_schedule", "0 6 * * *")
+    project_dir = _scaffold_project(tmp_path)
+    (project_dir / "a.csv").write_text("id\n1\n")
+    assert setup_connector(project_dir, "csv", "a", {"path": "a.csv"}, schedule=given)["schedule"] == kept
+    assert yaml.safe_load((project_dir / "project.yml").read_text())["streams"]["sync-a"]["schedule"] == kept
+
+
 def test_setup_connector_webhook(tmp_path):
     """setup_connector should work for webhook (no external service needed)."""
     project_dir = _scaffold_project(tmp_path)

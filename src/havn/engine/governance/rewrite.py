@@ -41,6 +41,7 @@ import sqlglot
 from sqlglot import exp
 
 from havn.engine.masking_rewriter import MaskedColumnAccessError
+from havn.engine.sign_in_tables import SignInTableError, without_secrets
 
 from .catalog import (
     INTERNAL_SCHEMA,
@@ -121,6 +122,29 @@ class GovernedQuery:
     masking_rewritten: bool = False
     #: The query reads a table that a row policy filters for this viewer.
     filtered: bool = False
+    #: The query as it was asked, every table with its schema; empty when nothing in it is masked.
+    asked: str = ""
+
+    def hidden(self, columns: list[str], conn) -> dict[str, str]:
+        """``{result column: method}`` of the columns made from something this viewer sees masked."""
+        if not self.masks:
+            return {}
+        from .lineage import load_model_lineage, trace_columns, with_inlined
+        from havn.engine.sql_analysis import fetch_column_catalog
+
+        by_column = {(f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower()): p["method"] for p in self.masks}
+        by_name = {column: method for (_, column), method in by_column.items()}
+        try:
+            record = trace_columns(self.asked, with_inlined(fetch_column_catalog(conn), load_model_lineage(conn)))
+        except Exception as e:  # noqa: BLE001 - a sign beside the result, not the mask itself
+            logger.debug("Masked columns not named: %s", e)
+            record = None
+        made = list(record["columns"].values()) if record and record["traced"] else []
+        if len(made) != len(columns):
+            return {c: by_name[c.lower()] for c in columns if c.lower() in by_name}
+        found = {c: next((by_column[s] for s in map(tuple, entry["sources"]) if s in by_column), None)
+                 for c, entry in zip(columns, made)}
+        return {c: method for c, method in found.items() if method}
 
     @property
     def needs_post_mask(self) -> bool:
@@ -148,7 +172,7 @@ def viewer_policies(
     project_dir: Path | None = None,
 ) -> ViewerPolicies:
     v = viewer_from_user(viewer)
-    return get_snapshot(conn, project_dir, simple_view=v.simple_view).for_viewer(v)
+    return get_snapshot(conn, project_dir, simple_view=v.simple_view, on_page=v.on_page).for_viewer(v)
 
 
 def is_governed(conn, viewer, project_dir: Path | None = None) -> bool:
@@ -380,8 +404,10 @@ def spell_out_listings(body: str) -> str:
     word as the database reads it, so that a text or a name with such words in it is left alone
     and a comment between them changes nothing.
     """
+    from havn.engine.sql_safety import duckdb_tokens
+
     try:
-        tokens = duckdb.tokenize(body)
+        tokens = duckdb_tokens(body)
     except Exception:
         return body
     words: list[tuple[int, str]] = []  # where each word or sign starts, and what it is
@@ -718,6 +744,12 @@ def govern_query(
     statement API); read-only surfaces validate read-only-ness separately.
     """
     v = viewer_from_user(viewer)
+    if v.sees_internal:
+        prefix, body = split_explain(sql)
+        try:
+            sql = prefix + without_secrets(conn, body)
+        except SignInTableError as e:
+            _refuse(str(e))
     vp = viewer_policies(conn, v, project_dir)
     if vp.unrestricted:
         return GovernedQuery(sql=sql, viewer=v)
@@ -743,7 +775,7 @@ def govern_query(
         _check_types(tree, vp)
         if not isinstance(tree, exp.Command):
             verify_plan(conn, body, None, vp, catalog, params)
-        return GovernedQuery(sql=sql, viewer=v, masks=vp.masks)
+        return GovernedQuery(sql=sql, viewer=v, masks=vp.masks, asked=body)
     _check_types(tree, vp)
     if isinstance(tree, (exp.Describe, exp.Show)):
         return GovernedQuery(sql=sql, viewer=v)
@@ -807,6 +839,7 @@ def govern_query(
         masks=masks,
         masking_rewritten=bool(masks),
         filtered=filtered,
+        asked=canonical if masks else "",
     )
 
 

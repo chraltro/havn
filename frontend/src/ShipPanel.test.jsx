@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 
 const listPrs = vi.fn();
 const getPrReview = vi.fn();
@@ -11,6 +11,10 @@ const requestPrChanges = vi.fn();
 const updatePr = vi.fn();
 const getGitStatus = vi.fn();
 const initGit = vi.fn();
+const getPrDiff = vi.fn();
+const addPrComment = vi.fn();
+const undoMerge = vi.fn();
+const closePr = vi.fn();
 
 vi.mock("./api", () => ({
   api: {
@@ -26,9 +30,14 @@ vi.mock("./api", () => ({
     listDeploys: () => Promise.resolve([]),
     getGitStatus: (...a) => getGitStatus(...a),
     initGit: (...a) => initGit(...a),
+    getPrDiff: (...a) => getPrDiff(...a),
+    addPrComment: (...a) => addPrComment(...a),
+    undoMerge: (...a) => undoMerge(...a),
+    closePr: (...a) => closePr(...a),
+    getPrReviewPrompt: () => Promise.resolve("Read this change"),
   },
 }));
-vi.mock("./AuthContext", () => ({ useAuth: () => ({ currentUser: { username: "ingrid" } }) }));
+vi.mock("./AuthContext", () => ({ useAuth: () => ({ currentUser: { username: "ingrid" } }), useCan: () => () => true }));
 
 const { default: ShipPanel, layoutColumns, fmtMetric } = await import("./ShipPanel");
 
@@ -111,6 +120,74 @@ describe("ShipPanel", () => {
     expect(screen.getByText(/1 table differs, 1 unchanged/)).toBeTruthy();
     expect(screen.getByText("Waiting on: approved")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Merge into main" }).disabled).toBe(true);
+  });
+
+  const CHANGES = [{ path: "transform/gold/revenue.sql", status: "M", added: 1, removed: 1, patch: "@@ -4,2 +4,2 @@\n SELECT\n-  gross\n+  net\n" }];
+
+  it("shows the lines of every file with the comments at them, and takes a new one", async () => {
+    getPrDiff.mockResolvedValue({ files: ["transform/gold/revenue.sql"], changes: CHANGES });
+    getPrReview.mockResolvedValue(review({ pr: { ...PR, comments: [
+      { id: "c1", author: "Claude via kari", body: "Net of what?", comment_type: "ai_review", file: "transform/gold/revenue.sql", line: 5, commit: "abc1234" },
+      { id: "c2", author: "kari", body: "Older remark", comment_type: "human", file: "transform/gold/revenue.sql", line: 5, commit: "0000000" },
+      { id: "c3", author: "kari", body: "Fine as a whole", comment_type: "human" },
+    ] } }));
+    let finish;
+    addPrComment.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    renderShip();
+
+    expect((await screen.findByText("Net of what?")).closest("td").colSpan).toBe(4);
+    expect(screen.getByText("line 5, in an earlier version")).toBeTruthy();
+    expect(screen.getByText("Comments (1)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Comment on line 5" }));
+    fireEvent.change(screen.getByLabelText("Comment on line 5", { selector: "textarea" }), { target: { value: "Add a test" } });
+    const post = screen.getAllByRole("button", { name: "Post comment" })[0];
+    fireEvent.click(post);
+    fireEvent.click(post);
+    expect(addPrComment).toHaveBeenCalledTimes(1);
+    expect(addPrComment).toHaveBeenCalledWith("pr-1", { body: "Add a test", file: "transform/gold/revenue.sql", line: 5, author: "ingrid" });
+    await act(async () => { finish({}); });
+    expect(screen.queryByLabelText("Comment on line 5", { selector: "textarea" })).toBeNull();
+  });
+
+  it("says the lines could not be loaded instead of that nothing changed", async () => {
+    getPrDiff.mockRejectedValueOnce(new Error("git diff failed")).mockResolvedValue({ files: [], changes: [] });
+    renderShip();
+    expect((await screen.findByText(/Could not load changed files: git diff failed/))).toBeTruthy();
+    expect(screen.queryByText("No file changes between the branches.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No file changes between the branches.")).toBeTruthy();
+  });
+
+  it("undoes a merge once confirmed, and says afterwards that it is undone", async () => {
+    const pr = { ...PR, status: "merged", merged_by: "kari", merge_commit: "1234567890" };
+    getPrReview.mockResolvedValueOnce(review({ pr })).mockResolvedValue(review({ pr: { ...pr, undone_by: "ingrid", undo_commit: "fedcba9876" } }));
+    undoMerge.mockResolvedValue({ commit: "fedcba9876", base_ref: "main" });
+    const { showConfirm } = renderShip();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo merge" }));
+    await waitFor(() => expect(undoMerge).toHaveBeenCalledWith("pr-1", "ingrid"));
+    expect(showConfirm.mock.calls[0][0]).toBe("Undo merge");
+    expect(await screen.findByText(/Undone by ingrid/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo merge" })).toBeNull();
+  });
+
+  it("closes a change, and asks the agent to read one", async () => {
+    closePr.mockResolvedValue({});
+    const asked = vi.fn();
+    window.addEventListener("havn-agent-send", asked);
+    renderShip();
+    fireEvent.click(await screen.findByRole("button", { name: "AI review" }));
+    await waitFor(() => expect(asked.mock.calls[0]?.[0].detail).toMatchObject({ prompt: "Read this change", prId: "pr-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close without merging" }));
+    await waitFor(() => expect(closePr).toHaveBeenCalledWith("pr-1", "ingrid"));
+    window.removeEventListener("havn-agent-send", asked);
+  });
+
+  it("opens the change another page points at", async () => {
+    renderShip();
+    await screen.findByRole("heading", { name: "Net revenue" });
+    act(() => { window.dispatchEvent(new CustomEvent("havn-subtab", { detail: { tab: "Ship", subTab: "pr-9" } })); });
+    await waitFor(() => expect(getPrReview).toHaveBeenCalledWith("pr-9"));
   });
 
   it("approves as the signed-in user", async () => {

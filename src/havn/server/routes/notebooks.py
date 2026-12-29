@@ -17,6 +17,7 @@ _MODEL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*
 def _is_safe_model_name(name: str) -> bool:
     return bool(name) and len(name) <= 200 and bool(_MODEL_NAME_RE.match(name))
 
+from havn.server.routes.files import _file_hash
 from havn.server.deps import (
     DbConn,
     DbConnReadOnlyOptional,
@@ -72,6 +73,8 @@ def _resolve_notebook(project_dir: Path, name: str) -> Path:
 
 class SaveNotebookRequest(BaseModel):
     notebook: dict
+    # The file_hash of the version that was opened. Without it the save always writes.
+    expected_hash: str | None = None
 
 
 class NotebookRunCellRequest(BaseModel):
@@ -162,7 +165,7 @@ def get_notebook(request: Request, name: str, conn: DbConnReadOnlyOptional = Non
     nb = load_notebook(nb_path)
     if conn is not None and _is_governed(user, conn):
         nb = strip_notebook_outputs(nb)
-    return nb
+    return {**nb, "file_hash": _file_hash(read_project_text(nb_path))}
 
 
 def strip_notebook_outputs(nb: dict) -> dict:
@@ -190,8 +193,10 @@ def save_notebook_endpoint(
     from havn.engine.notebook import save_notebook
 
     nb_path = _resolve_notebook(_get_project_dir(), name)
-    save_notebook(nb_path, req.notebook)
-    return {"status": "saved", "name": name}
+    if req.expected_hash and nb_path.exists() and _file_hash(read_project_text(nb_path)) != req.expected_hash:
+        raise HTTPException(409, "The notebook changed on disk after it was opened.")
+    save_notebook(nb_path, {k: v for k, v in req.notebook.items() if k != "file_hash"})
+    return {"status": "saved", "name": name, "file_hash": _file_hash(read_project_text(nb_path))}
 
 
 @router.post("/api/notebooks/create/{name}")

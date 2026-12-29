@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from havn.server.deps import _get_db_path, _get_project_dir, _require_permission
 
@@ -62,12 +62,11 @@ def create_backup_endpoint(request: Request, req: BackupRequest) -> dict:
     """
     _require_permission(request, "write")
 
-    from havn.engine.backup import BackupError, create_backup
-    from havn.server.deps import _get_config, _get_write_queue, background_write_cursor
+    from havn.engine.backup import BackupError
+    from havn.server import nightly_backup
 
-    if _get_config().database.backend != "duckdb":
+    if not nightly_backup.supported():
         raise HTTPException(400, "Backups are only supported on the 'duckdb' backend")
-    project_dir = _get_project_dir()
     db_path = _get_db_path()
     if req.db_path is not None and Path(req.db_path).resolve() != db_path.resolve():
         raise HTTPException(
@@ -76,22 +75,51 @@ def create_backup_endpoint(request: Request, req: BackupRequest) -> dict:
     if not db_path.exists():
         raise HTTPException(400, f"Database not found: {db_path}")
 
-    _get_write_queue()
     try:
-        # Holding this keeps the periodic FORCE CHECKPOINT out. It would wait
-        # for the backup's transaction, and block every other write meanwhile.
-        with background_write_cursor() as cur:
-            if cur is None:
-                raise HTTPException(503, "The warehouse connection was just closed. Try again.")
-            entry = create_backup(
-                project_dir, db_path,
-                verify=req.verify,
-                note=req.note,
-                conn=cur,
-            )
-        return _public_entry(entry)
+        return _public_entry(nightly_backup.take(note=req.note, verify=req.verify))
     except BackupError as e:
         raise HTTPException(400, str(e))
+
+
+class NightlySettings(BaseModel):
+    nightly: bool
+    at: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    keep: int = Field(ge=1, le=365)
+
+
+@router.get("/api/backup/nightly")
+def nightly_status(request: Request) -> dict:
+    """The nightly backup: on or off, when, how many are kept, and why the last one was skipped."""
+    _require_permission(request, "read")
+    from havn.server import nightly_backup
+
+    return nightly_backup.status()
+
+
+@router.put("/api/backup/nightly")
+def set_nightly(request: Request, body: NightlySettings) -> dict:
+    """Change the nightly backup, in ``backup:`` in project.yml. Administrators."""
+    user = _require_permission(request, "manage_users")
+    if user.get("agent"):
+        raise HTTPException(403, "An administrator changes this")
+    from havn import yamlio
+    from havn.server import nightly_backup
+    from havn.server.deps import _clear_config_cache, log_audit_shared
+
+    try:
+        with yamlio.edit_yaml(_get_project_dir() / "project.yml") as raw:
+            section = yamlio.ensure_map(raw, "backup")
+            for name, value in body.model_dump().items():
+                yamlio.set_value(section, name, value)
+    except yamlio.YamlLoadError as e:
+        raise HTTPException(400, f"project.yml cannot be read, so nothing was changed: {e}")
+    _clear_config_cache()
+    log_audit_shared(
+        user=user["username"], action="config_change", resource="backup",
+        detail=f"nightly at {body.at}, {body.keep} kept" if body.nightly else "nightly off",
+        ip_address=request.client.host if request.client else None,
+    )
+    return nightly_backup.status()
 
 
 @router.get("/api/backups")

@@ -144,7 +144,9 @@ def clean_proposal(raw: dict, offered: dict[str, dict], max_new: int, present: d
     becomes the one havn would pick, and what is over the limits is cut: a
     question too many is kept as a suggestion to ask later. ``present`` are the
     tiles of a dashboard that is being changed: one of those comes back as
-    ``{"tile": id, ...}`` with what was said of it, for the caller to check.
+    ``{"tile": id, ...}`` with what was said of it, for the caller to check. A
+    number that takes the place of one of those has its id in ``instead``. One
+    that another answer says in another way has that one's id in ``or``.
     """
     items: list[dict] = []
     ideas: list[str] = []
@@ -163,20 +165,23 @@ def clean_proposal(raw: dict, offered: dict[str, dict], max_new: int, present: d
                               "size": size, "rows": rows, "look": look})
             continue
         size = size if size in SIZES else None
+        took = tile.get("instead_of")
+        took = {"instead": took, "own_title": _line(tile.get("title"), MAX_TITLE)} if took in (present or {}) else {}
         new = [i for i in items if "tile" not in i]
         if isinstance(item_id, str) and item_id in offered and not (question and unfit(offered[item_id], tile)):
             known = offered[item_id]
             step = step if step in known["steps"][1:] else None
             if len(new) < MAX_PROPOSED and not any(i["id"] == item_id and i["step"] == step for i in new):
                 items.append({"id": item_id, "form": form if form in known["forms"] else known["form"], "asked_form": form, "step": step,
-                              "size": size, "rows": rows, "look": look})
+                              "size": size, "rows": rows, "look": look, **took,
+                              **({"or": other} if (other := tile.get("or")) in offered and other != item_id else {})})
         elif question and not any(i.get("question") == question for i in new):
             if len(new) >= MAX_PROPOSED or sum("question" in i for i in new) >= max_new:
                 ideas.append(question[:MAX_SUGGESTION])
                 continue
             items.append({**new_item(question, names, tile.get("name"), tile.get("title")),
                           "form": form if form in FORMS else None, "step": step if step in STEPS else None, "size": size,
-                          "rows": rows, "look": look})
+                          "rows": rows, "look": look, **took})
     return {"title": _line(raw.get("title"), MAX_TITLE), "items": items, "suggestions": ideas[:MAX_SUGGESTIONS],
             "note": _line(raw.get("note"), MAX_NOTE)}
 

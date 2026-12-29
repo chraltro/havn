@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -20,6 +20,7 @@ from havn.engine.git import (
     is_dirty,
     is_git_repo,
     last_commit_hash,
+    signed_by,
 )
 
 from .lifecycle import _same_person, get_pr, pr_head_sha, project_prefix, same_code
@@ -77,9 +78,11 @@ def stale_approval_message(pr: PullRequest, stale: list[str]) -> str:
 # files (the `havn serve` lockfile, PR build and deploy worktrees), which exist whenever
 # the web UI is running and are never committed.
 MERGE_IGNORED_PATHS = (
-    ".havn/prs/", ".havn/serve.json", ".havn/pr-build/", ".havn/deploy/",
+    ".havn/prs/", ".havn/serve.json", ".havn/serve.key", ".havn/pr-build/", ".havn/deploy/",
     # Branch warehouses and their records (engine/branches.py): data, never code.
     ".havn/branches/",
+    # The copy of the tables a merge takes first.
+    "_snapshots/",
     # The server adds missing lines to it (engine/local_state.py).
     ".havn/.gitignore",
 )
@@ -174,7 +177,7 @@ def can_merge(project_dir: Path, pr: PullRequest) -> dict:
 
 
 @contextmanager
-def _records_aside(project_dir: Path) -> Iterator[None]:
+def records_aside(project_dir: Path) -> Iterator[None]:
     """Take pull request records that are not committed out of git's way, and put them back.
 
     They are written by every comment and approval, so there is almost always
@@ -208,18 +211,27 @@ def _records_aside(project_dir: Path) -> Iterator[None]:
         shutil.rmtree(aside, ignore_errors=True)
 
 
-def _merge_and_return(project_dir: Path, pr: PullRequest, head_sha: str) -> dict:
-    """Merge the approved commit into the base branch, and go back to the branch that was checked out.
-
-    ``{merge_commit}`` or ``{error}``.
-    """
+def _on_base_branch(project_dir: Path, pr: PullRequest, work: Callable[[], dict]) -> dict:
+    """Do ``work`` with the base branch checked out, and go back to the one that was. What it gives, or ``{error}``."""
     original_branch = current_branch(project_dir)
     checkout = git_checkout_branch(project_dir, pr.base_ref)
     if not checkout.get("success"):
         return {"error": f"Could not checkout {pr.base_ref}: {checkout.get('error', '')}"}
     try:
+        return work()
+    finally:
+        if original_branch and original_branch != pr.base_ref:
+            back = git_checkout_branch(project_dir, original_branch)
+            if not back.get("success"):
+                logger.warning("Could not go back to %s after the merge: %s", original_branch, back.get("error"))
+
+
+def _merge_and_return(project_dir: Path, pr: PullRequest, head_sha: str, author: str | None) -> dict:
+    """Merge the approved commit into the base branch, in the name of ``author``. ``{merge_commit}`` or ``{error}``."""
+    def merge() -> dict:
         merge_res = _run_git(
             project_dir,
+            *signed_by(project_dir, author),
             "merge",
             "--no-ff",
             "-m",
@@ -238,11 +250,8 @@ def _merge_and_return(project_dir: Path, pr: PullRequest, head_sha: str) -> dict
                 _run_git(project_dir, "merge", "--abort")
             return {"error": merge_res.stderr.strip() or "git merge failed"}
         return {"merge_commit": last_commit_hash(project_dir)}
-    finally:
-        if original_branch and original_branch != pr.base_ref:
-            back = git_checkout_branch(project_dir, original_branch)
-            if not back.get("success"):
-                logger.warning("Could not go back to %s after the merge: %s", original_branch, back.get("error"))
+
+    return _on_base_branch(project_dir, pr, merge)
 
 
 def merge_pr(
@@ -250,8 +259,11 @@ def merge_pr(
     pr_id: str,
     user: str,
     conn: duckdb.DuckDBPyConnection,
+    author: str | None = None,
 ) -> dict:
     """Merge the PR into its base branch with a pre-merge version snapshot.
+
+    ``author`` is the name the merge commit gets: the signed-in person's.
 
     Refuses to merge if:
     - PR is not open
@@ -308,8 +320,8 @@ def merge_pr(
     except Exception as e:
         logger.debug("Pre-merge snapshot skipped: %s", e)
 
-    with _records_aside(project_dir):
-        merged = _merge_and_return(project_dir, pr, head_sha)
+    with records_aside(project_dir):
+        merged = _merge_and_return(project_dir, pr, head_sha, author)
     if "error" in merged:
         return {"success": False, **merged}
     merge_commit = merged["merge_commit"]
@@ -325,6 +337,31 @@ def merge_pr(
         "base_ref": pr.base_ref,
         "head_ref": pr.head_ref,
     }
+
+
+def undo_merge(project_dir: Path, pr_id: str, user: str, author: str | None = None) -> dict:
+    """Take a merged change back out of its base branch, with a commit that reverts the merge.
+
+    Changes the code, as the merge did. ``{success, commit, base_ref}`` or ``{success, error}``.
+    """
+    from havn.engine.git_changes import undo_commit
+
+    pr = get_pr(project_dir, pr_id)
+    if pr is None:
+        return {"success": False, "error": f"PR '{pr_id}' not found"}
+    if pr.status != "merged" or not pr.merge_commit:
+        return {"success": False, "error": "This change is not merged, so there is nothing to undo"}
+    if pr.undo_commit:
+        return {"success": False, "error": f"{pr.undone_by} has undone this merge already"}
+    if is_dirty(project_dir, ignore=merge_ignored_paths(project_dir)):
+        return {"success": False, "error": "There are changes that are not committed. Commit or stash them first"}
+    with records_aside(project_dir):
+        done = _on_base_branch(project_dir, pr, lambda: undo_commit(project_dir, pr.merge_commit or "", author))
+    if not done.get("success"):
+        return {"success": False, "error": done.get("error") or "Git could not undo it"}
+    pr.undone_by, pr.undone_at, pr.undo_commit = user or "unknown", _now_iso(), done["hash"]
+    _save_pr(project_dir, pr)
+    return {"success": True, "commit": done["hash"], "base_ref": pr.base_ref}
 
 
 # ---------------------------------------------------------------------------

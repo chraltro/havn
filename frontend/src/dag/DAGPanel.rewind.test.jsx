@@ -50,6 +50,15 @@ describe("DAGPanel rewind timeline", () => {
     expect(screen.getByRole("button", { name: "Run 3 of 3, failed, 2026-12-11 14:02" })).toBeInTheDocument();
   });
 
+  it("opens on the last good run before the one that went wrong", async () => {
+    render(<DAGPanel onOpenFile={vi.fn()} showConfirm={vi.fn()} />);
+    await screen.findByRole("button", { name: "Rewind" });
+    fireEvent(window, new CustomEvent("havn-subtab", { detail: { tab: "DAG", subTab: "Rewind", filter: String(Date.parse(RUNS[0].started_at)) } }));
+    const good = await screen.findByRole("button", { name: /^Run 2 of 3/ });
+    await waitFor(() => expect(good.getAttribute("aria-current")).toBe("true"));
+    expect(screen.getByText(/Click a model to see its table as it was after this run/)).toBeInTheDocument();
+  });
+
   it("marks the selected run and only that run is a tab stop", async () => {
     const newest = await openTimeline();
 

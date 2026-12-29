@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import PureWindowsPath
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -22,12 +24,12 @@ def _is_url(path: str) -> bool:
 @register_connector
 class CSVConnector(BaseConnector):
     name = "csv"
-    display_name = "CSV / File Upload"
-    description = "Import data from CSV, Parquet, or JSON files (local path or URL)."
+    display_name = "CSV, Parquet or JSON file"
+    description = "A file in the project, on this machine or at a web address, loaded again at each sync."
     default_schedule = None  # typically one-shot
 
     params = [
-        ParamSpec("path", "File path or URL (supports CSV, Parquet, JSON)", param_type="path", example="/data/customers.csv"),
+        ParamSpec("path", "The file, relative to the project's folder or in full, or a web address", param_type="path", example="data/customers.csv"),
         ParamSpec("format", "File format: csv, parquet, json (auto-detected if omitted)", required=False, param_type="enum", enum_values=["csv", "parquet", "json"], example="csv"),
         ParamSpec("table_name", "Target table name", required=False, example="customers"),
     ]
@@ -52,9 +54,9 @@ class CSVConnector(BaseConnector):
             except Exception as e:
                 return {"success": False, "error": str(e)}
 
-        # Local file test
+        # Local file test. ``root`` is the project's folder.
         from pathlib import Path
-        if Path(path).exists():
+        if (Path(config.get("root") or ".") / path).exists():
             return {"success": True}
         return {"success": False, "error": f"File not found: {path}"}
 
@@ -155,15 +157,17 @@ class CSVConnector(BaseConnector):
                 "",
             ]
         else:
+            whole = os.path.isabs(path) or PureWindowsPath(path).is_absolute()
             lines = [
                 '"""Auto-generated CSV/file ingest script.',
                 "",
                 f"Imports data from the file below into {target_schema}.{table_name}.",
                 '"""',
                 "",
+                *([] if whole else ["from pathlib import Path", ""]),
                 helper,
                 "",
-                f"file_path = {path!r}",
+                f"file_path = {path!r}" if whole else f"file_path = str(Path(__file__).resolve().parent.parent / {path!r})",
                 "",
                 'print(f"Reading {file_path}...")',
                 *load("file_path"),

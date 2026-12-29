@@ -15,8 +15,11 @@ from xml.sax.saxutils import quoteattr
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConnReadOnly, _require_permission
+from havn.server import pgwire
+from havn.server.deps import DbConnReadOnly, _clear_config_cache, _require_permission, log_audit_shared
+from havn.server.pgwire.server import is_loopback
 
 router = APIRouter()
 
@@ -25,9 +28,6 @@ DATABASE_NAME = "havn"
 
 def _postgres(request: Request) -> dict:
     """Where the PostgreSQL endpoint is, as someone at ``request``'s address would reach it."""
-    from havn.server import pgwire
-    from havn.server.pgwire.server import is_loopback
-
     server = pgwire.active()
     if server is None:
         return {"enabled": False}
@@ -45,11 +45,19 @@ def _postgres(request: Request) -> dict:
     }
 
 
+def reachable(request: Request) -> bool:
+    """Whether Power BI or Tableau on the caller's own machine gets through to the PostgreSQL endpoint."""
+    from havn.server.pgwire.server import is_loopback
+
+    postgres = _postgres(request)
+    return postgres["enabled"] and (not postgres["local_only"] or is_loopback(request.url.hostname or ""))
+
+
 def _require_postgres(request: Request) -> dict:
     postgres = _postgres(request)
     if not postgres["enabled"]:
         raise HTTPException(
-            409, "The PostgreSQL endpoint is not running. Start havn with --pg-port to connect Power BI or Tableau.",
+            409, "Power BI and Tableau are not turned on for this server. An administrator turns them on in Settings.",
         )
     return postgres
 
@@ -67,6 +75,102 @@ def connection(request: Request) -> dict:
         "postgres": _postgres(request),
         "odata": {"url": f"{request.url.scheme}://{request.url.netloc}/odata/"},
     }
+
+
+class EndpointSwitch(BaseModel):
+    on: bool
+    port: int = Field(5433, ge=1, le=65535)
+    cert: str = Field("", max_length=1000)
+    key: str = Field("", max_length=1000)
+
+
+def _may_switch(request: Request) -> dict:
+    """Administrators only, and in person: the switch opens a port."""
+    user = _require_permission(request, "manage_users")
+    if user.get("agent"):
+        raise HTTPException(403, "An administrator turns this on and off")
+    return user
+
+
+def _endpoint(request: Request) -> dict:
+    """The endpoint as the switch in Settings shows it."""
+    from havn.config import PostgresEndpointConfig, load_project
+    from havn.server.deps import _get_project_dir
+
+    try:
+        configured = load_project(_get_project_dir()).server.postgres
+    except Exception:
+        configured = PostgresEndpointConfig()
+    setup, active = pgwire.server.serve_setup, pgwire.active()
+    fixed_by = None
+    if setup is None:
+        fixed_by = "This server was not started with havn serve, so the port is not opened from here."
+    elif setup.fixed:
+        fixed_by = "The port was given when the server was started (--pg-port or HAVN_PG_PORT), and is changed there."
+    return {
+        "on": active is not None,
+        "port": active.port if active is not None else configured.port or 5433,
+        "cert": configured.cert or "",
+        "key": configured.key or "",
+        "fixed_by": fixed_by,
+        "postgres": _postgres(request),
+    }
+
+
+@router.get("/api/bi/endpoint")
+def endpoint(request: Request) -> dict:
+    """Whether Power BI and Tableau can connect, and what the switch would do."""
+    _may_switch(request)
+    return _endpoint(request)
+
+
+@router.put("/api/bi/endpoint")
+def switch_endpoint(body: EndpointSwitch, request: Request) -> dict:
+    """Open or close the port Power BI and Tableau connect to, now and at the next start."""
+    user = _may_switch(request)
+    from havn import yamlio
+    from havn.server.deps import _get_project_dir
+
+    refused = _endpoint(request)["fixed_by"]
+    if refused:
+        raise HTTPException(409, refused)
+    project_dir = _get_project_dir()
+    path = project_dir / "project.yml"
+    try:
+        yamlio.check_editable(path)
+    except yamlio.YamlLoadError as e:
+        raise HTTPException(400, f"project.yml cannot be read, so nothing was changed: {e}")
+    cert, key = body.cert.strip(), body.key.strip()
+    try:
+        settings = None
+        if body.on:
+            settings = pgwire.server.serve_setup.settings(
+                body.port, *((project_dir / name if name else None) for name in (cert, key)))
+        pgwire.server.switch(settings)
+    except pgwire.SettingsError as e:
+        raise HTTPException(400, str(e))
+    with yamlio.edit_yaml(path) as raw:
+        postgres = yamlio.ensure_map(yamlio.ensure_map(raw, "server"), "postgres")
+        if body.on:
+            yamlio.set_value(postgres, "port", body.port)
+            for name, value in (("cert", cert), ("key", key)):
+                if value:
+                    yamlio.set_value(postgres, name, value)
+                else:
+                    yamlio.delete_key(postgres, name)
+        else:
+            yamlio.delete_key(postgres, "port")
+            if not postgres:
+                yamlio.delete_key(raw, "server", "postgres")
+            if not raw["server"]:
+                yamlio.delete_key(raw, "server")
+    _clear_config_cache()
+    log_audit_shared(
+        user=user["username"], action="config_change", resource="server.postgres",
+        detail=f"on, port {body.port}" if body.on else "off",
+        ip_address=request.client.host if request.client else None,
+    )
+    return _endpoint(request)
 
 
 @router.get("/api/bi/powerbi.pbids")
@@ -100,8 +204,9 @@ def powerbi_file(request: Request, mode: str = "DirectQuery") -> Response:
 
 @router.get("/api/bi/tables")
 def tables(request: Request, conn: DbConnReadOnly) -> dict:
-    """The tables and views an outside tool can open, each model with its description."""
+    """The tables and views an outside tool can open, each model with its description and the saved answers that show it."""
     _require_permission(request, "read")
+    from havn.engine.wizard.answers import titles_by_table
     from havn.engine.transform import discover_all_models
     from havn.server.deps import _get_project_dir
 
@@ -109,13 +214,15 @@ def tables(request: Request, conn: DbConnReadOnly) -> dict:
         described = {m.full_name.lower(): m.description for m in discover_all_models(_get_project_dir())}
     except Exception:
         described = {}
+    shown_in = titles_by_table(_get_project_dir())
     rows = conn.execute(
         "SELECT table_schema, table_name FROM information_schema.tables "
         "WHERE table_catalog = current_database() AND table_schema <> 'information_schema' "
         "AND table_schema NOT LIKE '\\_havn%' ESCAPE '\\' ORDER BY 1, 2"
     ).fetchall()
     return {"tables": [
-        {"schema": schema, "name": name, "description": described.get(f"{schema}.{name}".lower()) or ""}
+        {"schema": schema, "name": name, "description": described.get(f"{schema}.{name}".lower()) or "",
+         "answers": shown_in.get(f"{schema}.{name}".lower()) or []}
         for schema, name in rows
     ]}
 

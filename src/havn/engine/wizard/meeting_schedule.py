@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 
 from havn.engine import meeting_store as store
-from havn.engine.wizard import answers, meeting, periods
+from havn.engine.wizard import answers, meeting, periods, report_layout, report_tiles
 
 logger = logging.getLogger("havn.wizard.meeting")
 
@@ -36,7 +36,7 @@ def create(conn, project_dir: Path, config, *, title: str, company: str, period_
     from havn.engine.orchestration import delete_job, save_job
     from havn.engine.wizard.flows.new_question import DEFAULT_TIMEZONE, workspace_timezone
 
-    targets = _targets(project_dir, chosen)
+    targets = _targets(project_dir, chosen, conn)
     if not targets:
         raise ValueError("none of the answers has a model to build")
     sid = store.new_schedule_id()
@@ -55,19 +55,22 @@ def create(conn, project_dir: Path, config, *, title: str, company: str, period_
         raise
 
 
-def _targets(project_dir: Path, chosen: list[str]) -> list[str]:
+def _targets(project_dir: Path, chosen: list[str], conn=None) -> list[str]:
     """The scripts that load the answers' sources, then the models the answers read."""
-    from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.ingest_sources import project_sources
 
     scripts: list[str] = []
     models: list[str] = []
     for slug in chosen:
+        if report_tiles.is_tile(slug):
+            models += [m for m in report_tiles.relations(conn, project_dir, slug) if m.startswith("gold.")] if conn else []
+            continue
         try:
             a = answers.load_answer(project_dir, slug)
         except KeyError:
             continue
         sources = {str(s).lower() for s in a.get("sources") or []}
-        scripts += [str(e["script"]) for _, e in sorted(connections(project_dir).items())
+        scripts += [str(e["script"]) for _, e in sorted(project_sources(project_dir).items())
                     if any(f"landing.{t}".lower() in sources for t in e.get("tables") or [])]
         models += [m for m in a.get("models") or [] if m.startswith("gold.")]
     return list(dict.fromkeys(scripts + models))
@@ -83,7 +86,7 @@ def delete(conn, project_dir: Path, schedule: dict) -> None:
 
 def next_run(project_dir: Path, config, schedule: dict) -> str | None:
     """When the next draft is made; None when its job is gone or turned off."""
-    from havn.engine.orchestration import _find_job
+    from havn.engine.orchestration import _find_job, after_which
     from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, next_fire
     from havn.engine.wizard.flows.new_question import workspace_timezone
 
@@ -94,7 +97,7 @@ def next_run(project_dir: Path, config, schedule: dict) -> str | None:
         zone = load_zone(job.timezone or workspace_timezone(config))
     except ScheduleTimezoneError:
         return None
-    fires = [f for f in (next_fire(s, _dt.datetime.now(_dt.timezone.utc), zone) for s in job.schedules) if f]
+    fires = [f for f in (next_fire(s, _dt.datetime.now(_dt.timezone.utc), zone) for s in job.schedules if not after_which(s)) if f]
     return min(fires).isoformat(timespec="seconds") if fires else None
 
 
@@ -118,7 +121,7 @@ def after_job(conn, project_dir: Path, schedule_id: str, result) -> None:
     config = load_project(project_dir)
     p = periods.last_closed(schedule["period_kind"], meeting.workspace_today(config))
     metrics, _ = load_metrics(project_dir)
-    for slug in schedule["answers"]:
+    for slug in (s for s in schedule["answers"] if not report_tiles.is_tile(s)):
         try:
             meeting.current_checks(conn, project_dir, answers.load_answer(project_dir, slug), metrics)
         except Exception:  # noqa: BLE001 - the draft shows which answers cannot be read
@@ -127,7 +130,8 @@ def after_job(conn, project_dir: Path, schedule_id: str, result) -> None:
     if made is None or made["period_end"] != p.end:
         made = store.create_report(conn, title=schedule["title"], company=schedule["company"], period_kind=p.kind,
                             period_start=p.start, period_end=p.end, answers=schedule["answers"],
-                            created_by=schedule["created_by"], schedule_id=schedule_id, refresh_status=result.status)
+                            created_by=schedule["created_by"], schedule_id=schedule_id, refresh_status=result.status,
+                            choices=report_layout.lasting(store.newest_choices(conn, schedule_id)))
     elif made["prepared_at"] is None:
         store.set_refresh(conn, made["id"], result.status)
     else:

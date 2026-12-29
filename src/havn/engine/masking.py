@@ -17,6 +17,7 @@ from typing import Any
 
 import duckdb
 
+from havn.clock import stamp
 from havn.masking_methods import MASKING_METHOD_NAMES
 
 
@@ -245,6 +246,10 @@ def mask_consistent_hash(value: Any, prefix: str = "", length: int = 8) -> str:
     return f"{prefix}{h}"
 
 
+#: How text that is hidden from everybody reads on the simple view's pages: ``*** 3f9a1c2e``, the same for the same
+#: value while havn runs. How many there are and what each comes to stay right, and nobody is named. Not a method to choose.
+STAND_IN = "stand_in"
+
 _MASKING_FNS = {
     "hash": mask_hash,
     "redact": mask_redact,
@@ -265,6 +270,8 @@ _MASKING_FNS = {
 
 def apply_mask(value: Any, method: str, method_config: dict | None = None) -> Any:
     """Apply a single masking method to a value."""
+    if method == STAND_IN:
+        return mask_redact(value)
     fn = _MASKING_FNS.get(method)
     if fn is None:
         return value
@@ -340,7 +347,7 @@ def load_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
             "condition_value": r[7],
             "exempted_roles": exempted,
             "origin": r[9],
-            "created_at": str(r[10]) if r[10] else None,
+            "created_at": stamp(r[10]),
         })
     return policies
 
@@ -499,7 +506,7 @@ def create_policy(
         "condition_value": condition_value,
         "exempted_roles": exempted,
         "origin": origin,
-        "created_at": str(row[1]),
+        "created_at": stamp(row[1]),
     }
 
 
@@ -529,7 +536,7 @@ def get_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> dict | None:
         "condition_column": row[6],
         "condition_value": row[7],
         "exempted_roles": json.loads(row[8]) if row[8] else ["admin"],
-        "created_at": str(row[9]) if row[9] else None,
+        "created_at": stamp(row[9]),
         "origin": row[10],
     }
 
@@ -586,7 +593,7 @@ MASKING_METHODS: list[dict] = [
     {
         "id": "hash",
         "name": "SHA-256 Hash",
-        "description": "One-way hash, first 8 hex chars. Irreversible.",
+        "description": "The same value always gives the same code. Where there are few possible values, as with salaries or birth numbers, all of them can be tried until one fits.",
         "category": "general",
         "example": {"input": "john@example.com", "output": "a1b2c3d4"},
         "config": [],

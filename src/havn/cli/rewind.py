@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import getpass
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -9,9 +10,12 @@ import typer
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, app, console
+from havn.cli.through_server import through_server
+from havn.clock import said
 
 
 @app.command()
+@through_server()
 def rewind(
     action: Annotated[str, typer.Argument(help="Action: runs, snapshot, sample, gc")] = "runs",
     run_id: Annotated[Optional[str], typer.Option("--run", "-r", help="Run ID to inspect")] = None,
@@ -66,7 +70,7 @@ def rewind(
             }.get(r.status, r.status)
             tbl.add_row(
                 r.run_id[:8],
-                r.started_at[:19] if r.started_at else "-",
+                said(r.started_at) or "-",
                 status_style,
                 r.trigger,
                 str(len(r.models_run)),
@@ -155,10 +159,12 @@ def rewind(
 
 
 @app.command()
+@through_server(writes=True)
 def restore(
     model: Annotated[str, typer.Argument(help="Model name to restore (e.g. silver.customers)")],
     run_id: Annotated[str, typer.Option("--run", "-r", help="Run ID to restore from")],
     cascade: Annotated[bool, typer.Option("--cascade/--no-cascade", help="Re-run downstream models")] = True,
+    hold: Annotated[bool, typer.Option("--hold/--no-hold", help="Keep the table like this until `havn release`; without it the next build writes over it")] = True,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory")] = None,
 ) -> None:
@@ -189,6 +195,7 @@ def restore(
     transform_dir = project_dir / "transform"
 
     try:
+        hold_for = getpass.getuser() if hold else None
         if cascade:
             # Show downstream models first
             downstream = get_downstream_models(model, transform_dir)
@@ -200,17 +207,21 @@ def restore(
 
             result = restore_with_cascade(
                 project_dir, conn, full_run_id, model, transform_dir,
-                db_config=config.database,
+                db_config=config.database, hold_for=hold_for,
             )
         else:
             console.print(f"[bold]Restoring {model} from run {full_run_id[:8]} (no cascade)[/bold]")
-            result = restore_snapshot(project_dir, conn, full_run_id, model)
+            result = restore_snapshot(project_dir, conn, full_run_id, model, hold_for=hold_for)
 
         if result["status"] == "error":
             console.print(f"[red]{result['message']}[/red]")
             raise typer.Exit(1)
 
         console.print(f"[green]{result['message']}[/green]")
+        if hold:
+            console.print(f"Builds leave it alone until you run [bold]havn release {model}[/bold].")
+        else:
+            console.print("[yellow]The next build writes over it.[/yellow]")
         if result.get("schema_warning"):
             console.print("[yellow]Warning: schema has changed since this snapshot was taken.[/yellow]")
 
@@ -220,5 +231,35 @@ def restore(
             console.print(f"  Cascade: {built} rebuilt, {errors} errors")
             if errors:
                 raise typer.Exit(1)
+    finally:
+        conn.close()
+
+
+@app.command()
+@through_server(writes=True)
+def release(
+    model: Annotated[Optional[str], typer.Argument(help="Model to let builds write again (default: list what is held)")] = None,
+    env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment")] = None,
+    project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory")] = None,
+) -> None:
+    """Let builds write a restored table again, or list the tables that are held."""
+    from havn.engine.database import open_warehouse
+    from havn.engine.holds import held_models
+    from havn.engine.holds import release as let_go
+
+    project_dir = _resolve_project(project_dir)
+    conn = open_warehouse(_load_config(project_dir, env), project_dir)
+    try:
+        if model is None:
+            found = held_models(conn)
+            if not found:
+                console.print("No table is held.")
+            for name, h in found.items():
+                console.print(f"[bold]{name}[/bold]  held since {said(h['held_at'], seconds=False)} by {h['held_by'] or 'somebody'}  [dim]{h['reason']}[/dim]")
+        elif let_go(conn, model):
+            console.print(f"[green]{model} is released.[/green] The next build writes it.")
+        else:
+            console.print(f"[red]{model} is not held.[/red]")
+            raise typer.Exit(1)
     finally:
         conn.close()

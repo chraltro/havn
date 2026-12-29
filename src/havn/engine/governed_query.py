@@ -32,6 +32,7 @@ import re
 import threading
 import sys
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,6 +40,7 @@ from typing import Any, Iterator
 
 import duckdb
 
+from havn.engine.client_gone import gone, stopped_when_gone
 from havn.engine.utils import serialize_value
 
 logger = logging.getLogger("havn.engine.governed_query")
@@ -68,6 +70,7 @@ class QueryIdentity:
     attributes: dict | None = field(default=None, compare=False, hash=False)
     # Which masks apply; see havn.engine.governance.viewer.Viewer.
     simple_view: bool = False
+    on_page: bool = False
     agent: bool = False
 
     @classmethod
@@ -79,6 +82,7 @@ class QueryIdentity:
             source=source,
             attributes=dict(attrs) if isinstance(attrs, dict) else None,
             simple_view=user.get("simple_view") is True,
+            on_page=user.get("on_page") is True,
             agent=user.get("agent") is True,
         )
 
@@ -98,7 +102,7 @@ class QueryIdentity:
         import json
 
         attrs = json.dumps(self.attributes, sort_keys=True, default=str) if self.attributes else ""
-        masks = ("simple" if self.simple_view else "") + ("agent" if self.agent else "")
+        masks = ("simple" if self.simple_view else "") + ("page" if self.on_page else "") + ("agent" if self.agent else "")
         return f"{self.role}:{self.username}:{masks}:{attrs}"
 
     def viewer(self, conn: duckdb.DuckDBPyConnection) -> dict:
@@ -107,7 +111,7 @@ class QueryIdentity:
         if attrs is None:
             attrs = _stored_attributes(conn, self.username)
         return {"username": self.username, "role": self.role, "attributes": attrs,
-                "simple_view": self.simple_view, "agent": self.agent}
+                "simple_view": self.simple_view, "on_page": self.on_page, "agent": self.agent}
 
 
 def _stored_attributes(conn: duckdb.DuckDBPyConnection, username: str) -> dict:
@@ -159,6 +163,7 @@ class PreparedQuery:
     sql: str
     # havn.engine.governance.GovernedQuery: owes the post-query masking pass.
     governed: Any = None
+    project_dir: Path | None = None
 
 
 def prepare_governed_sql(
@@ -176,13 +181,16 @@ def prepare_governed_sql(
     row-filtered tables) in a way governance cannot follow.
     """
     from havn.engine.governance import govern_query
+    from havn.engine.listings import spell_out_tables
     from havn.engine.masking_rewriter import MaskedColumnAccessError
+    from havn.engine.other_dialects import with_hint
     from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
 
+    sql = spell_out_tables(sql)
     try:
         validate_read_only_query(sql, admin=identity.sees_internal(), conn=conn)
     except ReadOnlyQueryError as e:
-        raise GovernedQueryError(e.status_code, str(e)) from e
+        raise GovernedQueryError(e.status_code, with_hint(str(e), sql)) from e
 
     try:
         governed = govern_query(
@@ -200,7 +208,7 @@ def prepare_governed_sql(
             validate_read_only_query(final_sql, admin=identity.sees_internal(), conn=conn)
         except ReadOnlyQueryError as e:
             raise GovernedQueryError(e.status_code, str(e)) from e
-    return PreparedQuery(original_sql=sql, sql=final_sql, governed=governed)
+    return PreparedQuery(original_sql=sql, sql=final_sql, governed=governed, project_dir=project_dir or _default_project_dir())
 
 
 def apply_post_query_governance(
@@ -265,9 +273,13 @@ def _own_words(message: str, prepared: PreparedQuery) -> str:
     rewritten SQL: the excerpt shows the row policy's filter or the mask's
     expression, and nothing the user wrote.
     """
+    from havn.engine.other_dialects import with_hint
+    from havn.engine.unbuilt import not_built_yet
+
+    message = not_built_yet(message, prepared.original_sql, prepared.project_dir)
     governed = prepared.governed
     if governed is None or not (governed.filtered or governed.masking_rewritten):
-        return message
+        return with_hint(message, prepared.original_sql)
     out: list[str] = []
     skip_marker = False
     for line in message.split("\n"):
@@ -279,7 +291,7 @@ def _own_words(message: str, prepared: PreparedQuery) -> str:
             continue
         skip_marker = False
         out.append(line)
-    return "\n".join(out).rstrip()
+    return with_hint("\n".join(out).rstrip(), prepared.original_sql)
 
 
 def _wrap_for_paging(sql: str, limit: int | None, offset: int, row_cap: int | None) -> tuple[str, int | None]:
@@ -380,12 +392,14 @@ def run_governed_query(
     row_cap: int | None = SERVER_ROW_CAP,
     task_label: str | None = None,
     project_dir: Path | None = None,
+    hold: Callable[[str], str] | None = None,
 ) -> dict:
     """Run a read-only query as ``identity`` and return a JSON-ready result.
 
     Returns ``{columns, column_types, rows, row_count, truncated, offset,
-    limit, duration_ms}``. ``params`` binds ``$name`` (dict) or ``$1``/``?``
-    (list) placeholders; values are never spliced into the SQL.
+    limit, duration_ms}``, and ``masked`` (``{column: method}``) when some are masked for them. ``params``
+    binds ``$name`` (dict) or ``$1``/``?`` (list) placeholders; values are never spliced into the SQL. ``hold`` is
+    havn's own change to the query once it has passed every check.
 
     Raises :class:`GovernedQueryError`: 400 for invalid or failing SQL,
     403 for masked-column access, 408 on timeout.
@@ -405,6 +419,8 @@ def run_governed_query(
             validate_read_only_query(wrapped, admin=identity.sees_internal(), conn=conn)
         except ReadOnlyQueryError as e:
             raise GovernedQueryError(e.status_code, str(e)) from e
+    if hold is not None:
+        wrapped = hold(wrapped)
 
     query_timeout = timeout_s if timeout_s is not None else get_timeout_for_role(identity.role)
     holder: dict = {}
@@ -431,13 +447,22 @@ def run_governed_query(
     manager = get_resource_manager()
     t_start = time.monotonic()
     try:
-        with manager.acquire_sync("query", label, conn=conn):
+        with manager.acquire_sync("query", label, conn=conn), stopped_when_gone(conn):
             task = current_task()
             if task is not None:
+                task.by = task.by or identity.username
                 manager.register_cancel(task.task_id, conn.interrupt)
             thread = threading.Thread(target=_exec, daemon=True, name="havn-governed-query")
-            thread.start()
-            thread.join(timeout=query_timeout)
+            deadline = time.monotonic() + query_timeout
+            if not gone():
+                thread.start()
+            while thread.is_alive() and (left := deadline - time.monotonic()) > 0:
+                thread.join(timeout=min(left, 0.5))
+                if gone():
+                    # Again until it stops: an interrupt sent before the query had begun does nothing.
+                    conn.interrupt()
+            if gone():
+                raise GovernedQueryError(408, "Query was cancelled")
             if thread.is_alive():
                 try:
                     conn.interrupt()
@@ -462,6 +487,9 @@ def run_governed_query(
             raise GovernedQueryError(err.status_code, str(err)) from err
         if isinstance(err, GovernedQueryError):
             raise err
+        if isinstance(err, duckdb.InterruptException):
+            by = task.stopped_by if task is not None else None
+            raise GovernedQueryError(408, "The query was stopped" + (f" by {by}" if by else "")) from err
         raise GovernedQueryError(
             400, _own_words(_unwrap_error_context(str(err), wrapped, prepared.sql), prepared),
         ) from err
@@ -484,6 +512,7 @@ def run_governed_query(
         "offset": offset,
         "limit": effective_limit,
         "duration_ms": duration_ms,
+        **({"masked": hidden} if (hidden := prepared.governed.hidden(columns, conn) if prepared.governed else {}) else {}),
     }
 
 
@@ -604,6 +633,7 @@ def open_governed_cursor(
     with manager.acquire_sync("query", task_label or f"sql:{sql[:60]}", conn=conn):
         task = current_task()
         if task is not None:
+            task.by = task.by or identity.username
             manager.register_cancel(task.task_id, conn.interrupt)
         with read_only_execution(conn):
             cursor._open(params)

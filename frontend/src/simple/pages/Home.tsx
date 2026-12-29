@@ -6,6 +6,7 @@ import { span, when } from "../format";
 import AnswerTile from "../parts/AnswerTile";
 import AskBox from "../parts/AskBox";
 import Button, { ButtonLink } from "../parts/Button";
+import FirstNumber from "../parts/FirstNumber";
 import FrontDashboard, { useFront } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
@@ -86,23 +87,53 @@ export default function Home() {
   const open = data.open_sessions.filter((s) => !isUnused(s)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const empty = !data.sources.length && !data.answers.length && !data.has_data;
   const canAsk = data.can_ask && !empty;
+  const mayAdd = data.can_connect || data.can_upload;
   const alert = problem && (
     <p className="sv-line sv-error" role="alert">
       <Mark tone="fail" />
       <span>{problem}</span>
     </p>
   );
+  const answered = async (id: string) => {
+    await simple.takeAwayAsked(id).catch(() => null);
+    reload();
+  };
+  const asked = !!data.asked?.length && (
+    <ul className="sv-rows sv-open">
+      {data.asked.map((a) => (
+        <li key={a.id}>
+          <span>
+            {t(a.share ? "asked.share" : "asked.row", { name: a.name, what: a.what })}
+            <span className="sv-small"> {when(locale, a.at)}</span>
+          </span>
+          <Button kind="quiet" small aria-label={t("asked.done_named", { what: a.what })} onClick={() => answered(a.id)}>
+            {t("asked.done")}
+          </Button>
+          {a.share ? (
+            <ButtonLink small href={`/simple/share?${a.share.kind}=${encodeURIComponent(a.share.about)}`}>
+              {t("action.share")}
+            </ButtonLink>
+          ) : (
+            <Button small disabled={starting} onClick={() => start("new_source")}>
+              {t("action.connect")}
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
   if (empty)
     return (
       <div className="sv-page sv-first">
-        <Heading name={t(data.can_connect ? "home.first" : "home.empty")} tab="havn" />
-        <p className="sv-lead">{t(data.can_connect ? "home.first_text" : "home.empty_text")}</p>
-        {data.can_connect && (
+        <Heading name={t(mayAdd ? "home.first" : "home.empty")} tab="havn" />
+        <p className="sv-lead">{t(data.can_connect ? "home.first_text" : mayAdd ? "home.first_text_file" : "home.empty_text")}</p>
+        {mayAdd && (
           <Button kind="primary" disabled={starting} onClick={() => start("new_source")}>
             {t("action.connect")}
           </Button>
         )}
         {alert}
+        {asked}
         <PageFoot />
       </div>
     );
@@ -114,13 +145,29 @@ export default function Home() {
           busy={starting}
           lead={data.answers.length ? undefined : t("home.no_answers_text")}
           onAsk={(ask) => start("new_question", { ask })}
-        />
+        >
+          {data.by_hand && (
+            <Link className="sv-textlink" href="/simple/figure">
+              {t("figure.make")}
+            </Link>
+          )}
+        </AskBox>
       ) : (
         <Heading name={t("home.title")} hidden={!!data.answers.length} tab="havn">
           {data.answers.length ? undefined : t("home.no_answers_reader")}
         </Heading>
       )}
       {alert}
+      {data.given_password && (
+        <p className="sv-line sv-given">
+          {t("home.given_password")}{" "}
+          <Link className="sv-textlink" href="/simple/settings">
+            {t("home.choose_password")}
+          </Link>
+        </p>
+      )}
+      {data.first_number && front && !front.dashboard && <FirstNumber number={data.first_number} mayChange={canAsk} onFollowed={reload} />}
+      {asked}
       {!!data.review?.length && (
         <ul className="sv-rows sv-open">
           {data.review.map((r) => (
@@ -142,17 +189,18 @@ export default function Home() {
             <li key={s.id}>
               <span>
                 {t(OPEN[s.kind as keyof typeof OPEN] ?? OPEN.new_question)}
-                {s.about ? `: ${s.about}` : ""}
+                {s.about ? `: ${s.about}` : s.private ? ` ${t("home.open_private")}` : ""}
                 <span className="sv-small"> {when(locale, s.updated_at)}</span>
+                {" "}
+                <button type="button" className="sv-textlink sv-small" onClick={() => discard(s.id)}>
+                  {t("action.discard")}
+                </button>
               </span>
               {i === 0 && open.length > 1 && (
                 <Button kind="quiet" small aria-expanded={allOpen} onClick={() => setAllOpen(!allOpen)}>
                   {allOpen ? t("home.open_fewer") : t("home.open_more", { count: open.length - 1 })}
                 </Button>
               )}
-              <Button kind="quiet" small onClick={() => discard(s.id)}>
-                {t("action.discard")}
-              </Button>
               <Button small onClick={() => navigate(`/simple/new/${encodeURIComponent(s.id)}`)}>
                 {t("action.resume")}
               </Button>
@@ -174,7 +222,7 @@ export default function Home() {
           {
             label: "foot.make",
             links: [
-              data.can_connect && (
+              mayAdd && (
                 <button key="source" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_source")}>
                   {t("action.connect")}
                 </button>
@@ -184,7 +232,7 @@ export default function Home() {
                   {t("dash.make")}
                 </button>
               ),
-              canAsk && data.answers.length > 0 && (
+              canAsk && !data.by_hand && (
                 <Link key="figure" className="sv-textlink" href="/simple/figure">
                   {t("figure.make")}
                 </Link>
@@ -194,18 +242,13 @@ export default function Home() {
           {
             label: "foot.out",
             links: [
-              data.answers.length > 0 && (
-                <Link key="reports" className="sv-textlink" href="/simple/reports">
-                  {t("reports.title")}
-                </Link>
-              ),
               data.sources.length > 0 && (
                 <Link key="exports" className="sv-textlink" href="/simple/exports">
                   {t("exports.title")}
                 </Link>
               ),
               <Link key="connect" className="sv-textlink" href="/simple/connect">
-                {t("connect.link")}
+                {t(data.bi ? "connect.link" : "connect.link_excel")}
               </Link>,
             ],
           },

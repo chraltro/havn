@@ -1,11 +1,15 @@
+import { many } from "./plural";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
-import { useAuth } from "./AuthContext";
+import { useAuth, useCan } from "./AuthContext";
 import { timeAgo } from "./HomePanel";
+import NumbersFrom from "./NumbersFrom";
 import DeployCard from "./DeployCard";
 import BranchDataChanges from "./BranchDataChanges";
+import ChangeFiles, { Comment, CommentForm } from "./ChangeFiles";
 import { btn } from "./buttonStyle";
+import { UseList, useUsedBy } from "./UsedBy";
 
 /*
  * Ship: should this change go in? A change is a havn PR (a git branch with a
@@ -39,6 +43,7 @@ export function layoutColumns(nodes, edges) {
 export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile, onNavigate, onMerged }) {
   const auth = useAuth();
   const user = auth?.currentUser?.username || "local";
+  const can = useCan();
   const [prs, setPrs] = useState(null);
   const [listError, setListError] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -82,12 +87,22 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
 
   useEffect(() => { loadList(); }, [loadList]);
 
+  // navigateToTab("Ship:pr-1234") opens that change, and a review kept from the agent shows at once.
+  useEffect(() => {
+    const open = (e) => { if (e.detail?.tab === "Ship" && e.detail.subTab) setSelected(e.detail.subTab); };
+    const again = (e) => { if (e.detail?.prId === selectedRef.current) loadReview(selectedRef.current); };
+    window.addEventListener("havn-subtab", open);
+    window.addEventListener("havn-change-updated", again);
+    return () => { window.removeEventListener("havn-subtab", open); window.removeEventListener("havn-change-updated", again); };
+  }, [loadReview]);
+
   // With branch warehouses on, the checked-out branch has data of its own,
   // and its diff against the base is a view here before any PR exists.
   const [branch, setBranch] = useState(null);
-  useEffect(() => {
+  const loadBranch = useCallback(() => {
     Promise.resolve(api.getBranch?.()).then((b) => setBranch(b || null)).catch(() => setBranch(null));
   }, []);
+  useEffect(() => { loadBranch(); }, [loadBranch]);
   const branchView = !!branch?.enabled && !!branch?.active;
 
   // Changes and deploys are git branches and commits. Without a repository
@@ -183,11 +198,57 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
     }
   }
 
+  async function undoMerge() {
+    const { pr } = review;
+    const ok = await showConfirm(
+      "Undo merge",
+      `Take "${pr.title}" out of ${pr.base_ref} again? A new commit takes its lines back, and what came after it stays. The tables change at the next build or deploy.`,
+      "Undo merge", true,
+    );
+    if (!ok) return;
+    await act("undo", async () => {
+      const res = await api.undoMerge(pr.id, user);
+      setMerged(null);
+      addOutput?.("info", `Undid the merge of ${pr.head_ref} in ${res.base_ref} (${res.commit.slice(0, 7)})`);
+      onMerged?.();
+    });
+  }
+
+  async function closeChange() {
+    const ok = await showConfirm("Close change", `Close "${review.pr.title}" without merging? It cannot be opened again.`, "Close", true);
+    if (ok) await act("close", () => api.closePr(review.pr.id, user));
+  }
+
+  async function askAgent() {
+    try {
+      const prompt = await api.getPrReviewPrompt(review.pr.id);
+      // The agent sidebar listens for this, and offers to keep the answer with the change.
+      window.dispatchEvent(new CustomEvent("havn-agent-send", { detail: { prompt, source: "pr-review", prId: review.pr.id } }));
+    } catch (e) {
+      setReviewError(e.message || "Could not make the question for the agent");
+    }
+  }
+
+  /** False when it was not saved, so that what was written stays in the field. */
+  async function comment(data) {
+    try {
+      await api.addPrComment(review.pr.id, { ...data, author: user });
+      setReviewError(null);
+      await loadReview(review.pr.id);
+      return true;
+    } catch (e) {
+      setReviewError(e.message);
+      return false;
+    }
+  }
+
   const isAuthor = !!review && user.toLowerCase() === (review.pr.author || "").toLowerCase();
   const open = (prs || []).filter((p) => p.status === "open");
   const done = (prs || []).filter((p) => p.status !== "open").slice(0, 8);
 
   return (
+    <div style={s.page}>
+    <div style={s.from}><NumbersFrom showConfirm={showConfirm} onChanged={() => { loadBranch(); onMerged?.(); }} /></div>
     <div style={!selected || selected === BRANCH_VIEW ? { ...s.layout, gridTemplateColumns: "250px minmax(0, 1fr)" } : s.layout} className="havn-ship">
       <aside style={s.list} aria-label="Changes">
         <div style={s.listHead}>
@@ -224,7 +285,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
             </p>
             {isRepo === false ? (
               <>
-                <p style={{ ...s.dim, marginBottom: 14 }}>This project is not a git repository yet, so there are no branches to ship or deploy.</p>
+                <p style={{ ...s.dim, marginBottom: 14 }}>This project is not a git repository yet, so there are no branches to ship or deploy, and nobody can see who changed what. One press starts both. Passwords, warehouses and the data folder are left out.</p>
                 <button style={s.btnPrimary} onClick={initGit}>Initialize git</button>
                 {gitInitError && <div style={{ ...s.err, marginTop: 12 }}>{gitInitError}</div>}
               </>
@@ -239,9 +300,10 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
         )}
         {reviewError && <div style={{ ...s.err, marginBottom: 12 }}>{reviewError}</div>}
         {selected === BRANCH_VIEW && <BranchDataChanges addOutput={addOutput} />}
-        {selected && selected !== BRANCH_VIEW && !review && !reviewError && <div style={s.dim}><Waiting /></div>}
+        {selected && selected !== BRANCH_VIEW && !review && !reviewError && <div style={s.dim}><Waiting label="Loading the change" /></div>}
         {review && (
           <ChangeDetail review={review} busy={busyHere} buildRunning={buildRunning} onOpenFile={onOpenFile}
+                        canWrite={can("write")} onComment={comment}
                         onBuild={() => {
                           buildBeforeRef.current = review.build?.started_at ?? null;
                           act("build", () => api.buildPr(review.pr.id));
@@ -274,6 +336,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
               <button style={s.btn} disabled={!!busyHere} onClick={() => setReasonOpen((v) => !v)} aria-expanded={reasonOpen}>
                 Request changes
               </button>
+              <button style={s.btn} onClick={askAgent} title="Ask the agent to read the change. You choose whether to keep its answer here">AI review</button>
             </div>
           )}
           {reasonOpen && (
@@ -281,11 +344,11 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
               <textarea
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="What needs to change?"
+                placeholder="What needs to change? (optional)"
                 aria-label="What needs to change"
                 style={s.textarea}
               />
-              <button style={{ ...s.btn, marginTop: 6 }} disabled={!!busyHere || !reason.trim()}
+              <button style={{ ...s.btn, marginTop: 6 }} disabled={!!busyHere}
                       onClick={() => act("changes", () => api.requestPrChanges(review.pr.id, user, reason.trim()),
                                          () => { setReason(""); setReasonOpen(false); })}>
                 Send
@@ -314,19 +377,30 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
                 </ol>
                 <div style={{ marginTop: 6 }}>{review.after_merge}</div>
               </div>
+              <button style={{ ...s.link, marginTop: 14, color: "var(--havn-red)" }} disabled={!!busyHere} onClick={closeChange}>Close without merging</button>
             </>
           )}
           {(merged || review.pr.status === "merged") && (
             <div style={{ ...s.mergedBox, marginTop: 0 }} role="status">
-              <div><span style={s.ok}>{"✓"}</span> Merged{review.pr.merged_by ? ` by ${review.pr.merged_by}` : ""}{review.pr.merged_at ? ` ${timeAgo(review.pr.merged_at)}` : ""}.</div>
-              <div style={{ marginTop: 4 }}>{review.after_merge}</div>
+              <div><span style={s.ok}>{"✓"}</span> Merged{review.pr.merged_by ? ` by ${review.pr.merged_by}` : ""}{review.pr.merged_at ? ` ${timeAgo(review.pr.merged_at)}` : ""}{review.pr.merge_commit ? <> as <span style={s.mono}>{review.pr.merge_commit.slice(0, 7)}</span></> : null}.</div>
+              {review.pr.undo_commit ? (
+                <div style={{ marginTop: 6 }}>
+                  <span style={s.warn}>{"\u21A9"}</span> Undone by {review.pr.undone_by} {timeAgo(review.pr.undone_at)} as <span style={s.mono}>{review.pr.undo_commit.slice(0, 7)}</span>. To bring the change back, undo that commit under Git, History.
+                </div>
+              ) : (
+                <>
+                  <div style={{ marginTop: 4 }}>{review.after_merge}</div>
+                  {review.pr.merge_commit && can("execute") && <button style={{ ...s.btn, marginTop: 10 }} disabled={!!busyHere || running} onClick={undoMerge}>{busyHere === "undo" ? "Undoing" : "Undo merge"}</button>}
+                </>
+              )}
             </div>
           )}
           {(merged || review.pr.status === "merged") && (
-            <DeployCard refName={review.pr.base_ref} prId={review.pr.id} showConfirm={showConfirm} onDeployed={onMerged} />
+            <DeployCard key={review.pr.undo_commit || review.pr.merge_commit} refName={review.pr.base_ref} prId={review.pr.id} showConfirm={showConfirm} onDeployed={onMerged} />
           )}
         </aside>
       )}
+    </div>
     </div>
   );
 }
@@ -337,15 +411,16 @@ function ListItem({ pr, selected, onClick }) {
     <button type="button" style={{ ...s.item, ...(selected ? s.itemOn : null) }} onClick={onClick} aria-current={selected ? "true" : undefined}>
       <span style={s.itemTitle}>{pr.title}</span>
       <span style={s.itemMeta}>
-        <span style={{ color: tone }}>{pr.status}</span> · <span style={{ fontFamily: "var(--havn-font-mono)" }}>{pr.head_ref}</span>
+        <span style={{ color: pr.undo_commit ? "var(--havn-text-dim)" : tone }}>{pr.undo_commit ? "undone" : pr.status}</span> · <span style={{ fontFamily: "var(--havn-font-mono)" }}>{pr.head_ref}</span>
         {(pr.current_approvers ?? pr.approvers)?.length ? ` · ${(pr.current_approvers ?? pr.approvers).length} ✓` : ""}
       </span>
     </button>
   );
 }
 
-function ChangeDetail({ review, busy, buildRunning, onOpenFile, onBuild }) {
+function ChangeDetail({ review, busy, buildRunning, onOpenFile, onBuild, canWrite, onComment }) {
   const { pr, build, impact, files } = review;
+  const general = (pr.comments || []).filter((c) => !c.file);
   const changedModels = impact.nodes.filter((n) => n.role === "changed").length;
   const downstream = impact.nodes.filter((n) => n.role === "impacted").length;
   return (
@@ -369,6 +444,8 @@ function ChangeDetail({ review, busy, buildRunning, onOpenFile, onBuild }) {
 
       {impact.nodes.length > 0 && <ImpactGraph impact={impact} onOpenFile={onOpenFile} />}
 
+      <WhoSees impact={impact} onOpenFile={onOpenFile} />
+
       {build?.status === "success" && build.metric_diff?.length > 0 && (
         <>
           <h2 style={s.h2}>Metrics</h2>
@@ -381,16 +458,25 @@ function ChangeDetail({ review, busy, buildRunning, onOpenFile, onBuild }) {
       <h2 style={s.h2}>Data changes</h2>
       <DataDiff build={build} buildRunning={buildRunning} onBuild={pr.status === "open" ? onBuild : null} />
 
-      <h2 style={{ ...s.h2, marginTop: 20 }}>Files</h2>
-      <div style={s.card}>
-        {files.length === 0 && <div style={{ ...s.dim, padding: 12 }}>No file changes between the branches.</div>}
-        {files.map((f) => (
-          <div key={f} style={s.fileRow}>
-            <span style={s.mono}>{f}</span>
-          </div>
-        ))}
-      </div>
+      <ChangeFiles key={pr.id} pr={pr} headSha={review.head_sha} canWrite={canWrite && pr.status === "open"} onComment={onComment} />
+
+      <h2 style={{ ...s.h2, marginTop: 24 }}>Comments{general.length ? ` (${general.length})` : ""}</h2>
+      {general.length === 0 && <div style={s.dim}>No comments on the change as a whole.</div>}
+      {general.map((c) => <Comment key={c.id} c={c} />)}
+      {canWrite && pr.status === "open" && <CommentForm label="Comment on the change" onSend={(body) => onComment({ body })} />}
     </div>
+  );
+}
+
+/** What people look at that changes with the models of the change. */
+function WhoSees({ impact, onOpenFile }) {
+  const used = useUsedBy(impact.nodes.filter((n) => n.role !== "upstream").map((n) => n.name));
+  if (!used?.uses.length) return null;
+  return (
+    <>
+      <h2 style={s.h2}>Used by</h2>
+      <div style={{ ...s.card, marginBottom: 20, paddingTop: 12 }}><UseList uses={used.uses} onOpenFile={onOpenFile} /></div>
+    </>
   );
 }
 
@@ -418,7 +504,7 @@ function ImpactGraph({ impact, onOpenFile }) {
     <div style={{ ...s.card, padding: 12, marginBottom: 20, overflowX: "auto" }}>
       {/* Scales down to fit the card; scrolls only once it would get too small to read. */}
       <svg viewBox={`0 0 ${width} ${height}`} role="img"
-           aria-label={`Impact: ${impact.nodes.filter((n) => n.role === "changed").map((n) => n.name).join(", ")} changed; ${impact.nodes.filter((n) => n.role === "impacted").length} downstream models rebuild`}
+           aria-label={`Impact: ${impact.nodes.filter((n) => n.role === "changed").map((n) => n.name).join(", ")} changed; ${many(impact.nodes.filter((n) => n.role === "impacted").length, "downstream model")} to rebuild`}
            style={{ display: "block", width: "100%", minWidth: Math.min(width, 520), maxWidth: width, height: "auto" }}>
         {impact.edges.map(([a, b]) => {
           const p = pos[a], q = pos[b];
@@ -539,6 +625,16 @@ function DataDiff({ build, buildRunning, onBuild }) {
   if (build.status === "error") {
     return <div style={{ ...s.card, ...s.pad }}><div style={s.bad}>Build failed</div><pre style={s.pre}>{build.error}</pre></div>;
   }
+  const against = build.lineage_impact?.compared_with;
+  if (against?.error) {
+    return (
+      <div style={{ ...s.card, ...s.pad }} role="alert">
+        <div style={s.warn}>Every model on the branch was built, but there is nothing to compare it with.</div>
+        <div style={{ ...s.dim, marginTop: 4 }}>The database holds tables that {against.ref} would not have given, and {against.ref} could not be built beside it:</div>
+        <pre style={s.pre}>{against.error}</pre>
+      </div>
+    );
+  }
   const rows = Object.entries(build.data_diff || {})
     .map(([table, d]) => ({ table, ...d }))
     .sort((a, b) => (DIFF_ORDER[a.status] ?? 9) - (DIFF_ORDER[b.status] ?? 9) || a.table.localeCompare(b.table));
@@ -547,8 +643,9 @@ function DataDiff({ build, buildRunning, onBuild }) {
   return (
     <div style={s.card}>
       <div style={s.diffMeta}>
-        Built {timeAgo(build.finished_at)} · {build.branch_head ? build.branch_head.slice(0, 7) : ""} · {moving.length} table{moving.length === 1 ? "" : "s"} differ{moving.length === 1 ? "s" : ""}, {still} unchanged
+        Built {timeAgo(build.finished_at)}{build.duration_ms ? ` in ${(build.duration_ms / 1000).toFixed(1)} s` : ""} · {build.branch_head ? build.branch_head.slice(0, 7) : ""} · {moving.length} table{moving.length === 1 ? "" : "s"} differ{moving.length === 1 ? "s" : ""}, {still} unchanged
       </div>
+      {against?.rebuilt && <div style={s.diffMeta}>Compared with what {against.ref} gives, built for this, since the database holds {against.unlike?.length ? "tables from other work" : `an older build of ${against.ref}`}.</div>}
       {moving.length === 0 && <div style={{ ...s.pad, ...s.dim }}>No table's data differs from the base branch.</div>}
       {moving.map((r) => (
         <div key={r.table} style={s.diffRow}>
@@ -556,7 +653,7 @@ function DataDiff({ build, buildRunning, onBuild }) {
             <span style={s.mono}>{r.table}</span>
             <span style={{ ...s.badge, ...(r.status === "removed" ? s.badgeBad : r.status === "added" ? s.badgeOk : s.badgeWarn) }}>{r.status}</span>
             <span style={s.diffNums}>
-              {r.main_rows != null && r.pr_rows != null && <span>{Number(r.main_rows).toLocaleString()} → {Number(r.pr_rows).toLocaleString()} rows</span>}
+              {r.main_rows != null && r.pr_rows != null && <span>{Number(r.main_rows).toLocaleString()} → {many(r.pr_rows, "row")}</span>}
               {r.added_rows ? <span style={s.ok}> +{Number(r.added_rows).toLocaleString()}</span> : null}
               {r.removed_rows ? <span style={s.bad}> −{Number(r.removed_rows).toLocaleString()}</span> : null}
             </span>
@@ -594,7 +691,9 @@ function GateRow({ g }) {
 }
 
 const s = {
-  layout: { display: "grid", gridTemplateColumns: "250px minmax(0, 1fr) 300px", height: "100%", minHeight: 0 },
+  page: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 },
+  from: { padding: "12px 16px 0" },
+  layout: { display: "grid", gridTemplateColumns: "250px minmax(0, 1fr) 300px", flex: 1, minHeight: 0 },
   list: { borderRight: "1px solid var(--havn-border)", padding: "16px 10px", overflow: "auto" },
   listHead: { display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 6px" },
   center: { padding: "20px 24px 40px", overflow: "auto", minWidth: 0 },
@@ -642,12 +741,11 @@ const s = {
   badgeBad: { color: "var(--havn-red)", borderColor: "var(--havn-red)" },
   badgeWarn: { color: "var(--havn-yellow)", borderColor: "var(--havn-yellow)" },
   pre: { fontFamily: "var(--havn-font-mono)", fontSize: 12, whiteSpace: "pre-wrap", color: "var(--havn-text-secondary)", margin: "8px 0 0" },
-  fileRow: { padding: "7px 14px", borderBottom: "1px solid var(--havn-border)" },
   gateRow: { display: "grid", gridTemplateColumns: "18px minmax(0, 1fr)", gap: 8, padding: "10px 0", borderBottom: "1px solid var(--havn-border)", fontSize: 13 },
   gateDetail: { fontSize: 12, color: "var(--havn-text-secondary)", marginTop: 1, overflowWrap: "anywhere" },
   optional: { marginLeft: 6, fontSize: 10.5, color: "var(--havn-text-dim)", border: "1px solid var(--havn-border-light)", borderRadius: 4, padding: "0 5px" },
   authorNote: { fontSize: 12.5, color: "var(--havn-text-secondary)", marginTop: 14, lineHeight: 1.5 },
-  reviewActs: { display: "flex", gap: 8, marginTop: 14 },
+  reviewActs: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 },
   textarea: {
     width: "100%", boxSizing: "border-box", minHeight: 64, padding: 8, fontSize: 13, fontFamily: "inherit",
     background: "var(--havn-bg)", color: "var(--havn-text)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)",

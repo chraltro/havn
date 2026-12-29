@@ -1,8 +1,14 @@
+import { many } from "./plural";
 import React, { useState, useEffect, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";
+import { runName, startedText } from "./runOrigin";
+import { clockText } from "./timeAgo";
 import { useCan } from "./AuthContext";
+import Name from "./Name";
+import { runLabel, runSays } from "./runSteps";
+import { whileSeen } from "./whileSeen";
 
 /*
  * Home: "is my data OK, and if not, what do I click?" Four health tiles, a
@@ -39,12 +45,6 @@ export function fmtBytes(n) {
   return { value: v >= 10 || i === 0 ? v.toFixed(0) : v.toFixed(1), unit: units[i] };
 }
 
-/** A pipeline run's name: its one target, or how many steps it ran. */
-export function runLabel(run) {
-  if (run.model_count === 1 && run.target) return run.target;
-  return `${run.model_count} step${run.model_count === 1 ? "" : "s"}`;
-}
-
 const STATUS = {
   failing: { color: "var(--havn-red)", label: "failing" },
   blocked: { color: "var(--havn-red)", label: "blocked" },
@@ -53,10 +53,22 @@ const STATUS = {
   fresh: { color: "var(--havn-green)", label: "fresh" },
   // Branch warehouses: not built on this branch, read from the base.
   deferred: { color: "var(--havn-text-dim)", label: "from base" },
-  source: { color: "var(--havn-accent)", label: "source" },
+  source: { color: "transparent", ring: "var(--havn-accent)", label: "loaded table" },
+};
+
+// What the word for each colour means, in the order of the legend.
+const MEANS = {
+  failing: "the last build or a check failed",
+  blocked: "not built, since something it reads from failed",
+  changed: "the file is newer than the table",
+  never_built: "no table yet",
+  deferred: "not built on this branch, read from the base",
+  fresh: "built from the file as it is now",
+  source: "raw data from a source, no file of its own",
 };
 
 const LAYER_PREVIEW = 8;
+const LOOK_AGAIN = 60_000;
 
 export default function HomePanel({
   running, refreshKey, onNavigate, onOpenFile, onRunPipeline, onQuery, onClearSample,
@@ -66,16 +78,19 @@ export default function HomePanel({
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
+  const show = useCallback((d) => {
+    setData(d);
+    setError(null);
+    onAttentionCount?.((d.attention || []).filter((a) => a.severity === "error").length);
+  }, [onAttentionCount]);
+
   const load = useCallback(async () => {
     try {
-      const d = await api.getHome();
-      setData(d);
-      setError(null);
-      onAttentionCount?.((d.attention || []).filter((a) => a.severity === "error").length);
+      show(await api.getHome());
     } catch (e) {
       setError(e.message);
     }
-  }, [onAttentionCount]);
+  }, [show]);
 
   const [restoring, setRestoring] = useState(null);
   const [restoreError, setRestoreError] = useState(null);
@@ -101,8 +116,48 @@ export default function HomePanel({
     }
   }
 
-  // Reload when a run finishes (the parent bumps refreshKey) or stops.
-  useEffect(() => { if (!running) load(); }, [load, running, refreshKey]);
+  async function release(item) {
+    setRestoreError(null);
+    try {
+      await api.releaseModel(item.subject);
+      await load();
+    } catch (e) {
+      setRestoreError(`Release failed: ${e.message}`);
+    }
+  }
+
+  const [backingUp, setBackingUp] = useState(false);
+  async function backUp() {
+    setBackingUp(true);
+    setRestoreError(null);
+    try {
+      await api.takeBackup();
+      await load();
+    } catch (e) {
+      setRestoreError(`Backup failed: ${e.message}`);
+    } finally {
+      setBackingUp(false);
+    }
+  }
+
+  /** Put an entry away until it goes wrong again, or bring it back. */
+  async function dismiss(item, away) {
+    setRestoreError(null);
+    try {
+      show(await api.dismissAttention(item.key, away));
+    } catch (e) {
+      setRestoreError(e.message);
+      load();
+    }
+  }
+
+  // Reload when a run finishes (the parent bumps refreshKey) or stops, and now
+  // and then for what a job or somebody else has put right.
+  useEffect(() => {
+    if (running) return undefined;
+    load();
+    return whileSeen(load, LOOK_AGAIN);
+  }, [load, running, refreshKey]);
 
   if (error && !data) {
     return (
@@ -114,12 +169,12 @@ export default function HomePanel({
       </div>
     );
   }
-  if (!data) return <div className="havn-page" style={s.page}><div style={s.dim}><Waiting /></div></div>;
+  if (!data) return <div className="havn-page" style={s.page}><div style={s.dim}><Waiting label="Loading the state of the project" /></div></div>;
   if (!data.has_data) return firstRun;
 
   const t = data.tiles;
   const last = t.last_run;
-  const totalChecks = t.checks.passed + t.checks.failed + t.checks.warned;
+  const totalChecks = t.checks.passed + t.checks.failed + t.checks.warned + (t.checks.not_run || 0);
   const size = fmtBytes(t.warehouse.size_bytes);
 
   return (
@@ -136,14 +191,19 @@ export default function HomePanel({
           <h1 style={s.h1}>Pipeline health</h1>
           <div style={s.sub}>
             {last
-              ? <>Last run {timeAgo(last.started_at)} · {runLabel(last)}</>
+              ? <span title={clockText(last.started_at, true)}>Last run {timeAgo(last.started_at)} · {runName(last)}{startedText(last) && ` · ${startedText(last)}`}</span>
               : "No pipeline runs yet"}
           </div>
         </div>
-        {can("execute") && <button style={s.btnPrimary} onClick={onRunPipeline} disabled={running}
-                title={running ? "A run is already in progress" : "Run every ingest, transform and export step"}>
-          {running ? "Running…" : "▶ Run pipeline"}
-        </button>}
+        {can("execute") && (
+          <div style={s.run}>
+            <button style={s.btnPrimary} onClick={onRunPipeline} disabled={running} aria-describedby="havn-run-says"
+                    title={running ? "A run is already in progress" : undefined}>
+              {running ? "Running…" : `▶ ${data.steps?.export ? runLabel(data.steps) : "Run pipeline"}`}
+            </button>
+            <span id="havn-run-says" style={s.runSays}>{runSays(data.steps)}</span>
+          </div>
+        )}
       </div>
 
       {/* Tiles */}
@@ -165,10 +225,11 @@ export default function HomePanel({
           value={t.checks.passed}
           unit={totalChecks ? ` / ${totalChecks}` : null}
           detail={
-            t.checks.failed || t.checks.warned || t.checks.contracts_failed
+            t.checks.failed || t.checks.warned || t.checks.not_run || t.checks.contracts_failed
               ? [
                   t.checks.failed ? <span key="f" style={s.bad}>{t.checks.failed} failing</span> : null,
                   t.checks.warned ? <span key="w" style={s.warn}>{t.checks.warned} warning{t.checks.warned === 1 ? "" : "s"}</span> : null,
+                  t.checks.not_run ? <span key="r" style={s.warn}>{t.checks.not_run} not run</span> : null,
                   t.checks.contracts_failed ? <span key="k" style={s.bad}>{t.checks.contracts_failed} contract{t.checks.contracts_failed === 1 ? "" : "s"} broken</span> : null,
                 ].filter(Boolean).reduce((acc, el, i) => (i ? [...acc, " · ", el] : [el]), [])
               : totalChecks ? <span style={s.ok}>{"✓"} all passing</span> : "No checks yet · add @assert to a model"
@@ -181,9 +242,9 @@ export default function HomePanel({
           detail={last
             ? <>
                 <span style={last.status === "success" ? s.ok : s.bad}>
-                  {last.status === "success" ? "✓ success" : `✗ ${last.error_count} failed`}
+                  {outcomeText(last)}
                 </span>
-                {last.rows ? ` · ${Number(last.rows).toLocaleString()} rows` : ""}
+                {last.rows ? ` · ${many(last.rows, "row")}` : ""}
               </>
             : "Run the pipeline to see results"}
           onClick={() => onNavigate("Runs")}
@@ -195,15 +256,22 @@ export default function HomePanel({
           detail={t.warehouse.last_backup
             ? <>last backup {timeAgo(t.warehouse.last_backup.timestamp)} · {t.warehouse.last_backup.verified
                 ? <span style={s.ok}>verified</span> : <span style={s.warn}>unverified</span>}</>
-            : <span style={s.warn}>no backup yet</span>}
+            : t.warehouse.backup?.running && !t.warehouse.backup.problem
+              ? "first backup soon"
+              : <span style={s.warn}>no backup yet</span>}
           onClick={() => onNavigate("Settings")}
+          action={t.warehouse.backup?.supported && can("write") && (
+            <button type="button" style={s.tileAction} disabled={backingUp} onClick={backUp}>
+              {backingUp ? "Backing up…" : "Back up now"}
+            </button>
+          )}
         />
       </section>
 
       <div className="havn-one-col" style={s.grid2}>
-        <Attention items={data.attention} total={data.attention_total || data.attention.length}
+        <Attention items={data.attention} dismissed={data.dismissed || []} onDismiss={dismiss} total={data.attention_total || data.attention.length}
                    onOpenFile={onOpenFile} onQuery={onQuery} onNavigate={onNavigate}
-                   onRestoreDeploy={restoreDeploy} restoring={restoring} restoreError={restoreError} />
+                   onRestoreDeploy={restoreDeploy} onRelease={release} restoring={restoring} restoreError={restoreError} />
         <RunsChart runs={data.runs} onNavigate={onNavigate} />
       </div>
 
@@ -212,20 +280,23 @@ export default function HomePanel({
   );
 }
 
-function Tile({ label, value, unit, detail, onClick }) {
-  return (
+function Tile({ label, value, unit, detail, onClick, action }) {
+  const tile = (
     <button type="button" style={s.tile} onClick={onClick}>
       <div style={s.tileLabel}>{label}</div>
       <div style={s.tileValue}>{value}{unit && <small style={s.tileUnit}>{unit}</small>}</div>
       <div style={s.tileDetail}>{detail}</div>
     </button>
   );
+  if (!action) return tile;
+  return <div style={s.tileWithAction}>{tile}{action}</div>;
 }
 
-const KIND_ICON = { deploy: "↺", build: "!", assertion: "!", contract: "!", freshness: "⏱", anomaly: "~" };
+const KIND_ICON = { answer: "?", deploy: "↺", build: "!", assertion: "!", contract: "!", freshness: "⏱", anomaly: "~", held: "‖", backup: "!" };
 
-function Attention({ items, total, onOpenFile, onQuery, onNavigate, onRestoreDeploy, restoring, restoreError }) {
+function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, onNavigate, onRestoreDeploy, onRelease, restoring, restoreError }) {
   const can = useCan();
+  const [showAway, setShowAway] = useState(false);
   return (
     <section aria-labelledby="havn-attention-h">
       <h2 id="havn-attention-h" style={s.h2}>Needs attention</h2>
@@ -235,7 +306,7 @@ function Attention({ items, total, onOpenFile, onQuery, onNavigate, onRestoreDep
           <span style={{ ...s.ok, fontSize: 18 }}>{"✓"}</span>
           <div>
             <div style={{ fontWeight: 500 }}>Nothing needs attention</div>
-            <div style={s.dim}>No failed builds, checks, contracts, late sources or anomalies.</div>
+            <div style={s.dim}>No failed builds, checks, contracts, late sources, anomalies or saved answers to look at.</div>
           </div>
         </div>
       ) : (
@@ -272,8 +343,19 @@ function Attention({ items, total, onOpenFile, onQuery, onNavigate, onRestoreDep
                       </button>
                     </>
                   )}
+                  {a.kind === "held" && can("execute") && <button style={s.btnSm} onClick={() => onRelease(a)}>Release</button>}
+                  {a.kind === "backup" && <button style={s.btnSm} onClick={() => onNavigate("Settings")}>Settings</button>}
                   {a.kind === "anomaly" && <button style={s.btnSm} onClick={() => onNavigate("Quality")}>Quality</button>}
                   {a.kind === "build" && !a.path && <button style={s.btnSm} onClick={() => onNavigate("Runs")}>Runs</button>}
+                  {(a.kind === "build" || a.kind === "assertion") && bad && a.at && !isExport(a) && (
+                    <button style={s.btnSm} title="Open the tables as they were after the last good run before this"
+                      onClick={() => onNavigate(`DAG:Rewind:${Date.parse(a.at)}`)}>Rewind</button>
+                  )}
+                  {a.kind === "answer" && <a style={{ ...s.btnSm, textDecoration: "none" }} href={`/simple/a/${encodeURIComponent(a.subject)}`}>Open the answer</a>}
+                  {a.key && can("write") && (
+                    <button style={s.btnSm} onClick={() => onDismiss(a, true)} aria-label={`Dismiss: ${a.title}`}
+                      title="Put this away until it goes wrong again">Dismiss</button>
+                  )}
                   {a.path && <button style={bad ? s.btnSmPrimary : s.btnSm} onClick={() => (a.line ? onOpenFile(a.path, a.line) : onOpenFile(a.path))}>Open</button>}
                 </div>
               </li>
@@ -288,8 +370,37 @@ function Attention({ items, total, onOpenFile, onQuery, onNavigate, onRestoreDep
           )}
         </ul>
       )}
+      {dismissed.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <button type="button" style={s.link} aria-expanded={showAway} onClick={() => setShowAway(!showAway)}>
+            {showAway ? "Hide" : "Show"} {dismissed.length} dismissed
+          </button>
+          {showAway && (
+            <ul style={{ ...s.card, ...s.list, marginTop: 8 }}>
+              {dismissed.map((a) => (
+                <li key={a.key} style={{ ...s.item, gridTemplateColumns: "minmax(0, 1fr) auto" }}>
+                  <div>
+                    <div style={{ ...s.itemTitle, fontWeight: 400 }}>{a.title}</div>
+                    <div style={s.itemDetail}>{a.detail}{a.dismissed_by && ` · dismissed by ${a.dismissed_by}`}</div>
+                  </div>
+                  {can("write") && <button style={s.btnSm} onClick={() => onDismiss(a, false)} aria-label={`Bring back: ${a.title}`}>Bring back</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
+}
+
+/** What an export did is outside havn, where Rewind does not reach. */
+const isExport = (a) => (a.path || "").startsWith("export/");
+
+/** How a run ended, with a mark. */
+function outcomeText(run) {
+  if (run.status === "success") return "✓ success";
+  return run.status === "cancelled" ? "– stopped" : `✗ ${run.error_count || ""} failed`.replace("  ", " ");
 }
 
 function RunsChart({ runs, onNavigate }) {
@@ -299,14 +410,16 @@ function RunsChart({ runs, onNavigate }) {
   return (
     <section aria-labelledby="havn-runs-h">
       <h2 id="havn-runs-h" style={s.h2}>Runs · last 24h</h2>
+
       <div style={{ ...s.card, padding: 16 }}>
         {runs.length === 0 ? (
           <div style={s.dim}>No pipeline runs in the last 24 hours.</div>
         ) : (
           <>
+            <div style={s.unit}>How long each run took. The tallest bar is {fmtDuration(max)}.</div>
             <div style={s.chartWrap}>
               <div style={s.bars} role="img"
-                   aria-label={`${runs.length} runs, ${runs.filter((r) => r.status !== "success").length} failed. Bar height is duration.`}
+                   aria-label={`${many(runs.length, "run")}, ${runs.filter((r) => r.status !== "success").length} failed. Bar height is duration.`}
                    onMouseLeave={() => setHover(null)}>
                 {runs.map((r, i) => {
                   const failed = r.status !== "success";
@@ -325,25 +438,26 @@ function RunsChart({ runs, onNavigate }) {
               </div>
               {hover != null && runs[hover] && (
                 <div style={{ ...s.tooltip, left: `${((hover + 0.5) / runs.length) * 100}%` }} role="status">
-                  <b>{runs[hover].status === "success" ? "✓ success" : `✗ ${runs[hover].error_count} failed`}</b>
-                  <div>{fmtDuration(runs[hover].duration_ms)} · {runs[hover].model_count} steps</div>
-                  <div style={{ color: "var(--havn-text-dim)" }}>{timeAgo(runs[hover].started_at)}</div>
+                  <b>{runName(runs[hover])}</b>
+                  <div>{outcomeText(runs[hover])}</div>
+                  <div>{fmtDuration(runs[hover].duration_ms)} · {runs[hover].model_count} step{runs[hover].model_count === 1 ? "" : "s"}</div>
+                  <div style={{ color: "var(--havn-text-dim)" }}>{[clockText(runs[hover].started_at, true), startedText(runs[hover])].filter(Boolean).join(" · ")}</div>
                 </div>
               )}
             </div>
             <div style={s.axis}>
-              <span>{timeAgo(runs[0].started_at)}</span>
-              <span>{runs.length > 1 ? timeAgo(runs[runs.length - 1].started_at) : ""}</span>
+              <span>{clockText(runs[0].started_at).slice(11)}</span>
+              <span>{runs.length > 1 ? clockText(runs[runs.length - 1].started_at).slice(11) : ""}</span>
             </div>
           </>
         )}
         {recent.map((r) => (
           <div key={r.pipeline_run_id} style={s.runRow}>
             <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              <b style={{ fontWeight: 500, color: "var(--havn-text)" }}>{runLabel(r)}</b> · {timeAgo(r.started_at)}
+              <b style={{ fontWeight: 500, color: "var(--havn-text)" }}>{runName(r)}</b> · <span title={timeAgo(r.started_at)}>{clockText(r.started_at).slice(11)}</span>{startedText(r) && ` · ${startedText(r)}`}
             </span>
             <span style={r.status === "success" ? s.ok : s.bad}>
-              {r.status === "success" ? `✓ ${fmtDuration(r.duration_ms)}` : `✗ ${r.error_count} failed`}
+              {r.status === "success" ? `✓ ${fmtDuration(r.duration_ms)}` : outcomeText(r)}
             </span>
           </div>
         ))}
@@ -356,9 +470,18 @@ function RunsChart({ runs, onNavigate }) {
 function Layers({ layers, onOpenFile }) {
   const [expanded, setExpanded] = useState({});
   if (!layers.length) return null;
+  const used = new Set(layers.flatMap((l) => l.models.map((m) => (STATUS[m.status] ? m.status : "fresh"))));
   return (
     <section aria-labelledby="havn-layers-h">
       <h2 id="havn-layers-h" style={s.h2}>Layers</h2>
+      <ul style={s.legend} aria-label="What the colours mean">
+        {Object.keys(MEANS).filter((k) => used.has(k)).map((k) => (
+          <li key={k} style={s.legendItem}>
+            <span style={dot(STATUS[k])} aria-hidden="true" />
+            <span><b style={{ fontWeight: 500, color: "var(--havn-text)" }}>{STATUS[k].label}</b>: {MEANS[k]}</span>
+          </li>
+        ))}
+      </ul>
       <div style={{ ...s.card, ...s.flow, gridTemplateColumns: `repeat(${Math.min(layers.length, 4)}, minmax(0, 1fr))` }} className="havn-layers">
         {layers.map((layer) => {
           const open = expanded[layer.schema];
@@ -369,12 +492,12 @@ function Layers({ layers, onOpenFile }) {
               {shown.map((m) => {
                 const st = STATUS[m.status] || STATUS.fresh;
                 const chipStyle = { ...s.chip, ...(m.status === "failing" || m.status === "blocked" ? s.chipBad : null) };
-                const title = `${m.full_name} · ${st.label}${m.last_run_at ? ` · built ${timeAgo(m.last_run_at)}` : ""}${m.row_count != null ? ` · ${Number(m.row_count).toLocaleString()} rows` : ""}`;
+                const title = `${m.full_name} · ${st.label}${m.last_run_at ? ` · built ${timeAgo(m.last_run_at)}` : ""}${m.row_count != null ? ` · ${many(m.row_count, "row")}` : ""}`;
                 const inner = (
                   <>
-                    <span style={{ ...s.dot, background: st.color }} aria-hidden="true" />
-                    <span style={s.chipName}>{m.name}</span>
-                    <em style={s.chipMeta}>{m.status === "fresh" ? timeAgo(m.last_run_at) : st.label}</em>
+                    <span style={dot(st)} aria-hidden="true" />
+                    <span style={s.chipName}><Name>{m.name}</Name></span>
+                    {m.status !== "source" && <span style={s.chipMeta}>{m.status === "fresh" ? timeAgo(m.last_run_at) : st.label}</span>}
                   </>
                 );
                 // Landing tables have no file to open, so they are not buttons.
@@ -395,6 +518,8 @@ function Layers({ layers, onOpenFile }) {
     </section>
   );
 }
+
+const dot = (st) => ({ ...s.dot, background: st.color, boxShadow: st.ring && `inset 0 0 0 1.5px ${st.ring}` });
 
 const s = {
   page: { padding: "24px 28px 48px", overflow: "auto", height: "100%", boxSizing: "border-box" },
@@ -421,6 +546,11 @@ const s = {
   tileLabel: { fontSize: 12, color: "var(--havn-text-secondary)" },
   tileValue: { fontSize: 24, fontWeight: 500, marginTop: 2, fontVariantNumeric: "tabular-nums" },
   tileUnit: { fontSize: 13, color: "var(--havn-text-secondary)", fontWeight: 400 },
+  tileWithAction: { position: "relative", display: "grid" },
+  tileAction: {
+    position: "absolute", top: 10, right: 10, padding: "3px 9px", fontSize: 11, fontFamily: "inherit", cursor: "pointer",
+    background: "transparent", color: "var(--havn-text)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)",
+  },
   tileDetail: { fontSize: 12, marginTop: 4, color: "var(--havn-text-secondary)" },
   grid2: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 20, marginBottom: 24, alignItems: "start" },
   list: { listStyle: "none", margin: 0, padding: 0 },
@@ -440,6 +570,7 @@ const s = {
     background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)",
     padding: "6px 9px", fontSize: 12, whiteSpace: "nowrap", boxShadow: "0 4px 14px rgba(0,0,0,.25)", zIndex: 5,
   },
+  unit: { fontSize: 11, color: "var(--havn-text-dim)", marginBottom: 8 },
   axis: { display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--havn-text-dim)", marginTop: 6, fontFamily: "var(--havn-font-mono)" },
   runRow: { display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12.5, padding: "8px 0", borderTop: "1px solid var(--havn-border)", marginTop: 10, color: "var(--havn-text-secondary)" },
   flow: { display: "grid", overflow: "hidden" },
@@ -451,8 +582,12 @@ const s = {
     color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: 12, textAlign: "left",
   },
   chipBad: { background: "color-mix(in srgb, var(--havn-red) 12%, transparent)", borderColor: "color-mix(in srgb, var(--havn-red) 30%, transparent)" },
-  chipName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
-  chipMeta: { marginLeft: "auto", fontStyle: "normal", color: "var(--havn-text-dim)", fontSize: 11, whiteSpace: "nowrap", paddingLeft: 6 },
+  chipName: { minWidth: 0, overflowWrap: "anywhere" },
+  legend: { listStyle: "none", margin: "0 0 10px", padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 18px", fontSize: 12, color: "var(--havn-text-secondary)" },
+  legendItem: { display: "flex", alignItems: "center", gap: 6 },
+  run: { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 },
+  runSays: { fontSize: 12, color: "var(--havn-text-secondary)" },
+  chipMeta: { marginLeft: "auto", color: "var(--havn-text-dim)", fontSize: 11, whiteSpace: "nowrap", paddingLeft: 6 },
   dot: { width: 7, height: 7, borderRadius: "50%", flexShrink: 0 },
   errorBox: { color: "var(--havn-red)", fontSize: 13 },
   link: { background: "none", border: "none", padding: 0, color: "var(--havn-accent)", cursor: "pointer", fontSize: 12.5, fontFamily: "inherit" },

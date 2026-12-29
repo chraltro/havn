@@ -68,13 +68,13 @@ def _foreground_runner_pid(project_dir: Path) -> int | None:
     return pid if _pid_alive(pid) else None
 
 
-def _http(server: str, method: str, path: str) -> dict:
+def _http(project_dir: Path, server: str, method: str, path: str) -> dict:
     import urllib.error
     import urllib.request
 
     from havn.engine import server_client
 
-    req = urllib.request.Request(server + path, method=method, headers=server_client.headers(),
+    req = urllib.request.Request(server + path, method=method, headers=server_client.headers(project_dir),
                                  data=b"" if method == "POST" else None)
     try:
         with server_client.open_request(req, 30) as resp:
@@ -278,7 +278,7 @@ def live_status_cmd(
     project_dir = _resolve_project(project_dir)
     server = _server(project_dir)
     if server is not None:
-        status = _http(server, "GET", "/api/live/status")
+        status = _http(project_dir, server, "GET", "/api/live/status")
     else:
         _refuse_if_held(project_dir)
         from havn.engine.database import open_warehouse
@@ -321,7 +321,7 @@ def _set_paused(model: str, paused: bool, env: str | None, project_dir: Path | N
     verb = "pause" if paused else "resume"
     server = _server(project_dir)
     if server is not None:
-        _http(server, "POST", f"/api/live/models/{model}/{verb}")
+        _http(project_dir, server, "POST", f"/api/live/models/{model}/{verb}")
     else:
         _refuse_if_held(project_dir)
         from havn.engine.database import open_warehouse
@@ -370,7 +370,7 @@ def live_advance(
     project_dir = _resolve_project(project_dir)
     server = _server(project_dir)
     if server is not None:
-        result = _http(server, "POST", f"/api/live/sources/{source}/advance")
+        result = _http(project_dir, server, "POST", f"/api/live/sources/{source}/advance")
         rows = result.get("rows", 0)
     else:
         _refuse_if_held(project_dir)

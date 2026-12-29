@@ -451,3 +451,19 @@ class TestSentinelConfig:
         assert c.on_change == "continue"
         assert c.track_ordering is True
         assert c.auto_fix is True
+
+
+def test_the_last_check_of_each_source(tmp_path):
+    from havn.engine.sentinel import last_checks, run_sentinel_check
+
+    assert last_checks(tmp_path) == {}
+    with duckdb.connect() as conn:
+        conn.execute("CREATE SCHEMA landing; CREATE TABLE landing.a (id INT, name VARCHAR); CREATE TABLE landing.b (id INT)")
+        run_sentinel_check(tmp_path, conn, ["landing.a", "landing.b"])
+        conn.execute("ALTER TABLE landing.a DROP COLUMN name")
+        run_sentinel_check(tmp_path, conn, ["landing.a"])
+        seen = last_checks(tmp_path)
+        assert (seen["landing.a"]["changes"], seen["landing.a"]["breaking"], bool(seen["landing.a"]["checked_at"])) == (1, True, True)
+        assert (seen["landing.b"]["changes"], seen["landing.b"]["breaking"]) == (0, False)
+        run_sentinel_check(tmp_path, conn, ["landing.a"])
+        assert last_checks(tmp_path)["landing.a"]["changes"] == 0

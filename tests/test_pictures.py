@@ -27,6 +27,8 @@ CREATE TABLE gold.places AS SELECT * FROM (VALUES ('Moe', 'Oslo', 9), ('Lie', 'D
 CREATE TABLE gold.days AS SELECT * FROM (VALUES ('1 mandag', 5), ('2 tirsdag', 9), ('3 onsdag', 2)) t(weekday, visits);
 CREATE TABLE gold.marked AS SELECT printf('K%02d', n) AS customer, n AS amount,
        CASE WHEN n > 27 THEN 'Topp 3' WHEN n < 4 THEN 'Bunn 3' ELSE 'Andre kunder' END AS mark FROM range(1, 31) t(n);
+CREATE TABLE gold.costs AS SELECT DATE '2026-01-01' + INTERVAL (m) MONTH AS month, account, CAST(size AS DECIMAL(18, 2)) AS spent
+FROM range(4) t(m), (VALUES ('Goods', 600), ('Wages', 330), ('Rent', 30), ('Tax', 20), ('Phone', 12), ('Adverts', 8)) k(account, size);
 """
 METRICS = """
 metrics:
@@ -35,6 +37,7 @@ metrics:
   - {name: result, model: gold.sales, measure: SUM(income - cost), dimensions: [grp, area], time_dimension: month}
   - {name: margin_percent, model: gold.sales, measure: 100 * SUM(income - cost) / SUM(income), dimensions: [grp, area], time_dimension: month}
   - {name: orders, model: gold.sales, measure: COUNT(*), dimensions: [grp, area], time_dimension: month}
+  - {name: spent, model: gold.costs, measure: SUM(spent), dimensions: [account], time_dimension: month}
   - {name: people, model: gold.ages, measure: SUM(people), dimensions: [band]}
   - {name: residents, model: gold.places, measure: SUM(people), dimensions: [place, city]}
   - {name: highest, model: gold.sales, measure: MAX(income), dimensions: [grp]}
@@ -103,6 +106,19 @@ def test_a_split_over_time_adds_up_with_the_rest_as_one(shop):
     assert [s["rest"] for s in p["series"]] == [False] * 6 + [True]
     assert (p["names"], p["shown"], p["form"]) == (9, 6, "stacked")
     assert {sum(row[1:]) for row in p["rows"]} == {450} and p["rows"][0][-1] == 60
+
+
+def test_the_threads_of_a_stack_are_one_part_until_somebody_asks_for_them(shop):
+    chart = {"type": "stacked", "x": "month", "y": "spent", "series": "account"}
+    got = head(shop, ["spent"], ["account"], "month", chart)["picture"]
+    assert names(got) == ["Goods", "Wages", None] and got["rows"][0][1:] == [600, 330, 70]
+    assert (got["names"], got["shown"]) == (6, 2) and set(got["left"]["names"]) == {"Rent", "Tax", "Phone", "Adverts"}
+    lines = head(shop, ["spent"], ["account"], "month", {**chart, "type": "line"})["picture"]
+    assert len(lines["series"]) == 6, "a small line is seen as well as a large one"
+    conn, defined = shop
+    answer = {"slug": "a", "spec": {"metrics": ["spent"], "dimensions": ["account"], "grain": "month"}, "chart": chart}
+    reader = tiles.Reader(conn, answer, defined, USER)
+    assert len(pictures.split(reader, "stacked", None, "month", 6)["series"]) == 6, "somebody chose how many"
 
 
 def test_the_rest_of_a_share_is_left_out_not_added_up(shop):

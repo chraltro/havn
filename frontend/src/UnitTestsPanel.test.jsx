@@ -164,4 +164,14 @@ describe("UnitTestsPanel", () => {
       await screen.findByText(/Definition error: customers.yml: invalid YAML/),
     ).toBeInTheDocument();
   });
+
+  it("shows how a test went last, also when it ran in a terminal", async () => {
+    const last = { status: "fail", at: new Date().toISOString(), message: "1 row missing", duration_ms: 4, missing_rows: [], unexpected_rows: [] };
+    getUnitTests.mockResolvedValue({ ...LISTED, tests: [{ ...LISTED.tests[0], last }, { ...LISTED.tests[1], last: null }] });
+    render(<UnitTestsPanel />);
+    expect(await screen.findByText("FAIL")).toBeInTheDocument();
+    expect(screen.getByText("1 row missing")).toBeInTheDocument();
+    expect(screen.getAllByText("not run")).toHaveLength(1);
+    expect(screen.getByText(/Last run just now/)).toBeInTheDocument();
+  });
 });

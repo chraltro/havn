@@ -1,3 +1,4 @@
+import { many } from "../plural";
 import { api } from "../api";
 import { notifyFilesChanged } from "../filesChanged";
 import { extractTableRefs, renameTargetAt, qualifierBefore, cteLocalNames, renamedContentFor } from "./references";
@@ -63,7 +64,7 @@ export function registerRename(monaco) {
         if (!ok) {
           return {
             edits: [],
-            rejectReason: `${plan.blocked.length} place(s) the rename cannot see through`,
+            rejectReason: `${many(plan.blocked.length, "place")} the rename cannot see through`,
           };
         }
         force = true;

@@ -74,7 +74,8 @@ def test_what_a_form_does_by_itself_is_nothing_to_say():
 def test_one_colour_for_every_piece_of_a_split_is_shades_of_it():
     """ "Make all the product group columns purple": the promise is kept, and the groups can still be told apart."""
     settings, why = settle({"colors": [{"of": None, "color": "purple"}]}, SPLIT, "stacked")
-    assert (settings, why) == ({"palette": [look.colour("purple")]}, [])
+    # All of it: names that had a colour before get theirs from it too.
+    assert (settings, why) == ({"palette": [look.colour("purple")], "seriesColors": {look.ALL: None}}, [])
     assert look.said(settings, SPLIT, "nb") and look.told(settings) == {"palette": ["purple"]}
     paper = colors_of(settings, ["a", "b", "c"])
     assert len(set(paper)) == 3
@@ -167,3 +168,33 @@ def test_every_word_has_its_text():
     for word in look.SETTINGS:
         assert {f"look.auto_{word}", f"look.word_{word}"} <= set(COPY)
     assert {f"colour.{name}" for name in look.COLOURS} <= set(COPY)
+
+
+def test_whole_means_whole():
+    """What the page before says is what the chart gets, also where single names had a colour of their own."""
+    days = {"spec": {"metrics": ["orders"], "dimensions": ["day"]}}
+    was = {"seriesColors": {"Mandag": look.colour("pink"), "orders": look.colour("blue")}}
+    settings, why = settle({"colors": [{"of": None, "color": "#800020"}]}, days, "bars")
+    assert look.said(settings, days, "nb") == ["Farge: #800020"] and why == []
+    assert look.merged(was, look.news(settings, was)) == {"seriesColors": {"orders": "#800020"}}
+    # One that is named beside it keeps the one it is given.
+    settings, _ = settle({"colors": [{"of": None, "color": "#800020"}, {"of": "Mandag", "color": "pink"}]}, days, "bars")
+    assert look.merged(was, settings) == {"seriesColors": {"orders": "#800020", "Mandag": look.colour("pink")}}
+    # Several colours, in a chart that has room for them: the old ones do not stand in the way.
+    settings, why = settle({"palette": ["#800020", "pink"]}, days, "pie")
+    assert look.merged(was, settings) == {"palette": ["#800020", look.colour("pink")]} and why == []
+
+
+@pytest.mark.parametrize("form", ["bars", "column", "line"])
+def test_two_colours_for_a_chart_with_one_becomes_the_first(form):
+    settings, why = settle({"palette": ["red", "pink"]}, {"spec": {"metrics": ["orders"]}}, form)
+    assert look.merged({"palette": ["x"], "seriesColors": {"orders": "y"}}, settings)["seriesColors"] == {"orders": look.colour("red")}
+    assert why == ["«Salg» viser ett tall og kan bare ha én farge. Den blir rød."]
+
+
+def test_a_colour_finds_the_number_the_plan_has_called_something_longer():
+    plan = {"spec": {"metrics": ["sales_vs_budget_sales", "sales_vs_budget_budget"], "grain": "month"},
+            "labels": {"en": {"sales_vs_budget_sales": "Sales (NOK thousand)", "sales_vs_budget_budget": "Monthly budget (NOK thousand)"}}}
+    settings, why = settle({"colors": [{"of": "sales", "color": "#12355b"}, {"of": "budget", "color": "#e4572e"}]}, plan, "column")
+    assert set(settings["seriesColors"]) == {"sales_vs_budget_sales", "sales_vs_budget_budget"} and why == []
+    assert settle({"colors": [{"of": "margin", "color": "red"}]}, plan, "column")[1] == ["Fant ikke «margin» i «Salg», så den fargen er ikke tatt med."]

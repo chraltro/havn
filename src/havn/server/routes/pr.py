@@ -19,6 +19,7 @@ from havn.server.deps import (
     _require_permission,
 )
 from havn.engine.write_queue import cursor_for
+from havn.server.routes.git import _author
 
 logger = logging.getLogger("havn.server")
 router = APIRouter(tags=["pr"])
@@ -53,6 +54,11 @@ class CommentRequest(BaseModel):
 class ReviewerActionRequest(BaseModel):
     reviewer: str = Field(default="local", max_length=100)
     reason: str = Field(default="", max_length=2000)
+
+
+class AiReviewRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=60000)
+    author: str = Field(default="AI review", max_length=100)
 
 
 class MergeRequest(BaseModel):
@@ -253,6 +259,20 @@ def add_comment_endpoint(pr_id: str, req: CommentRequest, request: Request):
     return comment.to_dict()
 
 
+@router.post("/api/prs/{pr_id}/ai-review")
+def keep_ai_review_endpoint(pr_id: str, req: AiReviewRequest, request: Request):
+    """Keep what a language model wrote about the change, each finding at the line it is about."""
+    user = _require_permission(request, "write")
+    from havn.engine.pr import keep_review
+
+    label = _comment_author(user, CommentRequest(body="-", author=req.author, comment_type="ai_review"))
+    try:
+        kept = keep_review(_get_project_dir(), pr_id, author=label, text=req.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return [c.to_dict() for c in kept]
+
+
 @router.post("/api/prs/{pr_id}/approve")
 def approve_pr_endpoint(pr_id: str, req: ReviewerActionRequest, request: Request):
     user = _require_permission(request, "write")
@@ -351,9 +371,21 @@ def merge_pr_endpoint(pr_id: str, req: MergeRequest, request: Request, conn: DbC
     from havn.engine.pr import merge_pr
 
     project_dir = _get_project_dir()
-    result = merge_pr(project_dir, pr_id, _actor(user, req.user), conn)
+    result = merge_pr(project_dir, pr_id, _actor(user, req.user), conn, author=_author(user))
     if not result.get("success"):
         raise HTTPException(400, result.get("error", "merge failed"))
+    return result
+
+
+@router.post("/api/prs/{pr_id}/undo")
+def undo_merge_endpoint(pr_id: str, req: MergeRequest, request: Request):
+    """Take a merged change out of the base branch again, with a commit of its own."""
+    user = _require_permission(request, "execute")
+    from havn.engine.pr import undo_merge
+
+    result = undo_merge(_get_project_dir(), pr_id, _actor(user, req.user), author=_author(user))
+    if not result["success"]:
+        raise HTTPException(400, result["error"])
     return result
 
 
@@ -387,16 +419,18 @@ def review_prompt_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
 
 @router.get("/api/prs/{pr_id}/diff")
 def pr_diff_endpoint(pr_id: str, request: Request):
-    _require_permission(request, "read")
-    from havn.engine.pr import pr_changed_files
-    from havn.engine.pr import get_pr
+    """The files the change touches, and in ``changes`` the lines of each."""
+    user = _require_permission(request, "read")
+    from havn.engine.pr import get_pr, pr_changed_files, pr_changed_lines
+    from havn.server.routes.files import kept_from
 
     project_dir = _get_project_dir()
     pr = get_pr(project_dir, pr_id)
     if pr is None:
         raise HTTPException(404, f"PR '{pr_id}' not found")
     files = pr_changed_files(project_dir, pr)
-    return {"files": files, "base_ref": pr.base_ref, "head_ref": pr.head_ref}
+    changes = pr_changed_lines(project_dir, pr, withheld=kept_from(user, project_dir))
+    return {"files": files, "changes": changes, "base_ref": pr.base_ref, "head_ref": pr.head_ref}
 
 
 @router.get("/api/prs/{pr_id}/lineage-impact")
@@ -520,7 +554,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
               False)
     else:
         check("build", "Built and checked", "pass",
-              f"Every model built and every error-level check passed ({build.get('duration_ms') or 0} ms).",
+              f"Every model built, and every unit test and error-level check passed ({build.get('duration_ms') or 0} ms).",
               False)
 
     if pr.status != "open":
@@ -556,7 +590,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
     dirty = is_dirty(project_dir, ignore=merge_ignored_paths(project_dir))
     check("clean", "Working tree clean", "fail" if dirty else "pass",
           "Commit or stash local changes first; merging checks out the base branch."
-          if dirty else "No uncommitted changes.", True)
+          if dirty else "No uncommitted changes to the project's files.", True)
 
     ready = all(g["state"] == "pass" for g in gate if g["required"])
 
@@ -571,9 +605,9 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
         "build_current": gate[0]["state"] == "pass",
         # What POST /api/prs/{id}/merge does, in order, and what it leaves to you.
         "plan": [
-            "Snapshot the warehouse (undo with `havn version restore`)",
+            "Keep a copy of the tables as they are now",
             f"Check out {pr.base_ref} and merge {pr.head_ref} with --no-ff",
-            "Mark the change merged and switch back to your branch",
+            "Mark the change merged and switch back to your branch. The merge can be undone here afterwards",
         ],
         "after_merge": "Merging changes the code, not the data: deploy "
                        f"{pr.base_ref} to an environment to rebuild the changed models there.",

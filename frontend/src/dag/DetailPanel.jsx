@@ -1,15 +1,18 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
+import { HeldNotice } from "./HeldNotice";
+import Name, { FOLDS } from "../Name";
 
 // ---------------------------------------------------------------------------
 // Detail Panel (shown when a node is clicked in rewind mode)
 // ---------------------------------------------------------------------------
 
-export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, onRestore, showConfirm }) {
+export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, onRestore, showConfirm, held, onReleased }) {
   const [sample, setSample] = useState(null);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [keep, setKeep] = useState(true);
 
   const snapshot = snapshotsByRun?.[runId]?.[modelName];
 
@@ -35,11 +38,18 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
   }, [runs, snapshotsByRun, modelName]);
 
   async function handleRestore() {
-    if (showConfirm && !(await showConfirm("Restore Snapshot", `Restore ${modelName} from this run? Downstream models will be re-built.`, "Restore", true))) return;
-    if (!showConfirm && !confirm(`Restore ${modelName} from this run? Downstream models will be re-built.`)) return;
+    // The SQL is not restored, so the next build gives today's figures again.
+    let next = "";
+    try {
+      const [first, ...others] = await api.getModelBuilders(modelName);
+      if (first) next = ` ${first.name}${others.length ? ` and ${others.length} more job${others.length > 1 ? "s" : ""}` : ""} will build it${first.next_run ? `, the next time ${first.next_run.slice(0, 16).replace("T", " ")}` : ""}.`;
+    } catch { /* the question can be asked without it */ }
+    const text = `Restore ${modelName} from this run? Downstream models will be re-built. The SQL stays as it is now.${next} `
+      + (keep ? "Builds leave the table alone until you release it." : "The next build writes over what you restore.");
+    if (!(await (showConfirm ? showConfirm("Restore Snapshot", text, "Restore", true) : confirm(text)))) return;
     setRestoring(true);
     try {
-      await onRestore(runId, modelName);
+      await onRestore(runId, modelName, keep);
     } finally {
       setRestoring(false);
     }
@@ -48,10 +58,11 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
   return (
     <div className="havn-dag-detail" style={ds.panel}>
       <div style={ds.panelHeader}>
-        <span style={ds.panelTitle}>{modelName}</span>
+        <span style={ds.panelTitle}><Name>{modelName}</Name></span>
         <button onClick={onClose} style={ds.closeBtn} aria-label="Close snapshot panel" title="Close">{"\u00D7"}</button>
       </div>
 
+      <HeldNotice model={modelName} held={held} onReleased={onReleased} />
       {snapshot ? (
         <div style={ds.panelBody}>
           <div style={ds.statRow}>
@@ -127,6 +138,12 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
 
           {/* Restore button */}
           {snapshot.file_path && (
+            <label style={ds.keep}>
+              <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+              Keep it like this until I release it
+            </label>
+          )}
+          {snapshot.file_path && (
             <button
               onClick={handleRestore}
               disabled={restoring}
@@ -149,7 +166,7 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
 const ds = {
   panel: { width: 320, borderLeft: "1px solid var(--havn-border)", display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--havn-bg-secondary)", flexShrink: 0 },
   panelHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", borderBottom: "1px solid var(--havn-border)" },
-  panelTitle: { fontWeight: 600, fontSize: 13, fontFamily: "var(--havn-font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  panelTitle: { fontWeight: 600, fontSize: 13, fontFamily: "var(--havn-font-mono)", ...FOLDS },
   closeBtn: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 16, padding: "2px 6px", lineHeight: 1 },
   panelBody: { flex: 1, overflow: "auto", padding: "12px", fontSize: 12 },
   statRow: { display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "5px 0", borderBottom: "1px solid var(--havn-border-light)" },
@@ -162,6 +179,7 @@ const ds = {
   table: { width: "100%", borderCollapse: "collapse", fontSize: 10, fontFamily: "var(--havn-font-mono)" },
   th: { textAlign: "left", padding: "4px 6px", background: "var(--havn-bg-tertiary)", borderBottom: "1px solid var(--havn-border-light)", position: "sticky", top: 0, fontWeight: 600, fontSize: 10 },
   td: { padding: "3px 6px", borderBottom: "1px solid var(--havn-border-light)", maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  restoreBtn: { marginTop: 14, padding: "6px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500, width: "100%" },
+  keep: { display: "flex", gap: 6, alignItems: "center", marginTop: 14, fontSize: 12, color: "var(--havn-text-secondary)" },
+  restoreBtn: { marginTop: 8, padding: "6px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500, width: "100%" },
   loadingText: { color: "var(--havn-text-dim)", padding: "8px 0", fontSize: 11 },
 };

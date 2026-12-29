@@ -4,6 +4,7 @@ import { api } from "./api";
 import { hasQuery, widgetName } from "./widgetSource";
 import { useAuth } from "./AuthContext";
 import FocusTrap from "./FocusTrap";
+import NotScheduled from "./NotScheduled";
 import WideTable from "./WideTable";
 import { fileName, saveFile } from "./csv";
 
@@ -149,6 +150,17 @@ export default function ReportsPanel({ showConfirm }) {
     }
   }, [load]);
 
+  // From the search box: the report it named, open.
+  useEffect(() => {
+    const open = (e) => {
+      if (e.detail?.tab !== "Reports" || e.detail.subTab !== "open") return;
+      setExpanded(e.detail.filter);
+      setTimeout(() => document.querySelector(`[data-report="${CSS.escape(e.detail.filter)}"]`)?.scrollIntoView?.({ block: "nearest" }), 200);
+    };
+    window.addEventListener("havn-subtab", open);
+    return () => window.removeEventListener("havn-subtab", open);
+  }, []);
+
   const canChange = (r) => isAdmin || r.owner === me;
 
   async function send(r, force = false) {
@@ -228,7 +240,7 @@ export default function ReportsPanel({ showConfirm }) {
         </div>
       )}
 
-      {reports === null && <div style={st.muted}><Waiting /></div>}
+      {reports === null && <div style={st.muted}><Waiting label="Loading reports" /></div>}
       {reports && reports.length === 0 && !error && (
         <div style={st.empty}>
           <div style={st.emptyTitle}>No reports yet</div>
@@ -244,7 +256,7 @@ export default function ReportsPanel({ showConfirm }) {
             const recipients = [...(rec.email || []), ...(rec.slack || []).map(t => (t === "default" ? "Slack (default)" : `Slack ${t}`))];
             const mine = canChange(r);
             return (
-              <article key={r.id} style={{ ...st.card, ...(r.enabled ? {} : st.cardOff) }}>
+              <article key={r.id} data-report={r.id} style={{ ...st.card, ...(r.enabled ? {} : st.cardOff) }}>
                 <div style={st.cardMain}>
                   <div style={st.cardTitleRow}>
                     <h3 style={st.cardTitle}>{r.name}</h3>
@@ -303,7 +315,7 @@ function DeliveryHistory({ reportId }) {
   useEffect(() => {
     api.getReport(reportId).then(r => setRows(r.deliveries || [])).catch(() => setRows([]));
   }, [reportId]);
-  if (rows === null) return <div style={st.history}><span style={st.muted}><Waiting /></span></div>;
+  if (rows === null) return <div style={st.history}><span style={st.muted}><Waiting label="Loading earlier reports" /></span></div>;
   if (rows.length === 0) return <div style={st.history}><span style={st.muted}>No deliveries yet.</span></div>;
   return (
     <div style={st.history}>
@@ -422,6 +434,8 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
               </Field>
             )}
           </div>
+
+          <NotScheduled dashboardId={d.dashboard_id} style={{ marginBottom: 14 }} />
 
           <Field label="Email recipients" hint={caps?.allowed_recipient_domains?.length ? `Allowed domains: ${caps.allowed_recipient_domains.join(", ")}` : "Comma or space separated"}>
             <textarea style={{ ...st.input, minHeight: 54, resize: "vertical" }} value={d.emails} onChange={e => set({ emails: e.target.value })} placeholder="finance@example.com, ceo@example.com" />

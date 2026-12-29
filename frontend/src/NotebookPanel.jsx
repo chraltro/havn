@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
@@ -5,6 +6,7 @@ import { useTypedText } from "./editor/useTypedText";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
 import { drafts } from "./notebookDrafts";
+import { FileConflictDialog } from "./shell/FileConflictDialog";
 import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 
 const LINE_HEIGHT = 19;
@@ -193,7 +195,7 @@ function CellOutput({ outputs }) {
                 </tbody>
               </table>
               {out.truncated && (
-                <div style={cs.truncated}>Results truncated ({out.displayed_rows ?? out.total_rows} rows shown)</div>
+                <div style={cs.truncated}>Results truncated ({many(out.displayed_rows ?? out.total_rows, "row")} shown)</div>
               )}
             </div>
           );
@@ -711,6 +713,9 @@ function MarkdownCell({ cell, onUpdate, onDelete }) {
   );
 }
 
+/** The cells as text, to compare two versions of a notebook. */
+const asText = (nb) => (nb.cells || []).map((c) => `[${c.type || "code"}]\n${c.source || ""}`).join("\n\n");
+
 export default function NotebookPanel({ openPath }) {
   const canEdit = useCan()("write");
   const [active, setActive] = useState(null);
@@ -725,13 +730,19 @@ export default function NotebookPanel({ openPath }) {
   const [savedNotebook, setSavedNotebook] = useState(null);
   const [saveState, setSaveState] = useState(null); // "saving" | "saved" | null
   const dirty = !!notebook && notebook !== savedNotebook;
+  // The file as last read or written. A save sends it, so a notebook that
+  // changed on disk in between is not written over unseen.
+  const diskHashRef = useRef(null);
+  const activeRef = useRef(null);
+  activeRef.current = active;
+  const [conflict, setConflict] = useState(null);
 
   useEffect(() => { loadList(); }, []);
 
   // Keep the open notebook's draft while it has unsaved changes.
   useEffect(() => {
     if (!active) return;
-    if (dirty) drafts.set(active, { notebook, savedNotebook });
+    if (dirty) drafts.set(active, { notebook, savedNotebook, diskHash: diskHashRef.current });
     else drafts.delete(active);
   }, [active, notebook, savedNotebook, dirty]);
 
@@ -756,11 +767,14 @@ export default function NotebookPanel({ openPath }) {
       setActive(name);
       setNotebook(draft.notebook);
       setSavedNotebook(draft.savedNotebook);
+      diskHashRef.current = draft.diskHash;
       setSaveState(null);
       return;
     }
     try {
-      const nb = withCellIds(await api.getNotebook(name));
+      const { file_hash, ...read } = await api.getNotebook(name);
+      const nb = withCellIds(read);
+      diskHashRef.current = file_hash;
       setActive(name);
       setNotebook(nb);
       setSavedNotebook(nb);
@@ -770,13 +784,15 @@ export default function NotebookPanel({ openPath }) {
     }
   }
 
+  /** False when the notebook changed on disk and the choice is left to the reader. */
   async function saveNotebook() {
     if (!active || !notebook) return;
     const snapshot = notebook;
     const baseline = savedNotebook;
     setSaveState("saving");
     try {
-      await api.saveNotebook(active, snapshot);
+      const saved = await api.saveNotebook(active, snapshot, diskHashRef.current);
+      if (activeRef.current === active) diskHashRef.current = saved?.file_hash;
       // Edits made while the request was out stay unsaved (the notebook is no
       // longer `snapshot`); a notebook opened meanwhile keeps its own baseline.
       setSavedNotebook((cur) => (cur === baseline ? snapshot : cur));
@@ -784,8 +800,24 @@ export default function NotebookPanel({ openPath }) {
       setNbError(null);
     } catch (e) {
       setSaveState(null);
+      if (e.status === 409) {
+        const { file_hash, ...disk } = await api.getNotebook(active);
+        setConflict({ path: active, disk: asText(disk), mine: asText(snapshot), language: "plaintext", saving: true, notebook: disk, hash: file_hash });
+        return false;
+      }
       setNbError(e.message || "Failed to save notebook");
     }
+  }
+
+  function resolveConflict(choice) {
+    const { notebook: disk, hash } = conflict;
+    setConflict(null);
+    if (choice === "keep") return;
+    diskHashRef.current = hash;
+    if (choice === "overwrite") { saveNotebook(); return; }
+    const nb = withCellIds(disk);
+    setNotebook(nb);
+    setSavedNotebook(nb);
   }
 
   async function runAll() {
@@ -793,7 +825,7 @@ export default function NotebookPanel({ openPath }) {
     setRunningAll(true);
     setNbError(null);
     try {
-      await saveNotebook();
+      if ((await saveNotebook()) === false) { setRunningAll(false); return; }
       // Runs the cells as just saved; each result is merged back by id.
       const cells = [...notebook.cells];
       let firstCode = true;
@@ -894,6 +926,7 @@ export default function NotebookPanel({ openPath }) {
           </button>
         </div>}
       </div>
+      {conflict && <FileConflictDialog conflict={conflict} onChoose={resolveConflict} />}
       {nbError && (
         <div style={s.errorBanner} role="alert">
           <span>{nbError}</span>

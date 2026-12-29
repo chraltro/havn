@@ -40,7 +40,7 @@ _READABLE = (
     "/api/scheduler", "/api/scheduler/history", "/api/live/status",
     "/api/freshness", "/api/profiles", "/api/profiles/{m}", "/api/assertions", "/api/assertions/{m}",
     "/api/contracts", "/api/contracts/history", "/api/contracts/{m}/history", "/api/unit-tests",
-    "/api/anomalies", "/api/anomalies/{m}", "/api/anomalies/{m}/history",
+    "/api/anomalies", "/api/anomalies/watched", "/api/anomalies/{m}", "/api/anomalies/{m}/history",
     "/api/perf/summary", "/api/perf/slowest", "/api/perf/trend", "/api/perf/regressions", "/api/perf/advice",
     "/api/perf/runs/{id}/critical-path",
     "/api/dashboards", "/api/dashboards/{d}",

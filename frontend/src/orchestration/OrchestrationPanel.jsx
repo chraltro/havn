@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { s } from "./styles";
 import { PlanJobsTab } from "./PlanJobsTab";
+import StartsList from "./StartsList";
 import { JobResultsTab } from "./JobResultsTab";
 
 /* =====================================================================
@@ -21,6 +22,7 @@ export default function OrchestrationPanel({ showConfirm }) {
           {[
             { id: "plan-jobs", label: "Plan Jobs" },
             { id: "job-results", label: "Job Results" },
+            { id: "starts", label: "Starts by itself" },
           ].map((t) => (
             <button
               key={t.id}
@@ -36,6 +38,7 @@ export default function OrchestrationPanel({ showConfirm }) {
         </div>
       </div>
       {subTab === "plan-jobs" && <PlanJobsTab onSwitchToResults={() => setSubTab("job-results")} showConfirm={showConfirm} />}
+      {subTab === "starts" && <div style={{ padding: 16 }}><StartsList /></div>}
       {subTab === "job-results" && <JobResultsTab showConfirm={showConfirm} />}
     </div>
   );

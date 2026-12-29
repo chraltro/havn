@@ -1,3 +1,4 @@
+import { many } from "../plural";
 import { useState, useEffect } from "react";
 import { api } from "../api";
 import { isModelFile, modelNameFromPath } from "../modelFiles";
@@ -5,8 +6,8 @@ import { isModelFile, modelNameFromPath } from "../modelFiles";
 /** Saving, formatting and running the open file. */
 export function useSaveAndRun({
   running, addOutput, runTransformAll, runLint, runCurrentScript, runSingleModel, runSelection,
-  runContracts, showConfirm, setHintTrigger, activeFile, activeFileRef, fileContent, setFileContent,
-  dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash,
+  runContracts, askConflict, setHintTrigger, activeFile, activeFileRef, fileContent, setFileContent,
+  dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs,
 }) {
   // "Run on save" toggle, persisted in localStorage so it survives reloads.
   // When on, saving a transform .sql file triggers `havn transform --target <model>`;
@@ -32,26 +33,36 @@ export function useSaveAndRun({
     const content = fileContentRef.current;
     try {
       let res;
-      try {
-        res = await api.saveFile(path, content, { expectedHash: fileHashRef.current });
-      } catch (e) {
-        if (!e.conflict) throw e;
-        const overwrite = await showConfirm(
-          "File changed on disk",
-          `${path} was changed outside this editor after you opened it (another tab, an agent, git or a havn command). Overwrite it with your version? Cancel keeps your edits here, unsaved.`,
-          "Overwrite",
-          true,
-        );
-        if (!overwrite) {
-          addOutput("warn", `Not saved: ${path} changed on disk. Your edits are still in the editor.`);
+      for (let expectedHash = fileHashRef.current; !res;) {
+        try {
+          res = await api.saveFile(path, content, { expectedHash });
+        } catch (e) {
+          if (!e.conflict) throw e;
+          const disk = await api.readFile(path);
+          const choice = await askConflict({ path, disk: disk.content, mine: content, language: disk.language, saving: true });
+          if (choice === "overwrite") {
+            // The version just shown, and no other, is the one to write over.
+            expectedHash = disk.file_hash;
+            continue;
+          }
+          if (choice === "load" && activeFileRef.current === path) {
+            fileContentRef.current = disk.content;
+            setFileContent(disk.content);
+            fileHashRef.current = disk.file_hash || null;
+            setDirty(false);
+            addOutput("info", `${path} is read from disk again. Nothing was saved.`);
+          } else {
+            addOutput("warn", `Not saved: ${path} changed on disk. Your edits are still in the editor.`);
+          }
           return false;
         }
-        res = await api.saveFile(path, content);
       }
       if (activeFileRef.current === path) {
         fileHashRef.current = res?.file_hash || null;
         // Typing during the save made the buffer newer than what was written.
         if (fileContentRef.current === content) setDirty(false);
+      } else {
+        tabs.wroteElsewhere(path, content, res?.file_hash);
       }
       addOutput("info", `Saved ${path}`);
       // Saving is the cue for a lint pass: SQLFluff is too slow to run per
@@ -110,12 +121,14 @@ export function useSaveAndRun({
         addOutput("warn", `${activeFile}:${v.line}:${v.col} [${v.code}] ${v.description} (unfixable)`);
       }
       const fixed = data.fixed ?? 0;
-      if (fixed > 0) addOutput("info", `${fixed} issue(s) fixed.`);
+      if (fixed > 0) addOutput("info", `${many(fixed, "issue")} fixed.`);
       else if (data.count === 0) addOutput("info", "No violations found.");
       if (data.content != null && data.content !== sent) {
         // The fix was written to disk, unsaved edits included, so the file
         // and the buffer match again: nothing is left to save.
-        if (fileContentRef.current === sent) {
+        if (activeFileRef.current !== path) {
+          tabs.wroteElsewhere(path, sent);
+        } else if (fileContentRef.current === sent) {
           setFileContent(data.content);
           setDirty(false);
         }

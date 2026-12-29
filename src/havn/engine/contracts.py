@@ -49,6 +49,7 @@ before anything is built, and again against the live table afterwards. See
 
 from __future__ import annotations
 
+from havn.clock import stamp
 from havn.textio import read_project_text
 
 import logging
@@ -1161,7 +1162,7 @@ def get_contract_history(
                 "passed": r[2],
                 "severity": r[3],
                 "detail": r[4],
-                "checked_at": str(r[5]),
+                "checked_at": stamp(r[5]),
                 "consecutive_failures": r[6] if r[6] is not None else 0,
             }
             for r in rows

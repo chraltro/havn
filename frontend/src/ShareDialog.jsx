@@ -251,7 +251,7 @@ export default function ShareDialog({ dashboard, onClose }) {
 
           <section>
             <h4 style={st.sectionTitle}>Links {active.length > 0 && <span style={st.count}>{active.length} active</span>}</h4>
-            {loading && <div style={st.hint}><Waiting /></div>}
+            {loading && <div style={st.hint}><Waiting label="Loading who can open it" /></div>}
             {!loading && shares.length === 0 && <div style={st.hint}>Not published yet.</div>}
             {[...active, ...inactive].map(sh => (
               <ShareRow

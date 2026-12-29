@@ -1,4 +1,4 @@
-import { analyzeColumns, pivotByColor, plotted, splitBy } from "./columns";
+import { analyzeColumns, pivotByColor, placeOf, plotted, splitBy, type ReadAs } from "./columns";
 import type { ChartType, Row } from "./types";
 
 /** What can be set on a chart, as the widget editor groups it. Title, background, text size and number format are for all of them. */
@@ -11,6 +11,8 @@ export type Setting =
   | "hideY"
   | "grid"
   | "legend"
+  | "legendPlace"
+  | "labelSeries"
   | "dates"
   | "labels"
   | "labelPlace"
@@ -20,34 +22,35 @@ export type Setting =
   | "low"
   | "high"
   | "target"
-  | "columns";
+  | "columns"
+  | "right";
 
 const AXES: Setting[] = ["titles", "nulls", "palette", "limits", "hideX", "hideY", "grid"];
-const OVER_PLACES: Setting[] = [...AXES, "legend", "dates", "labels", "labelPlace", "labelFormat", "lines", "bands"];
+const OVER_PLACES: Setting[] = [...AXES, "legend", "legendPlace", "labelSeries", "dates", "labels", "labelPlace", "labelFormat", "lines", "bands"];
 const without = (...some: Setting[]) => OVER_PLACES.filter((s) => !some.includes(s));
 
 const USED: Record<ChartType, Setting[]> = {
   bar: OVER_PLACES,
   grouped: OVER_PLACES,
-  line: OVER_PLACES,
+  line: [...OVER_PLACES, "right"],
   area: OVER_PLACES,
-  combo: [...OVER_PLACES, "columns"],
+  combo: [...OVER_PLACES, "columns", "right"],
   stacked: without("labelPlace"),
   stacked100: without("labelPlace", "limits"),
-  stacked_area: without("labels", "labelPlace", "labelFormat"),
-  scatter: without("legend"),
+  stacked_area: without("labels", "labelPlace", "labelFormat", "labelSeries"),
+  scatter: without("legend", "legendPlace"),
   bubble: [...AXES, "lines", "bands"],
-  hbar: without("limits", "hideX", "hideY", "labels", "labelPlace", "labelFormat"),
+  hbar: without("limits", "hideX", "hideY", "labelPlace", "labelFormat", "labelSeries"),
   waterfall: [...AXES.filter((s) => s !== "palette"), "dates", "lines", "bands"],
   boxplot: [...AXES, "dates", "lines", "bands"],
   histogram: ["titles", "nulls", "palette", "hideX", "hideY", "grid"],
-  pie: ["palette", "legend", "dates", "labels", "labelFormat"],
-  donut: ["palette", "legend", "dates", "labels", "labelFormat"],
+  pie: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
+  donut: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
   treemap: ["palette", "dates"],
   funnel: ["palette", "dates"],
   heatmap: ["nulls", "palette"],
   sankey: ["palette"],
-  radar: ["palette", "legend"],
+  radar: ["palette", "legend", "legendPlace"],
   gauge: ["palette", "low", "high"],
   progress: ["palette", "dates", "target"],
   bullet: ["palette", "low", "high", "target"],
@@ -57,16 +60,43 @@ const USED: Record<ChartType, Setting[]> = {
 /** Whether setting it changes anything on a chart of this type. */
 export const uses = (type: string, setting: Setting): boolean => (USED[type as ChartType] ?? OVER_PLACES).includes(setting);
 
+/** What the box at a mark of this type can say besides its number: other columns, how much of the whole it is, and what a stack comes to. */
+export const boxSays = (type: string, what: "columns" | "share" | "total"): boolean =>
+  ({
+    columns: ["bar", "grouped", "hbar", "line", "area", "stacked", "stacked100", "stacked_area", "combo", "waterfall", "pie", "donut", "treemap", "funnel", "sparkline"],
+    share: ["bar", "hbar", "stacked", "stacked_area", "pie", "donut", "treemap", "funnel"],
+    total: ["stacked", "stacked_area"],
+  })[what].includes(type);
+
+/** What a column can be chosen for on a chart of this type. The others find their columns by what is in them. */
+export function rolesOf(type: string): string[] {
+  if (type === "bubble") return ["x", "y", "size"];
+  if (["bar", "grouped", "hbar", "line", "area", "stacked", "stacked100", "stacked_area"].includes(type)) return ["x", "y", "color"];
+  if (type === "combo") return ["x"];
+  return ["scatter", "waterfall", "pie", "donut", "treemap", "funnel"].includes(type) ? ["x", "y"] : [];
+}
+
+/** The names along the axis of columns that have one number each: one colour for all of them, and another for the ones that stand out. */
+export function standing(type: string, columns: string[], rows: Row[], encoding?: { x?: string; y?: string; color?: string } | null, readAs?: ReadAs): { series: string; names: string[] } | null {
+  if (!["bar", "grouped", "hbar"].includes(type) || splitBy(type, columns, rows, encoding, readAs)) return null;
+  const cols = analyzeColumns(columns, rows, readAs);
+  const found = plotted(cols);
+  const x = encoding?.x ? placeOf(columns, encoding.x) : found.x;
+  const y = encoding?.y ? [placeOf(columns, encoding.y)] : found.y;
+  if (y.length !== 1 || y[0] < 0 || x < 0 || !cols[x]?.isText) return null;
+  return { series: columns[y[0]], names: [...new Set(rows.map((r) => r[x]).filter((v) => v !== null && v !== undefined && v !== "").map(String))] };
+}
+
 /** Types with a colour per row, by the name in it. */
 const BY_NAME = ["pie", "donut", "treemap", "funnel", "waterfall", "boxplot", "bubble", "radar", "sankey"];
 /** Types that draw one of the numbers. */
 const OF_ONE = ["gauge", "progress", "bullet", "histogram", "sparkline", "scatter", "heatmap"];
 
 /** What can have a colour of its own: the names in the rows, or the columns and the values of a colour column. */
-export function coloured(type: string, columns: string[], rows: Row[], encoding?: { x?: string; y?: string; color?: string } | null): string[] {
-  const cols = analyzeColumns(columns, rows);
+export function coloured(type: string, columns: string[], rows: Row[], encoding?: { x?: string; y?: string; color?: string } | null, readAs?: ReadAs): string[] {
+  const cols = analyzeColumns(columns, rows, readAs);
   const { x, y } = plotted(cols);
-  const split = splitBy(type, columns, rows, encoding);
+  const split = splitBy(type, columns, rows, encoding, readAs);
   if (BY_NAME.includes(type) || (type === "hbar" && y.length === 1 && !split)) {
     const from = cols.filter((c) => c.isText && (c.index === x || !cols[x].isTemporal)).slice(0, 1);
     return [...new Set(from.flatMap((c) => rows.map((r) => r[c.index])).filter((v) => v !== null && v !== undefined && v !== "").map(String))];

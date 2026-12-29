@@ -1,3 +1,4 @@
+import { many } from "../plural";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
@@ -7,6 +8,7 @@ import LoadError from "../LoadError";
 import { layoutDAG, NODE_W, NODE_H } from "./layout";
 import { styles } from "./styles";
 import { DetailPanel } from "./DetailPanel";
+import { useHolds } from "./HeldNotice";
 import { useColumnLineage } from "./useColumnLineage";
 import { useRewind } from "./useRewind";
 import { drawDag } from "./drawDag";
@@ -33,6 +35,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
   const [error, setError] = useState(null);
   const [dagSearch, setDagSearch] = useState("");
   const [selectedNode, setSelectedNode] = useState(null);
+  const [holds, loadHolds] = useHolds();
 
   // Selector preview: null means "no preview active", a Set means "these are
   // the nodes the selector matched". An empty Set is a real answer (nothing
@@ -52,6 +55,17 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
   const needsFit = useRef(true);
 
   const [rewindMode, setRewindMode] = useState(false);
+  // From a run that went wrong, or the search box: rewind, on the last good run before that time.
+  const [rewindBefore, setRewindBefore] = useState(null);
+  useEffect(() => {
+    const open = (e) => {
+      if (e.detail?.tab !== "DAG" || e.detail.subTab !== "Rewind") return;
+      setRewindBefore(Number(e.detail.filter) || null);
+      setRewindMode(true);
+    };
+    window.addEventListener("havn-subtab", open);
+    return () => window.removeEventListener("havn-subtab", open);
+  }, []);
 
   const loadDAG = useCallback(() => {
     setError(null);
@@ -93,7 +107,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
   const {
     runs, setRuns, setSnapshots, sliderIndex, setSliderIndex, rewindError, setRewindReload,
     snapshotsByRun, currentSnaps, prevSnaps,
-  } = useRewind({ rewindMode });
+  } = useRewind({ rewindMode, before: rewindBefore });
 
   // Memoize layout
   const layout = useMemo(() => {
@@ -301,17 +315,18 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
     setSelectorError(null);
   }
 
-  async function handleRestore(runId, modelName) {
+  async function handleRestore(runId, modelName, hold) {
     // Use the app's themed dialog instead of a blocking native alert(); both
     // paths fall back to alert() only if showConfirm wasn't provided.
     const notify = (title, body) =>
-      showConfirm ? showConfirm(title, body, "OK") : alert(`${title}\n\n${body}`);
+      showConfirm ? showConfirm(title, body, "OK", false, true) : alert(`${title}\n\n${body}`);
     try {
-      const result = await api.restoreSnapshot(runId, modelName, true);
+      const result = await api.restoreSnapshot(runId, modelName, true, hold);
       if (result.status === "success") {
         const downstream = result.cascade_results
-          ? `${Object.keys(result.cascade_results).length} downstream models rebuilt.`
+          ? `${many(Object.keys(result.cascade_results).length, "downstream model")} rebuilt.`
           : "";
+        loadHolds();
         await notify("Snapshot restored", `Restored ${modelName}. ${downstream}`.trim());
         // Refresh rewind data
         const [r, s] = await Promise.all([api.getRewindRuns(), api.getRewindSnapshots()]);
@@ -361,6 +376,11 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
           currentRun={currentRun}
         />
       )}
+      {rewindMode && runs.length > 0 && !selectedNode && (
+        <div style={{ ...styles.sliderContainer, fontSize: 12, color: "var(--havn-text-secondary)", padding: "6px 14px" }}>
+          Click a model to see its table as it was after this run, and to put it back.
+        </div>
+      )}
 
       {rewindMode && rewindError && (
         <div style={styles.sliderContainer}>
@@ -406,6 +426,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
             onOpenFile={onOpenFile} dag={dag} selectedNode={selectedNode}
             setSelectedNode={setSelectedNode} columnLineage={columnLineage}
             highlightedColumn={highlightedColumn} setHighlightedColumn={setHighlightedColumn}
+            held={holds[selectedNode]} onReleased={loadHolds}
           />
         )}
 
@@ -419,6 +440,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
             onClose={() => setSelectedNode(null)}
             onRestore={handleRestore}
             showConfirm={showConfirm}
+            held={holds[selectedNode]} onReleased={loadHolds}
           />
         )}
       </div>

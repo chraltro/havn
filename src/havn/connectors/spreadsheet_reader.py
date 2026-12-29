@@ -55,6 +55,12 @@ class Sheet:
     decimal: str = ","
     #: How many lines of totals were left out when sheets were put together.
     totals: int = 0
+    #: The rows that got a value from a merged cell above them.
+    merged: int = 0
+    #: How many merged cells hold a number, which stays on their first row: on each of them it would be added up again.
+    merged_numbers: int = 0
+    #: Which sheet and row each of ``rows`` came from, when sheets were put together.
+    places: list[tuple[str | None, int]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -85,9 +91,9 @@ def read_sheets(path: str | Path) -> list[Sheet]:
     names, cells = _open_xlsx(data)
     found = []
     for name in names:
-        rows, numbers = cells(name)
+        rows, numbers, merged, held = cells(name)
         if rows:
-            found.append(Sheet(rows, numbers, sheets=names, sheet=name))
+            found.append(Sheet(rows, numbers, sheets=names, sheet=name, merged=merged, merged_numbers=held))
     if not found:
         raise SheetError("empty", "the sheet is empty")
     return found
@@ -96,13 +102,14 @@ def read_sheets(path: str | Path) -> list[Sheet]:
 def joined(sheets: list[Sheet], headers: list[int]) -> Sheet:
     """Sheets with the same headers as one: a header row and the rows of each, without their lines of totals."""
     head = next(r for n, r in zip(sheets[0].numbers, sheets[0].rows) if n == headers[0])
-    rows, totals = [head], 0
+    rows, totals, places = [head], 0, [(sheets[0].sheet, headers[0])]
     for sheet, header in zip(sheets, headers):
-        found, left_out = body(sheet, header)
+        found, left = body(sheet, header)
         rows += found
-        totals += left_out
+        places += [(sheet.sheet, n) for n in sheet.numbers if n > header][:len(found)]
+        totals += left
     return Sheet(rows, list(range(1, len(rows) + 1)), sheets=sheets[0].sheets, sheet=sheets[0].sheet, decimal=sheets[0].decimal,
-                 totals=totals)
+                 totals=totals, merged=sum(s.merged for s in sheets), merged_numbers=sum(s.merged_numbers for s in sheets), places=places)
 
 
 def _decode(data: bytes) -> str:
@@ -248,13 +255,13 @@ def _read_xlsx(data: bytes, wanted: str | None) -> Sheet:
     if wanted is not None and wanted not in names:
         raise SheetError("no_such_sheet", "the file has no sheet with that name")
     for name in names if wanted is None else [wanted]:
-        rows, numbers = cells(name)
+        rows, numbers, merged, held = cells(name)
         if rows:
-            return Sheet(rows, numbers, sheets=names, sheet=name)
+            return Sheet(rows, numbers, sheets=names, sheet=name, merged=merged, merged_numbers=held)
     raise SheetError("empty", "the sheet is empty")
 
 
-def _open_xlsx(data: bytes) -> tuple[list[str], Callable[[str], tuple[list, list[int]]]]:
+def _open_xlsx(data: bytes) -> tuple[list[str], Callable[[str], tuple[list, list[int], int, int]]]:
     """The names of the visible sheets, and what reads the cells of one of them."""
     parts = _Parts(data)
     if "xl/workbook.xml" not in parts.names:
@@ -360,6 +367,7 @@ def _cells(parts: _Parts, target: str, strings: list[str], formats: list[str], e
     rows: list[list[Any]] = []
     numbers: list[int] = []
     now: dict = {"row": 0, "col": -1, "cells": [], "type": "n", "style": 0, "buf": [], "on": False}
+    merges: list[str] = []
 
     def start(tag: str, attrs: dict) -> None:
         if tag == "row":
@@ -371,6 +379,8 @@ def _cells(parts: _Parts, target: str, strings: list[str], formats: list[str], e
             now["type"], now["style"], now["buf"] = attrs.get("t") or "n", int(attrs.get("s") or 0), []
         elif tag in ("v", "t"):
             now["on"] = True
+        elif tag == "mergeCell":
+            merges.append(attrs.get("ref") or "")
 
     def end(tag: str) -> None:
         if tag in ("v", "t"):
@@ -389,7 +399,37 @@ def _cells(parts: _Parts, target: str, strings: list[str], formats: list[str], e
             _keep(rows, numbers, now["row"], now["cells"])
 
     parts.parse(target, start, end, lambda s: now["buf"].append(s) if now["on"] else None)
-    return rows, numbers
+    return rows, numbers, *_unmerged(rows, numbers, merges)
+
+
+def _unmerged(rows: list[list[Any]], numbers: list[int], merges: list[str]) -> tuple[int, int]:
+    """Give every row under a merged cell the value it shows there. The file has it on the first row only.
+
+    ``(rows filled, cells with a number)``. A number is left where it is, and so is a cell merged across: that is a
+    title over the columns and not a value in each.
+    """
+    at = {n: i for i, n in enumerate(numbers)}
+    filled: set[int] = set()
+    held = 0
+    for ref in merges:
+        m = re.fullmatch(r"([A-Z]{1,3})(\d{1,7}):[A-Z]{1,3}(\d{1,7})", ref)
+        if m is None or int(m[2]) not in at or int(m[3]) <= int(m[2]):
+            continue
+        col, first = _column_index(m[1]), at[int(m[2])]
+        value = rows[first][col] if col < len(rows[first]) else None
+        if value is None:
+            continue
+        if isinstance(value, Decimal):
+            held += 1
+            continue
+        for i in range(first + 1, len(rows)):
+            if numbers[i] > int(m[3]):
+                break
+            rows[i] += [None] * (col + 1 - len(rows[i]))
+            if rows[i][col] is None:
+                rows[i][col] = value
+                filled.add(i)
+    return len(filled), held
 
 
 def _column_index(letters: str) -> int:
@@ -446,6 +486,8 @@ _GROUPED = {
     ",": re.compile(r"^(?:\d+|[1-9]\d{0,2}(?:([ .])\d{3})(?:\1\d{3})*)?(?:,\d+)?$", re.ASCII),
     ".": re.compile(r"^(?:\d+|[1-9]\d{0,2}(?:([ ,'])\d{3})(?:\1\d{3})*)?(?:\.\d+)?$", re.ASCII),
 }
+#: Hours and minutes: ``7:30``, and ``07:30:00`` as Excel stores them.
+_HOURS = re.compile(r"^(\d{1,4}):([0-5]\d)(?::([0-5]\d))?$", re.ASCII)
 _POWER = re.compile(r"^\d(?:[.,]\d+)?E[+-]?\d{1,3}$", re.IGNORECASE | re.ASCII)
 
 
@@ -454,7 +496,10 @@ def is_blank(value: Any) -> bool:
 
 
 def parse_number(value: Any, decimal: str = ",") -> Decimal | None:
-    """A number as people and accounting systems write it: ``1 234,50``, ``kr 12,-``, ``(100)``, ``45,00-``, ``25 %``."""
+    """A number as people and accounting systems write it: ``1 234,50``, ``kr 12,-``, ``(100)``, ``45,00-``, ``25 %``.
+
+    Hours and minutes are hours: ``7:30`` is 7.5.
+    """
     if isinstance(value, Decimal):
         return value
     if not isinstance(value, str):
@@ -476,6 +521,9 @@ def parse_number(value: Any, decimal: str = ",") -> Decimal | None:
         return None
     if _POWER.match(text):
         text = text.replace(",", ".")
+    elif m := _HOURS.match(text):
+        hours = Decimal(m[1]) + (Decimal(m[2]) + Decimal(m[3] or 0) / 60) / 60
+        return round(-hours if negative else hours, 4).normalize() + 0
     elif _GROUPED[decimal].match(text):
         text = re.sub(r"[ .']" if decimal == "," else r"[ ,']", "", text).replace(",", ".")
     else:
@@ -491,6 +539,8 @@ def parse_number(value: Any, decimal: str = ",") -> Decimal | None:
 
 _TIME = r"(?:[ T,]+(?:kl\.? ?)?(\d{1,2})[:.](\d{2})(?:[:.](\d{2})(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?"
 _DMY = re.compile(r"^(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})" + _TIME + r"$", re.ASCII)
+#: ``1/7-26``: a day and a month as they are written by hand, and then the year.
+_SLASHED = re.compile(r"^(\d{1,2})/(\d{1,2})[- ](\d{4}|\d{2})$", re.ASCII)
 _YMD = re.compile(r"^(\d{4})([./-]?)(\d{2})\2(\d{2})" + _TIME + r"$", re.ASCII)
 _NAMED = re.compile(r"^(?:(\d{1,2})\.?[ -]*)?([^\W\d_]{3,9})\.?[ -]?([0-9]{4}|[0-9]{2})$")
 _MONTHS = {
@@ -515,6 +565,8 @@ def parse_date(value: Any, order: str = "dmy") -> date | datetime | None:
         first, second = int(m[1]), int(m[3])
         day, month = (first, second) if order == "dmy" else (second, first)
         year, clock = _year(m[4]), m.groups()[4:]
+    elif m := _SLASHED.match(text):
+        day, month, year, clock = int(m[1]), int(m[2]), _year(m[3]), (None, None, None)
     elif (m := _NAMED.match(text)) and m[2].lower() in _MONTHS:
         year, month, day, clock = _year(m[3]), _MONTHS[m[2].lower()], int(m[1] or 1), (None, None, None)
     else:
@@ -543,6 +595,7 @@ _CODE_IDS = tuple(f"{w}id" for w in (
     "kunde", "ordre", "vare", "produkt", "bruker", "ansatt", "prosjekt", "faktura", "avdeling",
     "customer", "order", "item", "product", "user", "employee", "project", "invoice"))
 _TEXT_NAMES = {"id", "no", "sku", "ean", "gtin", "tlf", "telefon", "mobil", "phone", "zip", "kid", "iban", "ref", "referanse", "konto", "account"}
+_HOUR_NAMES = {"timetall", "hours", "hrs", "varighet", "duration", "arbeidstid", "overtid", "overtime"}
 _ACCOUNT_NAMES = ("konto", "account")
 
 
@@ -617,6 +670,56 @@ def body(sheet: Sheet, header: int) -> tuple[list[list[Any]], bool]:
     return rows, False
 
 
+def left_out(sheet: Sheet, header: int) -> dict:
+    """How many lines stand over the headers, and how many rows between the first and the last of the table are empty."""
+    under = [n for n in sheet.numbers if n >= max(header, 1)]
+    return {"above": sum(n < header for n in sheet.numbers), "empty": under[-1] - under[0] + 1 - len(under) if under else 0}
+
+
+def place(sheet: Sheet, at: int) -> dict:
+    """Where row ``at`` of the sheet is in the file."""
+    name, row = sheet.places[at] if sheet.places else (None, sheet.numbers[at])
+    return {"sheet": name, "row": row} if name else {"row": row}
+
+
+def remarks(sheet: Sheet, header: int, column: dict) -> dict:
+    """What a person who looks closely sees in a column.
+
+    ``"unread"`` by kind: the first cells that would be lost as it. ``"ways"`` by kind: in how many ways the ones that
+    are understood are written, with ``"hours"``, one that is hours and minutes and what it is read as. ``"without"``:
+    the rows that have nothing where nearly all the others do. ``"spellings"``: words that differ in capitals only.
+    """
+    rows, _ = body(sheet, header)
+    first = next((i for i, n in enumerate(sheet.numbers) if n > header), 0)
+    at = column["at"]
+    cells = [(i, r[at] if at < len(r) else None) for i, r in enumerate(rows, start=first)]
+    filled = [(i, v) for i, v in cells if not is_blank(v)]
+    values, decimal = [v for _, v in filled], _decimal_mark(rows, sheet.decimal)
+    out: dict[str, Any] = {"filled": len(filled), "unread": {}, "ways": {}}
+    for kind in ("number", "date"):
+        style = _typed(kind, values, decimal)["style"]
+        read = {i for i, v in filled if (parse_number(v, style) if kind == "number" else parse_date(v, style)) is not None}
+        out["unread"][kind] = [{**place(sheet, i), "text": as_text(v)[:40]} for i, v in filled if i not in read][:5]
+        known = [v for i, v in filled if i in read]
+        if kind == "date":
+            out["ways"][kind] = len({re.sub(r"\d+", "9", v) if isinstance(v, str) else "" for v in known})
+        else:
+            hours = [v for v in known if isinstance(v, str) and ":" in v]
+            out["ways"][kind] = (len(hours) < len(known)) + bool(hours)
+            if hours:
+                out["hours"] = [hours[0], float(parse_number(hours[0], style))]
+    empty = [i for i, v in cells if v is None]
+    out["without"] = [place(sheet, i) for i in empty] if 0 < len(empty) <= min(0.05 * len(cells), 20) else []
+    seen: dict[str, Counter] = {}
+    if column["kind"] == "text":
+        for v in values:
+            seen.setdefault(as_text(v).lower(), Counter())[as_text(v)] += 1
+    # A list of names has each once. A department or a kind comes again.
+    repeated = seen and len(seen) <= 50 and len(values) >= 4 * len(seen)
+    out["spellings"] = [[w for w, _ in c.most_common()] for c in seen.values() if len(c) > 1][:3] if repeated else []
+    return out
+
+
 def find_columns(sheet: Sheet, header: int, kinds: dict[str, str] | None = None, misfits: bool = False) -> list[dict]:
     """Every column: ``{"at", "header", "kind", "sql", "style"}``, and ``"lost"``, the values that are not of its kind.
 
@@ -680,6 +783,9 @@ def _kind(header: str, values: list[Any], decimal: str) -> str:
     if _order(values) and (not compact or any(w.endswith(("dato", "date")) for w in words(header))):
         return "date"
     if _styles(values, decimal) is None or _is_code(header, values):
+        return "text"
+    # A clock and a number of hours look the same. It is hours when the header says so, or plain numbers stand among them.
+    if all(isinstance(v, str) and _HOURS.match(v) for v in values) and not any(w in _HOUR_NAMES or w.endswith("timer") for w in words(header)):
         return "text"
     return "number"
 
@@ -769,6 +875,9 @@ def read_rows(path: str | Path, sheet: str | None, header: int, columns: list[di
     """The file's rows as ``columns`` describes them; a column whose header has gone is refused."""
     found = read_sheet(path, sheet)
     now = {c["header"]: c["at"] for c in find_columns(found, header)}
+    # ``also`` has what the column is called on the other sheets it was put together from.
+    columns = [{**c, "header": next((h for h in c["also"] if h in now), c["header"])} if c.get("also") and c["header"] not in now else c
+               for c in columns]
     missing = [c["header"] for c in columns if c["header"] is not None and c["header"] not in now]
     if missing:
         raise SheetError("columns_gone", f"the file no longer has the columns {', '.join(missing)}")
@@ -778,9 +887,14 @@ def read_rows(path: str | Path, sheet: str | None, header: int, columns: list[di
 
 
 def fill(db, table: str, columns: list[dict], rows: list[list[Any]]) -> None:
-    """Insert ``rows`` into the empty ``table``, a few thousand at a time."""
+    """Insert ``rows`` into the empty ``table``, and say how many."""
+    insert(db, table, columns, rows)
+    print(f"Loaded {len(rows)} rows into {table}")
+
+
+def insert(db, table: str, columns: list[dict], rows: list[list[Any]]) -> None:
+    """A few thousand at a time."""
     picked = ", ".join(f"CAST(r->>{i} AS {c['sql']})" for i, c in enumerate(columns))
     for first in range(0, len(rows), 5000):
         chunk = json.dumps([[None if v is None else as_text(v) for v in r] for r in rows[first:first + 5000]])
         db.execute(f"INSERT INTO {table} SELECT {picked} FROM (SELECT unnest(from_json(?, '[\"JSON\"]')) AS r)", [chunk])
-    print(f"Loaded {len(rows)} rows into {table}")

@@ -1,8 +1,10 @@
+import { many, noun } from "./plural";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import ExplainPanel from "./ExplainPanel";
 import WideTable from "./WideTable";
+import { clockText } from "./timeAgo";
 
 /**
  * Performance page (Observe): slowest models with their trend, regressions,
@@ -43,7 +45,7 @@ function fmtBytes(n) {
 
 function fmtTime(iso) {
   if (!iso) return "";
-  return String(iso).slice(0, 16).replace("T", " ");
+  return clockText(iso);
 }
 
 const SEVERITY = {
@@ -66,7 +68,7 @@ const RULE_LABELS = {
 /** Single-series sparkline of build durations. Hover reads out the point. */
 export function Sparkline({ points, width = 120, height = 28 }) {
   const [hover, setHover] = useState(null);
-  if (!points || points.length < 2) return <span style={st.dim}>{points?.length === 1 ? "1 build" : ""}</span>;
+  if (!points || points.length < 2) return null;
   const vals = points.map((p) => Number(p.duration_ms || 0));
   const max = Math.max(...vals) || 1;
   const pad = 4;
@@ -117,7 +119,7 @@ export function BuildBars({ builds, selectedId, onSelect, height = 120 }) {
           <>
             <span style={st.mono}>{fmtTime(info.finished_at)}</span>
             {"  "}{fmtMs(info.duration_ms)}
-            {info.rows_out != null && `, ${fmtRows(info.rows_out)} rows`}
+            {info.rows_out != null && `, ${fmtRows(info.rows_out)} ${noun(info.rows_out, "row")}`}
             {info.status !== "success" && `, ${info.status}`}
             {info.plan_captured ? ", plan captured" : ", no plan"}
           </>
@@ -400,7 +402,7 @@ function ModelDetail({ model, onBack, onState, busy }) {
   };
 
   if (error) return <div style={st.error}>{error}</div>;
-  if (!data) return <div style={st.dim}><Waiting /></div>;
+  if (!data) return <div style={st.dim}><Waiting label="Loading run times" /></div>;
   const ok = (data.history || []).filter((h) => h.status === "success");
   const durs = ok.map((h) => Number(h.duration_ms || 0)).sort((a, b) => a - b);
   const median = durs.length ? durs[Math.floor(durs.length / 2)] : null;
@@ -547,7 +549,7 @@ export default function PerformancePanel() {
         {model ? (
           <ModelDetail model={model} onBack={() => { setModel(null); load(); }} onState={onState} busy={busy} />
         ) : !summary ? (
-          <div style={st.dim}>{loading ? <Waiting /> : ""}</div>
+          <div style={st.dim}>{loading ? <Waiting label="Loading run times" /> : ""}</div>
         ) : (
           <div className="havn-one-col" style={st.grid}>
             <div style={st.col}>
@@ -577,9 +579,9 @@ export default function PerformancePanel() {
                           </td>
                           <td style={{ ...st.td, textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtMs(s.median_ms)}</td>
                           <td style={st.td}>
-                            {summary.trend?.[s.model_path] ? <Sparkline points={summary.trend[s.model_path]} /> : <span style={st.dim}>{fmtMs(s.last_ms)}</span>}
+                            <Sparkline points={summary.trend?.[s.model_path]} />
                           </td>
-                          <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{fmtRows(s.last_rows)}</td>
+                          <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{s.materialized === "view" ? "" : fmtRows(s.last_rows)}</td>
                           <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{fmtBytes(s.peak_memory_bytes)}</td>
                         </tr>
                       ))}
@@ -594,7 +596,7 @@ export default function PerformancePanel() {
                   <select aria-label="Run" value={runId || ""} onChange={(e) => setRunId(e.target.value)} style={st.select}>
                     {summary.runs.map((r) => (
                       <option key={r.pipeline_run_id} value={r.pipeline_run_id}>
-                        {fmtTime(r.started_at)} &middot; {r.builds} models &middot; {fmtMs(r.wall_ms)}
+                        {fmtTime(r.started_at)} &middot; {many(r.builds, "model")} &middot; {fmtMs(r.wall_ms)}
                       </option>
                     ))}
                   </select>

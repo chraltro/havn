@@ -1,4 +1,6 @@
 connector: demo_webshop
+currency: NOK
+sample: true
 label: {nb: Eksempelnettbutikk, en: Sample webshop}
 description:
   nb: Oppdiktede ordrer fra nettbutikken til eksempelfirmaet, med varer, rabatter og kostpris. Ordrene har samme fakturanummer som i regnskapet.
@@ -26,6 +28,8 @@ provides: webshop.v1
 pack:
   files:
     - path: transform/bronze/shop_order.sql
+      # What earlier versions wrote, which connecting again may replace.
+      replaces: [11dd63dfd986de595c098317edbea7348862aa571e56b7e7b1793a469f87902a]
       content: |
         @config materialized=view, schema=bronze
         @description Orders from the sample webshop in the shared webshop shape (webshop.v1), one row per order
@@ -37,9 +41,9 @@ pack:
             CAST(id AS VARCHAR) AS order_id,
             CAST(order_number AS VARCHAR) AS order_number,
             CAST(order_date AS DATE) AS order_date,
-            CAST(invoice_number AS VARCHAR) AS invoice_number,
+            NULLIF(trim(CAST(invoice_number AS VARCHAR)), '') AS invoice_number,
             CAST(customer_name AS VARCHAR) AS customer_name,
-            CAST(organization_number AS VARCHAR) AS org_number,
+            NULLIF(trim(CAST(organization_number AS VARCHAR)), '') AS org_number,
             CAST(amount_excl_vat AS DECIMAL(18, 2)) AS amount_ex_vat,
             CAST(shipping_cost AS DECIMAL(18, 2)) AS shipping_cost
         FROM landing.demo_shop_order

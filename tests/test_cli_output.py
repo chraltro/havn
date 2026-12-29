@@ -673,3 +673,27 @@ def test_schedule_history_accepts_every_status_the_scheduler_writes(project):
     for status in STATUSES:
         result = run("schedule", "--history", "--status", status, "--project", str(project))
         assert "Unknown status" not in result.output
+
+
+def test_a_name_is_never_cut(tmp_path):
+    """`havn ls` gave names with an ellipsis, which the next command does not know."""
+    long = "gold.top_products_gross_profit_by_product_month"
+    (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
+    (tmp_path / "transform/gold").mkdir(parents=True)
+    (tmp_path / f"transform/{long.replace('.', '/')}.sql").write_text("@config materialized=table, schema=gold\n\nSELECT 1 AS a\n")
+    for columns in (40, 60, 200):
+        out = run("ls", "--project", str(tmp_path), columns=columns).output
+        assert long in out, out
+
+    from rich.table import Table
+
+    from havn.console import HavnConsole
+
+    kept = io.StringIO()
+    table = Table()
+    table.add_column("Model")
+    table.add_column("State")
+    table.add_row(long, "ok")
+    HavnConsole(file=kept, width=30).print(table)
+    assert "…" not in kept.getvalue()
+    assert long in "".join(line.split("│")[1].strip() for line in kept.getvalue().splitlines() if line.startswith("│"))

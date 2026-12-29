@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .jobs import Job, JobResult, ensure_job_runs_table
+from .jobs import Job, JobResult, ensure_job_runs_table, tries_again
 from .plan import ExecutionPlan
 
 logger = logging.getLogger("havn.orchestration")
@@ -19,8 +20,13 @@ logger = logging.getLogger("havn.orchestration")
 # ---------------------------------------------------------------------------
 
 
-# Module-level cancel flags for running jobs
-_cancel_flags: dict[str, bool] = {}
+# What stops each running job
+_cancel_flags: dict[str, threading.Event] = {}
+
+
+def _cancelled(run_id: str) -> bool:
+    flag = _cancel_flags.get(run_id)
+    return flag is not None and flag.is_set()
 
 
 def _interruptible_sleep(seconds: float, run_id: str, start: float, timeout_ms: int) -> str:
@@ -33,7 +39,7 @@ def _interruptible_sleep(seconds: float, run_id: str, start: float, timeout_ms: 
     """
     end = time.perf_counter() + seconds
     while True:
-        if _cancel_flags.get(run_id, False):
+        if _cancelled(run_id):
             return "cancelled"
         if int((time.perf_counter() - start) * 1000) > timeout_ms:
             return "timeout"
@@ -73,7 +79,8 @@ def execute_job(
     ``run_as`` is the user who started the job from the UI or API: its
     script steps run governed for them if masking or row policies apply
     (see ``runner.run_script``). Scheduled runs pass None and run as the
-    system.
+    system. The job stops when the operation it is part of is cancelled
+    (:mod:`havn.engine.run_origin`): a script at once, a model when it is built.
 
     Transform steps are built by ``build_one_model``, as ``havn transform``
     builds them: every model is rebuilt when ``force`` or the job's
@@ -84,6 +91,7 @@ def execute_job(
     scheduled job rebuilt every model and never ran a single ``@assert``.
     """
     from havn.engine.database import log_run
+    from havn.engine.run_origin import current
     from havn.engine.runner import run_script
     from havn.engine.transform.discovery import (
         _compute_upstream_hash,
@@ -92,10 +100,10 @@ def execute_job(
         discover_all_models,
     )
     from havn.engine.transform.orchestration import (
-        _evaluate_deny_rules,
         build_one_model,
         console,
         detect_run_anomalies,
+        refused_models,
     )
 
     def _print_failure(target: str, error: str) -> None:
@@ -121,7 +129,8 @@ def execute_job(
     )
 
     result = JobResult(job_name=job.name, steps_total=len(plan.steps), run_id=run_id)
-    _cancel_flags[run_id] = False
+    origin = current()
+    cancel = _cancel_flags[run_id] = origin.cancel if origin is not None else threading.Event()
     start = time.perf_counter()
     timeout_ms = job.timeout_minutes * 60 * 1000
     failed_targets: set[str] = set()
@@ -152,12 +161,20 @@ def execute_job(
     import contextlib
     import sys
 
+    from havn.config import load_project
     from havn.engine.instrumentation import instrument_run, instrument_step
+    from havn.engine.resource_manager import noted_waits, said_wait
+    from havn.engine.snapshots import rewind_run
 
     instr = contextlib.ExitStack()
     instr.enter_context(instrument_run(
         conn, project_dir=project_dir, pipeline_run_id=run_id, kind="job", name=job.name,
-        attributes={"havn.job.trigger": trigger, "havn.job.steps": len(plan.steps)},
+        attributes={"havn.job.trigger": trigger, "havn.job.steps": len(plan.steps)}, trigger=trigger,
+    ))
+
+    rewind = instr.enter_context(rewind_run(
+        project_dir, load_project(project_dir).rewind,
+        f"scheduled:{job.name}" if trigger == "scheduled" else f"job:{job.name}",
     ))
 
     for problem in plan.problems:
@@ -176,46 +193,51 @@ def execute_job(
         # statuses so far, models whose descendants must not build, and the
         # profiles anomaly detection compares at the end.
         transform_targets = [s.target for s in plan.steps if s.type == "transform"]
-        model_results: dict[str, str] = {}
+        model_results: dict[str, str] = rewind.results
         blocked: set[str] = blocked_models(conn) - set(transform_targets)
         run_profiles: dict[str, object] = {}
-        for full_name, reason in _evaluate_deny_rules(
-            [model_map[t] for t in transform_targets if t in model_map], project_dir,
-        ).items():
-            model_results[full_name] = "policy_denied"
+        refused = refused_models(
+            conn, [model_map[t] for t in transform_targets if t in model_map], project_dir,
+            unit_tests=job.unit_tests,
+        )
+        for full_name, (status, reason) in refused.items():
+            model_results[full_name] = status
             blocked.add(full_name)
-            log_run(conn, "transform", full_name, "error", error=f"policy_denied: {reason}",
-                    pipeline_run_id=run_id)
+            _print_failure(full_name, reason)
+            log_run(conn, "transform", full_name, "error", error=reason, pipeline_run_id=run_id)
 
         def _build(model) -> dict:
-            outcome = build_one_model(
-                conn, model, model_map, model_results, blocked,
-                force=force, project_dir=project_dir, pipeline_run_id=run_id,
-                run_profiles=run_profiles,
-            )
+            with noted_waits() as waits:
+                outcome = build_one_model(
+                    conn, model, model_map, model_results, blocked,
+                    force=force, project_dir=project_dir, pipeline_run_id=run_id,
+                    rewind_config=rewind.config, run_id=rewind.run_id, run_profiles=run_profiles,
+                )
             status = _JOB_STEP_STATUS.get(outcome.status, "error")
-            if outcome.status == "policy_denied":
-                outcome.error = "Denied by a project policy"
+            if model.full_name in refused:
+                outcome.error = refused[model.full_name][1]
             out = {
                 "status": status,
                 "duration_ms": outcome.duration_ms,
                 "rows_affected": outcome.row_count,
+                "checks": outcome.checks(),
             }
             if outcome.error:
                 out["error"] = outcome.error
             if status == "success" and outcome.status == "built":
-                out["log_output"] = (
-                    f"Built {model.full_name} — {outcome.row_count:,} rows ({outcome.duration_ms}ms)"
-                )
+                rows = "view" if outcome.row_count is None else f"{outcome.row_count:,} rows"
+                out["log_output"] = f"Built {model.full_name}: {rows} ({outcome.duration_ms}ms)"
             elif status == "skipped" and not outcome.error:
                 out["log_output"] = f"Unchanged: {model.full_name}"
             else:
                 out["log_output"] = outcome.error or outcome.status
+            if waits:
+                out["log_output"] += "\n" + said_wait(sum(t.waited_s for t in waits), waits[0].waited_for)
             return out
 
         for step in plan.steps:
             # Check cancellation
-            if _cancel_flags.get(run_id, False):
+            if _cancelled(run_id):
                 result.status = "cancelled"
                 break
 
@@ -280,6 +302,7 @@ def execute_job(
                         use_circuit_breaker=False,
                         pipeline_run_id=run_id,
                         run_as=run_as,
+                        cancel=cancel,
                     )
                     if r.get("orphaned"):
                         step_result["orphaned"] = True
@@ -325,15 +348,17 @@ def execute_job(
             # Handle retries for failed steps. A model that built but failed
             # an assertion (or was denied by policy) is not retried: the
             # same inputs give the same result.
-            retryable = step.type != "transform" or model_results.get(step.target) == "error"
+            retryable = step.type != "transform" or (
+                model_results.get(step.target) == "error" and step.target not in refused)
             # A script still running after its timeout holds the connection:
             # retrying (or any later step) would race it.
             if step_result.get("orphaned"):
                 retryable = False
-            if step_result.get("status") == "error" and job.retry > 0 and retryable:
-                for _attempt in range(job.retry):
+            tries, wait = tries_again(job, step.type, trigger)
+            if step_result.get("status") == "error" and retryable:
+                for _attempt in range(tries):
                     sleep_outcome = _interruptible_sleep(
-                        job.retry_delay, run_id, start, timeout_ms
+                        wait, run_id, start, timeout_ms
                     )
                     if sleep_outcome != "ok":
                         # Cancellation or timeout during retry wait — stop retrying
@@ -348,6 +373,7 @@ def execute_job(
                                 use_circuit_breaker=False,
                                 pipeline_run_id=run_id,
                                 run_as=run_as,
+                                cancel=cancel,
                             )
                             if r.get("orphaned"):
                                 step_result["orphaned"] = True
@@ -391,6 +417,7 @@ def execute_job(
                 "duration_ms": step_result.get("duration_ms", 0),
                 "row_count": step_result.get("rows_affected", 0),
                 "error": step_result.get("error"),
+                "checks": step_result.get("checks"),
                 "num": step.step,
             })
 
@@ -406,7 +433,7 @@ def execute_job(
             elif status == "error":
                 result.steps_failed += 1
                 failed_targets.add(step.target)
-            elif status == "skipped":
+            elif status in ("skipped", "cancelled"):
                 result.steps_skipped += 1
             else:
                 # Unknown status — treat as a failure so totals stay consistent
@@ -446,15 +473,26 @@ def execute_job(
                     )
                 break
 
+        if _cancelled(run_id) and result.status == "running" and (
+                result.step_details and result.step_details[-1].get("status") == "cancelled"):
+            result.status = "cancelled"
         detect_run_anomalies(conn, run_profiles, project_dir)
 
         # Final status
+        rewind.cut_short = result.status in ("cancelled", "timeout")
         if result.status == "running":
             result.status = "failure" if result.steps_failed > 0 or plan.problems else "success"
         if plan.problems:
             result.error = "; ".join(x for x in (result.error, *plan.problems) if x)
         run_after_job(job, result, conn, project_dir)
         result.duration_ms = int((time.perf_counter() - start) * 1000)
+
+        # The run says itself why it failed, and not only one of its steps.
+        # The alert below names the steps only: an error can quote a value.
+        why = result.error
+        if not why and result.status == "failure":
+            why = next((f"{d['target']}: {d['error']}" for d in result.step_details
+                        if d.get("status") == "error" and d.get("error")), None)
 
         # Update final run row.
         # WHERE clause ensures we don't overwrite a row that was cancelled out-of-band
@@ -468,7 +506,7 @@ def execute_job(
                 [
                     result.status,
                     result.duration_ms,
-                    result.error,
+                    why,
                     json.dumps(result.step_details),
                     result.steps_completed,
                     result.steps_failed,
@@ -523,7 +561,7 @@ def run_after_job(job: Job, result: JobResult, conn, project_dir: Path) -> None:
 
 
 def _alert_job_result(job: Job, result: JobResult, conn, project_dir: Path) -> None:
-    """Send the project's pipeline success/failure alert for a finished job.
+    """Send the pipeline success/failure alert for a finished job, to the channels it has in ``notify`` or the project's.
 
     Every job run (scheduled, CLI, web UI) ends in ``execute_job``, so this
     is the one place they all alert from. ``alerts.on_failure`` covers
@@ -534,9 +572,9 @@ def _alert_job_result(job: Job, result: JobResult, conn, project_dir: Path) -> N
         return
     try:
         from havn.config import load_project
-        from havn.engine.pipeline_alerts import send_pipeline_alert
+        from havn.engine.pipeline_alerts import alerts_of, send_pipeline_alert
 
-        alerts = load_project(project_dir).alerts
+        alerts = alerts_of(load_project(project_dir).alerts, job.notify)
         ok = result.status == "success"
         error = result.error
         if not ok and not error:
@@ -557,6 +595,6 @@ def _alert_job_result(job: Job, result: JobResult, conn, project_dir: Path) -> N
 def cancel_job_run(run_id: str) -> bool:
     """Signal a running job to cancel."""
     if run_id in _cancel_flags:
-        _cancel_flags[run_id] = True
+        _cancel_flags[run_id].set()
         return True
     return False

@@ -15,6 +15,7 @@ import socket
 import ssl
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -232,6 +233,8 @@ class PgServer:
             listener.close()
             raise SettingsError(f"could not listen on {self.settings.host}:{self.settings.port}: {e}") from e
         listener.listen(128)
+        # Closing a socket does not wake a thread that waits in accept, and the port stays open until it wakes.
+        listener.settimeout(1.0)
         self.port = listener.getsockname()[1]
         self._socket = listener
         self._thread = threading.Thread(target=self._accept, daemon=True, name="havn-postgres")
@@ -241,7 +244,11 @@ class PgServer:
         self._stopping = True
         if self._socket is not None:
             with contextlib.suppress(OSError):
+                self._socket.shutdown(socket.SHUT_RDWR)
+            with contextlib.suppress(OSError):
                 self._socket.close()
+            if self._thread is not None:
+                self._thread.join(timeout=3)
         with self._open_lock:
             open_now = list(self._open)
         for session in open_now:
@@ -263,6 +270,9 @@ class PgServer:
         while not self._stopping:
             try:
                 sock, address = self._socket.accept()
+                sock.setblocking(True)
+            except TimeoutError:
+                continue
             except OSError:
                 if self._stopping:
                     return
@@ -465,6 +475,24 @@ class HavnBackend(Backend):
 
 
 _active: PgServer | None = None
+_switch_lock = threading.Lock()
+
+
+@dataclass
+class ServeSetup:
+    """How this ``havn serve`` would run the endpoint, for the switch in Settings.
+
+    ``settings`` gives the settings for a port, a certificate and a key.
+    ``fixed`` says the port was given on the command line or in the
+    environment, which decides over the switch.
+    """
+
+    settings: Callable[[int, Path | None, Path | None], PgSettings]
+    fixed: bool = False
+
+
+#: Set by ``havn serve``. None where the app runs some other way: the endpoint is then not switched from the page.
+serve_setup: ServeSetup | None = None
 
 
 def active() -> PgServer | None:
@@ -479,6 +507,21 @@ def start_for_serve(settings: PgSettings) -> PgServer:
     server.start()
     _active = server
     return server
+
+
+def switch(settings: PgSettings | None) -> None:
+    """Run the endpoint with ``settings``, or stop it with None. What ran before goes on when the new cannot start."""
+    with _switch_lock:
+        before = _active.settings if _active is not None else None
+        stop_for_serve()
+        if settings is None:
+            return
+        try:
+            start_for_serve(settings)
+        except SettingsError:
+            if before is not None:
+                start_for_serve(before)
+            raise
 
 
 def stop_for_serve() -> None:

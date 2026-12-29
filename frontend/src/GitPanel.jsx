@@ -1,9 +1,16 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Waiting from "./Waiting";
+import { notifyFilesChanged } from "./filesChanged";
 import { api } from "./api";
 import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";
+import NumbersFrom from "./NumbersFrom";
+import { useCan } from "./AuthContext";
 import { clickable } from "./a11y";
-import { timeAgo } from "./timeAgo";
+import { timeAgo, clockText } from "./timeAgo";
+import ChangedFiles, { LayoutChoice, useDiffLayout } from "./ChangedFiles";
+import LineDiff from "./LineDiff";
+import { btn } from "./buttonStyle";
+import Name, { FOLDS } from "./Name";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -30,8 +37,13 @@ export default function GitPanel({ showConfirm }) {
   const [remoteUrl, setRemoteUrl] = useState(null);
   const [log, setLog] = useState([]);
   const [stashes, setStashes] = useState([]);
-  const [diffText, setDiffText] = useState("");
+  // The file whose lines are shown: { path, staged }, and what git says of it.
   const [diffFile, setDiffFile] = useState(null);
+  const [diff, setDiff] = useState(null);
+  const layout = useDiffLayout();
+  const [openCommit, setOpenCommit] = useState(null);
+  // What the last commit, push, pull or undo did: { text, hash? }.
+  const [done, setDone] = useState(null);
 
   // UI state
   const [loading, setLoading] = useState(true);
@@ -56,6 +68,7 @@ export default function GitPanel({ showConfirm }) {
   const refresh = useCallback(async () => {
     setError(null);
     setActionError(null);
+    setDone(null);
     try {
       const [s, b, r, l, st] = await Promise.all([
         api.getGitStatus(),
@@ -111,6 +124,7 @@ export default function GitPanel({ showConfirm }) {
     setActionError(null);
     try {
       await api.gitDiscard(files);
+      notifyFilesChanged(files);
       await refresh();
     } catch (e) { setActionError(e.message); }
   }
@@ -120,9 +134,12 @@ export default function GitPanel({ showConfirm }) {
     setCommitting(true);
     setActionError(null);
     try {
-      await api.gitCommit(commitMsg.trim());
+      const n = stagedFiles.length;
+      const made = await api.gitCommit(commitMsg.trim());
       setCommitMsg("");
+      closeDiff();
       await refresh();
+      setDone({ text: `Committed ${files(n)}: ${firstLine(made.message)}`, hash: made.hash });
     } catch (e) { setActionError(e.message); }
     finally { setCommitting(false); }
   }
@@ -133,7 +150,11 @@ export default function GitPanel({ showConfirm }) {
     try {
       const r = await api.gitPull();
       if (!r.success) setActionError(r.error || "Pull failed");
-      else await refresh();
+      else {
+        notifyFilesChanged();
+        await refresh();
+        setDone({ text: r.commits === 0 ? "Nothing new to pull" : r.commits ? `Pulled ${commits(r.commits)} into ${currentBranch}` : `Pulled into ${currentBranch}` });
+      }
     } catch (e) { setActionError(e.message); }
     finally { setPulling(false); }
   }
@@ -144,7 +165,10 @@ export default function GitPanel({ showConfirm }) {
     try {
       const r = await api.gitPush();
       if (!r.success) setActionError(r.error || "Push failed");
-      else await refresh();
+      else {
+        await refresh();
+        setDone({ text: r.commits === 0 ? "Everything was pushed already" : r.commits ? `Pushed ${commits(r.commits)} from ${currentBranch}` : `Pushed ${currentBranch}` });
+      }
     } catch (e) { setActionError(e.message); }
     finally { setPushing(false); }
   }
@@ -187,6 +211,7 @@ export default function GitPanel({ showConfirm }) {
     setActionError(null);
     try {
       await api.gitStashSave(stashMsg.trim() || undefined);
+      notifyFilesChanged();
       setStashMsg("");
       await refresh();
     } catch (e) { setActionError(e.message); }
@@ -196,25 +221,44 @@ export default function GitPanel({ showConfirm }) {
     setActionError(null);
     try {
       await api.gitStashPop();
+      notifyFilesChanged();
       await refresh();
     } catch (e) { setActionError(e.message); }
   }
 
-  async function handleViewDiff(path) {
+  function closeDiff() {
+    diffRequestRef.current += 1;
+    setDiffFile(null);
+    setDiff(null);
+  }
+
+  const isShown = (path, staged) => diffFile?.path === path && diffFile.staged === staged;
+
+  async function handleViewDiff(path, staged) {
+    if (isShown(path, staged)) { closeDiff(); return; }
     const request = ++diffRequestRef.current;
-    if (diffFile === path) {
-      setDiffFile(null);
-      setDiffText("");
-      return;
-    }
-    setDiffFile(path);
-    setDiffText("");
+    setDiffFile({ path, staged });
+    setDiff(null);
     try {
-      const d = await api.getGitDiff(path);
-      if (request === diffRequestRef.current) setDiffText(d?.diff || "No diff available");
-    } catch {
-      if (request === diffRequestRef.current) setDiffText("Failed to load diff");
+      const d = await api.getGitDiff(path, staged);
+      if (request === diffRequestRef.current) setDiff(d.files[0] || { path, patch: "", status: "M" });
+    } catch (e) {
+      if (request === diffRequestRef.current) setDiff({ error: e.message || "Request failed" });
     }
+  }
+
+  async function handleUndo(commit) {
+    const message = `Undo "${firstLine(commit.message)}" by ${commit.author}? A new commit takes its lines back. What came after it stays.`;
+    const ok = showConfirm ? await showConfirm("Undo commit", message, "Undo commit", true) : window.confirm(message);
+    if (!ok) return;
+    setActionError(null);
+    try {
+      const made = await api.gitUndo(commit.hash);
+      notifyFilesChanged(made.files);
+      setOpenCommit(null);
+      await refresh();
+      setDone({ text: `${made.message}, in ${files(made.files.length)}`, hash: made.hash });
+    } catch (e) { setActionError(e.message); }
   }
 
   // Render
@@ -339,11 +383,26 @@ export default function GitPanel({ showConfirm }) {
           </div>
         </div>
 
+        <NumbersFrom quiet version={`${status.last_commit} ${(status.files || []).length}`} showConfirm={showConfirm} onChanged={refresh} />
+
         {/* Error banner */}
         {actionError && (
           <div style={st.errorBanner}>
             <span>{actionError}</span>
             <button onClick={() => setActionError(null)} style={st.errorClose} aria-label="Dismiss error">{"\u00D7"}</button>
+          </div>
+        )}
+
+        {done && (
+          <div style={st.doneBanner} role="status">
+            <span>{done.text}</span>
+            {done.hash && (
+              <>
+                <code style={st.commitHash}>{done.hash.slice(0, 7)}</code>
+                <button type="button" style={st.doneBtn} onClick={() => { setShowHistory(true); setOpenCommit(done.hash); }}>Show</button>
+              </>
+            )}
+            <button type="button" onClick={() => setDone(null)} style={{ ...st.errorClose, color: "inherit", marginLeft: "auto" }} aria-label="Dismiss">{"\u00D7"}</button>
           </div>
         )}
 
@@ -382,11 +441,11 @@ export default function GitPanel({ showConfirm }) {
                   </button>
                   <span
                     style={{ ...st.filePath, cursor: "pointer" }}
-                    onClick={() => handleViewDiff(f.path)}
-                    {...clickable(() => handleViewDiff(f.path), `View diff of ${f.path}`)}
-                    aria-expanded={diffFile === f.path}
+                    onClick={() => handleViewDiff(f.path, true)}
+                    {...clickable(() => handleViewDiff(f.path, true), `View diff of ${f.path}`)}
+                    aria-expanded={isShown(f.path, true)}
                     title={f.path}
-                  >{f.path}</span>
+                  ><Name>{f.path}</Name></span>
                   <span
                     style={{ ...st.statusBadge, color: STATUS_COLORS[f.status] || "var(--havn-text-dim)" }}
                     title={STATUS_LABELS[f.status] || f.status}
@@ -424,11 +483,11 @@ export default function GitPanel({ showConfirm }) {
                   </button>
                   <span
                     style={{ ...st.filePath, cursor: "pointer" }}
-                    onClick={() => handleViewDiff(f.path)}
-                    {...clickable(() => handleViewDiff(f.path), `View diff of ${f.path}`)}
-                    aria-expanded={diffFile === f.path}
+                    onClick={() => handleViewDiff(f.path, false)}
+                    {...clickable(() => handleViewDiff(f.path, false), `View diff of ${f.path}`)}
+                    aria-expanded={isShown(f.path, false)}
                     title={f.path}
-                  >{f.path}</span>
+                  ><Name>{f.path}</Name></span>
                   <span
                     style={{ ...st.statusBadge, color: STATUS_COLORS[f.status] || "var(--havn-text-dim)" }}
                     title={STATUS_LABELS[f.status] || f.status}
@@ -458,20 +517,15 @@ export default function GitPanel({ showConfirm }) {
         {diffFile && (
           <div style={st.diffSection}>
             <div style={st.diffHeader}>
-              <span style={st.diffFileName}>{diffFile}</span>
-              <button onClick={() => { setDiffFile(null); setDiffText(""); }} style={st.diffClose} aria-label="Close diff viewer">{"\u00D7"}</button>
+              <span style={st.diffFileName}>{diffFile.path}{diffFile.staged ? ", staged" : ""}</span>
+              <LayoutChoice layout={layout} />
+              <button onClick={closeDiff} style={st.diffClose} aria-label="Close diff viewer">{"\u00D7"}</button>
             </div>
-            <pre style={st.diffPre}>
-              {diffText.split("\n").map((line, i) => {
-                let color = "var(--havn-text-secondary)";
-                let bg = "transparent";
-                if (line.startsWith("+") && !line.startsWith("+++")) { color = "var(--havn-green)"; bg = "rgba(46,160,67,0.08)"; }
-                else if (line.startsWith("-") && !line.startsWith("---")) { color = "var(--havn-red)"; bg = "rgba(248,81,73,0.08)"; }
-                else if (line.startsWith("@@")) { color = "var(--havn-purple)"; }
-                else if (line.startsWith("diff") || line.startsWith("index")) { color = "var(--havn-text-dim)"; }
-                return <div key={i} style={{ color, background: bg, padding: "0 8px", minHeight: "18px" }}>{line || " "}</div>;
-              })}
-            </pre>
+            <div style={st.diffBody}>
+              {!diff ? <div style={st.emptyHint}><Waiting label="Loading lines" /></div>
+                : diff.error ? <div style={{ ...st.emptyHint, color: "var(--havn-red)" }}>Could not load the lines: {diff.error}</div>
+                : <LineDiff file={diff} split={layout.split && !["A", "U", "D"].includes(diff.status)} />}
+            </div>
           </div>
         )}
 
@@ -520,11 +574,14 @@ export default function GitPanel({ showConfirm }) {
               {log.length === 0 ? (
                 <div style={st.emptyHint}>No commits yet</div>
               ) : log.map((c) => (
-                <div key={c.hash} style={st.historyItem}>
-                  <span style={st.commitHash}>{c.short_hash}</span>
-                  <span style={st.commitMessage} title={c.message}>{c.message}</span>
-                  <span style={st.commitMeta}>{c.author} {"\u00B7"} {timeAgo(c.date)}</span>
-                </div>
+                <React.Fragment key={c.hash}>
+                  <button type="button" style={st.historyItem} aria-expanded={openCommit === c.hash} onClick={() => setOpenCommit(openCommit === c.hash ? null : c.hash)}>
+                    <span style={st.commitHash}>{c.short_hash}</span>
+                    <span style={st.commitMessage} title={c.message}>{c.message}</span>
+                    <span style={st.commitMeta}>{c.author} {"\u00B7"} {timeAgo(c.date)}</span>
+                  </button>
+                  {openCommit === c.hash && <CommitDetail hash={c.hash} layout={layout} onUndo={handleUndo} />}
+                </React.Fragment>
               ))}
             </div>
           )}
@@ -572,6 +629,42 @@ export default function GitPanel({ showConfirm }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+const firstLine = (text) => (text || "").split("\n")[0];
+const files = (n) => `${n} file${n === 1 ? "" : "s"}`;
+const commits = (n) => `${n} commit${n === 1 ? "" : "s"}`;
+
+/** One commit from the history: the whole message, when, and the lines it changed. */
+function CommitDetail({ hash, layout, onUndo }) {
+  const can = useCan();
+  const [commit, setCommit] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const box = useRef(null);
+  // The history is below the fold when "Show" in the receipt opens a commit.
+  useEffect(() => { if (commit) box.current?.scrollIntoView?.({ block: "nearest" }); }, [commit]);
+  useEffect(() => {
+    let here = true;
+    api.getGitCommit(hash).then((c) => { if (here) setCommit(c); }).catch((e) => { if (here) setError(e.message || "Request failed"); });
+    return () => { here = false; };
+  }, [hash]);
+  if (error) return <div style={{ ...st.emptyHint, color: "var(--havn-red)" }}>Could not load the commit: {error}</div>;
+  if (!commit) return <div style={st.emptyHint}><Waiting label="Loading commit" /></div>;
+  const rest = commit.message.split("\n").slice(1).join("\n").trim();
+  return (
+    <div ref={box} style={st.commitDetail}>
+      {rest && <div style={{ whiteSpace: "pre-wrap", marginBottom: 8 }}>{rest}</div>}
+      <div style={st.commitTop}>
+        <span style={{ color: "var(--havn-text-secondary)" }}>{clockText(commit.date)} {"\u00B7"} {files(commit.files.length)}{commit.merge ? " \u00B7 merge, with all it brought in" : ""}</span>
+        <LayoutChoice layout={layout} />
+        {can("write") && (
+          <button type="button" style={btn} disabled={busy} onClick={async () => { setBusy(true); try { await onUndo(commit); } finally { setBusy(false); } }}>{busy ? "Undoing" : "Undo this commit"}</button>
+        )}
+      </div>
+      <ChangedFiles files={commit.files} layout={layout} />
     </div>
   );
 }
@@ -653,6 +746,12 @@ const st = {
   },
   errorClose: { background: "none", border: "none", color: "var(--havn-red)", cursor: "pointer", fontSize: "14px", padding: "0 4px" },
 
+  doneBanner: {
+    display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px", fontSize: "12px", color: "var(--havn-text)",
+    background: "color-mix(in srgb, var(--havn-green) 12%, transparent)", borderBottom: "1px solid var(--havn-border)",
+  },
+  doneBtn: { background: "none", border: "none", padding: 0, color: "var(--havn-accent)", cursor: "pointer", fontSize: "12px", fontFamily: "inherit" },
+
   // Sections
   section: { padding: "8px 12px" },
   sectionHeader: {
@@ -683,7 +782,7 @@ const st = {
   },
   filePath: {
     flex: 1, fontFamily: "var(--havn-font-mono)", fontSize: "12px", color: "var(--havn-text)",
-    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+    ...FOLDS,
   },
   statusBadge: {
     fontSize: "10px", fontWeight: 700, fontFamily: "var(--havn-font-mono)", flexShrink: 0,
@@ -713,17 +812,13 @@ const st = {
     borderRadius: "var(--havn-radius-lg)", overflow: "hidden",
   },
   diffHeader: {
-    display: "flex", alignItems: "center", justifyContent: "space-between",
+    display: "flex", alignItems: "center", gap: "10px",
     padding: "6px 10px", background: "var(--havn-bg-tertiary)",
     borderBottom: "1px solid var(--havn-border)",
   },
-  diffFileName: { fontFamily: "var(--havn-font-mono)", fontSize: "12px", color: "var(--havn-text-secondary)" },
+  diffFileName: { marginRight: "auto", overflowWrap: "anywhere", fontFamily: "var(--havn-font-mono)", fontSize: "12px", color: "var(--havn-text-secondary)" },
   diffClose: { background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "14px" },
-  diffPre: {
-    margin: 0, padding: "4px 0", overflow: "auto", maxHeight: "350px",
-    fontFamily: "var(--havn-font-mono)", fontSize: "11px", lineHeight: "18px",
-    background: "var(--havn-bg)",
-  },
+  diffBody: { overflow: "auto", maxHeight: "60vh" },
 
   // Commit
   commitSection: {
@@ -762,10 +857,12 @@ const st = {
   collapsibleTitle: { fontWeight: 600, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" },
 
   // History
-  historyList: { padding: "0 12px 8px", maxHeight: "300px", overflow: "auto" },
+  historyList: { padding: "0 12px 8px" },
+  commitDetail: { padding: "10px 0 16px", fontSize: "13px", color: "var(--havn-text)" },
+  commitTop: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" },
   historyItem: {
-    display: "flex", alignItems: "baseline", gap: "8px", padding: "4px 0",
-    borderBottom: "1px solid var(--havn-border)", fontSize: "12px",
+    display: "flex", alignItems: "baseline", gap: "8px", padding: "6px 0", width: "100%", textAlign: "left", cursor: "pointer",
+    background: "none", border: "none", borderBottom: "1px solid var(--havn-border)", fontSize: "12px", fontFamily: "inherit",
   },
   commitHash: {
     fontFamily: "var(--havn-font-mono)", color: "var(--havn-accent)",

@@ -96,17 +96,16 @@ def test_an_answer_over_both_sources(project, provider):  # noqa: F811
         checks = {ch["id"]: ch["status"] for ch in body["step"]["props"]["checks"]}
         assert checks == {"answer_runs": "pass", "drill_sums_match": "pass", "control_order_lines": "pass",
                           "control_order_line_sales": "pass", "metric_product_group_margin_percent": "pass"}
-        body = step_to(c, body, "confirm", expect="schedule")
-        step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+        step_to(c, body, "confirm", expect="question_done")
 
-        # One job per source, each loading its own source first. The one that had a schedule keeps it.
+        # It joins the job that builds the books already, which loads the webshop too and keeps its schedule.
         saved = {p.name: yaml.safe_load(p.read_text()) for p in jobs.glob("*.yml")}
-        assert set(saved) == {"simple-demo-accounting.yml", "simple-demo-webshop.yml"}
-        assert saved["simple-demo-webshop.yml"]["targets"][0] == "ingest/connector_demo_webshop.py"
-        assert saved["simple-demo-webshop.yml"]["schedules"] == ["0 6 * * *"]
-        assert saved["simple-demo-accounting.yml"]["schedules"] == ["0 6 * * 1"]
-        for job in saved.values():
-            assert "gold.product_group_margin_by_month" in job["targets"]
+        assert set(saved) == {"simple-demo-accounting.yml"}
+        job = saved["simple-demo-accounting.yml"]
+        assert job["targets"][:2] == ["ingest/connector_demo_accounting.py", "ingest/connector_demo_webshop.py"]
+        assert "gold.product_group_margin_by_month" in job["targets"] and job["schedules"] == ["0 6 * * 1"]
+        answers = project / "simple/answers"
+        assert yaml.safe_load((answers / "margin-per-product-group-month.yml").read_text())["job"] == "simple-demo_accounting"
 
         got = c.get("/api/simple/answers/margin-per-product-group-month/drill",
                     params={"period": "2026-10-01", "product_group": "Elektroverktøy"}).json()
@@ -140,3 +139,37 @@ def test_connecting_again_brings_an_older_pack_up_to_date(project, provider):  #
         step = pick(c, "demo_accounting")["step"]
         assert step["state"] == "slot_taken" and "acc_ledger_posting.sql" in step["props"]["text"]
         assert path.read_text().endswith("-- an engineer's change\n")
+
+
+def test_jobs_that_come_to_build_the_same_become_one(tmp_path):
+    from types import SimpleNamespace
+
+    from havn.engine.orchestration import discover_jobs, save_job
+    from havn.engine.wizard import answers
+    from havn.engine.wizard.flows import new_question
+
+    (tmp_path / "ingest").mkdir()
+    for s in "abcd":
+        (tmp_path / f"ingest/{s}.py").write_text("")
+
+    def job(name, *targets, at="0 6 * * *", **more):
+        save_job(tmp_path, {"name": name, "targets": list(targets), "schedules": [at] if at else [], **more})
+
+    job("simple-a", "ingest/a.py", "gold.one")
+    job("simple-b", "ingest/b.py", "gold.two")
+    job("simple-c", "ingest/c.py", "gold.three", "gold.both", at="0 12 * * *")
+    job("simple-report-x", "ingest/a.py", "gold.one", after=["meeting_report:x"])
+    job("mine", "ingest/b.py", "gold.two")
+    job("last", "ingest/d.py", at="after simple-b")
+    (tmp_path / "simple/answers").mkdir(parents=True)
+    (tmp_path / "simple/answers/two.yml").write_text("slug: two\ntitle: Two\njob: simple-b\n")
+    # The new answer stands on a and b, and has just been put in a's job.
+    job("simple-a", "ingest/a.py", "ingest/b.py", "gold.one", "gold.both")
+    new_question._gather(SimpleNamespace(rt=SimpleNamespace(project_dir=tmp_path)), "simple-a", ["gold.both"])
+
+    left = {j.name: (j.targets, j.schedules) for j in discover_jobs(tmp_path)}
+    assert set(left) == {"simple-a", "simple-c", "simple-report-x", "mine", "last"}
+    assert left["simple-a"][0] == ["ingest/a.py", "ingest/b.py", "gold.one", "gold.both", "gold.two"]
+    assert left["simple-c"][0] == ["ingest/c.py", "gold.three"], "a time of its own, without the answer that moved"
+    assert left["last"][1] == ["after simple-a"]
+    assert answers.load_answer(tmp_path, "two")["job"] == "simple-a"

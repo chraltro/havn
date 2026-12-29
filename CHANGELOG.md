@@ -17,11 +17,382 @@ All notable changes to havn are documented in this file.
   "Other" lists what is in it. From the label you go on to the answer, to the
   rows behind the number, or show only that name on the dashboard. It works
   with mouse, finger and keyboard on every chart type.
+- **Unit tests run before a model is built.** They only ran with `havn test`
+  and `havn check`, so a job replaced yesterday's tables although a test had
+  failed. A model with a failing test is no longer built, nor is what reads from
+  it. Their tables stay as they were and the run is red, with the name of the
+  test. Untick "Run unit tests first" on a job to build anyway. There is also
+  `unit_tests: false` for a stream, `havn transform --no-unit-tests` and
+  `quality.unit_tests_before_build: false` for the project.
+- **A backup every night.** `havn serve` takes one at 03:30, checks it, and
+  keeps the last seven. If the disk has too little room it skips the night,
+  removes nothing and says so on Home. **Back up now** is on Home and in
+  Settings, where administrators also change the time or turn it off. This
+  holds for projects you already have.
+- **A job can start after another job.** Write `after nightly-load` as a schedule,
+  or choose "After a job" in the schedule wizard. It starts when the other one has
+  succeeded, whoever started that one.
+- **Choose what a click in a chart opens.** A chart set to "This chart shows
+  only that" can now be divided by something else when it is clicked: March
+  into its product groups, a product group into its days, and at last the rows
+  behind it. Up to five steps, chosen in the widget editor. The path above the
+  chart leads back to every step. It follows the filters and the period of the
+  page, which the old one dropped. A chart where nothing is chosen works as
+  before.
+- **Copy the look** of one widget to others, in its menu while a dashboard is
+  edited. Colors, background, text size, grid, legend and labels go to the ones
+  you tick. How numbers are written goes along if you say so. One Undo takes it
+  all back.
+- **A second axis**, for a line of a combo or line chart with its own SQL. It is
+  off until a line is ticked under "Second axis" in the widget editor. A
+  percentage is written as one there. Reports draw it the same way.
+- **Make your own tokens** in Settings, for programs and commands on another
+  machine. A token has a name and an end, is shown once, and can be withdrawn.
+- **Turn on Power BI and Tableau in Settings.** Administrators find a switch
+  there. It is off from the start, because it opens a port, and it says who can
+  connect. `--pg-port` works as before.
+- **New projects give each Git branch a database of its own**, so work that is
+  not merged never reaches the numbers everybody reads. Older projects are
+  asked once on Ship and are not changed; `havn branch enable` does the same.
+  A server with sign-in still has one database for all branches.
+- **Ship says which branch the numbers come from**, how far it is from the main
+  branch, and which tables the main branch would not have given. The top bar
+  names the branch on every page, in yellow when it builds into the shared
+  database.
+- **Queries can be saved under a name**, with **Saved** on the Query page. Only
+  you see yours.
+- **An editor can be kept from Python.** "Cannot run Python" is one choice on
+  an editor under Settings. Such a person builds models in SQL and masks hold
+  for them everywhere.
 - **One line for each name** can be chosen in the widget editor for a line or
   an area chart of a saved answer. Before, it drew their sum.
 
+- **What we lose money on, said the same way everywhere.** An answer about what
+  to drop now has a third column, what is left after wages, rent and other
+  shared costs, with the largest loss on top. The text names those that lose
+  money when everything is counted, with their amounts, and says what the
+  company would be without if it dropped them. The name and number in large
+  letters are always the answer's own first ones. The answer page, the front
+  page, dashboards, shared links and reports say the same.
+- **Shared costs are divided one way.** The same question could give the same
+  product a different loss each time, because the language model chose how to
+  divide wages and rent. A product now always carries the month's costs times
+  its share of all income in the books that month. The server gives the
+  calculation, works out every part again and says under the answer how much of
+  the costs the products carry. You can still ask for another way in words, and
+  it is kept with the company's own rules.
+- **Answers come sooner.** Claude Code is asked to think less, which
+  `ai.wizard.builder_effort` and `ai.wizard.router_effort` in `project.yml`
+  change. A plan that is put right is no longer written once more from the
+  start: the model gives the parts that change. How two sources are joined is
+  read from the SQL when the plan does not say it. The time the page says it
+  usually takes follows the last three times.
+- **A list of customers, suppliers, products or employees has their names**, also
+  when the names are hidden from the language model.
+- **Your own dates are written like all other dates.** "1. des. 2025" instead of
+  the device's "12/01/20", and the last one starts on the last day there are
+  numbers for.
+- **"Who has stopped buying"** means nothing in the last 90 days, unless you say
+  another time, and the page says so.
+- **"Follow this number" keeps that number.** The sales figure havn shows on a new
+  front page is saved as it is, from the same source, with a point for each day
+  or month, at once and without a language model. Until then it stays on the
+  front page also after the first answers are saved, and says which system it is
+  from.
+- **Fewer plans are sent back to the language model.** What the server can put
+  right in a plan by itself it puts right, and the reasons for those that are
+  refused are kept in the session. When no calculation holds, the question that
+  failed is not offered again as the first suggestion.
+- **Rounding is no warning.** A total that differs from its control by less than
+  one, and by less than a millionth of the amount, is a check that agrees and
+  says how much was rounded.
+- An answer shown as a table has its names and numbers on the front page too.
+- On a phone the button that makes a link, saves a report or saves a number stays
+  at the bottom while one reads the page above it.
+
+- **One name, several numbers.** When sales, margin, cost of goods or another
+  common name stands for different numbers on a page, a line under the figures
+  says so. It opens to where each number comes from, both for the same dates,
+  and the amount between them. The one who changes an answer is told where the
+  same name still means something else, and a meeting report says it in the
+  section it concerns.
+- **"How it was calculated" says when it is out of date.** If somebody changed
+  the models of an answer after its text was written, the text begins with that
+  and with the accounts that count now, and can be written again.
+- **All the rows behind a number.** They come newest first, the page says how
+  many there are, and the ones past the first 500 are loaded when you ask for
+  more. The sum is worked out over all of them. For a balance the page says what
+  it was before the month and what the month did to it.
+- **Overdue begins the day after the due date.** A new calculation that counts a
+  bill as overdue on the day it is due is sent back, and one that already does
+  gets a warning.
+- **A check is about the period you read.** The totals of the books were compared
+  for all months together, so a voucher in the wrong month passed. Each month,
+  week or quarter is now compared too, and the check names the one on the page:
+  "Oktober 2026: begge gir −68 698,16". Where that cannot be done it says that
+  the months were checked together. Every number is worked out again from its
+  rows, or the check says how many were. The list of checks says what they do
+  not test.
+- **Groups of few people are not shown.** When an answer is about persons, such
+  as absence or pay, the number of a group with fewer than five is replaced by
+  "Too few to show" in the simple view, also in reports and downloads. An
+  administrator changes the number under Settings.
+
+- **Undo and redo for everything on a dashboard in the simple view.** Names,
+  order, sizes, colours, tiles and changes made in words can be taken back a
+  hundred steps, with a button or Ctrl+Z, and done again. What somebody else has
+  changed since is left alone.
+- **A colour of your own.** It stands last in the list of colours, and one you
+  have mixed stays there for every chart on the dashboard.
+- **The simple view has its own arrangement of a page made by hand.** Moving or
+  widening a tile there no longer moves anything in the engineer view. What the
+  page shows is the same in both, and one press takes the arrangement back.
+- **"What do we lose money on" says whether to drop something.** Only what goes
+  away with the product is counted, its purchase price and its freight. The first
+  line gives the advice that follows from the numbers, and what the product
+  carries of rent and wages, which stay whatever you drop.
+- **A tile can be calculated in another way by asking for it**, and keeps its
+  name, colours, size and place.
+- **A number says which time it is of.** A card named after a month stays in
+  it, a number without dates says the day it is as of, a period that is still
+  running says until when it is counted, and a highest, lowest or average says
+  that it is one. A page opened from a card says so when it shows another number.
+- **The text by a number says what moved it, or that the numbers do not show
+  why.** havn reads which customers, products or accounts the change came from,
+  and which months in a row went the same way. The language model gets those
+  figures and may not guess at a cause.
+- **People without the right to connect systems can upload their own files**,
+  change them and take them away again. For anything that needs a password they
+  can ask an administrator, who sees it on the front page.
+- **"What happens to the data?"** says where the data is, who sees it, what the
+  language model gets and how long it stays. It is under Settings and
+  Sources and can be opened before a file is uploaded.
+- **One press from the question to the number.** The plan is no longer a page of
+  its own to approve. It is folded under the number, with what you answered along
+  the way. It still comes first when the question uses hidden columns, and
+  administrators can have every plan first under Settings.
+- **One number on the front page before you have asked**: yesterday's sales when a
+  web shop is connected, otherwise sales in the last whole month from the books.
+  Follow it, or take it away.
+- **The last step says which files a new answer wrote** in the project, for
+  those who may open the engineer view.
+- **"Share" on an answer and a dashboard** makes a link for somebody without a
+  login, with a QR code and an end date. You see what the reader will get before
+  the link is made, and decide whether hidden names are shown. Links to reports
+  are made the same way, and what you wrote is no longer changed in them.
+  Settings lists every link that works.
+- **A dashboard can be printed or saved as a PDF**, on its side, without buttons
+  and with no tile cut in two.
+- **"More" on an answer and on a dashboard** gathers the name, the front page,
+  the engineer view and delete in one place, the same on every screen.
+- **A warning when a calculation will stop being right at New Year**, because a
+  year was written into it. New answers follow the newest numbers instead,
+  unless the question names a year.
+- **Dress a dashboard.** In the simple view "Look" has six themes, a background
+  colour and five fonts. Text can be read on every one of them. "Write a text" and
+  "Add a picture" put tiles of your own among the answers. What a camera wrote in
+  a picture, such as where it was taken, is removed.
+- **Three widths and three heights for a tile,** under "Customize", and "First"
+  moves a tile to the top.
+- **Copy a dashboard, and bring a deleted one back.** It lies in the bin for 30
+  days, also when it was deleted in the engineer view.
+- **A dashboard for a season.** Give it a first and a last day on the front page.
+  After that the usual one is back.
+- **The dashboard has a period, and so do you.** A period chosen after "Change" is
+  for everybody. One you choose while reading is yours, the page says so, and one
+  press goes back.
+- **Whole kroner everywhere on screen and paper** in the simple view, from a
+  thousand up. The rows behind a number and downloaded files have every øre.
+  Under "Customize" a tile can show øre or 1000 kroner.
+- **"Last 12 months" says that the running month is left out,** and one press adds
+  it. The figure then says until which day it is counted.
+- **A report says which later months there are figures for** and that they are not in
+  it. The figures themselves are not shown.
+- **"Our rules" behind the settings:** what a word means in the company, and which
+  accounts a group holds. The language model gets them with each question, and a
+  ready question that a rule is about is planned anew. The smallest group that is
+  shown and whether every plan is shown first have moved there from the settings.
+- **Months can be locked** under "Our rules". Their figures then stand still in
+  answers, dashboards and reports. If something is posted there afterwards, the
+  number says how much, and is not changed. The models and the engineer view have it.
+- **The first day of the week** is chosen under "Our rules", and numbers per week,
+  comparisons of weeks and weekdays in charts follow it. Answers that count weeks
+  inside their own calculation are listed there until somebody changes them.
+- **Account names in English.** On English pages the names of the Norwegian standard
+  accounts are translated. Tables also have the number and the Norwegian name.
+- **A logo.** An administrator can choose a PNG or a JPEG in the settings. It is on
+  dashboards, the big screen, reports, shared links and PDFs.
+- **Tables can be sorted, searched and added up** in the simple view: press a
+  heading, write in "Find in the table", and read the sum of the rows that are left.
+- **Fields from the sources** under "Put a figure together yourself": press "More
+  fields" to choose among the amounts and columns of the connected sources, also when
+  nobody has asked about them. The page is linked beside the question for those who use it.
+- **Text size** in the settings of the simple view, in three steps. The text also
+  follows the size the browser, iPhone or iPad is set to, in charts and on paper too.
+- **Dashboards use the width of a large screen**: more tiles side by side, with letters
+  of the same size.
+- **Two fingers enlarge** a report, an answer and a shared page. Other pages keep their
+  size on a phone.
+- **A forgotten password**: an administrator makes a link in the settings of the simple
+  view that lets the person choose a new one. It works once, for 24 hours. Password
+  fields have an eye that shows what is typed.
+- **Told when it is ready**: after a long wait the simple view asks once whether the
+  browser may say when an answer is ready. The message holds no figures.
+- The simple view offers Power BI and Tableau only where they can connect. Excel is
+  always there.
+- **Today, yesterday, this week.** The period control of a dashboard in the
+  simple view has days and weeks. A week is compared with the same weekdays the
+  week before, and a number that is only kept per month says so.
+- **The line under a number says what it is of.** A number added up over all
+  dates gives the first and the last of them. One that counts to the newest
+  invoice gives that date. "The largest" says what was left out. The change on a
+  year that is not over gives the sum of the months it compares.
+- **A credit note has no good margin.** A percentage of an amount below zero is
+  left empty, and a new calculation that shows one is sent back.
+- **Copied numbers can be added up.** A table copied from the simple view has an
+  ordinary minus and no spaces inside the numbers, so a spreadsheet reads losses
+  as numbers.
+- **The looks of a tile never change what it says.** Another order of the rows
+  no longer replaces the name that stands largest with the sum of all.
+- **A check of another date raises no alarm** over a number that is right.
+- **An amount says what it is counted in.** "17 451 245 kr" stands once, after the
+  large figure, and never on a count, a number of days or a number havn is unsure
+  about.
+- **The others together.** A chart of the ten largest says how many there are and
+  what the rest come to. A report has every row, on paper as well.
+- **Sums in more tables.** A table with several amounts has a sum on a dashboard and
+  in a report. A table with groups can be shown with a sum for each group.
+- **Losses are red** in a chart of a result, a margin or sales against a budget. A
+  cost that has fallen is not.
+- **An Excel file beside every table.** "Download as Excel" gives a real workbook:
+  numbers as numbers, dates as dates, a sum that Excel works out, and above it what
+  the numbers are and what they were checked against. The rows behind a number and an
+  answer opened by a link have the button too. CSV is still there.
+- **A source has the name you give it.** "Rename" stands beside each source, and the
+  name is used on every page, in the checks and in reports.
+- **Sample data says so.** A page made of a sample source or a test server says which
+  under the numbers, also in a report and behind a link.
+- **What goes when something is deleted.** Deleting an answer says which dashboards and
+  drafts it is on, and can take the calculation, the table and the scheduled update
+  that nothing else uses. Deleting a dashboard can take the answers that are only
+  there, and they come back with it from the bin.
+- **How old the unpaid invoices are**: "Overdue per customer" splits the amount in 1 to
+  30, 31 to 60, 61 to 90 and over 90 days, and "Outstanding per customer" says how
+  much of it is overdue. The rows behind what a customer owes say it for every
+  answer, also those made before. A question may have twelve numbers beside each other, so an income statement fits in one.
+- **Every number in an answer's table opens the rows behind it**, not only the first
+  one, and the rows are those that add to the number that was pressed.
+- **The top line of the simple view is on every page and has a menu.** Reports stand
+  beside Dashboards, and your name opens settings, light or dark, the engineer view and
+  Sign out. It says what you may do. The top line, and on a
+  small screen the bar at the bottom, slide away while you read downwards and come
+  back on the way up.
+- **The simple view is light or dark as the device is**, until you choose. With high
+  contrast on, charts have dark text and thick lines.
+- **A chart over time names the first and the last month**, and all of them when there
+  is room.
+- **The rows behind a number say who and what.** Rows with a voucher, invoice or order
+  number get the customer and the text from the accounts or the web shop. What is the
+  same on every row is said once, above the table.
+- **The front page changes only when somebody says so.** A new dashboard no longer
+  takes the place of the answers there; it asks, and says that everybody sees it.
+  "Take off the front page" brings back what was there before.
+- **The big screen has the board that was made**: the same tiles beside each other,
+  with the chart under the number and all of it in sight. A row with too little
+  height for what it shows gets a screen to itself.
+- **A wide table is set tighter** before a column is moved out of sight.
+- **"Checked" is said once for a dashboard** and not on every tile. A tile speaks
+  up when something is wrong or missing.
+- **A meeting report you can shape.** Under each part, "Customize" has the
+  heading, the explanation, the notes, the chart, the table and whether the part
+  starts on a new page on paper. The report can compare with a budget, show the
+  period before for each line, and take a comment on a single line. The numbers
+  behind the charts stand at the end. The list of checks is printed when you ask
+  for it, and a check that does not agree is always shown.
+- **A meeting report from a dashboard**, under "More" on the dashboard or "Start
+  from" on a new report. Charts and tables made in the engineer view come along
+  and are marked as not checked.
+- **Meeting reports as Excel**, beside the print button and on links, with a sheet
+  for each part. Earlier versions of a report are kept and can be opened.
+- **Company, title and period on every page of a printed report**, numbered parts,
+  a list of contents when there are four or more, and who wrote the words.
+- **Correct the sentence under a number.** "Edit the text" on an answer keeps your
+  words until the figures change.
+- **See what came in.** Each data source shows rows, first and last date, vouchers,
+  debit and credit. Tables in the engineer view has the same, and "Sync" says
+  how many rows and columns it brought.
+- **Files kept by hand are read as people write them.** `7:30` is 7.5 hours,
+  `1/7-26` a date. The preview says what was left out and lists the cells that
+  could not be read. Sheets that look alike can become one table also when
+  their headers differ a little.
+- **Exports say whose numbers they are.** An Excel file has the company, the period
+  and the day over the table and on every printed page. A new export is
+  downloaded at once.
+- **Changing a dashboard shows the dashboard.** The tiles keep the sizes and rows they
+  have when it is read, on a phone too. A press on a tile brings its tools up, one tile
+  at a time, and a chart is in sight while its colour is chosen. A new tile takes the
+  colours most of the dashboard has.
+- **"More" on each line of the list of dashboards** renames, copies and deletes. An
+  answer is put on the dashboard you choose, also when there is only one.
+- **The big screen** has a cross in the corner, and pages that turn every 5, 10, 20, 30
+  or 60 seconds. Text can be "Very large".
+- **The rows behind a number begin with what it is made of**: sales, purchases, freight
+  and the rest, and what they come to.
+- **A number is held against the period before and the same one last year**, on the
+  answer, on dashboards and in reports. Pressing a month in a chart says it for that
+  month. No percentage is given from zero, from a loss, or of a tenfold.
+- **While you wait** the page says how long it usually takes, and what a check found
+  while havn puts it right.
+- **A number says which day it stands at.** What is in the bank or in stock is as of a
+  day and not "in October".
+- **The front page is shorter.** With eight saved answers or more it lists five and opens
+  the rest. A note takes two lines, and how many there are is said once.
+- **What Excel, Power BI and Tableau get** can be read before you connect: the numbers by
+  the names of the answers, then what they are worked out from.
+- **Small parts of a stack are one part.** Where three or more names each are
+  under 5 percent of a stacked chart, they are added together as "Other".
+  Pressing it lists them, and choosing how many names to show brings them back.
+- **Where a number comes from is said in words.** "The postings in the books from
+  Tripletex" instead of the name of a table. Those who may use the engineer view
+  see the names as well.
+- **The rows behind a number are easier to read.** The headings, the first column
+  and the button that closes stay in sight, an empty cell is empty, and the
+  vouchers of one day stand in order.
+- **A button that cannot be pressed yet can be read,** and the forms for passwords
+  and logins say what is missing. "Check again" says when it was checked.
+- **A sum and its parts are one bar.** Where one number is the sum of the others, such as
+  owed, not due and overdue, the parts follow one another in one bar per name.
+
 ### Security
 
+- **Salaries are held back when they are loaded.** A new column that looks like
+  pay, absence, health, a birth number or a bank account is masked by an upload,
+  an import, a sync or an ingest script, and the load says so. Only administrators
+  read it until one of them takes the mask away under Masking. Columns that were
+  there before are left as they are.
+- **Birth numbers are left out of an uploaded file** unless you choose to have them.
+  Names and birth numbers are covered in the preview, and havn asks once more
+  before the language model may see them.
+- **A question about hidden columns does not stand on the front page.** The page says
+  that you were working on one, not what it was.
+- **An upload no longer shows where the server keeps its files.**
+- **A hidden column of people is now hidden from people too.** Turning a column
+  off in the simple view kept it from the language model only, and names, birth
+  numbers and causes of absence stood in the answers. Columns of tables about
+  persons, and columns you hid yourself, now stand as stars in the simple view,
+  in links and in exports, for administrators too. Names of customers and texts
+  of vouchers are shown as before, and each column has a choice. An
+  administrator can show the hidden values of one answer, which is written in
+  the audit log. Outside the simple view nothing has changed, except that a link
+  no longer shows such a column when it is read as an administrator.
+- **A script cannot get at the server's own files by writing the name in another
+  way.** SQL in a script run by somebody a mask or a row policy applies to may
+  not open the warehouse file, its backups or `.env`. That was checked on the
+  name as it stood in the text, so a name put together from pieces, given as a
+  parameter, or written with `file:` or `~` went past it. The check now goes by
+  the name DuckDB ends up with. What the system tells of running programs, such
+  as `/proc/self/environ`, is closed the same way, and so is `query()`. A name
+  that cannot be known before the statement runs is refused with a reason.
 - **Passwords of a database no longer end up in the run log.** When a
   connection to PostgreSQL or MySQL failed, DuckDB repeated the whole
   connection string in its error, password included, and havn stored that text
@@ -30,12 +401,251 @@ All notable changes to havn are documented in this file.
   and an update of the warehouse cleans the rows already there. Backups made
   earlier may still hold them. If others could read the run log, change the
   password. Run `havn connectors regenerate NAME` for each connection you have.
+- **A model follows the masks of the person who saves it.** An editor who saw
+  a salary masked was refused `WHERE salary > 900000` in Query, and could save
+  the same filter in a model and read the names. That is now refused as well,
+  also when the column has another name or comes through another model. A script
+  that runs under masks can no longer read the file a masked table was loaded
+  from. The page where you give somebody the editor role now says that this
+  role can read everything, since it can run Python.
 - **The link to a meeting report follows the masks.** A report sent as a link
   showed names that a mask keeps from readers. It now shows them masked, also
   through links that are already sent. Whoever opened one before has seen them.
 
 ### Fixed
 
+- **Amounts such as `196 000,00` in a CSV file come in as numbers** in the engineer
+  view too. A column that is text in the table already stays text.
+- **A number chosen for a new widget is added up.** Before, it was shown value by
+  value.
+- **Going one step back keeps the file and what you typed.**
+- **How often the numbers are updated** says it when they come from a file, which
+  only changes when you upload a new one.
+- **A meeting report says when it stops before the newest numbers**, takes a balance
+  from the end of its period, and names the highest month right.
+- **The å stays in the names of downloaded files.**
+- A tile dragged onto another on a dashboard takes its place. It could land one
+  place later.
+- **Cancel works without a network.** The page says that it waits for the
+  network instead of counting on, lets go at once, and stops the work when the
+  network is back. Pages that could not be loaded try again by themselves.
+- **A colour for the whole chart reaches the whole chart**, also where single
+  names had been given colours before. The page then says what was changed.
+- **The largest thing on the page is the answer.** A question about which one
+  gives the name with its number beside it, and an answer with several numbers
+  says which one stands largest.
+- **Numbers are not cut at the edge of a table.** A column that is only partly
+  in view is shown when all of it is, and the page says how many there are.
+- **What a number leaves out stands beside it** in full on cards, and follows it
+  into meeting reports, their links and PDFs.
+- **A change in a percentage is given in percentage points.** From 40.7 to
+  34.5% was shown as a fall of 15.3%.
+- **A budget that is missing is not drawn as 0**, and sales for eleven months
+  are held against the budget for the same eleven.
+- **Merged cells in Excel** give their value to every row they cover, and the
+  preview says how many rows that is.
+- **Absence, shifts and pay are recognised in more spreadsheets.** Absence is
+  hidden when the sheet names people in any way, a column with nearly the same
+  name as a hidden one is hidden too, and the page no longer promises that all
+  personal data was found.
+- **Norwegian letters in SQL stopped a script.** A query with æ, ø or å in it
+  could end in "string index out of range" for somebody a mask or a row policy
+  applies to.
+- **A table that was put back stays that way.** "Restore to this point" was
+  undone by the next scheduled run, since the SQL was still the same. Builds
+  now leave a restored table alone until you press **Release**, on Home or in
+  the DAG, or run `havn release`. The question before a restore names the job
+  that builds it next. `havn restore --no-hold` works as before.
+- **A file that changed on disk shows both versions before you save over it.**
+  The editor also reads the open file again when Git, a merge or a branch
+  changed it, so a discarded line no longer stays on the screen. Notebooks
+  have the same check.
+- **Row counts on runs match the tables.** A view no longer says "0 rows", and
+  the change in rows is counted from the last build that succeeded, not from
+  the run before, which may have failed.
+- **Diff follows a change downstream.** A table that reads a changed model is
+  compared with the changed rows, and counted as "will change". It was listed
+  as unchanged. `havn diff --against` lists those tables too.
+- **Search opens the name you typed.** An exact name always comes first, also
+  when a longer one was used last. A table picked in the search opens.
+- **All pages count the same models.** Quality counted deleted ones and called
+  them fresh. A model without its file now says "File gone", and is no longer
+  counted, also in the metrics.
+- **The simple view knows every source.** A source added in the engineer view
+  or loaded by a script is counted, shows when it was loaded and has "Load
+  now". It said "data loaded never" before.
+- **An invoice number is cleaned once.** The bronze models trim invoice and
+  organization numbers, so a stray blank no longer moves an order to another
+  month. A plan from the language model that types the same group names in two
+  models is refused.
+- **Amounts are shown in the project's currency.** A number shown as currency
+  said USD when no code was written. It is now `currency:` in project.yml or
+  in Settings, else that of the accounts. When neither says, the amount has no
+  currency. Write USD in Settings if that is what your numbers are in.
+- **A check that did not run is not counted as passed.** Home said "38/38, all
+  passing" beside a model that failed to build. It now says "35/38, 3 not run",
+  and Quality says why.
+- **SHOW TABLES lists every schema.** It answered 0 rows, since DuckDB looks
+  only in the schema "main".
+- **Times agree with the clock on the wall.** With the server and the browser
+  in different time zones, a build of two seconds ago was "1h ago". Every time
+  now says its offset, also in the API.
+- **A conversation in Ask is still there** after another tab or a reload, and
+  the last 14 days are listed. The server keeps the questions and how they were
+  answered, never the numbers.
+- **Lint only reads.** "Fix lint issues..." shows what changes in each file
+  before it changes anything. The steps in the run menu are tick boxes, and the
+  button says that a full run exports too.
+- **The file tree stands still** while somebody works in it.
+- **One count of columns without a choice.** A masked column has nothing to
+  choose, and the page for a source no longer counts it.
+- **A filter no longer breaks a chart it does not fit.** The chart keeps its
+  numbers, is dimmed and says "Not filtered". A chart that is clicked keeps its
+  bars and the others follow, a month also where the date has another name. The
+  widget editor has what a click does, and which filters and charts a widget
+  follows.
+- **Cancel stops the query.** It only stopped the page from listening, and the
+  server worked on until the time limit. Closing the tab stops it too.
+- **A heavy query no longer holds up everybody else.** Starting a build beside
+  one, or tidying the file after a build, waited for it to end, and all other
+  pages waited too. A run that did have to wait now says how long and for what.
+- **The command line works while `havn serve` runs.** Commands that read,
+  build, check and list go through the server, with a key that only the user
+  who runs the server can read. They used to stop and ask for a token.
+- **The port for Power BI and Tableau closes at once** when it is turned off.
+- **What a job builds at night can be gone back to.** Rewind only kept what was
+  built by hand and by streams. Jobs, the file watcher, branch builds and
+  deploys to the project's own warehouse are now on the timeline too.
+- **A chart beside a long table can be seen whole.** In the simple view it was
+  stretched to the height of the table, up to twenty screens.
+- **A table on a dashboard says how many rows are out of sight.** Rows could be
+  hidden behind the total with no sign of it.
+- **A project has its history from the first day.** `havn init` makes a git
+  repository with a first commit, and one press does it for an older project.
+  Passwords, warehouses, the `data/` folder and large files are left out. A
+  commit made in the browser has the name of the person who made it.
+- **One list shows everything that starts by itself.** Streams, jobs, reports, the
+  nightly backup and live models, with time, time zone, next time and last run,
+  under Settings, Scheduler and in Orchestration. It says when no scheduler runs.
+- **The next run of a job is shown for the time zone the job runs in**, and an
+  interval can be chosen in the schedule wizard again.
+- **Each table is built once a night, however many answers use it.** An answer over
+  two sources was built in both sources' jobs at the same minute. A new answer now
+  joins the job that already builds what it stands on, and doubled jobs become one.
+- **The scripts for Tripletex and the sample company use the code in havn.** They
+  had a copy of it, so a correction never reached a source that was set up
+  already. Tripletex also fetches only the last three months again, older months
+  with an unpaid invoice, and everything once a week. Scripts that exist are left
+  as they are, and the list of connectors says which ones have a copy.
+- **The query page runs the statement the cursor is in.** With several statements
+  in the box it refused them all. Marked text runs as before. Administrators can
+  also drop a table there, after a question that says what builds and reads it.
+- **A model whose table has been dropped is built again.** The next run skipped it
+  as unchanged.
+- **Several files can be open in the editor.** A second file replaced the first, and
+  its unsaved text had to be thrown away. Each open file now has a tab and keeps
+  its unsaved text.
+- **A chart of a saved answer has its number over it in the engineer view
+  too**, with its dates, the numbers beside it, and the line that says a month
+  is not over. They were only in the simple view.
+- **A color rule on a table colors the cell in the engineer view.** Only the
+  text changed there, and the simple view had the background.
+- **A dashboard that is arranged differently in the simple view says so** beside
+  the way there, and saving it in the engineer view leaves that arrangement
+  alone.
+- **The SQL box** on the Query page has line numbers and colours, and an error marks its line and has a button that goes there. The chart editor uses the same box.
+- **A word from Snowflake** and other databases is answered with what it is called here, such as `iff` and `if`. There is a page about it, Coming from Snowflake.
+- **Scrambled passwords and tokens** cannot be read by a query any more, not by an administrator either, and a model cannot carry them out.
+- **A hidden value** says "hidden" and has a lock in the column's head, instead of looking like an empty one.
+- **SQL words in the model editor** all have the same colour.
+- **Excel files can be uploaded** under Data sources, with a choice of sheet, and every file field in a connector has "Choose a file". A path is from the project's folder, also for the CSV connector.
+- **A connector's schedule builds only what reads its tables**, and the last step says when it runs, what it loads and which models it builds. Before, it built every model. Streams that exist are unchanged. The new selector `source:landing.orders` can be used wherever models are selected. An emptied schedule is now none.
+- **It is plain whether anybody is told when a job fails.** Settings, Alerts says so in yellow when nobody is, and has Save. The job form has who to tell, the time zone, targets one can type and what will be built. `notify` in a job file now has effect. A load in a scheduled job is tried twice more when the source has a short break.
+- **One sees what runs now, who started it, and can stop it**, on top of Observe, Runs and in History on the Query page. Stop and Cancel now stop a job and a script too; before, they did nothing for those.
+- **Every run says which job it was, who or what started it, the exact time and the planned time.** Loads by hand are in the list. A cancelled run is called that.
+- **A dashboard says when its numbers are not in any schedule**, and Orchestration lists the tables that nobody refreshes.
+- **The words of a query are for the person who ran it and administrators** in the list of what runs. Any viewer could read the first 60 characters of everybody's.
+- **Changed lines can be read everywhere they are asked about**: staged and new files, every commit in the history, a pull request and a proposal from the agent. Side by side or in one column, and a comment can be put on a line.
+- **A merge can be undone from the page**, and so can any commit, with a new commit that takes the lines back. `havn pr undo` does the same.
+- **A pull request has one page, Ship.** Git, Reviews is the list and the form for a new one, which now suggests branches that exist and signs with the person signed in. Merges and pulls carry that name too.
+- **The agent's review can be kept with the change**, each remark at the line it is about.
+- **After a commit, push or pull the page says what was done.**
+- **Git does not show the lines of a file with masked values** to somebody who may not open the file.
+- **Tables on a dashboard are made for reading**: the report's font, no database types, months and decimals as in a chart. Filters, wrapping and column choice are behind one button.
+- **A dashboard filter uses the column that was picked**, also when several tables have one with that name, and its list of values follows. The column is found with a search box, with the dashboard's own tables first.
+- **Column names are written in plain words** in tables, Ask, CSV files from a widget and the note about what was pressed. A metric file can give a `label` and a `unit`.
+- **A model says who uses it**: the dashboards, reports, saved answers, metrics, exports and notebooks that read it, directly or through another model. The same list is in the DAG, Diff, Ship, `havn impact` and the question before a model is deleted.
+- **People in one place**: Settings, Users takes a name, can keep a person to the simple view, and makes an invitation to send when you leave the password empty. In the simple view an administrator can change what a person may do, and take a login away.
+- **An access log** under Users shows who gave or took away access, and when: users, masks, row rules, shared links, tokens and secrets. What is done on the command line is in it too.
+- **Edit a connection** under Manage Connectors: the settings, such as a path, and the schedule, with the next run in the list. The connection is tested before anything is saved.
+- **Regenerate shows what is lost** before it writes an ingest script again, in the browser and on the command line.
+- **What moved since you last looked**: over an answer and over a dashboard one line says which numbers are not as you saw them, before, now and the difference, after a nightly update too. Right after "Update the numbers" it says so when none has moved.
+- **One number, one table**: when a new answer holds a number that is in a table already, havn says so beside the number, and one press reads it from there instead. Then nothing is stored twice.
+- **Click filters add up.** March in one chart and a customer in another show that customer in March.
+- **View as...** in the menu of a dashboard shows an administrator the page as a reader gets it, before the reader does.
+- **Text on a dashboard without a box**, with a size, a colour and a place of its own. Pictures can stand without a box too.
+- **A waterfall can start from a total**, and pause at one in the middle.
+- **Rules in a table have a colour for the number and one behind it**, and both come out as you picked them. Before they were pale.
+- **One list of databases.** Database Import leads on to Snowflake, BigQuery, Databricks and Redshift.
+- **The widget editor is larger, and its preview is the widget as it stands on the page.** Every choice on a column has a heading, "Read as" has effect, and the charts have small pictures.
+- **From a chart to its calculation**: the SQL tab of a chart from an answer shows the query and links to the model.
+- **In edit mode a click never changes the numbers.** A double click opens the settings, nothing is marked as text while you drag, and a locked widget has no grip.
+- **Filter** is in Add widget. Filters stand in the same place on the page and in full screen.
+- **Numbers and dates your way.** Charts, KPI cards and the columns of a table take a pattern as in a spreadsheet, can be shown in thousands or millions, and spell dates as you like. Reports follow.
+- **Colours stay with their names** when a filter takes some of them away. One colour for all bars, and another for the ones that stand out.
+- **The legend can stand on any side**, numbers can be on some series only, and the box at the pointer can say columns that are not drawn.
+- **KPI cards** have a size, a position, a colour and a background, and can say that lower is better.
+- One axis writes its numbers in one way, and the shares of a pie have the same number of decimals.
+- **Tips no longer cover the page**, and can be turned off for good.
+- **The editor and `havn lint` mark the same things**, and the light bulb fixes them.
+- **Build + upstream** builds what a model reads from first. A table that is missing because it is not built yet is named as that, and the message opens the file at the right line.
+- **After a build you see how many checks passed.** Observe, Unit Tests shows how a test went last, also when it ran in the terminal.
+- **Files made in another program show up by themselves**, and a new file opens when it is made. A new script never overwrites one with the same name.
+- **Unit tests** compare only the columns their expected rows name (`all_columns: true` for all of them), and `havn test --example` prints one to start from.
+- **`havn changes list`** shows what was applied when nothing waits.
+- **Names are never cut**, in the browser or in the terminal, and each layer has its own columns in the DAG.
+- **SQL written by a language model** follows the project's own `.sqlfluff`.
+- **Ctrl+K finds everything that has a name**: dashboards, reports, answers, saved queries, jobs, people and settings.
+- **Settings has a menu**, with access first. Everybody can change their own password there, by clicking their name.
+- **A new mask starts with hiding the whole value.** A hash of something that can be guessed says so. Masking and Governance show which other tables a rule reaches.
+- **Secrets no longer show how long they are**, but when they were set and by whom.
+- **From a failed run to the tables as they were before it** with one button, under Runs and on Home.
+- **An Excel file that was cut off is no longer loaded as an empty table.**
+- **Home lists what the simple view warns about**, leaves out failures of files that are gone, and lets you put an entry away until it fails again.
+- **The Run menu says what will run**, and whether anything is sent out of havn.
+- **A diff names the columns that changed**, and shows each changed row as it was and as it is. The key comes from `@grain`, `unique_key` or `@assert unique(...)`.
+- **The watch on strange numbers looks at sums and averages too**, and the Anomalies page says what is watched. The settings under `quality.anomaly_detection` are now used.
+- **Every check on one page**: Quality opens on All checks. Sentinel is called Schema drift.
+- **A long wait says what it is for.**
+- **Groups that are numbered to be sorted ("2 1–30 days") are drawn without the number.**
+- **The history on the Query page is still there tomorrow.** It is kept on the
+  server for each person for 14 days, in place of in the browser until you sign
+  out. Queries that failed are in it, with the reason, and it can be searched.
+  What you type in `havn query` and `havn shell` is in it too.
+- **Ship compares with what the main branch gives.** When a branch had been
+  built into the shared database, "Data changes" compared it with itself and
+  said that no table differed. The main branch is now built beside it, and new
+  tables are shown as new. When it cannot be built, Ship says so.
+- **A run that failed is shown as failed.** A script that ended with an exit
+  code, or with an error without a text, was shown in green as "Succeeded". The
+  output now has the line of the script where it stopped, and a failed job says
+  why on the run itself.
+- **A tile named after a month** shows that month as its number, and all the months of
+  the period in its table and chart. It showed the one month alone.
+- **What was written about a number stays** when a new version only tells the figures in
+  other words. Another figure, period or name still takes it away.
+- **A changed definition is not an error.** When what a number adds up is changed after
+  its checks were written, they say that, and no longer fail in red.
+- **An answer with several numbers and a missing name** had two rows for it, one per
+  number.
+- **Numbers written on a chart never stand on each other**, and all the names stand
+  beside a pie. The first date under a chart is left out where it has no room.
+- **A schedule takes in sources that were made in the engineer view.**
+- **Tripletex without contact** is told as that, not as busy.
+- **An organisation number** is written 881 975 216, and an account number without a
+  space, also in the preview of an export.
+- **A shared link and the print** have the colours of the light theme.
+- A part that is nothing in both periods is left out of "What changed the number".
 - **An empty widget can no longer be added.** The button waits until there is a
   table, a query or a picture.
 - **The widget editor has the same space between everything.** Some settings

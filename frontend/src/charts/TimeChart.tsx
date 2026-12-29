@@ -4,7 +4,7 @@ import type { Along } from "./columns";
 import { periodText, tickText, valueText, axisText, type Locale } from "./format";
 import Frame from "./Frame";
 import type { Input } from "./plot";
-import { exactText, oneColor, textScale } from "./style";
+import { amountsOf, exactText, oneColor, textScale, usualText } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -25,6 +25,8 @@ export interface TimeChartProps {
   /** What someone has said of its colour, lines and axes. */
   config?: ChartConfig | null;
   caption?: string;
+  /** What the number of a day is held against, said when its mark is pressed. */
+  against?: (day: string) => string | null;
   locale: Locale;
   /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
   height?: number;
@@ -62,7 +64,7 @@ export function everyPeriod(points: Point[], grain?: string | null): Point[] {
 }
 
 /** One series over time, for a page that knows its periods and its unit. */
-export default function TimeChart({ points: given, form, grain, unit, marked, name, config, caption, locale, height = 220, fill = false, text: usual = 12.5, print = 680 }: TimeChartProps) {
+export default function TimeChart({ points: given, form, grain, unit, marked, name, config, caption, against, locale, height = 220, fill = false, text: usual = usualText(), print = 680 }: TimeChartProps) {
   const { start, end } = marked ?? {};
   const scale = textScale(config?.textSize);
   const text = usual * scale;
@@ -79,7 +81,9 @@ export default function TimeChart({ points: given, form, grain, unit, marked, na
       y: [1],
       config: config ?? {},
       locale,
-      num: { value: (v) => valueText(locale, v, unit), axis: (v, step) => axisText(locale, v, step), exact: (v) => exactText(locale, v, unit) },
+      num: config?.amounts
+        ? amountsOf(locale, config.amounts, unit)
+        : { value: (v) => valueText(locale, v, unit), axis: (v, step, top) => axisText(locale, v, step, false, top), exact: (v) => exactText(locale, v, unit) },
       name,
       text,
       paint: () => () => oneColor(config ?? {}),
@@ -98,9 +102,11 @@ export default function TimeChart({ points: given, form, grain, unit, marked, na
       const about = start && end ? (i: number) => days[i].slice(0, 10) >= start && days[i].slice(0, 10) < end : undefined;
       // Columns that there is no room for become a line: every period is there either way.
       // A share of income is read against nothing at all, and not against its lowest month.
-      return points.some((p) => p[1] !== null) ? cartesian(input, form === "line" || !fits(points.length, width) ? "line" : "bar", width, height, { along, about, zero: true }) : word(locale, "no_data");
+      const drawn = points.some((p) => p[1] !== null) ? cartesian(input, form === "line" || !fits(points.length, width) ? "line" : "bar", width, height, { along, about, zero: true }) : word(locale, "no_data");
+      if (typeof drawn === "string" || !against) return drawn;
+      return { ...drawn, stops: drawn.stops.map((s, i) => (points[i] ? { ...s, against: against(points[i][0]) } : s)) };
     },
-    [input, points, form, grain, start, end, locale],
+    [input, points, form, grain, start, end, against, locale],
   );
   return <Frame draw={draw} name={name} locale={locale} caption={caption} height={height} fill={fill} text={text} scale={scale} print={print} />;
 }

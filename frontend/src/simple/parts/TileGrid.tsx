@@ -1,12 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { useCopy } from "../context";
-import type { Form, Grain, Order, Size, Tile as TileData } from "../dashboards";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { BarContext, useCopy } from "../context";
+import type { Form, Grain, Height, Order, Size, Tile as TileData } from "../dashboards";
 import type { StringId } from "../strings";
-import { UNSIZED, coloured, counted } from "../tileLook";
-import { animate, reducedMotion, TRAVEL_MS } from "../motion";
+import { counted } from "../tileLook";
+import { animate, reducedMotion, TRAVEL_MS, useMedia } from "../motion";
 import HowMany from "../../charts/HowMany";
 import { surface } from "../../charts/style";
-import Button, { ButtonLink } from "./Button";
+import Button from "./Button";
+import Cross from "./Cross";
+import GrowingName from "./GrowingName";
 import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
 import TileLook from "./TileLook";
 
@@ -15,6 +18,9 @@ export interface Edits {
   form: (id: string, form: Form) => void;
   step: (id: string, step: Grain) => void;
   size: (id: string, size: Size) => void;
+  height: (id: string, height: Height) => void;
+  /** What a tile that is a text says. */
+  text: (id: string, text: string) => void;
   rows: (id: string, rows: number) => void;
   along: (id: string, along: number) => void;
   rest: (id: string, rest: "together" | "out") => void;
@@ -58,7 +64,7 @@ export function spans(sizes: Size[], columns: number): number[] {
   const out: number[] = [];
   let left = columns;
   for (const size of sizes) {
-    const span = size === "wide" ? 2 : 1;
+    const span = size === "full" ? columns : size === "wide" ? 2 : 1;
     if (span > left) {
       out[out.length - 1] += left;
       left = columns;
@@ -80,6 +86,39 @@ export function sixths(sizes: Size[]): number[] {
     if (sizes[i] === "wide" && sizes[i + 1] === "wide" && out[i] === 6 && out[i + 1] === 6) out[i] = out[++i] = 3;
   return out;
 }
+
+/**
+ * How many twelfths of a broad screen each tile takes, where `units` small ones stand
+ * side by side. It takes as few rows as it can, each about as full as the others, and a
+ * row with room left is shared out over its tiles.
+ */
+export function twelfths(sizes: Size[], units: number): number[] {
+  const want = sizes.map((s) => (s === "full" ? Math.min(units, 3) : s === "wide" ? 2 : 1));
+  // For the first n tiles: the rows, how unevenly full they are, and where the last one begins.
+  const best: { rows: number; gap: number; from: number }[] = [{ rows: 0, gap: 0, from: 0 }];
+  for (let n = 1; n <= want.length; n++)
+    for (let from = n - 1, sum = 0; from >= 0 && (sum += want[from]) <= units; from--) {
+      const here = { rows: best[from].rows + 1, gap: best[from].gap + (units - sum) ** 2, from };
+      if (!best[n] || here.rows < best[n].rows || (here.rows === best[n].rows && here.gap < best[n].gap)) best[n] = here;
+    }
+  const out: number[] = [];
+  for (let n = want.length; n > 0; n = best[n].from) {
+    const row = want.slice(best[n].from, n);
+    let [sum, left] = [row.reduce((a, b) => a + b, 0), 12];
+    out.unshift(
+      ...row.map((w) => {
+        const span = Math.round((left * w) / sum);
+        sum -= w;
+        left -= span;
+        return span;
+      }),
+    );
+  }
+  return out;
+}
+
+/** The width chosen for a tile. A text needs more than a third to be read. */
+export const madeSize = (x: TileData): Size => (x.form === "text" && !x.image && x.size === "small" ? "wide" : x.size);
 
 interface Drag {
   id: string;
@@ -110,22 +149,16 @@ function useDrag(tiles: TileData[], move: (id: string, to: number) => void) {
       .elementsFromPoint(e.clientX, e.clientY)
       .map((el) => el.closest<HTMLElement>("[data-tile]"))
       .find((el) => el && el.dataset.tile !== drag.id);
-    let after = false;
-    if (under) {
-      const r = under.getBoundingClientRect();
-      after = e.clientX > r.left + r.width / 2;
-      // One tile per row: above or below is the only question.
-      if (r.width > window.innerWidth * 0.7) after = e.clientY > r.top + r.height / 2;
-    }
-    setDrag({ ...drag, dx: e.clientX - drag.x, dy: e.clientY + window.scrollY - drag.y, over: under?.dataset.tile ?? null, after });
+    // It takes the place of the tile under the pointer: one it comes from in front of moves back, and one it comes from behind moves on.
+    const [from, to] = [drag.id, under?.dataset.tile].map((id) => tiles.findIndex((x) => x.id === id));
+    setDrag({ ...drag, dx: e.clientX - drag.x, dy: e.clientY + window.scrollY - drag.y, over: under?.dataset.tile ?? null, after: to > from });
   };
   const end = () => {
     if (!drag) return;
     setDrag(null);
     if (!drag.over) return;
-    const rest = tiles.filter((x) => x.id !== drag.id);
-    const to = rest.findIndex((x) => x.id === drag.over) + (drag.after ? 1 : 0);
-    if (to !== tiles.findIndex((x) => x.id === drag.id)) move(drag.id, to);
+    const to = tiles.findIndex((x) => x.id === drag.over);
+    if (to >= 0) move(drag.id, to);
   };
   return { drag, start, go, end, stop: () => setDrag(null) };
 }
@@ -134,27 +167,22 @@ function useDrag(tiles: TileData[], move: (id: string, to: number) => void) {
 export const tileName = (tile: TileData, t: ReturnType<typeof useCopy>["t"]) =>
   tile.title || t(tile.image ? "tile.a_picture" : tile.form === "text" ? "tile.a_note" : "form.figure");
 
-function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] }) {
+function EditedText({ tile, save }: { tile: TileData; save: (text: string) => void }) {
   const { t } = useCopy();
-  const [name, setName] = useState(tile.title);
-  useEffect(() => setName(tile.title), [tile.title]);
-  const save = () => {
-    const next = name.trim();
-    if (next !== tile.title) rename(tile.id, next);
-  };
+  const [text, setText] = useState(tile.text ?? "");
+  useEffect(() => setText(tile.text ?? ""), [tile.text]);
   return (
-    <input
-      className="sv-tile-name"
-      aria-label={t("tile.name")}
-      value={name}
-      placeholder={tile.title ? undefined : tileName(tile, t)}
-      // As long as the server takes a name.
-      maxLength={200}
-      onChange={(e) => setName(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "Escape") setName(tile.title);
+    <textarea
+      className="sv-tile-words"
+      aria-label={t("tile.a_note")}
+      rows={Math.min(12, Math.max(3, text.split("\n").length + 1))}
+      maxLength={5000}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        const next = text.trim();
+        if (!next) setText(tile.text ?? "");
+        else if (next !== tile.text) save(next);
       }}
     />
   );
@@ -162,22 +190,78 @@ function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] 
 
 const OTHER = "other";
 
-function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData; at: number; total: number; edits: Edits; handle: ReactNode; editor?: string | null }) {
+/** Where the tools of a tile stand at the bottom of the screen, with the tile over them: a finger, or a narrow page. */
+const SHEET = "(max-width: 1000px), (pointer: coarse)";
+
+interface Editing {
+  tile: TileData;
+  at: number;
+  total: number;
+  edits: Edits;
+  colours?: string[];
+  editor?: string | null;
+  close: () => void;
+}
+
+/** Everything that can be changed on one tile. The tile itself stays in sight, and shows each change as it is made. */
+function Tools({ tile, at, total, edits, editor, colours, close }: Editing) {
   const { locale, t } = useCopy();
+  const slot = useContext(BarContext);
+  const sheet = useMedia(SHEET) && !!slot;
   const [sure, setSure] = useState(false);
-  const [look, setLook] = useState(false);
+  const [below, setBelow] = useState([false, false]);
+  const panel = useRef<HTMLElement>(null);
   const title = tileName(tile, t);
   const count = counted(tile, locale);
-  return (
-    <article className="sv-tile" style={surface(tile.background)}>
-      <div className="sv-tile-head">
-        {handle}
-        <EditedName tile={tile} rename={edits.rename} />
+  useLayoutEffect(() => {
+    // The arrows point where the tile goes: beside it, or above and under it.
+    const own = document.querySelector<HTMLElement>(`[data-tile="${CSS.escape(tile.id)}"]`);
+    const other = (el: Element | null | undefined) => el instanceof HTMLElement && !!own && el.offsetTop !== own.offsetTop;
+    const now = [other(own?.previousElementSibling), other(own?.nextElementSibling)];
+    if (now.some((x, i) => x !== below[i])) setBelow(now);
+  });
+  useEffect(() => {
+    if (sheet) document.querySelector(`[data-tile="${CSS.escape(tile.id)}"]`)?.scrollIntoView?.({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+    else panel.current?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+  }, [sheet, tile.id]);
+  const box = (
+    <section
+      ref={panel}
+      className={`sv-tile-panel${sheet ? " sv-tile-sheet" : ""}`}
+      data-panel={tile.id}
+      aria-label={t("tile.look_named", { title })}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.key === "Escape" && close()}
+    >
+      <div className="sv-tile-acts">
+        <Button small disabled={at === 0} data-move="-1" aria-label={t("tile.earlier_named", { title })} onClick={() => edits.move(tile.id, at - 1)}>
+          {below[0] ? "↑" : "←"}
+        </Button>
+        <Button small disabled={at === total - 1} data-move="1" aria-label={t("tile.later_named", { title })} onClick={() => edits.move(tile.id, at + 1)}>
+          {below[1] ? "↓" : "→"}
+        </Button>
+        {at > 1 && (
+          <Button small data-move="0" aria-label={t("tile.first_named", { title })} onClick={() => edits.move(tile.id, 0)}>
+            {t("tile.first")}
+          </Button>
+        )}
+        <Button
+          small
+          kind="quiet"
+          aria-label={sure ? undefined : t("tile.remove_named", { title })}
+          onBlur={() => setSure(false)}
+          onClick={() => (tile.source === "answer" || sure ? edits.remove(tile) : setSure(true))}
+        >
+          {t(sure ? "tile.remove_sure" : "tile.remove")}
+        </Button>
+        <button type="button" className="sv-close" aria-label={t("action.close")} onClick={close}>
+          <Cross />
+        </button>
       </div>
-      <div className="sv-tile-tools">
+      <div className="sv-tile-look">
         {tile.forms.length > 1 && (
           <label>
-            <span className="sv-sr">{t("tile.form")}</span>
+            <span className="sv-tile-look-of">{t("tile.form")}</span>
             <select
               className="sv-btn sv-btn-row"
               value={tile.made && !tile.made.usual ? OTHER : tile.form}
@@ -199,7 +283,7 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
         )}
         {(tile.steps?.length ?? 0) > 1 && (
           <label>
-            <span className="sv-sr">{t("tile.step")}</span>
+            <span className="sv-tile-look-of">{t("tile.step")}</span>
             <select className="sv-btn sv-btn-row" value={tile.step ?? ""} onChange={(e) => edits.step(tile.id, e.target.value as Grain)}>
               {tile.steps!.map((s) => (
                 <option key={s} value={s}>
@@ -212,58 +296,64 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
         {count && count.total > 1 && (
           <HowMany
             label={t(`tile.${count.of}`)}
-            labelClass="sv-sr"
+            labelClass="sv-tile-look-of"
             className="sv-btn sv-btn-row"
             value={count.chosen}
             total={count.total}
-            auto={t(`tile.${count.of}_auto`)}
-            some={(n) => t(`tile.${count.of}_some`, { count: n })}
+            auto={t("tile.auto")}
+            some={(n) => t(n === 1 ? `tile.${count.of}_1` : `tile.${count.of}_some`, { count: n })}
             all={t(`tile.${count.of}_all`, { count: count.total })}
             onChange={(n) => edits.rows(tile.id, n)}
           />
         )}
-        {(!!count?.along || !!count?.rest || !!tile.orders?.length || coloured(tile, locale).length > 0 || (!!tile.form && !UNSIZED.includes(tile.form) && tile.source !== "sql")) && (
-          <Button small aria-expanded={look} onClick={() => setLook(!look)}>
+        <TileLook tile={tile} colours={colours} change={edits.look} edits={edits} editor={editor} title={title} />
+      </div>
+    </section>
+  );
+  return sheet ? createPortal(box, slot) : box;
+}
+
+const CONTROLS = "a, button, input, select, textarea, label";
+
+function EditedTile({ handle, open, toggle, ...editing }: Omit<Editing, "close"> & { handle: ReactNode; open: boolean; toggle: () => void }) {
+  const { t } = useCopy();
+  const { tile, edits } = editing;
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    toggle();
+    button.current?.focus();
+  };
+  // A tap on the tile is for changing it, as a press on it elsewhere opens its answer.
+  const press = (e: MouseEvent<HTMLElement>) => {
+    if (!open && !(e.target as HTMLElement).closest(CONTROLS) && !window.getSelection?.()?.toString()) toggle();
+  };
+  return (
+    <>
+      <article className={`sv-tile${open ? " sv-chosen" : ""}`} style={surface(tile.background)} onClick={press}>
+        <div className="sv-tile-head">
+          {handle}
+          <GrowingName
+            className="sv-tile-name"
+            label={t("tile.name")}
+            name={tile.title}
+            placeholder={tile.title ? undefined : tileName(tile, t)}
+            // As long as the server takes a name.
+            maxLength={200}
+            empty
+            save={(title) => edits.rename(tile.id, title)}
+          />
+          <Button ref={button} small aria-expanded={open} aria-label={t("tile.look_named", { title: tileName(tile, t) })} onClick={toggle}>
             {t("tile.look")}
           </Button>
-        )}
-        <label className="sv-tile-size">
-          <span className="sv-sr">{t("tile.size")}</span>
-          <select className="sv-btn sv-btn-row" value={tile.size} onChange={(e) => edits.size(tile.id, e.target.value as Size)}>
-            <option value="small">{t("tile.small")}</option>
-            <option value="wide">{t("tile.wide")}</option>
-          </select>
-        </label>
-        <div className="sv-tile-acts">
-        <Button small disabled={at === 0} data-move="-1" aria-label={t("tile.earlier_named", { title })} onClick={() => edits.move(tile.id, at - 1)}>
-          ←
-        </Button>
-        <Button small disabled={at === total - 1} data-move="1" aria-label={t("tile.later_named", { title })} onClick={() => edits.move(tile.id, at + 1)}>
-          →
-        </Button>
-        <Button
-          small
-          kind="quiet"
-          aria-label={sure ? undefined : t("tile.remove_named", { title })}
-          onBlur={() => setSure(false)}
-          onClick={() => (tile.source === "answer" || sure ? edits.remove(tile) : setSure(true))}
-        >
-          {t(sure ? "tile.remove_sure" : "tile.remove")}
-        </Button>
-        {editor && (
-          <ButtonLink small kind="quiet" href={editor} aria-label={t("tile.engineer_named", { title })}>
-            {t("dash.engineer")}
-          </ButtonLink>
-        )}
         </div>
-      </div>
-      {look && <TileLook tile={tile} change={edits.look} edits={edits} />}
-      <PeriodNote tile={tile} />
-      <TileBody tile={tile} />
-      <div className="sv-tile-foot">
-        <TrustLine tile={tile} />
-      </div>
-    </article>
+        <PeriodNote tile={tile} />
+        {tile.form === "text" && !tile.image && tile.source === "sql" ? <EditedText tile={tile} save={(text) => edits.text(tile.id, text)} /> : <TileBody tile={tile} />}
+        <div className="sv-tile-foot">
+          <TrustLine tile={tile} quiet />
+        </div>
+      </article>
+      {open && <Tools {...editing} close={close} />}
+    </>
   );
 }
 
@@ -271,8 +361,12 @@ interface Props {
   tiles: TileData[];
   /** Given while the dashboard is being changed. */
   edits?: Edits | null;
+  /** Colours somebody has mixed for a tile of the page. */
+  colours?: string[];
   /** Less in each tile: the front page has more than the dashboard to show. */
   plain?: boolean;
+  /** The page says once for all of them that they are checked. */
+  quiet?: boolean;
   /** Tiles lead to their answers. */
   links?: boolean;
   /** Where the engineer view edits a tile, for those who may open it; shown while the dashboard is being changed. */
@@ -281,10 +375,11 @@ interface Props {
   children?: ReactNode;
 }
 
-export default function TileGrid({ tiles, edits, plain, links, editor, children }: Props) {
+export default function TileGrid({ tiles, edits, colours, plain, quiet = plain, links, editor, children }: Props) {
   const { t } = useCopy();
   const { box, remember } = useTravel(tiles.map((x) => `${x.id}${x.size}`).join());
-  const pressed = useRef<{ id: string; way: string } | null>(null);
+  const pressed = useRef<{ id: string; way: string; top: number } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const move = (id: string, to: number) => {
     remember();
     edits?.move(id, to);
@@ -296,13 +391,18 @@ export default function TileGrid({ tiles, edits, plain, links, editor, children 
     const was = pressed.current;
     if (!was) return;
     pressed.current = null;
-    const buttons = [...(box.current?.querySelectorAll<HTMLButtonElement>(`[data-tile="${was.id}"] [data-move]`) ?? [])];
-    (buttons.find((b) => b.dataset.move === was.way && !b.disabled) ?? buttons.find((b) => !b.disabled))?.focus();
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(`[data-panel="${CSS.escape(was.id)}"] [data-move]`)];
+    const next = buttons.find((b) => b.dataset.move === was.way && !b.disabled) ?? buttons.find((b) => !b.disabled);
+    next?.focus({ preventScroll: true });
+    // The page goes along with the tile, so that the next press is on the same button.
+    const moved = next ? next.getBoundingClientRect().top - was.top : 0;
+    if (Math.abs(moved) > 1) window.scrollBy?.(0, moved);
   });
 
-  // While a tile is being changed its width is the one chosen for it.
-  const sizes = tiles.map((x): Size => (x.form === "text" && !x.image ? "wide" : x.size));
+  const sizes = tiles.map(madeSize);
   const [six, two] = [sixths(sizes), spans(sizes, 2)];
+  const all: Size[] = children && !edits ? [...sizes, "small"] : sizes;
+  const [four, broad] = [twelfths(all, 4), twelfths(all, 6)];
   return (
     <ul className={`sv-grid-tiles${edits ? " sv-editing" : ""}`} ref={box}>
       {tiles.map((tile, i) => {
@@ -317,13 +417,11 @@ export default function TileGrid({ tiles, edits, plain, links, editor, children 
               dragged
                 ? // Small enough to see where it is about to land.
                   { transform: `translate(${drag.dx}px, ${drag.dy}px) scale(0.5)` }
-                : edits
-                  ? undefined
-                  : ({ "--six": six[i], "--two": two[i] } as CSSProperties)
+                : ({ "--six": six[i], "--two": two[i], "--four": four[i], "--broad": broad[i] } as CSSProperties)
             }
             onClickCapture={(e) => {
-              const way = (e.target as HTMLElement).closest<HTMLElement>("[data-move]")?.dataset.move;
-              if (way) pressed.current = { id: tile.id, way };
+              const button = (e.target as HTMLElement).closest<HTMLElement>("[data-move]");
+              if (button) pressed.current = { id: tile.id, way: button.dataset.move!, top: button.getBoundingClientRect().top };
             }}
           >
             {edits ? (
@@ -331,8 +429,11 @@ export default function TileGrid({ tiles, edits, plain, links, editor, children 
                 tile={tile}
                 at={i}
                 total={tiles.length}
+                colours={colours}
                 edits={{ ...edits, move }}
                 editor={editor?.(tile)}
+                open={open === tile.id}
+                toggle={() => setOpen(open === tile.id ? null : tile.id)}
                 handle={
                   <span
                     className="sv-grip"
@@ -348,13 +449,14 @@ export default function TileGrid({ tiles, edits, plain, links, editor, children 
               <Tile
                 tile={tile}
                 plain={plain}
+                quiet={quiet}
                 href={links && tile.answer && tile.problem !== "deleted" ? `/simple/a/${encodeURIComponent(tile.answer)}` : null}
               />
             )}
           </li>
         );
       })}
-      {children && <li className="sv-cell-small">{children}</li>}
+      {children && <li className={edits ? "sv-cell-full sv-cell-add" : "sv-cell-small"} style={edits ? undefined : ({ "--four": four[tiles.length], "--broad": broad[tiles.length] } as CSSProperties)}>{children}</li>}
     </ul>
   );
 }

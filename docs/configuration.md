@@ -15,6 +15,7 @@ Three things that older versions had in `project.yml` have files of their own: j
 | Section | What it sets | Described in |
 |---------|--------------|--------------|
 | `name`, `description` | Shown in the web UI and in the logs | |
+| `currency` | Three letters, such as `NOK`, for numbers shown as currency. Without it, that of the accounts the project loads | |
 | `database` | The warehouse file and its limits | [below](#database) |
 | `connections` | Other databases and services | [below](#connections) |
 | `environments` | Dev, staging and prod | [below](#environments) |
@@ -145,6 +146,16 @@ scheduler:
 file in `orchestration/` can set its own. `timezone: local` on a stream or
 job means the server's local time even when the project default is a zone.
 
+## Backup
+
+`havn serve` takes a backup of a DuckDB warehouse every night. See [Versioning](versioning.md#every-night).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `backup.nightly` | `true` | Whether to take one |
+| `backup.at` | `"03:30"` | When, in `scheduler.timezone` or else the server's time |
+| `backup.keep` | `7` | Nightly backups to keep. Those you took yourself are not counted |
+
 ## Server
 
 ```yaml
@@ -180,7 +191,7 @@ The name becomes the start of the schema names, so it must be a valid SQL name. 
 
 ## Models
 
-`havn diff` needs a key to tell a changed row from a new one. Write it in the SQL file with `-- havn:primary_key = customer_id`, or here:
+`havn diff` needs a key to tell a changed row from a new one. It uses `@grain`, `unique_key` or `@assert unique(...)` in the model. To use another one, write it in the SQL file with `-- havn:primary_key = customer_id`, or here:
 
 ```yaml
 models:
@@ -189,6 +200,17 @@ models:
 ```
 
 Everything else about a model is in its own file.
+
+## Unit tests
+
+```yaml
+quality:
+  unit_tests_before_build: true
+```
+
+The unit tests of a model run before it is built, and a model with a failing one is
+not built. Set it to `false` to run them only with `havn test`. **Run** in the
+interface has a choice for the single run.
 
 ## Lint
 
@@ -201,6 +223,8 @@ lint:
 Without `rules`, `havn lint` looks for mistakes only: ambiguous joins, references to nothing, common table expressions that are never used. `havn lint --style` adds layout, names and upper and lower case.
 
 If the project has a file `.sqlfluff`, that file decides instead, apart from `rules`. `havn init` writes one. You can edit it under **Settings > Settings**, in the section **SQLFluff Config**.
+
+The editor marks what `havn lint` marks. The light bulb on a mark fixes that rule in the file, or all of them. "Format" and `havn lint --fix` also set layout and upper and lower case.
 
 ## Policies
 
@@ -238,7 +262,10 @@ alerts:
 | `slack_webhook_url`, `webhook_url` | none | The addresses |
 | `on_success` | `true` | Send when a run succeeds |
 | `on_failure` | `true` | Send when a stream, a job or a scheduled report fails |
+| `on_assertion_failure` | `true` | Send when a check stops a model |
 | `freshness_hours` | `24` | After how long a model counts as stale |
+
+An administrator can set the addresses and what is sent in **Settings > Alerts**, which also says when nobody is told. An address saved there is kept in `.env` and is not shown again. A job can name its own channels with [`notify`](orchestration-jobs.md).
 
 [Quality](quality.md#alerts) lists what gives an alert.
 
@@ -267,7 +294,7 @@ havn also reads a few variables from the environment itself:
 
 | Variable | Meaning |
 |----------|---------|
-| `HAVN_TOKEN` | Token that commands use when they go through a server with sign-in |
+| `HAVN_TOKEN` | [Token](auth.md#tokens-for-programs) for commands that go through a server somebody else started |
 | `HAVN_AUTH`, `HAVN_SCHEDULE` | `1` does the same as `havn serve --auth` and `--schedule` |
 | `HAVN_SETUP_CODE`, `HAVN_SETUP` | Protect the creation of the first account; see [Servers others can reach](auth.md#servers-others-can-reach) |
 | `HAVN_PAGE_CACHE` | `0` turns off the pages the simple view keeps; see [How fast the numbers come](simple-view.md#how-fast-the-numbers-come) |

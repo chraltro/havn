@@ -14,8 +14,8 @@ import FocusTrap from "./FocusTrap";
  */
 
 const NOTICE = {
-  off: "The PostgreSQL endpoint is not running, so Power BI and Tableau cannot connect. Start havn with --pg-port to turn it on. Excel already works.",
-  local: "Only this machine can connect to the PostgreSQL endpoint. Give havn a certificate with --pg-cert and --pg-key to let other machines in.",
+  off: "Power BI and Tableau are not turned on for this server. An administrator turns them on in Settings. Excel already works.",
+  local: "Only programs on the machine havn runs on can connect. An administrator lets other machines in with a certificate, in Settings.",
   open: "The PostgreSQL endpoint is not encrypted. Use it only on a network you trust.",
 };
 

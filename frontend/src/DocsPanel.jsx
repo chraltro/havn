@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { useState, useEffect } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
@@ -148,7 +149,7 @@ export default function DocsPanel() {
   return (
     <div style={s.container}>
       <div style={s.header}>
-        <span style={s.headerCount}>{totalTables > 0 ? `${totalTables} tables` : ""}</span>
+        <span style={s.headerCount}>{totalTables > 0 ? many(totalTables, "table") : ""}</span>
         <button onClick={loadDocs} style={s.refreshBtn}>Refresh</button>
       </div>
       <div style={s.body}>

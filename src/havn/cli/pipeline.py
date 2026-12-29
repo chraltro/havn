@@ -11,6 +11,9 @@ from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli.through_server import in_server, through_server
+from havn.clock import said
+from havn.console import plain
 
 if TYPE_CHECKING:
     from havn.engine.selectors import SelectionResult
@@ -19,6 +22,7 @@ logger = logging.getLogger("havn.cli")
 
 
 @app.command()
+@through_server(writes=True)
 def run(
     script: Annotated[str, typer.Argument(help="Script path (e.g. ingest/customers.py)")],
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
@@ -101,6 +105,7 @@ def _require_scripts(scripts_dir: Path, kind: str, targets: list[str] | None) ->
 
 
 @app.command()
+@through_server(writes=True)
 def ingest(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Specific scripts to run (without extension), or omit for all")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
@@ -134,6 +139,7 @@ def ingest(
 
 
 @app.command()
+@through_server(writes=True)
 def export(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Specific scripts to run (without extension), or omit for all")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
@@ -167,6 +173,7 @@ def export(
 
 
 @app.command()
+@through_server(writes=True)
 def seed(
     force: Annotated[bool, typer.Option("--force", "-f", help="Force reload all seeds")] = False,
     schema: Annotated[str, typer.Option("--schema", "-s", help="Target schema for seeds")] = "seeds",
@@ -272,6 +279,7 @@ def _nothing_changed(selection: SelectionResult, selectors: list[str]) -> bool:
 
 
 @app.command(name="ls")
+@through_server()
 def ls(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Graph selectors (default: every model)")] = None,
     select: Annotated[Optional[list[str]], typer.Option("--select", "-s", help="Graph selector, repeatable")] = None,
@@ -347,7 +355,7 @@ def ls(
 
     if names_only:
         for name in selection.selected:
-            print(name)
+            plain(name)
         return
 
     # The package column only earns its width when a package is installed.
@@ -372,10 +380,20 @@ def ls(
             row.append(getattr(model, "package", None) or "[dim]-[/dim]")
         row.append(", ".join(getattr(model, "tags", []) or []) or "[dim]-[/dim]")
         table.add_row(*row)
-    console.print(table)
+    if console.measure(table, options=console.options.update(width=10_000)).maximum <= console.width:
+        console.print(table)
+        return
+    # Too narrow for the table: a line each, so that a name can still be copied whole.
+    widest = max(len(n) for n in selection.selected)
+    console.print(f"{len(selection.selected)} model(s)")
+    for name in selection.selected:
+        model = by_name[name]
+        console.print("  ".join([f"[bold]{name}[/bold]".ljust(widest + 13), model.materialized, *(getattr(model, "tags", []) or [])]),
+                      soft_wrap=True)
 
 
 @app.command()
+@through_server(writes=True)
 def transform(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Graph selectors picking what to build (default: everything)")] = None,
     select: Annotated[Optional[list[str]], typer.Option("--select", "-s", help="Graph selector, repeatable; same grammar as the positional argument")] = None,
@@ -389,6 +407,7 @@ def transform(
     event_time_end: Annotated[Optional[str], typer.Option("--event-time-end", help="Backfill microbatch models up to this event time (UTC), exclusive")] = None,
     defer: Annotated[Optional[bool], typer.Option("--defer/--no-defer", help="Read models this warehouse has not built from the environment's defer target (default: on when one is configured)")] = None,
     defer_snapshot: Annotated[bool, typer.Option("--defer-snapshot", help="Defer to a consistent copy of the target, for when it is locked by a running job")] = False,
+    unit_tests: Annotated[Optional[bool], typer.Option("--unit-tests/--no-unit-tests", help="Run the models' unit tests first, and hold back a model whose test fails (default: quality.unit_tests_before_build)")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Print the resolved selection and which selector matched what")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -454,6 +473,12 @@ def transform(
     config = _load_config(project_dir, env)
     transform_dir = project_dir / "transform"
 
+    from havn.engine.branches import numbers_from, shared_sentence
+
+    said = shared_sentence(numbers_from(config), config.database.path)
+    if said:
+        console.print(f"[yellow]{escape(said)}[/yellow]")
+
     from havn.engine.defer import DeferError, resolve_defer
 
     try:
@@ -468,7 +493,8 @@ def transform(
     selectors = list(targets or []) + list(select or [])
     exclusions = list(exclude or [])
 
-    parallel = not sequential
+    # The parallel runner opens the warehouse once more for each worker, which the server must not do.
+    parallel = not sequential and not in_server()
     mode = "parallel" if parallel else "sequential"
 
     conn = open_warehouse(config, project_dir)
@@ -598,6 +624,7 @@ def transform(
             project_dir=project_dir, rewind_config=config.rewind, run_id=run_id,
             batch_range=batch_range,
             defer=defer_spec,
+            unit_tests=unit_tests,
         )
         if not results:
             return
@@ -662,6 +689,7 @@ def transform(
 
 
 @app.command()
+@through_server(writes=True)
 def stream(
     name: Annotated[str, typer.Argument(help="Stream name from project.yml")],
     force: Annotated[bool, typer.Option("--force", "-f", help="Force rebuild all models")] = False,
@@ -871,7 +899,7 @@ def schedule(
             console.print(f"[red]Unknown status '{escape(status)}'.[/red]")
             console.print(f"[dim]Statuses: {', '.join(STATUSES)}[/dim]")
             raise typer.Exit(1)
-        _print_schedule_history(project_dir, config, name=name, status=status, limit=limit)
+        _print_schedule_history(project_dir=project_dir, env=env, name=name, status=status, limit=limit)
         return
 
     # Streams in project.yml and orchestration/*.yml jobs. A project that
@@ -959,7 +987,8 @@ def schedule(
         console.print("[dim]Scheduler stopped.[/dim]")
 
 
-def _print_schedule_history(project_dir: Path, config, *, name: str | None, status: str | None,
+@through_server()
+def _print_schedule_history(*, project_dir: Path, env: str | None, name: str | None, status: str | None,
                             limit: int) -> None:
     """`havn schedule --history`: the newest rows of _havn.schedule_history."""
     import datetime as _dt
@@ -968,6 +997,7 @@ def _print_schedule_history(project_dir: Path, config, *, name: str | None, stat
     from havn.engine.schedule_history import read_history
     from havn.engine.scheduler import format_in_zone
 
+    config = _load_config(project_dir, env)
     if not _warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Nothing has been scheduled yet.[/yellow]")
         return
@@ -1026,6 +1056,7 @@ def _print_schedule_history(project_dir: Path, config, *, name: str | None, stat
 
 
 @app.command()
+@through_server()
 def cdc(
     action: Annotated[str, typer.Argument(help="Action: status, reset")] = "status",
     connector: Annotated[Optional[str], typer.Option("--connector", "-c", help="Connector name")] = None,
@@ -1070,7 +1101,7 @@ def cdc(
                     e["table"],
                     e["cdc_mode"],
                     e["watermark"] or "-",
-                    e["last_sync_at"][:19] if e["last_sync_at"] else "-",
+                    said(e["last_sync_at"]) or "-",
                     str(e["rows_synced"]),
                 )
             console.print(tbl)

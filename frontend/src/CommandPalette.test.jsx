@@ -3,7 +3,17 @@ import React from "react";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import CommandPalette from "./CommandPalette";
+const names = {
+  listDashboards: vi.fn(() => Promise.resolve([{ id: "d1", name: "Management report 2026" }])),
+  listAnswers: vi.fn(() => Promise.reject(new Error("off"))),
+  getQueryHistory: vi.fn(() => Promise.resolve({ saved: [{ name: "Late invoices", sql: "SELECT 1" }] })),
+  listReports: vi.fn(() => Promise.resolve([{ id: "r1", name: "Monday mail" }])),
+  listJobs: vi.fn(() => Promise.resolve([{ id: "j1", name: "hr-nightly" }])),
+  listUsers: vi.fn(() => Promise.resolve([{ username: "ola", display_name: "Ola Berg", role: "viewer" }])),
+};
+vi.mock("./api", () => ({ api: names }));
+
+const { default: CommandPalette } = await import("./CommandPalette");
 
 // jsdom does not implement scrollIntoView, which the palette uses to keep the
 // selected result visible.
@@ -83,5 +93,53 @@ describe("CommandPalette", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(input.getAttribute("aria-expanded")).toBe("false");
     expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  it("opens the file that was typed, though another one was used last", () => {
+    localStorage.setItem("havn_palette_mru", JSON.stringify(["file:transform/silver/hr_employee_month.sql"]));
+    const onOpenFile = vi.fn();
+    const files = ["transform/bronze/hr_employee.sql", "transform/silver/hr_employee_month.sql", "ingest/hr_employees.py"]
+      .map((path) => ({ type: "file", path }));
+    render(palette({ files, onOpenFile }));
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
+    fireEvent.change(input, { target: { value: "hr_employee.sql" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onOpenFile).toHaveBeenCalledWith("transform/bronze/hr_employee.sql");
+  });
+
+  it("opens the table that was picked, not only the page of tables", () => {
+    const onSelectTable = vi.fn();
+    render(palette({ tables: [{ schema: "gold", name: "sales", type: "BASE TABLE" }], onSelectTable }));
+    const input = screen.getByRole("combobox", { name: "Command palette search" });
+    fireEvent.change(input, { target: { value: "sales" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelectTable).toHaveBeenCalledWith("gold", "sales");
+  });
+
+  it("finds anything that has a name, also when one list cannot be read", async () => {
+    const onNavigate = vi.fn();
+    render(palette({ onNavigate }));
+    const input = screen.getByLabelText("Command palette search");
+    const first = async (text) => {
+      fireEvent.change(input, { target: { value: text } });
+      return waitFor(() => screen.getAllByRole("option")[0]);
+    };
+    expect((await first("management")).textContent).toContain("Management report 2026");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(window.location.pathname).toBe("/data/dashboards/d1");
+    for (const [text, name, goes] of [["monday", "Monday mail", "Reports:open:r1"], ["hr-night", "hr-nightly", "Orchestration"],
+      ["ola berg", "Ola Berg", "Settings:users"], ["slack", "Alerts", "Settings:alerts"], ["restore", "Rewind", "DAG:Rewind"], ["late inv", "Late invoices", "Query"]]) {
+      expect((await first(text)).textContent).toContain(name);
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onNavigate).toHaveBeenLastCalledWith(goes);
+    }
+    expect(window.__havn_prefill_query.sql).toBe("SELECT 1");
+    delete window.__havn_prefill_query;
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("dims the page behind and does nothing else to it", () => {
+    render(palette());
+    expect(screen.getByRole("dialog").style.backdropFilter || "").toBe("");
   });
 });

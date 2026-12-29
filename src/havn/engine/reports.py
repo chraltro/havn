@@ -35,6 +35,8 @@ from typing import Any
 
 import duckdb
 
+from havn.clock import stamp
+from havn.engine.currency import with_currency
 from havn.engine.governed_query import QueryIdentity
 
 logger = logging.getLogger("havn.engine.reports")
@@ -90,9 +92,7 @@ def _j(v: Any, default: Any) -> Any:
 
 
 def _iso(v: Any) -> str | None:
-    if v is None:
-        return None
-    return v.isoformat() if isinstance(v, (_dt.datetime, _dt.date)) else str(v)
+    return stamp(v)
 
 
 def _now() -> _dt.datetime:
@@ -488,6 +488,9 @@ def collect_report_data(
     if cond:
         needed.add(cond.get("widget_id"))
 
+    from havn.engine.report_charts import units_note
+    from havn.engine.report_render import say
+
     config = config or _served_config()
     locale = _language(config)
     run = DashboardRun(conn, dashboard, identity, config, filters=filters, parameters=params)
@@ -504,7 +507,10 @@ def collect_report_data(
             try:
                 r = run.result(w, row_cap=max_rows)
                 entry.update({k: r[k] for k in ("columns", "column_types", "rows", "row_count", "truncated", "tile") if k in r})
+                entry["config"] = with_currency(entry["config"], r.get("currency"))
                 entry["title"] = entry["title"] or (r.get("tile") or {}).get("title") or ""
+                if missed := r.get("unfiltered") or (r.get("tile") or {}).get("unfiltered"):
+                    entry["title"] = say({"locale": locale}, "unfiltered", title=entry["title"], names=", ".join(missed))
                 if (r.get("tile") or {}).get("widget_type"):
                     entry["widget_type"], entry["chart_type"] = r["tile"]["widget_type"], r["tile"]["chart_type"]
             except (GovernedQueryError, FilterValueError) as e:
@@ -513,6 +519,10 @@ def collect_report_data(
             entry["config"] = {**entry["config"], "content": w["sql_query"]}
         if entry["widget_type"] == "kpi" and not entry["error"]:
             entry["kpi"] = kpi_display(entry, locale)
+        if entry["title"] and entry["widget_type"] != "table" and (note := units_note(entry["config"], entry["title"], locale)):
+            entry["title"] = f"{entry['title']}, {note}"
+            if entry.get("kpi"):
+                entry["kpi"]["label"] = entry["title"]
         results[w["id"]] = entry
 
     return {
@@ -582,8 +592,11 @@ def _dashboard_link(conn: duckdb.DuckDBPyConnection, dashboard_id: str, base_url
 
 def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, config=None) -> RenderedReport:
     """Turn collected data into the email/Slack payloads and attachments."""
+    from havn.engine import logo
+    from havn.engine.governed_query import _default_project_dir
     from havn.engine.report_render import (
         charts_available,
+        logo_of,
         picture_of,
         render_dashboard_png,
         render_html,
@@ -600,6 +613,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     met, description = evaluate_condition(report.get("condition"), data)
     data["condition"] = {"met": met, "description": description} if description else None
     data["link_url"] = _dashboard_link(conn, report["dashboard_id"], getattr(rcfg, "base_url", None))
+    data["logo"] = logo.load(_default_project_dir())
     formats = report.get("formats") or []
     notes: list[str] = []
 
@@ -617,6 +631,9 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
             cid = f"picture-{safe_filename(w['id'])}"
             cids[w["id"]] = cid
             inline[cid] = raw
+    if raw := logo_of(data):
+        cids["logo"] = "logo"
+        inline["logo"] = raw
 
     attachments: list[tuple[str, str, bytes]] = []
     base = safe_filename(report.get("name") or data["dashboard_name"], "report")
@@ -719,7 +736,7 @@ def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
 def slack_payload(rendered: RenderedReport) -> dict:
     """Slack Block Kit message: title, condition, KPI fields, top rows, link."""
     from havn.engine.alerts import slack_text
-    from havn.engine.report_render import _made, headings, language, say, table_cells
+    from havn.engine.report_render import _made, _told, language, say, table_cells
 
     data = rendered.data
     blocks: list[dict] = [{"type": "header", "text": {"type": "plain_text", "text": rendered.subject[:150]}}]
@@ -738,7 +755,7 @@ def slack_payload(rendered: RenderedReport) -> dict:
         if w.get("error"):
             body = f"_{say(data, 'failed', why=slack_text(w['error'], 200))}_"
         else:
-            lines = [" | ".join(headings(w))]
+            lines = [" | ".join(_told(w, language(data)))]
             lines += [" | ".join(r) for r in table_cells(w, (w.get("rows") or [])[:8], language(data))[0]]
             more = w.get("row_count", 0) - 8
             # Three backticks in a cell would end the block early.
@@ -930,7 +947,7 @@ def next_run_at(report: dict, config) -> str | None:
     fire = next_fire(report["schedule"], _dt.datetime.now(_dt.timezone.utc), tz)
     if fire is None:
         return None
-    return fire.astimezone(tz).isoformat() if tz is not None else fire.astimezone().replace(tzinfo=None).isoformat()
+    return fire.astimezone(tz).isoformat() if tz is not None else fire.astimezone().isoformat()
 
 
 def inline_images(html: str, images: dict[str, bytes]) -> str:

@@ -307,6 +307,27 @@ def test_upload_rejects_path_traversal(client):
         assert resp.status_code == 400
 
 
+def test_an_uploaded_file_is_named_from_the_project_and_not_from_the_disk(client):
+    import io
+
+    def post(path, **body):
+        return client.post(path, json=body)
+
+    got = client.post("/api/upload", files={"file": ("budsjett-2026.csv", io.BytesIO(b"a;b\n1;2\n"), "text/csv")}).json()
+    assert got["path"] == "data/budsjett-2026.csv"
+    assert post("/api/import/preview-file", file_path=got["path"]).json()["source"] == "data/budsjett-2026.csv"
+    assert post("/api/import/file", file_path=got["path"]).json()["rows"] == 1
+    assert "File not found: data/no.csv" in post("/api/import/file", file_path="data/no.csv").json()["detail"]
+
+
+def test_an_uploaded_file_is_named_from_the_projects_folder(client):
+    path = client.post("/api/upload", files={"file": ("folk.csv", b"id\n1\n", "text/csv")}).json()["path"]
+    assert path == "data/folk.csv"
+    assert client.post("/api/import/preview-file", json={"file_path": path}).json()["rows"] == [[1]]
+    assert client.post("/api/import/preview-file", json={"file_path": "../x.csv"}).status_code == 400
+    assert client.post("/api/import/preview-file", json={"file_path": "/etc/hostname"}).status_code == 400
+
+
 def test_upload_rejects_dotfile(client):
     import io
     resp = client.post(

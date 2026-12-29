@@ -81,6 +81,9 @@ def project(tmp_path, monkeypatch):
     )
     for d in ("ingest", "transform/bronze", "transform/silver", "transform/gold", "metrics", "export"):
         (root / d).mkdir(parents=True)
+    # Most tests of a question read its plan first. The default is tested in test_wizard_straight_through.
+    (root / "simple").mkdir()
+    (root / "simple" / "settings.yml").write_text("plan_first: true\n")
     duckdb.connect(str(root / "warehouse.duckdb")).close()
     sessions.forget_scan()
     return root
@@ -200,7 +203,7 @@ class TestSampleCompany:
             hidden = {c["name"] for c in by_table["demo_customer"]["columns"] if not c["visible"]}
             assert hidden == {"name", "contact_person", "email", "phone", "postal_address"}
             assert all("reason" in c for c in by_table["demo_customer"]["columns"] if not c["visible"])
-            assert "administrators" in step["body"] and "engineer view" in step["body"]
+            assert "administrators" in step["body"].lower() and "engineer view" in step["body"]
             assert not (project / "ingest/connector_demo_accounting.py").exists()
 
             r = answer(c, body, "save", {"decisions": decisions_of(step)})

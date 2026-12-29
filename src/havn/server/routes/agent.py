@@ -269,6 +269,10 @@ def register_agent_websocket(app) -> None:
             if is_simple_only(ws_user):
                 await _refuse(websocket, "This account can only use the simple view")
                 return
+            from havn.engine.no_python import is_no_python
+            if is_no_python(ws_user):
+                await _refuse(websocket, "Not available: this account cannot run Python, and the agent can")
+                return
             # What the agent reads through havn is masked and filtered for this
             # user, and on Linux its shell cannot open the warehouse file. But
             # what it writes (a macro, a git hook) the server may run later,
@@ -304,7 +308,7 @@ def register_agent_websocket(app) -> None:
                     # demotion below "write" ends the agent's access.
                     current = _revalidate_websocket(websocket, ws_user)
                     if (current is None or not has_permission(current.get("role", ""), "write")
-                            or is_simple_only(current)):
+                            or is_simple_only(current) or is_no_python(current)):
                         await websocket.close(code=WS_SESSION_ENDED, reason="Session ended")
                         return
                     session = _active_sessions.get(ws_id)

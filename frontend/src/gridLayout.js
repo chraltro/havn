@@ -5,6 +5,19 @@
 export const GRID_COLS = 24;
 export const MIN_W = 3;
 export const MIN_H = 2;
+export const ROW_HEIGHT = 64;
+export const GAP = 12;
+export const PADDING = 16;
+
+/** The room in pixels a widget at `position` has on the dashboard that is open, or null when none is. */
+export function sizeOnPage(position) {
+  const grid = document.querySelector("[data-dashboard-columns]");
+  if (!grid?.clientWidth || !position) return null;
+  const columns = Number(grid.dataset.dashboardColumns);
+  const { w, h } = at({ position });
+  const wide = grid.clientWidth - 2 * PADDING;
+  return { width: Math.round(columns === 1 ? wide : ((wide + GAP) / GRID_COLS) * Math.min(w, GRID_COLS) - GAP), height: h * (ROW_HEIGHT + GAP) - GAP };
+}
 
 export const at = (w) => ({ x: 1, y: 1, w: 6, h: 4, ...w.position });
 

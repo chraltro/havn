@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountColumn, categoryColumn, periodColumn, tablesBySchema } from "./widgetPresets";
+import { amountColumn, categoryColumn, periodColumn, tablesBySchema, usualAggregation } from "./widgetPresets";
 import { buildSQL, namesInResult, resultNames } from "./WidgetEditor";
 import { builtLabel, readable } from "./charts/columns";
 import { displayNames } from "./charts/SavedChart";
@@ -125,4 +125,10 @@ describe("what the columns of a built widget are called", () => {
     expect(displayNames(columns, { _visual: { table: {} } }, "nb")).toEqual(["Customer name", "Amount ex vat"]);
     expect(displayNames(columns, {})).toEqual(columns);
   });
+});
+
+it("adds a number up when it is chosen, unless a sum says nothing", () => {
+  expect(["actual_tnok", "belop", "antall", "month_total"].map(usualAggregation)).toEqual(["SUM", "SUM", "SUM", "SUM"]);
+  expect(["margin_pct", "unit_price"].map(usualAggregation)).toEqual(["AVG", "AVG"]);
+  expect(["order_id", "konto", "year", "customer_no", "kundenr"].map(usualAggregation)).toEqual(["", "", "", "", ""]);
 });

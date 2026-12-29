@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 
 import duckdb
@@ -494,6 +495,34 @@ def failing_rows_sql(model: SQLModel, expr: str) -> str | None:
     return f"SELECT * FROM {table} WHERE NOT ({expr})"
 
 
+_NUMBER_TYPE = re.compile(r"(U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?|FLOAT|DOUBLE|REAL|DECIMAL\(.*\))$", re.IGNORECASE)
+#: Words that end the name of a number nobody adds up: a key, a code, a part of a date or a place.
+_NOT_ADDED_UP = re.compile(
+    r"(^|_)(id|ids|key|code|nr|no|num|number|zip|postcode|postal|phone|year|quarter|month|week|day|hour|rank|"
+    r"position|version|lat|latitude|lon|lng|longitude|aar|ar|maned|uke|dag|nummer|kode|telefon|postnr)$",
+    re.IGNORECASE,
+)
+
+
+def summed_columns(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> tuple[list[str], list[str]]:
+    """The number columns of a built model whose sum and average are watched, and those that are not.
+
+    The columns that tell the rows apart are not summed, nor one named as a
+    key, a code or a part of a date.
+    """
+    from havn.engine.diff import model_key
+
+    key = {c.lower() for c in model_key(model) or []}
+    numbers = [name for name, kind in conn.execute(
+        "SELECT column_name, data_type FROM information_schema.columns "
+        "WHERE table_catalog = current_database() "
+        "AND table_schema = ? AND table_name = ? ORDER BY ordinal_position",
+        [model.schema, model.name],
+    ).fetchall() if _NUMBER_TYPE.match(kind)]
+    left_out = [c for c in numbers if c.lower() in key or _NOT_ADDED_UP.search(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", c))]
+    return [c for c in numbers if c not in left_out], left_out
+
+
 def profile_model(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
@@ -517,6 +546,7 @@ def profile_model(
 
     null_pcts: dict[str, float] = {}
     distinct_counts: dict[str, int] = {}
+    number_totals: dict[str, dict[str, float]] = {}
 
     if row_count > 0:
         for col_name in column_names:
@@ -528,11 +558,21 @@ def profile_model(
             null_pcts[col_name] = round((null_count / row_count) * 100, 1) if row_count > 0 else 0.0
             distinct_counts[col_name] = stats[1]
 
+        summed, _ = summed_columns(conn, model)
+        if summed:
+            each = ", ".join(f'sum("{c}"::DOUBLE), avg("{c}"::DOUBLE)' for c in summed)
+            figures = conn.execute(f"SELECT {each} FROM {table}").fetchone()
+            for i, col_name in enumerate(summed):
+                total, average = figures[2 * i], figures[2 * i + 1]
+                if total is not None and math.isfinite(total) and math.isfinite(average):
+                    number_totals[col_name] = {"sum": total, "avg": average}
+
     return ProfileResult(
         row_count=row_count,
         column_count=len(column_names),
         null_percentages=null_pcts,
         distinct_counts=distinct_counts,
+        number_totals=number_totals,
     )
 
 
@@ -595,6 +635,9 @@ def _save_profile(
         ],
     )
     profile.history_id = history_id
+    # A warehouse opened by an older havn may lack the column.
+    if profile.number_totals and meta_column_exists(conn, "profile_history", "number_totals"):
+        conn.execute("UPDATE _havn.profile_history SET number_totals = ?::JSON WHERE id = ?", [json.dumps(profile.number_totals), history_id])
 
 
 def _save_assertions(
@@ -709,3 +752,47 @@ def current_assertion_results(
             continue  # model, or this check on it, has since been removed or edited
         current.append(row)
     return current
+
+
+def checks_not_run(
+    conn: duckdb.DuckDBPyConnection,
+    models: list[SQLModel],
+) -> dict[tuple[str, str], str]:
+    """``{(model_path, expression): why}`` for the declared checks that say nothing about today's model.
+
+    A check that never ran, and one that passed before a build that did not
+    get as far as the checks: a build that failed, or one that waited for
+    something upstream. A check that failed is still a failed check.
+    """
+    from havn.engine.holds import held_models
+
+    last = {(r[0], r[1]): (r[2], r[5]) for r in current_assertion_results(conn, models)}
+    stopped = {
+        target: (started_at, "The last build failed" if status in ("error", "failed") else "The last build did not run")
+        for target, status, error, started_at in conn.execute(
+            """
+            SELECT target, status, error, started_at FROM _havn.run_log
+            WHERE run_type = 'transform'
+            QUALIFY row_number() OVER (PARTITION BY target ORDER BY started_at DESC) = 1
+            """
+        ).fetchall()
+        # An unchanged model is skipped without an error, and what was found about it holds.
+        if status in ("error", "failed", "cancelled") or (status == "skipped" and error)
+        # A build that got to its checks and was stopped by them has their results.
+        if not str(error or "").startswith("assertion failed:")
+    }
+    held = held_models(conn)
+    out: dict[tuple[str, str], str] = {}
+    for model in models:
+        for expression in sorted(declared_checks(model)):
+            key = (model.full_name, expression)
+            found = last.get(key)
+            if found is None:
+                out[key] = "Has not run yet"
+            elif not found[0]:
+                continue
+            elif model.full_name in held:
+                out[key] = "The model is kept on an earlier version"
+            elif model.full_name in stopped and stopped[model.full_name][0] > found[1]:
+                out[key] = stopped[model.full_name][1]
+    return out

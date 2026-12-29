@@ -82,8 +82,7 @@ def test_an_answer_names_what_is_not_whole_and_compares_with_nothing_before_it(c
     got = answers.read_rows(conn, answers.answer_sql(a, METRICS), USER)
     head = answers.headline(conn, a, METRICS, USER, got, "nb")
     assert head["covers"] == (
-        "De første tallene er fra 2. desember 2024 og de siste fra 30. november 2026. "
-        "Derfor er bare en del av 4. kvartal 2024 og 4. kvartal 2026 med. "
+        "De første tallene er fra 2. desember 2024. Derfor er bare en del av 4. kvartal 2024 med. "
         "Til og med 4. kvartal 2025 er tallene ikke sammenlignet med en tidligere periode, fordi dataene ikke dekker hele den.")
     rows = {str(r[0])[:10]: r[1:] for r in got["rows"]}
     assert rows["2025-10-01"][0] and rows["2025-10-01"][1:] == [None, None]
@@ -105,10 +104,10 @@ def test_a_month_that_is_whole_is_compared_and_nothing_is_said(conn):
 
 @pytest.mark.parametrize("metrics,grain,period,step,change,says", [
     (["sold"], "quarter", "last_year", None, False, None),
-    (["sold"], "quarter", "all", None, False, "4. kvartal 2024 og 4. kvartal 2026"),
+    (["sold"], "quarter", "all", None, False, "en del av 4. kvartal 2024 med"),
     (["monthly"], "month", "this_year", None, True, None),
     # As many months of the year before: that is whole.
-    (["monthly"], "month", "all", "year", True, "2024 og 2026"),
+    (["monthly"], "month", "all", "year", True, "en del av 2024 med"),
     (["monthly"], "month", "last_year", "year", False, "2024"),
 ])
 def test_a_tile_does_the_same(conn, metrics, grain, period, step, change, says):
@@ -118,6 +117,9 @@ def test_a_tile_does_the_same(conn, metrics, grain, period, step, change, says):
     out = tiles._figures(reader, "column", reader.series(grain), window, None, "nb", step, D(2026, 12, 10))
     assert bool(out.get("change")) is change, out.get("change")
     assert (says in out["covers"]) if says else out["covers"] is None, out["covers"]
+    # The one that is still running is said beside its figure and under its chart, and not once more here.
+    if period == "all":
+        assert D(2026, 12, 1) == out["unfinished"]["until"] or D(2026, 11, 30) == out["unfinished"]["day"]
 
 
 def test_a_number_beside_another_is_only_the_year_before_when_the_data_says_so(conn):
@@ -134,3 +136,20 @@ def test_who_may_not_see_the_dates_still_gets_the_numbers(conn, monkeypatch):
     got = answers.read_rows(conn, answers.answer_sql(a, METRICS), USER)
     head = answers.headline(conn, a, METRICS, USER, got, "en")
     assert head["value"] and head["covers"] is None
+
+
+@pytest.mark.parametrize("metric,period,today,day", [
+    ("monthly", "2026-11", D(2026, 11, 20), D(2026, 11, 20)),
+    ("monthly", "2026-11", D(2026, 12, 10), None),
+    ("monthly", "this_year", D(2026, 11, 20), D(2026, 11, 20)),
+])
+def test_a_figure_of_a_period_that_is_not_over_says_up_to_which_day(conn, metric, period, today, day):
+    reader = tiles.Reader(conn, answer(metric, grain="month"), METRICS, USER, locale="nb", cover=of(conn, metric))
+    out = tiles._figures(reader, "figure", reader.series("month"), resolve(period, today, D(2026, 11, 30)), None, "nb", None, today)
+    assert (out["so_far"] or {}).get("day") == day
+
+
+def test_months_without_days_are_said_not_to_be_over():
+    monthly = coverage.Coverage(D(2026, 1, 1), D(2026, 12, 1), 31, True)
+    assert coverage.so_far(monthly, D(2026, 12, 1), D(2027, 1, 1), D(2026, 12, 28)) == {"day": None}
+    assert coverage.so_far(None, D(2026, 11, 1), D(2026, 12, 1), D(2026, 12, 28)) is None

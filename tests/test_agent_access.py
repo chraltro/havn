@@ -449,7 +449,7 @@ def test_havn_token_signs_a_persons_commands_in(live, monkeypatch):
     monkeypatch.delenv("HAVN_TOKEN", raising=False)
     (live.project / ".env").unlink()
     r = run("tables", *at)
-    assert r.exit_code == 1 and "set HAVN_TOKEN to an API token" in flat(r)
+    assert r.exit_code == 1 and "set HAVN_TOKEN to it" in flat(r)
     login = {"username": "vera", "password": PASSWORD}
     live.client.post("/api/users", json={**login, "role": "viewer"}, headers=live.boss)
     monkeypatch.setenv("HAVN_TOKEN", live.client.post("/api/auth/login", json=login).json()["token"])

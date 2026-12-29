@@ -28,6 +28,8 @@ export interface Stop {
   /** The cell this place stands for, for a page that follows a click. */
   raw?: Cell;
   inside?: Inside;
+  /** What it is held against, for the card that stays after a press. */
+  against?: string | null;
 }
 
 export interface Key {
@@ -63,6 +65,8 @@ export interface FrameProps {
   caption?: ReactNode;
   /** False takes the key to the colours away. */
   legend?: boolean | null;
+  /** Where the key stands: "top", "bottom", "left" or "right". The chart's own place for it when left out. */
+  legendAt?: string | null;
   /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
   height: number;
   fill?: boolean;
@@ -79,9 +83,10 @@ export interface FrameProps {
 }
 
 const MAX_ROWS = 500;
+const PLACES = ["top", "bottom", "left", "right"];
 
 /** What every chart has in common: its size, pointer and keyboard, tooltip, legend and the table behind it. */
-export default function Frame({ draw, name, locale, caption, legend, height: least, fill, need = 0, close = need, text, scale = 1, print, onPick, svg }: FrameProps) {
+export default function Frame({ draw, name, locale, caption, legend, legendAt, height: least, fill, need = 0, close = need, text, scale = 1, print, onPick, svg }: FrameProps) {
   const [ref, width, room] = useSize<HTMLDivElement>(print);
   const [at, setAt] = useState<number | null>(null);
   // The mark whose card stays after a press, and by its name too: a new drawing may have another one in its place.
@@ -143,7 +148,7 @@ export default function Frame({ draw, name, locale, caption, legend, height: lea
   return (
     <figure className={`${shape}${drawing.beside ? " hv-beside" : ""}`} style={scaledText(scale)} aria-label={name || undefined}>
       {caption && <figcaption>{caption}</figcaption>}
-      <div className="hv-in">
+      <div className="hv-in" data-keys={legendAt && PLACES.includes(legendAt) && legend !== false && keys?.length ? legendAt : undefined}>
         {legend !== false && keys && keys.length > 0 && (
           <ul ref={more} className="hv-keys" aria-hidden="true">
             {keys.map((k) => (

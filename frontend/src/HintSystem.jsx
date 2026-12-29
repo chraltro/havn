@@ -3,6 +3,7 @@ import { HINTS } from "./hints";
 
 const STORAGE_KEY = "havn_dismissed_hints";
 const STALE_STORAGE_KEY = "havn_hint_stale_timestamps";
+const OFF_KEY = "havn_tips_off";
 
 function loadDismissed() {
   try {
@@ -34,6 +35,7 @@ export function HintProvider({ children }) {
   const [dismissed, setDismissed] = useState(loadDismissed);
   const [hintState, setHintState] = useState({});
   const [activeHintId, setActiveHintId] = useState(null);
+  const [tips, setTipsOn] = useState(() => localStorage.getItem(OFF_KEY) !== "true");
   const autoTimerRef = useRef(null);
 
   // Evaluate which hint should be active based on current state
@@ -59,12 +61,12 @@ export function HintProvider({ children }) {
       })
       .sort((a, b) => a.priority - b.priority);
 
-    const next = eligible.length > 0 ? eligible[0].id : null;
+    const next = tips && eligible.length > 0 ? eligible[0].id : null;
     setActiveHintId((prev) => {
       if (prev === next) return prev;
       return next;
     });
-  }, [hintState, dismissed]);
+  }, [hintState, dismissed, tips]);
 
   useEffect(() => {
     evaluateHints();
@@ -141,6 +143,12 @@ export function HintProvider({ children }) {
     setActiveHintId(null);
   }, []);
 
+  const setTips = useCallback((on) => {
+    if (on) localStorage.removeItem(OFF_KEY);
+    else localStorage.setItem(OFF_KEY, "true");
+    setTipsOn(on);
+  }, []);
+
   const totalHints = HINTS.length;
   const dismissedCount = dismissed.length;
 
@@ -153,6 +161,8 @@ export function HintProvider({ children }) {
     resetHints,
     totalHints,
     dismissedCount,
+    tips,
+    setTips,
   };
 
   return (
@@ -189,15 +199,17 @@ export function useHintTriggerFn() {
 }
 
 /**
- * Hook: returns resetHints and hint counts for Settings.
+ * Hook: whether tips are on, setTips, resetHints and hint counts, for Settings.
  */
 export function useHintSettings() {
   const ctx = useContext(HintContext);
-  if (!ctx) return { resetHints: () => {}, totalHints: 0, dismissedCount: 0 };
+  if (!ctx) return { resetHints: () => {}, totalHints: 0, dismissedCount: 0, tips: true, setTips: () => {} };
   return {
     resetHints: ctx.resetHints,
     totalHints: ctx.totalHints,
     dismissedCount: ctx.dismissedCount,
+    tips: ctx.tips,
+    setTips: ctx.setTips,
   };
 }
 

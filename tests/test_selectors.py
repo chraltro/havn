@@ -1032,3 +1032,11 @@ def test_config_package_selects_package_models(tmp_path):
     a, b = discover_models(t)
     models = [replace(a, package="crm"), b]
     assert sel(models, "config.package:crm") == ["gold.a"]
+
+
+def test_source_selects_what_reads_a_table_no_model_builds(dag_models):
+    assert sel(dag_models, "source:landing.raw_events") == ["bronze.events"]
+    assert sel(dag_models, "source:landing.raw_events+") == ["bronze.events", "gold.fct_events"]
+    assert sel(dag_models, "source:landing.*") == ["bronze.customers", "bronze.events", "bronze.orders"]
+    assert sel(dag_models, "source:bronze.events+") == [], "a table that a model builds is that model's"
+    assert sel(dag_models, "source:landing.nobody_reads_it+") == []

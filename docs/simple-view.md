@@ -113,6 +113,17 @@ Tripletex and asks for it, and for the first date to load. havn then loads
 customers, outgoing invoices, the chart of accounts and the ledger postings
 dated from that day until today.
 
+After the first load, havn fetches the last three months again each time, and
+older months with an unpaid invoice. Tripletex does not say what has changed in
+the ledger, so everything is fetched once a week to find what was corrected
+further back. A correction in an older month can therefore take up to a week to
+show. To change that, give `load()` in `ingest/connector_tripletex.py`
+`recent_months` or `everything_every_days`.
+
+A script made by an older havn has its own copy of the connector's code. It works
+as before, fetches everything each time and gets no corrections from havn. Data >
+Data sources in the engineer view points it out, and "Regenerate" makes a new one.
+
 - The user who creates the token must see every voucher in Tripletex, payroll
   included. Tripletex leaves out what a user may not see without saying so,
   which would make totals too low, so havn checks this and refuses the token.
@@ -179,10 +190,15 @@ under a title, and it can be picked by hand.
   with leading zeros stay text.
 - `31.12.2026` and the other usual ways to write a date become `DATE`, or
   `TIMESTAMP` when there is a time of day.
-- A last row is left out when one of its cells is just "Sum", "Total" or "Totalt".
+- `7:30` in a column of hours is 7.5, and `1/7-26` is a date. The step says in how
+  many ways a column was written, and lists the cells it could not read.
+- A last row is left out when one of its cells is just "Sum", "Total" or "Totalt",
+  and so are title lines. The step says how many.
+- Names and birth numbers are covered until you press "Vis" / "Show". A column of
+  birth numbers is left out unless you choose "Tekst" / "Text" for it.
 
 A workbook with several sheets lists them, and the ones to load are ticked.
-Sheets with the same headers can become one table, with the name of the sheet in
+Sheets with the same headers, or nearly the same, can become one table, with the name of the sheet in
 a column of its own; otherwise each sheet is a table. The first rows of every
 table are shown before it is loaded, one after the other, or all are loaded
 after the first. Sheets without rows are named and left out.
@@ -196,13 +212,20 @@ script. With several sheets, each table has the name of its sheet at the end. Co
 one spreadsheet and builds what reads it again. Columns are matched by header,
 so they may move. A file that lacks a column something is built on is refused.
 
+"Se hva som kom inn" / "See what came in" on the sources page shows, for each
+table, the rows, the first and last date, and for a ledger the vouchers, debit
+and credit.
+
 The files are kept in `.havn/wizard/files/` in the project, under names the
 server makes. When a column holds customer names or organisation numbers and
 accounts are connected, the last step says how many of them the accounts know.
 That is counted on the server and not told to the language model.
 
 `.xlsx` files are read with Python's standard library, so formulas are read as
-the values Excel last saved. Merged cells have their value in the first cell.
+the values Excel last saved. A merged cell with a text or a date counts for every
+row it covers, as Excel shows it, and the preview says how many rows that is. A
+merged cell with a number stays on its first row, since it would be added up once
+for each.
 
 ## One connection per source
 
@@ -295,6 +318,13 @@ that "active customer" means the same in a new answer as it does elsewhere. A
 new answer reads an existing model but never changes it. It gets a metric of its
 own, with the same formula when it asks for the same number.
 
+When a number is built, havn looks for a silver or gold table that holds it
+already: the same rows, and the same or nearly the same values, whatever the
+columns are called. If there is one you are asked "Shall the answer be read from
+there?" With yes, the new model is only a view of the table that is there. With no,
+the answer keeps a table of its own. havn asks once per question, and does not
+ask about ready questions.
+
 ## The pages
 
 The front page asks "What do you want to know?" first. A typed question starts
@@ -312,10 +342,16 @@ An answer shows its figure, one or two sentences, the caveat if there is one,
 and the chart. One line then says what the checks were made against and how many
 agree. A check that failed or was not done is listed above that line, open. The
 passed checks, the table, and how the number is calculated (steps, assumptions,
-tables read) open on request. Under the table, "Download the numbers" saves it
-as a CSV file that Excel opens: with semicolons and decimal commas in Norwegian,
-commas and points in English, and without a column you may not see. A number in
-the table opens the rows behind it, and the browser's Back closes them again.
+tables read) open on request. Under the table, "Download as Excel" saves a
+workbook with numbers as numbers and dates as dates, a sum under what can be added
+up, and above it the title, the figure, the caveat and what it was checked against.
+"As CSV" gives the plain file, with semicolons and decimal commas in Norwegian and
+commas and points in English. Neither has a column you may not see. The rows behind
+a number can be saved in the same way. A table with groups, such as costs per
+account, can be shown with a sum for each group. A number in
+the table opens the rows behind it, and the browser's Back closes them again. The
+rows have the customer and the text of the voucher when the accounts have them, and
+for unpaid invoices how much is 1 to 30, 31 to 60, 61 to 90 and over 90 days late.
 
 The chart shows what was asked:
 
@@ -357,9 +393,21 @@ Before a new answer is calculated, a page says what it will contain. How it is
 calculated is folded for a ready question and open when a language model wrote
 it.
 
+Before there is an answer, the front page shows one number that needs no
+question: sales on the last day in the web shop, or in the last whole month of
+the books. "Follow this number" asks a question that keeps it, and "Take away"
+removes it for everybody. It is worked out while the page is read, with no
+language model, and nothing is saved.
+
 ## Change an answer
 
-The plan and the result each have "Change something". Say it in your own words:
+A question goes straight to its number. How it was calculated, what you answered
+along the way and which tables it reads are folded under it. The plan comes
+first only when the question uses columns that are hidden from people, or when an
+administrator has chosen "Before it is calculated" under "Our rules". Then nothing
+is calculated until you say so.
+
+The number stands beside "Change something". Say it in your own words:
 "per year instead", "without credit notes", "as a table". The language model
 gets the plan it is to change and is told to change only that, so what nobody
 asked about stays as it was. This goes for ready questions too. A change takes a
@@ -399,9 +447,10 @@ source.
 
 ## Appearance
 
-The simple view is light. "Dark" at the bottom of the front page changes that
-for this browser, and does not touch the theme of the engineer view. The link to
-the engineer view is in the same place. A shared report is always light.
+The simple view is light or dark as the device is. "Dark" and "Light" in the menu
+under your name change that for this browser, and do not touch the theme of the
+engineer view. The link to the engineer view is in the same menu and at the foot
+of the front page. A shared report is always light.
 
 ## Dashboards
 
@@ -410,21 +459,47 @@ puts it on the one there is, or asks which when there are several. The rest is
 done on the dashboard itself, after "Change": show a tile as a figure, a line,
 columns, bars, a pie or a table, or split by name over time, among the forms its
 answer can be drawn in. Choose whether it is per day, week, month, quarter or
-year and how many rows a table shows, make it narrow or wide, give it another name,
-remove it, and move it by dragging or with the arrow buttons. Bars, a pie and a
+year and how many rows a table shows, give it another name, remove it, and move it
+by dragging, with the arrow buttons or with "First". Bars, a pie and a
 table can be put in order: largest first, smallest first or by name.
 Press a mark in a chart to keep its label on the page: the name, the number in
 full and its share of the total. Press "Other" to see what is in it.
 Choose how many names a chart shows: as many as fit, any number, or all.
-"Customize" opens the rest: whether the names not shown are added together as
+"Customize" opens the rest: how wide the tile is (narrow, wide or the full page), how
+high its chart is, whether the names not shown are added together as
 "Other" or left out, the order, a colour for each name and for "Other", a box
-for writing the numbers in the chart, and smaller or larger text. Every change
-is saved as it is made. A form the numbers cannot take is drawn as the nearest one, and the
+for writing the numbers in the chart, smaller or larger text, and whether amounts
+are in whole kroner, with øre or in 1000 kroner. "A colour of
+your own" stands last in the list of colours, and those you have mixed can be
+chosen again for every chart on the dashboard. Every change
+is saved as it is made, and can be taken back: "Undo" at the bottom of the page,
+or Ctrl+Z, goes back through the last hundred things you did, and "Redo" or
+Ctrl+Shift+Z forward again. What somebody else has changed since stays. The steps
+are kept until havn is started again. A form the numbers cannot take is drawn as the nearest one, and the
 tile says why: a pie of numbers below zero stands as bars. A dashboard that
 starts empty stays open for the next answer until "Done".
 
+"Write a text" and "Add a picture" put a tile of your own among the answers. A
+picture is a PNG or a JPEG of at most 1 MB. The server keeps only what is drawn:
+where and when a photo was taken is removed.
+
+"Look" gives the whole dashboard one of six themes, a background colour and one of
+five fonts. The colour of the text is worked out from the background, so that it can
+always be read. On paper the background is white.
+
+"More" has what is done with the dashboard as a whole: print it or save it as a PDF,
+show it on the front page, copy it, or delete it. A deleted dashboard lies in the bin
+under the list of dashboards for 30 days, and comes back with its tiles, places and
+look. Links to it and reports made from it by themselves stay off. Before a dashboard is
+deleted you are asked whether the answers that are nowhere else shall go too; they lie
+in the bin with it. Before an answer is deleted the page says which dashboards and draft
+reports it is on, and offers to take the calculation, the tables and the scheduled update
+when nothing else in the project names them. Files you have edited are never taken.
+
 - **One period for the whole page**: the last 12 months, this year, last year,
   all, any year, quarter or month there is data for, or two dates of your own.
+  The last 12 months are whole ones. A line under the period says when the running
+  month is left out, and one press adds it. It is then said to be unfinished.
   An answer per month takes whole months, and the tile says which. Per quarter,
   the last 12 months are four quarters with the running one as the last. When
   that leaves out the first months of the period, the tile names them. A
@@ -434,17 +509,36 @@ starts empty stays open for the next answer until "Done".
   they stand now, and the tile says so. A tile counted per year says above its
   figure what it shows instead. A dashboard you have
   described opens with the period you wrote, or with this year when its numbers
-  are about this year. The period is each reader's own
-  choice and changes nothing for others.
+  are about this year. A period chosen after "Change" is the dashboard's own and is
+  what everybody meets. One chosen while reading is the reader's own and changes
+  nothing for others: the page says "Your choice" and takes them back with one press.
+- **A name with a time in it decides.** A card called "Result October 2026", also
+  when you gave it that name, stays in October and says that it does not follow
+  the period. A period that is not over says until which day it is counted.
+- **The figure is what was asked for.** A question about which one, such as the
+  best seller, has the name largest and its number beside it. With several
+  numbers, the largest one says which it is. A highest, lowest or average says so.
+- **What a number leaves out** stands in full on its tile.
+- **The currency** stands once, after the large figure, when the number is an amount
+  of money and the project or its accounts say which currency it is in. A count of
+  units, hours, days or invoices has none.
+- **The others.** Under a chart that shows the largest only, a line says how many
+  there are in all and what the others come to together.
+- **Losses are red** where the number is a result, a margin or sales against a
+  budget. A colour you have chosen for the chart stays.
+- **A missing budget is not 0.** It is empty in the chart, and the second number
+  on a tile covers the same months as the first. Where it cannot, the tile says
+  which months each is for.
 - **The numbers are the answers' own.** A tile reads the answer's table with the
   answer's metric, narrowed to the period, as the signed-in user. A total over
   several months is worked out from the rows, never by adding up the months, so
   a margin over a year is the year's margin.
 - **The change under a figure** compares whole months: a running month is left
-  out on both sides, and the tile says so.
-- **Checks and age** stand on every tile: that the figure was checked,
-  that it was not checked, that a check failed, when the data was last built,
-  and that the last refresh failed.
+  out on both sides, and the tile says so. A percentage changes by percentage
+  points.
+- **Checks and age** stand once under the dashboard when every figure was checked.
+  A tile says it itself when its figure was not checked, a check failed or the last
+  refresh failed.
 
 ### Make one for me
 
@@ -480,8 +574,8 @@ the new one is to stand there instead.
 
 "What do you want to change or add?" on a dashboard takes a sentence, such as
 "remove revenue, add wages per quarter and show the profit as a line". It can
-change how a tile is shown, its length of time, width, name and place, remove
-tiles, add new numbers, and change the name of the dashboard and the period it
+change how a tile is shown, its length of time, width, name and place, how its
+number is worked out, remove tiles, add new numbers, and change the name of the dashboard and the period it
 opens with. The field is there for those who may both change and build.
 
 You see each change before it is made, and how new numbers are calculated. A
@@ -525,6 +619,10 @@ question is suggested for other workspaces.
 
 ### Update the numbers
 
+When an answer has other numbers than the last time you looked, a line above it
+says how much and from when, and "See what" opens the lines that moved. It holds
+whatever changed them, and the line stays for a day.
+
 "Update the numbers" loads the sources behind the tiles and builds what is made
 from them, each job once. The page shows how many are done. A source that fails
 is named, and the others are loaded all the same.
@@ -552,18 +650,22 @@ chosen under "Another period" is asked for when it is chosen.
 
 ### On a big screen
 
-"Show on a big screen" fills the screen with the tiles and nothing else, six at
-a time at most. Arrow keys, space or a tap go to the next ones, `D` switches
+"Show on a big screen" fills the screen with the tiles and nothing else, laid out as on the page, two rows at
+a time at most and a row alone when it needs the height. Arrow keys, space or a tap go to the next ones, `D` switches
 between light and dark, and Escape ends it. "Turn pages automatically" goes to
 the next tiles every 20 seconds, for a screen on a wall, and is remembered in
 that browser. The numbers are read again every five minutes.
 
 ### On the front page
 
-"Show on the front page", under "Change", puts a dashboard there for everyone in
-the workspace. Until someone has chosen, it is the first one made that has an
-answer on it. It has the same period control and the same widths as on its own
+"Show to everybody on the front page", under "More", puts a dashboard there for
+everyone in the workspace, and "Take off the front page" gives back what was there
+before. When the front page has answers and no dashboard, a new one waits until
+somebody puts it there. Otherwise the first one made is shown. It has the same period control and the same widths as on its own
 page, and the answers that are not on it are listed below.
+
+"Show to everybody on the front page for a while", under "More", gives it the front page between two
+dates, a season or a campaign. After the last day the usual one is back.
 
 ### In the engineer view
 
@@ -599,6 +701,12 @@ What is changed there shows here the next time the page is loaded:
   and a widget wider than half the grid is a wide tile. Exact places and heights
   are not kept here, since this page has its own grid and fits a phone.
 
+The other way, a page somebody has laid out in the engineer view keeps its places
+there. When a tile is moved, or made narrow or wide here, this page gets an
+arrangement of its own from then on. What the tiles are, their names, colours and
+numbers stay the same in both. "Use the places from the engineer view" under
+"Change" gives the arrangement here up again.
+
 What stays in the engineer view: the filter bar, cross-filtering, dividers,
 the canvas colour, and pages as tabs. A widget with SQL of its own
 that uses a parameter is shown with the parameter's default. Without a period
@@ -621,7 +729,8 @@ column it does not follow the period chosen here, and the tile says so.
 | Preview or run an export | `execute` |
 | Look at or download the files of the last run | `execute`, and no mask or row policy applies to you |
 | Make, change, schedule or remove an export | `write`, `execute` |
-| Connect or disconnect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
+| Upload a spreadsheet, and replace or disconnect one you uploaded | `write`, `execute` |
+| Connect or disconnect any other source | `write`, `execute`, `manage_secrets`, `manage_users` |
 | Change what the language model may see | `manage_users` |
 
 Answers and the rows behind them are read as the signed-in user, so masking and
@@ -629,21 +738,79 @@ row policies apply here as they do everywhere else. The checks add up every
 row, so someone a policy limits on a table behind the answer sees which checks
 there are and how they went, without the figures.
 
+Someone who may ask questions but not connect sources sees "Noe annet" /
+"Something else" beside the spreadsheet. What they write there is a request,
+kept in `.havn/wizard/asked.json` and shown to administrators on the front page
+until one of them removes it. The connection of a spreadsheet keeps who uploaded
+it, in `added_by`.
+
+### What happens to the data
+
+"Hva skjer med dataene?" / "What happens to the data?" under Settings and Sources
+says where the data is, who sees it, which language model is used and what it
+gets, and how the data is deleted. The same text can be opened under the file
+before it is uploaded, and under the choice of columns.
+
 ### Settings, and inviting people
 
-"Innstillinger" / "Settings" at the foot of the page has the language, which
-follows the browser and not the workspace, a form to change your own
-password, and "Sign out" where people sign in. For an admin it also has:
+"Innstillinger" / "Settings", in the menu under your name and at the foot of the
+front page, has the language, which follows the browser and not the workspace,
+light or dark, the size of the text and a form to change your own password.
+"Sign out" is in the menu. For an admin the page also has:
 
 - the people who can log in, and a form to invite one: see answers, also ask
   questions, or also connect sources, and whether the engineer view is closed to
   them. These are the roles viewer, editor and admin and the attribute
-  `simple_only`. havn makes the password and shows it once.
+  `simple_only`. havn makes the password and shows it once. "Gi nytt passord" /
+  "Give a new password" beside a person makes a link for somebody who has
+  forgotten theirs. It works once, for 24 hours.
+- the company's logo, a PNG or a JPEG of at most 1 MB. It is kept as
+  `simple/logo.png` or `simple/logo.jpg` and shown on dashboards, reports, PDFs
+  and shared links.
 - which language model is used, and its tokens this month against
   `monthly_token_cap`.
 
 On a server without `--auth` there is nobody to invite, and the page says so.
 Changing or removing a person is done in the engineer view.
+
+### Put a figure together yourself
+
+"Sett sammen et tall selv" / "Put a figure together yourself" makes an answer
+without the language model: choose a number, what it is split by, the period and
+which names to keep. The list has the numbers of earlier answers. "Flere felt" /
+"More fields" adds the amounts and the number of rows of each table in the
+connected sources, with the columns of the tables they point to, such as the name
+of an account. When such a figure is saved, havn writes the table with those
+columns as a view, `transform/silver/<table>_fields.sql`, and the number as a
+metric in `metrics/`.
+
+### Our rules
+
+"Våre regler" / "Our rules" is behind the settings. Anyone may read it, and
+whoever may change answers may change it:
+
+- **Words.** What a word means in the company, such as "Overdue: not paid 14 days
+  after the due date". The language model gets the words with every question, and
+  says in the answer which rule it followed. A ready question that a word is
+  about is planned anew. Answers that are saved are not changed.
+- **Account groups.** A name and the accounts it holds, `5000-5999, 7100`. An
+  account can be in one group. The accounts of the books are listed by name
+  under each group, and so are the ones in no group.
+- **The first day of the week.** Numbers per week and weekdays in charts follow
+  it. An answer that adds up weeks inside its own calculation does not, and is
+  listed there.
+- **Locked months.** The figures up to and including the chosen month stand still
+  in answers, dashboards and reports. The rows those months have in the models
+  behind the saved answers are copied to `_havn`, and masks and row policies
+  hold for the copy. When something is posted there later, the answer says what
+  the number would have been. An answer without months, such as who owes now, is
+  not locked, and neither are tiles written in SQL. Unlock to let the figures
+  follow the books again. If somebody is to be deleted from the data, unlock and
+  lock again, or the copy still has them.
+
+An administrator also chooses there the smallest group that is shown, and
+whether every plan is shown before it is calculated. Words and groups are in
+`simple/rules.yml`, the week, the group and the plan in `simple/settings.yml`.
 
 ### Keep a user in the simple view
 
@@ -685,18 +852,31 @@ in. Things to know:
 
 ## How an answer is checked
 
+To calculate and check a number, havn writes its models and metrics in the
+project and builds their tables. They are a draft until somebody keeps the
+answer: a question that is dropped has its files and tables removed, and one
+nobody came back to is removed after 14 days. The files stand beside their
+tables all the time, because the masks on a table follow from its model. The
+last step says how many files were written, for those who may open them.
+
 An answer is shown only after these checks have run on the real tables:
 
 1. **It has rows.** The answer query returns at least one, and no number is
    empty on every one of them.
-2. **Each sum matches the rows behind it.** The 5 largest rows and 20 more are
-   recomputed from the underlying records. The tolerance is 0.005. A share or
+2. **The numbers match the rows behind them.** The 5 largest rows, 20 more and
+   then the rest are recomputed from the underlying records, for up to two
+   seconds. The check says how many it came to. The tolerance is 0.005. A share or
    a margin is recomputed as one sum divided by another over the same records.
    A figure that cannot be rebuilt from single rows, such as a median, is
    marked "not checked row by row".
 3. **The total matches a control.** A control reads one source table, with no
    join, so it cannot share a faulty join with the models. For revenue it is
-   the ledger's revenue accounts.
+   the ledger's revenue accounts. When the source has a date, each month, week
+   or quarter is compared too, and the check speaks of the one on the page:
+   "Oktober 2026: begge gir −68 698,16". If a few of them differ while the total
+   agrees, something has another date in one of the two, and the check is a
+   warning that names the largest. If the control cannot be divided by date, the
+   check says that the periods were checked together.
 4. **The number is possible.** A plan may state limits: a number of days is
    never below 0, a share of a whole is between 0 and 100. When the number as a
    whole or more than half of the rows are outside them, the data usually lacks
@@ -710,6 +890,34 @@ An answer is shown only after these checks have run on the real tables:
    goods give a gross margin of 100 percent every month, and every other check
    agrees. Such a number is not shown as an answer. A part that is 0 in some
    periods is ordinary. This check is listed only when it finds something.
+
+Two more are listed only when they find something: that a year was written into
+one part of the calculation, so that the number will stop being right at New
+Year, and that a bill was counted as overdue on the day it is due.
+
+The checks say whether the numbers are worked out right from what was entered.
+They cannot say whether what was entered is right, and the list ends by saying so.
+
+### One name, several numbers
+
+Every answer has models of its own, so sales from a shop and sales in the books
+can both be called sales. havn matches the usual names in Norwegian and English
+(sales, gross margin, cost of goods, gross profit, wages, result, outstanding,
+overdue, costs, customers), reads the source and the accounts of each number from
+its SQL, and reads the numbers for the same dates. No language model takes part.
+
+- A dashboard and the front page have one line under the figures when a name
+  stands for more than one number, with the numbers and the difference in it.
+  A tile that is about a time of its own decides the dates.
+- Somebody who changes an answer sees the line on the result, and can take the
+  same change to the other answer.
+- A meeting report says it in the later of the two sections.
+- The page of an answer has it under "How it was calculated".
+
+An answer also keeps a digest of each of its models from when its words were
+written (`written_for` in the answer file). When a model calculates something
+else later, "How it was calculated" says so, names the accounts that count now,
+and offers to write the words, the checks and the rows behind again.
 
 ### When the data cannot answer
 
@@ -816,6 +1024,37 @@ page says so. All of it is computed by the server, from the same query as the
 answer, and again after every refresh. The model may write about it afterwards;
 see [the text about an answer](#the-text-about-an-answer).
 
+### What the company loses money on
+
+A question about what loses money, what to stop selling, or whether to drop one
+product, counts what disappears with it: sales less the purchase price, and less
+the freight when the tables have it. The page answers in words worked out from
+the numbers: whether anything loses money, what dropping it saves, and what it
+carries of shared costs such as wages and rent, which stay. A product that loses
+money only because of its part of the rent is said to do so on paper. The same
+goes for customers and departments. Freight on an order with several products is
+divided by their share of its sales, unless you ask for weight or number of
+pieces.
+
+Shared costs are divided one way, so that two questions never give two losses:
+
+> a product's part = the shared costs of the month x what it sold that month /
+> all income in the books that month (accounts 3000 to 3999)
+
+added up over the months. What is sold outside the web shop carries its own part,
+so the products in it do not carry all of the costs, and a line under the answer
+says how much they carry. The costs are those the question names, where wages are
+accounts 5000 to 5499 and rent 6300 to 6319, or a group of accounts from the
+company's own rules with that name. When it names none they are accounts 5000 to
+7999, without those for freight when the products have carried their freight
+already. The server works out every part again from the books, product by product
+and month by month, and sends a plan that does not agree back to be put right.
+
+To divide them another way, press "Something is wrong" and say how. The way is kept with
+the company's own rules under "Division of shared costs" when the answer is
+saved, and holds for later questions. Take it away there, or ask for a division
+by sales, to go back. A company without the books in havn gets no shared costs.
+
 ### What differs from the question
 
 When the data cannot give what was asked, the plan says so in one or two
@@ -828,11 +1067,16 @@ to it.
 
 "Check again" on an answer runs the same checks on the tables as they are now.
 
+When somebody changes a model or a metric behind an answer, its checks hold the
+new calculation against the old one. A check that no longer agrees is then a
+warning, and the first line says why. "Skriv dem på nytt" / "Write them again" on
+the answer writes the text, the checks and the rows for the new calculation.
+
 ## Meeting reports
 
 A meeting report puts several answers together for one closed period, for
 example when an accountant goes through the month with a client. Open
-**Meeting reports** from the front page.
+**Reports** at the top of any page.
 
 **Describe it.** Write what the report is to be about, for example "board report
 on profitability for the third quarter". The language model suggests the period,
@@ -857,14 +1101,22 @@ each answer shows:
 - a chart of up to 24 months with the period in colour, drawn as on the answer's
   own page, and ten rows, or as many as the question named, when the answer is
   split by something;
-- how the figure was checked, or that it was not. The checks cover the whole
-  answer and not only the period.
+- how the figure was checked, or that it was not, for the period of the report
+  where the control can be divided by date.
 
 An answer without time in it, such as what is outstanding, is shown as it
 stands, with the day it is about. For what is overdue that is the last date in the
 data it is measured to, such as the latest invoice date. When the answer has no such
 date, it is the day the data was loaded, and a draft names no day. An answer whose table has one row
 per quarter has no figure for a single month, and the report says so.
+
+**Or start from a dashboard.** "Lag en møterapport" / "Make a meeting report" under
+"Mer" / "More" on a dashboard takes its answers, their order and its period. A
+chart made in the engineer view comes along, marked as not checked.
+
+**Shape it.** "Tilpass" / "Customize" under each part of a draft has the heading,
+the explanation, the chart, the table, a comment for each line, the checks and
+whether the part starts on a new page. An answer with a budget is compared with it.
 
 **Write on it.** There is a summary at the top and a comment for each answer.
 Both are plain text and are saved as you type.
@@ -902,21 +1154,17 @@ A signed-in reader a policy limits does not see the sections it concerns in a
 report someone else prepared, nor a summary drafted from them, and cannot share
 that report.
 
-**Share it.** A link opens the prepared report without a login, for 7, 30 or 90
-days. It shows the frozen report and runs no query. Only a hash of the key is
-stored, so copy the link when it is made. A link can be withdrawn at any time,
-and the report lists every link with how many times it was opened. A name from a
-column that has a mask, or is hidden from the language model, is masked for
-whoever has a link, in the tables and in what is written. A chart with one bar or
-line per name is left out, and the table is shown instead.
-`sharing.public_links: false` in `project.yml` turns these links off together
-with public dashboards, and `sharing.max_public_link_days` caps how long they
-last. Set `reports.base_url` when havn is behind another address than the one
-you use yourself.
+**Share it.** "Lag en lenke" / "Make a link" opens the page described under
+[Links](#links-for-people-without-a-login). A link opens the prepared report
+without a login, for 7, 30 or 90 days, and the report lists the links that work.
+
+**Download as Excel** gives a sheet with the overview and one for each part.
+**Earlier versions** at the bottom opens the report as it was each time it was
+prepared.
 
 **Print or save as PDF** opens the browser's print dialog. The page is laid out
-for A4, in light colours and without buttons. Chromium browsers add page
-numbers. havn itself does not write the PDF.
+for A4, in light colours and without buttons, with company, title and period on
+every page. Chromium browsers add page numbers. havn itself does not write the PDF.
 
 **Have it made automatically.** Under a report, choose a day of the month and a
 time. havn then loads the sources, builds the models and puts a draft for the
@@ -932,6 +1180,30 @@ until you ask for them. This is a job in
 Reports, comments and link hashes are in the warehouse (`_havn.meeting_reports`,
 `_havn.meeting_report_links`, `_havn.meeting_schedules`), not in project files,
 because they hold the company's figures. They are in `havn backup`.
+
+## Links for people without a login
+
+"Del" / "Share" stands beside an answer, a dashboard and a prepared report. It
+shows first what the reader will get. Names that the language model may not see
+stand as stars there, and the sender can choose to show them. A column that is
+hidden from people is stars in every link. What a person has written is never
+changed: when it holds a hidden name, the sender is told before the link is made.
+
+The link comes with a QR code and, on a phone, the phone's own way to send it.
+It lasts 30 days, or 7 or 90. Only a hash of the key is stored, so it is shown
+once. "Lenker som er sendt" / "Links that are out" under Settings lists every
+link that works, with how many times it was opened and a button to withdraw it.
+
+Links to answers and dashboards need `manage_users`, like other public links.
+Those who may change the dashboard but not make a link can ask for one, and the
+administrators get the request on the front page. Links to reports need `write`.
+`sharing.public_links: false` in `project.yml` turns all of them off, and
+`sharing.max_public_link_days` caps how long they last. A link to a report shows
+the prepared report; one to an answer or a dashboard follows the numbers. Links
+to reports made before this change mask names in what is written too.
+
+"Mer" / "More" has "Skriv ut eller lagre som PDF" / "Print or save as PDF". A
+dashboard is printed on its side, without buttons and with no tile cut in two.
 
 ## Exports
 
@@ -979,11 +1251,13 @@ the front page opens a page with one button for Power BI, one for each table in
 Tableau, and the address Excel needs. Each tool asks for the person's havn user
 name and password and shows what that person may see: a column hidden from them
 here is hidden there too, and nothing can be changed from the tool. The finished
-models stand first, with the description each model has.
+models stand first, by the names of the answers that show them, else with the
+description the model has. "Se hva du får" / "See what you get" lists all of it
+before anybody connects.
 
 Power BI and Tableau need the PostgreSQL endpoint, which the administrator
-turns on with `havn serve --pg-port`; the page says so when it is off. Excel
-works without it. [Power BI, Tableau and Excel](bi-tools.md) has the details.
+turns on. While it is off the page and the link to it are about Excel alone,
+which works without it. On a phone the page says that this is done on a computer. [Power BI, Tableau and Excel](bi-tools.md) has the details.
 
 ## The language model
 
@@ -1020,6 +1294,8 @@ ai:
   wizard:
     router_model: claude-haiku-5-5
     builder_model: claude-opus-5-5
+    router_effort: low      # how long the model thinks: low, medium, high, xhigh or max
+    builder_effort: low
     router_timeout: 60
     builder_timeout: 300
     builder_max_tokens: 12000
@@ -1037,6 +1313,12 @@ not change that, and Claude Code is started without it: a key is used only with
 view says so. It does not go on to another vendor's tool; name one with
 `provider: codex` or `provider: gemini`, and the models with `router_model` and
 `builder_model`.
+
+`router_effort` and `builder_effort` say how long Claude Code lets the model think
+before it answers. Both are `low`: every plan is checked against the data
+whatever the level is, and a higher one mostly makes people wait. A plan that has
+failed twice gets its last try at `medium` or more. The settings are only for
+Claude Code, and `havn ask` and the agent in the sidebar do not read them.
 
 `monthly_token_cap` counts the wizard's input and output tokens over the
 calendar month. At the cap, typed questions stop working until the next month;
@@ -1081,7 +1363,8 @@ sentences that answer the question it was made for. They stand under the number,
 marked with who wrote them and when.
 
 havn does the arithmetic. It sends a list of figures: the number, the change from
-the period before and the year before, the year so far against the same months last
+the period before and the year before, the customers, products or accounts that
+moved it most, how many periods in a row went the same way, the year so far against the same months last
 year, the largest rows and their shares, what moved most, and for a "why did it
 change" question what each part did to the change. Each figure has an id, what it
 is, whom it is about, its period and its kind (money, percent, points, count or
@@ -1190,7 +1473,12 @@ The rules behind that:
 - After a source is loaded, the user sees every column with a suggestion, and
   decides. Columns that look like personal data are suggested hidden: names,
   contact details, addresses, national identity numbers, bank accounts, pay, and
-  free text. In a table with an employee, so are absence and health. The suggestion is made by plain code on the server.
+  free text. In a table with an employee, so are absence and health, and in a
+  table that names persons in another way, absence and illness. A column with
+  nearly the same name as a hidden one on another sheet of the file is
+  suggested hidden too, and so is one that got a new name in the next file. The
+  suggestion is made by plain code on the server. It is a guess, and the page
+  says so.
 - `name` on a customer table is suggested hidden, because a customer can be a
   person. `name` on a table of products, accounts or organisations is not.
 - A model's column follows the columns it is made of, by
@@ -1208,8 +1496,48 @@ The rules behind that:
   tokens, and which visible columns had values in it. The prompt itself is
   stored only as a hash.
 
-Hidden columns are still loaded, and can be used in an answer. Each source's
-choices can be changed later under **Data sources**.
+Hidden columns are still loaded. Each source's choices can be changed later
+under **Data sources**.
+
+### Who sees a hidden column
+
+Turning a column off hides it from the language model. The column page also says
+of each hidden column whether people see it in the simple view:
+
+- **Not shown to anyone.** On answers, the rows behind them, dashboards, reports
+  and exports its text stands as stars and its numbers as nothing, for
+  administrators too, and in links whoever they are read as. Different values get
+  different stars, `*** 3f9a1c2e`, so a count of people and a sum per person stay
+  right without naming anybody. The stars change when havn restarts.
+- **People see it.** Only the language model does not.
+
+havn suggests that people see the names, contact details and free text of
+customers and vouchers, because a list of who has not paid is of no use without
+them. Everything in a table about persons is suggested shown to nobody: one with
+employees, pay, absence, health or birth numbers. So is a column a person hides
+without a suggestion. Choices from before this follow the same rule.
+
+- The plan of a question that uses columns nobody sees says so first, and names them.
+- On an answer with such columns an administrator can press **Show hidden
+  values**. It lasts until they leave the page, is never in the file they
+  download, and is written in the audit log as `hidden_values_shown`.
+- The language model is told that nobody will see the column, and plans around it.
+- An administrator still sees everything in the engineer view.
+
+### Groups of too few people
+
+When an answer rests on a table about persons with a column nobody sees, the
+number of a group of fewer than five people is not shown: "Too few to show". If
+the total would still tell it, the next smallest group is left out too. It holds
+on answers, dashboards, reports and in the files made from them, and the rows
+behind such a number are not opened.
+
+havn counts people by the hidden column that says who somebody is, in the table
+the rows behind a number come from. If there is no such column there, it counts
+the rows. Answers about customers and other things are not affected.
+
+An administrator changes the number under **Our rules**. It is `smallest_group`
+in `simple/settings.yml`, and 0 shows every group.
 
 ### A hidden column is masked in the engineer view
 
@@ -1217,9 +1545,7 @@ Turning a column off also makes a [masking policy](masking.md) for it. It is on
 the **Masking** page like any other, where it says "Set in the simple view", and
 it follows the column into the models made from it.
 
-- In the simple view, people still see the values, and answers are calculated
-  from them. The choice is about the language model.
-- Everywhere else the column is masked for people as havn does by default:
+- Outside the simple view the column is masked for people as havn does by default:
   administrators see it and others do not. That goes for queries, the table
   browser, dashboards, links, exports, the API and links to meeting reports.
   Change the roles or the method on the Masking page. On a server without

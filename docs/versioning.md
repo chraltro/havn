@@ -15,7 +15,7 @@ Snapshot models (`@config materialized=snapshot`) are something else: they keep 
 
 ## Rewind
 
-When a model has been built, havn writes its data to a Parquet file in `.havn/snapshots/`. If the data is the same as last time, no new file is written. This happens for builds with `havn transform`, builds and pipelines started in the web UI, streams, and builds by an agent through MCP. Jobs do not record it.
+When a model has been built, havn writes its data to a Parquet file in `.havn/snapshots/`. If the data is the same as last time, no new file is written. This happens for every run that builds models: `havn transform`, the web UI, streams, jobs (also at night), the file watcher, a branch build, a deploy to the project's own warehouse, and an agent through MCP. [Live models](live-models.md) are not recorded, since they change all the time. Nor are tables an ingest script loads: go back to a [backup](#backups) for those.
 
 ### In the Web UI
 
@@ -27,7 +27,7 @@ A model that is a view holds no data of its own. Restoring it puts the rows from
 
 havn 0.5.0 and earlier did not compare every column before it recorded a build as unchanged. Such a run cannot be restored or sampled. The message names the run whose data was kept, and that run can be restored.
 
-A restore does not change the SQL file. The next build of the model replaces the restored data, so correct the model as well.
+A restore does not change the SQL file, so the next build would give the same rows as before. The table is therefore **held**: jobs, runs and forced builds leave it as it is, and build what reads from it. Correct the model, and press **Release** on Home or in the DAG, or run `havn release gold.orders`. The next build then writes the table. Untick **Keep it like this until I release it** (`--no-hold`) to restore only until the next build. The question before a restore names the job that builds the model next.
 
 ### On the Command Line
 
@@ -38,7 +38,7 @@ havn rewind sample --run <run_id> --model gold.orders  # some rows from it
 havn rewind gc                                         # delete expired files now
 ```
 
-`havn restore gold.orders --run <run_id>` puts the rows back. The web UI and the API can do the same.
+`havn restore gold.orders --run <run_id>` puts the rows back and holds the table. The web UI and the API can do the same.
 
 ### Settings
 
@@ -157,11 +157,24 @@ havn backup-verify <path>
 havn backup-restore <path>     # stop havn serve first
 ```
 
-Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts, for example `_backups/warehouse-20250115_060000_000000.duckdb`. With `havn serve` running, the server takes the backup; see the [CLI Reference](cli-reference.md#havn-backup). The SHA-256 sum of each is in `_backups/manifest.json`. `havn backup-restore` checks the file before it replaces the warehouse. The **Home** page shows when the last backup was made.
+Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts, for example `_backups/warehouse-20250115_060000_000000.duckdb`. With `havn serve` running, the server takes the backup; see the [CLI Reference](cli-reference.md#havn-backup). The SHA-256 sum of each is in `_backups/manifest.json`. `havn backup-restore` checks the file before it replaces the warehouse. The **Home** page shows when the last backup was made, and has a button to take one now. So has **Settings > Backups**, with the list of them.
 
-Backups are not made on a schedule by havn itself. Use the scheduler of the operating system, and copy the files to another machine: a backup on the same disk goes when the disk goes.
+### Every night
 
-The endpoints are `GET /api/backups`, `POST /api/backup`, `POST /api/backup/verify`, `POST /api/backup/restore` and `POST /api/backup/cleanup`.
+`havn serve` takes a backup every night at 03:30 and keeps the last seven. It needs no scheduler. A night the server was off is made up for ten minutes after it starts. Backups you take yourself are never removed by it. An administrator changes this under **Settings > Backups**, or in `project.yml`:
+
+```yaml
+backup:
+  nightly: true
+  at: "03:30"      # in scheduler.timezone, else the server's time
+  keep: 7
+```
+
+Before it copies, havn checks that the disk has room for the copy and as much again (at least 500 MB). If not, it skips the night, removes nothing, says so on **Home** and in Settings, and tries again every half hour.
+
+Copy the files to another machine as well: a backup on the same disk goes when the disk goes.
+
+The endpoints are `GET /api/backups`, `GET` and `PUT /api/backup/nightly`, `POST /api/backup`, `POST /api/backup/verify`, `POST /api/backup/restore` and `POST /api/backup/cleanup`.
 
 ## Related Pages
 

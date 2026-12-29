@@ -10,7 +10,7 @@ import ReviewsPanel from "./ReviewsPanel";
  * Matches the Observe -> Quality sub-tab pattern so users have one consistent
  * place for everything git/PR-related.
  */
-export default function GitReviewsPanel({ showConfirm }) {
+export default function GitReviewsPanel({ showConfirm, onNavigate }) {
   const [sub, setSub] = useState("status");
   // navigateToTab("Git:Reviews") (e.g. Ship's "New change") opens a sub-tab.
   useEffect(() => {
@@ -42,7 +42,7 @@ export default function GitReviewsPanel({ showConfirm }) {
       </div>
       <div style={styles.content}>
         {sub === "status" && <GitPanel showConfirm={showConfirm} />}
-        {sub === "reviews" && <ReviewsPanel showConfirm={showConfirm} />}
+        {sub === "reviews" && <ReviewsPanel onNavigate={onNavigate} />}
       </div>
     </div>
   );

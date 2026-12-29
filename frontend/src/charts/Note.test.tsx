@@ -16,6 +16,12 @@ describe("a note", () => {
     expect(note.textContent).not.toMatch(/[#*`]/);
   });
 
+  it("is written in the size, the place and the colour it was given", () => {
+    const { container } = render(<Note text="Goals" look={{ noteSize: "huge", noteAlign: "center", noteColor: "#e4572e" }} />);
+    expect(container.firstElementChild).toHaveStyle({ fontSize: "2.3em", textAlign: "center", color: "#e4572e" });
+    expect(render(<Note text="Goals" look={{ noteSize: "x", noteAlign: "url(x)" }} />).container.firstElementChild!.getAttribute("style")).toBeFalsy();
+  });
+
   it("leaves text alone that only looks like it, and leads to no script", () => {
     expect(html("2 * 3 * 4 = 24").textContent).toBe("2 * 3 * 4 = 24");
     expect(html("[click](javascript:alert(1))").querySelector("a")).toBeNull();

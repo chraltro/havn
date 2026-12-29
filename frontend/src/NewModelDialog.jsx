@@ -34,17 +34,17 @@ export default function NewModelDialog({ onClose, onCreated }) {
         const result = await api.createModel(name, schema, materialized, "", language);
         if (onCreated) onCreated(result);
       } else if (type === "notebook") {
-        const result = await api.createNotebook(name, name);
-        if (onCreated) onCreated(result);
+        await api.createNotebook(name, name);
+        if (onCreated) onCreated({ path: `notebooks/${name}.dpnb` });
       } else if (type === "ingest") {
         const path = `ingest/${name}.py`;
         const content = `"""Ingest script: ${name}."""\n\nimport duckdb\n\ndb.execute("CREATE SCHEMA IF NOT EXISTS landing")\n# Add your ingest logic here\nprint("Done")\n`;
-        await api.saveFile(path, content);
+        await api.saveFile(path, content, { createOnly: true });
         if (onCreated) onCreated({ path });
       }
       onClose();
     } catch (e) {
-      setError(e.message);
+      setError(e.conflict ? `ingest/${name}.py is there already. Choose another name.` : e.message);
     } finally {
       setCreating(false);
     }

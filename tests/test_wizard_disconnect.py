@@ -305,3 +305,31 @@ def test_every_library_pack_is_known_as_the_wizards(project):  # noqa: F811
     known = _wizard_texts(project)
     for src in library.sources().values():
         assert all(digest(f["content"]) in known[f["path"]] for f in src.pack_files)
+
+
+def test_an_answer_goes_with_all_that_only_it_uses(project, provider):  # noqa: F811
+    with client_for(project) as c:
+        connect_sample(c)
+        slug, other = ready_answer(c), ready_answer(c, "outstanding_per_customer")
+        uses = c.get(f"/api/simple/answers/{slug}/uses").json()
+        assert uses["dashboards"] == [] and uses["tables"] == ["gold.revenue_by_month", "silver.sales_invoices"], uses
+        files = {p for p in files_of(project) if "revenue_by_month" in p or "monthly_revenue" in p}
+        assert files
+        assert c.delete(f"/api/simple/answers/{slug}?all=true").status_code == 200
+        left = files_of(project)
+        assert not files & set(left) and "revenue_by_month" not in relations("gold")
+        # The source is still loaded, and what the other answer reads is still built.
+        jobs = b"".join(v for p, v in left.items() if p.startswith("orchestration/"))
+        assert b"ingest/" in jobs and b"gold.revenue_by_month" not in jobs and b"gold.outstanding" in jobs
+        assert c.get(f"/api/simple/answers/{other}?locale=en").json()["headline"]["value"]
+
+
+def test_a_table_somebody_else_reads_stays_with_its_file(project, provider):  # noqa: F811
+    with client_for(project) as c:
+        connect_sample(c)
+        slug = ready_answer(c)
+        (project / "notebooks").mkdir(exist_ok=True)
+        (project / "notebooks" / "mine.dpnb").write_text('{"cells": ["SELECT * FROM gold.revenue_by_month"]}')
+        assert c.get(f"/api/simple/answers/{slug}/uses").json()["tables"] == []
+        assert c.delete(f"/api/simple/answers/{slug}?all=true").status_code == 200
+        assert "revenue_by_month" in relations("gold") and (project / "transform/gold/revenue_by_month.sql").is_file()

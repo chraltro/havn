@@ -22,7 +22,8 @@ from typing import Any
 
 import duckdb
 
-from havn.engine.governed_query import QueryIdentity, run_governed_query
+from havn.clock import stamp
+from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
 
 logger = logging.getLogger("havn.engine.dashboards.queries")
 
@@ -283,6 +284,7 @@ def build_widget_sql(
     filters: dict | None,
     parameters: dict | None,
     filter_types: dict[str, str] | None = None,
+    around: frozenset[str] = frozenset(),
 ) -> tuple[str, dict]:
     """Return ``(sql, params)`` for a widget's saved SQL with filters applied.
 
@@ -292,6 +294,8 @@ def build_widget_sql(
       before any GROUP BY there), or on a wrapping ``SELECT *`` when the
       query is not a plain SELECT. Columns must be identifiers; values are
       bound, never spliced.
+    * A filter in ``around`` is on a column the query itself makes, so it goes
+      on a ``SELECT *`` around the whole query.
 
     Filters whose column is not an identifier are skipped. Values are
     validated against ``filter_types`` (declared on the dashboard) or, when
@@ -318,6 +322,7 @@ def build_widget_sql(
         logger.debug("Dashboard query had unresolved parameters: %s", unresolved)
 
     conditions: list[str] = []
+    outside: list[str] = []
     for idx, (col, raw_value) in enumerate(filters.items()):
         if not isinstance(col, str) or not _IDENT_RE.match(col):
             continue
@@ -327,23 +332,63 @@ def build_widget_sql(
             continue
         cond = _filter_condition(col, ftype, value, idx, params)
         if cond:
-            conditions.append(cond)
+            (outside if col in around else conditions).append(cond)
 
-    if not conditions:
-        return base, params
+    if conditions:
+        base = _where(base, conditions)
+    if outside:
+        # Trailing newline so a final `-- comment` cannot swallow the wrapper.
+        base = f"SELECT * FROM ({base}\n) AS _made WHERE {_all(outside)}"
+    return base, params
 
-    predicate = " AND ".join(f"({c})" for c in conditions)
+
+def _all(conditions: list[str]) -> str:
+    return " AND ".join(f"({c})" for c in conditions)
+
+
+def _where(base: str, conditions: list[str]) -> str:
+    """``base`` with ``conditions`` on its outermost SELECT."""
+    predicate = _all(conditions)
     try:
         import sqlglot
         from sqlglot import exp
 
         parsed = sqlglot.parse_one(base, read="duckdb")
         if isinstance(parsed, exp.Select):
-            return parsed.where(predicate, dialect="duckdb", copy=True).sql(dialect="duckdb"), params
+            return parsed.where(predicate, dialect="duckdb", copy=True).sql(dialect="duckdb")
     except Exception:
         logger.debug("Could not parse widget SQL for filter injection; wrapping", exc_info=True)
-    # Trailing newline so a final `-- comment` cannot swallow the wrapper.
-    return f"SELECT * FROM ({base}\n) AS _w WHERE {predicate}", params
+    return f"SELECT * FROM ({base}\n) AS _w WHERE {predicate}"
+
+
+def where_filters_fit(
+    conn: duckdb.DuckDBPyConnection,
+    sql: str,
+    identity: QueryIdentity,
+    filters: dict,
+    parameters: dict | None = None,
+    filter_types: dict[str, str] | None = None,
+) -> tuple[frozenset[str], list[str]]:
+    """``(around, left)``: the filters that only fit around the query, and those that do not fit at all.
+
+    The query is described with each filter, as it would run for ``identity``, and is not run.
+    Raises :class:`GovernedQueryError` for a filter that is refused.
+    """
+    around, left = set(), []
+    for column, value in filters.items():
+        for wrapped in (frozenset(), frozenset({column})):
+            final, params = build_widget_sql(sql, {column: value}, parameters, filter_types, wrapped)
+            try:
+                describe_governed_query(conn, final, identity, params=params or None)
+            except GovernedQueryError as e:
+                if e.status_code != 400:
+                    raise  # a column this person may not search in is refused, and not passed over
+                continue
+            around |= wrapped
+            break
+        else:
+            left.append(column)
+    return frozenset(around), left
 
 
 @lru_cache(maxsize=512)
@@ -376,6 +421,7 @@ def run_widget_query(
     filter_types: dict[str, str] | None = None,
     timeout_s: float | None = None,
     row_cap: int = WIDGET_ROW_CAP,
+    around: frozenset[str] = frozenset(),
 ) -> dict:
     """Run one widget's saved SQL through the governed read path.
 
@@ -386,7 +432,7 @@ def run_widget_query(
     """
     if not sql or not sql.strip():
         return {"columns": [], "column_types": [], "rows": [], "row_count": 0, "truncated": False}
-    final_sql, params = build_widget_sql(sql, filters, parameters, filter_types)
+    final_sql, params = build_widget_sql(sql, filters, parameters, filter_types, around)
     result = run_governed_query(
         conn,
         final_sql,
@@ -404,6 +450,7 @@ def run_widget_query(
         "row_count": result["row_count"],
         "truncated": result["truncated"],
         "adds": [c for c, whole in zip(result["columns"], sums) if whole] if len(sums) == len(result["columns"]) else [],
+        **({"masked": result["masked"]} if result.get("masked") else {}),
     }
 
 
@@ -523,11 +570,7 @@ def dashboard_freshness(conn: duckdb.DuckDBPyConnection, widgets: list[dict], re
 
 
 def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, (_dt.datetime, _dt.date)):
-        return value.isoformat()
-    return str(value)
+    return stamp(value)
 
 
 def kpi_value(result: dict, column: str | None = None) -> tuple[str | None, Any]:

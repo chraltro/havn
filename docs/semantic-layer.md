@@ -13,6 +13,8 @@ Metrics live in YAML files under `metrics/` in your project root:
 metrics:
   - name: revenue
     description: Total order revenue
+    label: Revenue                # what it is called on screen
+    unit: NOK
     model: gold.orders            # table or view to aggregate over
     measure: SUM(amount)          # any SQL aggregate expression
     dimensions: [region, status]  # columns that may be grouped by
@@ -27,6 +29,8 @@ metrics:
 | `model` | yes | Schema-qualified table or view, e.g. `gold.orders` |
 | `measure` | yes | SQL aggregate expression, e.g. `SUM(amount)`, `COUNT(DISTINCT user_id)` |
 | `description` | no | Shown in listings |
+| `label` | no | What it is called over a chart and in a table. Without it the name is written in plain words |
+| `unit` | no | `NOK`, `%` and the like, shown after the label |
 | `dimensions` | no | Whitelist of columns callers may group by |
 | `time_dimension` | no | Column used for `--grain` / `--start` / `--end` |
 | `filters` | no | Predicates ANDed into every query |

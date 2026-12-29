@@ -15,6 +15,15 @@ export function amountColumn(columns, isNumber) {
   return numbers.find((c) => !IDENTIFIER.test(c.name)) || numbers[0] || null;
 }
 
+const TOLD_APART = /((^|_)(id|uuid|guid|key|number|no|nr|code|kode|konto|account|year|aar|month|maaned|week|uke|day|zip|postnr|orgnr)|(number|nummer|nr))$/i;
+const NOT_ADDED = /(^|_)(pct|percent|prosent|rate|share|andel|ratio|price|pris|margin_pct|average|avg|snitt)(_|$)/i;
+
+/** What a number does when it is first chosen: added up, or an average where a sum says nothing. A number that only tells rows apart is left alone. */
+export function usualAggregation(name) {
+  if (TOLD_APART.test(name)) return "";
+  return NOT_ADDED.test(name) ? "AVG" : "SUM";
+}
+
 const BOOKKEEPING = /(^_|load|sync|ingest|insert|updat|creat|modif|changed|deleted)/i;
 
 /**

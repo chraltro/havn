@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { simple, StatusError } from "../api";
 import { useCopy } from "../context";
 import { dashboards } from "../dashboards";
 import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
 import DataTable from "../parts/DataTable";
+import Field from "../parts/Field";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import ResultChart from "../parts/ResultChart";
@@ -32,6 +33,13 @@ export function worded(numbers: NumberChoice[], locale: Locale): NumberChoice[] 
     .sort((a, b) => a.listed.localeCompare(b.listed, locale));
 }
 
+const options = (numbers: NumberChoice[]) =>
+  numbers.map((n) => (
+    <option key={n.metric} value={n.metric}>
+      {n.listed}
+    </option>
+  ));
+
 /** What the figure is called until someone gives it a name: "Omsetning per kunde, per måned". */
 export function nameOf(number: NumberChoice, split: string, step: string, per: (step: string) => string): string {
   const by = number.splits.find((s) => s.name === split);
@@ -42,6 +50,9 @@ export function nameOf(number: NumberChoice, split: string, step: string, per: (
 export default function Figure({ to }: { to: string | null }) {
   const { locale, t, why } = useCopy();
   const { data, failure, reload } = useLoad(() => simple.numbers(locale), [locale], () => pageKey("numbers", locale), { once: true });
+  /** The amounts of the sources themselves, once somebody has asked for them. */
+  const [fields, setFields] = useState<NumberChoice[] | null>(null);
+  const [day, setDay] = useState("");
   const [metric, setMetric] = useState("");
   const [split, setSplit] = useState("");
   const [step, setStep] = useState("");
@@ -55,17 +66,33 @@ export default function Figure({ to }: { to: string | null }) {
   const [saving, setSaving] = useState(false);
   const run = useRef(0);
 
-  const numbers = useMemo(() => worded(data?.numbers ?? [], locale), [data, locale]);
+  const known = useMemo(() => worded(data?.numbers ?? [], locale), [data, locale]);
+  const numbers = useMemo(() => [...known, ...(fields ?? []).map((n) => ({ ...n, label: n.label!, listed: n.label! }))], [known, fields]);
+  const groups = [...new Set((fields ?? []).map((n) => n.group!))];
+  const more = useCallback(async () => {
+    try {
+      setFields((await simple.fields(locale)).numbers);
+    } catch (e) {
+      setProblem(why(e));
+      setFields([]);
+    }
+  }, [locale, why]);
+  // Nothing has been asked for yet: the sources are all there is.
+  const bare = !!data && !data.numbers.length;
+  useEffect(() => {
+    if (bare) void more();
+  }, [bare, more]);
   const number = numbers.find((n) => n.metric === metric) ?? numbers[0];
   const names = preview?.names ?? [];
   const choice: ByHand | null = useMemo(
     () =>
-      number
-        ? { metric: number.metric, split: split || null, step: step || null, only: split && without.length ? names.filter((n) => !without.includes(n)) : [] }
+      // With no name chosen there is nothing to add up, and an empty list would mean all of them.
+      number && !(split && names.length > 0 && without.length >= names.length)
+        ? { metric: number.metric, split: split || null, step: step || null, day: day || null, only: split && without.length ? names.filter((n) => !without.includes(n)) : [] }
         : null,
     // The names come with the preview; reading them again must not start another one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [number, split, step, without],
+    [number, split, step, day, without],
   );
 
   useEffect(() => {
@@ -88,7 +115,7 @@ export default function Figure({ to }: { to: string | null }) {
     return () => clearTimeout(wait);
   }, [choice, locale, t]);
 
-  if (!data) return <LoadState failure={failure} retry={reload} />;
+  if (!data || (bare && !fields)) return <LoadState failure={failure} retry={reload} />;
   if (!number)
     return (
       <div className="sv-page">
@@ -106,6 +133,7 @@ export default function Figure({ to }: { to: string | null }) {
     setMetric(next);
     setSplit("");
     setStep("");
+    setDay("");
     setWithout([]);
   };
   const name = title ?? nameOf(number, split, step, (s) => t(`step.${s}` as StringId));
@@ -138,12 +166,27 @@ export default function Figure({ to }: { to: string | null }) {
         <label htmlFor="sv-number">{t("figure.number")}</label>
         {number.used_in && <p className="sv-small">{t("figure.used_in", { title: number.used_in })}</p>}
         <select id="sv-number" value={number.metric} onChange={(e) => choose(e.target.value)}>
-          {numbers.map((n) => (
-            <option key={n.metric} value={n.metric}>
-              {n.listed}
-            </option>
-          ))}
+          {groups.length ? (
+            <>
+              {known.length > 0 && <optgroup label={t("figure.known")}>{options(known)}</optgroup>}
+              {groups.map((g) => (
+                <optgroup key={g} label={g}>
+                  {options(numbers.filter((n) => n.group === g))}
+                </optgroup>
+              ))}
+            </>
+          ) : (
+            options(numbers)
+          )}
         </select>
+        {number.group && <p className="sv-small">{number.group}</p>}
+        {fields ? (
+          groups.length > 0 && !number.group && <p className="sv-small" role="status">{t("figure.more_text")}</p>
+        ) : (
+          <button type="button" className="sv-textlink sv-small" onClick={more}>
+            {t("figure.more")}
+          </button>
+        )}
       </div>
       {number.splits.length > 0 && (
         <div className="sv-field">
@@ -179,6 +222,13 @@ export default function Figure({ to }: { to: string | null }) {
           </select>
         </div>
       )}
+      {step && !!number.dates?.length && (
+        <Field
+          field={{ name: "day", label: t("figure.day"), type: "select", required: true, options: number.dates.map((d) => ({ id: d.name, label: d.label })) }}
+          value={day || number.dates[0].name}
+          onChange={setDay}
+        />
+      )}
       {split && names.length > 1 && (
         <fieldset className="sv-field sv-names">
           <legend>{t("figure.names", { kept, total: names.length })}</legend>
@@ -189,8 +239,6 @@ export default function Figure({ to }: { to: string | null }) {
                   <input
                     type="checkbox"
                     checked={!without.includes(n)}
-                    // The last one stays: a figure of nothing is no figure.
-                    disabled={kept === 1 && !without.includes(n)}
                     onChange={(e) => setWithout(e.target.checked ? without.filter((x) => x !== n) : [...without, n])}
                   />
                   <span>{n ?? t("value.none")}</span>
@@ -202,6 +250,11 @@ export default function Figure({ to }: { to: string | null }) {
             {names.length > FIRST_NAMES && (
               <Button small aria-expanded={allNames} onClick={() => setAllNames(!allNames)}>
                 {allNames ? t("figure.names_fewer") : t("figure.names_all", { count: names.length })}
+              </Button>
+            )}
+            {kept > 1 && (
+              <Button small kind="quiet" onClick={() => setWithout(names)}>
+                {t("figure.names_none")}
               </Button>
             )}
             {without.length > 0 && (
@@ -231,9 +284,9 @@ export default function Figure({ to }: { to: string | null }) {
           </div>
         )}
       </section>
-      <ActionBar>
+      <ActionBar stays>
         <ButtonLink href={back}>{t("action.cancel")}</ButtonLink>
-        <Button kind="primary" disabled={saving || reading || !!problem || empty || !name.trim()} onClick={save}>
+        <Button kind="primary" disabled={saving || reading || !!problem || !choice || empty || !name.trim()} onClick={save}>
           {t(to ? "figure.save_to" : "figure.save")}
         </Button>
       </ActionBar>

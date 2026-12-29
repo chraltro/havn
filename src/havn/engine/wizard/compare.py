@@ -49,14 +49,15 @@ MAX_GROUPS = 6
 GRAINS = ("day", "week", "month", "quarter", "year")
 DIRECTIONS = ("up", "down")
 _CENT = Decimal("0.01")
-_KEYS = {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to"}
+#: ``moves`` is not for a plan to set: see :func:`moved_on`.
+_KEYS = {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to", "moves"}
 _PART_KEYS = {"column", "label", "numerator", "denominator"}
 
 
-def bucket(day: date, grain: str) -> date:
-    """The first day of the period ``day`` is in, as ``date_trunc`` has it."""
+def bucket(day: date, grain: str, week_starts: int = 0) -> date:
+    """The first day of the period ``day`` is in, as a compiled metric has it."""
     if grain == "week":
-        return day - timedelta(days=day.weekday())
+        return day - timedelta(days=(day.weekday() - week_starts) % 7)
     if grain == "month":
         return day.replace(day=1)
     if grain == "quarter":
@@ -73,9 +74,10 @@ def _day(raw: Any) -> date | None:
 
 def periods(comparison: dict, grain: str) -> tuple[date, date]:
     """The period asked about, and the one it is compared with."""
-    asked = bucket(_day(comparison["period"]) or date.min, grain)
+    starts = int(comparison.get("week_starts") or 0)
+    asked = bucket(_day(comparison["period"]) or date.min, grain, starts)
     before = _day(comparison.get("compared_with")) if comparison.get("compared_with") else asked - timedelta(days=1)
-    return asked, bucket(before or date.min, grain)
+    return asked, bucket(before or date.min, grain, starts)
 
 
 Span = tuple[date, date]
@@ -157,6 +159,41 @@ def window(asked: date, before: date, grain: str, held: Months | None, today: da
     return Window(*((add_months(d, begins), add_months(d, ends)) for d in (asked, before)), cut=True)
 
 
+def by_its_weeks(answer: dict, metrics: dict) -> dict:
+    """``answer`` with the day its number's weeks begin on in the comparison, for :func:`periods`."""
+    spec, comparison = answer.get("spec") or {}, answer.get("comparison")
+    metric = metrics.get(str((spec.get("metrics") or [""])[0]))
+    if not comparison or spec.get("grain") != "week" or metric is None or not metric.week_starts:
+        return answer
+    return {**answer, "comparison": {**comparison, "week_starts": metric.week_starts}}
+
+
+def moved_on(answer: dict, metrics: dict, run: Callable[[str], list], today: date | None = None) -> dict:
+    """``answer`` with its comparison about the newest period that can be compared, where the question named none
+    (``comparison.moves``). The other period is as long before it as it was when the answer was made."""
+    from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+
+    answer = by_its_weeks(answer, metrics)
+    comparison = answer.get("comparison") or {}
+    if not comparison.get("moves"):
+        return answer
+    spec, today = QuerySpec.from_dict(answer["spec"]), today or date.today()
+    grain = str(spec.grain)
+    rows = run(compile_spec(QuerySpec(metrics=spec.metrics[:1], grain=grain, start=spec.start, end=spec.end, filters=spec.filters,
+                                      order_by=[OrderTerm(grain)], limit=20), metrics))
+    # A year or a quarter is compared by its months, so one of them has to be over. A shorter period has to be over itself.
+    unit = "month" if grain in ("quarter", "year") else grain
+    newest = next((d for r in rows if r[-1] is not None and (d := _day(r[0])) and after(d, unit) <= today), None)
+    if newest is None:
+        return answer
+    asked, before = periods(comparison, grain)
+    if grain in ("day", "week"):
+        then = newest - (asked - before)
+    else:
+        then = add_months(newest, (before.year - asked.year) * 12 + before.month - asked.month)
+    return {**answer, "comparison": {**comparison, "period": newest.isoformat(), "compared_with": then.isoformat(), "moves": None}}
+
+
 def window_of(answer: dict, metrics: dict, run: Callable[[str], list], today: date | None = None) -> Window:
     """:func:`window` for ``answer.comparison``."""
     grain = answer["spec"]["grain"]
@@ -167,6 +204,7 @@ def window_of(answer: dict, metrics: dict, run: Callable[[str], list], today: da
 
 def read(answer: dict, metrics: dict, run: Callable[[str], list], today: date | None = None) -> dict:
     """:func:`result` of ``answer.comparison``, from the rows ``run`` gives."""
+    answer = moved_on(answer, metrics, run, today)
     part = window_of(answer, metrics, run, today)
     by_group = run(sql(answer, metrics, by=True, part=part)) if answer["comparison"].get("by") else None
     return result(answer, run(sql(answer, metrics, part=part)), by_group, part)
@@ -383,11 +421,14 @@ def result(answer: dict, rows: list, by_group: list | None = None, part: Window 
     shown = _rounded(moved, change) if moved else [None] * len(sums[0])
     parts = [{"label": p["label"], "from": a, "to": b, "effect": e}
              for p, a, b, e in zip(comparison["parts"], *sums, shown)]
+    # A part that is nothing in both periods, such as a sheet for other months, tells nothing.
+    parts = [p for p in parts if p["from"] or p["to"] or p["effect"]] or parts
     out["parts"] = sorted(parts, key=lambda p: abs(p["effect"] or Decimal(0)), reverse=True)
     out["relative_to"] = next((p["label"] for p in comparison["parts"]
                                if str(p["column"]).lower() == str(comparison.get("relative_to")).lower()), None)
     if by_group is not None:
         found = groups(comparison, asked, before, by_group, sums, change)
+        found = [g for g in found if g["from"] or g["to"] or g["effect"]] or found
         out.update(by=comparison["by"]["label"], groups=found[:MAX_GROUPS])
         if rest := found[MAX_GROUPS:]:
             out["rest"] = {"count": len(rest), "effect": sum((g["effect"] for g in rest), Decimal(0))}

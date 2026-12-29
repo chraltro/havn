@@ -9,7 +9,7 @@ havn has four kinds of checks on data:
 
 Two more check the SQL itself, without looking at the data: the [bind pass](#validation-and-type-resolution) below, and [unit tests](unit-tests.md) on rows you write yourself.
 
-In the web UI, all of this is on the **Quality** page under **Observe**, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies. **Check** in the **Run** menu runs validation, assertions and contracts at once.
+In the web UI, all of this is on the **Quality** page under **Observe**, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies. The first view, **All checks**, lists every check of every kind, unit tests and [schema drift](sentinel.md) too: where it is written, when it is checked, and how it went the last time. **Check** in the **Run** menu runs validation, assertions and contracts at once.
 
 ## Assertions
 
@@ -86,16 +86,29 @@ For a closer look at any table, open it under **Tables**, or call `GET /api/tabl
 
 ## Anomalies
 
-After every build, havn compares the new profile of each model with its last 30 profiles. It looks at the row count, the average share of nulls and the average number of distinct values. A value more than 2 standard deviations from the mean is reported as an anomaly: in the output of the run, in the **Anomalies** view, and as an [alert](#alerts) if you have set up a channel.
+After every build, havn compares the new numbers of each model with those of its last 30 builds. It looks at the row count, the average share of nulls, the average number of distinct values, and the sum of each number column. Where the sum is as usual, it looks at the average of the column too. A value more than 2 standard deviations from the mean is reported as an anomaly: in the output of the run, in the **Anomalies** view, and as an [alert](#alerts) if you have set up a channel.
 
-Nothing is reported for a model with fewer than 3 earlier profiles, or for a number that has always been the same.
+Number columns that nobody adds up are not summed: the key of the model (`@grain`, `unique_key` or `@assert unique(...)`), and columns whose name ends as a key, a code or a part of a date does, such as `customer_id`, `postcode` and `year`. **What is watched** in the **Anomalies** view lists the columns of each model, both kinds.
+
+Nothing is reported before the fourth build of a model. Sums and averages count from the first build with a havn that keeps them. A number that has been the same in every build is reported when it changes by more than a tenth, and so is a sum that hardly moves.
+
+Where a mask or a row policy applies to a table, the output of the run and the alert say which number is unusual, but not what it is.
 
 ```bash
 curl http://localhost:3000/api/anomalies
 curl http://localhost:3000/api/anomalies/gold.customer_summary
 ```
 
-`project.yml` accepts a `quality.anomaly_detection` block with `enabled`, `lookback`, `threshold` and `notify`. It is stored, but the check always uses the values above.
+Change this in `project.yml`:
+
+```yaml
+quality:
+  anomaly_detection:
+    enabled: true
+    lookback: 30        # builds to compare with
+    threshold: 2.0      # standard deviations from the mean
+    notify: [slack]     # channels, instead of those under alerts
+```
 
 ## Freshness
 

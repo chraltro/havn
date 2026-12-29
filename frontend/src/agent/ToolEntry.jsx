@@ -26,7 +26,7 @@ export function ToolEntry({ tool }) {
             </div>
           )}
           {tool.toolInput.content != null && tool.name === "Write" && (
-            <div style={st.diffAdded}>{tool.toolInput.content.length > 500 ? tool.toolInput.content.slice(0, 500) + "\n..." : tool.toolInput.content}</div>
+            <div style={{ ...st.diffAdded, maxHeight: 320, overflow: "auto" }}>{tool.toolInput.content}</div>
           )}
           {tool.toolInput.file_path && (
             <div style={st.toolFilePath}>{tool.toolInput.file_path}</div>

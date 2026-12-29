@@ -199,6 +199,18 @@ describe("undo", () => {
     expect(ctx.canRedo).toBe(true);
   });
 
+  it("takes back several widgets that were changed together in one step", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART, { ...CHART, id: "w3", config: { bgColor: "#fff" } }] });
+    updateWidget.mockImplementation(async (d, id, updates) => ({ id, ...updates }));
+    await open();
+    const config = { bgColor: "#000" };
+    await act(() => ctx.updateWidgets([{ id: "w2", updates: { config } }, { id: "w3", updates: { config } }]));
+    expect(ctx.dashboard.widgets.map((w) => w.config)).toEqual([config, config]);
+    await act(() => ctx.undo());
+    expect(ctx.dashboard.widgets.map((w) => w.config)).toEqual([{}, { bgColor: "#fff" }]);
+    expect(ctx.canUndo).toBe(false);
+  });
+
   it("puts the change back and reports it when the undo can't be saved", async () => {
     await open();
     await act(() => ctx.saveDashboard({ name: "Revenue" }));

@@ -2,43 +2,59 @@ import { useState, type ReactNode } from "react";
 import { ChartActions } from "../../charts/Card";
 import type { Stop } from "../../charts/Frame";
 import { useCopy } from "../context";
-import type { StringId } from "../strings";
-import { fileName, saveFile, tableFile } from "../download";
+import { columnLabel, type StringId } from "../strings";
+import { covers } from "../download";
 import { cell, covered, dateText, decimals, measured, period, whole } from "../format";
-import { figureOf, headlineSentence, unfinishedText } from "../summary";
+import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, unfinishedText, worthSaying } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Button from "./Button";
 import Change from "./Change";
 import ChecksSummary from "./ChecksSummary";
 import DataTable from "./DataTable";
-import Explanation from "./Explanation";
+import Download from "./Download";
+import Explanation, { type OwnWords } from "./Explanation";
 import Disclosure from "./Disclosure";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
 import Method, { type MethodOf } from "./Method";
 import ResultChart from "./ResultChart";
 
 export function Figure({ headline }: { headline: Headline }) {
-  const { locale, t } = useCopy();
-  const shown = headline.value === null ? null : figureOf(locale, headline.value, headline.of);
+  const { locale } = useCopy();
+  const shown = headline.value === null ? null : largest(locale, headline, (v) => measured(locale, v, headline.unit));
   if (!shown) return null;
-  const at = headline.period && t("figure.in", { period: covered(locale, headline.period, headline.grain, headline.span) });
+  const after = afterFigure(locale, headline, shown);
   return (
-    <p className="sv-figure">
-      {measured(locale, shown.value, headline.unit)}
-      {(at || shown.said) && <small> {[shown.said, at].filter(Boolean).join(" ")}</small>}
-      {headline.as_of && <small> {t("report.as_of", { when: dateText(locale, headline.as_of) })}</small>}
+    <p className={headline.lead ? "sv-figure sv-named" : "sv-figure"}>
+      {shown.text}
+      {after && <small> {after}</small>}
     </p>
   );
+}
+
+/** The rows of the period the answer is about first, when the table begins with another. The others keep their order. */
+export function askedFirst(table: Table, headline: Headline | null): Table {
+  const i = headline?.period ? table.columns.findIndex((c) => c.name === headline.grain) : -1;
+  if (i < 0 || !table.rows.length) return table;
+  const at = headline!.period!.slice(0, 10);
+  const own = (row: any[]) => String(row[i]).slice(0, 10) === at;
+  if (own(table.rows[0]) || !table.rows.some(own)) return table;
+  return { ...table, rows: [...table.rows.filter(own), ...table.rows.filter((r) => !own(r))] };
 }
 
 interface Props {
   title: string;
   headline: Headline | null;
   /** The language model's text about the figure, and what may be done about it. */
-  explained?: { text?: Text | null; writing?: boolean; onWrite?: () => void };
+  explained?: { text?: Text | null; writing?: boolean; onWrite?: () => void; own?: OwnWords };
   caveat?: string | null;
+  /** What the card that led here said, when that is another figure. */
+  onCard?: string | null;
+  /** Which columns stand as stars, and what an administrator can do about it. */
+  stars?: ReactNode;
   table: Table;
+  /** The table as it may be in a file, when more than that is shown. */
+  fileTable?: Table;
   chart: Chart | null;
   checks: Check[];
   against?: string[];
@@ -47,17 +63,23 @@ interface Props {
   /** How old the number is, under the line about its checks. */
   dated?: ReactNode;
   method: MethodOf;
+  /** Stands first there: that the words are about an older calculation. */
+  before?: ReactNode;
   /** Stands last, under how it is calculated. */
   last?: ReactNode;
+  /** Whose numbers they are, for the name of the file. */
+  company?: string | null;
   /** The form of the chart, where the reader may choose it. */
-  shownAs?: { form: string; forms: string[]; busy?: boolean; change: (form: string) => void };
+  shownAs?: { form: string; forms: string[]; busy?: boolean; saved?: boolean; change: (form: string) => void };
   /** The drill query's parameters, or null for an answer without one. */
   drillParams: string[] | null;
-  loadDrill: (params: DrillParams) => Promise<Drill>;
+  /** The metrics whose numbers have rows behind them; the first one when nothing says it. */
+  opens?: string[];
+  loadDrill: (params: DrillParams, skip?: number, of?: string) => Promise<Drill>;
 }
 
 /** An answer, the same on the result step and the answer page: the number and what it means first, the rest on request. */
-export default function ResultView({ title, headline, explained, caveat, table, chart, checks, against, checksState, dated, method, last, shownAs, drillParams, loadDrill }: Props) {
+export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const measure = headline?.metric ?? [chart?.y ?? []].flat()[0] ?? null;
@@ -67,22 +89,28 @@ export default function ResultView({ title, headline, explained, caveat, table, 
     const name = p === "period" ? headline?.grain : p;
     return { param: p, at: table.columns.findIndex((c) => c.name === name && !c.hidden) };
   });
-  const canOpen = (row: any[]) =>
+  const opened = (opens ?? [measure]).filter((name) => name === measure || table.columns.some((c) => c.name === name && !c.hidden));
+  const canOpen = (row: any[], name = measure) =>
     drillParams !== null &&
     measureAt >= 0 &&
-    typeof row[measureAt] === "number" &&
+    opened.includes(name) &&
+    typeof row[table.columns.findIndex((c) => c.name === name)] === "number" &&
     from.every((f) => f.at >= 0 && (row[f.at] !== null || f.param !== "period"));
-  const open = (row: any[]) =>
+  const open = (row: any[], name = measure) => {
+    const i = table.columns.findIndex((c) => c.name === name);
     setAt({
       params: Object.fromEntries(from.map((f) => [f.param, row[f.at] === null ? null : String(row[f.at])])),
-      value: row[measureAt],
-      type: table.columns[measureAt].type,
-      places: decimals(table.rows.map((r) => r[measureAt]), table.columns[measureAt].type),
+      ...(name !== measure && name ? { of: name } : {}),
+      value: row[i],
+      type: table.columns[i].type,
+      places: decimals(table.rows.map((r) => r[i]), table.columns[i].type),
       where: [...from]
         .sort((a, b) => a.at - b.at)
         .map((f) => cell(locale, row[f.at], table.columns[f.at]) || t("value.none"))
+        .concat(name !== measure && name ? columnLabel(locale, name, table.columns[i].label) : [])
         .join(", "),
     });
+  };
 
   // The row behind a mark, when the mark stands for one row and no more.
   const behind = ({ raw }: Stop) => {
@@ -94,26 +122,22 @@ export default function ResultView({ title, headline, explained, caveat, table, 
 
   const rows = (
     <>
-      {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
-      <DataTable table={table} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} asked={chart} />
-      {table.rows.length > 0 && (
-        <p className="sv-after-table">
-          <Button small onClick={() => saveFile(fileName(title), tableFile(locale, table))}>
-            {t("answer.download")}
-          </Button>
-          <span className="sv-small sv-hint">{t(table.truncated ? "answer.download_some" : "answer.download_hint", { rows: whole(locale, table.rows.length) })}</span>
-        </p>
-      )}
+      {table.rows.some((row) => canOpen(row)) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
+      <DataTable table={askedFirst(table, headline)} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} asked={chart} />
+      <Download title={title} named={[covers(locale, table, headline), company]} table={askedFirst(fileTable ?? table, headline)} about={[company, headline && figureText(locale, headline), headline?.said, caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? []) : null]} />
     </>
   );
   // Someone who asked for a table gets it where the chart would stand, and not once more further down.
   const asTable = chart?.type === "table" && !headline?.impossible;
 
+  const moved = headline && movedText(locale, headline);
   return (
     <>
       {headline && (
         <>
           <Figure headline={headline} />
+          {moved && <p className="sv-small sv-moved">{moved}</p>}
+          {onCard && <p className="sv-small sv-on-card">{t("figure.pressed", { value: onCard })}</p>}
           {headline.impossible ? (
             <p className="sv-cap">{t("figure.impossible")}</p>
           ) : (
@@ -122,6 +146,7 @@ export default function ResultView({ title, headline, explained, caveat, table, 
         </>
       )}
       <Caveat text={caveat} />
+      {stars}
       {shownAs && shownAs.forms.length > 1 && !headline?.impossible && (
         <label className="sv-shown-as">
           <span className="sv-small">{t("tile.form")}</span>
@@ -134,6 +159,11 @@ export default function ResultView({ title, headline, explained, caveat, table, 
           </select>
         </label>
       )}
+      {shownAs?.saved && (
+        <p className="sv-small sv-hint" role="status">
+          {t("answer.form_saved")}
+        </p>
+      )}
       {shownAs?.form === "pie" && headline?.picture && headline.picture.form !== "pie" && !headline.impossible && (
         <p className="sv-small sv-hint">{t("tile.no_pie")}</p>
       )}
@@ -143,7 +173,7 @@ export default function ResultView({ title, headline, explained, caveat, table, 
         </ChartActions.Provider>
       )}
       {headline?.covers && <p className="sv-small">{headline.covers}</p>}
-      {headline?.unfinished && !headline.covers && <p className="sv-small sv-hint">{unfinishedText(locale, headline.unfinished, headline.grain)}</p>}
+      {headline?.unfinished && !headline.so_far && <p className="sv-small sv-hint">{unfinishedText(locale, headline.unfinished, headline.grain)}</p>}
       {headline?.comparison && <Change headline={headline} />}
       <div className="sv-folds">
         <div>
@@ -157,6 +187,7 @@ export default function ResultView({ title, headline, explained, caveat, table, 
           </Disclosure>
         )}
         <Disclosure label={t("answer.how")}>
+          {before}
           <Method of={method} />
           {last}
         </Disclosure>

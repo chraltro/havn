@@ -6,15 +6,17 @@ const auth = { authEnabled: true, currentUser: { username: "ingrid", role: "view
 
 vi.mock("./api", () => ({
   api: {
-    getMaskingMethods: () => Promise.resolve([]),
+    getMaskingMethods: () => Promise.resolve([{ id: "hash", name: "Hash", category: "general" }, { id: "redact", name: "Full Redact", category: "general" }]),
     listMaskingPolicies: () => Promise.resolve([{
       id: "p1", schema_name: "landing", table_name: "people", column_name: "ssn",
       method: "redact", method_config: {}, exempted_roles: ["admin"],
+      covers: ["silver.people.ssn", "gold.people.ssn"], closed: ["gold.odd"],
     }, {
       id: "p2", schema_name: "landing", table_name: "people", column_name: "email",
       method: "redact", method_config: {}, exempted_roles: ["admin"], origin: "simple_view",
     }]),
-    listTables: () => Promise.resolve([]),
+    listTables: () => Promise.resolve([{ schema: "landing", name: "people" }]),
+    describeTable: () => Promise.resolve({ columns: [{ name: "salary", type: "DOUBLE" }, { name: "city", type: "VARCHAR" }] }),
   },
 }));
 vi.mock("./AuthContext", () => ({ useAuth: () => auth }));
@@ -96,5 +98,31 @@ describe("MaskingPanel", () => {
     } finally {
       api.listMaskingPolicies = list;
     }
+  });
+
+  it("hides for good unless something else is chosen, and warns of a hash on a number", async () => {
+    auth.currentUser = { username: "astrid", role: "admin" };
+    render(<MaskingPanel showConfirm={vi.fn()} />);
+    await screen.findByText("ssn");
+    fireEvent.click(screen.getAllByRole("button", { name: /Add policy/ })[0]);
+    await screen.findByRole("option", { name: "landing" });
+    expect(screen.getByLabelText("Masking method").value).toBe("redact");
+    fireEvent.change(screen.getByLabelText("Schema"), { target: { value: "landing" } });
+    await screen.findByRole("option", { name: "people" });
+    fireEvent.change(screen.getByLabelText("Table"), { target: { value: "people" } });
+    await screen.findByRole("option", { name: "salary" });
+    fireEvent.change(screen.getByLabelText("Column"), { target: { value: "salary" } });
+    expect(screen.queryByText(/few possible values/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Masking method"), { target: { value: "hash" } });
+    expect(screen.getByText(/salary has few possible values/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Column"), { target: { value: "city" } });
+    expect(screen.queryByText(/few possible values/)).toBeNull();
+  });
+
+  it("says where else a policy works", async () => {
+    render(<MaskingPanel showConfirm={vi.fn()} />);
+    const row = (await screen.findByText("ssn")).closest("tr");
+    expect(row.textContent).toContain("Also hides: silver.people.ssn, gold.people.ssn");
+    expect(row.textContent).toContain("could not be traced: gold.odd");
   });
 });

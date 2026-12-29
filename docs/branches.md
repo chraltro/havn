@@ -14,6 +14,11 @@ CI and in the web UI.
 
 ## Turning it on
 
+A project made by `havn init` has it on. For an older project run
+`havn branch enable`, or press **Give each branch its own** on the **Ship**
+page, which asks once. Until somebody has chosen, every branch builds into one
+database: work that is not merged ends up in the numbers everybody reads.
+
 ```yaml
 # project.yml
 environments:
@@ -33,7 +38,7 @@ branches:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `false` | Resolve the warehouse from the checked-out branch. |
+| `enabled` | `false` when left out | Resolve the warehouse from the checked-out branch. |
 | `base` | top-level `database.path` | Environment whose warehouse unbuilt models are read from. Must be a defined environment. Leave it out in a project without environments. |
 | `main` | `main`, or `master` when there is no `main` | Branch name, or list of names, that never get a branch warehouse. |
 | `path` | `.havn/branches/{branch}.duckdb` | Where branch warehouses go. Must contain `{branch}`. |
@@ -109,8 +114,11 @@ loaded new source data after it. `havn branch build` brings it up to date.
 `havn branch diff` compares every model the branch built or changed with the
 same model in the base, using the [diff engine](transforms.md): schema changes
 (added, removed and retyped columns), and added, removed and modified rows.
-Modified rows need a key: `-- havn:primary_key = id`, `models.<name>.primary_key`
-in project.yml, or the model's `unique_key`. Statuses:
+A changed row is found by the model's key, and the report names the columns that
+changed. The key is what the model promises already: `@grain`, `unique_key` or
+`@assert unique(...)`, or else `-- havn:primary_key = id` or
+`models.<name>.primary_key` in project.yml, which come first. A key that is not
+unique is not used, and that is said. Statuses:
 
 | Status | Meaning |
 |---|---|
@@ -147,7 +155,13 @@ Until then the top bar shows the branch in amber ("switching…") and the
 switch happens on a later request. A checkout from the **Git** tab switches at
 once.
 
-The top bar names the checked-out branch: in the accent colour on a branch
+**Ship** begins with where the numbers come from: the branch this server runs,
+how many commits it is ahead of or behind the main branch, and the tables that
+are not what the main branch gives. **Switch this server to main** changes the
+branch; the tables change with the next build.
+
+The top bar names the checked-out branch: in yellow when it builds into the
+database every branch uses, in the accent colour on a branch
 warehouse, next to a `defer: <base>` badge whose dot says whether the base
 can be read right now. When the warehouse moves, the tables and files reload
 and the Output panel says where the data is now. The Home page calls models
@@ -189,8 +203,12 @@ havn branch build --name feature/x --base /backups/prod.duckdb
 havn branch diff  --name feature/x --base /backups/prod.duckdb --markdown > diff.md
 ```
 
-The in-app change build (Ship → Build) keeps diffing against main's
-warehouse even while the server is on a branch warehouse.
+The in-app change build (Ship → Build) diffs against main's warehouse even
+while the server is on a branch warehouse. When that warehouse holds tables
+the base branch would not have given, since a branch built into it, or an older
+build, havn builds the base branch in a copy as well and compares with that.
+If the base branch cannot be built, Ship says that it has nothing to compare
+with.
 
 ## Deploys
 
@@ -213,7 +231,8 @@ if no branch were checked out.
 - **`havn serve --auth` does not follow branches.** Users, tokens and masking
   policies live in the warehouse, and a new branch warehouse has none:
   following a checkout would sign everyone out and offer first-run admin
-  setup to the next visitor.
+  setup to the next visitor. On such a server the page says that work on a
+  branch reaches the database everybody reads; run it from the main branch.
 - **The base must be readable.** DuckDB refuses a read-only attach while
   another process writes the file; `havn branch build --defer-snapshot`
   reads a consistent copy instead.

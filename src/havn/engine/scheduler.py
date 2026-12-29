@@ -54,8 +54,11 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from havn.console import HavnConsole
+from havn.engine import run_origin
+from havn.engine.run_origin import CATCHUP, FILE_CHANGE, SCHEDULED, Origin
 
 console = HavnConsole()
 logger = logging.getLogger("havn.scheduler")
@@ -186,15 +189,22 @@ class ScheduleSpec:
 
     @property
     def cron_expressions(self) -> list[str]:
-        from havn.engine.orchestration import is_interval_schedule
+        from havn.engine.orchestration import after_which, is_interval_schedule
 
-        return [e for e in self.expressions if not is_interval_schedule(e)]
+        return [e for e in self.expressions if not is_interval_schedule(e) and not after_which(e)]
 
     @property
     def interval_expressions(self) -> list[str]:
         from havn.engine.orchestration import is_interval_schedule
 
         return [e for e in self.expressions if is_interval_schedule(e)]
+
+    @property
+    def after_expressions(self) -> list[str]:
+        """The ones that start the job when another has succeeded."""
+        from havn.engine.orchestration import after_which
+
+        return [e for e in self.expressions if after_which(e)]
 
     def zone(self):
         from havn.engine.schedule_time import load_zone
@@ -249,6 +259,7 @@ def collect_schedules(project_dir: Path, config=None, jobs=None) -> tuple[list[S
     """
     from havn.config import load_project
     from havn.engine.cron import is_valid_cron
+    from havn.engine.orchestration import after_problem, after_which
     from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
 
     if config is None:
@@ -293,6 +304,13 @@ def collect_schedules(project_dir: Path, config=None, jobs=None) -> tuple[list[S
         settings = _resolve_settings(where, job.overlap, job.catchup, job.timezone, defaults, errors)
         if settings is None:
             continue
+        problem = after_problem(job.name, list(schedules), jobs)
+        if problem:
+            # The rest of its schedules still hold.
+            warnings.append(f"{where}: {problem}; it never starts that way")
+            schedules = tuple(s for s in schedules if not after_which(s))
+            if not schedules:
+                continue
         specs.append(ScheduleSpec("job", job.name, schedules, *settings, description=job.description))
     return specs, errors, warnings
 
@@ -414,6 +432,11 @@ class _RunTask:
     scheduled_for: datetime.datetime    # aware UTC
     trigger: str = "schedule"           # "schedule" or "catchup"
     leased: bool = False                # holds the scheduler's WarehouseLease
+
+
+def _trigger_of(task: _RunTask) -> str:
+    """What started it, as the run history says it: a schedule, a late one, or "after nightly"."""
+    return {"schedule": SCHEDULED, "catchup": CATCHUP}.get(task.trigger) or task.expr
 
 
 class _NoGate:
@@ -586,6 +609,7 @@ class SchedulerThread(threading.Thread):
         # Cron keys -> the instant up to which that schedule has been
         # evaluated. A fire in (clock, now] is due.
         self._cron_clock: dict[str, datetime.datetime] = {}
+        self._after_clock: dict[str, datetime.datetime] = {}
         # When the scheduled reports were last read from the warehouse.
         self._reports_read_at: datetime.datetime | None = None
         # When the scheduler's clock starts; set by run() (or the first
@@ -950,6 +974,7 @@ class SchedulerThread(threading.Thread):
                     self._evaluate(spec, now)
                 except Exception as e:
                     logger.error("Scheduler: could not evaluate %s %s: %s", spec.kind, spec.name, e)
+            self._evaluate_after(specs, now)
             self._evaluate_reports(config, now)
             self._history.heartbeat(now)
             if self._last_purge is None or now - self._last_purge >= self.PURGE_EVERY:
@@ -1003,6 +1028,53 @@ class SchedulerThread(threading.Thread):
                 for inst, e in older
             ])
         self._dispatch(spec, expr, latest, now)
+
+    def _evaluate_after(self, specs: list[ScheduleSpec], now: datetime.datetime) -> None:
+        """Dispatch the jobs that start after another one that has succeeded.
+
+        Read from ``_havn.job_runs``, so it does not matter who started the
+        other job, or how. Several runs of it since the last poll start this
+        one once. With ``catchup: true`` it also starts after a run that ended
+        while the scheduler was down.
+        """
+        from havn.engine.orchestration import _find_job, after_which, ensure_job_runs_table
+        from havn.engine.schedule_history import from_utc_naive
+        from havn.engine.schedule_time import as_instant
+
+        waiting = [(s, e) for s in specs for e in s.after_expressions]
+        if not waiting or not self._lease.try_acquire():
+            return
+        try:
+            conn = self._lease.cursor()
+            try:
+                ensure_job_runs_table(conn)
+                for spec, expr in waiting:
+                    key = f"{spec.key}|{expr}"
+                    if key not in self._after_clock:
+                        row = conn.execute(
+                            "SELECT max(scheduled_for) FROM _havn.schedule_history "
+                            "WHERE schedule_kind = 'job' AND schedule_name = ? AND cron_expr = ?", [spec.name, expr],
+                        ).fetchone()
+                        before = from_utc_naive(row[0])
+                        origin = now if self._cron_clock_settled or self._started_at is None else self._started_at
+                        self._after_clock[key] = before if before and spec.catchup else max(before or origin, origin)
+                    other = _find_job(self.project_dir, after_which(expr))
+                    row = conn.execute(
+                        "SELECT max(finished_at) FROM _havn.job_runs WHERE job_name = ? AND status = 'success'",
+                        [other.name if other else after_which(expr)],
+                    ).fetchone()
+                    # Written with current_timestamp: server local time.
+                    ended = as_instant(row[0]) if row[0] is not None else None
+                    if ended is None or ended <= self._after_clock[key]:
+                        continue
+                    self._after_clock[key] = ended
+                    self._dispatch(spec, expr, ended, now, trigger="after job")
+            finally:
+                conn.close()
+        except Exception as e:
+            logger.warning("Scheduler: could not see which jobs have ended: %s", e)
+        finally:
+            self._lease.release()
 
     def _report_specs(self, config) -> list[ScheduleSpec] | None:
         """The scheduled reports, or None when the warehouse cannot be read now."""
@@ -1165,7 +1237,8 @@ class SchedulerThread(threading.Thread):
         # scheduled runs: a run that fires while a web UI run is in progress
         # (`havn serve --schedule`) waits here until it ends, and the wait
         # counts towards its lateness.
-        ticket = self._acquire_gate(task)
+        origin = Origin(_trigger_of(task), planned_for=None if task.trigger == "after job" else task.scheduled_for)
+        ticket, waited = self._acquire_gate(task, origin)
         if ticket is None:
             self._history.mark_status([task.row_id], STATUS_CANCELLED,
                                       "The scheduler stopped before this run started")
@@ -1176,13 +1249,15 @@ class SchedulerThread(threading.Thread):
                 lateness_ms = max(0, int((started - task.scheduled_for).total_seconds() * 1000))
                 self._history.mark_started(task.row_id, started, lateness_ms)
                 try:
-                    status, error = self._runner(task)
+                    with run_origin.started(origin):
+                        status, error = self._runner(task)
                 except Exception as e:
                     logger.exception("Scheduled %s %s raised", task.spec.kind, task.spec.name)
                     status, error = STATUS_FAILED, str(e)
                 if status != STATUS_SUCCESS:
                     status = STATUS_FAILED
-                self._history.mark_finished(task.row_id, status, self._now(), error)
+                note = "; ".join(filter(None, (error, waited)))
+                self._history.mark_finished(task.row_id, status, self._now(), note or None)
             finally:
                 ticket.release()
             # Released before the run stops counting as in flight, so anyone
@@ -1209,25 +1284,30 @@ class SchedulerThread(threading.Thread):
                                       "The scheduler stopped before this run started")
             self._release(nxt_cancelled)
 
-    def _acquire_gate(self, task: _RunTask):
-        """Take the run gate for ``task`` (shared), or None when stopping meanwhile.
+    def _acquire_gate(self, task: _RunTask, origin: Origin) -> tuple[Any, str | None]:
+        """Take the run gate for ``task`` (shared), or None when stopping meanwhile. And what it waited for, to say.
 
         Shared: scheduled runs may overlap each other up to
         ``scheduler.max_concurrent``; a web UI run holds the gate alone, and
         a scheduled run waits for it rather than being skipped.
         """
+        from havn.engine.resource_manager import NOTED_WAIT_S, said_wait
         from havn.engine.run_gate import gate_for
 
         if task.spec.kind == "report":
             # A report reads; it neither waits for a build nor keeps anyone
             # from starting one while its mail is being sent.
-            return _NoGate()
+            return _NoGate(), None
         gate = gate_for(self.project_dir)
         label = f"{task.spec.kind} '{task.spec.name}'"
         busy = gate.busy()
         if busy is not None and busy.kind != "shared":
             logger.info("Scheduler: %s waits for %s", label, ", ".join(busy.labels) or "a run")
-        return gate.acquire_shared(label, should_stop=lambda: self._stopping)
+        began = time.monotonic()
+        ticket = gate.acquire_shared(label, should_stop=lambda: self._stopping, origin=origin, stoppable=True)
+        waited = time.monotonic() - began
+        said = busy is not None and busy.kind != "shared" and waited >= NOTED_WAIT_S
+        return ticket, said_wait(waited, busy.labels) if said else None
 
     def _release(self, task) -> None:
         if getattr(task, "leased", False):
@@ -1276,9 +1356,15 @@ class SchedulerThread(threading.Thread):
 
     def _alert_failure(self, spec: ScheduleSpec, config, error: str | None, seconds: float) -> None:
         """Send ``alerts.on_failure`` for a scheduled run that could not send it itself."""
-        from havn.engine.pipeline_alerts import alerts_configured, send_pipeline_alert
+        from havn.engine.pipeline_alerts import alerts_configured, alerts_of, send_pipeline_alert
 
-        if not alerts_configured(config.alerts):
+        alerts = config.alerts
+        if spec.kind == "job":
+            from havn.engine.orchestration import _find_job
+
+            job = _find_job(self.project_dir, spec.name)
+            alerts = alerts_of(alerts, job.notify if job else None)
+        if not alerts_configured(alerts):
             return
         conn = None
         try:
@@ -1287,7 +1373,7 @@ class SchedulerThread(threading.Thread):
             logger.warning("Scheduler: could not log the alert for %s: %s", spec.name, e)
         try:
             target = spec.name if spec.kind == "stream" else f"{spec.kind}:{spec.name}"
-            send_pipeline_alert(config.alerts, target, ok=False, duration_s=round(seconds, 1),
+            send_pipeline_alert(alerts, target, ok=False, duration_s=round(seconds, 1),
                                 conn=conn, error=error)
         finally:
             if conn is not None:
@@ -1382,7 +1468,8 @@ class FileWatcher(threading.Thread):
                 return "idle"
             if now - self._last_change < self.debounce:
                 return "waiting"
-            taken = gate_for(self.project_dir).try_exclusive("watcher rebuild")
+            origin = Origin(FILE_CHANGE)
+            taken = gate_for(self.project_dir).try_exclusive("watcher rebuild", origin=origin)
             if isinstance(taken, GateBusy):
                 if not self._waiting_logged:
                     self._waiting_logged = True
@@ -1396,7 +1483,8 @@ class FileWatcher(threading.Thread):
             self._waiting_logged = False
         try:
             targets = None if self._ALL in pending else sorted(pending)
-            self._rebuild(targets)
+            with run_origin.started(origin):
+                self._rebuild(targets)
         finally:
             taken.release()
         return "ran"
@@ -1415,6 +1503,8 @@ class FileWatcher(threading.Thread):
         return open_warehouse(config, self.project_dir)
 
     def _rebuild(self, targets: list[str] | None) -> None:
+        from havn.config import load_project
+        from havn.engine.snapshots import rewind_run
         from havn.engine.transform import run_transform
 
         label = f"Running transform (target: {', '.join(targets)})..." if targets else "Running transform..."
@@ -1422,8 +1512,11 @@ class FileWatcher(threading.Thread):
         try:
             conn = self._open()
             try:
-                run_transform(conn, self.project_dir / "transform", targets=targets,
-                              project_dir=self.project_dir)
+                with rewind_run(self.project_dir, load_project(self.project_dir).rewind, "watch") as rewind:
+                    rewind.results.update(run_transform(
+                        conn, self.project_dir / "transform", targets=targets, project_dir=self.project_dir,
+                        rewind_config=rewind.config, run_id=rewind.run_id,
+                    ) or {})
             finally:
                 conn.close()
             console.print("[bold green]Watcher:[/bold green] Transform completed")

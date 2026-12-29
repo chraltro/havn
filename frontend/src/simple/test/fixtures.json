@@ -625,7 +625,7 @@
    "id": "st_387c8397",
    "state": "planning",
    "component": "progress",
-   "title": "Lager en plan",
+   "title": "Regner ut svaret",
    "body": null,
    "props": {
     "tasks": [

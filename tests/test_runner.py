@@ -4,6 +4,7 @@ import json
 import sys
 
 import duckdb
+import pytest
 
 from havn.engine.database import ensure_meta_table
 from havn.engine.runner import _extract_row_count, run_script, run_scripts_in_dir
@@ -49,6 +50,24 @@ def test_run_script_error(tmp_path):
     assert result["status"] == "error"
     assert "something went wrong" in result["error"]
     conn.close()
+
+
+@pytest.mark.parametrize("body, says", [
+    ("assert 1 == 2", "AssertionError"),
+    ("raise ValueError()", "ValueError"),
+    ("import sys\nsys.exit(1)", "The script ended with exit code 1"),
+    ("import sys\nsys.exit('no key')", "no key"),
+])
+def test_a_script_that_fails_without_a_word_still_has_a_reason(tmp_path, body, says):
+    script = tmp_path / "quiet.py"
+    script.write_text(body + "\n")
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    try:
+        result = run_script(conn, script, "ingest", use_circuit_breaker=False)
+        assert (result["status"], result["error"]) == ("error", says)
+        assert conn.execute("SELECT error FROM _havn.run_log").fetchall() == [(says,)]
+    finally:
+        conn.close()
 
 
 def test_run_script_no_run_function(tmp_path):
@@ -359,7 +378,6 @@ def test_run_script_long_running_does_not_corrupt_cursor(tmp_path, monkeypatch):
 import threading
 import time
 
-import pytest
 
 from havn.engine import runner as runner_mod, script_supervisor
 

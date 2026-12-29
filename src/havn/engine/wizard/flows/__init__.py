@@ -20,7 +20,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
-from havn.engine.wizard import jobs, sessions
+from havn.engine.governance.viewer import on_page
+from havn.engine.wizard import jobs, sessions, waits
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.runtime import GateBusyError, Runtime
 from havn.engine.wizard.sessions import Session
@@ -88,8 +89,8 @@ class Ctx:
     def __init__(self, rt: Runtime, session: Session, user: dict) -> None:
         self.rt = rt
         self.session = session
-        # Reads and runs scripts without the masks made in the simple view (engine/governance/viewer.py).
-        self.user = {**user, "simple_view": True}
+        # Sees what a page of the simple view shows (engine/governance/viewer.py). A script it runs reads everything.
+        self.user = on_page(user)
         #: While a job runs, what it reports progress to and hears of a cancel from.
         self.handle: jobs.JobHandle | None = None
 
@@ -136,6 +137,9 @@ class Flow:
     #: For a session about one existing source, dashboard or saved answer: puts it in ``ctx.data``
     #: and returns the state to start in. Raises KeyError for one that is not there.
     begin: Callable[[Ctx, str], str] | None = None
+    #: Whether the user may go on with a session, when the permissions alone do not say. The second
+    #: argument is what a new session is about.
+    allowed: Callable[[Ctx, str | None], bool] | None = None
     #: Removes what a session built and nobody confirmed. Runs in the background when it is cancelled.
     abandon: Callable[[Ctx], None] | None = None
 
@@ -252,6 +256,10 @@ def _previous_state(session: Session, before: str) -> str | None:
     return None
 
 
+def _work(ctx: Ctx, state_name: str) -> str:
+    return waits.key(ctx.session.kind, state_name, ctx.data.get("plan_source"))
+
+
 def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
     """Move the session into ``state_name``: build its step, start its job."""
     flow = flow_for(ctx.session.kind)
@@ -272,11 +280,13 @@ def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
         ]
         step = state.step(ctx)
         step["props"]["tasks"] = tasks
+        step["props"]["usual_s"] = waits.usual(ctx.rt.project_dir, _work(ctx, state_name))
         step["pending"] = True
         step["poll_ms"] = POLL_MS
         s.job = {"id": secrets.token_hex(6), "state": state_name, "status": "running",
                  "tasks": [dict(x) for x in tasks], "started_at": sessions.now(), "error": None}
-    if state.index is not None:
+    # A step that is one of several alike has its own count in its title.
+    if state.index is not None and not step.pop("own_count", False):
         step["progress"] = {"index": state.index, "total": flow.total}
     step["state"] = state_name
     step["id"] = new_step_id()
@@ -333,6 +343,8 @@ def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | No
     fresh.job["status"] = "failed" if problem else "done"
     fresh.job["error"] = problem
     fresh.job["finished_at"] = sessions.now()
+    if not problem:
+        waits.note(ctx.rt.project_dir, _work(ctx, failed), fresh.job.get("started_at"), fresh.job["finished_at"])
     fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
     ctx.session = fresh
     if next_state and "/" in next_state:
@@ -427,6 +439,8 @@ def create(rt: Runtime, kind: str, user: dict, locale: str, *, source: str | Non
     s = Session(id=sessions.new_id(), kind=kind, user=str(user.get("username") or "local"), locale=locale)
     with sessions.lock_for(s.id):
         ctx = Ctx(rt, s, user)
+        if flow.allowed is not None and not flow.allowed(ctx, source):
+            raise Forbidden(t(flow.forbidden_key, locale))
         enter(ctx, flow.begin(ctx, source) if source is not None and flow.begin else flow.start)
         s.revision = 1
         sessions.save(rt.project_dir, s)
@@ -460,6 +474,8 @@ def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
         _check_owner(s, user)
         flow = flow_for(s.kind)
         _check_permissions(flow, user, s.locale)
+        if flow.allowed is not None and not flow.allowed(Ctx(rt, s, user), None):
+            raise Forbidden(t(flow.forbidden_key, s.locale))
         if body.get("step_id") != s.step.get("id"):
             raise Conflict(s)
         if s.job and s.job.get("status") == "running":

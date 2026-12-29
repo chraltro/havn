@@ -1,3 +1,4 @@
+import { many } from "../plural";
 import { getColumnsCache, buildMacroSignature, getMacrosCache } from "./caches";
 import { extractTableRefs, resolveColumnType } from "./references";
 import { editorContext, pathFromUri } from "./editorContext";
@@ -72,7 +73,7 @@ export function registerHover(monaco) {
         };
       }
 
-      const lines = [...typePrefix, `**${schema}.${table}**, ${info.columns.length} columns`, ""];
+      const lines = [...typePrefix, `**${schema}.${table}**, ${many(info.columns.length, "column")}`, ""];
       for (const col of info.columns) {
         lines.push(`- \`${col.name}\` *${col.type}*`);
       }

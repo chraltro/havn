@@ -135,8 +135,12 @@ class WarehouseCollector:
             "havn_model_freshness_age_seconds", "Seconds since each model was last built.", labels=["model", "schema"],
         )
         now = datetime.now()
+        from havn.engine.transform.presence import tables_in
+
+        # A model that is deleted would otherwise grow older here for ever.
+        there = tables_in(conn) if state else set()
         for model, mat, dur, count, last in state:
-            if mat == "ephemeral":
+            if mat == "ephemeral" or str(model).lower() not in there:
                 continue
             labels = [str(model), _schema_of(str(model))]
             duration.add_metric(labels + [str(mat)], float(dur or 0) / 1000.0)

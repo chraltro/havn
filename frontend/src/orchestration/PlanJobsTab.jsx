@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
-import { isValidSchedule } from "./cron";
+import { isValidSchedule, scheduleProblem } from "./cron";
 import { s } from "./styles";
 import { JobFormRow, JobTableRow } from "./JobRows";
+import { NobodyIsTold } from "./JobFormFields";
 import { CronWizardModal } from "./CronWizardModal";
 import { DagPickerModal } from "./DagPickerModal";
 import WideTable from "../WideTable";
@@ -21,11 +22,13 @@ const EMPTY_FORM = {
   schedules: [],          // multi-schedule list
   tags: [],
   enabled: true,
-  retry: 0,
+  retry: "",              // empty: as the server does when the file does not say
   retry_delay: 10,
   timeout_minutes: 60,
   description: "",
-  notify: [],
+  notify: [],             // empty: the channels in Settings, Alerts
+  timezone: "",           // empty: the project's
+  unit_tests: null,       // null: as the project says, on unless turned off
 };
 
 export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
@@ -62,6 +65,15 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
 
   useEffect(() => { loadJobs(); }, [loadJobs]);
 
+  // What holds for a job whose file does not say: the time zone, and who is told.
+  const [projectZone, setProjectZone] = useState("");
+  const [alerts, setAlerts] = useState(null);
+  useEffect(() => {
+    api.getScheduler?.().then((r) => setProjectZone(r?.timezone || "")).catch(() => {});
+    api.getAlertSettings?.().then(setAlerts).catch(() => {});
+  }, []);
+  const unwatched = alerts && jobs.some((j) => j.enabled && j.schedules?.length > 0 && j.told?.length === 0 && !j.notify?.includes("none"));
+
   const openCreate = () => {
     setForm(EMPTY_FORM);
     setFormMode("new");
@@ -79,11 +91,13 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
         : (job.cron ? [job.cron] : []),
       tags: Array.isArray(job.tags) ? [...job.tags] : [],
       enabled: job.enabled !== false,
-      retry: job.retry || 0,
+      retry: job.retry ?? "",
       retry_delay: job.retry_delay || 10,
       timeout_minutes: job.timeout_minutes || 60,
       description: job.description || "",
       notify: job.notify || [],
+      timezone: job.timezone || "",
+      unit_tests: job.unit_tests !== false,
     });
     setFormMode({ editing: job.name });
   };
@@ -96,11 +110,13 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
       schedules: Array.isArray(job.schedules) ? [...job.schedules] : (job.cron ? [job.cron] : []),
       tags: Array.isArray(job.tags) ? [...job.tags] : [],
       enabled: false,  // start disabled so the clone doesn't fire unexpectedly
-      retry: job.retry || 0,
+      retry: job.retry ?? "",
       retry_delay: job.retry_delay || 10,
       timeout_minutes: job.timeout_minutes || 60,
       description: job.description || "",
       notify: job.notify || [],
+      timezone: job.timezone || "",
+      unit_tests: job.unit_tests !== false,
     });
     setFormMode("new");
   };
@@ -123,7 +139,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
     // Validate every schedule client-side (accepts cron OR interval)
     for (const sched of form.schedules) {
       if (!isValidSchedule(sched)) {
-        setError(`Invalid schedule (expected cron 5-field or 'every N unit'): ${sched}`);
+        setError(`The schedule ${sched} cannot be used. ${scheduleProblem(sched)}`);
         return;
       }
     }
@@ -142,10 +158,13 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
         schedules: form.schedules,
         tags: form.tags,
         enabled: form.enabled,
-        retry: toInt(form.retry, 0, 10, 0),
+        retry: toInt(form.retry, 0, 10, null),
         retry_delay: toInt(form.retry_delay, 0, 3600, 10),
         timeout_minutes: toInt(form.timeout_minutes, 1, 24 * 60, 60),
         description: form.description,
+        notify: form.notify,
+        timezone: form.timezone.trim(),
+        ...(form.unit_tests == null ? {} : { unit_tests: form.unit_tests }),
       };
       if (formMode && formMode.editing) {
         await api.updateJob(formMode.editing, payload);
@@ -242,9 +261,11 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
         </div>
       )}
 
+      {unwatched && formMode == null && <div style={{ marginBottom: 12 }}><NobodyIsTold /></div>}
+
       {loading && jobs.length === 0 ? (
         <div style={s.emptyState}>
-          <div style={s.emptyTitle}><Waiting /></div>
+          <div style={s.emptyTitle}><Waiting label="Loading jobs" /></div>
         </div>
       ) : jobs.length === 0 && unread ? null : jobs.length === 0 && formMode == null ? (
         <div style={s.emptyState}>
@@ -283,6 +304,8 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
                   onCancel={closeForm}
                   onOpenCronWizard={(idx) => setCronWizardIdx(idx)}
                   onOpenDagPicker={() => setShowDagPicker(true)}
+                  projectZone={projectZone}
+                  alerts={alerts}
                 />
               )}
               {visibleJobs.map((job) => {
@@ -299,6 +322,8 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
                       onCancel={closeForm}
                       onOpenCronWizard={(idx) => setCronWizardIdx(idx)}
                       onOpenDagPicker={() => setShowDagPicker(true)}
+                      projectZone={projectZone}
+                      alerts={alerts}
                     />
                   );
                 }
@@ -324,6 +349,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
 
       {cronWizardIdx != null && (
         <CronWizardModal
+          jobs={jobs.map((j) => j.name).filter((n) => n !== form.name)}
           initial={form.schedules[cronWizardIdx] || ""}
           onCancel={() => setCronWizardIdx(null)}
           onSave={(expr) => {
@@ -344,6 +370,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
       {showDagPicker && (
         <DagPickerModal
           initialTargets={form.targets}
+          resolve={form.resolve}
           onCancel={() => setShowDagPicker(false)}
           onSave={(targets) => {
             setForm((f) => ({ ...f, targets }));

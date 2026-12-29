@@ -74,7 +74,7 @@ describe("BiConnectDialog", () => {
   it("says how to turn the endpoint on when it is off, and keeps Excel", async () => {
     biConnection.mockResolvedValue({ ...ready, postgres: { enabled: false } });
     render(<BiConnectDialog tables={tables} onClose={() => {}} />);
-    expect(await screen.findByRole("note")).toHaveTextContent("Start havn with --pg-port to turn it on. Excel already works.");
+    expect(await screen.findByRole("note")).toHaveTextContent("An administrator turns them on in Settings. Excel already works.");
     expect(screen.queryByRole("button", { name: "Open in Power BI" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open in Tableau" })).toBeNull();
     expect(screen.queryByText("Any PostgreSQL client")).toBeNull();
@@ -84,7 +84,7 @@ describe("BiConnectDialog", () => {
   it("says when only this machine can connect, and when the connection is not encrypted", async () => {
     biConnection.mockResolvedValue({ ...ready, postgres: { ...ready.postgres, encrypted: false, local_only: true } });
     const first = render(<BiConnectDialog tables={tables} onClose={() => {}} />);
-    expect(await screen.findByRole("note")).toHaveTextContent("Only this machine can connect to the PostgreSQL endpoint.");
+    expect(await screen.findByRole("note")).toHaveTextContent("Only programs on the machine havn runs on can connect.");
     first.unmount();
     biConnection.mockResolvedValue({ ...ready, postgres: { ...ready.postgres, encrypted: false, tls: "off" } });
     render(<BiConnectDialog tables={tables} onClose={() => {}} />);
@@ -118,7 +118,7 @@ describe("BiConnectDialog", () => {
     biConnection.mockResolvedValue({ ...ready, postgres: { enabled: false } });
     render(<BiConnectDialog tables={tables} onClose={() => {}} />);
     expect(await screen.findByRole("dialog", { name: "Koble til et BI-verktøy" })).toBeInTheDocument();
-    expect(screen.getByRole("note")).toHaveTextContent("Start havn med --pg-port for å slå det på. Excel virker allerede.");
+    expect(screen.getByRole("note")).toHaveTextContent("En administrator slår dem på under Settings i ingeniørvisningen. Excel virker allerede.");
     expect(screen.getByRole("button", { name: "Kopier adressen" })).toBeInTheDocument();
   });
 });

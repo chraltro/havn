@@ -33,7 +33,7 @@ from havn.engine.wizard.figures import Figure
 logger = logging.getLogger("havn.wizard.explain")
 
 #: What a kept text has been through. One from before is not shown.
-VERSION = 3
+VERSION = 4
 PURPOSE = "explain_answer"
 MAX_SENTENCES = 2
 #: Rows and periods sent one by one. What is left out is added up.
@@ -41,6 +41,8 @@ TOP = 8
 #: How many are sent from the other end of the list.
 ENDS = 3
 MOVERS = 4
+#: A change of less than this, and of less than one point of a percentage, needs no reason.
+NOTABLE = Decimal("0.1")
 PERIODS = 13
 #: Periods that are read, for the highest, the lowest and the total.
 READ_PERIODS = 24
@@ -60,13 +62,15 @@ figures it names, and then a second reader checks that the sentence follows from
   the same sentence.
 - Write the unit: "kr" after money, "%", "prosentpoeng" and "dager" after theirs. Never "kr" after a count or days.
 - Do not say why anything happened, and do not guess: no demand, campaign, competition or season. When there are figures for
-  "how much of the change" a part or a group made, you may say that this part pulled the number up or down by so much. You
-  do not know what caused the part to change.
+  "how much of the change" a part or a group made and you write that the number moved, name the one that moved it most and by
+  how much: it pulled the number up or down by so much. You do not know what caused the part to change.
 - Say nothing about what will happen, and give no advice.
 - Say "highest", "lowest", "every month", "most of", "nearly all" or "since" only when a figure or its place says so, and
   give that figure. One old invoice does not make most of the amount old.
 - For the highest or lowest of all there are figures for, say so: "the highest there are figures for". "The highest since
   December 2024" says that December 2024 was higher.
+- A highest or lowest "not counting" a period is not the highest on the page. Say what it is the highest of: "the highest of
+  the months that are over", "høyest av de andre månedene i år".
 - A figure marked "not over" is for a period that is still running. Do not compare it with a whole one.
 - When a customer's amount now is 0 and was something before, say that they have bought nothing, not that they buy less.
 - A name in square brackets, such as [customer_name 1], stands for a name you may not see. Write it exactly like that,
@@ -100,6 +104,11 @@ What to write:
   line and period, so never say that the numbers do not show one of those: write about the ones you have.
 - "share of all" is a share of the lines in this answer together. When the reader asked for only some of them, or the
   answer covers only some, say what it is a share of ("av de seks kundene") and never "of the revenue".
+- When the number is of one month, the page itself says how it stands against the month before and the same month a year
+  before, right under the number. Mention one of them only when it is the point.
+- Say a thing once. What "about" or the first sentence has said is not said again in other words.
+- When one period sticks out far from those around it and the question is about how it goes, say which and by how much,
+  and that the numbers do not show why. Do not call it good or bad.
 - Do not list the figures one after the other and do not explain how they were calculated.
 
 """ + FIGURES + """
@@ -153,8 +162,8 @@ class _Words:
         if unit == "%":
             return {"change": figures.say(moved, "points", self.locale, signed=True)}
         out = {"change": figures.say(moved, unit, self.locale, signed=True)}
-        if then > 0 and now >= 0:
-            out["change_percent"] = figures.say(100 * moved / then, "%", self.locale, signed=True)
+        if (percent := figures.percent_of(moved, then)) is not None:
+            out["change_percent"] = figures.say(percent, "%", self.locale, signed=True)
         return out
 
 
@@ -197,7 +206,7 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
     """
     from havn.engine.ai.gate import result_rows
     from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
-    from havn.engine.wizard import answers, compare
+    from havn.engine.wizard import answers, compare, small_groups
     from havn.engine.dashboards.pictures import units_of
     from havn.engine.wizard.plan import column_labels
     from havn.engine.wizard.reconcile import out_of_bounds
@@ -211,22 +220,29 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
     words = _Words(units[names[0]], locale, grain)
     sent: set[str] = set()
 
-    def read(sql: str):
-        got = result_rows(conn, sql, user, project_dir=project_dir, stand_ins=stand_ins, asked=True)
+    answer = small_groups.guard(conn, project_dir, answer, user)
+
+    def read(sql: str, made_from: QuerySpec | None = None, params: dict | None = None):
+        got = result_rows(conn, sql, user, project_dir=project_dir, stand_ins=stand_ins, asked=True, params=params)
         if got.withheld:
             logger.info("A result is not sent to the model: %s", got.withheld)
             return None
         sent.update(got.sent)
-        return got
+        if made_from is None:
+            return got
+        whole = {"columns": [c["name"] for c in got.columns], "rows": got.rows}
+        return replace(got, rows=small_groups.hide(conn, answer, metrics, made_from, whole)["rows"])
 
     def run(sql: str) -> list:
         """Rows that only tell which months there are figures for. Nothing of them is sent."""
         return answers.read_rows(conn, sql, user)["rows"]
 
+    answer = compare.moved_on(answer, metrics, run, today)
+
     # The figure per period, with the dimensions taken away: right for an average as well as a sum.
     whole = replace(spec, dimensions=[], order_by=[OrderTerm(grain)] if grain else [],
                     end=stops, limit=READ_PERIODS + 1 if grain else None)
-    totals = read(compile_spec(whole, metrics))
+    totals = read(compile_spec(whole, metrics), whole)
     seen = [m for m in names if totals and totals.shown(m) == "value"]
     if not totals or not totals.rows or names[0] not in seen:
         return None
@@ -240,7 +256,8 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
         asked = max(by_day)
         named = (answer.get("comparison") or {}).get("period") or answer.get("period")
         if day := figures.day_of(named):
-            asked = compare.bucket(day, grain) if compare.bucket(day, grain) in by_day else asked
+            named_day = compare.bucket(day, grain, metrics[names[0]].week_starts)
+            asked = named_day if named_day in by_day else asked
 
     def of(metric: str, day: date | None) -> Decimal | None:
         row = by_day.get(day)
@@ -272,8 +289,9 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
 
     def stretch(start: date, end: date) -> dict[str, Decimal | None]:
         """Each metric worked out over the dates given, which is right for an average as well as a sum."""
-        got = read(compile_spec(replace(spec, metrics=list(seen), dimensions=[], grain=None, order_by=[], limit=None,
-                                        start=start.isoformat(), end=end.isoformat()), metrics))
+        both = replace(spec, metrics=list(seen), dimensions=[], grain=None, order_by=[], limit=None,
+                       start=start.isoformat(), end=end.isoformat())
+        got = read(compile_spec(both, metrics), both)
         if not got or not got.rows or any(got.shown(m) != "value" for m in seen):
             return {}
         return {m: _number(got.rows[0][i]) for i, m in enumerate(seen)}
@@ -315,7 +333,7 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
         return out
 
     out: dict[str, Any] = {"now": [one(m) for m in seen]}
-    if grain is None and (day := answers.data_until(answer, lambda sql: _one_value(read(sql)))):
+    if grain is None and (day := answers.data_until(answer, lambda sql: _one_value(read(sql)), project_dir)):
         out["as_of"] = figures.say_period(day, "day", locale)
     if grain:
         # The whole of a period that is compared in part would invite the wrong comparison.
@@ -325,10 +343,14 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
         out["periods"] = [{"period": period(d), "values": {name(m): words.value(of(m, d), unit(m)) for m in seen}} for d in listed]
         ended = [(of(names[0], d), d) for d in by_day if over(d) and of(names[0], d) is not None]
         if len(ended) > 3:
-            out["of_all_periods"] = {"number_of_periods": len(ended), "since": words.period(min(d for _, d in ended)), **_ends(ended, words)}
+            going = [(of(names[0], d), d) for d in by_day if not over(d) and of(names[0], d) is not None]
+            out["of_all_periods"] = {"number_of_periods": len(ended), "since": words.period(min(d for _, d in ended)), **_ends(ended, words, going),
+                                     **({"until": words.period(max(d for _, d in ended))} if until else {})}
         this_year = [(v, d) for v, d in ended if d.year == asked.year and d != asked]
         if grain != "year" and len(this_year) > 3:
-            out["the_other_periods_this_year"] = _ends(this_year, words)
+            out["the_other_periods_this_year"] = _ends(this_year, words, [(of(names[0], asked), asked)])
+        if grain != "day" and (row := _same_way(ended, asked, words)):
+            out["the_same_way_in_a_row"] = row
         if below := _below_zero(ended, words):
             out["below_zero_in_a_row"] = below
         # What is owed at the end of each month cannot be added up over the year.
@@ -345,16 +367,66 @@ def facts(conn, answer: dict, metrics: dict, user: dict, *, project_dir: Path, l
         moved = _what_moved_it(answer, metrics, read, run, words, locale, today)
         if moved:
             out["what_moved_it"] = moved
+    elif before and not running and over(before) and small_groups.RULE not in answer:
+        now, was = (asked, of(names[0], asked)), (before, of(names[0], before))
+        if was[1] is not None:
+            out.update(_from_the_rows(conn, answer, user, read, words, grain, name(names[0]), now, was))
     return out, sorted(sent)
 
 
-def _ends(found: list[tuple[Decimal, date]], words: _Words) -> dict:
-    def end(value: Decimal) -> dict:
+def _from_the_rows(conn, answer: dict, user: dict, read, words: _Words, grain: str, name: str, now, was) -> dict:
+    """What moved the number most since the period before, from the rows behind it, or that they do not show it."""
+    from havn.engine.wizard import answers, driver
+    from havn.engine.wizard.plan import column_labels
+
+    def columns_of(sql: str, params: dict) -> list[str]:
+        return answers.read_rows(conn, f"SELECT * FROM ({sql}) AS behind", user, params=params, limit=1)["columns"]
+
+    change = words.change(now[1], was[1])
+    found = driver.groups(answer, grain, now, was, columns_of, read)
+    if found is None:
+        moved = abs(now[1] - was[1])
+        told = moved >= 1 if words.unit == "%" else moved >= NOTABLE * abs(was[1])
+        return {"not_shown_why": True} if told and not answer["spec"].get("dimensions") else {}
+    column, groups = found
+    ratio = answer["drill"].get("aggregate") == "ratio"
+    unit = "points" if words.unit == "%" else words.unit
+    return {"what_moved_it": {
+        "number": name, "from": {"period": words.period(was[0]), "value": words.value(was[1])},
+        "to": {"period": words.period(now[0]), "value": words.value(now[1])}, **change,
+        "split_by": column_labels(answer, words.locale).get(column.lower()) or column.replace("_", " "),
+        "groups": [{"name": ("uten navn" if words.locale == "nb" else "no name") if g["label"] is None else str(g["label"]),
+                    **({} if ratio else {"from": words.value(g["from"] or 0), "to": words.value(g["to"] or 0)}),
+                    "change_it_made_in_the_number": figures.say(g["effect"], unit, words.locale, signed=True)} for g in groups]}}
+
+
+def _ends(found: list[tuple[Decimal, date]], words: _Words, others: list[tuple[Decimal, date]]) -> dict:
+    """The highest and the lowest of ``found``. ``others`` are on the page too: one of them that is further out is named."""
+    def end(value: Decimal, beyond: list[date]) -> dict:
         days = [d for v, d in found if v == value]
         # One of several equal months is not "the highest".
-        return {"value": words.value(value), **({"period": words.period(days[0])} if len(days) == 1 else {"in_number_of_periods": len(days)})}
+        return {"value": words.value(value), **({"period": words.period(days[0])} if len(days) == 1 else {"in_number_of_periods": len(days)}),
+                **({"not_counting": words.period(max(beyond))} if beyond else {})}
 
-    return {"highest": end(max(found)[0]), "lowest": end(min(found)[0])}
+    high, low = max(found)[0], min(found)[0]
+    return {"highest": end(high, [d for v, d in others if v > high]), "lowest": end(low, [d for v, d in others if v < low])}
+
+
+def _same_way(found: list[tuple[Decimal, date]], asked: date, words: _Words) -> dict | None:
+    """How many periods in a row up to the one asked about the number has risen or fallen, when it is more than one."""
+    row = [x for x in sorted(found, key=lambda x: x[1]) if x[1] <= asked]
+    if not row or row[-1][1] != asked:
+        return None
+    first = len(row) - 1
+    up = first and row[first][0] > row[first - 1][0]
+    while first and row[first][0] != row[first - 1][0] and (row[first][0] > row[first - 1][0]) == up:
+        first -= 1
+    many = len(row) - 1 - first
+    if many < 2:
+        return None
+    (was, start), (now, _) = row[first], row[-1]
+    return {"number_of_periods": many, "way": "rose" if up else "fell", "from": words.period(start), "to": words.period(asked),
+            "value": words.value(was), **words.change(now, was)}
 
 
 def _below_zero(found: list[tuple[Decimal, date]], words: _Words) -> dict | None:
@@ -395,7 +467,7 @@ def _breakdown(answer: dict, metrics: dict, spec, read, words: _Words, metric_na
     """Who or what the figure is made of, largest first, and what moved most since the period before."""
     from havn.engine.wizard import answers
 
-    got = read(answers.answer_sql(answer, metrics))
+    got = read(answers.answer_sql(answer, metrics), answers.answer_spec(answer))
     if not got or got.truncated:
         return {}
     at = {c["name"].lower(): i for i, c in enumerate(got.columns)}
@@ -495,8 +567,8 @@ def _what_moved_it(answer: dict, metrics: dict, read, run, words: _Words, locale
         "to": {"period": when("period"), "value": words.value(found["value"])},
         "change": effect(found["change"]),
     }
-    if words.unit != "%" and found["previous"] > 0 and found["value"] >= 0:
-        out["change_percent"] = figures.say(100 * found["change"] / found["previous"], "%", locale, signed=True)
+    if words.unit != "%" and (percent := figures.percent_of(found["change"], found["previous"])) is not None:
+        out["change_percent"] = figures.say(percent, "%", locale, signed=True)
     if found["holds"] is not None:
         out["the_question_assumed"] = {"up": "a rise", "down": "a fall"}[found["assumed"]]
         out["that_is_right"] = found["holds"]
@@ -572,9 +644,17 @@ def listed(given: dict, about: dict, locale: str, prefix: str = "") -> list[Figu
                     told.add((name, row["period"]))
     if ends := given.get("of_all_periods"):
         many, since = ends["number_of_periods"], ends["since"]
-        _ends_of(out, main, first["kind"], ends, f"of all {many} whole periods since {since}, which is the first there are figures for")
+        among = f"from {since} to {ends['until']}" if ends.get("until") else f"since {since}, which is the first there are figures for"
+        _ends_of(out, main, first["kind"], ends, f"of all {many} whole periods {among}")
     if ends := given.get("the_other_periods_this_year"):
         _ends_of(out, main, first["kind"], ends, "of the other periods this year")
+    if row := given.get("the_same_way_in_a_row"):
+        out.add(f"{main}, number of periods in a row it {row['way']}, up to the last one", row["number_of_periods"], kind="count",
+                period=_from_to(row["from"], row["to"], locale))
+        if (main, row["from"]) not in told:
+            out.add(main, row["value"], kind=first["kind"], period=row["from"])
+            told.add((main, row["from"]))
+        out.changed(main, row, row["from"], row["to"], first["kind"])
     if row := given.get("below_zero_in_a_row"):
         out.add(f"{main}, number of periods in a row below zero, up to the last one", row["number_of_periods"], kind="count",
                 period=_from_to(row["from"], row["to"], locale))
@@ -597,6 +677,8 @@ def _ends_of(out: _List, main: str, kind: str, ends: dict, among: str) -> None:
     for key in ("highest", "lowest"):
         end = ends[key]
         many = f", reached in {end['in_number_of_periods']} of them" if "in_number_of_periods" in end else ""
+        if own := end.get("not_counting"):
+            many += f"{_NOT_COUNTING}{own}, which is {key.replace('est', 'er')}"
         out.add(f"{main}, the {key} {among}{many}", end["value"], kind=kind, period=end.get("period"))
 
 
@@ -646,6 +728,12 @@ def _moved(out: _List, moved: dict, kind: str) -> None:
 # The text
 # ---------------------------------------------------------------------------
 
+#: In what a highest or lowest is, when another figure on the page goes beyond it.
+_NOT_COUNTING = ", not counting "
+#: Words that say a highest is one of some only: the months that are over, or the others.
+_OF_SOME = {"nb": r"over|hele|øvrige|andre|ferdige|avsluttede|foregående|tidligere|bortsett|utenom|unntatt|før",
+            "en": r"over|whole|full|other|complete|completed|ended|finished|before|earlier|previous|apart|besides|except"}
+
 
 def plain_check(sentence: text_check.Sentence, every: list[Figure], locale: str, *, scope: str | None = None) -> list[str]:
     """What plain code finds wrong with a sentence, in English, for the model that wrote it. [] when nothing.
@@ -663,12 +751,25 @@ def plain_check(sentence: text_check.Sentence, every: list[Figure], locale: str,
     out += figures.problems(sentence.text, cited, every, locale)
     if other := [t for t in stand_ins_in(sentence.text) if t not in {f.about for f in every}]:
         out.append(f"{', '.join(other)} is not a name in the message")
+    if beaten := next((f for f in cited if _NOT_COUNTING in f.what), None):
+        own = beaten.what.split(_NOT_COUNTING)[1]
+        if not re.search(rf"\b(?:{_OF_SOME[locale]})\b", sentence.text, re.IGNORECASE):
+            out.append(f"the page also shows {own} than that; say that it is of the months that are over, or of the other ones")
     # Only a figure that says what a change is made of lets a sentence say what it came from.
     if (word := figures.names_a_cause(sentence.text, locale)) and not any(f.what.startswith("how much of the change") for f in cited):
         out.append(f'"{word}" says why something happened, and the figures do not show that')
     if scope and not _says(scope, sentence.text):
         out.append(f'the number covers only a part, and the first sentence must say so: "{scope}"')
     return out
+
+
+def without_a_reason(text: list[text_check.Sentence], given: dict, every: list[Figure], locale: str) -> str | None:
+    """What stands last in a text that says a number moved, when the rows behind it do not show why. A reader looks for it."""
+    from havn.engine.wizard.copy import t
+
+    by_id = {f.id: f for f in every}
+    return t("explain.not_why", locale) if given.get("not_shown_why") and any(
+        by_id[i].change for s in text for i in s.uses if i in by_id) else None
 
 
 def _says(scope: str, text: str) -> bool:
@@ -723,9 +824,12 @@ class Draft:
             write, lambda s, first: plain_check(s, self.figures, self.locale, scope=self.about.get("scope") if first else None),
             lambda some: text_check.verdicts(check, some, [f for f in self.figures if f.kind != "text"], limits=limits,
                                              locale=self.locale, columns=self.columns), [""])
-        sentences = [s.text for s in text_check.shown(settled[""])]
+        kept = text_check.shown(settled[""])
+        sentences = [s.text for s in kept]
         if not sentences:
             return None
+        if not_why := without_a_reason(kept, self.facts, self.figures, self.locale):
+            sentences.append(not_why)
         salt = secrets.token_hex(16)
         return {"version": VERSION, "sentences": sentences, "locale": self.locale, "question": self.question,
                 "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -743,12 +847,7 @@ def _digest(given: dict, names: Any, salt: str) -> str:
     for token, mark in names.marks(text, salt).items():
         text = text.replace(token, mark)
 
-    def flat(node: Any) -> Any:
-        if isinstance(node, dict):
-            return {k: flat(v) for k, v in node.items()}
-        return sorted((flat(v) for v in node), key=lambda v: json.dumps(v, sort_keys=True)) if isinstance(node, list) else node
-
-    return hashlib.sha256(json.dumps(flat(json.loads(text)), sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(_in_order(json.loads(text)), sort_keys=True).encode()).hexdigest()
 
 
 def prepare(conn, answer: dict, metrics: dict, user: dict, *, question: str, about: dict, locale: str, project_dir: Path,
@@ -771,10 +870,10 @@ def prepare(conn, answer: dict, metrics: dict, user: dict, *, question: str, abo
     about = {k: v for k, v in {**about, "today": figures.say_period(today, "day", locale)}.items() if v}
     return Draft(question=question, about=about, figures=listed(given, about, locale), facts=given, columns=columns,
                  names=names, locale=locale, built_at=answers.built_at(conn, list(answer.get("models") or [])),
-                 valid_until=_valid_until(given, answer, today))
+                 valid_until=_valid_until(given, answer, today, metrics[answer["spec"]["metrics"][0]].week_starts))
 
 
-def _valid_until(given: dict, answer: dict, today: date) -> str | None:
+def _valid_until(given: dict, answer: dict, today: date, week_starts: int) -> str | None:
     """The day a text about a running period stops being true, without new data."""
     if not any(n.get("not_over") for n in given["now"]):
         return None
@@ -783,7 +882,7 @@ def _valid_until(given: dict, answer: dict, today: date) -> str | None:
     grain = answer["spec"]["grain"]
     if grain in ("quarter", "year"):
         grain = "month"  # it is held against as many months of the year before, and there is one more then
-    return after(compare.bucket(today, grain), grain).isoformat()
+    return after(compare.bucket(today, grain, week_starts), grain).isoformat()
 
 
 def callers(session, conn, provider, cap: int):
@@ -809,6 +908,31 @@ def checker(session, conn, provider, cap: int) -> text_check.Ask:
 
 
 TIER = "builder"
+#: The longest text a person keeps in its place.
+OWN_MAX = 2000
+
+
+def by_person(conn, answer: dict, metrics: dict, text: str, who: str | None, user: dict, *, project_dir: Path, locale: str,
+              candidates: Any, today: date | None = None) -> dict:
+    """``text`` as a person wrote it, to be kept where a language model's would be.
+
+    It is about the same figures, so it is shown as long as they are the same (:func:`fresh`). ``candidates`` are the
+    names on the writer's page: in the text they are kept as stand-ins, and read by those who see them on theirs.
+    """
+    from havn.engine.ai.gate import StandIns
+    from havn.engine.wizard import answers
+
+    names, today, salt = StandIns(), today or date.today(), secrets.token_hex(16)
+    found = facts(conn, answer, metrics, user, project_dir=project_dir, locale=locale, stand_ins=names, today=today)
+    for name in sorted({str(c) for c in candidates if c is not None and len(str(c)) > 2}, key=len, reverse=True):
+        if re.search(there := rf"(?<!\w){re.escape(name)}(?!\w)", text):
+            token = names.token("name", name)
+            text = re.sub(there, lambda _, token=token: token, text)
+    return {"own": True, "sentences": [text], "locale": locale, "by": who,
+            "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "salt": salt, "names": names.marks(text, salt), "built_at": answers.built_at(conn, list(answer.get("models") or [])),
+            "valid_until": _valid_until(found[0], answer, today, metrics[answer["spec"]["metrics"][0]].week_starts) if found else None,
+            "digest": _digest(found[0], names, salt) if found else None}
 
 
 def fresh(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, project_dir: Path,
@@ -821,7 +945,7 @@ def fresh(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, p
     from havn.engine.ai.gate import StandIns
     from havn.engine.wizard import answers
 
-    if not kept or not kept.get("sentences") or kept.get("version") != VERSION:
+    if not kept or not kept.get("sentences") or not (kept.get("own") or kept.get("version") == VERSION):
         return False
     today = today or date.today()
     if kept.get("valid_until") and today.isoformat() >= kept["valid_until"]:
@@ -830,7 +954,76 @@ def fresh(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, p
         return True
     names = StandIns()
     now = facts(conn, answer, metrics, user, project_dir=project_dir, locale=str(kept.get("locale")), stand_ins=names, today=today)
-    return now is not None and _digest(now[0], names, str(kept.get("salt"))) == kept.get("digest")
+    return now is not None and (_digest(now[0], names, str(kept.get("salt"))) == kept.get("digest") or _told_otherwise(kept, now[0], names))
+
+
+def _told_otherwise(kept: dict, now: dict, names: Any) -> bool:
+    """Whether the same figures are only told in another way than when the text was written.
+
+    A name gets another stand-in each time, so the ones in the text are followed by their marks and the rest go
+    without a number. Where nothing at all is told in another way, those names are what is new.
+    """
+    import json
+
+    from havn.engine.ai.gate import stand_ins_in
+
+    def named(facts: Any, marks: dict[str, str]) -> Any:
+        text = json.dumps(facts, ensure_ascii=False)
+        for token in set(stand_ins_in(text)):
+            text = text.replace(token, marks.get(token) or re.sub(r"\s*\d+\]$", "]", token))
+        return json.loads(text)
+
+    if not kept.get("from"):
+        return False
+    used = kept.get("names") or {}
+    given = json.dumps(now, ensure_ascii=False)
+    today = {t: m for t, m in names.marks(given, str(kept.get("salt"))).items() if m in used.values()}
+    was, now = named(kept["from"], used), named(now, today)
+    return _in_order(was) != _in_order(now) and _same_figures(was, now)
+
+
+def _in_order(node: Any) -> Any:
+    """Lists in one order of their own: the order of equal rows is up to the query."""
+    import json
+
+    if isinstance(node, dict):
+        return {k: _in_order(v) for k, v in node.items()}
+    return sorted((_in_order(v) for v in node), key=lambda v: json.dumps(v, sort_keys=True)) if isinstance(node, list) else node
+
+
+#: What a figure in the message is written as: "-6,2 prosentpoeng", "1 234 567 kr", "+44,189".
+_WRITTEN = re.compile(r"^([-+\u2212]?)(\d[\d\s\u00a0\u202f.,]*)(\D*)$")
+
+
+def _same_figures(was: Any, now: Any) -> bool:
+    """Whether what a text was written from says the same as the figures do now, however they are written today.
+
+    A later version of havn can tell a model more than the one that wrote the text did, leave something out or
+    round in another way. That is no reason to throw away what somebody has read, or had written again: only
+    another figure, period or name is.
+    """
+    if isinstance(was, dict) and isinstance(now, dict):
+        return bool(both := was.keys() & now.keys()) and all(_same_figures(was[k], now[k]) for k in both)
+    if isinstance(was, list) and isinstance(now, list):
+        return len(was) == len(now) and any(all(_same_figures(a, b) for a, b in zip(*pair))
+                                            for pair in ((was, now), (_in_order(was), _in_order(now))))
+    a, b = (_WRITTEN.match(str(x)) for x in (was, now))
+    if not a or not b or a[3].strip() != b[3].strip():
+        return was == now
+    # Read with as many decimals as the one that has the fewest.
+    (x, dx), (y, dy) = _read(a), _read(b)
+    step = Decimal(1).scaleb(-min(dx, dy))
+    return abs(x - y) <= step / 2 if dx != dy else x == y
+
+
+def _read(found: re.Match) -> tuple[Decimal, int]:
+    """The number and how many decimals it is written with. Three digits after a lone mark are thousands, as in "1,234"."""
+    text = re.sub(r"\s", "", found[2])
+    whole, _, part = text.replace(",", ".").rpartition(".")
+    if not whole or len(part) == 3:
+        whole, part = text, ""
+    number = Decimal(re.sub(r"\D", "", whole) + (f".{part}" if part else ""))
+    return (-number if found[1] in ("-", "\u2212") else number), len(part)
 
 
 def shown(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, project_dir: Path, locale: str,
@@ -840,6 +1033,7 @@ def shown(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, p
     ``candidates`` are values the reader has on the same page. A name is put
     back only when it is one of them.
     """
+    from havn.engine.account_names import in_text
     from havn.engine.ai.gate import find_values, put_back
     from havn.engine.wizard import answers
 
@@ -852,5 +1046,5 @@ def shown(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, p
     values = find_values(kept.get("names") or {}, str(kept.get("salt") or ""), candidates)
     if values is None:
         return None
-    return {"text": figures.keep_together(put_back(" ".join(kept["sentences"]), values)), "written_at": kept.get("written_at"),
-            "by": kept.get("by")}
+    return {"text": figures.keep_together(in_text(put_back(" ".join(kept["sentences"]), values), locale)), "written_at": kept.get("written_at"),
+            "by": kept.get("by"), "own": bool(kept.get("own"))}

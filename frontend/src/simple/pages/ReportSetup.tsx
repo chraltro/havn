@@ -5,16 +5,22 @@ import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
-import ReportForm, { chosen } from "../parts/ReportForm";
+import ReportForm, { chosen, looksOf } from "../parts/ReportForm";
 import Sentence from "../parts/Sentence";
 import { navigate } from "../route";
 import { start } from "../start";
 import type { ReportChoices } from "../types";
 import { useLoad } from "./useLoad";
 
+/** The dashboard a new report starts from, and the period it was looked at in. */
+interface From {
+  board: string | null;
+  period: string | null;
+}
+
 /** The choices for a report: a new one's defaults, or what the existing one holds. */
-async function load(id: string | null, locale: "nb" | "en"): Promise<ReportChoices> {
-  const [choices, report] = await Promise.all([simple.reportChoices(locale), id ? simple.report(id, locale) : null]);
+async function load(id: string | null, locale: "nb" | "en", from: From): Promise<ReportChoices> {
+  const [choices, report] = await Promise.all([simple.reportChoices(locale, from), id ? simple.report(id, locale) : null]);
   if (!report) return choices;
   const used = report.sections.map((s) => {
     const known = choices.answers.find((a) => a.slug === s.slug);
@@ -28,6 +34,8 @@ async function load(id: string | null, locale: "nb" | "en"): Promise<ReportChoic
     period: report.period.id,
     periods: offered ? choices.periods : [report.period, ...choices.periods],
     answers: [...used, ...rest],
+    author: report.author ?? "",
+    appendix: report.appendix ?? undefined,
   };
 }
 
@@ -66,12 +74,31 @@ function Describe({ busy, onSend }: { busy: boolean; onSend: (text: string) => v
   );
 }
 
-function Form({ id, first }: { id: string | null; first: ReportChoices }) {
+/** Start from a dashboard: its name, its period and what stands on it, in the same order. */
+function StartFrom({ boards, board }: { boards: { id: string; title: string }[]; board: string | null }) {
+  const { t } = useCopy();
+  const go = (to: string) => navigate(to ? `/simple/reports/new?board=${encodeURIComponent(to)}` : "/simple/reports/new", { replace: true });
+  return (
+    <div className="sv-field">
+      <label htmlFor="sv-start-from">{t("setup.from")}</label>
+      <select id="sv-start-from" value={board ?? ""} onChange={(e) => go(e.target.value)}>
+        <option value="">{t("setup.from_answers")}</option>
+        {boards.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.title}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function Form({ id, first, board }: { id: string | null; first: ReportChoices; board: string | null }) {
   const { locale, t, why } = useCopy();
   const [value, setValue] = useState(first);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const describe = !id && !!first.can_describe;
+  const describe = !id && !board && !!first.can_describe;
   const byHand = first.answers.length > 0;
 
   const run = async (what: () => Promise<unknown>) => {
@@ -86,7 +113,8 @@ function Form({ id, first }: { id: string | null; first: ReportChoices }) {
     }
   };
   const save = () => {
-    const data = chosen(value);
+    const looks = looksOf(value, first);
+    const data = { ...chosen(value), ...(looks ? { choices: looks } : {}) };
     if (!data.answers.length) return setNote(t("setup.pick_one"));
     return run(async () => {
       const to = id ?? (await simple.createReport(data, locale)).id;
@@ -102,12 +130,13 @@ function Form({ id, first }: { id: string | null; first: ReportChoices }) {
       {byHand ? (
         <>
           {describe && <h2 className="sv-by-hand">{t("setup.by_hand")}</h2>}
+          {!id && !!first.boards?.length && <StartFrom boards={first.boards} board={board} />}
           <ReportForm value={value} onChange={setValue} disabled={busy} />
         </>
       ) : (
         !describe && <p className="sv-lead">{t("reports.need_answer")}</p>
       )}
-      <ActionBar note={note ?? undefined}>
+      <ActionBar stays note={note ?? undefined}>
         {byHand ? (
           <>
             <ButtonLink href={id ? `/simple/reports/${encodeURIComponent(id)}` : "/simple/reports"}>{t("action.cancel")}</ButtonLink>
@@ -125,9 +154,9 @@ function Form({ id, first }: { id: string | null; first: ReportChoices }) {
   );
 }
 
-export default function ReportSetup({ id }: { id: string | null }) {
+export default function ReportSetup({ id, board = null, period = null }: { id: string | null; board?: string | null; period?: string | null }) {
   const { locale } = useCopy();
-  const { data, failure, reload } = useLoad<ReportChoices>(() => load(id, locale), [id, locale]);
+  const { data, failure, reload } = useLoad<ReportChoices>(() => load(id, locale, { board, period }), [id, locale, board, period]);
   if (!data) return <LoadState failure={failure} retry={reload} />;
-  return <Form id={id} first={data} />;
+  return <Form id={id} first={data} board={board} />;
 }

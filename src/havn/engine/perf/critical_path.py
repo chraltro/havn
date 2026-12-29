@@ -29,6 +29,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from havn.clock import stamp
+
 
 def _ts(value: Any) -> datetime | None:
     if isinstance(value, datetime):
@@ -110,8 +112,8 @@ def critical_path(builds: list[dict], deps: dict[str, list[str]]) -> dict:
         path.append({
             "model": current,
             "duration_ms": node["duration_ms"],
-            "started_at": node["start"].isoformat(),
-            "finished_at": node["end"].isoformat(),
+            "started_at": stamp(node["start"]),
+            "finished_at": stamp(node["end"]),
             "wait_ms": max(0, int((node["start"] - ready).total_seconds() * 1000)),
             "tier": tier(current),
             "share_pct": round(100.0 * node["duration_ms"] / wall_ms, 1) if wall_ms else None,
@@ -157,8 +159,8 @@ def critical_path(builds: list[dict], deps: dict[str, list[str]]) -> dict:
     )
     path_ms = sum(p["duration_ms"] for p in path)
     return {
-        "started_at": run_start.isoformat(),
-        "finished_at": run_end.isoformat(),
+        "started_at": stamp(run_start),
+        "finished_at": stamp(run_end),
         "wall_ms": wall_ms,
         "busy_ms": busy_ms,
         "parallelism": round(busy_ms / wall_ms, 2) if wall_ms else None,

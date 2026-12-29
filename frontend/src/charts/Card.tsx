@@ -30,6 +30,8 @@ interface Props {
 
 const GAP = 10;
 const EDGE = 8;
+/** How far the reader moves the page before a card that is only read is in the way of what they scroll to. */
+const GONE = 60;
 /** A chart no higher than this is left in sight, with the card over or under it. Beside a mark in a higher one the card is nearer. */
 const LOW = 360;
 
@@ -76,18 +78,24 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
   const close = useRef(onClose);
   close.current = onClose;
 
+  const began = useRef<number | null>(null);
   // The mark moves with the page and with whatever it scrolls in.
   useLayoutEffect(() => {
     const place = () => {
       const it = box.current;
       const mark = at();
       if (!it || !mark) return;
+      began.current ??= mark.top;
+      if (!focus && Math.abs(mark.top - began.current) > GONE) return close.current();
       // A holder with a transform of its own is what "fixed" is measured from.
       const here = it.offsetParent?.getBoundingClientRect();
       const [dx, dy] = here && it.offsetParent !== document.body ? [here.left, here.top] : [0, 0];
       const { offsetWidth: wide, offsetHeight: tall } = it;
-      it.style.left = `${Math.max(EDGE, Math.min(mark.x - wide / 2, window.innerWidth - EDGE - wide)) - dx}px`;
-      it.style.top = `${placeOf(mark, owner.current?.getBoundingClientRect(), tall, window.innerHeight) - dy}px`;
+      // One drawn smaller than it is counts in its own pixels.
+      const holds = it.offsetParent as HTMLElement | null;
+      const scale = here && holds && holds !== document.body && here.width && holds.offsetWidth ? here.width / holds.offsetWidth : 1;
+      it.style.left = `${(Math.max(EDGE, Math.min(mark.x - wide / 2, window.innerWidth - EDGE - wide)) - dx) / scale}px`;
+      it.style.top = `${(placeOf(mark, owner.current?.getBoundingClientRect(), tall, window.innerHeight) - dy) / scale}px`;
       it.style.visibility = mark.bottom < 0 || mark.top > window.innerHeight ? "hidden" : "";
     };
     place();
@@ -158,6 +166,7 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
           ))}
         </dl>
       )}
+      {stop.against && <p className="hv-card-of">{stop.against}</p>}
       {inside && (
         <>
           <p className="hv-card-of">{word(locale, "made_of", { name: inside.name, count: inside.items.length + inside.more })}</p>

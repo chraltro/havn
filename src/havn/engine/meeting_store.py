@@ -7,7 +7,9 @@ words together as ``content``, and nothing changes that content except
 preparing the report again. While a ready report is open for changes it is a
 draft that still has its ``content``, and that is what its links go on showing.
 ``drafts`` are texts a language model wrote that nobody has saved as theirs;
-they are never part of ``content``.
+they are never part of ``content``. ``choices`` say how the report looks, see
+:mod:`havn.engine.wizard.report_layout`. The content of every time it was
+prepared is kept as a version, so that what was handed out can be read again.
 
 A share link is a random key whose SHA-256 is all that is stored, as in
 :mod:`havn.engine.sharing`. Unlike a published dashboard it runs nothing: it
@@ -32,12 +34,13 @@ LINK_DAYS = (7, 30, 90)
 
 _REPORT = ("id", "title", "company", "period_kind", "period_start", "period_end", "answers", "summary", "comments",
            "state", "content", "prepared_at", "prepared_by", "schedule_id", "refresh_status", "refresh_at",
-           "created_by", "created_at", "updated_at", "drafts")
+           "created_by", "created_at", "updated_at", "drafts", "choices")
+_VERSION = ("version", "prepared_at", "prepared_by")
 _LINK = ("id", "report_id", "token_hint", "expires_at", "revoked_at", "revoked_by", "created_by", "created_at",
-         "last_viewed_at", "view_count")
+         "last_viewed_at", "view_count", "names")
 _SCHEDULE = ("id", "title", "company", "period_kind", "answers", "day", "hour", "job", "created_by", "created_at",
              "locale")
-_JSON = {"answers", "comments", "content", "drafts"}
+_JSON = {"answers", "comments", "content", "drafts", "choices"}
 
 
 class LinkError(Exception):
@@ -104,7 +107,7 @@ def _id(prefix: str) -> str:
 
 def create_report(conn, *, title: str, company: str, period_kind: str, period_start: _dt.date, period_end: _dt.date,
                   answers: list[str], created_by: str, schedule_id: str | None = None,
-                  refresh_status: str | None = None) -> dict:
+                  refresh_status: str | None = None, choices: dict | None = None) -> dict:
     _ensure(conn)
     now = _now()
     rid = _id("m")
@@ -112,7 +115,8 @@ def create_report(conn, *, title: str, company: str, period_kind: str, period_st
         "id": rid, "title": title, "company": company, "period_kind": period_kind, "period_start": period_start,
         "period_end": period_end, "answers": json.dumps(answers), "state": DRAFT, "schedule_id": schedule_id,
         "refresh_status": refresh_status, "refresh_at": now if refresh_status else None,
-        "created_by": created_by, "created_at": now, "updated_at": now})
+        "created_by": created_by, "created_at": now, "updated_at": now,
+        "choices": json.dumps(choices, ensure_ascii=False) if choices else None})
     return get_report(conn, rid)
 
 
@@ -134,11 +138,19 @@ def find_scheduled(conn, schedule_id: str, period_kind: str, period_start: _dt.d
     return rows[0] if rows else None
 
 
-def update_draft(conn, report_id: str, *, comments: dict[str, str] | None = None, **changes: Any) -> bool:
+def newest_choices(conn, schedule_id: str) -> dict | None:
+    """How the last report ``schedule_id`` made looks, for the next one to look the same."""
+    rows = _select(conn, "meeting_reports", ("choices",), "WHERE schedule_id = ? ORDER BY period_start DESC, created_at DESC LIMIT 1",
+                   [schedule_id])
+    return rows[0]["choices"] if rows else None
+
+
+def update_draft(conn, report_id: str, *, comments: dict[str, str] | None = None, choices: dict | None = None, **changes: Any) -> bool:
     """Change a draft; False when there is no draft with this id any more.
 
-    ``comments`` holds only the comments that changed. They are merged by the
-    statement itself, so two people writing on different answers keep both.
+    ``comments`` holds only the comments that changed, and ``choices`` only the
+    choices, with None for the usual. They are merged by the statement itself,
+    so two people writing on different answers keep both.
     """
     sets, params = ["updated_at = ?"], [_now()]
     for name, value in changes.items():
@@ -149,6 +161,9 @@ def update_draft(conn, report_id: str, *, comments: dict[str, str] | None = None
     if comments:
         sets.append("comments = CAST(json_merge_patch(CAST(comments AS JSON), CAST(? AS JSON)) AS VARCHAR)")
         params.append(json.dumps(comments))
+    if choices:
+        sets.append("choices = CAST(json_merge_patch(CAST(coalesce(choices, '{}') AS JSON), CAST(? AS JSON)) AS VARCHAR)")
+        params.append(json.dumps(choices, ensure_ascii=False))
     return bool(_write(conn, f"UPDATE _havn.meeting_reports SET {', '.join(sets)} WHERE id = ? AND state = '{DRAFT}' "
                              "RETURNING id", [*params, report_id]))
 
@@ -176,12 +191,27 @@ def set_schedule(conn, report_id: str, schedule_id: str) -> None:
 
 
 def freeze(conn, report_id: str, content: dict, prepared_by: str) -> bool:
-    """Store ``content`` and close the draft."""
-    now = _now()
-    return bool(_write(
+    """Store ``content`` as the newest version and close the draft."""
+    now, text = _now(), json.dumps(content, ensure_ascii=False)
+    done = bool(_write(
         conn, "UPDATE _havn.meeting_reports SET state = ?, content = ?, prepared_at = ?, prepared_by = ?, updated_at = ? "
               f"WHERE id = ? AND state = '{DRAFT}' RETURNING id",
-        [READY, json.dumps(content, ensure_ascii=False), now, prepared_by, now, report_id]))
+        [READY, text, now, prepared_by, now, report_id]))
+    if done:
+        _write(conn, "INSERT INTO _havn.meeting_report_versions "
+                     "SELECT ?, coalesce(max(version), 0) + 1, ?, ?, ? FROM _havn.meeting_report_versions WHERE report_id = ? RETURNING version",
+               [report_id, text, now, prepared_by, report_id])
+    return done
+
+
+def list_versions(conn, report_id: str) -> list[dict]:
+    """Every time the report was prepared, the newest first, without the content."""
+    return _select(conn, "meeting_report_versions", _VERSION, "WHERE report_id = ? ORDER BY version DESC", [report_id])
+
+
+def get_version(conn, report_id: str, version: int) -> dict | None:
+    rows = _select(conn, "meeting_report_versions", (*_VERSION, "content"), "WHERE report_id = ? AND version = ?", [report_id, version])
+    return rows[0] if rows else None
 
 
 def reopen(conn, report_id: str) -> bool:
@@ -195,16 +225,19 @@ def restore(conn, report: dict) -> bool:
     was = report["content"]
     return bool(_write(
         conn, "UPDATE _havn.meeting_reports SET state = ?, title = ?, company = ?, summary = ?, comments = ?, answers = ?, "
-              "period_kind = ?, period_start = CAST(? AS DATE), period_end = CAST(? AS DATE), updated_at = ?, drafts = NULL "
+              "period_kind = ?, period_start = CAST(? AS DATE), period_end = CAST(? AS DATE), updated_at = ?, choices = ?, drafts = ? "
               f"WHERE id = ? AND state = '{DRAFT}' AND content IS NOT NULL RETURNING id",
         [READY, was["title"], was["company"], was["summary"],
          json.dumps({s["slug"]: s["comment"] for s in was["sections"] if s.get("comment")}),
          json.dumps([s["slug"] for s in was["sections"]]),
-         was["period"]["kind"], was["period"]["start"], was["period"]["end"], _now(), report["id"]]))
+         was["period"]["kind"], was["period"]["start"], was["period"]["end"], _now(),
+         json.dumps(was["choices"], ensure_ascii=False) if was.get("choices") else None,
+         json.dumps({"texts": was["taken"]}, ensure_ascii=False) if was.get("taken") else None, report["id"]]))
 
 
 def delete_report(conn, report_id: str) -> bool:
     _write(conn, "DELETE FROM _havn.meeting_report_links WHERE report_id = ? RETURNING id", [report_id])
+    _write(conn, "DELETE FROM _havn.meeting_report_versions WHERE report_id = ? RETURNING version", [report_id])
     return bool(_write(conn, "DELETE FROM _havn.meeting_reports WHERE id = ? RETURNING id", [report_id]))
 
 
@@ -219,20 +252,27 @@ def _link(link: dict) -> dict:
     return link
 
 
-def create_link(conn, report_id: str, *, days: int, created_by: str) -> tuple[dict, str]:
-    """``(link, key)``. The key is not stored and cannot be shown again."""
+def create_link(conn, report_id: str, *, days: int, created_by: str, names: bool = False) -> tuple[dict, str]:
+    """``(link, key)``. The key is not stored and cannot be shown again. ``names``: hidden names are shown."""
     key = secrets.token_urlsafe(32)
     now = _now()
     lid = _id("l")
     _insert(conn, "meeting_report_links", {
         "id": lid, "report_id": report_id, "token_hash": hash_token(key), "token_hint": key[-4:],
-        "expires_at": now + _dt.timedelta(days=days), "created_by": created_by, "created_at": now})
+        "expires_at": now + _dt.timedelta(days=days), "created_by": created_by, "created_at": now, "names": names})
     return next(link for link in list_links(conn, report_id) if link["id"] == lid), key
 
 
 def list_links(conn, report_id: str) -> list[dict]:
     return [_link(link) for link in
             _select(conn, "meeting_report_links", _LINK, "WHERE report_id = ? ORDER BY created_at DESC, id", [report_id])]
+
+
+def all_links(conn) -> list[dict]:
+    """Every link to a report, the newest first, with the report's ``title``."""
+    titles = {r["id"]: r["title"] for r in _select(conn, "meeting_reports", ("id", "title"))}
+    return [{**_link(link), "title": titles.get(link["report_id"])}
+            for link in _select(conn, "meeting_report_links", _LINK, "ORDER BY created_at DESC, id")]
 
 
 def revoke_link(conn, report_id: str, link_id: str, revoked_by: str) -> dict | None:

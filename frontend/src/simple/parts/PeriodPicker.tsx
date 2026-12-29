@@ -1,10 +1,13 @@
 import { useId, useState } from "react";
 import { periodText, spanText, type Locale } from "../../charts/format";
 import { useCopy } from "../context";
-import { PERIODS, type Period } from "../dashboards";
+import { DAYS, PERIODS, ROLLING, WITH_THIS_MONTH, type Period } from "../dashboards";
+import { sentence } from "../format";
 import { useNarrow } from "../motion";
 import Button from "./Button";
+import DayField from "./DayField";
 
+const NAMED = [...PERIODS, ...ROLLING] as const;
 const DAY = 86_400_000;
 const OWN = "own";
 /** "2026-01-15_2026-03-31", both included. */
@@ -25,7 +28,58 @@ function dated(locale: Locale, id: string): string {
 /** What a period is called, from its id. */
 export function usePeriodName(): (id: string) => string {
   const { locale, t } = useCopy();
-  return (id) => ((PERIODS as readonly string[]).includes(id) ? t(`period.${id as (typeof PERIODS)[number]}`) : dated(locale, id));
+  return (id) => (id === WITH_THIS_MONTH ? t("period.last12_now") : (NAMED as readonly string[]).includes(id) ? t(`period.${id as (typeof NAMED)[number]}`) : dated(locale, id));
+}
+
+/** The period's name with its dates, said once where they are the same. */
+export function usePeriodSpan(): (period: Period) => string {
+  const { locale } = useCopy();
+  const name = usePeriodName();
+  return ({ id, start, end }) => [name(id), start && end ? spanText(locale, start, end) : null].filter((x, i, all) => x && all.indexOf(x) === i).join(", ");
+}
+
+/** The month that is running, when there are numbers in it and the last twelve months are shown with or without it. */
+export function runningMonth({ id, start, end, last }: Period): string | null {
+  if (!end || !last || (id !== "last12" && id !== WITH_THIS_MONTH)) return null;
+  const day = id === "last12" ? end : dayBefore(end);
+  return start && last.slice(0, 7) >= day.slice(0, 7) ? day.slice(0, 7) : null;
+}
+
+/**
+ * Says that the month that is running is left out of the last twelve, or that the period shown is the reader's own.
+ * One press for the other. Nothing when there is nothing to say.
+ */
+export function OwnChoice({ period, usual, onPick }: { period: Period; usual?: string; onPick: (id: string) => void }) {
+  const { locale, t } = useCopy();
+  const name = usePeriodName();
+  const running = runningMonth(period);
+  // "Yesterday" does not say which day that is.
+  const dates = (ROLLING as readonly string[]).includes(period.id) && period.start && period.end ? spanText(locale, period.start, period.end) : null;
+  const month = running && periodText(locale, `${running}-01`, "month").split(" ")[0];
+  const own = !!usual && period.id !== usual && !(month && usual === "last12");
+  if (!month && !own && !dates) return null;
+  const whole = period.id === "last12";
+  return (
+    <p className="sv-own-choice sv-small">
+      {dates && <>{sentence(dates)}. </>}
+      {month && (
+        <>
+          {sentence(t(whole ? "period.without_now" : "period.with_now", { month }))}{" "}
+          <button type="button" className="sv-textlink sv-noprint" onClick={() => onPick(whole ? WITH_THIS_MONTH : "last12")}>
+            {t(whole ? "period.add_now" : "period.drop_now", { month })}
+          </button>{" "}
+        </>
+      )}
+      {own && (
+        <span className="sv-noprint">
+          {t("period.yours")}{" "}
+          <button type="button" className="sv-textlink" onClick={() => onPick(usual)}>
+            {t("period.back_to", { period: name(usual) })}
+          </button>
+        </span>
+      )}
+    </p>
+  );
 }
 
 interface Props {
@@ -35,13 +89,17 @@ interface Props {
   onPick: (id: string) => void;
 }
 
-/** Two dates of the reader's own. They start as what is shown now. */
+/** Two dates of the reader's own. They start as what is shown now, up to the last day there are numbers for. */
 function OwnDates({ period, chosen, onPick, short }: Props & { short?: boolean }) {
   const { t } = useCopy();
   const id = useId();
   const own = DATES.exec(chosen);
   const [from, setFrom] = useState(own?.[1] ?? (period.start ?? period.first ?? "").slice(0, 10));
-  const [to, setTo] = useState(own?.[2] ?? (period.end ? dayBefore(period.end) : (period.last ?? "").slice(0, 10)));
+  const last = (period.last ?? "").slice(0, 10);
+  // The first of a month is how a whole month is written.
+  const partly = last >= from && !last.endsWith("-01");
+  const end = period.end ? dayBefore(period.end) : last;
+  const [to, setTo] = useState(own?.[2] ?? (partly && last < end ? last : end));
   const wrong = !!from && !!to && to < from;
   return (
     <form
@@ -51,14 +109,8 @@ function OwnDates({ period, chosen, onPick, short }: Props & { short?: boolean }
         if (from && to && !wrong) onPick(`${from}_${to}`);
       }}
     >
-      <label>
-        {t("period.from")}
-        <input type="date" required value={from} onChange={(e) => setFrom(e.target.value)} />
-      </label>
-      <label>
-        {t("period.to")}
-        <input type="date" required value={to} aria-invalid={wrong || undefined} aria-describedby={wrong ? id : undefined} onChange={(e) => setTo(e.target.value)} />
-      </label>
+      <DayField label={t("period.from")} value={from} onChange={setFrom} />
+      <DayField label={t("period.to")} value={to} aria-invalid={wrong || undefined} aria-describedby={wrong ? id : undefined} onChange={setTo} />
       <Button small type="submit" disabled={!from || !to || wrong}>
         {t(short ? "period.show_short" : "period.show")}
       </Button>
@@ -75,17 +127,20 @@ function OwnDates({ period, chosen, onPick, short }: Props & { short?: boolean }
  * One period for every tile: the usual ones at hand, and any year, quarter, month or dates behind one choice.
  * On a phone it is one choice that names the period shown, so that it takes one line.
  */
-export default function PeriodPicker({ period, chosen, onPick }: Props) {
+export default function PeriodPicker({ period, chosen: given, onPick }: Props) {
+  // With the running month or without it, it is the last twelve months; the line below says which.
+  const chosen = given === WITH_THIS_MONTH ? "last12" : given;
   const { t } = useCopy();
   const name = usePeriodName();
   const narrow = useNarrow();
   const usual = (PERIODS as readonly string[]).includes(chosen);
   const own = DATES.test(chosen);
   const [open, setOpen] = useState(own);
-  const groups = [
+  const groups: { label: string; ids: readonly string[] }[] = [
+    { label: t("period.days"), ids: DAYS },
     { label: t("period.years"), ids: period.years },
     { label: t("period.quarters"), ids: period.quarters },
-    { label: t("period.months"), ids: period.months },
+    { label: t("period.months"), ids: ["this_month", "last_month", ...period.months] },
   ].filter((g) => g.ids.length);
   // A period from an earlier visit may have left the data since.
   const gone = !usual && !own && !groups.some((g) => g.ids.includes(chosen));

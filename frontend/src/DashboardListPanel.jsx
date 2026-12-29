@@ -1,3 +1,4 @@
+import { many } from "./plural";
 import React, { useState, useEffect, useRef } from "react";
 import Waiting from "./Waiting";
 import { fileName, saveFile } from "./csv";
@@ -263,7 +264,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
                       onClick={() => handleCreate(t.id)}
                       disabled={creating || !newName.trim()}
                     >
-                      {t.name} ({t.widget_count} widgets)
+                      {t.name} ({many(t.widget_count, "widget")})
                     </button>
                   ))}
                 </div>

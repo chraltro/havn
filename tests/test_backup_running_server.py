@@ -84,7 +84,7 @@ def test_backup_beside_another_writer_is_refused(project, holder):
     with pytest.raises(WarehouseLockedError, match="in use by another process"):
         create_backup(project, project / "warehouse.duckdb")
     assert list_backups(project) == []
-    assert not list(project.glob("_backups/*"))
+    assert not (project / "_backups").exists(), "an empty folder would look like a backup"
 
 
 def test_cli_backup_beside_another_writer_exits_1(project, holder):
@@ -368,20 +368,25 @@ def test_cli_has_the_running_server_take_the_backup(project, serve):
     assert verify_backup(target, project_dir=project)["rows_match"] is True
 
 
-def test_cli_backup_of_a_server_with_auth_needs_a_token(project, serve):
+def test_cli_backup_of_a_server_with_auth_needs_its_key_or_a_token(project, serve):
     base = serve("--auth")
     token = _post(base, "/api/auth/setup", {"username": "admin", "password": "long-enough-1"})["token"]
     _add_row_through_server(project, base, token)
 
+    # The user who started the server.
+    assert _cli_backup(project).returncode == 0
+    assert len(list_backups(project)) == 1
+
+    # Somebody who cannot read the key.
+    (project / ".havn" / "serve.key").unlink()
     out = _cli_backup(project)
     assert out.returncode == 1
     assert "HAVN_TOKEN" in out.stdout
-    assert list_backups(project) == []
+    assert len(list_backups(project)) == 1
 
     out = _cli_backup(project, HAVN_TOKEN="wrong")
     assert out.returncode == 1
 
     out = _cli_backup(project, HAVN_TOKEN=token)
     assert out.returncode == 0, out.stdout + out.stderr
-    [entry] = list_backups(project)
-    assert _rows(entry["path"]) == 3
+    assert [_rows(entry["path"]) for entry in list_backups(project)] == [3, 3]

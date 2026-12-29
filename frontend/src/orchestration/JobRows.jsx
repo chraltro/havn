@@ -1,10 +1,16 @@
 import React, { useState } from "react";
-import { formatDuration, formatAbsolute, formatIn } from "./format";
+import { formatDuration, formatIn, onItsClock } from "./format";
 import { timeAgoSeconds } from "../timeAgo";
 import { s } from "./styles";
-import { describeCron, isValidSchedule } from "./cron";
+import { afterWhich, describeCron, isIntervalSchedule, isValidSchedule, scheduleProblem } from "./cron";
 import { StatusBadge } from "./badges";
-import { parseSelector, buildSelector } from "./targetSelectors";
+import { TargetsBox, TimeZoneField, WhatRuns, WhoIsTold } from "./JobFormFields";
+
+/** A schedule in words, with the time zone where it goes by the clock. */
+function inWords(sched, zone) {
+  const byTheClock = isValidSchedule(sched) && !isIntervalSchedule(sched) && !afterWhich(sched) && /\d$/.test(describeCron(sched));
+  return byTheClock && zone ? `${describeCron(sched)}, ${zone}` : describeCron(sched);
+}
 
 /* History sparkline: last 10 runs as colored dots --------------------- */
 function Sparkline({ runs }) {
@@ -98,7 +104,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
               <div key={i}>
                 <code style={{ ...s.codeSm, whiteSpace: "nowrap" }}>{sched}</code>
                 <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 1 }}>
-                  {describeCron(sched)}
+                  {inWords(sched, job.runs_in)}
                 </div>
               </div>
             ))}
@@ -131,10 +137,10 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
       </td>
       <td style={s.td}>
         {job.next_run ? (
-          <div title={formatAbsolute(job.next_run)}>
+          <div>
             <div style={{ fontSize: 12, whiteSpace: "nowrap" }}>{formatIn(job.next_run)}</div>
             <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 2, minWidth: 80 }}>
-              {formatAbsolute(job.next_run)}
+              {onItsClock(job.next_run, job.runs_in)}
             </div>
           </div>
         ) : <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>–</span>}
@@ -160,12 +166,9 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
 }
 
 /* Inline form row (new or edit) -------------------------------------- */
-export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCronWizard, onOpenDagPicker }) {
+export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCronWizard, onOpenDagPicker, projectZone, alerts }) {
   const [tagInput, setTagInput] = useState("");
 
-  const removeTarget = (idx) => {
-    setForm((f) => ({ ...f, targets: f.targets.filter((_, i) => i !== idx) }));
-  };
   const removeSchedule = (idx) => {
     setForm((f) => ({ ...f, schedules: f.schedules.filter((_, i) => i !== idx) }));
   };
@@ -230,73 +233,12 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
             </label>
           </div>
 
-          {/* Targets: chip editor with per-chip upstream/downstream toggles */}
-          <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-              <span style={s.formLabelText}>
-                Targets {form.targets.length > 0 && `(${form.targets.length})`}
-              </span>
-              <button style={s.btn} onClick={onOpenDagPicker}>
-                Pick from DAG
-              </button>
-            </div>
-            <div style={s.chipBox}>
-              {form.targets.length === 0 ? (
-                <span style={{ fontSize: 12, color: "var(--havn-text-dim)", padding: "4px 0" }}>
-                  No targets selected. Click <strong>Pick from DAG</strong> to choose, or
-                  use dbt-style selectors: <code style={s.codeSm}>+silver.orders</code> (upstream),{" "}
-                  <code style={s.codeSm}>bronze.orders+</code> (downstream),{" "}
-                  <code style={s.codeSm}>+gold.*+</code> (both).
-                </span>
-              ) : (
-                form.targets.map((t, i) => {
-                  const { up, down, inner } = parseSelector(t);
-                  return (
-                    <span key={`${t}-${i}`} style={s.targetChip}>
-                      <button
-                        type="button"
-                        style={{ ...s.selectorBtn, background: up ? "var(--havn-accent)" : "transparent", color: up ? "var(--havn-on-accent)" : "var(--havn-accent)" }}
-                        onClick={() => {
-                          const next = [...form.targets];
-                          next[i] = buildSelector(inner, !up, down);
-                          setForm((f) => ({ ...f, targets: next }));
-                        }}
-                        title={up ? "Remove upstream" : "Include upstream"}
-                        aria-label={`Include upstream of ${inner}`}
-                        aria-pressed={up}
-                      >
-                        +
-                      </button>
-                      <code style={{ fontSize: 11 }}>{inner}</code>
-                      <button
-                        type="button"
-                        style={{ ...s.selectorBtn, background: down ? "var(--havn-accent)" : "transparent", color: down ? "var(--havn-on-accent)" : "var(--havn-accent)" }}
-                        onClick={() => {
-                          const next = [...form.targets];
-                          next[i] = buildSelector(inner, up, !down);
-                          setForm((f) => ({ ...f, targets: next }));
-                        }}
-                        title={down ? "Remove downstream" : "Include downstream"}
-                        aria-label={`Include downstream of ${inner}`}
-                        aria-pressed={down}
-                      >
-                        +
-                      </button>
-                      <button
-                        type="button"
-                        style={s.chipRemove}
-                        onClick={() => removeTarget(i)}
-                        title="Remove"
-                        aria-label={`Remove target ${t}`}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  );
-                })
-              )}
-            </div>
-          </div>
+          <TargetsBox
+            targets={form.targets}
+            onChange={(targets) => setForm((f) => ({ ...f, targets }))}
+            onPick={onOpenDagPicker}
+          />
+          <WhatRuns targets={form.targets} resolve={form.resolve} />
 
           {/* Schedules — multi-cron */}
           <div>
@@ -337,7 +279,7 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
                           color: isInvalid ? "var(--havn-red)" : "var(--havn-text-dim)",
                           marginTop: 4
                         }}>
-                          {isInvalid ? "Invalid schedule: use cron (5 fields) or 'every N unit'" : sched ? describeCron(sched) : "Empty schedule"}
+                          {isInvalid ? scheduleProblem(sched) : sched ? inWords(sched, form.timezone || projectZone) : "Empty schedule"}
                         </div>
                       </div>
                     </div>
@@ -380,12 +322,14 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
 
           {/* Retry / timeout / enabled */}
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-            <label style={{ ...s.formLabel, flex: "0 0 80px" }}>
+            <TimeZoneField value={form.timezone} projectZone={projectZone} onChange={(timezone) => setForm({ ...form, timezone })} />
+            <label style={{ ...s.formLabel, flex: "0 0 110px" }} title="How many more times a step that fails is tried. Left empty: a load that fails in a scheduled run is tried twice more, a minute apart.">
               <span style={s.formLabelText}>Retry</span>
               <input
                 type="number" min="0" max="10"
                 style={s.input}
                 value={form.retry}
+                placeholder="2 for loads"
                 onChange={(e) => setForm({ ...form, retry: e.target.value })}
               />
             </label>
@@ -415,7 +359,19 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
               />
               Enabled
             </label>
+            <label
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, paddingBottom: 2, fontSize: 12, cursor: "pointer" }}
+              title="A model with a failing unit test is not built, nor what is below it. Their tables stay as they were, and the run is red."
+            >
+              <input
+                type="checkbox"
+                checked={form.unit_tests !== false}
+                onChange={(e) => setForm({ ...form, unit_tests: e.target.checked })}
+              />
+              Run unit tests first
+            </label>
           </div>
+          <WhoIsTold notify={form.notify} alerts={alerts} onChange={(notify) => setForm((f) => ({ ...f, notify }))} />
         </div>
       </td>
     </tr>

@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -28,6 +29,8 @@ logger = logging.getLogger("havn.engine.backup")
 
 BACKUPS_DIR = "_backups"
 BACKUP_MANIFEST = "_backups/manifest.json"
+#: Held while the manifest is read and written back: a nightly backup and one asked for can end together.
+_manifest_lock = threading.RLock()
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +343,7 @@ def create_backup(
     verify: bool = True,
     note: str = "",
     conn: duckdb.DuckDBPyConnection | None = None,
+    nightly: bool = False,
 ) -> dict[str, Any]:
     """Create a consistent backup of the warehouse database.
 
@@ -354,6 +358,8 @@ def create_backup(
     another process holds raises :class:`WarehouseLockedError`: copying the
     file from outside would miss what is still in its write-ahead log.
 
+    ``nightly`` marks it as one :func:`prune_nightly` may remove later.
+
     Returns backup metadata dict.
     """
     if not db_path.exists():
@@ -362,7 +368,6 @@ def create_backup(
     # Default: _backups/warehouse-YYYYMMDD_HHMMSS_ffffff.duckdb
     if output is None:
         backups_dir = project_dir / BACKUPS_DIR
-        backups_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         stem = db_path.stem
         output = backups_dir / f"{stem}-{ts}.duckdb"
@@ -372,16 +377,16 @@ def create_backup(
     # path it records must not depend on where this one ran.
     output = Path(os.path.abspath(output))
 
-    # Ensure parent directory exists
+    made_dir = not output.parent.exists()
     output.parent.mkdir(parents=True, exist_ok=True)
 
     # Written under another name first, so a failed backup neither leaves a
     # file that looks like one nor destroys an older one at the same path.
     partial = output.with_name(f".{output.name}.{uuid.uuid4().hex[:8]}.partial")
     owns_conn = conn is None
-    if conn is None:
-        conn = _open_for_backup(db_path)
     try:
+        if conn is None:
+            conn = _open_for_backup(db_path)
         try:
             row_counts = _consistent_copy(conn, db_path, partial, owns_conn=owns_conn)
         finally:
@@ -413,8 +418,12 @@ def create_backup(
     finally:
         try:
             partial.unlink(missing_ok=True)
+            if made_dir and not output.exists():
+                output.parent.rmdir()
         except OSError:
             pass
+    if output.parent == project_dir / BACKUPS_DIR:
+        _keep_out_of_git(output.parent)
 
     # 4. Checksum
     sha256 = _compute_sha256(output)
@@ -430,10 +439,14 @@ def create_backup(
         "note": note,
         "row_counts": row_counts,
     }
+    if nightly:
+        entry["nightly"] = True
+        entry["warehouse"] = _warehouse_name(project_dir, db_path)
 
-    manifest = _load_manifest(project_dir)
-    manifest.append(entry)
-    _save_manifest(project_dir, manifest)
+    with _manifest_lock:
+        manifest = _load_manifest(project_dir)
+        manifest.append(entry)
+        _save_manifest(project_dir, manifest)
 
     return entry
 
@@ -446,12 +459,13 @@ def move_backup(project_dir: Path, entry: dict[str, Any], output: Path) -> dict[
         shutil.move(str(source), str(output))
     except OSError as e:
         raise BackupError(f"The backup was made at {source} but could not be moved to {output}: {e}")
-    manifest = _load_manifest(project_dir)
-    for recorded in manifest:
-        if recorded.get("path") == entry["path"]:
-            recorded["path"] = str(output)
-            recorded["filename"] = output.name
-    _save_manifest(project_dir, manifest)
+    with _manifest_lock:
+        manifest = _load_manifest(project_dir)
+        for recorded in manifest:
+            if recorded.get("path") == entry["path"]:
+                recorded["path"] = str(output)
+                recorded["filename"] = output.name
+        _save_manifest(project_dir, manifest)
     return {**entry, "path": str(output), "filename": output.name}
 
 
@@ -673,15 +687,49 @@ def cleanup_backups(
     # keep removed from the oldest end by count; neither is a retention policy.
     if keep < 1:
         raise ValueError(f"keep must be at least 1, got {keep}")
-    manifest = _load_manifest(project_dir)
-    if len(manifest) <= keep:
+    with _manifest_lock:
+        manifest = sorted(_load_manifest(project_dir), key=lambda e: e.get("timestamp", ""))
+        return _remove(project_dir, manifest, manifest[:-keep])
+
+
+def _warehouse_name(project_dir: Path, db_path: Path) -> str:
+    """The warehouse a nightly backup is of: each branch has its own, and its own nights."""
+    try:
+        return db_path.resolve().relative_to(project_dir.resolve()).as_posix()
+    except ValueError:
+        return str(db_path.resolve())
+
+
+def _keep_out_of_git(backups_dir: Path) -> None:
+    """Backups are copies of the data, and one more each night: never something to commit."""
+    ignore = backups_dir / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+
+
+def list_nightly(project_dir: Path, db_path: Path) -> list[dict]:
+    """The nightly backups of the warehouse at ``db_path`` that are still there, oldest first."""
+    name = _warehouse_name(project_dir, db_path)
+    return sorted(
+        (e for e in _load_manifest(project_dir)
+         if e.get("nightly") and e.get("warehouse") == name and Path(e["path"]).exists()),
+        key=lambda e: e["timestamp"],
+    )
+
+
+def prune_nightly(project_dir: Path, db_path: Path, keep: int) -> list[dict]:
+    """Remove the oldest nightly backups of one warehouse beyond ``keep``. Others are left alone."""
+    if keep < 1:
+        raise ValueError(f"keep must be at least 1, got {keep}")
+    with _manifest_lock:
+        return _remove(project_dir, _load_manifest(project_dir), list_nightly(project_dir, db_path)[:-keep])
+
+
+def _remove(project_dir: Path, manifest: list[dict], to_remove: list[dict]) -> list[dict]:
+    """Delete the files of ``to_remove`` and write the manifest without them. Returns what was removed."""
+    if not to_remove:
         return []
-
-    # Sort by timestamp (oldest first)
-    manifest.sort(key=lambda e: e.get("timestamp", ""))
-    to_remove = manifest[:-keep]
-    to_keep = manifest[-keep:]
-
+    to_keep = [e for e in manifest if e not in to_remove]
     removed = []
     for entry in to_remove:
         path = Path(entry["path"])

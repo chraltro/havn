@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from havn.engine.unit_tests import (
     catalog_from_connection,
+    last_outcomes,
     load_unit_tests,
     run_unit_tests,
 )
@@ -29,11 +30,12 @@ class UnitTestRunRequest(BaseModel):
 
 @router.get("/api/unit-tests")
 def list_unit_tests_endpoint(request: Request) -> dict:
-    """List the unit tests declared in tests/unit/, plus any load errors."""
+    """The unit tests declared in tests/unit/ with how each went last, wherever it ran, plus any load errors."""
     _require_permission(request, "read")
     tests, errors = load_unit_tests(_get_project_dir())
+    last = last_outcomes(_get_project_dir(), tests)
     return {
-        "tests": [t.to_dict() for t in tests],
+        "tests": [{**t.to_dict(), "last": last.get(t.key)} for t in tests],
         "errors": errors,
     }
 
@@ -59,5 +61,5 @@ def run_unit_tests_endpoint(
         except Exception as e:  # a catalog is an optimisation, never a blocker
             logger.debug("Could not snapshot catalog for unit tests: %s", e)
 
-    result = run_unit_tests(_get_project_dir(), model=req.model, catalog=catalog)
+    result = run_unit_tests(_get_project_dir(), model=req.model, catalog=catalog, keep=True)
     return result.to_dict()

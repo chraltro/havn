@@ -8,9 +8,11 @@ from typing import Annotated, Optional
 import typer
 
 from havn.cli import _resolve_project, app, console
+from havn.cli.through_server import through_server
 
 
 @app.command()
+@through_server(writes=True)
 def deploy(
     env: Annotated[str, typer.Argument(help="Environment to deploy to (from project.yml environments)")],
     ref: Annotated[str, typer.Option("--ref", "-r", help="Git branch, tag or commit to deploy")] = "main",

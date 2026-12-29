@@ -4,20 +4,28 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+from datetime import datetime, timezone
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from havn.engine import query_store
+from havn.clock import stamp
 from havn.server.deps import (
     PageLimit,
+    DbConn,
     DbConnReadOnly,
+    _get_config,
+    _get_project_dir,
     _govern,
     _require_permission,
     _serialize,
     _validate_identifier,
 )
-from havn.engine.masking import list_policies, create_policy, delete_policy
+from havn.engine.masking import list_policies, create_policy, delete_policy, get_policy
 from havn.server.routes.masking import MANAGE_MASKING_PERMISSION
 
 logger = logging.getLogger("havn.server")
@@ -27,6 +35,8 @@ router = APIRouter()
 # --- Constants ---
 
 _SLOW_QUERY_THRESHOLD_MS = 5000
+#: How many tables the list of what is in each looks into.
+MAX_CONTENTS = 300
 
 
 # --- SQL safety validation ---
@@ -68,6 +78,7 @@ class QueryRequest(BaseModel):
     params: QueryParams | None = Field(
         default=None, description="Named values bound to $name placeholders"
     )
+    remember: bool = Field(default=False, description="Keep the query in the history of the person who runs it")
 
 
 class ExplainRequest(BaseModel):
@@ -161,7 +172,7 @@ def get_slow_queries(request: Request, conn: DbConnReadOnly, limit: PageLimit = 
                 "query_text": r[0],
                 "duration_ms": r[1],
                 "row_count": r[2],
-                "executed_at": _serialize(r[3]),
+                "executed_at": stamp(r[3]),
             }
             for r in rows
         ]
@@ -177,6 +188,92 @@ def get_slow_queries(request: Request, conn: DbConnReadOnly, limit: PageLimit = 
 def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict:
     """Run an ad-hoc SQL query with a timeout."""
     user = _require_permission(request, "read")
+    if not req.remember or user.get("agent"):
+        return _run_query(request, req, conn, user)
+    started = time.perf_counter()
+    entry = {"sql": req.sql, "params": req.params, "status": "failed"}
+    try:
+        data = _run_query(request, req, conn, user)
+        entry.update(status="ok", rows=len(data["rows"]))
+        return data
+    except HTTPException as e:
+        entry["error"] = str(e.detail)
+        raise
+    finally:
+        entry["duration_ms"] = round((time.perf_counter() - started) * 1000)
+        try:
+            query_store.remember(_get_project_dir(), _person(user), [entry])
+        except (OSError, TypeError, ValueError):
+            logger.warning("The query history could not be written", exc_info=True)
+
+
+def _person(user: dict) -> str:
+    return str(user.get("username") or "anonymous")
+
+
+# --- What a person ran and saved ---
+
+
+class KeptQuery(BaseModel):
+    sql: str = Field(..., min_length=1, max_length=100_000)
+    params: QueryParams | None = None
+    ts: datetime | None = None
+
+
+class KeepRequest(BaseModel):
+    queries: list[KeptQuery] = Field(..., min_length=1, max_length=100)
+
+
+class SaveQueryRequest(BaseModel):
+    name: str = Field(..., max_length=500)
+    sql: str = Field(..., min_length=1, max_length=100_000)
+    replace: bool = False
+
+
+@router.get("/api/query/history")
+def get_query_history(request: Request) -> dict:
+    """What you ran in the last days, failed or not, and the queries you have saved. Nobody else's."""
+    return query_store.load(_get_project_dir(), _person(_require_permission(request, "read")))
+
+
+@router.post("/api/query/history")
+def keep_queries(request: Request, req: KeepRequest) -> dict:
+    """Put text that was not run here in your history: an unrun draft, or what a browser kept before."""
+    person = _person(_require_permission(request, "read"))
+    now = datetime.now(timezone.utc)
+    query_store.remember(_get_project_dir(), person, [
+        {"sql": q.sql, "params": q.params,
+         "ts": min(q.ts.astimezone(timezone.utc), now).isoformat(timespec="milliseconds") if q.ts else None}
+        for q in req.queries
+    ])
+    return query_store.load(_get_project_dir(), person)
+
+
+@router.delete("/api/query/history")
+def clear_query_history(request: Request) -> dict:
+    """Empty your own history. Saved queries stay."""
+    query_store.clear(_get_project_dir(), _person(_require_permission(request, "read")))
+    return {"status": "cleared"}
+
+
+@router.post("/api/query/saved")
+def save_query(request: Request, req: SaveQueryRequest) -> dict:
+    """Keep a query under a name, for yourself."""
+    person = _person(_require_permission(request, "read"))
+    try:
+        return query_store.save(_get_project_dir(), person, req.name, req.sql, replace=req.replace)
+    except ValueError as e:
+        raise HTTPException(409 if "already" in str(e) else 400, str(e)) from e
+
+
+@router.delete("/api/query/saved")
+def delete_saved_query(request: Request, name: str) -> dict:
+    if not query_store.forget(_get_project_dir(), _person(_require_permission(request, "read")), name):
+        raise HTTPException(404, f"There is no query named {name}")
+    return {"status": "deleted", "name": name}
+
+
+def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
     sql = req.sql
 
     # Audit log the query execution
@@ -234,6 +331,7 @@ def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict
         try:
             ensure_masking_table(conn_rw)
             policy = create_policy(conn_rw, schema_name=schema, table_name=table, column_name=column, method=method, exempted_roles=exempted)
+            log_audit_shared(user.get("username", "anonymous"), "masking_policy_create", f"{schema}.{table}.{column}", f"method={method}")
             return {"columns": ["result", "id"], "rows": [["Masking policy created", policy["id"]]], "row_count": 1, "truncated": False}
         finally:
             conn_rw.close()
@@ -248,8 +346,11 @@ def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict
         conn_rw = cursor_for(_get_shared_conn())
         try:
             ensure_masking_table(conn_rw)
+            before = get_policy(conn_rw, policy_id)
             deleted = delete_policy(conn_rw, policy_id)
             if deleted:
+                log_audit_shared(user.get("username", "anonymous"), "masking_policy_delete",
+                                 f"{before['schema_name']}.{before['table_name']}.{before['column_name']}", f"was {before['method']}")
                 return {"columns": ["result"], "rows": [["Masking policy deleted"]], "row_count": 1, "truncated": False}
             raise HTTPException(404, f"Policy {policy_id} not found")
         finally:
@@ -343,6 +444,36 @@ def list_tables(
     return [{"schema": r[0], "name": r[1], "type": r[2]} for r in rows]
 
 
+@router.get("/api/tables/contents")
+def list_table_contents(request: Request, conn: DbConnReadOnly) -> list[dict]:
+    """How much is in each of the project's own tables: rows, columns, first and last date, vouchers, and when it was built."""
+    user = _require_permission(request, "read")
+    from functools import partial
+
+    from havn.engine.wizard import answers, warehouse
+    from havn.engine.wizard.contents import table_contents
+    from havn.engine.wizard.flows.new_source import connections
+    from havn.server.deps import _counts_withheld, _get_project_dir
+
+    withheld, out = _counts_withheld(user, conn), []
+    recorded = connections(_get_project_dir())
+    scripts = {str(t).lower(): str(e.get("script") or "") for e in recorded.values() for t in e.get("tables") or []}
+    found = conn.execute(
+        "SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = current_database() "
+        "AND table_schema NOT IN ('_havn', 'information_schema', 'pg_catalog') AND table_schema NOT LIKE '\\_\\_%' ESCAPE '\\' "
+        "ORDER BY 1, 2 LIMIT ?", [MAX_CONTENTS]).fetchall()
+    for schema, name in found:
+        if withheld(f"{schema}.{name}"):
+            out.append({"schema": schema, "name": name})
+            continue
+        got = table_contents(conn, schema, name, partial(answers.read_rows, conn, user=user))
+        script = scripts.get(name.lower()) if schema == "landing" else None
+        built = warehouse.last_sync(conn, script)[0] if script else warehouse.last_built(conn, f"{schema}.{name}")
+        out.append({**{k: float(v) if isinstance(v, Decimal) else str(v) if k in ("first", "last") else v for k, v in got.items()},
+                    "built_at": str(built) if built else None})
+    return out
+
+
 def _shown_type(user: dict, kind: str) -> str:
     """A type as somebody may see it. An ENUM lists the values of the column, which may be masked."""
     from havn.engine.governance.source import type_label
@@ -404,6 +535,43 @@ def describe_table(
     }
 
 
+def _to_drop(request: Request, conn, schema: str, table: str) -> tuple[dict, dict]:
+    """``(user, what goes)`` for an administrator who is about to drop a table."""
+    from havn.engine.drop_table import about
+
+    user = _require_permission(request, "manage_users")
+    if user.get("agent"):
+        raise HTTPException(403, "An agent cannot drop a table")
+    try:
+        return user, about(conn, _get_project_dir(), _get_config(), schema, table)
+    except LookupError as e:
+        raise HTTPException(404, e.args[0])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/api/tables/{schema}/{table}/drop")
+def about_dropping(request: Request, schema: str, table: str, conn: DbConnReadOnly) -> dict:
+    """What builds, loads and reads a table, to show before it is dropped. Administrators only."""
+    return _to_drop(request, conn, schema, table)[1]
+
+
+@router.delete("/api/tables/{schema}/{table}")
+def drop_table(request: Request, schema: str, table: str, conn: DbConn) -> dict:
+    """Drop a table or view. Administrators only. Its masking and row policies are kept for a table of the same name."""
+    from havn.engine.audit import log_audit
+    from havn.engine.drop_table import drop
+    from havn.server.routes.pipeline import exclusive_run
+
+    user, found = _to_drop(request, conn, schema, table)
+    name = f"{found['schema']}.{found['name']}"
+    with exclusive_run(f"drop {name}"):
+        drop(conn, found)
+    log_audit(conn, user.get("username") or "local", "table_drop", name,
+              ip_address=request.client.host if request.client else None)
+    return {"status": "dropped", "table": name}
+
+
 @router.get("/api/tables/{schema}/{table}/sample")
 def sample_table(
     request: Request,
@@ -438,6 +606,7 @@ def sample_table(
             "rows": rows,
             "limit": limit,
             "offset": offset,
+            **({"masked": hidden} if (hidden := governed.hidden(columns, conn)) else {}),
         }
     except HTTPException:
         raise

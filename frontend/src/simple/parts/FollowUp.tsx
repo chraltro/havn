@@ -4,11 +4,14 @@ import { useStart } from "../pages/useStart";
 import Button from "./Button";
 import Sentence from "./Sentence";
 
-/** Under a saved answer: what to change in it, or what to ask next. The answer itself is not touched until the new one is approved. */
-export default function FollowUp({ slug, disabled }: { slug: string; disabled: boolean }) {
+/**
+ * Under a saved answer: what to change in it, or what to ask next. The answer itself is not touched until the new one is approved.
+ * `onText` is told whether something is written: sending it is then the next thing to do on the page.
+ */
+export default function FollowUp({ slug, disabled, onText }: { slug: string; disabled: boolean; onText?: (some: boolean) => void }) {
   const { t } = useCopy();
   const id = useId();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("ask") ?? "");
   const field = useRef<HTMLTextAreaElement>(null);
   const { start, starting, problem } = useStart(null);
   const off = disabled || starting;
@@ -30,9 +33,12 @@ export default function FollowUp({ slug, disabled }: { slug: string; disabled: b
           placeholder={t("follow.example")}
           value={text}
           disabled={off}
-          onChange={setText}
+          onChange={(to) => {
+            setText(to);
+            onText?.(!!to.trim());
+          }}
         />
-        <Button type="submit" disabled={off}>
+        <Button type="submit" kind={text.trim() ? "primary" : "secondary"} disabled={off}>
           {t("follow.send")}
         </Button>
       </form>

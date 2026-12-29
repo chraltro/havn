@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 import yaml
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from havn.engine.wizard.parts import SourceMap
 
 MAX_FILES = 8
-MAX_CONTROLS = 12
+MAX_CONTROLS = 16
 MAX_LINKS = 3
 #: What may be done to a link's keys before they are compared: the text ones, or a period the dates fall in.
 LINK_TEXT = ("trim", "lower")
@@ -30,7 +30,7 @@ _LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "ri
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
-ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered")
+ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered", "drop")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat", "scope")
 _LINK_TEXTS = ("rows", "finds")
@@ -83,6 +83,8 @@ class PlanContext:
     playbook: bool = False
     #: Which source each table comes from; None where that is not known, and the rules about it are left out.
     sources: SourceMap | None = None
+    #: The table the user has said the number is to be read from.
+    must_read: str | None = None
 
 
 def failure(check: str, summary: str) -> dict:
@@ -237,9 +239,44 @@ def _selected_names(sql: str) -> list[str]:
         return []
 
 
+def _groups_typed_twice(sql_files: list[dict]) -> list[str]:
+    """Names of groups that one model gives with CASE and another model types again.
+
+    The two are joined on the text. A name changed in one of them finds no
+    rows in the other, and its amount becomes 0 without a word.
+    """
+    import sqlglot
+    from sqlglot import exp
+
+    given: dict[str, set[str]] = {}
+    typed: dict[str, set[str]] = {}
+    for f in sql_files:
+        try:
+            tree = sqlglot.parse_one(sql_body(_universal(str(f.get("content") or ""))), read="duckdb")
+        except sqlglot.errors.SqlglotError:
+            continue
+        cases = list(tree.find_all(exp.Case))
+        inside = {id(s) for c in cases for s in c.find_all(exp.Literal)}
+        given[f["path"]] = {
+            b.this for c in cases for b in [*(i.args.get("true") for i in c.args.get("ifs") or []), c.args.get("default")]
+            if isinstance(b, exp.Literal) and b.is_string
+        }
+        typed[f["path"]] = {s.this for s in tree.find_all(exp.Literal) if s.is_string and id(s) not in inside}
+    out = []
+    for path, names in given.items():
+        for other, words in typed.items():
+            again = sorted(names & words) if other != path else []
+            if len(again) > 1:
+                out.append(f"{other} types the group names of {path} again ({', '.join(repr(a) for a in again[:3])}). Write the "
+                           "list of groups in one silver model, with a number and the bounds of each, and join both models to it "
+                           "on the bounds or the number, never on a name")
+    return out
+
+
 def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     """Every way ``plan`` breaks the rules; empty when it may be built."""
     from havn.engine.changesets.store import ChangeSetError, check_path
+    from havn.engine.wizard import dropping
     from havn.engine.wizard.compare import problems as comparison_problems
     from havn.engine.wizard.library import same_content
 
@@ -300,6 +337,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         parse_grain,
     )
 
+    out += [failure("plan_groups", f"{p}.") for p in _groups_typed_twice(sql_files)]
     gold_models: set[str] = set()
     for f in sql_files:
         path, content = f["path"], _universal(str(f.get("content") or ""))
@@ -369,6 +407,10 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         if path in paths and path.endswith(".yml") and _plain_yaml(str(f.get("content") or "")) is None:
             out.append(failure("plan_metrics" if path.startswith("metrics/") else "plan_tests", f"{path} is not valid YAML: write one plain document, without anchors or aliases."))
 
+    if ctx.must_read and sql_files and ctx.must_read not in source_tables_read(plan):
+        out.append(failure("plan_reads_what_is_there", f"The user chose to have the number read from {ctx.must_read}. Read it from "
+                                                       "there in the gold model, and do not calculate it again."))
+
     # 8. Metrics.
     from havn.engine.semantic import SemanticError, _parse_metric
 
@@ -434,6 +476,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         out.append(failure("plan_answer", "answer.scope must be a few words, at most 60 characters."))
     if answer.get("balance") not in (None, True, False):
         out.append(failure("plan_answer", "answer.balance must be true or false."))
+    out += [failure("plan_answer", p) for p in dropping.problems(answer.get("drop"), spec_metrics, dims)]
     if _bad_range(answer.get("range")):
         out.append(failure("plan_answer", "answer.range must be {min, max}: numbers or null, with min below max."))
     if answer.get("period") is not None:
@@ -515,6 +558,24 @@ def _gold_columns(plan: dict, metric: Any) -> list[str]:
     """The columns of the plan's gold model that ``metric`` reads; empty when they cannot be told."""
     gold = next((f for f in plan.get("files") or [] if model_name(str(f.get("path") or "")) == metric.model.lower()), {})
     return _selected_names(sql_body(str(gold.get("content") or "")))
+
+
+def tidy(plan: dict, project_dir: Path) -> dict:
+    """The plan with its SQL written the way the project's own ``.sqlfluff`` wants it. A file that is on disk to the
+    letter stays as it is."""
+    from havn.engine.wizard.library import same_content
+    from havn.lint.linter import tidied
+
+    def one(f: dict) -> dict:
+        path, content = str(f.get("path") or ""), f.get("content")
+        if not _PATH_RE.fullmatch(path) or not path.endswith(".sql") or not isinstance(content, str) or len(content) > MAX_FILE_CHARS:
+            return f
+        on_disk = project_dir / path
+        if on_disk.is_file() and same_content(on_disk.read_text(encoding="utf-8"), content):
+            return f
+        return {**f, "content": tidied(content, project_dir)}
+
+    return {**plan, "files": [one(f) for f in plan["files"]]} if isinstance(plan.get("files"), list) else plan
 
 
 def _holds_part(measure: str, of: str) -> bool:
@@ -728,6 +789,96 @@ def keep_range(plan: dict, earlier: dict) -> dict:
     return {**plan, "answer": {**answer, "range": kept}}
 
 
+def without_unread_controls(plan: dict, ctx: PlanContext) -> dict:
+    """``plan`` without the controls that read two tables, or that are of a number the answer has not got.
+
+    A sum of two sources cannot be held against either of them, and the page
+    says of each part whether it was checked. So such a control is left out
+    instead of asked for once more, as long as a strict one still checks the
+    same number.
+    """
+    controls = [c for c in plan.get("controls") or [] if isinstance(c, dict)]
+    metrics = [str(m) for m in ((plan.get("answer") or {}).get("spec") or {}).get("metrics") or []]
+    shapes = [_control_shape(str(c.get("sql") or ""), ctx) for c in controls]
+    of = [str(c.get("metric") or (metrics or [""])[0]) for c in controls]
+    held = {m for c, m, shape in zip(controls, of, shapes) if c.get("strict") and not shape}
+    kept = [c for c, m, shape in zip(controls, of, shapes)
+            if m in metrics and (_TWO_TABLES not in shape or not (m in held or not c.get("strict") and len(controls) > 1))]
+    return {**plan, "controls": kept} if kept and len(kept) < len(controls) else plan
+
+
+def nothing_strict(plan: dict) -> list[str]:
+    """The number of the answer, when none of its controls has to match to the cent."""
+    metrics = [str(m) for m in ((plan.get("answer") or {}).get("spec") or {}).get("metrics") or []]
+    controls = [c for c in plan.get("controls") or [] if isinstance(c, dict)]
+    if not metrics or not controls or any(c.get("strict") and str(c.get("metric") or metrics[0]) == metrics[0] for c in controls):
+        return []
+    return [f"no control of {metrics[0]} is strict. Check it part by part: one strict control for each aggregate, with of, over the one table "
+            f"that holds its amounts, and a column in the gold model for each part when it lacks one."]
+
+
+#: A column that holds the code or number of a thing: ``customer_id``, ``org_number``.
+_CODE = re.compile(r"^(.*?)_?(id|no|nr|num|number|nummer|code|kode|sku)$")
+_NAME = re.compile(r"^(.+)_(name|navn)$")
+#: What a person knows by name. A list of invoices is known by its numbers.
+_THINGS = ("customer", "client", "kunde", "supplier", "vendor", "leverandor", "product", "item", "produkt", "vare", "employee", "ansatt")
+
+
+def names_left_out(plan: dict, ctx: PlanContext, hidden: Iterable[tuple[str, str]] = ()) -> list[str]:
+    """The lists of customers, suppliers, products or employees that show a code and not the name the same table has.
+
+    ``hidden`` are the columns nobody who reads the answer may see.
+    """
+    known = ctx.sources and ctx.sources.with_plan(plan)
+    spec = (plan.get("answer") or {}).get("spec") or {}
+    first = first_metric(plan)
+    model = first and str(first.model).lower()
+    if not known or not model or not spec.get("dimensions"):
+        return []
+    from_ = {str(d): found for d in spec["dimensions"] if (found := known.origins(model, str(d).lower()))}
+    out = []
+    for dim, origins in from_.items():
+        for table, column in sorted(origins):
+            code = _CODE.match(column)
+            thing = code and next((x for x in _THINGS if x in code[1] or (x in table and not code[1].endswith(("invoice", "order", "voucher")))), None)
+            if not thing:
+                continue
+            # The name can stand in the register while the code comes from the invoices.
+            registers = [t for t, has in sorted(known.columns.items()) if t != table and thing in t and column in has
+                         and known.source_of.get(t) == known.source_of.get(table)]
+            at, name = next(((t, c) for t in (table, *registers) for c in sorted(known.columns.get(t, set()))
+                             if c == thing or ((m := _NAME.match(c)) and thing in m[1])), (table, None))
+            if name and (at, name) not in hidden and not any(c == name for o in from_.values() for _, c in o):
+                out.append(f"the answer lists by {dim} and leaves out {name}, which {at} has: carry it through the models, declare it as a "
+                           f"dimension of every metric in the answer and put it first in spec.dimensions, with a label. Its values may be "
+                           f"hidden from you; the people who read the answer see them.")
+                break
+    return out[:1]
+
+
+def with_links(plan: dict, ctx: PlanContext, locale: str) -> dict:
+    """``plan`` with how rows of two sources find each other, where it does not say so and its SQL does."""
+    from havn.engine.wizard.copy import t
+
+    links = plan.get("links") or []
+    if not ctx.sources or ctx.playbook or not all(isinstance(ln, dict) for ln in links):
+        return plan
+    known = ctx.sources.with_plan(plan)
+    said = [{known.source_of.get(str(ln.get(s) or "").lower()) for s in ("left", "right")} for ln in links]
+    added: list[dict] = []
+    for model in plan_models(plan):
+        both = known.joins_sources(model)
+        if not both or any(len(pair) == 2 and pair <= both for pair in said) or not (link := known.link_of(model)):
+            continue
+        one, other = (known.name(known.source_of[link[s]], locale) for s in ("left", "right"))
+        added.append({**link, "rows": t("links.rows", locale, source=one)[:60], "finds": t("links.finds", locale, source=other)[:60]})
+        said.append({known.source_of[link["left"]], known.source_of[link["right"]]})
+    return {**plan, "links": [*links, *added]} if added and len(links) + len(added) <= MAX_LINKS else plan
+
+
+_TWO_TABLES = "must read exactly one table with no join."
+
+
 def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
     import sqlglot
     from sqlglot import exp
@@ -743,7 +894,7 @@ def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
     picks = {id(t) for i in tree.find_all(exp.In) if i.args.get("query") for t in i.args["query"].find_all(exp.Table)}
     read_from = {f"{t.db}.{t.name}".lower() for t in tree.find_all(exp.Table) if id(t) not in picks and t.db}
     if list(tree.find_all(exp.Join)) or len(read_from) != 1:
-        problems.append("must read exactly one table with no join.")
+        problems.append(_TWO_TABLES)
     elif any(n.startswith(("bronze.", "landing.")) and n not in ctx.source_tables for n in tables):
         problems.append("reads a table that does not exist.")
     elif not tables <= ctx.source_tables | ctx.existing_models | ctx.existing_relations:
@@ -812,7 +963,8 @@ def plain(plan: dict, locale: str = "en") -> dict:
         # What is read from the SQL is not the model's to say.
         out["answer"] = {k: pick(v, locale) if k in _ANSWER_TEXTS else v for k, v in out["answer"].items() if k != "numbered"}
         if isinstance(out["answer"].get("comparison"), dict):
-            out["answer"]["comparison"] = _comparison_words(out["answer"]["comparison"], lambda v: pick(v, locale))
+            words = {k: v for k, v in out["answer"]["comparison"].items() if k != "moves"}
+            out["answer"]["comparison"] = _comparison_words(words, lambda v: pick(v, locale))
     return out
 
 
@@ -824,18 +976,41 @@ def column_labels(answer: dict, locale: str) -> dict[str, str]:
             if str(v or "").strip()}
 
 
+#: What a number that is a share of something is called.
+PERCENT = re.compile(r"%|\bprosent|\bpercent|\bpct\b|_percent|_pct|_prosent", re.IGNORECASE)
+
+
 def unit(answer: dict, locale: str) -> str | None:
-    """What the answer's figure counts ("%", "days"), or None."""
+    """What the answer's figure counts ("%", "days"), or None. A name such as "Margin (%)" is enough to say it."""
     from havn.engine.wizard.copy import pick
 
-    return str(pick(answer.get("unit"), locale) or "").strip() or None
+    name = str(((answer.get("spec") or {}).get("metrics") or [""])[0])
+    each = answer.get("units") if isinstance(answer.get("units"), dict) else {}
+    given = str(pick(answer.get("unit"), locale) or pick(each.get(name), locale) or "").strip()
+    if given:
+        return given
+    return "%" if name and PERCENT.search(f"{name} {column_labels(answer, locale).get(name.lower(), '')}") else None
 
 
-def caveat(answer: dict, locale: str) -> str | None:
-    """How the answer differs from what was asked, in one or two sentences, or None."""
+def caveat(answer: dict, locale: str, *, as_planned: bool = False) -> str | None:
+    """How the answer differs from what was asked, in one or two sentences, or None.
+
+    The period of the number stands beside it wherever it is shown, so what the caveat says of that is only for the
+    one who reads the plan (``as_planned``).
+    """
     from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.fixed_dates import without_the_period
 
-    return str(pick(answer.get("caveat"), locale) or "").strip() or None
+    said = str(pick(answer.get("caveat"), locale) or "").strip()
+    return (said if as_planned else without_the_period(said)) or None
+
+
+def caveat_now(conn, answer: dict, metrics: dict, user: dict, locale: str, start=None, end=None) -> str | None:
+    """:func:`caveat`, and what was posted in a locked month between ``start`` and ``end`` after it was locked."""
+    from havn.engine import locked_months
+
+    later = locked_months.later_postings(conn, answer, metrics, user, locale, start, end)
+    return " ".join(filter(None, [caveat(answer, locale), later])) or None
 
 
 def scope(answer: dict, locale: str) -> str | None:

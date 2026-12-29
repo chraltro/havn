@@ -22,5 +22,8 @@ export function useCopy() {
 export const EngineerContext = createContext(false);
 export const useEngineerLink = () => useContext(EngineerContext);
 
+/** A page shown inside another, as it will look to somebody else: its title is not the title of the screen. */
+export const InsideContext = createContext(false);
+
 /** The element at the bottom of the window that holds the current screen's actions. */
 export const BarContext = createContext<HTMLElement | null>(null);

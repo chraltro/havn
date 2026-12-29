@@ -241,10 +241,11 @@ class TestPack:
 
     def test_a_pack_file_replaces_only_what_havn_wrote(self):
         entry = next(f for f in library.source("demo_accounting").pack_files if f["path"].endswith("acc_invoice.sql"))
-        # The file 0.5.0 wrote: the same, without the paid date.
+        # The file 0.5.0 wrote: the same, without the paid date and the trimmed invoice number.
         text = entry["content"].replace("            CAST", "    CAST")
         old = "".join(ln for ln in text.splitlines(keepends=True) if "paid_date" not in ln)
         old = old.replace("AS amount_outstanding,\n", "AS amount_outstanding\n")
+        old = old.replace("NULLIF(trim(CAST(invoice_number AS VARCHAR)), '')", "CAST(invoice_number AS VARCHAR)")
         assert library.may_replace(entry, old) and library.may_replace(entry, old.replace("\n", "\r\n"))
         assert not library.may_replace(entry, old + "-- mine\n")
         assert not library.may_replace({"path": "x", "content": ""}, old)
@@ -275,9 +276,8 @@ class TestPlaybooks:
         try:
             rows = conn.execute(compile_spec(spec, metrics)).fetchall()
             assert rows
-            metric = metrics[spec.metrics[0]]
-            (total,) = conn.execute(compile_metric(metric)).fetchone()
             for control in plan["controls"]:
+                (total,) = conn.execute(compile_metric(metrics[control.get("metric") or spec.metrics[0]])).fetchone()
                 (value,) = conn.execute(control["sql"]).fetchone()
                 assert Decimal(str(value)) == Decimal(str(total)), control["id"]
         finally:
