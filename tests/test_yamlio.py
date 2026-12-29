@@ -358,7 +358,7 @@ def test_job_schedule_edit_through_route_keeps_comments(job_project):
         assert "schedules:\n  - 0 6 * * *\n  - every 2 hours\n" in text
         data = yaml.safe_load(text)
         assert data["schedules"] == ["0 6 * * *", "every 2 hours"]
-        assert data["cron"] == "0 6 * * *"
+        assert "cron" not in data and "target" not in data
         assert data["on_failure"] is True
         job = [j for j in discover_jobs(job_project) if j.name == "test-job"][0]
         assert job.schedules == ["0 6 * * *", "every 2 hours"]
@@ -404,20 +404,17 @@ def test_save_job_over_existing_file_keeps_comments(job_project):
     assert "# the main target" in text
     assert yaml.safe_load(text) == {
         "name": "test-job", "description": "Rebuild orders", "targets": ["silver.orders"],
-        "target": "silver.orders", "resolve": "upstream", "enabled": True,
-        "on_failure": True, "retry": 2, "schedules": ["0 6 * * *"], "cron": "0 6 * * *",
-        "tags": [],
+        "resolve": "upstream", "enabled": True,
+        "on_failure": True, "retry": 2, "schedules": ["0 6 * * *"],
     }
 
 
-def test_save_job_new_file_matches_old_output(job_project):
+def test_save_job_new_file_says_what_was_chosen(job_project):
     from havn.engine.orchestration import save_job
 
     path = save_job(job_project, {"name": "fresh", "targets": ["silver.orders"], "full_refresh": True})
     data = yaml.safe_load(_read(path))
-    assert data == {"name": "fresh", "targets": ["silver.orders"], "target": "silver.orders",
-                    "cron": "", "tags": []}
-    assert list(data) == ["name", "targets", "target", "cron", "tags"]
+    assert data == {"name": "fresh", "targets": ["silver.orders"]}
 
 
 # ---------------------------------------------------------------------------
@@ -850,7 +847,6 @@ def test_save_job_over_a_file_with_a_top_level_merge(tmp_path):
     path = save_job(tmp_path, {"name": "merged", "targets": ["silver.orders"], "resolve": "upstream"})
     assert yaml.safe_load(_read(path)) == {
         "name": "merged", "targets": ["silver.orders"], "resolve": "upstream",
-        "target": "silver.orders", "cron": "", "tags": [],
     }
 
 

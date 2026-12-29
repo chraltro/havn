@@ -94,13 +94,14 @@ def _keep_masked_slack(new: dict | None, current: dict) -> dict | None:
 def report_capabilities(request: Request) -> dict:
     """What delivery and rendering the server can do, for the report form."""
     _require_permission(request, "write")
+    from havn.engine.mail import is_set_up
     from havn.engine.report_render import charts_available
 
     cfg = _get_config()
     r = cfg.reports
     return {
         "charts": charts_available(r.charts),
-        "email_configured": bool(r.smtp.host),
+        "email_configured": is_set_up(r.smtp),
         "slack_default_configured": bool(r.slack_webhook_url or cfg.alerts.slack_webhook_url),
         "base_url": r.base_url,
         "allowed_recipient_domains": r.allowed_recipient_domains,

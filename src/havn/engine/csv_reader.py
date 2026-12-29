@@ -79,19 +79,21 @@ def _uneven(line: int | str, shown: str, values: int | str, header: int | str) -
             "A value with the separator in it must stand in quotes.")
 
 
-def csv_reader(conn: Any, path: str, header: bool = False) -> str:
+def csv_reader(conn: Any, path: str, header: bool = False, as_text: tuple[str, ...] = ()) -> str:
     """The ``read_csv(...)`` for a file, a pattern or an address, which leaves no line out.
 
     ``header`` says that the first line is one, also when every value could be data.
     Raises ValueError with the number of the line when one does not fit the header.
     """
-    more = delimiter = ""
+    # The files of a pattern may have their columns in another order, or one more.
+    more = ", union_by_name=true" if not path.lower().startswith("http") and any(c in path for c in "*?[") else ""
+    delimiter = ""
     try:
         delimiter = _table_from_the_top(conn, path, more)
     except engine_errors() as e:
         # Any other fault, reading the file will tell.
         if re.search(r"utf-8|unicode|encod", str(e), re.IGNORECASE):
-            more = _encoding(conn, path)
+            more += _encoding(conn, path)
             try:
                 delimiter = _table_from_the_top(conn, path, more)
             except engine_errors():
@@ -100,6 +102,11 @@ def csv_reader(conn: Any, path: str, header: bool = False) -> str:
         more += ", header=true"
     if delimiter:
         more += f", header=true, skip=0, delim={_text(delimiter)}"
+    if as_text:
+        # Read so from the start: a number has lost the zeros in front of it.
+        have = {n.lower(): n for n, *_ in conn.execute(f"SELECT * FROM read_csv({_text(path)}, auto_detect=true{more}) LIMIT 0").description}
+        kept = ", ".join(f"{_text(have[n.lower()])}: 'VARCHAR'" for n in as_text if n.lower() in have)
+        more += f", types={{{kept}}}" if kept else ""
     return f"read_csv({_text(path)}, auto_detect=true{more})"
 
 
@@ -109,14 +116,14 @@ _BETWEEN = r" \x{00a0}\x{202f}."
 _AMOUNT = rf"[-+\x{{2212}}]?(0|[1-9]\d*|[1-9]\d{{0,2}}([{_BETWEEN}]\d{{3}})+)(,\d+)?"
 
 
-def csv_rows(conn: Any, path: str, header: bool = False, text: tuple[str, ...] = ()) -> str:
+def csv_rows(conn: Any, path: str, header: bool = False, text: tuple[str, ...] = (), as_text: tuple[str, ...] = ()) -> str:
     """The query for a file, with amounts written the Norwegian way as numbers.
 
     A column becomes numbers when every value in it is one and at least one has decimals after a comma. ``1,234``
     can be a thousand or a bit over one, so a column where every comma has three digits after it stays as text.
-    ``text`` are columns to leave as they are.
+    ``text`` are columns to leave as they are, and ``as_text`` the ones to read as text whatever they hold.
     """
-    reader = csv_reader(conn, path, header)
+    reader = csv_reader(conn, path, header, as_text)
     kept = {c.lower() for c in text}
     words = [name for name, *_ in conn.execute(f"SELECT * FROM {reader} LIMIT 0").description if name.lower() not in kept]
     if not words:

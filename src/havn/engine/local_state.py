@@ -26,7 +26,7 @@ IGNORED = (
     # Warehouses and warehouse data.
     "*.duckdb", "*.duckdb.wal",
     "catalog.ducklake", "catalog.ducklake.wal", "data/",
-    "branches/", "pr-build/", "deploy/", "ci-base/",
+    "branches/", "pr-build/", "deploy/", "main/", "ci-base/",
     "snapshots/", "metadata/",
     "wizard/files/", "wizard/uploads/", "wizard/sessions/", "wizard/checks/", "wizard/removed/",
     # Files kept from an export preview, and pictures of PDF pages.
@@ -35,6 +35,8 @@ IGNORED = (
     "changesets/", "ask/",
     # What each person ran and saved on the query page.
     "queries/",
+    # Earlier versions of files, kept from each save.
+    "versions/",
     # Lock and pid files.
     "serve.json", "serve.key", "live.json", "scheduler/", "streaming/",
 )

@@ -3,6 +3,7 @@ import { many } from "../plural";
 import React, { useState, useEffect } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
+import { mayBuildHere } from "../sharedBuild";
 import { clickable } from "../a11y";
 import { s } from "./styles";
 import { MID_DOT, formatDuration } from "./format";
@@ -36,6 +37,7 @@ export function JobRunDetail({ run: initialRun, onBack, onRerun }) {
     setRerunning(true);
     setRerunError(null);
     try {
+      if (!(await mayBuildHere())) return;
       await api.runJob(run.job_name);
       if (onRerun) onRerun();
       onBack();
@@ -67,6 +69,7 @@ export function JobRunDetail({ run: initialRun, onBack, onRerun }) {
           <div style={{ fontSize: 11, color: "var(--havn-text-dim)", marginTop: 4 }}>
             {run.started_at && clockText(run.started_at)} {MID_DOT} {run.trigger || "manual"}
           </div>
+          {run.code && <div style={{ fontSize: 12, color: "var(--havn-text-secondary)", marginTop: 4 }}>Ran {run.code}.</div>}
         </div>
         <div style={{ textAlign: "right" }}>
           <StatusBadge status={run.status} />

@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from havn.engine import odata
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, open_governed_cursor
+from havn.engine.query_governor import TOO_LONG
 from havn.server import deps
 
 logger = logging.getLogger("havn.server.odata")
@@ -454,7 +455,7 @@ class _Feed:
                     self._send(head)
                     while rows:
                         if time.monotonic() > closes_at:
-                            raise GovernedQueryError(408, "The table took too long to send")
+                            raise GovernedQueryError(TOO_LONG, "The table took too long to send")
                         self._send(separator + write(rows))
                         separator = ","
                         rows = cursor.fetch(_BATCH_ROWS)

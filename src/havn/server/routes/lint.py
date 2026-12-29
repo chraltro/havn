@@ -31,16 +31,19 @@ class LintConfigRequest(BaseModel):
 @router.post("/api/lint")
 def lint_endpoint(request: Request, fix: bool = False) -> dict:
     """Run SQLFluff on transform files."""
-    _require_permission(request, "execute")
+    user = _require_permission(request, "execute")
     from havn.lint.linter import lint
+    from havn.server.routes.files import keeping_versions
 
     config = _get_config()
-    count, violations, fixed = lint(
-        _get_project_dir() / "transform",
-        fix=fix,
-        dialect=config.lint.dialect,
-        rules=config.lint.rules or None,
-    )
+    transform = _get_project_dir() / "transform"
+    with keeping_versions(user, transform.rglob("*.sql") if fix else []):
+        count, violations, fixed = lint(
+            transform,
+            fix=fix,
+            dialect=config.lint.dialect,
+            rules=config.lint.rules or None,
+        )
     return {"count": count, "violations": violations, "fixed": fixed}
 
 
@@ -68,9 +71,9 @@ def lint_file_endpoint(request: Request, req: LintFileRequest) -> dict:
     for diagnostics on an idle debounce and would otherwise be closed to every
     viewer in the project.
     """
-    _require_permission(request, "write" if req.fix else "read")
+    user = _require_permission(request, "write" if req.fix else "read")
     from havn.lint.linter import lint_file
-    from havn.server.routes.files import _safe_project_path
+    from havn.server.routes.files import _safe_project_path, keeping_versions
 
     project_dir = _get_project_dir()
     config = _get_config()
@@ -84,14 +87,15 @@ def lint_file_endpoint(request: Request, req: LintFileRequest) -> dict:
     from havn.lint.linter import LintRefused
 
     try:
-        count, violations, fixed, new_content = lint_file(
-            file_path,
-            project_dir=project_dir,
-            fix=req.fix,
-            dialect=config.lint.dialect,
-            rules=config.lint.rules or None,
-            content=req.content,
-        )
+        with keeping_versions(user, [file_path] if req.fix else []):
+            count, violations, fixed, new_content = lint_file(
+                file_path,
+                project_dir=project_dir,
+                fix=req.fix,
+                dialect=config.lint.dialect,
+                rules=config.lint.rules or None,
+                content=req.content,
+            )
     except LintRefused as e:
         raise HTTPException(status_code=400, detail=str(e))
     # A check returns violations only. `new_content` is the whole file, and

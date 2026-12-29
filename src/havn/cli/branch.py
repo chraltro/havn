@@ -12,7 +12,7 @@ from rich.table import Table
 
 from havn.cli import _resolve_project, app, console
 from havn.cli.through_server import through_server
-from havn.console import plain
+from havn.console import lean_table, plain
 
 branch_app = typer.Typer(
     name="branch",
@@ -29,17 +29,20 @@ BaseOpt = Annotated[Optional[Path], typer.Option("--base", help=_BASE_HELP)]
 ProjectOpt = Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")]
 
 
-def _config(project_dir: Optional[Path], name: Optional[str], base: Optional[Path]):
+def _config(project_dir: Optional[Path], name: Optional[str], base: Optional[Path], *, own: bool = False):
+    """The project's settings on this branch. ``own``: with the branch's warehouse also where project.yml does not say."""
+    from havn.engine.branches import on_its_own
     from havn.config import UnknownEnvironmentError, load_project
 
     project = _resolve_project(project_dir)
     try:
-        return load_project(
+        config = load_project(
             project,
             strict_env_file=True,
             branch=name,
             branch_base=str(base.resolve()) if base is not None else None,
         )
+        return on_its_own(config, unless_said=True) if own and base is None else config
     except (UnknownEnvironmentError, ValueError) as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1) from e
@@ -70,10 +73,6 @@ def _open(config, *, read_only: bool):
         return open_warehouse(config, config.project_dir, read_only=read_only)
     except duckdb.Error as e:
         console.print(f"[red]Could not open the branch warehouse {path}:[/red] {e}")
-        console.print(
-            "If `havn serve` is running on this branch it holds the file; use the "
-            "web UI (Ship → Data changes) or stop the server."
-        )
         raise typer.Exit(1) from e
 
 
@@ -94,7 +93,11 @@ def status(
     from havn.engine.branches import branch_status, branch_summary, numbers_from, shared_sentence
     from havn.engine.defer import DeferError
 
-    config = _config(project_dir, name, base)
+    from havn.engine.branches import branch_warehouse_path
+
+    config = _config(project_dir, name, base, own=True)
+    if not (config.branches.enabled or name or base or branch_warehouse_path(config) and branch_warehouse_path(config).exists()):
+        config = _config(project_dir, name, base)
     if not config.branch.active:
         info = branch_summary(config)
         if as_json:
@@ -186,7 +189,7 @@ def enable(project_dir: ProjectOpt = None) -> None:
     """Give each git branch a warehouse of its own (`branches.enabled` in project.yml)."""
     _choose(project_dir, True)
     console.print("[green]Each branch now builds into a warehouse of its own.[/green] What it has not built is read from the main one.")
-    console.print("[dim]A server started with --auth keeps one warehouse for all branches.[/dim]")
+    console.print("[dim]This is for the command line and a server without sign-in. The pages of a server with sign-in show one warehouse: Ship builds a branch apart there, and havn branch diff shows what it changes.[/dim]")
 
 
 @branch_app.command("disable")
@@ -216,11 +219,11 @@ def build(
     from havn.engine.branches import BranchError, build_branch
     from havn.engine.defer import DeferError
 
-    config = _config(project_dir, name, base)
+    config = _config(project_dir, name, base, own=True)
     _require_active(config)
     console.print(
         f"[bold]Branch build[/bold] [dim]{config.branch.git_branch} -> {config.database.path}, "
-        f"base {config.branch.base_label}[/dim]"
+        f"the rest is read from {config.branch.base_path}[/dim]"
     )
     conn = _open(config, read_only=plan)
     try:
@@ -271,7 +274,7 @@ def diff(
     from havn.engine.branches import BranchError, diff_branch, diff_has_changes, format_markdown
     from havn.engine.defer import DeferError
 
-    config = _config(project_dir, name, base)
+    config = _config(project_dir, name, base, own=True)
     _require_active(config)
     conn = _open(config, read_only=True)
     try:
@@ -305,30 +308,33 @@ def _print_report(report: dict) -> None:
     if not entries:
         console.print("[green]Nothing on this branch differs from the base.[/green]")
         return
-    tbl = Table()
+    same = [e["model"] for e in entries if e["status"] == "unchanged"]
+    entries = [e for e in entries if e["status"] != "unchanged"]
+    if not entries:
+        console.print(f"[green]The tables are the same as on the base.[/green] [dim]Compared: {', '.join(same)}[/dim]")
+        return
     # Model names never wrap or truncate: they are what people grep and copy.
-    tbl.add_column("Model", style="bold", no_wrap=True, min_width=max(len(e["model"]) for e in entries))
-    tbl.add_column("Status")
-    tbl.add_column("Base", justify="right")
-    tbl.add_column("Branch", justify="right")
-    tbl.add_column("Added", justify="right", style="green")
-    tbl.add_column("Removed", justify="right", style="red")
-    tbl.add_column("Modified", justify="right", style="yellow")
-    tbl.add_column("Schema")
+    columns = [
+        ("Model", {"style": "bold", "no_wrap": True}), ("Status", {}), ("Base", {"justify": "right"}), ("Branch", {"justify": "right"}),
+        ("Added", {"justify": "right", "style": "green"}), ("Removed", {"justify": "right", "style": "red"}),
+        ("Modified", {"justify": "right", "style": "yellow"}), ("Schema", {}),
+    ]
+    rows: list[list[str]] = []
     colors = {"changed": "yellow", "added": "green", "removed": "red", "error": "red", "not_built": "magenta"}
     for e in entries:
         color = colors.get(e["status"], "dim")
         schema = ", ".join(
             f"{'+' if c['change'] == 'added' else '-' if c['change'] == 'removed' else '~'}{c['column']}"
             for c in e["schema_changes"]
-        ) or "-"
-        tbl.add_row(
-            e["model"], f"[{color}]{e['status']}[/{color}]",
-            "-" if e["before"] is None else f"{e['before']:,}",
-            "-" if e["after"] is None else f"{e['after']:,}",
-            str(e["added"]), str(e["removed"]), str(e["modified"]), schema,
         )
-    console.print(tbl)
+        rows.append([
+            e["model"], f"[{color}]{e['status'].replace('_', ' ')}[/{color}]",
+            *("" if n is None else f"{n:,}" for n in (e["before"], e["after"])),
+            *(f"{n:,}" if n else "" for n in (e["added"], e["removed"], e["modified"])), schema,
+        ])
+    console.print(lean_table(columns, rows))
+    if same:
+        console.print(f"[dim]The same as on the base: {', '.join(same)}[/dim]")
     for e in entries:
         if e.get("error"):
             console.print(f"  [red]{e['model']}[/red]: {e['error']}")

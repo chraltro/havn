@@ -11,6 +11,20 @@ import datetime as _dt
 from typing import Any
 
 
+def took(ms: float | None) -> str:
+    """How long something took, as everywhere in havn: ``850ms``, ``12.4s``, ``3m 20s``, ``1h 5m``."""
+    if ms is None:
+        return "-"
+    if ms < 1000:
+        return f"{round(ms)}ms"
+    if ms < 59_950:
+        return f"{ms / 1000:.1f}s"
+    seconds = round(ms / 1000)
+    if seconds < 3600:
+        return f"{seconds // 60}m {seconds % 60}s"
+    return f"{seconds // 3600}h {seconds % 3600 // 60}m"
+
+
 def stamp(value: Any) -> str | None:
     """``value`` as text with its offset from UTC. A time without one is in the server's local time."""
     if value is None or value == "":

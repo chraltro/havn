@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -86,7 +87,7 @@ class ExplainRequest(BaseModel):
     params: QueryParams | None = None
 
 
-from havn.engine.query_governor import QueryTimeoutError, get_timeout_for_role
+from havn.engine.query_governor import STOPPED, TOO_LONG, QueryTimeoutError, get_timeout_for_role
 
 _QUERY_TIMEOUT_SECONDS = 30  # fallback; overridden per-role below
 
@@ -129,13 +130,16 @@ def explain_analyze_endpoint(request: Request, req: ExplainRequest, conn: DbConn
     user = _require_permission(request, "read")
     _validate_query_sql(req.sql, conn, user)
     sql = _plannable(_govern(req.sql, user, conn, params=req.params))
-    try:
-        from havn.engine.explain import explain_analyze_query as _explain_analyze, plan_to_dict
-        from havn.engine.governed_query import read_only_execution
+    from havn.engine.explain import enrich_plan_dict, explain_analyze_query, plan_to_dict
+    from havn.engine.governed_query import GovernedQueryError, read_only_execution, watched
 
-        # EXPLAIN ANALYZE runs the query: same read-only transaction as /api/query.
-        plan_node, raw = _explain_analyze(conn, sql, params=req.params, guard=read_only_execution)
-        return {"plan": plan_to_dict(plan_node), "raw": raw}
+    try:
+        # EXPLAIN ANALYZE runs the query: same read-only transaction, time limit and Stop as /api/query.
+        with watched(conn, user.get("username"), get_timeout_for_role(user.get("role", "viewer")), f"explain:{req.sql[:60]}"):
+            plan_node, raw = explain_analyze_query(conn, sql, params=req.params, guard=read_only_execution)
+        return {"plan": enrich_plan_dict(plan_to_dict(plan_node)), "raw": raw}
+    except GovernedQueryError as e:
+        raise HTTPException(e.status_code, str(e)) from e
     except Exception as e:
         logger.warning("EXPLAIN ANALYZE failed: %s", e)
         raise HTTPException(400, str(e))
@@ -198,6 +202,8 @@ def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict
         return data
     except HTTPException as e:
         entry["error"] = str(e.detail)
+        if e.status_code == STOPPED:
+            entry["status"] = "stopped"
         raise
     finally:
         entry["duration_ms"] = round((time.perf_counter() - started) * 1000)
@@ -234,6 +240,18 @@ class SaveQueryRequest(BaseModel):
 def get_query_history(request: Request) -> dict:
     """What you ran in the last days, failed or not, and the queries you have saved. Nobody else's."""
     return query_store.load(_get_project_dir(), _person(_require_permission(request, "read")))
+
+
+@router.get("/api/query/history/everybody")
+def get_everybodys_history(request: Request, conn: DbConnReadOnly) -> dict:
+    """What everybody ran in the last days, with who. For administrators, who have the same in the audit log."""
+    user = _require_permission(request, "manage_users")
+    if user.get("agent"):
+        raise HTTPException(403, "An agent does not read what others have run.")
+    from havn.engine.auth import list_users
+
+    names = {str(u["username"]) for u in list_users(conn)} | {_person(user)}
+    return {"history": query_store.of_everybody(_get_project_dir(), sorted(names)), "days": query_store.KEEP_DAYS}
 
 
 @router.post("/api/query/history")
@@ -304,7 +322,7 @@ def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
         try:
             ensure_masking_table(conn_rw)
             policies = list_policies(conn_rw)
-            columns = ["id", "schema_name", "table_name", "column_name", "method", "method_config", "condition_column", "condition_value", "exempted_roles", "created_at"]
+            columns = ["id", "schema_name", "table_name", "column_name", "method", "method_config", "condition_column", "condition_value", "exempted_roles", "exempted_users", "created_at", "created_by"]
             rows = []
             for p in policies:
                 rows.append([p.get(c, "") for c in columns])
@@ -313,7 +331,7 @@ def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
             conn_rw.close()
 
     create_match = re.match(
-        r'^\s*CREATE\s+MASKING\s+POLICY\s+ON\s+(\w+)\.(\w+)\.(\w+)\s+METHOD\s+(\w+)(?:\s+EXEMPT\s+([\w,\s]+))?\s*$',
+        r'^\s*CREATE\s+MASKING\s+POLICY\s+ON\s+(\w+)\.(\w+)\.(\w+)\s+METHOD\s+(\w+)(?:\s+EXEMPT\s+([\w,\s.@-]+))?\s*$',
         sql_stripped, re.IGNORECASE | re.DOTALL
     )
     if create_match:
@@ -323,15 +341,20 @@ def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
         method = method.lower()
         if method not in ('hash', 'redact', 'null', 'partial'):
             raise HTTPException(400, "Invalid masking method. Use: hash, redact, null, partial")
-        exempted = [r.strip() for r in exempt_str.split(',')] if exempt_str else ['admin']
-        from havn.engine.masking import ensure_masking_table
+        from havn.engine.masking import ensure_masking_table, split_exempt
+        exempted, people = split_exempt(exempt_str) if exempt_str else (['admin'], [])
         from havn.engine.write_queue import cursor_for
         from havn.server.deps import _get_shared_conn
         conn_rw = cursor_for(_get_shared_conn())
         try:
             ensure_masking_table(conn_rw)
-            policy = create_policy(conn_rw, schema_name=schema, table_name=table, column_name=column, method=method, exempted_roles=exempted)
-            log_audit_shared(user.get("username", "anonymous"), "masking_policy_create", f"{schema}.{table}.{column}", f"method={method}")
+            try:
+                policy = create_policy(conn_rw, schema_name=schema, table_name=table, column_name=column, method=method,
+                                       exempted_roles=exempted, exempted_users=people)
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+            log_audit_shared(user.get("username", "anonymous"), "masking_policy_create", f"{schema}.{table}.{column}",
+                             f"method={method}, exempt: {', '.join(exempted + people) or 'nobody'}")
             return {"columns": ["result", "id"], "rows": [["Masking policy created", policy["id"]]], "row_count": 1, "truncated": False}
         finally:
             conn_rw.close()
@@ -450,14 +473,20 @@ def list_table_contents(request: Request, conn: DbConnReadOnly) -> list[dict]:
     user = _require_permission(request, "read")
     from functools import partial
 
+    from havn.engine.ingest_sources import script_tables
     from havn.engine.wizard import answers, warehouse
     from havn.engine.wizard.contents import table_contents
     from havn.engine.wizard.flows.new_source import connections
-    from havn.server.deps import _counts_withheld, _get_project_dir
+    from havn.server.deps import _counts_withheld, _discover_models_cached
 
     withheld, out = _counts_withheld(user, conn), []
     recorded = connections(_get_project_dir())
-    scripts = {str(t).lower(): str(e.get("script") or "") for e in recorded.values() for t in e.get("tables") or []}
+    scripts = {f"landing.{t}".lower(): str(e.get("script") or "") for e in recorded.values() for t in e.get("tables") or []}
+    # A script somebody wrote or set up in Data Sources loads its tables just as well.
+    for path, tables in script_tables(_get_project_dir()).items():
+        for table in tables:
+            scripts.setdefault(table, path)
+    models = {m.full_name.lower(): _file_of(m) for m in _discover_models_cached(_get_project_dir() / "transform")}
     found = conn.execute(
         "SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = current_database() "
         "AND table_schema NOT IN ('_havn', 'information_schema', 'pg_catalog') AND table_schema NOT LIKE '\\_\\_%' ESCAPE '\\' "
@@ -467,11 +496,33 @@ def list_table_contents(request: Request, conn: DbConnReadOnly) -> list[dict]:
             out.append({"schema": schema, "name": name})
             continue
         got = table_contents(conn, schema, name, partial(answers.read_rows, conn, user=user))
-        script = scripts.get(name.lower()) if schema == "landing" else None
+        full = f"{schema}.{name}".lower()
+        script = None if full in models else scripts.get(full)
         built = warehouse.last_sync(conn, script)[0] if script else warehouse.last_built(conn, f"{schema}.{name}")
         out.append({**{k: float(v) if isinstance(v, Decimal) else str(v) if k in ("first", "last") else v for k, v in got.items()},
-                    "built_at": str(built) if built else None})
+                    "built_at": str(built) if built else None, "bytes": _bytes(conn, schema, name),
+                    "made_by": models.get(full) or script or None})
     return out
+
+
+def _file_of(model) -> str | None:
+    try:
+        return model.path.relative_to(_get_project_dir()).as_posix()
+    except ValueError:
+        return f"havn_packages/{model.package}" if getattr(model, "package", None) else None
+
+
+def _bytes(conn, schema: str, name: str) -> int | None:
+    """Room the table takes in the warehouse file, in whole blocks. None for a view, and where the file is not DuckDB's."""
+    try:
+        blocks, size = conn.execute(
+            "SELECT count(DISTINCT block), any_value(s.block_size) FROM ("
+            "SELECT unnest(list_append(additional_block_ids, block_id)) AS block FROM pragma_storage_info(?) WHERE persistent) p, "
+            "(SELECT block_size FROM pragma_database_size() WHERE database_name = current_database()) s WHERE block >= 0",
+            [f'"{schema}"."{name}"']).fetchall()[0]
+    except duckdb.Error:
+        return None
+    return int(blocks) * int(size or 0) if blocks else None
 
 
 def _shown_type(user: dict, kind: str) -> str:
@@ -839,7 +890,7 @@ def export_csv(request: Request, req: ExportRequest):
                 result.close()
                 raise
         except QueryTimeoutError as e:
-            raise HTTPException(408, str(e))
+            raise HTTPException(TOO_LONG, str(e))
         except Exception as e:
             raise HTTPException(400, f"SQL error: {e}")
     except BaseException:

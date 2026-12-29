@@ -25,7 +25,7 @@ describe("restoring a table", () => {
     render(<DetailPanel {...props} onRestore={onRestore} showConfirm={showConfirm} />);
     fireEvent.click(screen.getByRole("button", { name: "Restore to this point" }));
     await waitFor(() => expect(onRestore).toHaveBeenCalledWith("r1", "gold.pay", true));
-    expect(showConfirm.mock.calls[0][1]).toMatch(/hr-nightly will build it, the next time 2026-12-28 14:27.*until you release it/);
+    expect(showConfirm.mock.calls[0][1]).toMatch(/hr-nightly will skip this table, also at 2026-12-28 14:27, until you release it/);
   });
 
   it("says that it will be written over when it is not kept", async () => {
@@ -35,7 +35,7 @@ describe("restoring a table", () => {
     fireEvent.click(screen.getByLabelText("Keep it like this until I release it"));
     fireEvent.click(screen.getByRole("button", { name: "Restore to this point" }));
     await waitFor(() => expect(onRestore).toHaveBeenCalledWith("r1", "gold.pay", false));
-    expect(showConfirm.mock.calls[0][1]).toMatch(/The next build writes over what you restore/);
+    expect(showConfirm.mock.calls[0][1]).toMatch(/hr-nightly will build it, the next time 2026-12-28 14:27, and writes over what you restore/);
   });
 
   it("shows who holds it, and releases it", async () => {

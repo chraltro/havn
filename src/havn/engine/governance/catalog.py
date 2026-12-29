@@ -462,9 +462,10 @@ def _multiplicity(table: exp.Table, cte_uses: dict[int, int]) -> int:
 def _merge_masks(sources: list[dict], key: Key, column: str, origins: list[list[str]]) -> dict:
     """One inherited masking policy from the policies of a column's sources."""
     strongest = min(sources, key=lambda p: (_method_rank(p["method"]), str(p["id"])))
-    exempt = set(sources[0].get("exempted_roles") or [])
-    for p in sources[1:]:
-        exempt &= set(p.get("exempted_roles") or [])
+    each = []
+    for p in sources:
+        each += p.get("exempt_from_each") or [(list(p.get("exempted_roles") or []), list(p.get("exempted_users") or []))]
+    exempt, people = (set.intersection(*(set(one[i]) for one in each)) for i in (0, 1))
     return {
         "id": f"inherited:{key[0]}.{key[1]}.{column}",
         "schema_name": key[0],
@@ -475,6 +476,8 @@ def _merge_masks(sources: list[dict], key: Key, column: str, origins: list[list[
         "condition_column": None,
         "condition_value": None,
         "exempted_roles": sorted(exempt),
+        "exempted_users": sorted(people),
+        "exempt_from_each": each,
         "origin": strongest.get("origin") if len({p.get("origin") for p in sources}) == 1 else None,
         "inherited_from": [f"{t}.{c}" for t, c in origins],
         "source_policy_ids": sorted({str(p.get("source_policy_ids", [p["id"]])[0]) for p in sources}),
@@ -527,11 +530,13 @@ class GovernanceSnapshot:
         return found
 
     def for_viewer(self, viewer: Viewer) -> "ViewerPolicies":
+        from havn.engine.masking import is_exempt
         from havn.engine.row_policies import policy_applies
 
-        # Whoever applies a mask later asks for the role again, so an agent's masks name no exempt role.
-        masks = [{**p, "exempted_roles": []} for p in self.masks] if viewer.agent else [
-            p for p in self.masks if viewer.role not in (p.get("exempted_roles") or [])]
+        # Whoever applies a mask later asks for the role again, so a mask that holds here names nobody exempt.
+        # An agent is never left out.
+        held = self.masks if viewer.agent else [p for p in self.masks if not is_exempt(p, viewer.role, viewer.username)]
+        masks = [{**p, "exempted_roles": [], "exempted_users": [], "exempt_from_each": None} for p in held]
         rows: dict[Key, list[dict]] = {}
         for p in self.row_policies:
             key = (p["schema_name"].lower(), p["table_name"].lower())
@@ -810,7 +815,7 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
             about_people = {key for key in {(p["schema_name"].lower(), p["table_name"].lower()) for p in nobody} if is_about_people(conn, *key)}
         kept, ids = [] if simple_view else own, {p["id"] for p in nobody}
         explicit_masks = [p for p in kept if p["id"] not in ids] + [
-            {**p, "exempted_roles": [], "method": STAND_IN if p["method"] == "redact" else p["method"]} for p in nobody
+            {**p, "exempted_roles": [], "exempted_users": [], "method": STAND_IN if p["method"] == "redact" else p["method"]} for p in nobody
         ] + [p for p in explicit_masks if p["origin"] != SIMPLE_VIEW]
     explicit_rows = load_row_policies(conn)
     persisted = load_model_lineage(conn)

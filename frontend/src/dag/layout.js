@@ -1,7 +1,7 @@
-export const NODE_W = 190;
-export const NODE_H = 56;
-const LAYER_GAP_X = 250;
-const NODE_GAP_Y = 78;
+export const NODE_W = 210;
+export const NODE_H = 66;
+const LAYER_GAP_X = 270;
+const NODE_GAP_Y = 88;
 
 // Where a kind of table stands from left to right, also when nothing between them is there.
 const ORDER = { ingest: 0, import: 0, landing: 1, source: 1, seed: 1, seeds: 1, bronze: 2, silver: 3, gold: 4, exposure: 5 };

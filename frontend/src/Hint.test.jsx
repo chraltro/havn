@@ -42,6 +42,32 @@ describe("Hint", () => {
     expect(screen.getByRole("status").style.position).toBe("");
   });
 
+  it("does not come while somebody works, nor go under their hand, and is not used up unseen", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const at = (page, name) => (
+        <HintProvider>
+          {name && <Trigger name={name} />}
+          <div ref={sized(40)} data-havn-hint="dag-canvas" />
+          <Hint page={page} onNavigate={() => {}} />
+        </HintProvider>
+      );
+      const { rerender } = render(at("Editor"));
+      fireEvent.pointerDown(document.body);
+      rerender(at("Editor", "dagOpened"));
+      act(() => { vi.advanceTimersByTime(60000); });
+      expect(screen.queryByRole("status")).toBeNull();
+      rerender(at("DAG", "dagOpened"));
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(60000); });
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      rerender(at("Tables", "dagOpened"));
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is turned off for good, and on again", () => {
     const { unmount } = show("dagOpened", "dag-canvas");
     fireEvent.click(screen.getByRole("button", { name: "Turn off tips" }));

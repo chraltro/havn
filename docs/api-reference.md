@@ -18,6 +18,7 @@ Bodies are JSON, and a field with `?` may be left out. Errors come as `{"detail"
 |---|---|---|---|
 | POST | `/api/query` | read | Run one query that only reads. Body: `sql`, `limit?`, `offset?`, `params?` |
 | GET | `/api/query/history` | read | What you ran in the last days, and the queries you have saved |
+| GET | `/api/query/history/everybody` | manage_users | What everybody ran in the last days, with who |
 | POST | `/api/query/history` | read | Put queries in your history without running them. Body: `queries` |
 | DELETE | `/api/query/history` | read | Empty your history. Saved queries stay |
 | POST | `/api/query/saved` | read | Save a query for yourself. Body: `name`, `sql`, `replace?` |
@@ -27,7 +28,7 @@ Bodies are JSON, and a field with `?` may be left out. Errors come as `{"detail"
 | POST | `/api/query/profile` | read | Runs the query and gives the plan with the time of each step |
 | POST | `/api/query/export-csv` | read | The whole result as CSV, without a limit on rows. Body: `sql`, `params?` |
 | GET | `/api/tables` | read | Tables and views: `[{schema, name, type}]`. `?schema=gold` for one schema |
-| GET | `/api/tables/contents` | read | How much is in each table: rows, columns, first and last date, vouchers, and when it was built. Only the name where the counts are kept from you |
+| GET | `/api/tables/contents` | read | How much is in each table: rows, columns, first and last date, vouchers, when it was built or loaded, `bytes` in the warehouse file, and `made_by`, the file that makes it. Only the name where the counts are kept from you |
 | GET | `/api/tables/{schema}/{table}` | read | The columns: `{schema, name, columns: [{name, type, nullable}]}` |
 | GET | `/api/tables/{schema}/{table}/sample` | read | Some rows. `?limit=100&offset=0` |
 | GET | `/api/tables/{schema}/{table}/drop` | administrator | What builds, loads and reads a table, to know before dropping it |
@@ -146,6 +147,8 @@ It answers 409 when a file has changed since the plan, and 400 when the rename i
 | PUT | `/api/files/{file_path}` | write | Save or make a file. Body: `content`, `expected_hash?`, `create_only?` |
 | PUT | `/api/files` | write | Save several files, all or none. Body: `files` |
 | POST | `/api/files/{file_path}/move` | write | Move or rename. Body: `destination` |
+| GET | `/api/file-versions` | read | Earlier versions of a file, newest first: each save, and the commits that changed it. Query: `path` |
+| GET | `/api/file-versions/{version}` | read | The text of one of them. Query: `path` |
 | DELETE | `/api/files/{file_path}` | write | Delete. `?drop_object=true` also drops the table or view of a model |
 | POST | `/api/upload` | execute | Upload a file to `data/`, as the form field `file` |
 
@@ -198,7 +201,7 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 
 | Method | Path | Permission | What it does |
 |---|---|---|---|
-| GET | `/api/jobs` | read | The jobs, with the last and next run |
+| GET | `/api/jobs` | read | The jobs, with the last and next run. `?streams=true` adds the streams, with `kind` `stream` |
 | POST | `/api/jobs` | write | Make a job. Body: `name` and the fields of the job file |
 | POST | `/api/jobs/plan` | read | What targets would run, before a job is saved. Body: `targets`, `exclude?`, `resolve?` |
 | GET | `/api/jobs/{name}` | read | One job |
@@ -230,8 +233,9 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | GET | `/api/contracts/history` | read | Earlier results |
 | GET | `/api/contracts/{model_name}/history` | read | Earlier results for one model |
 | GET | `/api/unit-tests` | read | The [unit tests](unit-tests.md), and files that could not be read |
+| GET | `/api/unit-tests/example` | read | A test to fill in for `?model=`, with the model's own tables and columns: `path`, `content` |
 | POST | `/api/unit-tests/run` | execute | Run them, in memory. Body: `model?` |
-| GET | `/api/anomalies` | read | Unusual changes in the data. `?model=&limit=` |
+| GET | `/api/anomalies` | read | Unusual changes in the data, with `settled_at` when a later build was usual again. `?model=&limit=` |
 | GET | `/api/anomalies/{model_name}` | read | The same for one model |
 | GET | `/api/anomalies/{model_name}/history` | read | The numbers behind them |
 | GET | `/api/anomalies/watched` | read | What is watched: for each model how many builds it has (`builds`, `builds_needed`), the number columns whose sum and average are compared (`summed`) and those that are not (`not_summed`) |
@@ -239,8 +243,11 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | PUT | `/api/anomalies/config` | write | Change them. Body: `enabled?`, `lookback?`, `threshold?`. See [Quality](quality.md) for what they affect |
 | GET | `/api/alerts` | read | Alerts that were sent. `?limit=50` |
 | GET | `/api/alerts/settings` | read | Who is told when a run fails, and what is sent. An address is given as its host only |
-| PUT | `/api/alerts/settings` | admin | Save them. Body: `slack_webhook_url?`, `webhook_url?`, `on_success?`, `on_failure?`, `on_assertion_failure?`. An empty address removes it |
-| POST | `/api/alerts/test` | execute | Send a test. Body: `channel`, `slack_webhook_url?`, `webhook_url?`. Without an address the saved one is used |
+| PUT | `/api/alerts/settings` | admin | Save them. Body: `slack_webhook_url?`, `webhook_url?`, `on_success?`, `on_failure?`, `on_assertion_failure?`, `email_to?`, `not_started_minutes?`, `heartbeat_url?`, `heartbeat_minutes?`, `heartbeat_internal?`. An empty address removes it |
+| POST | `/api/alerts/test` | execute | Send a test. Body: `channel` (`slack`, `webhook`, `email` or `log`), `slack_webhook_url?`, `webhook_url?`. Without an address the saved one is used. E-mail goes to the saved addresses |
+| POST | `/api/alerts/heartbeat/test` | admin | Call the saved address of the outside watcher once |
+| PUT | `/api/mail/settings` | admin | Save the mail server that reports and alerts use. Body: `host`, `port`, `encryption` (`starttls`, `tls` or `none`), `from_address`, `username?`, `password?`. An empty `host` removes it. The password goes to `.env`. A new host takes a new password |
+| POST | `/api/mail/test` | admin | Send a test through it. Body: `to` |
 | POST | `/api/lint` | execute | Check the SQL files. `?fix=true` also corrects them |
 | GET | `/api/lint/fixes` | write | What a fix would change in each file. Changes nothing |
 | POST | `/api/lint/start` | execute | The same in the background |
@@ -274,6 +281,7 @@ See [Connectors](connectors.md).
 | GET | `/api/connectors/health` | read | The last sync of each |
 | POST | `/api/connectors/test` | execute | Try settings without saving them. Body: `connector_type`, `config` |
 | POST | `/api/connectors/discover` | execute | The tables that can be fetched. Body: `connector_type`, `config` |
+| POST | `/api/connectors/preview` | execute | The columns with their types and the first rows of one table, for a connector that reads a file. Body: `connector_type`, `config`, `table` |
 | POST | `/api/connectors/setup` | execute | Test, write the ingest script and save |
 | PUT | `/api/connectors/{connection_name}` | execute | Change settings or the schedule. Body: `config?` with only what changes, `schedule?`, `overwrite?`. `status` is `edited`, with the `change`, when the script has edits that would be lost: nothing is saved then |
 | POST | `/api/connectors/regenerate/{connection_name}` | execute | Write the script again. `?dry_run=true` only gives the `change` |
@@ -452,7 +460,8 @@ See [Versioning](versioning.md). Snapshots (`havn snapshot`) are only on the com
 | PUT | `/api/backup/nightly` | manage_users | `{nightly, at, keep}`, saved in `project.yml` |
 | POST | `/api/backup` | write | Make one. Body: `note?`, `verify?`, `db_path?` |
 | POST | `/api/backup/verify` | read | Check one. `?path=` |
-| POST | `/api/backup/restore` | write | Go back to one. Body: `backup_path`, `verify?` |
+| POST | `/api/backup/restore` | manage_users | Go back to one while the server runs. Body: `backup_path`. The tables become what they were; people, masks, dashboards and the list of runs stay. Answers with `kept`, the backup taken of the warehouse as it was a moment before. 409 while something runs |
+| GET | `/api/backup/restored` | read | The last time somebody went back to a backup, within three days: `at`, `by`, `backup`, `taken` |
 | POST | `/api/backup/cleanup` | write | Delete old ones. `?keep=10` |
 
 `POST /api/backup` needs a body, but it can be `{}`. `db_path` is the warehouse file the caller means. The server answers 409 if it has another one open. `tables_counted` in the answer is how many tables had their row counts compared with the copy.
@@ -461,7 +470,7 @@ See [Versioning](versioning.md). Snapshots (`havn snapshot`) are only on the com
 
 | Method | Path | Permission | What it does |
 |---|---|---|---|
-| GET | `/api/git/status` | read | Branch, changed files and last commit. `{is_git_repo: false}` when there is no repository |
+| GET | `/api/git/status` | read | Branch, changed files and last commit. `{is_git_repo: false}` when there is no repository. `masked` on a file that a masked table was loaded from |
 | GET | `/api/git/log` | read | Commits. `?limit=20` |
 | GET | `/api/git/diff` | read | Changed lines: `diff` as text, and `files` with `path`, `status`, `added`, `removed` and `patch`. `?file=&staged=false`. A new file is all new lines. The lines of a file with values that are masked for you are left out (`withheld`) |
 | GET | `/api/git/commits/{commit}` | read | One commit: message, author, date, and `files` with their lines |
@@ -622,7 +631,8 @@ A body for a masking policy:
   "method_config": {},
   "condition_column": null,
   "condition_value": null,
-  "exempted_roles": ["admin"]
+  "exempted_roles": ["admin"],
+  "exempted_users": ["ida"]
 }
 ```
 

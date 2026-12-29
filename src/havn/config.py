@@ -197,7 +197,7 @@ class BackupConfig(BaseModel):
 
 
 class SchedulerConfig(BaseModel):
-    """``scheduler:`` in project.yml: how ``havn schedule`` / ``serve --schedule`` run.
+    """``scheduler:`` in project.yml: how ``havn schedule start`` / ``serve --schedule`` run.
 
     ``max_concurrent`` is the size of the worker pool. It defaults to 1: runs
     in one warehouse that overlap can fail on DuckDB write-write conflicts
@@ -216,6 +216,9 @@ class SchedulerConfig(BaseModel):
     catchup: bool = False
     timezone: str | None = None   # IANA name; None = server local time
     history_days: int = 30        # retention of _havn.schedule_history
+    #: What runs that start by themselves are made from (engine/main_code.py): a branch, or "folder".
+    #: None: the main branch on a server with sign-in, else the folder.
+    branch: str | None = None
     problems: list[str] = Field(default_factory=list)
 
 
@@ -230,6 +233,25 @@ def parse_bool_setting(value: Any) -> bool | None:
         if v in ("false", "no", "off", "0"):
             return False
     return None
+
+
+def _parse_waking(raw: dict) -> dict[str, Any]:
+    """The part of ``alerts:`` about mail, runs that did not start and the watcher. A value that cannot be read is logged and left at its default."""
+    out: dict[str, Any] = {}
+    to = raw.get("email_to")
+    if to:
+        out["email_to"] = [str(a).strip() for a in (to if isinstance(to, list) else str(to).split(",")) if str(a).strip()]
+    for key, least in (("not_started_minutes", 0), ("heartbeat_minutes", 1)):
+        if raw.get(key) is None:
+            continue
+        try:
+            out[key] = max(least, int(raw[key]))
+        except (TypeError, ValueError):
+            logging.getLogger("havn.config").warning("alerts.%s must be a whole number, not %r", key, raw[key])
+    if raw.get("heartbeat_url"):
+        out["heartbeat_url"] = str(raw["heartbeat_url"]).strip()
+    out["heartbeat_internal"] = parse_bool_setting(raw.get("heartbeat_internal")) or False
+    return out
 
 
 def _parse_scheduler(raw_section: Any) -> SchedulerConfig:
@@ -267,6 +289,9 @@ def _parse_scheduler(raw_section: Any) -> SchedulerConfig:
 
     if raw_section.get("timezone") is not None:
         cfg.timezone = str(raw_section["timezone"]).strip() or None
+
+    if raw_section.get("branch") is not None:
+        cfg.branch = str(raw_section["branch"]).strip() or None
 
     if raw_section.get("history_days") is not None:
         raw = raw_section["history_days"]
@@ -320,6 +345,17 @@ class AlertsConfig(BaseModel):
     on_assertion_failure: bool = True
     on_stale: bool = True
     freshness_hours: float = 24.0  # Max hours before a model is considered stale
+    #: Who gets an alert by e-mail, through the mail server in ``reports.smtp``.
+    email_to: list[str] = Field(default_factory=list)
+    #: A scheduled run that has not started this many minutes after its time is told. 0: never.
+    not_started_minutes: int = 15
+    #: Called every ``heartbeat_minutes`` while the server is well, for a watcher outside of it.
+    heartbeat_url: str | None = None
+    heartbeat_minutes: int = 5
+    #: The watcher stands in a private network. Without this only public addresses are called.
+    heartbeat_internal: bool = False
+    #: Set from ``reports.smtp``, so that whoever has the alerts can send them.
+    smtp: Any = Field(default=None, exclude=True, repr=False)
 
 
 class EnvironmentConfig(BaseModel):
@@ -1307,6 +1343,7 @@ def load_project(
         on_assertion_failure=alerts_raw.get("on_assertion_failure", True),
         on_stale=alerts_raw.get("on_stale", True),
         freshness_hours=float(alerts_raw.get("freshness_hours", 24.0)),
+        **_parse_waking(alerts_raw),
     )
 
     # Environments. A bare `dev:` (or `environments:` with nothing under it)
@@ -1429,6 +1466,7 @@ def load_project(
         project_dir=project_dir,
     )
     config._raw = raw
+    config.alerts.smtp = config.reports.smtp
     return config
 
 

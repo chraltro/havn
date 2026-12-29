@@ -382,7 +382,7 @@ def test_build_pr_missing_branch(git_project, conn):
 def test_build_review_prompt_contains_key_sections(git_project):
     pr = create_pr(git_project, "Enrich customers", "Adds name upper()", "main", "feature/enrich", "alice")
     prompt = build_review_prompt(git_project, pr, build=None)
-    assert "PR" in prompt and pr.id in prompt
+    assert f"Pull request {pr.id}" in prompt
     assert "Enrich customers" in prompt
     assert "Files changed" in prompt
     assert "Data impact" in prompt
@@ -498,7 +498,7 @@ def test_a_shared_pull_request_can_be_merged(git_project, conn):
     add_comment(git_project, pr.id, "bob", "One thought, not committed")
     result = merge_pr(git_project, pr.id, "alice", conn)
     assert result["success"], result.get("error")
-    assert _git(git_project, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature/enrich"
+    assert _git(git_project, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"  # the merged branch has done its work
     merged = get_pr(git_project, pr.id)
     assert (merged.status, merged.approvers, len(merged.comments)) == ("merged", ["bob"], 1)
     assert "customers_enriched" in _git(git_project, "ls-tree", "-r", "--name-only", "main").stdout
@@ -545,3 +545,79 @@ def test_a_pull_request_is_for_a_branch_there_is(git_project):
     for head, base in (("nope", "main"), ("feature/enrich", "nope")):
         with pytest.raises(ValueError, match="no branch 'nope'"):
             create_pr(git_project, "T", "", base, head, "alice")
+
+
+# --- What a build and a merge leave behind ---
+
+
+def _payroll(git_project, conn, *, key: str):
+    """main pays by the month; the branch pays the first ten a tenth more, and reads one more column."""
+    _git(git_project, "checkout", "-q", "main")
+    path = git_project / "transform" / "bronze" / "pay.sql"
+    path.write_text(f"-- config: materialized=table, schema=bronze\n{key}SELECT id, 100 * id AS pay FROM landing.staff\n")
+    _git(git_project, "add", "-A")
+    _git(git_project, "commit", "-qm", "pay")
+    _git(git_project, "checkout", "-q", "-b", "raise")
+    path.write_text(path.read_text().replace("100 * id", "CASE WHEN id <= 10 THEN 110 ELSE 100 END * id"))
+    (git_project / "seeds").mkdir()
+    (git_project / "seeds" / "rates.csv").write_text("who,rate\nKari,71.4\n")
+    _git(git_project, "add", "-A")
+    _git(git_project, "commit", "-qm", "raise")
+    _git(git_project, "checkout", "-q", "main")
+    conn.execute("CREATE TABLE landing.staff AS SELECT range AS id FROM range(1, 24)")
+    return create_pr(git_project, "Raise", "", "main", "raise", "alice")
+
+
+def test_a_build_keeps_the_rows_that_changed_paired_by_the_key(git_project, conn):
+    pr = _payroll(git_project, conn, key="-- assert: unique(id)\n")
+    pay = build_pr(git_project, pr.id, conn)["data_diff"]["bronze.pay"]
+    assert (pay["added_rows"], pay["removed_rows"], pay["modified_rows"]) == (0, 0, 10)
+    assert pay["changed_columns"] == [{"column": "pay", "rows": 10}] and pay["primary_key"] == ["id"]
+    now = {r["id"]: r["pay"] for r in pay["sample_modified"]}
+    assert now[3] == 330 and {"pay": 300} in pay["sample_before"]
+
+
+def test_without_a_key_a_changed_row_is_one_removed_and_one_added(git_project, conn):
+    pr = _payroll(git_project, conn, key="")
+    pay = build_pr(git_project, pr.id, conn)["data_diff"]["bronze.pay"]
+    assert (pay["added_rows"], pay["removed_rows"], pay["modified_rows"]) == (10, 10, 0)
+    assert len(pay["sample_added"]) == 10 and pay["primary_key"] is None
+
+
+def test_the_review_reads_the_lines_and_no_data(git_project, conn):
+    pr = _payroll(git_project, conn, key="")
+    prompt = build_review_prompt(git_project, pr, build=build_pr(git_project, pr.id, conn))
+    assert "+SELECT id, CASE WHEN id <= 10 THEN 110 ELSE 100 END * id AS pay FROM landing.staff" in prompt
+    assert "seeds/rates.csv (new)" in prompt and "71.4" not in prompt
+    # The rows a build keeps are for the page.
+    assert "330" not in prompt
+    kept = build_review_prompt(git_project, pr, changes=[{"path": "a.sql", "status": "M", "patch": "", "withheld": True}])
+    assert "kept from the person who asks" in kept
+
+
+def test_the_record_is_committed_with_the_merge_and_with_the_undo(git_project, conn):
+    from havn.engine.pr import undo_merge
+
+    pr = create_pr(git_project, "T", "", "main", "feature/enrich", "alice")
+    approve_pr(git_project, pr.id, "bob")
+    done = merge_pr(git_project, pr.id, "bob", conn, author="bob")
+    assert done["success"], done
+    record = f".havn/prs/{pr.id}.json"
+    assert _git(git_project, "status", "--porcelain", "--", ".havn").stdout == ""
+    assert done["merge_commit"] in _git(git_project, "show", f"HEAD:{record}").stdout
+    assert _git(git_project, "log", "-1", "--format=%an").stdout.strip() == "bob"
+    assert get_pr(git_project, pr.id).merge_commit == done["merge_commit"]
+
+    assert undo_merge(git_project, pr.id, "bob", "bob")["success"]
+    assert _git(git_project, "status", "--porcelain", "--", ".havn").stdout == ""
+    assert '"undone_by": "bob"' in _git(git_project, "show", f"HEAD:{record}").stdout
+
+
+def test_a_record_git_is_told_to_ignore_does_not_stop_the_merge(git_project, conn):
+    (git_project / ".gitignore").write_text(".havn/\nwarehouse.duckdb*\n")
+    _git(git_project, "commit", "-qam", "ignore")
+    pr = create_pr(git_project, "T", "", "main", "feature/enrich", "alice", require_approval=False)
+    done = merge_pr(git_project, pr.id, "bob", conn)
+    assert done["success"], done
+    assert _git(git_project, "status", "--porcelain", "--", ".havn").stdout == ""
+    assert get_pr(git_project, pr.id).status == "merged"

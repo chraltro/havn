@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from havn.engine.unit_tests import (
     catalog_from_connection,
+    example_for,
     last_outcomes,
     load_unit_tests,
     run_unit_tests,
@@ -38,6 +39,23 @@ def list_unit_tests_endpoint(request: Request) -> dict:
         "tests": [{**t.to_dict(), "last": last.get(t.key)} for t in tests],
         "errors": errors,
     }
+
+
+@router.get("/api/unit-tests/example")
+def example_unit_test_endpoint(request: Request, model: str, conn: DbConnReadOnlyOptional) -> dict:
+    """A test for ``model`` to fill in, and the file to put it in: what ``havn test --example --model`` prints."""
+    user = _require_permission(request, "read")
+    from havn.engine.governance.source import type_label
+    from havn.server.deps import _discover_models_cached
+
+    found = next((m for m in _discover_models_cached(_get_project_dir() / "transform") if m.full_name == model), None)
+    if found is None:
+        raise HTTPException(404, f"There is no model {model}")
+    catalog = catalog_from_connection(conn) if conn is not None else {}
+    if user.get("role") != "admin" or user.get("agent"):
+        # An ENUM lists the values of the column, which may be masked.
+        catalog = {t: [(c, type_label(kind)) for c, kind in columns] for t, columns in catalog.items()}
+    return {"path": f"tests/unit/{found.name}.yml", "content": example_for(found, catalog)}
 
 
 @router.post("/api/unit-tests/run")

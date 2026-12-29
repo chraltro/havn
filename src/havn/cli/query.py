@@ -10,7 +10,7 @@ import typer
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
-from havn.clock import said
+from havn.clock import said, took
 from havn.console import plain
 
 
@@ -406,6 +406,7 @@ def history(
     runs that built something out of the list.
     """
     import duckdb
+    from rich.markup import escape
 
     from havn.config import load_project
     from havn.engine.database import open_warehouse
@@ -464,45 +465,38 @@ def history(
             console.print(f"[dim]{note}[/dim]")
         return
 
-    # At 80 columns the target must stay whole: several models differ only in
-    # their last characters. The other columns fold, and the Error column,
-    # which would take the room the others need, appears only when a row has
-    # an error.
+    # One line for each run, the target whole: several models differ only in
+    # their last characters. An error takes the room the others need, so in a
+    # terminal that is not wide the errors stand under the table.
     has_errors = any(row[6] for row in rows)
+    wide = console.room >= 130
     table = Table(title="Run History")
-    table.add_column("Type", style="cyan", overflow="fold")
+    table.add_column("Time")
     table.add_column("Target", style="bold", no_wrap=True)
-    table.add_column("Status", overflow="fold")
-    table.add_column("Time", overflow="fold")
-    table.add_column("Duration", justify="right", overflow="fold")
-    table.add_column("Rows", justify="right", overflow="fold")
-    if has_errors:
-        table.add_column("Error", overflow="fold")
+    table.add_column("Type", style="cyan")
+    table.add_column("Status")
+    table.add_column("Took", justify="right")
+    table.add_column("Rows", justify="right")
+    if has_errors and wide:
+        table.add_column("Error")
 
+    failed = []
     for row in rows:
-        status = row[2]
-        if status == "success":
-            status_style = "[green]"
-        elif status == "skipped":
-            status_style = "[dim]"
-        else:
-            status_style = "[red]"
-        dur = f"{row[4]}ms" if row[4] else ""
-        rowcount = str(row[5]) if row[5] else ""
-        error = (row[6][:60] + "...") if row[6] and len(row[6]) > 60 else (row[6] or "")
-        cells = [
-            row[0],
-            row[1],
-            f"{status_style}{row[2]}[/]",
-            str(row[3])[:19] if row[3] else "",
-            dur,
-            rowcount,
-        ]
-        if has_errors:
-            cells.append(error)
+        color = {"success": "green", "skipped": "dim"}.get(row[2], "red")
+        at = str(row[3])[:19] if row[3] else ""
+        if not wide:
+            at = at[5:]
+        error = (row[6] or "").strip()
+        cells = [at, row[1], row[0], f"[{color}]{row[2]}[/{color}]", took(row[4]) if row[4] else "", str(row[5]) if row[5] else ""]
+        if has_errors and wide:
+            cells.append(escape(error.partition("\n")[0]))
+        elif error:
+            failed.append((at, row[1], error.partition("\n")[0]))
         table.add_row(*cells)
 
     console.print(table)
+    for at, target, error in failed:
+        console.print(f"[dim]{at}[/dim] [red]{escape(target)}:[/red] {escape(error)}")
     if note:
         console.print(f"[dim]{note}[/dim]")
     if server_label:

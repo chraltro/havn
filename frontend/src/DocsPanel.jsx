@@ -113,15 +113,16 @@ export default function DocsPanel() {
     try {
       const result = await api.getStructuredDocs();
       setData(result);
-      // Auto-expand all schemas and select first table
+      // Every schema open, on a table that says something about itself: gold first.
       const expanded = {};
       for (const schema of result.schemas || []) {
         expanded[schema.name] = true;
       }
       setExpandedSchemas(expanded);
-      if (!phone && !selected && result.schemas?.length > 0 && result.schemas[0].tables.length > 0) {
-        setSelected(result.schemas[0].tables[0].full_name);
-      }
+      const all = ["gold", "silver", "bronze"].flatMap((name) => (result.schemas || []).filter((x) => x.name === name))
+        .concat(result.schemas || []).flatMap((x) => x.tables);
+      const first = all.find((t) => t.description) || all[0];
+      if (!phone && !selected && first) setSelected(first.full_name);
     } catch (e) { setError(e.message || "Failed to load docs"); }
     setLoading(false);
   }

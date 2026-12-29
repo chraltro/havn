@@ -116,8 +116,8 @@ export function draftToBody(d) {
   };
 }
 
-export default function ReportsPanel({ showConfirm }) {
-  const { currentUser } = useAuth();
+export default function ReportsPanel({ showConfirm, onNavigate }) {
+  const { currentUser, can } = useAuth();
   const me = currentUser?.username || "local";
   const isAdmin = !currentUser || currentUser.role === "admin";
   const [reports, setReports] = useState(null);
@@ -226,7 +226,12 @@ export default function ReportsPanel({ showConfirm }) {
 
       {caps && (!caps.email_configured || !caps.charts) && (
         <div style={st.capBar}>
-          {!caps.email_configured && <span>Email is not set up: add <code>reports.smtp</code> to project.yml.</span>}
+          {!caps.email_configured && <span>
+            No mail server is set up.{" "}
+            {can("manage_secrets")
+              ? <button style={st.linkBtn} onClick={() => onNavigate?.("Settings:alerts")}>Set one up in Settings</button>
+              : "An administrator sets one up in Settings, Alerts."}
+          </span>}
           {!caps.charts && <span>Charts are off on this server: reports carry tables, KPI values and a text-only PDF. <code>pip install "havn[reports]"</code> adds charts and PNG snapshots.</span>}
         </div>
       )}

@@ -30,7 +30,7 @@ export default function useNamedThings(isOpen, onNavigate) {
     list(api.listAnswers).then(keep("answers"));
     list(() => api.getQueryHistory().then((h) => h.saved)).then(keep("queries"));
     if (can("write")) list(api.listReports).then(keep("reports"));
-    if (can("execute")) list(api.listJobs).then(keep("jobs"));
+    if (can("execute")) list(() => api.listJobs()).then(keep("jobs"));
     if (can("manage_users")) list(api.listUsers).then(keep("users"));
     return () => { here = false; };
   }, [isOpen, can]);
@@ -43,7 +43,7 @@ export default function useNamedThings(isOpen, onNavigate) {
       ...all("answers", (a) => ({ id: `answer:${a.slug}`, name: a.title, secondary: "opens in the simple view", category: "Answers", icon: "A", open: () => window.location.assign(`/simple/a/${encodeURIComponent(a.slug)}`) })),
       ...all("queries", (q) => ({
         id: `query:${q.name}`, name: q.name, secondary: q.sql.replace(/\s+/g, " ").slice(0, 90), category: "Saved queries", icon: "Q",
-        open: () => { onNavigate("Query"); window.__havn_prefill_query = { sql: q.sql }; window.dispatchEvent(new Event("havn-prefill-query")); },
+        open: () => { onNavigate("Query"); window.__havn_prefill_query = { sql: q.sql, name: q.name }; window.dispatchEvent(new Event("havn-prefill-query")); },
       })),
       ...all("jobs", (j) => ({ id: `job:${j.id}`, name: j.name, secondary: "job", category: "Jobs", icon: "J", open: () => onNavigate("Orchestration") })),
       ...all("users", (u) => ({ id: `user:${u.username}`, name: u.display_name || u.username, secondary: `${u.username}, ${u.role}`, category: "Users", icon: "U", open: () => onNavigate("Settings:users") })),

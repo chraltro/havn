@@ -263,6 +263,23 @@ def discover_connector_endpoint(
         raise HTTPException(400, str(e))
 
 
+class ConnectorPreviewRequest(ConnectorDiscoverRequest):
+    table: str = Field(..., min_length=1, max_length=200)
+
+
+@router.post("/api/connectors/preview")
+def preview_connector_endpoint(request: Request, req: ConnectorPreviewRequest) -> dict:
+    """The columns, their types and the first rows of a table, before the connection is made."""
+    _require_permission(request, "execute")
+    import havn.connectors  # noqa: F401
+    from havn.engine.connector import preview_connector
+
+    try:
+        return preview_connector(req.connector_type, req.config, req.table, _get_project_dir())
+    except ValueError as e:
+        raise HTTPException(400, _without_disk(str(e)))
+
+
 @router.post("/api/connectors/setup")
 def setup_connector_endpoint(
     request: Request, req: ConnectorSetupRequest, conn: DbConnAutoCreate

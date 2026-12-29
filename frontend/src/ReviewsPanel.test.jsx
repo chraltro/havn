@@ -47,13 +47,13 @@ describe("ReviewsPanel", () => {
 
   it("suggests branches that exist, and signs with the person who is signed in", async () => {
     render(<ReviewsPanel onNavigate={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "+ New PR" }));
+    fireEvent.click(await screen.findByRole("button", { name: "+ New pull request" }));
     await waitFor(() => expect(screen.getByLabelText("Base branch").value).toBe("master"));
     expect(screen.getByLabelText("Head branch").value).toBe("feature/hr");
     expect(screen.queryByRole("textbox", { name: "Author" })).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "HR" } });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create PR" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create pull request" })); });
     expect(createPr).toHaveBeenCalledWith({ title: "HR", description: "", head_ref: "feature/hr", base_ref: "master", require_approval: true });
   });
 });

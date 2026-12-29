@@ -164,29 +164,61 @@ def _get_profile_history(
     except Exception:
         return []
 
-    result = []
-    for row in rows:
-        null_pcts = {}
-        distinct_cts = {}
+    return [_figures(*row) for row in rows]
+
+
+def _figures(row_count: Any, nulls: Any, distincts: Any, totals: Any) -> dict[str, Any]:
+    """A row of ``_havn.profile_history``, read."""
+    def read(text: Any) -> dict:
         try:
-            null_pcts = json.loads(row[1]) if row[1] else {}
+            return json.loads(text) if text else {}
         except (json.JSONDecodeError, TypeError):
-            pass
-        try:
-            distinct_cts = json.loads(row[2]) if row[2] else {}
-        except (json.JSONDecodeError, TypeError):
-            pass
-        try:
-            number_totals = json.loads(row[3]) if row[3] else {}
-        except (json.JSONDecodeError, TypeError):
-            number_totals = {}
-        result.append({
-            "number_totals": number_totals,
-            "row_count": row[0],
-            "null_percentages": null_pcts,
-            "distinct_counts": distinct_cts,
-        })
-    return result
+            return {}
+
+    return {"number_totals": read(totals), "row_count": row_count, "null_percentages": read(nulls), "distinct_counts": read(distincts)}
+
+
+def _number(figures: dict[str, Any], metric: str) -> float | None:
+    """The value of ``metric`` (see :class:`AnomalyResult`) in what :func:`_figures` gives."""
+    if metric == "row_count":
+        return figures["row_count"]
+    if metric in ("null_percentage", "distinct_count"):
+        values = list(figures["null_percentages" if metric == "null_percentage" else "distinct_counts"].values())
+        return sum(values) / len(values) if values else None
+    name, _, column = metric.rstrip(")").partition("(")
+    return (figures["number_totals"].get(column) or {}).get(name)
+
+
+def back_to_usual(
+    conn: duckdb.DuckDBPyConnection, found: list[tuple[str, str, float | None, float | None, Any]], threshold: float,
+) -> list[Any]:
+    """For each ``(model, metric, mean, stddev, detected_at)``: when the first later build had a usual number again, or None.
+
+    Usual is measured by the builds from before the strange one. A wrong
+    number that is built again and again becomes a part of the spread, and
+    would settle itself by the spread of today.
+    """
+    from havn.engine.database import meta_column_exists
+
+    if not found:
+        return []
+    totals = "number_totals" if meta_column_exists(conn, "profile_history", "number_totals") else "NULL"
+    later: dict[str, list[tuple[Any, dict[str, Any]]]] = {}
+    for model in {f[0] for f in found}:
+        since = min(f[4] for f in found if f[0] == model)
+        later[model] = [(at, _figures(*rest)) for at, *rest in conn.execute(
+            f"SELECT profiled_at, row_count, null_percentages, distinct_counts, {totals} FROM _havn.profile_history "
+            "WHERE model_path = ? AND profiled_at > ? ORDER BY profiled_at", [model, since]).fetchall()]
+    out = []
+    for model, metric, mean, spread, detected_at in found:
+        settled = None
+        for at, figures in later[model] if mean is not None and spread is not None else ():
+            value = _number(figures, metric)
+            if at > detected_at and value is not None and abs(value - mean) <= threshold * spread:
+                settled = at
+                break
+        out.append(settled)
+    return out
 
 
 def detect_anomalies(
@@ -350,17 +382,12 @@ def alert_anomalies(
     if not anomalies:
         return
 
-    from havn.engine.alerts import Alert, AlertConfig, send_alert
+    from havn.engine.alerts import Alert, delivery, send_alert
+    from havn.engine.pipeline_alerts import alerts_configured
 
-    # Build AlertConfig from project config
-    config = AlertConfig(
-        slack_webhook_url=getattr(alert_config, "slack_webhook_url", None),
-        webhook_url=getattr(alert_config, "webhook_url", None),
-        channels=getattr(alert_config, "channels", []),
-    )
-
-    if not config.channels and not config.slack_webhook_url and not config.webhook_url:
+    if not alerts_configured(alert_config):
         return
+    config = delivery(alert_config)
 
     # Group anomalies by model for compact alerts
     by_model: dict[str, list[AnomalyResult]] = {}

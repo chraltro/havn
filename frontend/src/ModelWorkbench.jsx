@@ -106,7 +106,7 @@ function fmtMs(ms) {
 /** The status sentence for the action bar: { tone, text }. */
 export function buildStatus(data, dirty) {
   const n = data?.downstream_all?.length || 0;
-  const blast = n > 0 ? ` · ${n} downstream model${n === 1 ? "" : "s"} depend on this` : "";
+  const blast = n > 0 ? ` · ${n} downstream model${n === 1 ? " depends" : "s depend"} on this` : "";
   if (dirty) return { tone: "warn", text: `Unsaved changes${blast}` };
   if (!data) return { tone: "dim", text: "" };
   const st = data.state || {};
@@ -243,6 +243,7 @@ export default function ModelWorkbench({
   previewRunning,
   previewLabel,
   onPreview,
+  onNewTest,
   onPreviewSql,
   onClearPreview,
   onSave,
@@ -423,7 +424,7 @@ export default function ModelWorkbench({
                 {tab === "checks" && data && (
                   <ChecksTab checks={checks} content={content} built={data.state?.built}
                              onShowRows={(c) => onPreviewSql(c.failing_sql, `Failing rows · ${c.expression}`)}
-                             onGoTo={(c) => goToLine(findAssertionLine(content, c.expression))} />
+                             onGoTo={(c) => goToLine(findAssertionLine(content, c.expression))} onNewTest={onNewTest} />
                 )}
                 {tab === "columns" && data && (
                   // A Python model documents columns in @model(columns={...}),
@@ -549,12 +550,18 @@ function PreviewHeader({ label, meta, onClear }) {
   );
 }
 
-function ChecksTab({ checks, content, built, onShowRows, onGoTo }) {
+function ChecksTab({ checks, content, built, onShowRows, onGoTo, onNewTest }) {
+  const test = onNewTest && (
+    <p style={{ ...s.dim, margin: "12px 0 0" }}>
+      A unit test runs the model on rows you write, before it is built. <button type="button" style={s.link} onClick={onNewTest}>Write one for this model</button>
+    </p>
+  );
   if (!checks.length) {
     return (
       <div style={s.empty}>
         No checks on this model yet. Add one under <code style={s.code}>@config</code>, for example
         <pre style={s.pre}>@assert no_nulls(id){"\n"}@assert unique(id){"\n"}@assert amount &gt;= 0</pre>
+        {test}
       </div>
     );
   }
@@ -584,6 +591,7 @@ function ChecksTab({ checks, content, built, onShowRows, onGoTo }) {
           </div>
         );
       })}
+      {test}
     </div>
   );
 }
@@ -657,7 +665,7 @@ const s = {
     display: "flex", alignItems: "center", padding: "6px 12px",
     borderBottom: "1px solid var(--havn-border)", flexShrink: 0, fontSize: 12,
   },
-  lineage: { display: "flex", alignItems: "center", gap: 6, overflowX: "auto", flex: 1, minWidth: 0 },
+  lineage: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 6px", flex: 1, minWidth: 0, maxHeight: 76, overflowY: "auto" },
   lineageLabel: { fontSize: 10, textTransform: "uppercase", letterSpacing: ".06em", color: "var(--havn-text-dim)", marginRight: 2, flexShrink: 0 },
   chip: {
     display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 9px", borderRadius: 20,

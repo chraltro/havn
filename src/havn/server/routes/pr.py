@@ -164,7 +164,7 @@ def get_pr_endpoint(pr_id: str, request: Request):
     project_dir = _get_project_dir()
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        raise HTTPException(404, f"PR '{pr_id}' not found")
+        raise HTTPException(404, f"There is no pull request {pr_id}")
     return _pr_to_dict(pr)
 
 
@@ -216,7 +216,7 @@ def list_comments_endpoint(pr_id: str, request: Request):
     project_dir = _get_project_dir()
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        raise HTTPException(404, f"PR '{pr_id}' not found")
+        raise HTTPException(404, f"There is no pull request {pr_id}")
     return [c.to_dict() for c in pr.comments]
 
 
@@ -309,7 +309,7 @@ def build_pr_endpoint(pr_id: str, request: Request, conn: DbConn):
 
     project_dir = _get_project_dir()
     if get_pr(project_dir, pr_id) is None:
-        raise HTTPException(404, f"PR '{pr_id}' not found")
+        raise HTTPException(404, f"There is no pull request {pr_id}")
 
     # Run build on a dedicated cursor in a background thread so the HTTP
     # request returns immediately and long transforms don't block API reads
@@ -348,14 +348,19 @@ def get_latest_build_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly
 
 def _build_shown_to(user: dict, conn, build: dict | None) -> dict | None:
     """A build without the sizes, figures and error texts that are kept from ``user``."""
+    from havn.engine.pr.diffing import SAMPLES
+
     if not build:
         return build
     governed, noted, withheld = _is_governed(user, conn), _details_withheld(user, conn), _counts_withheld(user, conn)
     if build.get("error") and governed:
         build["error"] = DETAILS_KEPT_BACK
     for name, table in (build.get("data_diff") or {}).items():
+        # The branch may read a masked column that main does not, so what applies to the table today does not say it all.
+        if governed or user.get("agent"):
+            table["samples_withheld"] = any(table.pop(key, None) for key in SAMPLES)
         if withheld(name):
-            table.update({k: None for k in ("main_rows", "pr_rows", "added_rows", "removed_rows") if k in table})
+            table.update({k: None for k in ("main_rows", "pr_rows", "added_rows", "removed_rows", "modified_rows", "changed_columns", "key_problem") if k in table})
     for metric in build.get("metric_diff") or []:
         if noted(metric.get("model")):
             metric.update(base=None, pr=None, delta=None, delta_pct=None, series=None, error=DETAILS_KEPT_BACK)
@@ -371,10 +376,12 @@ def merge_pr_endpoint(pr_id: str, req: MergeRequest, request: Request, conn: DbC
     from havn.engine.pr import merge_pr
 
     project_dir = _get_project_dir()
-    result = merge_pr(project_dir, pr_id, _actor(user, req.user), conn, author=_author(user))
+    result = merge_pr(project_dir, pr_id, _actor(user, req.user), conn, author=_author(user), to_base=True)
     if not result.get("success"):
         raise HTTPException(400, result.get("error", "merge failed"))
-    return result
+    from havn.server.routes.git import _follow_checkout
+
+    return {**result, "warehouse": _follow_checkout()}
 
 
 @router.post("/api/prs/{pr_id}/undo")
@@ -402,15 +409,17 @@ def review_prompt_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
         ensure_pr_builds_table,
         get_latest_build,
         get_pr,
+        pr_changed_lines,
     )
+    from havn.server.routes.files import kept_from
 
     project_dir = _get_project_dir()
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        raise HTTPException(404, f"PR '{pr_id}' not found")
+        raise HTTPException(404, f"There is no pull request {pr_id}")
     ensure_pr_builds_table(conn)
     build = _build_shown_to(user, conn, get_latest_build(conn, pr_id))
-    prompt = build_review_prompt(project_dir, pr, build=build)
+    prompt = build_review_prompt(project_dir, pr, build=build, changes=pr_changed_lines(project_dir, pr, withheld=kept_from(user, project_dir)))
     return PlainTextResponse(prompt)
 
 
@@ -427,7 +436,7 @@ def pr_diff_endpoint(pr_id: str, request: Request):
     project_dir = _get_project_dir()
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        raise HTTPException(404, f"PR '{pr_id}' not found")
+        raise HTTPException(404, f"There is no pull request {pr_id}")
     files = pr_changed_files(project_dir, pr)
     changes = pr_changed_lines(project_dir, pr, withheld=kept_from(user, project_dir))
     return {"files": files, "changes": changes, "base_ref": pr.base_ref, "head_ref": pr.head_ref}
@@ -443,7 +452,7 @@ def pr_lineage_impact_endpoint(pr_id: str, request: Request):
     project_dir = _get_project_dir()
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        raise HTTPException(404, f"PR '{pr_id}' not found")
+        raise HTTPException(404, f"There is no pull request {pr_id}")
     files = pr_changed_files(project_dir, pr)
     # Packages are part of the DAG, so a package model that reads a changed
     # project model is part of the impact.
@@ -484,7 +493,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
     project_dir = _get_project_dir()
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        raise HTTPException(404, f"PR '{pr_id}' not found")
+        raise HTTPException(404, f"There is no pull request {pr_id}")
 
     files = pr_changed_files(project_dir, pr)
     models = discover_all_models(project_dir)
@@ -558,7 +567,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
               False)
 
     if pr.status != "open":
-        check("open", "Open", "fail", f"This change is {pr.status}.", True)
+        check("open", "Open", "fail", f"This pull request is {pr.status}.", True)
 
     if pr.change_requesters:
         check("changes", "No changes requested", "fail",
@@ -570,7 +579,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
     approvals = independent_approvers(project_dir, pr, head_sha)
     stale = stale_approvers(project_dir, pr, head_sha)
     if not pr.require_approval:
-        check("approval", "Approved", "pass", "This change does not require approval.", True)
+        check("approval", "Approved", "pass", "This pull request does not require approval.", True)
     elif approvals:
         check("approval", "Approved", "pass", f"Approved by {', '.join(approvals)}.", True)
     elif stale:
@@ -607,7 +616,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
         "plan": [
             "Keep a copy of the tables as they are now",
             f"Check out {pr.base_ref} and merge {pr.head_ref} with --no-ff",
-            "Mark the change merged and switch back to your branch. The merge can be undone here afterwards",
+            f"Mark the pull request merged, and commit its record. The server then stands on {pr.base_ref}. The merge can be undone here afterwards",
         ],
         "after_merge": "Merging changes the code, not the data: deploy "
                        f"{pr.base_ref} to an environment to rebuild the changed models there.",

@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -474,6 +475,7 @@ def restore_backup(
     db_path: Path,
     backup_path: Path,
     verify: bool = True,
+    prepare: Callable[[Path], None] | None = None,
 ) -> dict[str, Any]:
     """Restore the warehouse from a backup file.
 
@@ -483,6 +485,9 @@ def restore_backup(
     3. Move the old WAL aside, then atomically replace the warehouse
     4. Drop the old WAL: it belongs to the old database, and replaying it
        onto the restored file would corrupt it
+
+    ``prepare`` gets the temp file before it takes the warehouse's place, to
+    change something in it first (:mod:`havn.engine.put_back`).
 
     Any failure leaves the original warehouse and its WAL as they were, so a
     crash or a locked file mid-restore never leaves a half-copied warehouse.
@@ -533,6 +538,11 @@ def restore_backup(
                 os.chmod(tmp_path, 0o644)
         except OSError as e:
             raise BackupError(f"Cannot copy {backup_path}: {e}")
+        if prepare is not None:
+            try:
+                prepare(tmp_path)
+            except (duckdb.Error, OSError) as e:
+                raise BackupError(f"{backup_path.name} could not be made ready, and nothing was changed: {e}")
 
         moved_wal = False
         try:

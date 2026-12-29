@@ -1,6 +1,7 @@
 import { clockText } from "../timeAgo";
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { mayBuildHere } from "../sharedBuild";
 import Waiting from "../Waiting";
 import WideTable from "../WideTable";
 import { useCan } from "../AuthContext";
@@ -42,8 +43,10 @@ export default function StartsList() {
     setRunning(entry.kind + entry.name);
     setError(null);
     try {
-      await RUN[entry.kind](entry.name);
-      await load();
+      if (await mayBuildHere()) {
+        await RUN[entry.kind](entry.name);
+        await load();
+      }
     } catch (e) {
       setError(`Could not run ${KIND[entry.kind].toLowerCase()} "${entry.name}": ${e.message || e}`);
     }
@@ -55,6 +58,8 @@ export default function StartsList() {
   return (
     <>
       {error && <p role="alert" style={st.error}>{error}</p>}
+      {got?.runs?.branch && <p style={st.off}>These run {got.runs.branch} as it is committed. The project's folder is on another branch, and that is what Run now uses.</p>}
+      {got?.runs?.error && <p role="alert" style={st.error}>Nothing starts by itself: {got.runs.error}.</p>}
       {got && !got.scheduler_runs && needScheduler && (
         <p style={st.off}>
           No scheduler is running, so nothing with a time starts now. Start the server with <code style={s.codeSm}>havn serve --schedule</code>.

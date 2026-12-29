@@ -167,13 +167,15 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
         "steps": {"ingest": len(scripts_in(project_dir / "ingest")), "transform": len(models),
                   "export": len(scripts_in(project_dir / "export"))},
         "tiles": {
-            "models": {"total": len(models), "changed": 0, "never_built": 0, "up_to_date": 0},
+            "models": {"total": len(models), "changed": 0, "never_built": 0, "up_to_date": 0,
+                       "failing": 0, "skipped": 0},
             "checks": {"passed": 0, "failed": 0, "warned": 0, "not_run": 0, "contracts_failed": 0},
             "last_run": None,
             "warehouse": {"size_bytes": None, "last_backup": None},
         },
         "attention": [],
         "dismissed": [],
+        "failing": [],
         "runs": [],
         "layers": [],
     }
@@ -245,14 +247,6 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
     except Exception as e:
         logger.debug("home: change detection skipped: %s", e)
         changed = {}
-    for m in models:
-        if m.full_name not in state:
-            tiles["models"][unbuilt] += 1
-        elif changed.get(m.full_name):
-            tiles["models"]["changed"] += 1
-        else:
-            tiles["models"]["up_to_date"] += 1
-
     attention: list[dict] = list(result["attention"])
     noted = _details_withheld(user, conn)
 
@@ -335,6 +329,11 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
         )
     }
 
+    for m in models:
+        name = m.full_name
+        tiles["models"]["failing" if name in failing_models else "skipped" if name in blocked else unbuilt if name not in state
+                        else "changed" if changed.get(name) else "up_to_date"] += 1
+
     # --- Contracts: latest result per contract ------------------------------
     from havn.engine.contracts import discover_contracts
 
@@ -396,11 +395,13 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
         })
 
     # --- Anomalies: latest per (model, metric) in the last 7 days ----------
+    from havn.engine.anomaly import back_to_usual
+
     tables = tables_in(conn)
-    for model_name, metric, message, z, detected_at in _rows(
+    strange = _rows(
         conn,
         """
-        SELECT model_name, metric, message, z_score, detected_at FROM (
+        SELECT model_name, metric, message, z_score, detected_at, mean_value, stddev_value FROM (
             SELECT *, row_number() OVER (
                 PARTITION BY model_name, metric ORDER BY detected_at DESC
             ) AS rn
@@ -408,7 +409,11 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
             WHERE detected_at >= now() - INTERVAL 7 DAY
         ) WHERE rn = 1
         """,
-    ):
+    )
+    settled = back_to_usual(conn, [(r[0], r[1], r[5], r[6], r[4]) for r in strange], config.quality.anomaly_detection.threshold)
+    for (model_name, metric, message, z, detected_at, *_), over in zip(strange, settled):
+        if over is not None:
+            continue
         model = by_name.get(model_name)
         if model is None and (model_name or "").lower() not in tables:
             continue
@@ -479,6 +484,10 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
         if entry["kind"] in ("assertion", "build", "contract", "anomaly") and noted(entry["subject"]):
             entry["detail"] = DETAILS_KEPT_BACK
             entry["sql"] = None
+    # What fails now, by the name a run gives it: put away or not, and never cut short.
+    broken = [a for a in attention if a["severity"] == "error" and a["kind"] in ("assertion", "build", "contract")]
+    result["failing"] = sorted({str(a["title"]).removeprefix("Contract broken: ") if a["kind"] == "contract" else a["subject"]
+                                for a in broken})
     away = dismissals.dismissed(project_dir)
     for entry in attention:
         entry["key"] = dismissals.key(entry, entry.pop("since", entry["at"]))

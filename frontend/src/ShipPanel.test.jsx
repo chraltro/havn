@@ -15,6 +15,7 @@ const getPrDiff = vi.fn();
 const addPrComment = vi.fn();
 const undoMerge = vi.fn();
 const closePr = vi.fn();
+const createPr = vi.fn(() => Promise.resolve({ id: "pr-1" }));
 
 vi.mock("./api", () => ({
   api: {
@@ -34,6 +35,8 @@ vi.mock("./api", () => ({
     addPrComment: (...a) => addPrComment(...a),
     undoMerge: (...a) => undoMerge(...a),
     closePr: (...a) => closePr(...a),
+    createPr: (...a) => createPr(...a),
+    getGitBranches: () => Promise.resolve([{ name: "feature/net", is_current: true }, { name: "main", is_default: true }]),
     getPrReviewPrompt: () => Promise.resolve("Read this change"),
   },
 }));
@@ -203,7 +206,7 @@ describe("ShipPanel", () => {
     const h = renderShip();
     fireEvent.click(await screen.findByRole("button", { name: "Merge into main" }));
     await waitFor(() => expect(mergePr).toHaveBeenCalledWith("pr-1", "ingrid"));
-    expect(h.showConfirm).toHaveBeenCalledWith("Merge change", 'Merge "Net revenue" into main?', "Merge", false);
+    expect(h.showConfirm).toHaveBeenCalledWith("Merge pull request", 'Merge "Net revenue" into main?', "Merge", false);
     expect(h.onMerged).toHaveBeenCalled();
   });
 
@@ -228,11 +231,29 @@ describe("ShipPanel", () => {
     await waitFor(() => expect(requestPrChanges).toHaveBeenCalledWith("pr-1", "ingrid", "add a test"));
   });
 
-  it("points to Git → Reviews when there are no changes", async () => {
+  it("opens the form where it is asked for, and then the pull request that was made", async () => {
     listPrs.mockResolvedValue([]);
-    const h = renderShip();
-    fireEvent.click(await screen.findByRole("button", { name: "Create a change" }));
-    expect(h.onNavigate).toHaveBeenCalledWith("Git:Reviews");
+    renderShip();
+    fireEvent.click((await screen.findAllByRole("button", { name: "New pull request" })).at(-1));
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Net revenue" } });
+    await waitFor(() => expect(screen.getByLabelText("Head branch").value).toBe("feature/net"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create pull request" })); });
+    expect(createPr.mock.calls[0][0]).toMatchObject({ title: "Net revenue", head_ref: "feature/net", base_ref: "main" });
+    await waitFor(() => expect(getPrReview).toHaveBeenCalledWith("pr-1"));
+  });
+
+  it("shows the rows that changed, with what they held before", async () => {
+    getPrReview.mockResolvedValue(review({ build: {
+      status: "success", finished_at: null, branch_head: "abc1234", data_diff: { "gold.revenue": {
+        status: "modified", main_rows: 23, pr_rows: 23, added_rows: 0, removed_rows: 0, modified_rows: 20, primary_key: ["id"],
+        changed_columns: [{ column: "share", rows: 20 }], sample_modified: [{ id: 7, share: 0.31 }], sample_before: [{ share: 0.3 }], schema_changes: [],
+      } },
+    } }));
+    renderShip();
+    expect(await screen.findByText("Changed in share (20)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Show the rows/ }));
+    expect(screen.getByRole("columnheader", { name: "share (before)" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "0.3" })).toBeTruthy();
   });
 
   it("offers git init in place of the deploy box when the project is not a repository", async () => {
@@ -243,7 +264,7 @@ describe("ShipPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Initialize git" }));
     expect(screen.queryByLabelText("Deploy")).toBeNull();
     await waitFor(() => expect(initGit).toHaveBeenCalledWith("main"));
-    expect(await screen.findByRole("button", { name: "Create a change" })).toBeTruthy();
+    expect(await screen.findAllByRole("button", { name: "New pull request" })).toHaveLength(2);
   });
 
   it("stops an author approving their own change and offers the waiver", async () => {

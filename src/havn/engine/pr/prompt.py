@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
-from havn.engine.git import diff_files_between
-
+from .lifecycle import pr_changed_lines
 from .store import PullRequest
 
 
@@ -20,16 +20,58 @@ def _rows(entry: dict, side: str) -> str:
     return "unknown number of" if rows is None else str(rows)
 
 
+_STATUS = {"A": "new", "D": "removed", "R": "renamed", "C": "copied"}
+#: Files whose lines are code or text. The lines of the others may be the data itself.
+_CODE = (".sql", ".py", ".yml", ".yaml", ".md", ".toml", ".jinja", ".j2")
+_ROOM = 60_000
+
+
+def _named(change: dict) -> str:
+    kind = _STATUS.get(change["status"])
+    before = f", was {change['old_path']}" if change.get("old_path") else ""
+    return f"{change['path']} ({kind}{before})" if kind else change["path"]
+
+
+def _lines_of(changes: list[dict]) -> list[str]:
+    """The changed lines, as a unified diff for each file, for as many files as there is room for."""
+    out: list[str] = []
+    room = _ROOM
+    for change in changes:
+        why = None
+        if change.get("withheld"):
+            why = "kept from the person who asks for this review"
+        elif not change["path"].lower().endswith(_CODE):
+            why = "not code, so its lines are left out"
+        elif change.get("binary") or not change["patch"]:
+            why = "no lines to show"
+        elif len(change["patch"]) > room:
+            why = "left out, since the changes are long"
+        out += ["", f"### {change['path']}"]
+        if why:
+            out.append(f"({why})")
+            continue
+        room -= len(change["patch"])
+        # A fence longer than any in the file.
+        fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", change["patch"])), default=0))
+        out += [f"{fence}diff", change["patch"].rstrip("\n"), fence]
+        if change.get("cut"):
+            out.append("(the rest is left out)")
+    return ["", "## Changed lines", *out] if out else []
+
+
 def build_review_prompt(
     project_dir: Path,
     pr: PullRequest,
     build: dict | None = None,
+    changes: list[dict] | None = None,
 ) -> str:
     """Construct a plain-text prompt for the developer's own agent.
 
     The server does NOT call any LLM. It just returns this text; the web UI
     (via the existing agent sidebar WebSocket) or the CLI (piping to stdout)
     sends it to whichever agent the developer uses.
+
+    ``changes`` is the files with their lines (``lifecycle.pr_changed_lines``).
     """
     lines: list[str] = []
     lines.append(
@@ -41,7 +83,7 @@ def build_review_prompt(
         " specific file:line fixes where possible."
     )
     lines.append("")
-    lines.append(f"# PR {pr.id}: {pr.title}")
+    lines.append(f"# Pull request {pr.id}: {pr.title}")
     lines.append(f"Author: {pr.author}")
     lines.append(f"Branch: {pr.head_ref} -> {pr.base_ref}")
     if pr.description:
@@ -50,14 +92,11 @@ def build_review_prompt(
         lines.append(pr.description)
 
     # Changed files
-    changed_files = diff_files_between(project_dir, pr.base_ref, pr.head_ref)
+    changes = pr_changed_lines(project_dir, pr) if changes is None else changes
     lines.append("")
     lines.append("## Files changed")
-    if changed_files:
-        for f in changed_files:
-            lines.append(f"- {f}")
-    else:
-        lines.append("(no files detected)")
+    lines += [f"- {_named(c)}" for c in changes] or ["(no files detected)"]
+    lines += _lines_of([c for c in changes if ".havn/prs/" not in c["path"]])
 
     # Data impact
     if build and build.get("data_diff"):
@@ -93,7 +132,10 @@ def build_review_prompt(
                 lines.append(
                     f"- {fqn}: {d.get('main_rows', 0)} -> {d.get('pr_rows', 0)} "
                     f"({sign}{delta}), +{d.get('added_rows', 0)}/-{d.get('removed_rows', 0)} rows"
+                    + (f", {d['modified_rows']} changed" if d.get("modified_rows") else "")
                 )
+                if d.get("changed_columns"):
+                    lines.append("    changed in " + ", ".join(f"{c['column']} ({c['rows']} rows)" for c in d["changed_columns"][:10]))
                 for sc in d.get("schema_changes") or []:
                     if sc.get("type") == "added":
                         lines.append(f"    + column {sc['column']} ({sc.get('data_type', '?')})")

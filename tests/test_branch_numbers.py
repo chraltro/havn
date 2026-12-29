@@ -190,3 +190,15 @@ def test_the_command_line_says_that_the_warehouse_is_shared(project):
     assert "every other branch" in out.replace("\n", " ") and "havn branch enable" in out
     assert CliRunner().invoke(app, ["branch", "enable", "-p", str(root)]).exit_code == 0
     assert load_project(root).branch.active
+
+
+def test_who_built_what_main_does_not_have_is_told(project):
+    from havn.engine import run_origin
+
+    root, conn = project
+    with run_origin.started(by="henrik"):
+        branch(root, conn)
+    git(root, "checkout", "main")
+    told = {t["name"]: t for t in numbers_from(load_project(root), conn)["unlike_built"]}
+    assert (told["gold.fresh"]["known"], told["gold.sales"]["known"]) == (False, True)
+    assert told["gold.fresh"]["by"] == "henrik" and told["gold.fresh"]["at"]

@@ -85,6 +85,9 @@ def test_first_deploy_builds_everything_then_nothing(project, prod):
     history = list_deploys(prod)
     assert [d["status"] for d in history] == ["up_to_date", "success"]
     assert history[1]["deployed_by"] == "ada"
+    # The list of runs calls it by its commit, and by who did it.
+    assert prod.execute("SELECT name, started_by, code FROM _havn.runs WHERE id = ?", [rec["id"]]).fetchall() == [
+        (f"Deploy {rec['commit'][:7]}", "ada", f"main at {rec['commit'][:7]}")]
     assert not (project / ".havn" / "deploy" / rec["id"]).exists()  # worktree removed
 
 

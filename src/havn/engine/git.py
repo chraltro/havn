@@ -221,6 +221,24 @@ def git_log(project_dir: Path, limit: int = 20) -> list[dict]:
     return entries
 
 
+def file_log(project_dir: Path, path: str, limit: int = 50) -> list[dict]:
+    """The commits that changed ``path``, a file of the project, newest first."""
+    if not is_git_repo(project_dir) or not _validate_file_path(path):
+        return []
+    told = _run_git(project_dir, "log", f"-{max(1, min(limit, 500))}", "--format=%H%x00%s%x00%an%x00%aI", "--",
+                    f":(top,literal){project_prefix(project_dir)}{path}")
+    entries = [line.split("\0") for line in told.stdout.splitlines()] if told.returncode == 0 else []
+    return [dict(zip(("hash", "message", "author", "date"), e)) for e in entries if len(e) == 4]
+
+
+def file_at(project_dir: Path, path: str, commit: str) -> str | None:
+    """What ``path`` held at ``commit``; None when it was not there."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not is_git_repo(project_dir) or not _validate_file_path(path):
+        return None
+    told = _run_git(project_dir, "show", f"{commit}:{project_prefix(project_dir)}{path}")
+    return told.stdout if told.returncode == 0 else None
+
+
 def git_diff(project_dir: Path, file: str | None = None, staged: bool = False) -> str:
     """Get diff text. Optionally for a specific file or staged changes."""
     if not is_git_repo(project_dir):

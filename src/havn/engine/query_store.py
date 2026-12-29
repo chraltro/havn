@@ -79,6 +79,17 @@ def load(project_dir: Path, username: str) -> dict[str, Any]:
     }
 
 
+def of_everybody(project_dir: Path, usernames: list[str]) -> list[dict]:
+    """What each of ``usernames`` ran, with ``who``, the newest first. Text that was only kept, and never run, is left out."""
+    ran = [
+        {**entry, "who": who}
+        for who in usernames
+        for entry in _recent(_read(_file(project_dir, who))["history"])
+        if entry.get("status") != "kept"
+    ]
+    return sorted(ran, key=lambda e: str(e.get("ts") or ""), reverse=True)[:KEEP_RUNS]
+
+
 def remember(project_dir: Path, username: str, entries: list[dict]) -> None:
     """Add runs. The same text again replaces the earlier one."""
     kept = []

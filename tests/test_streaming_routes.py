@@ -118,6 +118,9 @@ def test_streaming_section_sets_the_flush_worker(client, tmp_path):
         time.sleep(0.05)
     assert client.get("/api/streaming/webhook/status").json()["backlog"] == 0
     assert _get_write_queue().conn.execute("SELECT count(*) FROM landing.events").fetchone()[0] == 2
+    # The round is counted just after its rows have landed.
+    while streaming_route._worker.stats.flushes < 2 and time.monotonic() < deadline:
+        time.sleep(0.05)
     assert streaming_route._worker.stats.flushes == 2
 
 

@@ -27,8 +27,11 @@ import builtins
 import logging
 import re
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
+
+from havn.engine import script_waits
 
 logger = logging.getLogger("havn.notebook.sandbox")
 
@@ -181,9 +184,14 @@ def execute_with_timeout(
     result_box: list = []
     error_box: list[Exception] = []
 
+    waits = script_waits.current()
+
     def _worker():
         try:
-            result_box.append(func(*args))
+            with script_waits.watched(waits) if waits is not None else nullcontext():
+                result_box.append(func(*args))
+        except script_waits.ScriptStop:
+            pass
         except Exception as e:
             error_box.append(e)
 

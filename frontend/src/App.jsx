@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
+import { setBuildAsker } from "./sharedBuild";
 import { bindStatusLabel } from "./editor/editorStatus";
 import OutputPanel from "./OutputPanel";
 import OverviewPanel from "./OverviewPanel";
@@ -23,6 +24,7 @@ import { PipelineProvider, usePipeline } from "./PipelineContext";
 import { isModelFile, isRunnable, modelNameFromPath } from "./modelFiles";
 import { preloadAll, whenIdle, PanelFallback } from "./lazyLoad";
 import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
+import { putAway } from "./runCard";
 import { styles } from "./shell/styles";
 import "./shell/phone.css";
 import usePhone from "./usePhone";
@@ -40,8 +42,10 @@ import { FileTabs } from "./shell/FileTabs";
 import { useSaveAndRun } from "./shell/useSaveAndRun";
 import { useFileActions } from "./shell/useFileActions";
 import { AppHeader } from "./shell/AppHeader";
+import WentBackNotice from "./shell/WentBackNotice";
 import { Sidebar } from "./shell/Sidebar";
 import { EditorFileActions } from "./shell/EditorFileActions";
+import FileVersions from "./shell/FileVersions";
 import { PlainEditor } from "./shell/PlainEditor";
 import { AppDialogs } from "./shell/AppDialogs";
 
@@ -78,6 +82,7 @@ function AppContent() {
   const [previewHeight, onPreviewResize, onPreviewResizeStart] = useResizable("havn_editor_preview_height", 200, 80, 600);
 
   const { confirmDialog, showConfirm, resolveConfirm, fileConflict, askConflict, resolveFileConflict } = useConfirm();
+  setBuildAsker(showConfirm);
 
   // Hint system triggers
   const setHintTrigger = useHintTriggerFn();
@@ -103,7 +108,7 @@ function AppContent() {
   // Resizable panels
   const [sidebarWidth, onSidebarResize, onSidebarResizeStart] = useResizable("havn_sidebar_width", 240, 150, 500);
   const [outputHeight, onOutputResize, onOutputResizeStart] = useResizable("havn_output_height", 80, 40, 500);
-  const [outputCollapsed, setOutputCollapsed] = useState(() => localStorage.getItem("havn_output_collapsed") === "true");
+  const [outputCollapsed, setOutputCollapsed] = useState(() => localStorage.getItem("havn_output_collapsed") !== "false");
   const toggleOutputCollapsed = useCallback(() => {
     setOutputCollapsed(prev => {
       const next = !prev;
@@ -123,6 +128,8 @@ function AppContent() {
   const outputIsCollapsed = phone ? !phoneOutputOpen : outputCollapsed;
   // The file sidebar opens over the page on a phone.
   const [filesOpen, setFilesOpen] = useState(false);
+  // A query needs the width more than the list of files, which is there for who asks for it.
+  const [queryFiles, setQueryFiles] = useState(() => localStorage.getItem("havn_query_files") === "true");
   const [agentWidth, onAgentResize, onAgentResizeStart] = useResizable("havn_agent_width", 340, 240, 600);
 
   // Editor navigation
@@ -138,6 +145,8 @@ function AppContent() {
   }, [tables, setHintTrigger]);
 
   const [showNewDialog, setShowNewDialog] = useState(false);
+  // A file that could not be opened or saved, said where the file would have been.
+  const [fileProblem, setFileProblem] = useState(null);
 
   // Agent sidebar state
   const [agentSidebarOpen, setAgentSidebarOpen] = useState(false);
@@ -153,7 +162,7 @@ function AppContent() {
     preloadAll([NewModelDialog]);
   }), []);
 
-  const { recentStatus, attentionCount, setAttentionCount, steps } = useRunStatus({ running, runSummary });
+  const { recentStatus, attentionCount, setAttentionCount, steps } = useRunStatus({ running, runSummary, setRunSummary });
 
   const { paletteOpen, setPaletteOpen, rememberFocusForPalette } = usePalette();
 
@@ -175,7 +184,7 @@ function AppContent() {
   } = useOpenFile({
     files, loadFiles, addOutput, showConfirm, setActiveTab, activeFile, setActiveFile,
     activeFileRef, setFileContent, setFileLang, setDirty, dirtyRef, fileHashRef, setPreview,
-    setPreviewError, fileContentRef, activeTab, askConflict, tabs: fileTabs,
+    setPreviewError, fileContentRef, activeTab, askConflict, tabs: fileTabs, setFileProblem,
   });
 
   const {
@@ -184,8 +193,19 @@ function AppContent() {
   } = useSaveAndRun({
     running, addOutput, runTransformAll, runLint, runCurrentScript, runSingleModel, runSelection,
     runContracts, askConflict, setHintTrigger, activeFile, activeFileRef, fileContent,
-    setFileContent, dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs: fileTabs,
+    setFileContent, dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs: fileTabs, setFileProblem,
   });
+
+  // An earlier version is put back with an ordinary save, and undo in the editor takes it away again.
+  const [versionsOf, setVersionsOf] = useState(null);
+  function putBack(text, when) {
+    fileContentRef.current = text;
+    dirtyRef.current = true;
+    setFileContent(text);
+    setDirty(true);
+    addOutput("info", `Putting back ${activeFile} from ${when}`);
+    saveFile();
+  }
 
   // A link from elsewhere (the simple view's "open in the engineer view") names the file to open.
   const openFromLink = useRef(openFile);
@@ -220,7 +240,12 @@ function AppContent() {
 
   function queryTable(schema, table) {
     navigateToTab("Query");
-    window.__havn_prefill_query = { sql: `SELECT * FROM ${schema}.${table}`, run: true };
+    window.__havn_prefill_query = { sql: `SELECT * FROM ${schema}.${table}`, name: table, run: true };
+  }
+
+  function showRows(sql) {
+    navigateToTab("Query");
+    window.__havn_prefill_query = { sql, run: true };
   }
 
   // SQL files under transform/ and the .py files there that define a model
@@ -244,6 +269,7 @@ function AppContent() {
         setDirty(true);
       }}
       activeFile={activeFile}
+      user={currentUser?.username}
       readOnly={!can("write")}
       dirty={dirty}
       onReloadFile={(path, text) => {
@@ -273,7 +299,7 @@ function AppContent() {
     navigateToTab(tab);
   };
 
-  const fullWidthPage = activeSection === "Overview" || activeSection === "Ship";
+  const fullWidthPage = activeSection === "Overview" || activeSection === "Ship" || (activeTab === "Query" && !queryFiles);
 
   return (
     <div style={styles.frame} className="havn-frame">
@@ -300,6 +326,7 @@ function AppContent() {
         handleRunLintWithReload={handleRunLintWithReload} navigateToTab={navigateToTab}
       />
 
+      <WentBackNotice onNews={refreshAll} />
       <div style={styles.main}>
         {/* Sidebar */}
         {(!fullWidthPage || showFiles) && (
@@ -348,6 +375,12 @@ function AppContent() {
               {phone && shownTab === "Editor" && (
                 <button type="button" className="havn-open-files" style={styles.btn} onClick={() => setFilesOpen(true)}>Files</button>
               )}
+              {!phone && shownTab === "Query" && (
+                <button type="button" aria-pressed={queryFiles} style={{ ...styles.subTab, marginLeft: "auto" }} title={queryFiles ? "Close the list of files" : "Show the list of files"}
+                        onClick={() => { localStorage.setItem("havn_query_files", String(!queryFiles)); setQueryFiles(!queryFiles); }}>
+                  {queryFiles ? "Hide files" : "Files"}
+                </button>
+              )}
               {/* Editor file actions inline */}
               {activeFile && shownTab === "Editor" && !activeFile.endsWith(".dpnb") && (
                 <EditorFileActions
@@ -356,6 +389,7 @@ function AppContent() {
                   saveFile={saveFile} runCurrentFile={runCurrentFile}
                   isTransformFile={isTransformFile} runnable={isRunnable(activeFile, fileContent)} bindStatusText={bindStatusText}
                   previewExport={isExportScript(activeFile) ? previewExport : undefined} previewRunning={previewRunning}
+                  onVersions={() => setVersionsOf(activeFile)}
                 />
               )}
             </div>
@@ -366,6 +400,13 @@ function AppContent() {
               paths={fileTabs.paths} activeFile={activeFile} isDirty={fileTabs.isDirty}
               onOpen={openFile} onClose={closeFile} onCloseOthers={closeOthers}
             />
+          )}
+
+          {fileProblem && (
+            <div role="alert" style={styles.fileProblem}>
+              <span><strong>{fileProblem.what}.</strong> {fileProblem.why}</span>
+              <button type="button" style={styles.btn} onClick={() => setFileProblem(null)}>OK</button>
+            </div>
           )}
 
           {/* Panel */}
@@ -383,10 +424,7 @@ function AppContent() {
                   onNavigate={navigateToTab}
                   onOpenFile={(path, line) => (line ? openFileAtLine(path, line, 1) : openFile(path))}
                   onRunPipeline={() => runPipeline()}
-                  onQuery={(sql) => {
-                    navigateToTab("Query");
-                    window.__havn_prefill_query = { sql, run: true };
-                  }}
+                  onQuery={showRows}
                   onClearSample={confirmClearSample}
                   onAttentionCount={setAttentionCount}
                   showConfirm={showConfirm}
@@ -462,6 +500,7 @@ function AppContent() {
                   onBuildDownstream={handleBuildSelection}
                   onOpenFile={openFile}
                   onOpenDag={() => navigateToTab("DAG")}
+                  onNewTest={can("write") ? () => setShowNewDialog("test") : undefined}
                   onEditContent={(text) => { fileContentRef.current = text; setFileContent(text); setDirty(true); }}
                 >
                   {editorElement}
@@ -480,16 +519,16 @@ function AppContent() {
             )}
             {shownTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} canDrop={!currentUser || currentUser.role === "admin"} showConfirm={showConfirm} onTablesChanged={refreshAll} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
             {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel waiting={!known.tables} loadError={loadErrors.tables} onRetry={refreshAll} selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
-            {shownTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} onNavigate={navigateToTab} /></ErrorBoundary>}
             {shownTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel tables={tables} addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
             {shownTab === "DAG" && <ErrorBoundary name="DAG"><DAGPanel onOpenFile={openFile} showConfirm={showConfirm} /></ErrorBoundary>}
             {shownTab === "Git" && <ErrorBoundary name="Git"><GitReviewsPanel showConfirm={showConfirm} onNavigate={navigateToTab} /></ErrorBoundary>}
-            {shownTab === "Orchestration" && <ErrorBoundary name="Orchestration"><OrchestrationPanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Orchestration" && <ErrorBoundary name="Orchestration"><OrchestrationPanel showConfirm={showConfirm} onOpenFile={openFile} /></ErrorBoundary>}
             {shownTab === "Schema drift" && <ErrorBoundary name="Schema drift"><SentinelPanel /></ErrorBoundary>}
             {shownTab === "Diff" && <ErrorBoundary name="Diff"><DiffPanel api={api} addOutput={addOutput} /></ErrorBoundary>}
             {shownTab === "Docs" && <ErrorBoundary name="Docs"><DocsPanel /></ErrorBoundary>}
-            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel onNavigate={navigateToTab} addOutput={addOutput} /></ErrorBoundary>}
+            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel onNavigate={navigateToTab} addOutput={addOutput} onQuery={showRows} onOpenFile={openFile} /></ErrorBoundary>}
             {shownTab === "Unit Tests" && <ErrorBoundary name="Unit Tests"><UnitTestsPanel /></ErrorBoundary>}
             {shownTab === "Performance" && <ErrorBoundary name="Performance"><PerformancePanel /></ErrorBoundary>}
             {shownTab === "Live" && <ErrorBoundary name="Live"><LivePanel /></ErrorBoundary>}
@@ -509,7 +548,7 @@ function AppContent() {
               <RunSummary
                 summary={runSummary}
                 onNavigate={navigateToTab}
-                onDismiss={() => setRunSummary(null)}
+                onDismiss={() => { putAway(runSummary); setRunSummary(null); }}
                 onOpenFailure={(f) => openFileAtLine(f.file || f.name, f.line || 1, 1)}
               />
             </div>
@@ -565,6 +604,13 @@ function AppContent() {
 
       <Onboarding onComplete={handleOnboardingComplete} isOpen={onboardingOpen} onNavigate={navigateToTab} tables={tables} onSelectTable={handleSelectTable} files={files} onOpenFile={openFile} isSample={isSampleProject} onClearSample={confirmClearSample} />
 
+      {versionsOf && versionsOf === activeFile && (
+        <FileVersions
+          path={versionsOf} mine={fileContent} language={fileLang} canWrite={can("write")}
+          onPutBack={putBack} onClose={() => setVersionsOf(null)}
+        />
+      )}
+
       <AppDialogs
         deleteConfirm={deleteConfirm} resolveDeleteConfirm={resolveDeleteConfirm}
         fileConflict={fileConflict} resolveFileConflict={resolveFileConflict}
@@ -592,8 +638,10 @@ function AppContent() {
         <ErrorBoundary name="New file dialog">
           <Suspense fallback={null}>
             <NewModelDialog
+              about={isTransformFile ? modelNameFromPath(activeFile) : ""}
+              start={showNewDialog === "test" ? "test" : "model"}
               onClose={() => setShowNewDialog(false)}
-              onCreated={(result) => openCreated(result.path)}
+              onCreated={(result) => (result.already ? openFile(result.path) : openCreated(result.path))}
             />
           </Suspense>
         </ErrorBoundary>

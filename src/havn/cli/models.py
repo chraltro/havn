@@ -109,6 +109,7 @@ def promote(
 @through_server()
 def debug(
     model_name: Annotated[str, typer.Argument(help="Model to debug (e.g. silver.customers)")],
+    anyway: Annotated[bool, typer.Option("--anyway", help="Make the notebook also when the last build was good")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
     """Generate a debug notebook for a failed model.
@@ -135,6 +136,20 @@ def debug(
     conn = open_warehouse(config, project_dir)
     try:
         ensure_meta_table(conn)
+
+        # What the last build said. An error from before it is over.
+        last = conn.execute(
+            "SELECT status, started_at FROM _havn.run_log WHERE target = ? AND run_type = 'transform' "
+            "AND status <> 'skipped' ORDER BY started_at DESC LIMIT 1", [model_name],
+        ).fetchone()
+        failing = conn.execute(
+            "SELECT count(*) FROM _havn.assertion_results WHERE model_path = ? AND NOT passed "
+            "AND checked_at = (SELECT max(checked_at) FROM _havn.assertion_results WHERE model_path = ?)", [model_name, model_name],
+        ).fetchone()[0]
+        if last and last[0] == "success" and not failing and not anyway:
+            console.print(f"[green]{model_name} was built without an error {str(last[1])[:16]}, so there is nothing to debug.[/green] "
+                          "[dim]--anyway makes the notebook all the same.[/dim]")
+            return
 
         # Look up most recent error from run log
         error_message = None

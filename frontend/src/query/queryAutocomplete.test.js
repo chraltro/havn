@@ -65,12 +65,11 @@ describe("query autocomplete", () => {
     ]);
   });
 
-  it("does not complete an alias being typed, and marks a declared alias soft", async () => {
+  it("does not complete an alias being typed, and shows no list for a declared alias", async () => {
     expect((await complete("SELECT * FROM landing.customers c|")).items).toEqual([]);
     expect((await complete("SELECT * FROM landing.customers AS cu|")).items).toEqual([]);
     const st = await complete("SELECT * FROM landing.orders o JOIN landing.customers c ON o|");
-    expect(st.items.length).toBeGreaterThan(0); // `o` is also on the way to `order_id`
-    expect(st.items.every((i) => i.soft)).toBe(true);
+    expect(st.items).toEqual([]);
   });
 
   it("does not take a keyword for an alias", () => {

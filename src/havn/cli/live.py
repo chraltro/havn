@@ -22,6 +22,7 @@ from rich.table import Table
 from rich.text import Text
 
 from havn.cli import _load_config, _resolve_project, app, console
+from havn.clock import took
 
 live_app = typer.Typer(
     name="live",
@@ -228,7 +229,7 @@ def live_main(
             runner._flush_logs(force=True)
             for r in results:
                 color = {"built": "green", "error": "red", "assertion_failed": "red"}.get(r.status, "dim")
-                extra = f" ({r.events} events, {r.duration_ms}ms)" if r.status == "built" else ""
+                extra = f" ({r.events} events, {took(r.duration_ms)})" if r.status == "built" else ""
                 if r.error:
                     extra = f": {r.error}"
                 console.print(f"  [{color}]{r.status}[/{color}]  {r.model}{extra}")

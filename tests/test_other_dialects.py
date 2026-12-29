@@ -8,7 +8,7 @@ import duckdb
 import pytest
 
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
-from havn.engine.other_dialects import FUNCTIONS, with_hint
+from havn.engine.other_dialects import _WHOLE, FUNCTIONS, TYPES, with_hint
 
 ADMIN = QueryIdentity(username="henrik", role="admin")
 
@@ -31,6 +31,20 @@ def _error(db, sql: str) -> str:
 @pytest.mark.parametrize("name", sorted(FUNCTIONS))
 def test_what_is_advised_works_here(db, name):
     db.execute(FUNCTIONS[name][1]).fetchall()
+
+
+@pytest.mark.parametrize("name", sorted(TYPES))
+def test_a_type_from_elsewhere_is_not_here_and_the_one_said_is(db, name):
+    with pytest.raises(duckdb.CatalogException):
+        db.execute(f"SELECT CAST(NULL AS {name})")
+    db.execute(f"SELECT CAST(NULL AS {_WHOLE.get(name, TYPES[name])})")
+
+
+def test_a_type_keeps_its_precision(db):
+    said = _error(db, "SELECT id,\n  amount::number(18,2) AS a\nFROM bronze.invoice")
+    assert said == "Line 2: the type number(18, 2) is DECIMAL(18, 2) here."
+    assert "is DECIMAL(38, 0) here" in _error(db, "SELECT amount::NUMBER FROM bronze.invoice")
+    assert "is TIMESTAMP here" in with_hint("Catalog Error: Type with name TIMESTAMP_NTZ does not exist!", "SELECT CAST(a AS TIMESTAMP_NTZ)")
 
 
 def test_a_line_is_counted_past_comments_and_texts():
@@ -62,8 +76,8 @@ def test_flatten_names_what_unpacks_json(db):
 
 
 @pytest.mark.parametrize(("sql", "closest"), [
-    ("create database test_clone clone nordlys", "havn branch"),
-    ("select * from bronze.invoice at (offset => -60*60*24)", "havn version"),
+    ("create database test_clone clone nordlys", "Ship"),
+    ("select * from bronze.invoice at (offset => -60*60*24)", "havn rewind"),
     ("select * from snowflake.account_usage.query_history", "_havn.run_log"),
     ("copy into bronze.invoice from @stage", "Data Sources"),
     ("create or replace table gold.x as select 1", "transform/"),

@@ -154,6 +154,7 @@ class LiveRunner:
         alerts: object | None = None,
         models_loader: Callable[[], list[SQLModel]] | None = None,
         clock: Callable[[], float] | None = None,
+        code: Callable[[], Path] | None = None,
     ) -> None:
         # The monotonic clock the debounce, latency, rate-limit and poll
         # decisions read (injectable, so tests do not depend on how fast the
@@ -164,6 +165,10 @@ class LiveRunner:
         self.settings = settings or LiveSettings()
         self.alerts = alerts
         self._models_loader = models_loader
+        # Where the models are read: the main branch, when the folder stands on
+        # another one and the warehouse is everybody's (engine/main_code.py).
+        self._code = code
+        self._folder = self.project_dir
         self._lock = threading.RLock()
         self._wake = threading.Condition(self._lock)
         self._stop = threading.Event()
@@ -726,14 +731,10 @@ class LiveRunner:
         if alert_type == "live_model_failed" and not getattr(self.alerts, "on_failure", True):
             return
         try:
-            from havn.engine.alerts import Alert, AlertConfig, send_alert
+            from havn.engine.alerts import Alert, delivery, send_alert
 
-            cfg = AlertConfig(
-                slack_webhook_url=getattr(self.alerts, "slack_webhook_url", None),
-                webhook_url=getattr(self.alerts, "webhook_url", None),
-                channels=list(getattr(self.alerts, "channels", None) or []),
-            )
-            if not cfg.channels and not cfg.slack_webhook_url and not cfg.webhook_url:
+            cfg = delivery(self.alerts)
+            if not (cfg.channels or cfg.slack_webhook_url or cfg.webhook_url or cfg.email_to):
                 cfg.channels = ["log"]
             send_alert(Alert(alert_type, target, message, details), cfg, cur)
         except Exception as e:
@@ -764,14 +765,21 @@ class LiveRunner:
             return self._models_loader()
         from havn.engine.transform.discovery import discover_all_models
 
-        return discover_all_models(self.project_dir)
+        return discover_all_models(self._folder)
 
     def _load_models(self, force: bool = False) -> None:
         now = self._clock()
         if not force and now < self._next_sig_check:
             return
         self._next_sig_check = now + 2.0
-        sig = _sources_signature(self.project_dir) if self._models_loader is None else None
+        if self._code is not None:
+            try:
+                self._folder = self._code()
+            except Exception as e:
+                self.discovery_error = str(e)
+                logger.warning("live: %s", e)
+                return
+        sig = _sources_signature(self._folder) if self._models_loader is None else None
         if not force and sig is not None and sig == self._signature:
             return
         try:
@@ -791,9 +799,9 @@ class LiveRunner:
         # Tests of its own only for what this runner builds; without a
         # connection the fixtures' types come from their own values.
         denied = {name: reason for name, (_, reason) in refused_models(
-            None, models, self.project_dir, unit_tests=False).items()}
+            None, models, self._folder, unit_tests=False).items()}
         denied |= {name: reason for name, (_, reason) in refused_models(
-            None, [m for m in models if m.live], self.project_dir).items()}
+            None, [m for m in models if m.live], self._folder).items()}
         with self._lock:
             self._models = models
             self._denied = denied

@@ -24,7 +24,7 @@ from havn.engine.git import (
 )
 
 from .lifecycle import _same_person, get_pr, pr_head_sha, project_prefix, same_code
-from .store import PullRequest, _now_iso, _pr_dir, _save_pr
+from .store import PullRequest, _now_iso, _pr_dir, _pr_path, _save_pr
 
 logger = logging.getLogger("havn.pr")
 
@@ -211,22 +211,48 @@ def records_aside(project_dir: Path) -> Iterator[None]:
         shutil.rmtree(aside, ignore_errors=True)
 
 
-def _on_base_branch(project_dir: Path, pr: PullRequest, work: Callable[[], dict]) -> dict:
-    """Do ``work`` with the base branch checked out, and go back to the one that was. What it gives, or ``{error}``."""
+def _on_base_branch(project_dir: Path, pr: PullRequest, work: Callable[[], dict], *, stay: bool = False) -> dict:
+    """Do ``work`` with the base branch checked out. What it gives, or ``{error}``.
+
+    Goes back to the branch that was, unless ``stay`` and the work was done.
+    """
     original_branch = current_branch(project_dir)
     checkout = git_checkout_branch(project_dir, pr.base_ref)
     if not checkout.get("success"):
         return {"error": f"Could not checkout {pr.base_ref}: {checkout.get('error', '')}"}
+    done: dict = {"error": "stopped"}
     try:
-        return work()
+        done = work()
+        return done
     finally:
-        if original_branch and original_branch != pr.base_ref:
+        if (not stay or "error" in done) and original_branch and original_branch != pr.base_ref:
             back = git_checkout_branch(project_dir, original_branch)
             if not back.get("success"):
                 logger.warning("Could not go back to %s after the merge: %s", original_branch, back.get("error"))
 
 
-def _merge_and_return(project_dir: Path, pr: PullRequest, head_sha: str, author: str | None) -> dict:
+def _commit_record(project_dir: Path, pr: PullRequest, author: str | None) -> None:
+    """Save the pull request's record and commit it to the branch that is checked out.
+
+    With who approved it and the commit it became, which nobody then has to
+    remember to commit. Never fails what was done: the record is on disk
+    either way, and a project may tell git to ignore it.
+    """
+    _save_pr(project_dir, pr)
+    record = str(_pr_path(project_dir, pr.id).relative_to(project_dir))
+    if _run_git(project_dir, "add", "--", record, here=True).returncode:
+        return
+    told = _run_git(
+        project_dir, *signed_by(project_dir, author), "commit", "--quiet", "-m",
+        f"Record of pull request {pr.id}: {pr.title}", "--", record, here=True)
+    if told.returncode:
+        logger.debug("The record of %s was not committed: %s", pr.id, told.stderr.strip() or told.stdout.strip())
+        _run_git(project_dir, "reset", "--quiet", "--", record, here=True)
+
+
+def _merge_and_return(
+    project_dir: Path, pr: PullRequest, head_sha: str, author: str | None, user: str, *, stay: bool = False,
+) -> dict:
     """Merge the approved commit into the base branch, in the name of ``author``. ``{merge_commit}`` or ``{error}``."""
     def merge() -> dict:
         merge_res = _run_git(
@@ -235,7 +261,7 @@ def _merge_and_return(project_dir: Path, pr: PullRequest, head_sha: str, author:
             "merge",
             "--no-ff",
             "-m",
-            f"Merge PR {pr.id}: {pr.title}",
+            f"Merge pull request {pr.id}: {pr.title}",
             # The approved commit, not the branch name: a push between the check
             # and this line would otherwise be merged unreviewed.
             head_sha,
@@ -249,9 +275,12 @@ def _merge_and_return(project_dir: Path, pr: PullRequest, head_sha: str, author:
             if _run_git(project_dir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").returncode == 0:
                 _run_git(project_dir, "merge", "--abort")
             return {"error": merge_res.stderr.strip() or "git merge failed"}
-        return {"merge_commit": last_commit_hash(project_dir)}
+        pr.status, pr.merged_by, pr.merged_at = "merged", user or "unknown", _now_iso()
+        pr.merge_commit = last_commit_hash(project_dir)
+        _commit_record(project_dir, pr, author)
+        return {"merge_commit": pr.merge_commit}
 
-    return _on_base_branch(project_dir, pr, merge)
+    return _on_base_branch(project_dir, pr, merge, stay=stay)
 
 
 def merge_pr(
@@ -260,10 +289,15 @@ def merge_pr(
     user: str,
     conn: duckdb.DuckDBPyConnection,
     author: str | None = None,
+    *,
+    to_base: bool = False,
 ) -> dict:
     """Merge the PR into its base branch with a pre-merge version snapshot.
 
     ``author`` is the name the merge commit gets: the signed-in person's.
+    The project then stands on the base branch when it stood on the merged
+    one, or with ``to_base`` whichever it stood on: a server is not left on
+    a branch that is done.
 
     Refuses to merge if:
     - PR is not open
@@ -276,9 +310,9 @@ def merge_pr(
 
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        return {"success": False, "error": f"PR '{pr_id}' not found"}
+        return {"success": False, "error": f"There is no pull request {pr_id}"}
     if pr.status != "open":
-        return {"success": False, "error": f"Cannot merge {pr.status} PR"}
+        return {"success": False, "error": f"Cannot merge a pull request that is {pr.status}"}
     head_sha = pr_head_sha(project_dir, pr)
     if head_sha is None:
         return {"success": False, "error": f"Branch '{pr.head_ref}' could not be resolved"}
@@ -289,7 +323,7 @@ def merge_pr(
             return {"success": False, "error": msg[0].upper() + msg[1:]}
         return {
             "success": False,
-            "error": "PR requires at least one approval from someone other than its author",
+            "error": "The pull request needs at least one approval from someone other than its author",
         }
     if pr.change_requesters:
         return {
@@ -314,22 +348,20 @@ def merge_pr(
         create_version(
             conn,
             project_dir,
-            description=f"Pre-merge snapshot for PR {pr_id}",
+            description=f"Pre-merge snapshot for pull request {pr_id}",
             trigger="pr_merge",
         )
     except Exception as e:
         logger.debug("Pre-merge snapshot skipped: %s", e)
 
     with records_aside(project_dir):
-        merged = _merge_and_return(project_dir, pr, head_sha, author)
+        merged = _merge_and_return(
+            project_dir, pr, head_sha, author, user, stay=to_base or current_branch(project_dir) == pr.head_ref)
     if "error" in merged:
         return {"success": False, **merged}
     merge_commit = merged["merge_commit"]
-    pr.status = "merged"
-    pr.merged_by = user or "unknown"
-    pr.merged_at = _now_iso()
-    pr.merge_commit = merge_commit
-    _save_pr(project_dir, pr)
+    # Once more: the records that were moved aside are back, this one as it was.
+    _save_pr(project_dir, pr, again=True)
 
     return {
         "success": True,
@@ -348,19 +380,26 @@ def undo_merge(project_dir: Path, pr_id: str, user: str, author: str | None = No
 
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        return {"success": False, "error": f"PR '{pr_id}' not found"}
+        return {"success": False, "error": f"There is no pull request {pr_id}"}
     if pr.status != "merged" or not pr.merge_commit:
-        return {"success": False, "error": "This change is not merged, so there is nothing to undo"}
+        return {"success": False, "error": "This pull request is not merged, so there is nothing to undo"}
     if pr.undo_commit:
         return {"success": False, "error": f"{pr.undone_by} has undone this merge already"}
     if is_dirty(project_dir, ignore=merge_ignored_paths(project_dir)):
         return {"success": False, "error": "There are changes that are not committed. Commit or stash them first"}
+
+    def undo() -> dict:
+        made = undo_commit(project_dir, pr.merge_commit or "", author)
+        if made.get("success"):
+            pr.undone_by, pr.undone_at, pr.undo_commit = user or "unknown", _now_iso(), made["hash"]
+            _commit_record(project_dir, pr, author)
+        return made
+
     with records_aside(project_dir):
-        done = _on_base_branch(project_dir, pr, lambda: undo_commit(project_dir, pr.merge_commit or "", author))
+        done = _on_base_branch(project_dir, pr, undo)
     if not done.get("success"):
         return {"success": False, "error": done.get("error") or "Git could not undo it"}
-    pr.undone_by, pr.undone_at, pr.undo_commit = user or "unknown", _now_iso(), done["hash"]
-    _save_pr(project_dir, pr)
+    _save_pr(project_dir, pr, again=True)
     return {"success": True, "commit": done["hash"], "base_ref": pr.base_ref}
 
 
@@ -372,7 +411,7 @@ def undo_merge(project_dir: Path, pr_id: str, user: str, author: str | None = No
 def pr_state_status(project_dir: Path) -> dict:
     """Report whether .havn/prs/ has unpushed changes the user should share."""
     if not is_git_repo(project_dir):
-        return {"dirty": False, "unpushed_count": 0, "is_git_repo": False}
+        return {"dirty": False, "unpushed_count": 0, "is_git_repo": False, "has_remote": False}
     # Any modification to .havn/prs/ shows up in git status
     dirty = False
     unpushed = 0
@@ -393,4 +432,7 @@ def pr_state_status(project_dir: Path) -> dict:
         )
         if log.returncode == 0:
             unpushed = len([ln for ln in log.stdout.splitlines() if ln.strip()])
-    return {"dirty": dirty, "unpushed_count": unpushed, "is_git_repo": True}
+    return {
+        "dirty": dirty, "unpushed_count": unpushed, "is_git_repo": True,
+        "has_remote": bool(_run_git(project_dir, "remote").stdout.strip()),
+    }

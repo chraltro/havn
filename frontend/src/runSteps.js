@@ -5,7 +5,7 @@ const COUNTED = {
 };
 
 /** What the button that runs everything is called: whether anything leaves the house is part of its name. */
-export const runLabel = (steps) => (steps?.export ? "Run and export" : "Run");
+export const runLabel = (steps) => (steps?.export ? "Run and export" : "Run pipeline");
 
 /** What it starts, in one line. `steps` are the counts of the server, or null before they are read. */
 export function runSays(steps) {

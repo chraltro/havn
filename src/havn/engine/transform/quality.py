@@ -5,8 +5,11 @@ from __future__ import annotations
 import logging
 import math
 import re
+from pathlib import Path
 
 import duckdb
+
+from havn.clock import stamp
 
 from .models import AssertionResult, ProfileResult, SQLModel
 
@@ -754,6 +757,35 @@ def current_assertion_results(
     return current
 
 
+def check_again(conn: duckdb.DuckDBPyConnection, project_dir: Path, tables: list[str]) -> dict[str, list[str]]:
+    """Run the checks of tables that were put back, so that nothing stands about what they held before.
+
+    The checks written in the model, and the contracts for it. Returns
+    ``{table: the ones that fail}``, without the tables that have none.
+    """
+    from havn.engine.contracts import discover_contracts, run_contracts
+
+    from .discovery import _clear_block, _invalidate_state, discover_all_models
+
+    models = {m.full_name: m for m in discover_all_models(project_dir)}
+    contracts = {c.model for c in discover_contracts(project_dir / "contracts")}
+    out: dict[str, list[str]] = {}
+    for name in tables:
+        model = models.get(name)
+        if model is not None:
+            results = run_assertions(conn, model) if model.assertions or model.grain else []
+            _save_assertions(conn, model, results)
+            if any(not r.passed and (r.severity or "error") == "error" for r in results):
+                _invalidate_state(conn, model)
+            else:
+                _clear_block(conn, model)
+            if results:
+                out[name] = [r.expression for r in results if not r.passed]
+        if name in contracts:
+            out.setdefault(name, []).extend(r.contract_name for r in run_contracts(conn, project_dir / "contracts", [name]) if not r.passed)
+    return out
+
+
 def checks_not_run(
     conn: duckdb.DuckDBPyConnection,
     models: list[SQLModel],
@@ -781,7 +813,7 @@ def checks_not_run(
         # A build that got to its checks and was stopped by them has their results.
         if not str(error or "").startswith("assertion failed:")
     }
-    held = held_models(conn)
+    held = {name: h["held_at"] for name, h in held_models(conn).items()}
     out: dict[tuple[str, str], str] = {}
     for model in models:
         for expression in sorted(declared_checks(model)):
@@ -791,7 +823,7 @@ def checks_not_run(
                 out[key] = "Has not run yet"
             elif not found[0]:
                 continue
-            elif model.full_name in held:
+            elif model.full_name in held and (stamp(found[1]) or "") < held[model.full_name]:
                 out[key] = "The model is kept on an earlier version"
             elif model.full_name in stopped and stopped[model.full_name][0] > found[1]:
                 out[key] = stopped[model.full_name][1]

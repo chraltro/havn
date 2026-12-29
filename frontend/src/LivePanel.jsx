@@ -229,7 +229,7 @@ export default function LivePanel() {
               ))}
             </span>
           )}
-          {canRun && (
+          {canRun && (runner.running || models.length > 0) && (
             <button
               style={runner.running ? st.btnGhost : st.btn}
               disabled={busy.runner}

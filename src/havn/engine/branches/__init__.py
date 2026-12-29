@@ -56,7 +56,7 @@ from .paths import (
 )
 from .diff import diff_branch, diff_has_changes
 from .markdown import MARKDOWN_LIMIT, MARKDOWN_MARKER, format_markdown
-from .origin import built_unlike, choose, numbers_from, shared_sentence
+from .origin import built_unlike, choose, numbers_from, on_its_own, shared_sentence
 from .listing import clean_branches, list_branch_warehouses, remove_branch_warehouse
 from .status import (
     base_attached,
@@ -88,6 +88,7 @@ __all__ = [
     "format_markdown",
     "list_branch_warehouses",
     "numbers_from",
+    "on_its_own",
     "plan_branch",
     "read_git_head",
     "remove_branch_warehouse",

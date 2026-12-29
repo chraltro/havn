@@ -119,9 +119,11 @@ def _load_config(project_dir: Path, env: str | None = None):
     from havn.cli.through_server import in_server
     from havn.config import ProjectConfigError, UnknownEnvironmentError, load_project
     if in_server() and not env:
+        from havn.engine.branches import on_its_own
         from havn.server.deps import _get_config
 
-        return _get_config()
+        # A server with sign-in keeps to one warehouse. A command does what it would without the server.
+        return on_its_own(_get_config())
     try:
         # The CLI is strict about a stale .havn-env: the user is right there
         # to fix it, and a silent fallback would build into another warehouse.
@@ -143,12 +145,47 @@ def _load_config(project_dir: Path, env: str | None = None):
         raise typer.Exit(1)
 
 
+def _say_where_it_builds(config) -> None:
+    """On a branch: which tables the command writes to."""
+    from havn.engine.branches import numbers_from, shared_sentence
+
+    if config.branch.active:
+        console.print(
+            f"On branch {escape(str(config.branch.git_branch))}. It builds into {escape(config.database.path)}, and "
+            "nobody else's tables change. havn branch diff shows the difference."
+        )
+    said = shared_sentence(numbers_from(config), config.database.path)
+    if said:
+        console.print(f"[yellow]{escape(said)}[/yellow]")
+
+
 def _exit_model_not_found(name: str, models) -> None:
     """Print ``Model 'name' not found`` with the known models, then exit 1."""
     console.print(f"[red]Model '{escape(name)}' not found.[/red]")
     if models:
         console.print(f"[dim]Available: {', '.join(m.full_name for m in models)}[/dim]")
     raise typer.Exit(1)
+
+
+def _selected(targets: list[str], models, config, project_dir: Path, conn=None) -> list:
+    """The models ``targets`` picks, with the selectors of ``havn transform``. A name there is no model for ends the command."""
+    from havn.engine.selectors import select_models, unknown_names
+
+    opened = None
+    if conn is None and any("state:" in t for t in targets) and _warehouse_exists(config, project_dir):
+        from havn.engine.database import open_warehouse
+
+        conn = opened = open_warehouse(config, project_dir)
+    try:
+        chosen = select_models([t.lower() if ":" not in t else t for t in targets], models, conn=conn, project_dir=project_dir)
+    finally:
+        if opened is not None:
+            opened.close()
+    # A bracket is more often a slip than a wildcard, so one that matches nothing is said like a name.
+    for name in [*unknown_names(chosen), *(t for t, found in chosen.matched.items() if "[" in t and not found)]:
+        _exit_model_not_found(name, models)
+    picked = set(chosen.selected)
+    return [m for m in models if m.full_name in picked]
 
 
 def _warehouse_exists(config, project_dir: Path) -> bool:
@@ -191,6 +228,7 @@ import havn.cli.reports  # noqa: E402, F401
 import havn.cli.shell  # noqa: E402, F401
 import havn.cli.masking  # noqa: E402, F401
 import havn.cli.governance  # noqa: E402, F401
+import havn.cli.access  # noqa: E402, F401
 import havn.cli.rewind  # noqa: E402, F401
 import havn.cli.sentinel  # noqa: E402, F401
 import havn.cli.streaming  # noqa: E402, F401

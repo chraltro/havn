@@ -249,12 +249,13 @@ def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
             },
         )
 
+    from havn.server.routes.files import _audit_file_action, _file_hash, keeping_versions
+
     try:
-        apply_rename(project_dir, edits)
+        with keeping_versions(user, [project_dir / path for path in contents]):
+            apply_rename(project_dir, edits)
     except RenameError as e:
         raise HTTPException(409, str(e))
-
-    from havn.server.routes.files import _audit_file_action, _file_hash
 
     for path in sorted(contents):
         _audit_file_action(

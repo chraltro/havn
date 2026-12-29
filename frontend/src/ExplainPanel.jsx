@@ -158,6 +158,9 @@ function PlanNodeView({ node, depth = 0, totalTimeMs = 0, isAnalyze = false }) {
               {formatRows(rows)} {rowLabel}
             </span>
           )}
+          {isAnalyze && node.rows_read > 0 && node.rows_read !== rows && (
+            <span style={{ fontSize: "10px", color: "var(--havn-text-dim)", fontFamily: "var(--havn-font-mono)" }}>of {formatRows(node.rows_read)} read</span>
+          )}
           {isAnalyze && node.actual_time_ms != null && (
             <span style={{ fontSize: "11px", fontWeight: 600, fontFamily: "var(--havn-font-mono)", color: timeColor(node.actual_time_ms) }}>
               {formatTime(node.actual_time_ms)}
@@ -305,8 +308,9 @@ function parseDuckDBPlan(rawText) {
  *   plan     — structured plan dict from API (with operator, children, etc.)
  *   raw      — raw text from DuckDB EXPLAIN
  *   isAnalyze — whether this is an EXPLAIN ANALYZE result
+ *   onMeasure — runs the query and shows what each step took; there is a button for it when given
  */
-export default function ExplainPanel({ plan, raw, isAnalyze = false }) {
+export default function ExplainPanel({ plan, raw, isAnalyze = false, onMeasure, measuring = false }) {
   const [viewMode, setViewMode] = useState("visual");
 
   if (!plan && !raw) return null;
@@ -320,12 +324,18 @@ export default function ExplainPanel({ plan, raw, isAnalyze = false }) {
       {/* Header */}
       <div style={st.header}>
         <span style={st.title}>
-          {isAnalyze ? "Query Plan (Analyzed)" : "Query Plan"}
+          {isAnalyze ? "Query plan, measured" : "Query plan, estimated"}
         </span>
         {isAnalyze && totalTimeMs > 0 && (
           <span style={{ fontSize: "11px", color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)" }}>
             Total: {formatTime(totalTimeMs)}
           </span>
+        )}
+        {onMeasure && !isAnalyze && (
+          <button type="button" onClick={onMeasure} disabled={measuring} style={{ ...st.viewBtn, border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)" }}
+                  title="Runs the query, and shows the rows and the time of each step">
+            {measuring ? "Measuring…" : "Run it and measure"}
+          </button>
         )}
         <div style={st.viewToggle}>
           <button aria-pressed={viewMode === "visual"} onClick={() => setViewMode("visual")} style={viewMode === "visual" ? st.viewBtnActive : st.viewBtn}>

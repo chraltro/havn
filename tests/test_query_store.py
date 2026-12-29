@@ -153,3 +153,11 @@ def test_a_conversation_is_kept_without_the_numbers_and_for_one_person(people, m
     people["admin"].delete("/api/users/ida")
     people["admin"].post("/api/users", json={"username": "ida", "password": "idapass123", "role": "viewer"})
     assert people["sign_in"]("ida").get("/api/ask/conversations").json()["conversations"] == []
+
+
+def test_an_administrator_sees_what_everybody_ran_and_nobody_else_does(people):
+    people["ida"].post("/api/query", json={"sql": "SELECT 'hers'", "remember": True})
+    people["ida"].post("/api/query/history", json={"queries": [{"sql": "SELECT unrun"}]})
+    seen = people["admin"].get("/api/query/history/everybody").json()["history"]
+    assert [(h["who"], h["sql"], h["status"]) for h in seen] == [("ida", "SELECT 'hers'", "ok")]
+    assert people["ida"].get("/api/query/history/everybody").status_code == 403

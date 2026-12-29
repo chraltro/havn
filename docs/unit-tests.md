@@ -39,7 +39,8 @@ quality:
 Unit tests live in `tests/unit/*.yml` (or `.yaml`) inside your project.
 `havn init` scaffolds one worked example there. `havn test --example` prints one,
 and `havn test --example --model silver.customers` prints one with the tables and
-columns of that model, to fill in.
+columns of that model, to fill in. In the page it is under **New > Unit Test**, and in
+**Checks** beside the model.
 
 ```yaml
 # tests/unit/customers.yml

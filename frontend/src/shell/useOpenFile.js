@@ -7,7 +7,7 @@ import { isPythonModelPath } from "../modelFiles";
 export function useOpenFile({
   files, loadFiles, addOutput, showConfirm, setActiveTab, activeFile, setActiveFile, activeFileRef,
   setFileContent, setFileLang, setDirty, dirtyRef, fileHashRef, setPreview, setPreviewError,
-  fileContentRef, activeTab, askConflict, tabs,
+  fileContentRef, activeTab, askConflict, tabs, setFileProblem,
 }) {
   // Bumped by every openFile call; a slower readFile for an earlier click
   // checks it and drops its result instead of replacing the newer file.
@@ -84,6 +84,7 @@ export function useOpenFile({
     } catch (e) {
       if (seq !== openFileSeqRef.current) return;
       addOutput("error", `Failed to open: ${e.message}`);
+      setFileProblem?.({ what: `${path} was not opened`, why: e.message });
       if (e.status === 404) tabs.forget(path);
     }
   }
@@ -93,6 +94,7 @@ export function useOpenFile({
     if (!closing) tabs.keepActive();
     setActiveFile(path);
     setFileContent(content);
+    setFileProblem?.(null);
     fileHashRef.current = file_hash || null;
     setFileLang(language);
     setDirty(unsaved);
@@ -198,6 +200,7 @@ export function useOpenFile({
     } catch (e) {
       if (seq !== openFileSeqRef.current) return;
       addOutput("error", `Failed to open: ${e.message}`);
+      setFileProblem?.({ what: `${path} was not opened`, why: e.message });
     }
   }
 

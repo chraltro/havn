@@ -1,6 +1,8 @@
 import { many } from "./plural";
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
 import { api, type OutputEntry, type RunFailure, type RunSummary } from "./api";
+import { isPutAway, stillFailing } from "./runCard";
+import { mayBuildHere } from "./sharedBuild";
 
 interface PipelineState {
   running: boolean;
@@ -328,6 +330,7 @@ export function createEventProcessor(
           errors: new Set(failures.map((f) => f.name)).size,
           failures,
           pipelineRunId: pipelineRunId || null,
+          ...(serverTs ? { key: `${op}@${serverTs}` } : {}),
         };
         setRunSummary(summary);
         if (!hasError && !isCancelled) onPipelineComplete?.();
@@ -369,7 +372,7 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
       // success was already seen, and its card would cover the page again.
       const saved = sessionStorage.getItem('havn_run_summary');
       const summary = saved ? JSON.parse(saved) : null;
-      return summary && summary.status !== "success" ? summary : null;
+      return summary && summary.status !== "success" && !isPutAway(summary) ? summary : null;
     } catch { return null; }
   });
   const [progress, setProgress] = useState(0);
@@ -458,10 +461,15 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
       sessionStorage.removeItem('havn_run_summary');
 
       // A run that ended before this page opened leaves its output, and its card only if it failed:
-      // the card for a run that went well is news once, not at every visit after it.
+      // the card for a run that went well is news once, not at every visit after it. Nor is a failure
+      // that was put away, or put right since.
       const overBefore = !data.running;
-      const keepFailure: typeof setRunSummary = (next) =>
-        setRunSummary(typeof next !== "function" && next && next.status === "success" ? null : next);
+      const keepFailure: typeof setRunSummary = (next) => {
+        if (typeof next === "function" || !next || next.status === "success" || isPutAway(next)) return;
+        api.getHome().then((home) => {
+          if (stillFailing(next, home.failing).length) setRunSummary((shown) => shown ?? { ...next, seen: true });
+        }).catch(() => {});
+      };
 
       // No "Reconnecting" message -- seamless replay
       const processor = createEventProcessor(
@@ -540,6 +548,7 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
   const startAndConnect = useCallback((
     startFn: () => Promise<{ status: string }>,
     _label: string,
+    asked?: string,
   ): Promise<void> => {
     setRunning(true);
     setRunSummary(null);
@@ -564,7 +573,8 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
         }
 
         const processor = createEventProcessor(
-          addOutput, setProgress, setRunning, setRunSummary,
+          addOutput, setProgress, setRunning,
+          (next) => setRunSummary(asked && next && typeof next !== "function" ? { ...next, asked } : next),
           onTablesChanged, onPipelineComplete, firstLineMsgRef, resolve,
         );
 
@@ -593,19 +603,24 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
     });
   }, [addOutput, onTablesChanged, onPipelineComplete]);
 
+  // The same for what writes to the tables: on a branch it asks first (sharedBuild.js).
+  const buildAndConnect = useCallback(async (startFn: () => Promise<{ status: string }>, label: string, asked?: string): Promise<void> => {
+    if (await mayBuildHere()) await startAndConnect(startFn, label, asked);
+  }, [startAndConnect]);
+
   const runTransformAll = useCallback((force: boolean = false) =>
-    startAndConnect(
+    buildAndConnect(
       () => api.startTransform(null, force),
       `Running transform${force ? " (force)" : ""}...`,
     ),
-  [startAndConnect]);
+  [buildAndConnect]);
 
   const runStream = useCallback((name: string, force: boolean = false) =>
-    startAndConnect(
+    buildAndConnect(
       () => api.startStream(name, force),
       `Running pipeline ${name}${force ? " (full refresh)" : ""}...`,
     ),
-  [startAndConnect]);
+  [buildAndConnect]);
 
   const cancelPipeline = useCallback(async () => {
     try {
@@ -624,28 +639,30 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
   [startAndConnect]);
 
   const runCurrentScript = useCallback((scriptPath: string) =>
-    startAndConnect(
+    buildAndConnect(
       () => api.startScript(scriptPath),
       `Running script ${scriptPath}...`,
     ),
-  [startAndConnect]);
+  [buildAndConnect]);
 
   const runSingleModel = useCallback((modelName: string) =>
-    startAndConnect(
+    buildAndConnect(
       () => api.startTransform([modelName], true),
       `Running transform for ${modelName}...`,
+      modelName,
     ),
-  [startAndConnect]);
+  [buildAndConnect]);
 
   // A selector goes through as a single target: the server resolves it with
   // the same code `havn transform <selector>` uses. No --force, because a
   // selector already says what to rebuild.
   const runSelection = useCallback((selector: string) =>
-    startAndConnect(
+    buildAndConnect(
       () => api.startTransform([selector], false),
       `Running transform for ${selector}...`,
+      selector,
     ),
-  [startAndConnect]);
+  [buildAndConnect]);
 
   const runContracts = useCallback(() =>
     startAndConnect(
@@ -655,11 +672,11 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
   [startAndConnect]);
 
   const runPipeline = useCallback((steps: string[] = ["ingest", "transform", "export"], force: boolean = false) =>
-    startAndConnect(
+    buildAndConnect(
       () => api.startPipeline(steps, force),
       `Running ${steps.join(" + ")}${force ? " (force)" : ""}...`,
     ),
-  [startAndConnect]);
+  [buildAndConnect]);
 
   return (
     <PipelineContext.Provider

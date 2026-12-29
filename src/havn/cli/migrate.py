@@ -230,6 +230,8 @@ def _fill_metadata_table(conn, table: str, pq_path: Path, dest_is_duckdb: bool) 
     constraints and defaults the migrations gave it are kept (CREATE TABLE AS
     keeps none of them). Columns are matched by name.
     """
+    from havn.engine.put_back import advance_audit_sequence
+
     fq = f'"_havn"."{table}"'
     src = f"read_parquet('{pq_path.as_posix()}')"
     conn.execute(f"DELETE FROM {fq}")
@@ -249,26 +251,9 @@ def _fill_metadata_table(conn, table: str, pq_path: Path, dest_is_duckdb: bool) 
             )
         else:
             conn.execute(f"INSERT INTO {fq} BY NAME SELECT * FROM {src}")
-            _advance_audit_sequence(conn)
+            advance_audit_sequence(conn)
         return
     conn.execute(f"INSERT INTO {fq} BY NAME SELECT * FROM {src}")
-
-
-def _advance_audit_sequence(conn) -> None:
-    """Move ``_havn.audit_log_seq`` past the highest copied id.
-
-    DuckDB 1.x has neither ``setval`` nor ``ALTER SEQUENCE ... RESTART``, and a
-    sequence a column default uses cannot be replaced, so values are drawn
-    until it is past the maximum (about 30 ms per million).
-    """
-    top = conn.execute('SELECT max(id) FROM "_havn"."audit_log"').fetchall()[0][0]
-    if top is None:
-        return
-    current = conn.execute("SELECT nextval('_havn.audit_log_seq')").fetchall()[0][0]
-    if current < top:
-        conn.execute(
-            f"SELECT max(nextval('_havn.audit_log_seq')) FROM range({int(top) - int(current)})"
-        ).fetchall()
 
 
 def _cleanup_stage(stage_dir: Path) -> None:

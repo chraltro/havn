@@ -6,6 +6,19 @@ import Waiting from "./Waiting";
 import { btn } from "./buttonStyle";
 import { timeAgoSeconds } from "./timeAgo";
 
+const codeStyle = { fontFamily: "var(--havn-font-mono)", fontSize: "0.92em", background: "var(--havn-bg-secondary)", border: "1px solid var(--havn-border)", borderRadius: 4 };
+
+/** The text of a comment, with what stands between backticks shown as code. */
+export function WithCode({ text }) {
+  return String(text || "").split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => {
+    if (part.startsWith("```") && part.endsWith("```") && part.length > 6) {
+      return <pre key={i} style={{ ...codeStyle, margin: "6px 0", padding: 8, overflowX: "auto", whiteSpace: "pre" }}><code>{part.slice(3, -3).replace(/^\w*\n/, "").replace(/\n$/, "")}</code></pre>;
+    }
+    if (/^`[^`\n]+`$/.test(part)) return <code key={i} style={{ ...codeStyle, padding: "0 4px" }}>{part.slice(1, -1)}</code>;
+    return part;
+  });
+}
+
 /** A comment on a change. One that a language model wrote says so. */
 export function Comment({ c, at }) {
   return (
@@ -16,7 +29,7 @@ export function Comment({ c, at }) {
         <span>{timeAgoSeconds(c.created_at)}</span>
         {at && <span>{at}</span>}
       </div>
-      <div style={st.body}>{c.body}</div>
+      <div style={st.body}><WithCode text={c.body} /></div>
     </div>
   );
 }

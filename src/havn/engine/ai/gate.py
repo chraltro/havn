@@ -411,6 +411,9 @@ _LEDGER_PARTS = ("kontonummer", "account_number")
 _WAGE_TOKENS = {"salary", "salaries", "wage", "wages", "remuneration", "lonnstrinn", "lonnsgrunnlag", "lonnsbelop", "lonnssats"}
 # Pay only when the table is about people: a shop has a bonus and an hourly rate too.
 _EMPLOYEE_PAY_TOKENS = {"pay", "payroll", "bonus", "commission", "provisjon", "timesats", "overtidstillegg", "rate"}
+# Amounts that follow from what somebody is paid, in a table that has the pay too.
+_FROM_PAY_TOKENS = {"tax", "taxes", "gross", "net", "brutto", "netto", "earnings", "deduction", "deductions", "withheld", "aga"}
+_FROM_PAY_STARTS = ("skatt", "trekk", "forskuddstrekk", "arbeidsgiveravgift", "pensjon", "pension", "feriepenger", "utbetal", "payout")
 _EMPLOYEE_PARTS = ("ansatt", "employee", "medarbeider", "staff", "personnel", "personal", "arbeidstaker", "worker")
 _EMPLOYEE_TOKENS = {"emp", "empno", "empid"}
 # Absence, health and what else the law calls sensitive. Read against whole words' beginnings.
@@ -553,6 +556,41 @@ def _name_pay(column: str, of_employees: bool) -> bool:
     if any(t in _WAGE_TOKENS or t.endswith("lonn") for t in tokens):
         return True
     return of_employees and any(t in _EMPLOYEE_PAY_TOKENS or (t.startswith("lonns") and not t.startswith("lonnsom")) for t in tokens)
+
+
+#: Neither a day nor a yes or no is an amount, so ``pay_month`` is not what somebody is paid.
+_NOT_AMOUNTS = (*_DATE_TYPES, "BOOLEAN")
+_DAY_RE = re.compile(r"^\d{4}-\d{2}(-\d{2})?([ T]\d{2}:\d{2}.*)?$")
+
+
+def _is_amount(col_type: str, values_of) -> bool:
+    kind = col_type.upper()
+    if kind.split(" ")[0].split("(")[0].split("_")[0] in _NOT_AMOUNTS:
+        return False
+    return not kind.startswith("VARCHAR") or _share(values_of(), lambda v: bool(_DAY_RE.match(v))) < DETECT_SHARE
+
+
+def _gives_pay_away(conn: duckdb.DuckDBPyConnection, rel: str, out: list[dict]) -> None:
+    """Hide the amounts beside somebody's pay that it can be worked out from: ``employer_tax`` is 14.1 % of it.
+
+    Told by the name, and by the values: a column that is the same share of the pay on every row.
+    """
+    pay = [c["column"] for c in out if c["reason"] == "name_pay" and _is_numeric(c["type"])]
+    for c in out if pay else ():
+        if c["reason"] or not _is_numeric(c["type"]):
+            continue
+        tokens = _folded(c["column"])
+        named = any(t in _FROM_PAY_TOKENS or t.startswith(_FROM_PAY_STARTS) for t in tokens)
+        if named or any(_same_share(conn, rel, c["column"], p) for p in pay):
+            c.update(suggested="hide", reason="name_pay")
+
+
+def _same_share(conn: duckdb.DuckDBPyConnection, rel: str, column: str, pay: str) -> bool:
+    a, p = (f"TRY_CAST({_q(name)} AS DOUBLE)" for name in (column, pay))
+    kinds, low, high = conn.execute(
+        f"SELECT count(DISTINCT p), min(a / p), max(a / p) FROM (SELECT {a} AS a, {p} AS p FROM {rel} "
+        f"WHERE {_q(column)} IS NOT NULL AND {_q(pay)} IS NOT NULL LIMIT {DETECT_VALUES}) WHERE p <> 0").fetchone()
+    return kinds >= 3 and low != 0 and abs(high - low) <= 0.005 * abs(low)
 
 
 def _name_health(column: str, table: str) -> bool:
@@ -724,7 +762,7 @@ def _nested_reason(fields) -> str:
 def _column_reason(column: str, col_type: str, table: str, values_of, of_employees: bool = False,
                    of_people: bool = False) -> str | None:
     """Why to suggest hiding ``column``, or None. ``values_of()`` reads up to :data:`DETECT_VALUES` of its values as text."""
-    if _name_pay(column, of_employees):
+    if _name_pay(column, of_employees) and _is_amount(col_type, values_of):
         return "name_pay"
     if (of_employees and _name_health(column, table)) or (of_people and any(map(_is_away, _folded(column)))):
         return "name_health"
@@ -794,6 +832,8 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
             "suggested": "hide" if reason else "show",
             "reason": reason,
         })
+    if of_employees:
+        _gives_pay_away(conn, rel, out)
     return out
 
 

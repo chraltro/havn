@@ -8,8 +8,8 @@ If your team reviews on GitHub, `havn ci generate` puts the same kind of data di
 
 ## Concepts
 
-- **PR files**: `.havn/prs/<id>.json` stores the PR state (title, branches, comments, approvals). It is committed to git and shared by pushing the branch.
-- **Build results**: `_havn.pr_builds` in the warehouse stores the outcome of each build. It stays on the machine that built.
+- **PR files**: `.havn/prs/<id>.json` stores the PR state (title, branches, comments, approvals). The merge commits it to the base branch, and pushing the branch shares it.
+- **Build results**: `_havn.pr_builds` in the warehouse stores the outcome of each build. It stays on the machine that built, with up to 20 changed rows for each table.
 - **AI review**: the review prompt goes to your own agent (Claude Code, Codex or Gemini) in the agent sidebar. The server needs no API key for it.
 
 ## Creating a PR
@@ -35,11 +35,11 @@ Options:
 | `--author, -a` | your name in Git | Author name |
 | `--no-approval` | off | Skip the approval requirement |
 
-After creation, commit and push `.havn/prs/<id>.json` to share the PR with teammates.
+The record is committed with the merge. To share the PR before that with teammates who have a copy of their own, commit and push `.havn/prs/<id>.json`.
 
 ### Via Web UI
 
-Open the **Git** tab (under **Build**), choose **Reviews** and click **+ New PR**. The branch you are on and the default branch are filled in, and the author is whoever is signed in. The list there opens each PR on the **Ship** page, which is where it is read, commented, approved and merged.
+Click **New pull request** on the **Ship** page, or **+ New pull request** under **Build > Git > Reviews**. The branch you are on and the default branch are filled in, and the author is whoever is signed in. The list under **Reviews** opens each PR on the **Ship** page, which is where it is read, commented, approved and merged.
 
 ## Building a PR
 
@@ -54,7 +54,7 @@ What happens:
 1. A git worktree is created at `.havn/pr-build/<pr-id>/` pinned to the PR branch's commit.
 2. The main warehouse is cloned into the worktree so landing tables (raw data) are available.
 3. `havn transform` runs inside the worktree using the PR branch's SQL.
-4. Every table in the warehouse is compared: row counts, added rows, removed rows, schema changes.
+4. Every table in the warehouse is compared: row counts, added rows, removed rows, changed rows, schema changes. A changed row is found by the model's key (`@grain`, `unique_key` or `@assert unique(...)`). Without one it counts as one removed and one added.
 5. Results are stored in `_havn.pr_builds` and the worktree is removed.
 
 Sample output:
@@ -64,7 +64,7 @@ Building PR feature-revenue...
 success -- 3420ms
 
 Data diff:
-  modified   gold.revenue_summary: 1234 -> 1289 (+55)
+  modified   gold.revenue_summary: 1234 -> 1289 (+55), 55 added, 12 changed in revenue
   unchanged  silver.orders
   added      gold.revenue_by_region: 0 -> 142
 ```
@@ -73,7 +73,7 @@ The worktree directory (`.havn/pr-build/`) is gitignored. It is always cleaned u
 
 ## Reviewing a PR
 
-The **Ship** page shows the models a change touches, how the data moves, and every changed line, side by side or in one column. Click a line number to comment on that line. A comment made before the branch got new commits is shown at the top of its file, as one about an earlier version.
+The **Ship** page shows the models a change touches, how the data moves, and every changed line, side by side or in one column. Click a line number to comment on that line. **Show the rows** under a table shows the first of the rows that changed, each value beside what it was before. The rows are left out for anybody whom masks or row policies apply to. A comment made before the branch got new commits is shown at the top of its file, as one about an earlier version.
 
 ### Listing and Showing
 
@@ -111,7 +111,9 @@ havn pr review <pr-id>
 havn pr review <pr-id> --ai | claude
 ```
 
-In the web UI, click **AI review** on the Ship page. The prompt goes to the agent in the sidebar. When it has answered, **Post as comments on the change** keeps the answer there, each remark at the line it is about. Nothing is kept before you press it, since everybody who can see the PR can read its comments.
+In the web UI, click **AI review** on the Ship page. The prompt goes to the agent in the sidebar. When it has answered, **Post as comments on the pull request** keeps the answer there, each remark at the line it is about. Nothing is kept before you press it, since everybody who can see the PR can read its comments.
+
+The prompt has the changed lines of the code. Lines of data files, such as seeds, are left out, and so are the rows of the tables and files the person who asks may not open.
 
 ### File Diff
 
@@ -139,7 +141,7 @@ If all checks pass:
 
 - A pre-merge version snapshot is created (see [Versioning](versioning.md)) for rollback.
 - `git merge` runs and produces a merge commit.
-- The PR status is set to `merged`.
+- The PR status is set to `merged`, and its record is committed after the merge.
 
 ### Undoing a merge
 
@@ -168,7 +170,7 @@ The **Reviews** page of the **Git** tab (under **Build**) shows all PRs with:
 - Latest build result (row counts, modified tables)
 - Comment thread
 
-Click a PR row to expand the comment thread, build diff, and action buttons (Approve, Request changes, Build, AI Review, Merge, Close).
+Click a PR to open it on the **Ship** page.
 
 If the project is not yet a git repository, both the **Status** and **Reviews** sub-tabs show an **Initialize git** button. It makes the repository and a first commit, without passwords, warehouses, the `data/` folder and files over 2 MB. `havn init` does the same for a new project.
 
@@ -179,7 +181,7 @@ If the project is not yet a git repository, both the **Status** and **Reviews** 
 ```
 .havn/
   prs/
-    <pr-id>.json    # PR state (commit this to share)
+    <pr-id>.json    # PR state (committed by the merge)
   pr-build/         # temporary worktrees (gitignored)
 ```
 

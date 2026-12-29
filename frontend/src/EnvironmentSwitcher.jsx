@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { api } from "./api";
+import { noteBranch } from "./sharedBuild";
 import { useDismiss } from "./a11y";
 
 /** How often the top bar asks which git branch is checked out. */
@@ -30,7 +31,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
 
   useEffect(() => {
     api.getEnvironment()
-      .then((e) => { headRef.current = e?.branch?.server?.head ?? null; setEnv(e); })
+      .then((e) => { headRef.current = e?.branch?.server?.head ?? null; noteBranch(e?.branch); setEnv(e); })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -44,6 +45,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
     } catch {
       return;
     }
+    noteBranch(b);
     const head = b?.server?.head ?? null;
     const moved = headRef.current !== null && head !== headRef.current;
     headRef.current = head;
@@ -63,8 +65,8 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
   }, [onBranchChange]);
 
   useEffect(() => {
-    if (!branchesOn) return undefined;
-    const t = setInterval(checkBranch, BRANCH_POLL_MS);
+    // Heard also before there is a repository: making one is what turns branches on.
+    const t = branchesOn ? setInterval(checkBranch, BRANCH_POLL_MS) : null;
     window.addEventListener("focus", checkBranch);
     window.addEventListener(GIT_CHECKOUT_EVENT, checkBranch);
     return () => {
@@ -229,7 +231,7 @@ export function BranchBadge({ branch, databasePath }) {
   } else if (branch.active) {
     title = `Branch warehouse ${databasePath || branch.warehouse?.path || ""}. Models this branch has not built are read from ${base} (${branch.base?.path || ""}), read-only.`;
   } else if (branch.shared) {
-    title = `This server runs ${name}. It builds into ${databasePath || branch.base?.path || "the database"}, which every branch uses. See Ship.`;
+    title = `This server runs ${name}. It builds into ${databasePath || branch.base?.path || "the database"}, which every branch uses.${branch.starts?.branch ? ` What starts by itself runs ${branch.starts.branch}.` : ""} See Ship.`;
   } else {
     title = `Git branch ${name}: ${branch.reason}.`;
   }
@@ -246,7 +248,7 @@ export function BranchBadge({ branch, databasePath }) {
         <path d="M4 5.3v5.4M12 7.3c0 2.5-2.5 3-6.4 4" />
       </svg>
       <span style={st.branchName}>{name}</span>
-      {pending && <span style={st.pendingText}>switching…</span>}
+      {pending ? <span style={st.pendingText}>switching…</span> : branch.shared && <span style={st.pendingText}>shared tables</span>}
     </div>
   );
 }

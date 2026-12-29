@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { api } from "../api";
+import { afterLook } from "../runCard";
 import { whileSeen } from "../whileSeen";
 
 const LOOK_AGAIN = 60_000;
 
 /** The outcome of the last run and the number of open errors, for the header and the nav rail. */
-export function useRunStatus({ running, runSummary }) {
+export function useRunStatus({ running, runSummary, setRunSummary }) {
   // Run status indicator (header)
   const [recentStatus, setRecentStatus] = useState(null); // "success" | "failed" | null
   // Error-level items in Home's attention queue, shown as the Observe badge.
@@ -39,12 +40,13 @@ export function useRunStatus({ running, runSummary }) {
         if (cancelled) return;
         setAttentionCount((d.attention || []).filter((a) => a.severity === "error").length);
         setSteps(d.steps || null);
+        setRunSummary?.((shown) => afterLook(shown, d.failing));
       })
       .catch(() => {});
     look();
     const stop = whileSeen(look, LOOK_AGAIN);
     return () => { cancelled = true; stop(); };
-  }, [running]);
+  }, [running, setRunSummary]);
 
   return { recentStatus, attentionCount, setAttentionCount, steps };
 }

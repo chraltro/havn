@@ -16,6 +16,7 @@ from typing import Any
 import duckdb
 
 from havn.clock import stamp
+from havn.engine.main_code import home_of
 from havn.engine.parquet_copy import select_copy, stored_types, table_columns, write_copy
 from havn.engine.utils import validate_identifier
 
@@ -196,7 +197,7 @@ def _ensure_meta_db(project_dir: Path) -> duckdb.DuckDBPyConnection:
     finish, GC) and the Rewind API's request threads at the same time. Each
     cursor is its own connection to the one cached database instance.
     """
-    return _meta_conn_for(project_dir).cursor()
+    return _meta_conn_for(home_of(project_dir)).cursor()
 
 
 def _close_meta_db(conn: duckdb.DuckDBPyConnection) -> None:
@@ -391,6 +392,7 @@ def capture_snapshot(
     if config and model_name in config.exclude:
         return False
 
+    project_dir = home_of(project_dir)
     meta_conn = _ensure_meta_db(project_dir)
     try:
         # Compute checksums
@@ -482,6 +484,7 @@ def run_gc(project_dir: Path, config: RewindConfig | None = None) -> int:
     retention_s = config.retention_seconds if config else 7 * 86400
     max_storage_bytes = (config.max_storage * 1_073_741_824) if config and config.max_storage else None
 
+    project_dir = home_of(project_dir)
     meta_conn = _ensure_meta_db(project_dir)
     deleted = 0
 
@@ -582,6 +585,7 @@ def get_runs(
     limit: int = 100,
 ) -> list[RunInfo]:
     """Get recent pipeline runs."""
+    project_dir = home_of(project_dir)
     meta_conn = _ensure_meta_db(project_dir)
     try:
         rows = meta_conn.execute(
@@ -611,6 +615,7 @@ def get_snapshots_for_run(
     run_id: str,
 ) -> list[SnapshotInfo]:
     """Get all snapshots for a specific run."""
+    project_dir = home_of(project_dir)
     meta_conn = _ensure_meta_db(project_dir)
     try:
         rows = meta_conn.execute(
@@ -639,6 +644,7 @@ def get_all_snapshots(
     limit: int = 5000,
 ) -> list[SnapshotInfo]:
     """Get all snapshot metadata (for slider initialization)."""
+    project_dir = home_of(project_dir)
     meta_conn = _ensure_meta_db(project_dir)
     try:
         rows = meta_conn.execute(
@@ -695,6 +701,7 @@ def get_snapshot_sample(
     limit: int = 100,
 ) -> dict:
     """Load a sample from a snapshot parquet file. Returns {columns, rows}."""
+    project_dir = home_of(project_dir)
     meta_conn = _ensure_meta_db(project_dir)
     try:
         row = meta_conn.execute(
@@ -778,6 +785,7 @@ def restore_snapshot(
     Returns:
         {"status": "success"|"error", "message": str, "schema_warning": bool}
     """
+    project_dir = home_of(project_dir)
     meta_conn = _ensure_meta_db(project_dir)
     try:
         snapshot = meta_conn.execute(
@@ -833,14 +841,29 @@ def restore_snapshot(
             from havn.engine.holds import hold
 
             hold(warehouse_conn, [model_name], by=hold_for, reason=f"Restored from run {run_id[:8]}")
+        checks = _check_restored(project_dir, warehouse_conn, model_name)
+        if checks is not None:
+            message += f". Its checks fail: {', '.join(checks)}" if checks else ". Its checks hold"
 
         return {
             "status": "success",
             "message": message,
             "schema_warning": schema_warning,
+            "failed_checks": checks,
         }
     finally:
         _close_meta_db(meta_conn)
+
+
+def _check_restored(project_dir: Path, conn: duckdb.DuckDBPyConnection, model_name: str) -> list[str] | None:
+    """The checks a restored table fails, or None when it has none or they could not be run."""
+    from havn.engine.transform.quality import check_again
+
+    try:
+        return check_again(conn, project_dir, [model_name]).get(model_name)
+    except Exception:
+        logger.warning("The checks of %s could not be run after it was restored", model_name, exc_info=True)
+        return None
 
 
 def get_downstream_models(
@@ -954,6 +977,7 @@ def restore_with_cascade(
         "status": "success",
         "message": restore_result["message"],
         "schema_warning": restore_result["schema_warning"],
+        "failed_checks": restore_result["failed_checks"],
         "cascade_run_id": cascade_run_id,
         "downstream_models": downstream,
         "cascade_results": cascade_results,

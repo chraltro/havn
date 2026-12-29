@@ -450,4 +450,4 @@ def test_versions_do_not_tell_how_large_a_filtered_table_is(env):
 def test_what_is_watched_has_no_figures(env):
     seen = read(env, "viewer", "/api/anomalies/watched")
     assert seen["enabled"] is True and seen["builds_needed"] == 4
-    assert all(set(m) == {"model", "builds", "summed", "not_summed"} for m in seen["models"])
+    assert all(set(m) == {"model", "builds", "checked_at", "summed", "not_summed"} for m in seen["models"])

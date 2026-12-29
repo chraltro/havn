@@ -8,7 +8,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Any, Generator
+from typing import TYPE_CHECKING, Annotated, Any, Generator, Iterator
 
 import duckdb
 from fastapi import Depends, HTTPException, Query, Request
@@ -25,6 +25,9 @@ from havn.engine.transform import (
 )
 from havn.engine.run_origin import asked_by
 from havn.engine.utils import serialize_value
+
+if TYPE_CHECKING:
+    from havn.engine.run_gate import GateTicket
 
 logger = logging.getLogger("havn.server")
 
@@ -123,6 +126,13 @@ def _get_config_cached():
 
 def _get_config():
     return _get_config_cached()
+
+
+def code_that_starts():
+    """The code of what starts by itself: main, when the folder stands on another branch (engine/main_code.py)."""
+    from havn.engine.main_code import code_for
+
+    return code_for(_get_project_dir(), _get_config(), sign_in=_get_auth_enabled())
 
 
 def config_problem() -> str | None:
@@ -294,7 +304,7 @@ from havn.engine.write_queue import WriteQueue, create_read_pool, SharedConnPool
 _backend: WarehouseBackend | None = None
 _write_queue: WriteQueue | None = None
 _read_pool: SharedConnPool | None = None
-_init_lock = threading.Lock()
+_init_lock = threading.RLock()
 # Set by the exit hook: the interpreter is ending, so nothing may reopen the
 # warehouse (and start a new write-queue thread) after it has been closed.
 _exiting = False
@@ -334,6 +344,21 @@ def _get_shared_conn() -> duckdb.DuckDBPyConnection:
     Prefer using ``_get_write_queue()`` or ``_get_read_pool()`` directly.
     """
     return _get_write_queue().conn
+
+
+def warehouse_answers() -> str | None:
+    """None when the warehouse answers, else what is wrong with it."""
+    from havn.engine.write_queue import cursor_for
+
+    try:
+        cur = cursor_for(_get_shared_conn())
+        try:
+            cur.execute("SELECT 1").fetchone()
+        finally:
+            cur.close()
+    except Exception as e:
+        return f"the warehouse does not answer ({type(e).__name__})"
+    return None
 
 
 def log_audit_shared(
@@ -562,7 +587,43 @@ def reset_shared_conn() -> None:
     _join_checkpoint_thread(_THREAD_STOP_TIMEOUT_S)
 
 
-def _shutdown_blocker() -> str | None:
+@contextmanager
+def warehouse_closed(holding: GateTicket, seconds: float = 10.0) -> Iterator[None]:
+    """Nothing in this process has the warehouse open while the block runs. Who asks for it meanwhile waits.
+
+    For one request, which holds the run gate with ``holding``. Pages that ask
+    for something are waited out for ``seconds``; then, or at once when it is
+    work that takes time, :class:`WarehouseBusy` says what is in the way.
+    """
+    until = time.monotonic() + seconds
+    if not _acquire_conn_use_lock(timeout=seconds):
+        raise WarehouseBusy("the warehouse is being tidied up")
+    try:
+        while True:
+            # With this held, nobody gets a new cursor, so what is counted is all there is.
+            _init_lock.acquire()
+            blocker = _shutdown_blocker(1, holding=holding)
+            if blocker is None:
+                break
+            _init_lock.release()
+            if time.monotonic() >= until:
+                raise WarehouseBusy(blocker)
+            time.sleep(0.05)
+        try:
+            _reset_shared_conn_locked()
+            yield
+        finally:
+            _init_lock.release()
+    finally:
+        _conn_use_lock.release()
+    _join_checkpoint_thread(_THREAD_STOP_TIMEOUT_S)
+
+
+class WarehouseBusy(Exception):
+    """Something has the warehouse open. The text says what."""
+
+
+def _shutdown_blocker(own_requests: int = 0, *, holding: GateTicket | None = None) -> str | None:
     """Why the connection must stay open at shutdown, or None.
 
     What blocks a branch switch, plus the users of the connection that hold
@@ -572,7 +633,7 @@ def _shutdown_blocker() -> str | None:
     counts itself as a request in flight; it is not a blocker here, since
     shutdown interrupts it and waits for it.
     """
-    blocker = _switch_blocker(0, exclude_checkpoint=True)
+    blocker = _switch_blocker(own_requests, exclude_checkpoint=True, holding=holding)
     if blocker:
         return blocker
     try:
@@ -714,11 +775,11 @@ def request_finished() -> None:
         _inflight["count"] = max(0, _inflight["count"] - 1)
 
 
-def _switch_blocker(own_requests: int, *, exclude_checkpoint: bool = False) -> str | None:
+def _switch_blocker(own_requests: int, *, exclude_checkpoint: bool = False, holding: GateTicket | None = None) -> str | None:
     """Why the warehouse cannot be switched right now, or None.
 
     ``exclude_checkpoint`` leaves a running background checkpoint out of the
-    requests in flight.
+    requests in flight, and ``holding`` the run gate's ticket of who asks.
     """
     try:
         from havn.server.routes.pipeline import _pipeline_state
@@ -732,8 +793,9 @@ def _switch_blocker(own_requests: int, *, exclude_checkpoint: bool = False) -> s
         # A scheduled run (`havn serve --schedule`) holds the run gate.
         from havn.engine.run_gate import gate_for
 
-        busy = gate_for(_get_project_dir()).busy()
-        if busy is not None:
+        gate = gate_for(_get_project_dir())
+        busy = gate.busy()
+        if busy is not None and gate.holders() != [holding]:
             return f"{', '.join(busy.labels) or 'a run'} is running"
     except Exception:
         pass
@@ -1080,6 +1142,14 @@ def _require_permission(request: Request, permission: str) -> dict:
         if no_python.is_no_python(user) and not no_python.may_change(request.method, request.url.path):
             raise HTTPException(403, no_python.REFUSED)
     return user
+
+
+def _has_permission(request: Request, permission: str) -> bool:
+    """Whether :func:`_require_permission` would let the request through, without noting a refusal."""
+    from havn.engine.auth import has_permission
+
+    user = _require_user(request)
+    return has_permission(user["role"], permission) and not (user.get("agent_session") and permission != "read")
 
 
 def _require_simple_permission(request: Request, permission: str) -> dict:

@@ -286,3 +286,43 @@ def test_a_new_password_ends_the_tokens_and_guessing_is_limited(client):
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {made['token']}"}).status_code == 401
     codes = [client.post("/api/auth/tokens", json={"name": "b", "password": "guess"}).status_code for _ in range(12)]
     assert codes[0] == 403 and codes[-1] == 429
+
+
+def git(project, *args):
+    who = ["-c", "user.name=T", "-c", "user.email=t@example.com"]
+    done = subprocess.run(["git", *who, *args], cwd=project, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def test_a_branch_beside_a_server_builds_apart(project, monkeypatch, request):
+    monkeypatch.delenv("HAVN_TOKEN", raising=False)
+    monkeypatch.setenv("COLUMNS", "200")
+    (project / ".gitignore").write_text(".havn/\n*.duckdb*\n*.log\n", encoding="utf-8")
+    git(project, "init", "-q", "-b", "main")
+    git(project, "add", ".")
+    git(project, "commit", "-q", "-m", "first")
+    assert havn(project, "transform").exit_code == 0
+    from havn.engine import snapshots
+
+    while snapshots._meta_conns:
+        snapshots._meta_conns.popitem()[1].close()
+    request.getfixturevalue("serve")
+    git(project, "checkout", "-q", "-b", "mine")
+    model = project / "transform" / "silver" / "a.sql"
+    model.write_text(model.read_text().replace("1 AS id", "2 AS id"), encoding="utf-8")
+
+    def everybody_reads():
+        return re.search(r"│ +(\d) +│", havn(project, "query", "SELECT id FROM silver.b").output)[1]
+
+    for command in (("branch", "build"), ("branch", "build", "--defer-snapshot", "--force"), ("transform", "--force")):
+        done = havn(project, *command)
+        assert done.exit_code == 0, done.output
+        assert "mine" in done.output
+        assert everybody_reads() == "1", command
+    assert "2 of 2 model(s) built" in havn(project, "branch", "status").output
+    assert "changed" in havn(project, "branch", "diff").output
+
+    said = havn(project, "transform", "--force", "--shared")
+    assert said.exit_code == 0 and "every other branch use too" in said.output
+    assert everybody_reads() == "2"

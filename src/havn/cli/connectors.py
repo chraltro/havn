@@ -14,6 +14,7 @@ from rich.text import Text
 
 from havn.cli import _resolve_project, app, console
 from havn.cli.through_server import through_server
+from havn.clock import took
 
 
 # --- connect ---
@@ -251,7 +252,11 @@ def connect(
     console.print(f"[green]  done[/green]  Generated {result['script_path']}")
     console.print(f"[green]  done[/green]  Added connection '{result['connection_name']}' to project.yml")
     if result.get("schedule"):
-        console.print(f"[green]  done[/green]  Scheduled sync: {result['schedule']}")
+        from havn.cli import _load_config
+        from havn.engine.starts import zone_text
+
+        zone = zone_text(_load_config(project_dir).scheduler.timezone)
+        console.print(f"[green]  done[/green]  Scheduled sync: {result['schedule']} ({zone}). `havn schedule` lists it.")
     console.print()
     console.print(f"  Tables to sync: {', '.join(result.get('tables', []))}")
     console.print()
@@ -340,7 +345,7 @@ def connectors_sync(
         console.print(f"[red]Sync failed: {result.get('error')}[/red]")
         raise typer.Exit(1)
 
-    console.print(f"[green]Sync completed ({result.get('duration_ms', 0)}ms)[/green]")
+    console.print(f"[green]Sync completed ({took(result.get('duration_ms', 0))})[/green]")
 
 
 @connectors_app.command("remove")

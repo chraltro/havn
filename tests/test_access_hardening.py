@@ -416,7 +416,7 @@ def test_only_an_administrator_sets_where_alerts_go_and_nobody_reads_the_address
     for who in ("admin", "editor", "viewer"):
         answer = env[who].get("/api/alerts/settings")
         assert "verysecret" not in answer.text
-        assert answer.json()["told"] == ["slack"] and answer.json()["addresses"] == {"slack": "hooks.slack.com", "webhook": None}
+        assert answer.json()["told"] == ["slack"] and answer.json()["addresses"] == {"slack": "hooks.slack.com", "webhook": None, "heartbeat": None}
         assert answer.json()["on_success"] is False
 
     for bad in ("file:///etc/passwd", "hooks.slack.com", "https://", "https://a.b/\nX=1"):

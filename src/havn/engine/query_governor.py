@@ -14,6 +14,12 @@ import duckdb
 logger = logging.getLogger("havn.engine.query_governor")
 
 
+#: Status codes for a query that did not get to its end. Never 408: a browser that gets it on an open
+#: connection sends the request once more by itself, and a stopped query starts again.
+STOPPED = 409
+TOO_LONG = 422
+
+
 class QueryTimeoutError(Exception):
     """Raised when a query exceeds its time limit."""
     pass

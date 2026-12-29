@@ -104,13 +104,15 @@ def run_stream(
     conn=None,
     sleep: Callable[[float], None] = time.sleep,
     user: dict | None = None,
+    home: Path | None = None,
 ) -> StreamResult:
     """Run stream ``name`` from ``config`` and return its result.
 
     Opens (and closes) its own warehouse connection unless ``conn`` is
     given. ``trigger`` is ``"manual"``, ``"scheduled"`` or ``"ui"`` and
     labels the Rewind run and the ``job_runs`` row. ``user`` runs the
-    scripts governed for that user. Raises :class:`StreamNotFound` for an
+    scripts governed for that user. ``home`` is the project when
+    ``project_dir`` is the main branch checked out beside it. Raises :class:`StreamNotFound` for an
     unknown stream; every other failure is reported in the result, never
     raised.
 
@@ -145,7 +147,7 @@ def run_stream(
     if own_conn:
         from havn.engine.database import open_warehouse
 
-        conn = open_warehouse(config, project_dir)
+        conn = open_warehouse(config, home or project_dir)
 
     try:
         if own_conn and (project_dir / "macros").is_dir():

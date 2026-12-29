@@ -169,11 +169,15 @@ def instrument_run(
     if not pipeline_run_id or active_run(pipeline_run_id) is not None:
         yield active_run(pipeline_run_id)
         return
-    from havn.engine.run_origin import note_run, within
+    from havn.engine.run_origin import note_run, note_time, within
 
     note_run(conn, pipeline_run_id, kind, name, trigger)
+    began = time.perf_counter()
     with within(pipeline_run_id), _instrumented(conn, project_dir, pipeline_run_id, kind, name, attributes) as state:
-        yield state
+        try:
+            yield state
+        finally:
+            note_time(conn, pipeline_run_id, int((time.perf_counter() - began) * 1000))
 
 
 @contextmanager

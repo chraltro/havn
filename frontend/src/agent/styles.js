@@ -170,6 +170,7 @@ export const st = {
     marginBottom: "2px",
   },
   userText: {
+    whiteSpace: "pre-wrap",
     color: "var(--havn-accent)",
     fontWeight: 500,
     wordBreak: "break-word",

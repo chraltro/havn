@@ -8,6 +8,8 @@ import re
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
+import duckdb
+
 logger = logging.getLogger("havn.engine.explain")
 
 
@@ -20,6 +22,7 @@ class PlanNode:
     estimated_rows: int | None = None
     actual_rows: int | None = None
     actual_time_ms: float | None = None
+    rows_read: int | None = None
     extra_info: dict = field(default_factory=dict)
     children: list[PlanNode] = field(default_factory=list)
 
@@ -45,7 +48,9 @@ def _parse_json_node(node: dict, *, is_analyze: bool = False) -> PlanNode:
     # Actual rows / timing (EXPLAIN ANALYZE)
     actual_rows: int | None = None
     actual_time_ms: float | None = None
+    rows_read: int | None = None
     if is_analyze:
+        rows_read = node.get("operator_rows_scanned") or None
         cardinality = node.get("operator_cardinality")
         if cardinality is not None:
             try:
@@ -70,6 +75,7 @@ def _parse_json_node(node: dict, *, is_analyze: bool = False) -> PlanNode:
         estimated_rows=estimated_rows,
         actual_rows=actual_rows,
         actual_time_ms=actual_time_ms,
+        rows_read=rows_read,
         extra_info=extra,
         children=children,
     )
@@ -310,6 +316,23 @@ def explain_query(conn, sql: str, params: dict | None = None) -> tuple[PlanNode,
     return plan, raw_text
 
 
+def _text_lines(node: PlanNode, depth: int = 0) -> list[str]:
+    said = [node.operator, *([node.table] if node.table else [])]
+    if node.actual_rows is not None:
+        said.append(f"{node.actual_rows:,} rows")
+    if node.rows_read:
+        said.append(f"{node.rows_read:,} read")
+    if node.actual_time_ms is not None:
+        said.append(f"{node.actual_time_ms} ms")
+    pad = "  " * depth
+    lines = [pad + "  ".join(said)]
+    for key, value in node.extra_info.items():
+        lines.append(f"{pad}    {key}: {', '.join(map(str, value)) if isinstance(value, list) else value}")
+    for child in node.children:
+        lines += _text_lines(child, depth + 1)
+    return lines
+
+
 def explain_analyze_query(conn, sql: str, params: dict | None = None, *, guard=None) -> tuple[PlanNode, str]:
     """Run EXPLAIN ANALYZE on a query and return (structured plan, raw text).
 
@@ -330,19 +353,10 @@ def explain_analyze_query(conn, sql: str, params: dict | None = None, *, guard=N
 
         plan = _parse_json_plan(raw_json, is_analyze=True)
 
-        # Get text format for raw display
-        try:
-            with run(conn):
-                conn.execute("PRAGMA enable_profiling='query_tree'")
-                result2 = conn.execute(f"EXPLAIN ANALYZE {sql}", params)
-                rows2 = result2.fetchall()
-            raw_text = "\n".join(
-                str(r[1]) if len(r) > 1 else str(r[0]) for r in rows2
-            )
-        except Exception:
-            raw_text = raw_json
-
-        return plan, raw_text
+        # As text from the same run: DuckDB's own drawing would need the query run once more.
+        return plan, "\n".join(_text_lines(plan))
+    except duckdb.InterruptException:
+        raise
     except Exception:
         logger.debug(
             "JSON EXPLAIN ANALYZE failed, falling back to text", exc_info=True
@@ -374,6 +388,8 @@ def plan_to_dict(node: PlanNode) -> dict:
         d["actual_rows"] = node.actual_rows
     if node.actual_time_ms is not None:
         d["actual_time_ms"] = node.actual_time_ms
+    if node.rows_read is not None:
+        d["rows_read"] = node.rows_read
     if node.extra_info:
         d["extra_info"] = node.extra_info
     if node.children:

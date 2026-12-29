@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Optional
 
@@ -10,9 +12,9 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import _load_config, _resolve_project, _say_where_it_builds, _warehouse_exists, app, console
 from havn.cli.through_server import in_server, through_server
-from havn.clock import said
+from havn.clock import said, took
 from havn.console import plain
 
 if TYPE_CHECKING:
@@ -71,6 +73,7 @@ def run(
         script_type = "export"
     else:
         script_type = "script"
+    _say_where_it_builds(config)
     console.print(f"[bold]Running {script_type}:[/bold]")
 
     conn = open_warehouse(config, project_dir)
@@ -125,6 +128,7 @@ def ingest(
         raise typer.Exit(1)
 
     _require_scripts(ingest_dir, "ingest", targets)
+    _say_where_it_builds(config)
     console.print("[bold]Ingest:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:
@@ -159,6 +163,7 @@ def export(
         raise typer.Exit(1)
 
     _require_scripts(export_dir, "export", targets)
+    _say_where_it_builds(config)
     console.print("[bold]Export:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:
@@ -198,6 +203,7 @@ def seed(
         return
 
     env_label = f" [dim](env={config.active_environment})[/dim]" if config.active_environment else ""
+    _say_where_it_builds(config)
     console.print(f"[bold]Loading seeds{env_label}:[/bold]")
 
     conn = open_warehouse(config, project_dir)
@@ -408,6 +414,7 @@ def transform(
     defer: Annotated[Optional[bool], typer.Option("--defer/--no-defer", help="Read models this warehouse has not built from the environment's defer target (default: on when one is configured)")] = None,
     defer_snapshot: Annotated[bool, typer.Option("--defer-snapshot", help="Defer to a consistent copy of the target, for when it is locked by a running job")] = False,
     unit_tests: Annotated[Optional[bool], typer.Option("--unit-tests/--no-unit-tests", help="Run the models' unit tests first, and hold back a model whose test fails (default: quality.unit_tests_before_build)")] = None,
+    shared: Annotated[bool, typer.Option("--shared", help="On a branch beside a server with sign-in: build into the tables everybody reads")] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Print the resolved selection and which selector matched what")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -473,11 +480,14 @@ def transform(
     config = _load_config(project_dir, env)
     transform_dir = project_dir / "transform"
 
-    from havn.engine.branches import numbers_from, shared_sentence
+    if in_server() and not shared and not env:
+        # Others read the tables of a server with sign-in, and this branch is not reviewed.
+        from havn.engine.branches import on_its_own
+        from havn.server.deps import _get_auth_enabled
 
-    said = shared_sentence(numbers_from(config), config.database.path)
-    if said:
-        console.print(f"[yellow]{escape(said)}[/yellow]")
+        if _get_auth_enabled():
+            config = on_its_own(config, unless_said=True)
+    _say_where_it_builds(config)
 
     from havn.engine.defer import DeferError, resolve_defer
 
@@ -709,6 +719,7 @@ def stream(
         raise typer.Exit(1)
 
     stream_config = config.streams[name]
+    _say_where_it_builds(config)
     console.print(f"[bold]Stream: {name}[/bold]")
     if stream_config.description:
         console.print(f"  {stream_config.description}")
@@ -761,7 +772,7 @@ def _print_stream_event(event: str, data: dict) -> None:
                 console.print(f"  [red]fail[/red]  {label}: {escape(str(data.get('error')))}")
             else:
                 console.print(f"  [green]done[/green]  {label} "
-                              f"({data.get('row_count', 0):,} rows, {data.get('duration_ms', 0)}ms)")
+                              f"({data.get('row_count', 0):,} rows, {took(data.get('duration_ms', 0))})")
     elif event == "finished":
         if data["ok"]:
             console.print(f"[green]Stream completed successfully in {data['duration_s']}s.[/green]")
@@ -867,31 +878,28 @@ def watch(
 
 @app.command()
 def schedule(
-    history: Annotated[bool, typer.Option("--history", help="Show recorded schedule fires (runs, skips, missed fires) instead of starting the scheduler")] = False,
+    action: Annotated[Optional[str], typer.Argument(metavar="[start]", help="`start` starts a scheduler here. Without it, the list is shown and nothing is started")] = None,
+    history: Annotated[bool, typer.Option("--history", help="Show what the scheduler has started (runs, skips, missed runs) instead of what is planned")] = False,
     name: Annotated[Optional[str], typer.Option("--name", "-n", help="With --history: only this stream or job")] = None,
     status: Annotated[Optional[str], typer.Option("--status", help="With --history: only this status (success, failed, skipped_overlap, missed, ...)")] = None,
     limit: Annotated[int, typer.Option("--limit", help="With --history: number of rows")] = 30,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use (e.g. dev, prod)")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
-    """Show scheduled streams, jobs and reports and start the scheduler.
+    """Show what starts by itself, or start the scheduler with `havn schedule start`.
 
+    The list has the streams, jobs and reports with a schedule, when each
+    is next, and whether a scheduler is running. `havn schedule start` runs
+    them from this terminal, for a project without `havn serve --schedule`.
     Scheduled runs build the environment's warehouse, as `havn stream
     --env` does (default: the active environment, see `havn env use`).
-    With --history, list what the scheduler recorded instead: one row per
-    fire, with how late it started and how it ended.
+    With --history, one row for each time something was due, with how late
+    it started and how it ended.
     """
-    from havn.engine.scheduler import (
-        SchedulerConfigError,
-        SchedulerThread,
-        collect_schedules,
-        format_in_zone,
-        next_run,
-        report_schedules,
-    )
-
     project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    if action not in (None, "start"):
+        console.print(f"[red]Unknown word '{escape(action)}'.[/red] Use `havn schedule` to look, or `havn schedule start`.")
+        raise typer.Exit(2)
     if history:
         from havn.engine.schedule_history import STATUSES
 
@@ -900,66 +908,144 @@ def schedule(
             console.print(f"[dim]Statuses: {', '.join(STATUSES)}[/dim]")
             raise typer.Exit(1)
         _print_schedule_history(project_dir=project_dir, env=env, name=name, status=status, limit=limit)
-        return
+    elif action == "start":
+        _start_scheduler(project_dir, env)
+    elif _started_by_a_service() and not _scheduler_or_server_runs(project_dir, env):
+        console.print("[yellow]`havn schedule` without `start` only shows the list. It was started by a service, so the scheduler "
+                      "starts as before. Change the service to `havn schedule start`.[/yellow]")
+        _start_scheduler(project_dir, env)
+    else:
+        _print_schedule(project_dir=project_dir, env=env)
 
-    # Streams in project.yml and orchestration/*.yml jobs. A project that
-    # schedules only jobs used to be told it had nothing scheduled.
-    specs, errors, warnings = collect_schedules(project_dir, config)
-    for w in warnings:
-        console.print(f"[yellow]Warning:[/yellow] {w}")
-    if errors:
-        console.print("[red]The scheduler cannot start:[/red]")
-        for e in errors:
-            console.print(f"  [red]-[/red] {e}")
-        raise typer.Exit(1)
 
-    streams = [s for s in specs if s.kind == "stream"]
-    jobs = [s for s in specs if s.kind == "job"]
-    reports = []
-    if _warehouse_exists(config, project_dir):
-        from havn.engine.database import open_warehouse
+def _starts(project_dir: Path, config) -> dict:
+    """What starts by itself, from the server when it is the one running this command."""
+    from havn.cli.through_server import in_server
+    from havn.engine.database import open_warehouse
+    from havn.engine.starts import everything_that_starts
 
-        try:
-            conn = open_warehouse(config, project_dir, read_only=True)
-            try:
-                reports = report_schedules(conn, config)
-            finally:
-                conn.close()
-        except Exception as e:
-            console.print(f"[yellow]Warning:[/yellow] could not read the scheduled reports: {escape(str(e))}")
-    if not streams and not jobs and not reports:
+    conn = open_warehouse(config, project_dir, read_only=True) if _warehouse_exists(config, project_dir) else None
+    try:
+        if in_server():
+            from havn.server.routes.pipeline import all_starts
+
+            return all_starts(conn, reports=True, always_next=True)
+        return everything_that_starts(project_dir, config, conn, always_next=True)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _next_text(entry: dict) -> str:
+    """When something is next due, on the clock of its schedule."""
+    import datetime as _dt
+
+    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
+
+    if entry["problem"] and not entry["next_run"]:
+        return "[red]never[/red]"
+    if entry.get("paused"):
+        return "[dim]paused[/dim]"
+    if not entry["next_run"]:
+        return "-"
+    at = _dt.datetime.fromisoformat(entry["next_run"])
+    try:
+        at = at.astimezone(load_zone((entry["timezone"] or "").removeprefix("server time, ") or None))
+    except ScheduleTimezoneError:
+        at = at.astimezone()
+    return at.strftime("%Y-%m-%d %H:%M")
+
+
+@through_server()
+def _started_by_a_service() -> bool:
+    """True under systemd, or as a container's own command, with nobody at a terminal."""
+    if any(s is not None and s.isatty() for s in (sys.stdin, sys.stdout)):
+        return False
+    return os.getpid() == 1 or os.getppid() == 1 or bool(os.environ.get("INVOCATION_ID"))
+
+
+def _scheduler_or_server_runs(project_dir: Path, env: str | None) -> bool:
+    from havn.cli.through_server import served_by
+
+    return served_by(project_dir, env) is not None or bool(_starts(project_dir, _load_config(project_dir, env))["scheduler_runs"])
+
+
+def _print_schedule(*, project_dir: Path, env: str | None) -> None:
+    """`havn schedule`: what starts by itself, and nothing started."""
+    from havn.engine.scheduler import collect_schedules
+
+    config = _load_config(project_dir, env)
+    _, errors, _ = collect_schedules(project_dir, config)
+    found = _starts(project_dir, config)
+    entries = found["starts"]
+    if entries:
+        zones = {e["timezone"] for e in entries if e["timezone"]}
+        one_zone = zones.pop() if len(zones) == 1 else None
+        table = Table(title="Starts by itself" + (f", time zone {one_zone}" if one_zone else ""))
+        rules = console.room >= 100 or any(e["catchup"] or e["overlap"] not in (None, "skip") for e in entries)
+        for heading in ("Name", "Kind", "When", *(() if one_zone else ("Time zone",)), "Next", *(("Overlap",) if rules else ()), "Last run"):
+            table.add_column(heading, style="bold" if heading == "Name" else "")
+        for e in entries:
+            last = str(e["last_run"] or "")[5:16].replace("T", " ")
+            table.add_row(e["name"], e["kind"], ", ".join(e["when"]), *(() if one_zone else (e["timezone"] or "-",)), _next_text(e),
+                          *(((e["overlap"] or "-") + (", catchup" if e["catchup"] else ""),) if rules else ()), f"{last} {e['last_status'] or ''}".strip() or "-")
+        console.print(table)
+        for e in entries:
+            if e["problem"]:
+                console.print(f"[red]{escape(e['name'])}:[/red] {escape(e['problem'])}")
+    else:
         console.print("[yellow]No scheduled streams or jobs found[/yellow]")
         console.print("Add a schedule to a stream in project.yml:")
         console.print('  schedule: "0 6 * * *"  # 6am daily')
         console.print("or to a job in orchestration/<name>.yml:")
         console.print('  schedules: ["0 6 * * *"]')
-        return
+    if errors:
+        console.print("[red]The scheduler cannot start:[/red]")
+        for problem in errors:
+            console.print(f"  [red]-[/red] {escape(problem)}")
+        raise typer.Exit(1)
+    if entries and found["scheduler_runs"]:
+        console.print("A scheduler is running. [dim]havn schedule --history[/dim] shows what it has done.")
+    elif entries:
+        console.print("[yellow]No scheduler is running, so none of these start now.[/yellow] "
+                      "Start one with `havn serve --schedule`, or `havn schedule start` without a server.")
 
-    for title, label, group in (("Scheduled Streams", "Stream", streams), ("Scheduled Jobs", "Job", jobs),
-                                ("Scheduled Reports", "Report", reports)):
-        if not group:
-            continue
-        table = Table(title=title)
-        table.add_column(label, style="bold")
-        table.add_column("Schedule")
-        table.add_column("Next run")
-        table.add_column("Overlap")
-        table.add_column("Description")
-        for spec in group:
-            nxt = next_run(spec)
-            if nxt is None and spec.interval_expressions:
-                nxt_text = "interval, counted from the last run"
-            else:
-                nxt_text = format_in_zone(nxt, spec.timezone)
-            overlap = spec.overlap + (", catchup" if spec.catchup else "")
-            table.add_row(spec.name, ", ".join(spec.expressions), nxt_text, overlap, spec.description)
-        console.print(table)
-        console.print()
+
+def _start_scheduler(project_dir: Path, env: str | None) -> None:
+    """`havn schedule start`: run what is due from this terminal until it is stopped."""
+    from havn.cli.through_server import served_by
+    from havn.engine import heartbeat
+    from havn.engine.scheduler import SchedulerConfigError, SchedulerThread, collect_schedules, report_schedules
+
+    config = _load_config(project_dir, env)
+    if served_by(project_dir, env) is not None:
+        console.print("[red]havn serve has this project open, and only one process can write to the warehouse.[/red]")
+        console.print("Its own scheduler starts with `havn serve --schedule`. `havn schedule` shows whether one is running.")
+        raise typer.Exit(1)
+    specs, errors, warnings = collect_schedules(project_dir, config)
+    for w in warnings:
+        console.print(f"[yellow]Warning:[/yellow] {escape(w)}")
+    if errors:
+        console.print("[red]The scheduler cannot start:[/red]")
+        for e in errors:
+            console.print(f"  [red]-[/red] {escape(e)}")
+        raise typer.Exit(1)
+    if not specs and _warehouse_exists(config, project_dir):
+        from havn.engine.database import open_warehouse
+
+        conn = open_warehouse(config, project_dir, read_only=True)
+        try:
+            specs = report_schedules(conn, config)
+        finally:
+            conn.close()
+    if not specs:
+        _print_schedule(project_dir=project_dir, env=env)
+        return
 
     workers = config.scheduler.max_concurrent
     env_label = f", env={config.active_environment}" if config.active_environment else ""
     console.print(
-        f"[bold]Starting scheduler...[/bold] (at most {workers} run{'s' if workers != 1 else ''} "
+        f"[bold]Starting scheduler...[/bold] ({len(specs)} schedule{'s' if len(specs) != 1 else ''}, at most {workers} run{'s' if workers != 1 else ''} "
         f"at a time{env_label}; Ctrl+C to stop)"
     )
     # Re-read on every tick with the same environment, as `havn stream
@@ -971,6 +1057,8 @@ def schedule(
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
 
+    heartbeat.start(lambda: _load_config(project_dir, env),
+                    lambda: None if scheduler.is_alive() else "the scheduler has stopped")
     try:
         scheduler.join()
     except KeyboardInterrupt:

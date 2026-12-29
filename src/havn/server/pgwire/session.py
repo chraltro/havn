@@ -26,6 +26,7 @@ import duckdb
 
 from havn.engine.audit import query_text
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity
+from havn.engine.query_governor import STOPPED, TOO_LONG
 from havn.server.pgwire import catalog as cat
 from havn.server.pgwire import pgtypes
 from havn.server.pgwire.statements import (
@@ -234,7 +235,7 @@ def error_for(e: Exception) -> PgError:
         text = str(e)
         if e.status_code == 403:
             return PgError("42501", text)
-        if e.status_code == 408:
+        if e.status_code in (STOPPED, TOO_LONG):
             return PgError("57014", "canceling statement due to user request" if text == "Query was cancelled"
                            else text)
         for prefix, state in _ERROR_STATES:

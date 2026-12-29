@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -13,6 +15,9 @@ from havn.server.deps import _get_db_path, _get_project_dir, _require_permission
 logger = logging.getLogger("havn.server")
 
 router = APIRouter()
+
+#: What the run, the alert and the line in the log are called.
+RESTORE = "restore"
 
 
 def _validate_backup_path(path_str: str, project_dir: Path) -> Path:
@@ -150,27 +155,110 @@ def verify_backup_endpoint(request: Request, path: str) -> dict:
 
 @router.post("/api/backup/restore")
 def restore_backup_endpoint(request: Request, req: RestoreRequest) -> dict:
-    """Restore the warehouse from a backup."""
-    _require_permission(request, "write")
+    """Go back to a backup while the server runs. Administrators.
 
-    from havn.engine.backup import BackupError, restore_backup
-    from havn.server.deps import reset_shared_conn
+    The tables become what they were. Who may sign in, the masks and what
+    people made since stay as they are (:mod:`havn.engine.put_back`). The
+    warehouse as it is now is backed up first and named in ``kept``. Refused
+    while something runs. Everybody is told: on every page, in the list of
+    runs, in the audit log and on the project's alert channels.
+    """
+    user = _require_permission(request, "manage_users")
+    if user.get("agent"):
+        raise HTTPException(403, "An administrator does this")
+    from havn.engine.backup import BackupError
+    from havn.engine.put_back import put_back
+    from havn.engine.run_gate import GateBusy, gate_for
+    from havn.server import nightly_backup
+    from havn.server.deps import WarehouseBusy, warehouse_closed
 
-    project_dir = _get_project_dir()
-    db_path = _get_db_path()
+    if not nightly_backup.supported():
+        raise HTTPException(400, "Backups are only supported on the 'duckdb' backend")
+    project_dir, db_path = _get_project_dir(), _get_db_path()
     safe_path = _validate_backup_path(req.backup_path, project_dir)
-
-    # Reset connections before restore
-    reset_shared_conn()
-
+    if safe_path == db_path.resolve():
+        raise HTTPException(400, "That is the warehouse itself, not a backup of it")
+    if not safe_path.exists():
+        raise HTTPException(404, f"There is no backup at {req.backup_path}")
+    problem = nightly_backup.room_problem(project_dir, db_path) if db_path.exists() else None
+    if problem:
+        raise HTTPException(400, f"{problem} The warehouse as it is now is kept first.")
+    ticket = gate_for(project_dir).try_exclusive("going back to a backup")
+    if isinstance(ticket, GateBusy):
+        raise HTTPException(409, f"Wait until it is finished: {', '.join(ticket.labels) or 'a run'}")
     try:
-        result = restore_backup(
-            project_dir, db_path, safe_path,
-            verify=req.verify,
-        )
-        return result
+        began = time.perf_counter()
+        with warehouse_closed(ticket):
+            done = put_back(project_dir, db_path, safe_path, note=f"before going back to {_when(safe_path) or safe_path.name}")
+    except WarehouseBusy as e:
+        raise HTTPException(409, f"Wait until it is finished: {e}") from e
     except BackupError as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, str(e)) from e
+    finally:
+        ticket.release()
+    took = int((time.perf_counter() - began) * 1000)
+    told = _tell(user["username"], safe_path, took, request.client.host if request.client else None)
+    logger.info("%s went back to the backup %s", user["username"], safe_path.name)
+    return {**done, "kept": _public_entry(done["kept"]) if done["kept"] else None, **told}
+
+
+def _tell(username: str, backup: Path, took: int, ip: str | None) -> dict:
+    """Say everywhere that the tables went back in time."""
+    from havn.engine.alerts import Alert, delivery, send_alert
+    from havn.engine.database import log_run
+    from havn.engine.run_origin import started
+    from havn.server.deps import _get_config, _get_shared_conn, cursor_for, log_audit_shared
+
+    taken = _when(backup)
+    log_audit_shared(user=username, action="backup_restore", resource=backup.name,
+                     detail=f"taken {taken}" if taken else None, ip_address=ip)
+    message = f"{username} went back to the backup {backup.name}" + (f", taken {taken}" if taken else "") + ". Every table is as it was then."
+    cur = cursor_for(_get_shared_conn())
+    try:
+        with started(by=username, name="Back to a backup"):
+            log_run(cur, RESTORE, backup.name, "success", took, None, None, message)
+        sent = send_alert(Alert(RESTORE, backup.name, message), delivery(_get_config().alerts), cur)
+    finally:
+        cur.close()
+    return {"taken": taken, "alerted": [r["channel"] for r in sent if r["status"] == "sent"]}
+
+
+def _when(backup: Path) -> str | None:
+    """When it was taken, as people write it."""
+    return (_taken(backup) or "").replace("T", " ")[:16] or None
+
+
+def _taken(backup: Path) -> str | None:
+    from havn.engine.backup import list_backups
+
+    return next((e["timestamp"] for e in list_backups(_get_project_dir()) if Path(e["path"]).name == backup.name), None)
+
+
+@router.get("/api/backup/restored")
+def last_restore(request: Request) -> dict:
+    """The last time somebody went back to a backup, within three days: ``{at, by, backup, taken}``, or all None."""
+    user = _require_permission(request, "read")
+    return went_back(agent=bool(user.get("agent"))) or {"at": None, "by": None, "backup": None, "taken": None}
+
+
+def went_back(*, agent: bool = False) -> dict | None:
+    from havn.clock import stamp
+    from havn.server.deps import _get_backend, _get_read_pool
+
+    if not _get_backend().exists():
+        return None
+    with _get_read_pool().connection() as cur:
+        try:
+            row = cur.execute(
+                "SELECT l.started_at, r.started_by, l.target FROM _havn.run_log l LEFT JOIN _havn.runs r ON r.id = l.pipeline_run_id "
+                "WHERE l.run_type = ? AND l.started_at > now() - INTERVAL 3 DAY ORDER BY l.started_at DESC LIMIT 1", [RESTORE],
+            ).fetchone()
+        except duckdb.Error:
+            return None
+    if row is None:
+        return None
+    taken = _taken(Path(row[2]))
+    return {"at": stamp(row[0]), "by": None if agent else row[1], "backup": row[2], "taken": stamp(taken) if taken else None}
 
 
 @router.post("/api/backup/cleanup")

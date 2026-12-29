@@ -3,7 +3,7 @@ import { api } from "../api";
 import { parseSelector, buildSelector } from "./targetSelectors";
 import { s } from "./styles";
 
-const CHANNEL = { slack: "Slack", webhook: "the webhook", log: "the server's log" };
+const CHANNEL = { slack: "Slack", webhook: "the webhook", email: "e-mail", log: "the server's log" };
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] || "");
 
 /** The channels as one reads them: "Slack and the webhook". */
@@ -18,7 +18,7 @@ export function NobodyIsTold({ children }) {
   );
 }
 
-/** The targets as chips, and a box to type more in. `resolve` "none" is what the form saves for a new job. */
+/** The targets as chips, and above them a box to type more in, which stays where it is when they come and go. `resolve` "none" is what the form saves for a new job. */
 export function TargetsBox({ targets, onChange, onPick }) {
   const [text, setText] = useState("");
   const [names, setNames] = useState([]);
@@ -75,7 +75,7 @@ export function TargetsBox({ targets, onChange, onPick }) {
           ref={input}
           list="havn-job-targets"
           aria-label="Add a target"
-          style={{ flex: "1 1 220px", minWidth: 0, border: "none", outline: "none", background: "transparent", color: "var(--havn-text)", font: "12px var(--havn-font-mono)" }}
+          style={{ order: -1, flex: "1 1 100%", minWidth: 0, border: "none", outline: "none", background: "transparent", color: "var(--havn-text)", font: "12px var(--havn-font-mono)" }}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -153,7 +153,7 @@ export function TimeZoneField({ value, projectZone, onChange }) {
 
 /** Who is told when the job ends. `alerts` is what Settings, Alerts has; [] in `notify` follows it. */
 export function WhoIsTold({ notify, alerts, onChange }) {
-  const set = alerts ? ["slack", "webhook"].filter((c) => alerts.addresses?.[c]) : [];
+  const set = alerts ? [...["slack", "webhook"].filter((c) => alerts.addresses?.[c]), ...(alerts.mail_ready && alerts.email_count ? ["email"] : [])] : [];
   const now = notify.join(",");
   const choices = [
     ["", alerts?.told?.length ? `As in Settings: ${channelNames(alerts.told)}` : "As in Settings"],

@@ -853,6 +853,13 @@ def test_api_runs_unit_tests(client):
     assert body["results"][0]["status"] == "pass"
 
 
+def test_api_gives_a_test_to_fill_in(client):
+    body = client.get("/api/unit-tests/example?model=silver.customers").json()
+    assert body["path"] == "tests/unit/customers.yml"
+    assert "model: silver.customers" in body["content"] and "bronze.orders:" in body["content"]
+    assert client.get("/api/unit-tests/example?model=silver.nope").status_code == 404
+
+
 def test_api_run_respects_model_filter(client):
     resp = client.post("/api/unit-tests/run", json={"model": "silver.nope"})
     assert resp.status_code == 200

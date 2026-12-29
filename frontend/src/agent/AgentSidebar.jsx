@@ -105,7 +105,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
       ...s,
       messages: [
         ...s.messages.map((m) => (m.prId === prId ? { ...m, prId: null } : m)),
-        { role: "system", content: `Posted on the change, ${kept.length} ${kept.length === 1 ? "comment" : "comments"}`, ts: timestamp() },
+        { role: "system", content: `Posted on the pull request, ${kept.length} ${kept.length === 1 ? "comment" : "comments"}`, ts: timestamp() },
       ],
     }));
     window.dispatchEvent(new CustomEvent("havn-change-updated", { detail: { prId } }));

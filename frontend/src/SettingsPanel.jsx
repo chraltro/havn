@@ -12,6 +12,7 @@ import PasswordSection from "./PasswordSection";
 import TokensSection from "./TokensSection";
 import { settingsFor } from "./settingsSections";
 import WideTable from "./WideTable";
+import { EmailAlerts, MailServer, NotStarted, Watcher } from "./AlertWays";
 import AccessLog from "./AccessLog";
 import { useCan, useMe, useSignInOn } from "./AuthContext";
 import { copyText } from "./clipboard";
@@ -540,7 +541,7 @@ function AlertsSection() {
     }
   }
 
-  const channel = { maySave, onSaved: setSettings, onTold: setTestResult };
+  const channel = { sec, maySave, onSaved: setSettings, onTold: setTestResult };
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Alerts</h3>
@@ -554,6 +555,7 @@ function AlertsSection() {
         <AlertChannel channel="slack" label="Slack webhook URL" placeholder="https://hooks.slack.com/services/..." saved={settings?.addresses?.slack} {...channel} />
         <AlertChannel channel="webhook" label="Generic webhook URL" placeholder="https://example.com/webhook" saved={settings?.addresses?.webhook} {...channel} />
       </div>
+      {settings && <EmailAlerts settings={settings} {...channel} />}
       {!maySave && <p style={sec.desc}>An administrator saves the addresses and what is sent.</p>}
 
       {settings && (
@@ -567,6 +569,9 @@ function AlertsSection() {
           ))}
         </fieldset>
       )}
+      {settings && <NotStarted settings={settings} {...channel} />}
+      {settings?.mail && <MailServer settings={settings} {...channel} />}
+      {settings && <Watcher settings={settings} {...channel} />}
 
       {testResult && (
         <div role={testResult.success ? "status" : "alert"} style={{
@@ -866,7 +871,7 @@ const PARTS = {
   secrets: ({ showConfirm }) => <SecretsSection showConfirm={showConfirm} />,
   alerts: () => <AlertsSection />,
   scheduler: () => <SchedulerSection />,
-  backups: () => <BackupsSection sec={sec} />,
+  backups: ({ showConfirm }) => <BackupsSection sec={sec} showConfirm={showConfirm} />,
   lint: ({ showConfirm }) => <LintConfigSection showConfirm={showConfirm} />,
   resources: () => <ResourcesSection />,
   currency: () => <CurrencySection />,

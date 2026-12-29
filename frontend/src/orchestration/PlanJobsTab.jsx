@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
+import { many } from "../plural";
+import { mayBuildHere } from "../sharedBuild";
 import { isValidSchedule, scheduleProblem } from "./cron";
 import { s } from "./styles";
 import { JobFormRow, JobTableRow } from "./JobRows";
@@ -31,7 +33,13 @@ const EMPTY_FORM = {
   unit_tests: null,       // null: as the project says, on unless turned off
 };
 
-export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
+/** "3 jobs and 1 stream". */
+function counted(list) {
+  const streams = list.filter((j) => j.kind === "stream").length;
+  return many(list.length - streams, "job") + (streams ? ` and ${many(streams, "stream")}` : "");
+}
+
+export function PlanJobsTab({ onSwitchToResults, onOpenFile, showConfirm }) {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -52,7 +60,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.listJobs();
+      const data = await api.listJobs({ streams: true });
       setJobs(Array.isArray(data) ? data : []);
       setUnread(false);
     } catch (e) {
@@ -92,7 +100,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
       tags: Array.isArray(job.tags) ? [...job.tags] : [],
       enabled: job.enabled !== false,
       retry: job.retry ?? "",
-      retry_delay: job.retry_delay || 10,
+      retry_delay: job.retry_delay ?? 10,
       timeout_minutes: job.timeout_minutes || 60,
       description: job.description || "",
       notify: job.notify || [],
@@ -111,7 +119,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
       tags: Array.isArray(job.tags) ? [...job.tags] : [],
       enabled: false,  // start disabled so the clone doesn't fire unexpectedly
       retry: job.retry ?? "",
-      retry_delay: job.retry_delay || 10,
+      retry_delay: job.retry_delay ?? 10,
       timeout_minutes: job.timeout_minutes || 60,
       description: job.description || "",
       notify: job.notify || [],
@@ -180,11 +188,12 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
     }
   };
 
-  const handleRun = async (name) => {
+  const handleRun = async ({ name, kind }) => {
     if (startingJob) return;
-    setStartingJob(name);
+    setStartingJob(`${kind || "job"}:${name}`);
     try {
-      await api.runJob(name);
+      if (!(await mayBuildHere())) return;
+      await (kind === "stream" ? api.runStream(name) : api.runJob(name));
       onSwitchToResults();
     } catch (e) {
       setError(e.message || "Failed to run job");
@@ -214,6 +223,8 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
   };
 
   const editing = formMode && formMode.editing;
+
+  const otherJobs = jobs.filter((j) => j.kind !== "stream").map((j) => j.name).filter((n) => n !== (editing || form.name));
 
   // Collect all unique tags from the loaded jobs
   const allTags = useMemo(() => {
@@ -249,7 +260,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
           </select>
         )}
         <span style={s.count}>
-          {(loading || unread) && jobs.length === 0 ? "" : `${visibleJobs.length} ${visibleJobs.length === 1 ? "job" : "jobs"}`}
+          {(loading || unread) && jobs.length === 0 ? "" : counted(visibleJobs)}
           {filterTag && ` (${jobs.length} total)`}
         </span>
       </div>
@@ -306,10 +317,11 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
                   onOpenDagPicker={() => setShowDagPicker(true)}
                   projectZone={projectZone}
                   alerts={alerts}
+                  jobs={otherJobs}
                 />
               )}
               {visibleJobs.map((job) => {
-                const isBeingEdited = editing === job.name;
+                const isBeingEdited = editing === job.name && job.kind !== "stream";
                 if (isBeingEdited) {
                   return (
                     <JobFormRow
@@ -324,14 +336,16 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
                       onOpenDagPicker={() => setShowDagPicker(true)}
                       projectZone={projectZone}
                       alerts={alerts}
+                  jobs={otherJobs}
                     />
                   );
                 }
                 return (
                   <JobTableRow
-                    key={job.name}
+                    key={`${job.kind || "job"}:${job.name}`}
                     job={job}
-                    onRun={() => handleRun(job.name)}
+                    onOpenFile={onOpenFile}
+                    onRun={() => handleRun(job)}
                     onEdit={() => openEdit(job)}
                     onClone={() => openClone(job)}
                     onDelete={() => handleDelete(job.name)}
@@ -349,7 +363,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
 
       {cronWizardIdx != null && (
         <CronWizardModal
-          jobs={jobs.map((j) => j.name).filter((n) => n !== form.name)}
+          jobs={otherJobs}
           initial={form.schedules[cronWizardIdx] || ""}
           onCancel={() => setCronWizardIdx(null)}
           onSave={(expr) => {

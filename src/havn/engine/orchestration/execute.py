@@ -64,6 +64,16 @@ _JOB_STEP_STATUS = {
 }
 
 
+def _tests_step(tested: list, duration_ms: int) -> dict:
+    """The unit tests as the step before the first one. They count in no total: a test that fails holds its model back."""
+    failed = [r for r in tested if r.status != "pass"]
+    step = {"step": 0, "type": "test", "target": "unit tests", "status": "error" if failed else "success", "duration_ms": duration_ms,
+            "log_output": "\n".join(f"{'passed' if r.status == 'pass' else 'failed'}  {r.model}: {r.name}" for r in tested)}
+    if failed:
+        step["error"] = "; ".join(f"{r.model}, {r.name}: {r.message}" for r in failed)
+    return step
+
+
 def execute_job(
     job: Job,
     plan: ExecutionPlan,
@@ -163,6 +173,7 @@ def execute_job(
 
     from havn.config import load_project
     from havn.engine.instrumentation import instrument_run, instrument_step
+    from havn.engine.main_code import home_of
     from havn.engine.resource_manager import noted_waits, said_wait
     from havn.engine.snapshots import rewind_run
 
@@ -173,7 +184,7 @@ def execute_job(
     ))
 
     rewind = instr.enter_context(rewind_run(
-        project_dir, load_project(project_dir).rewind,
+        home_of(project_dir), load_project(project_dir).rewind,
         f"scheduled:{job.name}" if trigger == "scheduled" else f"job:{job.name}",
     ))
 
@@ -196,10 +207,14 @@ def execute_job(
         model_results: dict[str, str] = rewind.results
         blocked: set[str] = blocked_models(conn) - set(transform_targets)
         run_profiles: dict[str, object] = {}
+        tested: list = []
+        testing = time.perf_counter()
         refused = refused_models(
             conn, [model_map[t] for t in transform_targets if t in model_map], project_dir,
-            unit_tests=job.unit_tests,
+            unit_tests=job.unit_tests, ran=tested,
         )
+        if tested:
+            result.step_details.append(_tests_step(tested, int((time.perf_counter() - testing) * 1000)))
         for full_name, (status, reason) in refused.items():
             model_results[full_name] = status
             blocked.add(full_name)
@@ -484,7 +499,7 @@ def execute_job(
             result.status = "failure" if result.steps_failed > 0 or plan.problems else "success"
         if plan.problems:
             result.error = "; ".join(x for x in (result.error, *plan.problems) if x)
-        run_after_job(job, result, conn, project_dir)
+        run_after_job(job, result, conn, home_of(project_dir))
         result.duration_ms = int((time.perf_counter() - start) * 1000)
 
         # The run says itself why it failed, and not only one of its steps.
@@ -492,7 +507,7 @@ def execute_job(
         why = result.error
         if not why and result.status == "failure":
             why = next((f"{d['target']}: {d['error']}" for d in result.step_details
-                        if d.get("status") == "error" and d.get("error")), None)
+                        if d.get("status") == "error" and d.get("error") and d["type"] != "test"), None)
 
         # Update final run row.
         # WHERE clause ensures we don't overwrite a row that was cancelled out-of-band
@@ -578,7 +593,7 @@ def _alert_job_result(job: Job, result: JobResult, conn, project_dir: Path) -> N
         ok = result.status == "success"
         error = result.error
         if not ok and not error:
-            failed = [d.get("target") for d in result.step_details if d.get("status") == "error"]
+            failed = [d.get("target") for d in result.step_details if d.get("status") == "error" and d.get("type") != "test"]
             error = f"{result.steps_failed} step(s) failed" + (f": {', '.join(failed[:5])}" if failed else "")
         send_pipeline_alert(
             alerts, f"job:{job.name}", ok=ok,

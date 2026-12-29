@@ -189,13 +189,15 @@ def save_notebook_endpoint(
     request: Request, name: str, req: SaveNotebookRequest
 ) -> dict:
     """Save a notebook."""
-    _require_permission(request, "write")
+    user = _require_permission(request, "write")
     from havn.engine.notebook import save_notebook
+    from havn.server.routes.files import keeping_versions
 
     nb_path = _resolve_notebook(_get_project_dir(), name)
     if req.expected_hash and nb_path.exists() and _file_hash(read_project_text(nb_path)) != req.expected_hash:
         raise HTTPException(409, "The notebook changed on disk after it was opened.")
-    save_notebook(nb_path, {k: v for k, v in req.notebook.items() if k != "file_hash"})
+    with keeping_versions(user, [nb_path]):
+        save_notebook(nb_path, {k: v for k, v in req.notebook.items() if k != "file_hash"})
     return {"status": "saved", "name": name, "file_hash": _file_hash(read_project_text(nb_path))}
 
 

@@ -305,6 +305,24 @@ def apply_mask(value: Any, method: str, method_config: dict | None = None) -> An
 SIMPLE_VIEW = "simple_view"
 
 
+def is_exempt(policy: dict, role: str, username: str | None = None) -> bool:
+    """Whether ``policy`` leaves this person out, by role or by name.
+
+    A mask that follows a column made of several masked ones carries what each of them says
+    (``exempt_from_each``), and only somebody all of them leave out sees the value.
+    """
+    each = policy.get("exempt_from_each") or [(policy.get("exempted_roles") or [], policy.get("exempted_users") or [])]
+    return all(role in roles or (username is not None and username in users) for roles, users in each)
+
+
+def split_exempt(names: str) -> tuple[list[str], list[str]]:
+    """``admin,ida`` as (roles, people), and ``nobody`` as two empty lists."""
+    from havn.engine.auth import ROLE_PERMISSIONS
+
+    given = [n.strip() for n in names.split(",") if n.strip() and n.strip().lower() != "nobody"]
+    return [n for n in given if n in ROLE_PERMISSIONS], [n for n in given if n not in ROLE_PERMISSIONS]
+
+
 def load_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     """Load all masking policies from the database, the ones made in the simple view first.
 
@@ -323,10 +341,11 @@ def load_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
 
     # A read-only connection may be on a warehouse from before migration 6.
     origin = "origin" if meta_column_exists(conn, "masking_policies", "origin") else "NULL"
+    people = "exempted_users, created_by" if meta_column_exists(conn, "masking_policies", "created_by") else "NULL, NULL"
     try:
         rows = conn.execute(
             "SELECT id, schema_name, table_name, column_name, method, method_config, "
-            f"condition_column, condition_value, exempted_roles, {origin} AS origin, created_at "
+            f"condition_column, condition_value, exempted_roles, {origin} AS origin, created_at, {people} "
             "FROM _havn.masking_policies ORDER BY origin IS NULL, created_at"
         ).fetchall()
     except duckdb.Error:
@@ -346,8 +365,10 @@ def load_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
             "condition_column": r[6],
             "condition_value": r[7],
             "exempted_roles": exempted,
+            "exempted_users": json.loads(r[11]) if r[11] else [],
             "origin": r[9],
             "created_at": stamp(r[10]),
+            "created_by": r[12],
         })
     return policies
 
@@ -395,7 +416,7 @@ def apply_masking(
             continue
 
         # Check role exemption
-        if user_role in p["exempted_roles"]:
+        if is_exempt(p, user_role):
             continue
 
         col_lower = p["column_name"].lower()
@@ -459,6 +480,12 @@ def missing_target(conn: duckdb.DuckDBPyConnection, schema_name: str, table_name
     return None
 
 
+def _people(names: list[str] | None) -> list[str]:
+    from havn.engine.row_policies import clean_names
+
+    return clean_names(names, "user")
+
+
 def create_policy(
     conn: duckdb.DuckDBPyConnection,
     *,
@@ -470,9 +497,12 @@ def create_policy(
     condition_column: str | None = None,
     condition_value: str | None = None,
     exempted_roles: list[str] | None = None,
+    exempted_users: list[str] | None = None,
     origin: str | None = None,
 ) -> dict:
-    """Insert a new masking policy and return it. ``origin`` is for :data:`SIMPLE_VIEW`."""
+    """Insert a new masking policy, made by the person this is done for, and return it. ``origin`` is for :data:`SIMPLE_VIEW`."""
+    from havn.engine.run_origin import who
+
     if method not in _MASKING_FNS:
         raise ValueError(f"Unknown masking method: {method!r}. Must be one of {list(MASKING_METHOD_NAMES)}")
 
@@ -480,6 +510,7 @@ def create_policy(
     exempted = exempted_roles if exempted_roles is not None else ["admin"]
     config_json = json.dumps(method_config) if method_config else None
     exempted_json = json.dumps(exempted)
+    people = _people(exempted_users)
 
     policy_id = str(uuid.uuid4())
     # DuckLake has neither RETURNING nor a default that is calculated.
@@ -487,11 +518,11 @@ def create_policy(
         """
         INSERT INTO _havn.masking_policies
             (id, schema_name, table_name, column_name, method, method_config,
-             condition_column, condition_value, exempted_roles, origin, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+             condition_column, condition_value, exempted_roles, origin, created_at, exempted_users, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, ?, ?)
         """,
         [policy_id, schema_name, table_name, column_name, method, config_json,
-         condition_column, condition_value, exempted_json, origin],
+         condition_column, condition_value, exempted_json, origin, json.dumps(people), made_by := who()],
     )
     row = conn.execute("SELECT id, created_at FROM _havn.masking_policies WHERE id = ?", [policy_id]).fetchone()
 
@@ -505,8 +536,10 @@ def create_policy(
         "condition_column": condition_column,
         "condition_value": condition_value,
         "exempted_roles": exempted,
+        "exempted_users": people,
         "origin": origin,
         "created_at": stamp(row[1]),
+        "created_by": made_by,
     }
 
 
@@ -520,7 +553,7 @@ def get_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> dict | None:
     ensure_masking_table(conn)
     row = conn.execute(
         "SELECT id, schema_name, table_name, column_name, method, method_config, "
-        "condition_column, condition_value, exempted_roles, created_at, origin "
+        "condition_column, condition_value, exempted_roles, created_at, origin, exempted_users, created_by "
         "FROM _havn.masking_policies WHERE id = ?",
         [policy_id],
     ).fetchone()
@@ -536,7 +569,9 @@ def get_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> dict | None:
         "condition_column": row[6],
         "condition_value": row[7],
         "exempted_roles": json.loads(row[8]) if row[8] else ["admin"],
+        "exempted_users": json.loads(row[11]) if row[11] else [],
         "created_at": stamp(row[9]),
+        "created_by": row[12],
         "origin": row[10],
     }
 
@@ -548,7 +583,7 @@ def update_policy(conn: duckdb.DuckDBPyConnection, policy_id: str, **updates) ->
         return None
 
     allowed = {"schema_name", "table_name", "column_name", "method", "method_config",
-               "condition_column", "condition_value", "exempted_roles"}
+               "condition_column", "condition_value", "exempted_roles", "exempted_users"}
     sets = []
     params = []
     for key, val in updates.items():
@@ -556,7 +591,9 @@ def update_policy(conn: duckdb.DuckDBPyConnection, policy_id: str, **updates) ->
             continue
         if key == "method" and val not in _MASKING_FNS:
             raise ValueError(f"Unknown masking method: {val!r}")
-        if key in ("method_config", "exempted_roles"):
+        if key == "exempted_users":
+            val = _people(val)
+        if key in ("method_config", "exempted_roles", "exempted_users"):
             val = json.dumps(val) if val is not None else None
         sets.append(f"{key} = ?")
         params.append(val)

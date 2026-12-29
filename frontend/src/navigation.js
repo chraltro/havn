@@ -10,10 +10,10 @@
 export const SECTIONS = [
   { id: "Overview", label: "Home", slug: "", icon: "home", tabs: [] },
   { id: "Build", label: "Build", slug: "build", aliases: ["develop"], icon: "code", tabs: ["Editor", "Orchestration", "Git"] },
-  { id: "Data", label: "Data", slug: "data", aliases: ["explore"], icon: "data", tabs: ["Query", "Ask", "Tables", "DAG", "Dashboards", "Reports", "Data Sources"] },
+  { id: "Data", label: "Data", slug: "data", aliases: ["explore"], icon: "data", tabs: ["Query", "Ask", "Tables", "DAG", "Docs", "Dashboards", "Reports", "Data Sources"] },
   { id: "Observe", label: "Observe", slug: "observe", icon: "pulse", tabs: ["Quality", "Performance", "Live", "Unit Tests", "Schema drift", "Diff", "Runs"] },
   { id: "Ship", label: "Ship", slug: "ship", icon: "ship", tabs: [] },
-  { id: "Configure", label: "Settings", slug: "settings", aliases: ["configure"], icon: "gear", secondary: true, tabs: ["Settings", "Masking", "Governance", "Wiki", "Docs"] },
+  { id: "Configure", label: "Settings", slug: "settings", aliases: ["configure"], icon: "gear", secondary: true, tabs: ["Settings", "Masking", "Governance", "Wiki"] },
 ];
 
 // What these pages are for takes more than reading. Somebody without the

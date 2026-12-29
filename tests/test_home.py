@@ -60,7 +60,7 @@ def test_home_before_build(client):
     data = client.get("/api/home").json()
     assert data["project_name"] == "harbour"
     assert data["has_data"] is True  # landing.orders exists
-    assert data["tiles"]["models"] == {"total": 5, "changed": 0, "never_built": 5, "up_to_date": 0}
+    assert data["tiles"]["models"] == {"total": 5, "changed": 0, "never_built": 5, "up_to_date": 0, "failing": 0, "skipped": 0}
     assert data["attention"] == []
     schemas = [layer["schema"] for layer in data["layers"]]
     assert schemas == ["landing", "bronze", "silver", "gold"]
@@ -98,8 +98,9 @@ def test_home_after_build(client, project):
 
     data = client.get("/api/home").json()
     tiles = data["tiles"]
-    assert tiles["models"]["up_to_date"] == 3  # bronze, silver, gold.report
-    assert tiles["models"]["never_built"] == 2  # gold.broken failed, gold.blocked skipped
+    # silver.enriched fails its check, gold.broken does not build, and gold.blocked waits for the first.
+    assert tiles["models"] == {"total": 5, "changed": 0, "never_built": 0, "up_to_date": 2, "failing": 2, "skipped": 1}
+    assert data["failing"] == ["gold.broken", "report_ok", "silver.enriched"]
     assert tiles["checks"] == {"passed": 1, "failed": 1, "warned": 1, "not_run": 1, "contracts_failed": 1}
     assert tiles["last_run"]["status"] == "failed"
     assert tiles["warehouse"]["size_bytes"] > 0

@@ -28,6 +28,8 @@ export function failedThings(failures) {
 /** Whether a run says something about `model`: it was built in it, or it is what failed. True for a run without models. */
 export function concerns(summary, model) {
   if (!model) return true;
+  // Started from this page: a failure above it is the answer to what was pressed.
+  if (summary?.asked && summary.asked.replace(/^[@\d]*\+?|\+?\d*$/g, "") === model) return true;
   const failed = failedThings(summary?.failures).map((f) => f.name).filter(Boolean);
   if (summary?.status !== "success" && failed.length) return failed.includes(model);
   return !summary?.models?.length || summary.models.some((m) => m.name === model);

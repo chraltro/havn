@@ -283,7 +283,7 @@ def _run_eval(project_dir: Path, env: str | None, patterns: list[str], json_outp
 # ---------------------------------------------------------------------------
 
 changes_app = typer.Typer(
-    help="Change sets: agent-proposed model edits, verified before they are applied.",
+    help="Change sets: edits an AI agent proposes, verified before they are applied. Pull requests are under havn pr.",
     no_args_is_help=False,
     invoke_without_command=True,
 )

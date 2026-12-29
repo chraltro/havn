@@ -7,7 +7,7 @@ import { isModelFile, modelNameFromPath } from "../modelFiles";
 export function useSaveAndRun({
   running, addOutput, runTransformAll, runLint, runCurrentScript, runSingleModel, runSelection,
   runContracts, askConflict, setHintTrigger, activeFile, activeFileRef, fileContent, setFileContent,
-  dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs,
+  dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash, tabs, setFileProblem,
 }) {
   // "Run on save" toggle, persisted in localStorage so it survives reloads.
   // When on, saving a transform .sql file triggers `havn transform --target <model>`;
@@ -65,6 +65,7 @@ export function useSaveAndRun({
         tabs.wroteElsewhere(path, content, res?.file_hash);
       }
       addOutput("info", `Saved ${path}`);
+      setFileProblem?.(null);
       // Saving is the cue for a lint pass: SQLFluff is too slow to run per
       // keystroke, so the editor listens for this rather than polling.
       window.dispatchEvent(new CustomEvent("havn-file-saved", { detail: { path } }));
@@ -82,6 +83,7 @@ export function useSaveAndRun({
       return true;
     } catch (e) {
       addOutput("error", `Failed to save: ${e.message}`);
+      setFileProblem?.({ what: `${path} was not saved. Your text is still here`, why: e.message });
       return false;
     }
   }

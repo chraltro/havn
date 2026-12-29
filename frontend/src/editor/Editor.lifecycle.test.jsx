@@ -17,6 +17,7 @@ const h = vi.hoisted(() => {
       _value: value,
       getValue() { return this._value; },
       setValue(v) { this._value = v; },
+      getFullModelRange: () => ({}),
       getLineMaxColumn: () => 2,
       getLineContent: () => "",
       getWordAtPosition: () => null,
@@ -50,7 +51,7 @@ const h = vi.hoisted(() => {
       registerEditorOpener: () => {},
     },
   };
-  return { monaco, models, markerCalls, makeModel };
+  return { monaco, models, markerCalls, makeModel, edits: [], props: null, keepsText: false };
 });
 
 vi.mock("@monaco-editor/react", () => {
@@ -59,19 +60,24 @@ vi.mock("@monaco-editor/react", () => {
     loader: { init: () => Promise.resolve(h.monaco) },
     // Mimics @monaco-editor/react 4.7: get-or-create a model per `path`,
     // never dispose it on a path change, push `value` into it.
-    default: function MonacoEditorMock({ path, value, onMount }) {
+    default: function MonacoEditorMock(props) {
+      const { path, value, onMount } = props;
+      h.props = props;
       const mounted = React.useRef(false);
       React.useEffect(() => {
         if (!h.models.has(path)) h.models.set(path, h.makeModel(path, value ?? ""));
       }, [path]);
       React.useEffect(() => {
         const m = h.models.get(path);
-        if (m && value !== undefined && m.getValue() !== value) m.setValue(value);
+        if (!h.keepsText && m && value !== undefined && m.getValue() !== value) m.setValue(value);
       }, [path, value]);
       React.useEffect(() => {
         if (mounted.current) return;
         mounted.current = true;
-        onMount?.({ addAction: () => {}, getPosition: () => null, getModel: () => h.models.get(path) }, h.monaco);
+        onMount?.({ addAction: () => {}, getPosition: () => null, getModel: () => h.models.get(path),
+          pushUndoStop: () => {},
+          executeEdits: (_, [{ text }]) => { h.edits.push(text); h.models.get(path).setValue(text); props.onChange(text); },
+        }, h.monaco);
       }, []);
       return null;
     },
@@ -112,6 +118,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 beforeEach(() => {
   h.markerCalls.length = 0;
   h.models.clear();
+  h.edits.length = 0;
   api.bindSql.mockReset();
 });
 
@@ -174,6 +181,26 @@ describe("bind markers across a file switch", () => {
     await act(async () => { await sleep(2000); });
     expect(api.bindSql).not.toHaveBeenCalled();
     expect(api.lintFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("undo after a visit to another page", () => {
+  beforeEach(() => api.bindSql.mockResolvedValue({ model: A, errors: [], columns: [], upstream: {} }));
+
+  it("asks for the model to be kept, and brings in what the file holds now as an edit", async () => {
+    const typed = vi.fn();
+    const view = render(<Editor content="SELECT 1" language="sql" onChange={typed} activeFile={A} />);
+    await act(async () => { await sleep(50); });
+    expect(h.props.keepCurrentModel).toBe(true);
+    view.unmount();
+    expect(h.models.get(uri(A)).disposed).toBe(false);
+
+    h.keepsText = true; // the library shows a kept model as it was
+    render(<Editor content="SELECT 2" language="sql" onChange={typed} activeFile={A} />);
+    await act(async () => { await sleep(50); });
+    h.keepsText = false;
+    expect(h.edits).toEqual(["SELECT 2"]);
+    expect(typed).not.toHaveBeenCalled();
   });
 });
 

@@ -23,6 +23,10 @@ def held_models(conn: duckdb.DuckDBPyConnection) -> dict[str, dict[str, Any]]:
     return {r[0]: {"held_at": stamp(r[1]), "held_by": r[2], "reason": r[3]} for r in rows}
 
 
+#: How the reason a build skipped a table starts, when somebody holds it.
+HELD = "Held since"
+
+
 def held(conn: duckdb.DuckDBPyConnection, model: str) -> str | None:
     """Why a build leaves ``model`` alone, or None when it does not."""
     if not meta_column_exists(conn, "held_models"):
@@ -31,7 +35,7 @@ def held(conn: duckdb.DuckDBPyConnection, model: str) -> str | None:
     if row is None:
         return None
     who = f" by {row[1]}" if row[1] else ""
-    return f"Held since {str(row[0])[:16]}{who}, so it was not built. Release it with: havn release {model}"
+    return f"{HELD} {str(row[0])[:16]}{who}, so it was not built. Release it with: havn release {model}"
 
 
 def hold(conn: duckdb.DuckDBPyConnection, models: list[str], *, by: str | None, reason: str) -> None:

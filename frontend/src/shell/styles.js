@@ -43,6 +43,10 @@ export const styles = {
   agentPanel: { flexShrink: 0, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" },
 
   // Sub-tab bar
+  fileProblem: {
+    display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "12px 20px", fontSize: 14, lineHeight: 1.5,
+    color: "var(--havn-text)", background: "color-mix(in srgb, var(--havn-red) 10%, var(--havn-bg))", borderBottom: "1px solid var(--havn-red)",
+  },
   subTabBar: {
     display: "flex", alignItems: "center", borderBottom: "1px solid var(--havn-border)",
     padding: "0 12px", background: "var(--havn-bg)", minHeight: "34px", gap: "2px",

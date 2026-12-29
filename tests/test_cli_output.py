@@ -6,6 +6,7 @@ test_cli_errors.py, so a traceback fails the test.
 from __future__ import annotations
 
 import io
+import os
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,15 +25,17 @@ class Result:
 def run(*args: str, columns: int | None = None) -> Result:
     """Run a command through ``app(...)`` and capture what it prints.
 
-    ``columns`` sets the width rich lays tables out for; unset, a captured
-    stream gets 80, as a piped command does.
+    ``columns`` sets the width rich lays tables out for; unset, nothing is
+    wrapped, as for a piped command.
     """
     from havn.cli import console
 
     buf = io.StringIO()
     code = 0
-    saved = console._width
+    saved, asked = console._width, os.environ.get("COLUMNS")
     console.width = columns or 80
+    if columns:
+        os.environ["COLUMNS"] = str(columns)
     try:
         with redirect_stdout(buf), redirect_stderr(buf):
             try:
@@ -49,6 +52,8 @@ def run(*args: str, columns: int | None = None) -> Result:
                 code = e.exit_code
     finally:
         console._width = saved
+        if columns:
+            os.environ.pop("COLUMNS") if asked is None else os.environ.update(COLUMNS=asked)
     return Result(code, buf.getvalue())
 
 
@@ -347,7 +352,7 @@ def test_macros_table_shows_the_first_docstring_line(macro_project):
 
 
 def test_macros_table_keeps_names_whole_at_80_columns(macro_project):
-    out = run("macros", "--project", str(macro_project)).output
+    out = run("macros", "--project", str(macro_project), columns=80).output
 
     assert "shout_with_a_long_name" in out
     assert "hash_consistent" in out
@@ -394,7 +399,12 @@ def test_history_keeps_every_target_whole(failed_runs, columns):
 
     for name in BAD_MODELS:
         assert f"silver.{name}" in out
-    assert all(len(line) <= (columns or 80) for line in out.splitlines())
+    if columns:
+        assert all(len(line) <= columns for line in out.splitlines())
+    else:
+        # To a file or another program: one line for each run, whole.
+        for name in BAD_MODELS:
+            assert any(f"silver.{name}" in line and "transform" in line for line in out.splitlines())
 
 
 def test_history_has_no_error_column_when_nothing_failed(project):
@@ -697,3 +707,82 @@ def test_a_name_is_never_cut(tmp_path):
     HavnConsole(file=kept, width=30).print(table)
     assert "…" not in kept.getvalue()
     assert long in "".join(line.split("│")[1].strip() for line in kept.getvalue().splitlines() if line.startswith("│"))
+
+
+def test_the_caret_of_an_error_stays_under_its_word():
+    from havn.console import HavnConsole
+
+    code = "LINE 1: SELECT a_long_column_name, another_long_column_name, wrong_name, a_fourth_column_name FROM gold.orders"
+    out = io.StringIO()
+    HavnConsole(file=out, width=80, force_terminal=True, color_system=None).print(
+        f"Binder Error: no such column\n{code}\n{' ' * code.index('wrong_name')}^")
+    _, line, caret = out.getvalue().rstrip("\n").split("\n")
+    assert len(line) <= 80
+    assert line[caret.index("^"):].startswith("wrong_name")
+    # What fits is left alone.
+    out = io.StringIO()
+    HavnConsole(file=out, width=80, force_terminal=True, color_system=None).print("LINE 1: SELECT x\n               ^")
+    assert out.getvalue() == "LINE 1: SELECT x\n               ^\n"
+
+
+def test_a_printed_example_goes_where_the_command_prints(capsys):
+    """In the server the command prints to whoever asked, not to the server's own log."""
+    from havn.cli.unit_tests import test_cmd
+    from havn.console import HavnConsole, printed_on
+
+    out = io.StringIO()
+    with printed_on(HavnConsole(file=out), HavnConsole(file=out)):
+        getattr(test_cmd, "__wrapped__", test_cmd)(example=True)
+    assert "expect:" in out.getvalue()
+    assert capsys.readouterr().out == ""
+
+
+def _two_models(project: Path) -> None:
+    silver = project / "transform" / "silver"
+    (silver / "one.sql").write_text("@config materialized=table, schema=silver\n@assert unique(id)\n\nSELECT 1 AS id\n", encoding="utf-8")
+    (silver / "two.sql").write_text(
+        "@config materialized=table, schema=silver\n@assert unique(id)\n\nSELECT id, 1 AS n FROM silver.one\n", encoding="utf-8")
+
+
+def test_check_skips_what_is_not_built_yet(project):
+    _two_models(project)
+    assert run("transform", "silver.one", "--project", str(project)).exit_code == 0
+    done = run("check", "silver.one+", "--project", str(project))
+    assert done.exit_code == 0, done.output
+    assert "Not built yet: silver.two. 1 check skipped." in done.output and "FAIL" not in done.output
+
+
+def test_diff_lists_only_what_would_change(project):
+    _two_models(project)
+    assert run("transform", "silver.one+", "--project", str(project)).exit_code == 0
+    two = project / "transform" / "silver" / "two.sql"
+    two.write_text(two.read_text(encoding="utf-8").replace("1 AS n", "2 AS n"), encoding="utf-8")
+    done = run("diff", "silver.one+", "--project", str(project)).output
+    assert "silver.two" in done and "silver.one " not in done and "1 other model would not change" in done
+    assert "silver.one" in run("diff", "silver.one+", "--all", "--project", str(project)).output
+    assert run("diff", "silver.nope+", "--project", str(project)).exit_code == 1
+
+
+def test_a_reader_that_stops_early_is_no_error():
+    import subprocess
+    import sys
+
+    # The server sends more than `head` reads.
+    code = (
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "from havn.cli import through_server as t\n"
+        "from havn.engine import server_client, server_key\n"
+        "import contextlib\n"
+        "server_key.read = lambda p: 'k'\n"
+        "server_client.find = lambda p: 'http://127.0.0.1:1'\n"
+        "lines = [json.dumps({'out': 'x' * 1000 + chr(10)}).encode()] * 2000 + [json.dumps({'exit': 0}).encode()]\n"
+        "server_client.open_request = lambda r, s: contextlib.nullcontext(lines)\n"
+        "t._send(Path('.'), 'rewind', {})\n"
+    )
+    a = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    a.stdout.readline()
+    a.stdout.close()
+    assert a.wait(60) == 0
+    assert a.stderr.read() == b""
+    a.stderr.close()

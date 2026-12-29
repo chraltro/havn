@@ -1,6 +1,7 @@
 import { many } from "./plural";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "./api";
+import { timeAgo } from "./timeAgo";
 
 /*
  * Deploy a git ref to an environment: pick the environment, see which models
@@ -39,8 +40,9 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
   // Up to date says that nothing in the ref is waiting. What this server's
   // tables hold beside that is another question, and is answered with it.
   const [unlike, setUnlike] = useState([]);
+  const [built, setBuilt] = useState([]);
   useEffect(() => {
-    Promise.resolve(api.getBranchNumbers?.()).then((n) => setUnlike(n?.unlike || [])).catch(() => setUnlike([]));
+    Promise.resolve(api.getBranchNumbers?.()).then((n) => { setUnlike(n?.unlike || []); setBuilt(n?.unlike_built || []); }).catch(() => setUnlike([]));
   }, []);
 
   const ref = refName || targets?.default_ref;
@@ -162,7 +164,13 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
       {plan && !running && (
         n === 0
           ? target?.active && unlike.length > 0
-            ? <div style={s.dim}>Every model of {ref} is built in {env}, but {unlike.length} table{unlike.length === 1 ? " there comes" : "s there come"} from other work.</div>
+            ? (
+              <div style={s.dim}>
+                Every model of {ref} is built in {env}. {unlike.length === 1 ? "One table there is" : `${unlike.length} tables there are`} not what {ref} gives:
+                {unlike.slice(0, PLAN_PREVIEW).map((name) => <OtherWork key={name} name={name} refName={ref} last={built.find((b) => b.name === name)} />)}
+                {unlike.length > PLAN_PREVIEW && <div>+ {unlike.length - PLAN_PREVIEW} more</div>}
+              </div>
+            )
             : <div style={s.dim}><span style={s.ok}>{"✓"}</span> {env} is up to date with {ref}.</div>
           : (
             <div style={s.dim}>
@@ -204,6 +212,16 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
           {restoreError && <div style={s.bad} role="alert">{restoreError}</div>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A table that something else than this branch built: why it differs, and who built it last. */
+function OtherWork({ name, refName, last }) {
+  const by = last?.at && `Built ${timeAgo(last.at)}${last.by ? ` by ${last.by}` : ""}${last.run ? `, ${last.run}` : ""}.`;
+  return (
+    <div style={{ marginTop: 4 }}>
+      <span style={s.model}>{name}</span> {last && (last.known ? "from other SQL than the model has there." : `${refName} has no such model.`)} {by}
     </div>
   );
 }

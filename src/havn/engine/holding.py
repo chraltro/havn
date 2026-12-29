@@ -52,7 +52,8 @@ def columns_before(conn: Any) -> set[tuple[str, str, str]] | None:
 def hold_new(conn: Any, before: set[tuple[str, str, str]] | None) -> list[dict]:
     """Mask the private ones among the columns that came since ``before``.
 
-    Gives ``{"schema", "table", "column", "why", "policy"}`` for each column held.
+    Gives ``{"schema", "table", "column", "why", "policy", "open"}`` for each column held. ``open`` names the new columns
+    beside it that were looked at and that everybody can read.
     """
     if before is None:
         return []
@@ -79,19 +80,23 @@ def _hold(conn: Any, new: set[tuple[str, str, str]]) -> list[dict]:
         decided = {str(c) for c, in conn.execute(
             "SELECT column_name FROM _havn.ai_column_visibility WHERE schema_name = ? AND table_name = ?",
             [schema.lower(), table.lower()]).fetchall()}
-        found = {c["column"]: c["reason"] for c in detect_columns(conn, schema, table)
+        looked_at = detect_columns(conn, schema, table)
+        found = {c["column"]: c["reason"] for c in looked_at
                  if c["column"] in columns and c["reason"] in HELD and c["column"].lower() not in decided}
         if not found:
             continue
         set_visibility(conn, schema, table, {c: False for c in found}, "havn", reasons=found, people=())
         ids = {p["column_name"].lower(): p["id"] for p in load_policies(conn)
                if (p["schema_name"].lower(), p["table_name"].lower()) == (schema.lower(), table.lower())}
-        held += [{"schema": schema, "table": table, "column": c, "why": _WORDS[why], "policy": ids.get(c.lower())}
+        left = [c["column"] for c in looked_at if c["column"] in columns and c["column"] not in found]
+        held += [{"schema": schema, "table": table, "column": c, "why": _WORDS[why], "policy": ids.get(c.lower()), "open": left}
                  for c, why in found.items()]
     return held
 
 
 def told(held: list[dict]) -> str:
-    """A line for the log of a load."""
-    return "\n".join(f"Held back: {h['schema']}.{h['table']}.{h['column']} {h['why']}. Only administrators read it until "
-                     "somebody takes the mask away." for h in held)
+    """What was held back and what was not, for the log of a load."""
+    lines = [f"Held back: {h['schema']}.{h['table']}.{h['column']} {h['why']}. Only administrators read it until "
+             "somebody takes the mask away." for h in held]
+    beside = {f"{h['schema']}.{h['table']}": h["open"] for h in held if h["open"]}
+    return "\n".join(lines + [f"Not held back in {table}: {', '.join(columns)}" for table, columns in beside.items()])

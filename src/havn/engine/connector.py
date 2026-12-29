@@ -172,6 +172,13 @@ class BaseConnector:
         """Discover available tables / resources."""
         raise NotImplementedError
 
+    def preview(self, config: dict[str, Any], table: str) -> dict[str, Any]:
+        """The columns and the first rows of a resource: ``{"columns": [{"name", "type"}], "rows": [...]}``.
+
+        Raises ValueError with what to tell when they cannot be shown.
+        """
+        raise ValueError("The columns of this source are shown when it is loaded")
+
     def generate_script(
         self,
         config: dict[str, Any],
@@ -528,6 +535,18 @@ def discover_connector(
     ]
 
 
+def preview_connector(connector_type: str, config: dict[str, Any], table: str, project_dir: Path | None = None) -> dict[str, Any]:
+    """What a table of a source would hold, before it is made. Raises ValueError with a message for the reader."""
+    from havn.engine.secrets import redact
+
+    connector = get_connector(connector_type)
+    try:
+        return connector.preview(_placed(connector, _filled(connector, config), project_dir), table)
+    except Exception as e:
+        secrets = [config.get(p.name) for p in connector.params if p.secret]
+        raise ValueError(redact(str(e), *secrets)) from None
+
+
 def sync_connector(
     project_dir: Path,
     connection_name: str,
@@ -624,7 +643,7 @@ def _tables_in(text: str, here: bool = False) -> tuple[list[str], str]:
         service = re.search(rf'{schema}(?:\.|", f")(\w+?_)\{{', text)
         return [f"{service.group(1)}{key}" for key in value] if service else [], schema
     created = re.findall(rf"CREATE OR REPLACE TABLE {schema}\.(\w+)", text)
-    return created or ([one.group(2)] if one else []), schema
+    return created or list(dict.fromkeys(re.findall(r'write_(?:rows|csv)\(.*?"\w+", "(\w+)"[,)]', text, re.DOTALL))), schema
 
 
 def _written_from(

@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { FilePicker } from "./FilePicker";
 import { ScheduleSays } from "./ScheduleSays";
+import { ResourceColumns } from "./ResourceColumns";
 import { st } from "./styles";
 
 export const READS = { spreadsheet: ".xlsx,.csv", csv: ".csv,.parquet,.pq,.json,.jsonl,.ndjson" };
@@ -12,6 +13,18 @@ export function ConnectorSetupWizard({
   resources, selectedResources, setSelectedResources, discovering, setting, setupError,
   setSetupError, validateStepOne, doTest, doDiscover, doSetup, toggleResource,
 }) {
+  // A file is read to show its columns. The other sources would be asked once more, and say so when it cannot be done.
+  const isFile = selectedType.params.some((p) => p.param_type === "path");
+  const canType = selectedType.params.some((p) => p.name === "types");
+  const [shown, setShown] = useState(null);
+  const open = shown ?? resources[0]?.name;
+  // The answer is below the form, so the page goes to it.
+  const answer = useRef(null);
+  useEffect(() => { if (testResult) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [testResult]);
+  // Each step opens under the one before, so the last one is brought into the window.
+  const last = useRef(null);
+  useEffect(() => { if (step >= 4) last.current?.scrollIntoView?.({ block: "nearest" }); }, [step]);
+
   return (
     <div style={st.wizard}>
       <div style={st.steps}>
@@ -42,9 +55,10 @@ export function ConnectorSetupWizard({
                 value={configValues[p.name] || ""}
                 onChange={(e) => setConfigValues({ ...configValues, [p.name]: e.target.value })}
                 style={st.input}
-                placeholder={p.description}
+                aria-label={p.name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+                aria-describedby={p.description ? `connector-${p.name}-hint` : undefined}
               />
-              {p.description && <span style={st.hint}>{p.description}</span>}
+              {p.description && <span id={`connector-${p.name}-hint`} style={st.hint}>{p.description}</span>}
               {p.param_type === "path" && (
                 <FilePicker accept={READS[selectedType.name]} onPicked={(path) => setConfigValues((now) => ({ ...now, [p.name]: path }))} />
               )}
@@ -71,7 +85,7 @@ export function ConnectorSetupWizard({
       )}
 
       {step >= 2 && testResult && (
-        <div style={st.section}>
+        <div style={st.section} ref={answer} role={testResult.success ? "status" : "alert"}>
           <h3 style={st.sectionTitle}>Connection Test</h3>
           <div style={{
             ...st.testResult,
@@ -101,11 +115,22 @@ export function ConnectorSetupWizard({
             <>
               <div style={st.resourceList}>
                 {resources.map((r) => (
-                  <label key={r.name} style={st.resourceItem}>
-                    <input type="checkbox" checked={selectedResources.includes(r.name)} onChange={() => toggleResource(r.name)} style={st.checkbox} />
-                    <span style={st.resourceName}>{r.name}</span>
-                    {r.description && <span style={st.resourceDesc}>{r.description}</span>}
-                  </label>
+                  <React.Fragment key={r.name}>
+                    <div style={{ display: "flex", alignItems: "center" }}>
+                      <label style={{ ...st.resourceItem, flex: 1 }}>
+                        <input type="checkbox" checked={selectedResources.includes(r.name)} onChange={() => toggleResource(r.name)} style={st.checkbox} />
+                        <span style={st.resourceName}>{r.name}</span>
+                        {r.description && <span style={st.resourceDesc}>{r.description}</span>}
+                      </label>
+                      {isFile && (
+                        <button type="button" style={st.btnSmall} aria-expanded={open === r.name} aria-label={`Columns of ${r.name}`} onClick={() => setShown(open === r.name ? "" : r.name)}>Columns</button>
+                      )}
+                    </div>
+                    {isFile && open === r.name && (
+                      <ResourceColumns type={selectedType.name} config={configValues} table={r.name}
+                                       onTypes={canType ? (types) => setConfigValues((now) => ({ ...now, types })) : undefined} />
+                    )}
+                  </React.Fragment>
                 ))}
               </div>
               <div style={st.resourceActions}>
@@ -124,7 +149,7 @@ export function ConnectorSetupWizard({
       )}
 
       {step >= 4 && (
-        <div style={st.section}>
+        <div ref={last} style={st.section}>
           <h3 style={st.sectionTitle}>Review & Confirm</h3>
           <div style={st.summary}>
             <div style={st.summaryRow}><span style={st.summaryLabel}>Connector</span><span>{selectedType.display_name}</span></div>

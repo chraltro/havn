@@ -74,7 +74,7 @@ describe("an account locked to the simple view, on an engineer address", () => {
 describe("somebody else signing in on the same tab", () => {
   const reload = vi.fn();
   const real = window.location;
-  const LEFT = ["havn_query_draft", "havn_query_params", "havn_query_history"];
+  const LEFT = ["havn_query_draft", "havn_query_sheets", "havn_query_params", "havn_query_history"];
 
   beforeEach(() => {
     reload.mockClear();
@@ -109,7 +109,7 @@ describe("somebody else signing in on the same tab", () => {
     await kariLeavesAnd("ola");
     expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("engineer view")).toBeNull();
-    expect(LEFT.map((key) => localStorage.getItem(key))).toEqual([null, null, null]);
+    expect(LEFT.map((key) => localStorage.getItem(key))).toEqual(LEFT.map(() => null));
     expect(sessionStorage.length).toBe(0);
   });
 
@@ -138,6 +138,15 @@ describe("signing out", () => {
     await act(async () => button.click());
     await screen.findByText("sign in");
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("leaves the next one at Home, and not on the page of the last one", async () => {
+    api.getMe.mockResolvedValue(free);
+    window.history.replaceState(null, "", "/settings/masking");
+    render(<AuthProvider><Out /></AuthProvider>);
+    const button = await screen.findByText("Sign out");
+    await act(async () => button.click());
+    expect(window.location.pathname).toBe("/");
   });
 });
 

@@ -12,7 +12,7 @@ A connector loads data from a database, a service or a file into the `landing` s
 | Google BigQuery | `bigquery` | Tables from BigQuery |
 | Amazon Redshift | `redshift` | Tables from Redshift |
 | Databricks | `databricks` | Tables from a Databricks SQL warehouse or Unity Catalog |
-| CSV, Parquet or JSON file | `csv` | One file, from the project's folder, elsewhere on the machine or a web address |
+| CSV, Parquet or JSON file | `csv` | A file, a folder or a pattern such as `data/*.csv`, in the project or elsewhere on the machine, or one file at a web address. See [Several files](#several-files) |
 | Spreadsheet | `spreadsheet` | One sheet of an `.xlsx` or CSV file, with Norwegian numbers and dates |
 | S3 / GCS | `s3_gcs` | CSV, Parquet or JSON files in an S3 or Google Cloud Storage bucket |
 | Google Sheets | `google_sheets` | One sheet of a public or shared spreadsheet |
@@ -46,6 +46,8 @@ Open **Data Sources** under **Data**. It offers three ways in:
 havn connect postgres --host localhost --database mydb --user admin --password secret
 havn connect stripe --api-key sk_live_xxx
 havn connect csv --path /data/customers.csv
+havn connect csv --path data/payroll                                  # a table for each file
+havn connect csv --path "data/orders/*.csv" --set table_name=orders   # all of them in one table
 # Excel or CSV file with Norwegian numbers and dates (path relative to the project)
 havn connect spreadsheet --set file=data/budget.xlsx
 havn connect google-sheets --set spreadsheet_id=1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms
@@ -53,6 +55,16 @@ havn connect s3-gcs --path s3://my-bucket/data/ --set aws_access_key_id=... --se
 havn connect rest-api --url https://api.example.com/v1/data --set auth_header="Bearer ..."
 havn connect postgres --config ./postgres.json
 ```
+
+#### Several Files
+
+With a folder or a pattern as the path, one connection loads several files. Each file becomes a table named after it, and you choose which ones when you set it up. A file that comes later is named in the log of the next sync, and is loaded once you set up the connection again with the same name.
+
+Give the table a name, and all the files go into that one table. Their columns are matched by name, and a new file in the folder is loaded at the next sync by itself. A pattern can be used in the name of the file, not in the name of a folder, and finds at most 200 files.
+
+#### Columns and Types
+
+Before you create a connection to a file, the web UI shows the columns of each table, their types and the first rows. Choose another type for a column when havn found the wrong one. The choice is kept in the connection as `types`, such as `payslips.zip_code: VARCHAR, amount: DECIMAL(18,2)`. A column read as `VARCHAR` keeps the text as it stands in the file.
 
 `--config` takes a JSON object, as a file or as text. `--set key=value` sets any parameter of the connector and can be repeated. These options are shortcuts for the common ones: `--host`, `--port`, `--database`, `--user`, `--password`, `--url`, `--api-key`, `--token` (the parameter `access_token`) and `--path`.
 

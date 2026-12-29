@@ -1,6 +1,6 @@
 # Data Masking
 
-A masking policy hides the values of a column from the people who should not see them. It names a table, a column, a method, and the roles that still see the real values. Everybody else gets the masked value, in every query, table preview, dashboard and export.
+A masking policy hides the values of a column from the people who should not see them. It names a table, a column, a method, and the roles and people that still see the real values. Everybody else gets the masked value, in every query, table preview, dashboard and export.
 
 Masking needs [sign-in](auth.md) to be useful: havn has to know who is asking. It protects data from viewers, and from an editor who [cannot run Python](auth.md#roles). Any other editor can read everything, masked or not, since Python that a schedule starts runs as the system. An admin manages the policies.
 
@@ -8,18 +8,48 @@ Masking needs [sign-in](auth.md) to be useful: havn has to know who is asking. I
 
 ### In the Web UI
 
-Open **Masking** under **Settings** and add a policy: choose the table, the column, the method and the exempted roles. The page lists all policies, and you can edit or delete them there.
+Open **Masking** under **Settings** and add a policy: choose the table, the column, the method, and the roles and people that are exempt. The page lists all policies with who made them, and you can edit or delete them there. Tick several to change who is exempt from all of them in one go, for instance to let one person see every column with pay.
 
 ### On the Command Line
 
 ```bash
 havn mask add --schema gold --table customers --column email --method email
 havn mask add --schema gold --table customers --column phone --method partial --show-last 4
+havn mask add --schema gold --table staff --column salary --method null --exempt admin,ida
 havn mask list
-havn mask remove --id <policy_id>      # the full id
+havn mask exempt --id 4bbd879c,89865146 --exempt admin,ida,ola
+havn mask remove --id 4bbd879c
 ```
 
-`havn mask list` shortens the ids. `SHOW MASKING POLICIES` on the **Query** page shows them in full.
+`--exempt` takes roles and usernames, or `nobody`. Without it only administrators are exempt. The start of an id is enough, as `havn mask list` prints it.
+
+### In a File
+
+```bash
+havn access export            # writes access.yml
+havn access apply --dry-run   # says what would change
+havn access apply
+```
+
+`access.yml` has every mask and every [row policy](governance.md), so that a change to them can be reviewed in Git like any other change. It names tables, columns, roles and people, and holds no values:
+
+```yaml
+masks:
+- column: gold.staff.salary
+  method: 'null'
+  exempt:
+    roles: [admin]
+    people: [ida]
+rows:
+- table: gold.sales
+  filter: region = havn_attr('region')
+  applies_to:
+    roles: [viewer]
+  exempt:
+    roles: [admin]
+```
+
+The warehouse decides what holds. Nothing reads the file by itself. `havn access apply` lists what it will change and asks first, and then changes all of it or nothing. A mask that is in the warehouse and not in the file is named and left as it is, since the simple view and the loads add masks on their own. `--remove` removes those too. Every entry must say who is exempt: `exempt: {}` is nobody. Each change is written to the [audit log](auth.md).
 
 ### With SQL
 
@@ -27,7 +57,7 @@ On the **Query** page:
 
 ```sql
 CREATE MASKING POLICY ON gold.customers.email METHOD hash
-CREATE MASKING POLICY ON gold.customers.ssn METHOD redact EXEMPT admin,editor
+CREATE MASKING POLICY ON gold.customers.ssn METHOD redact EXEMPT admin,ida
 SHOW MASKING POLICIES
 DROP MASKING POLICY <policy_id>
 ```
@@ -70,6 +100,7 @@ Adding, changing and deleting through the API or the web UI is written to the [a
 | `method_config` | no | Settings of the method |
 | `condition_column`, `condition_value` | no | Mask only the rows where this column has this value |
 | `exempted_roles` | no | Roles that see the real values. Default: `["admin"]` |
+| `exempted_users` | no | Usernames that see the real values, whatever their role |
 
 To mask the email address of customers in one country only:
 
@@ -128,7 +159,7 @@ The values are masked where the table is read. Before a query runs, havn puts a 
 
 An empty value stays empty. `rowid` cannot be used on a table with masked columns. When the column's type is an `ENUM`, which lists its values, those who see it masked cannot ask about types in SQL either.
 
-Masking follows the data. If `gold.customer_list` takes its email column from a masked column in `silver.customers`, it is masked as well, without a policy of its own. [Governance](governance.md) explains how, how to stop it for a column, and how to hide whole rows. A table is refused when havn cannot tell which of its columns were made from a masked one, for instance when a Python model made it.
+Masking follows the data. A column made of several masked ones is shown to those who are exempt from all of them. If `gold.customer_list` takes its email column from a masked column in `silver.customers`, it is masked as well, without a policy of its own. [Governance](governance.md) explains how, how to stop it for a column, and how to hide whole rows. A table is refused when havn cannot tell which of its columns were made from a masked one, for instance when a Python model made it.
 
 Commands, jobs and schedules run as the system and see the real values.
 
@@ -137,6 +168,10 @@ A coding agent is never exempt. The assistant in the sidebar and the [MCP server
 When somebody turns a column off for the language model in the [simple view](simple-view.md#a-hidden-column-is-masked-in-the-engineer-view), havn makes a policy for it. The page marks it with "Set in the simple view", and `origin` is `simple_view` in the API. You can change its method and roles. If you delete it, the simple view asks about the column again.
 
 A load does the same for a new column that looks like pay, absence, health, a birth number or a bank account: an uploaded file, a database import, a sync, or a script in `ingest/`. Only administrators read it until one of them deletes or changes the policy. A policy that was deleted is not made again by the next load. A project without accounts holds nothing back.
+
+In a table of people with pay, the amounts that the pay can be worked out from are held back too: tax, net pay, pension, and any amount that is the same share of the pay on every row. A date is not pay, whatever it is called. The page and the terminal both name what was held back, and the other new columns of the table that were not.
+
+A file that a masked table was loaded from is marked "holds masked columns" under **Git**. **Stage all** leaves it out, and you can stage it by itself.
 
 The policies are stored in `_havn.masking_policies` in the warehouse, so each environment has its own.
 

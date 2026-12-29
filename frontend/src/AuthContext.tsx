@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { api, type AuthStatus, type UserInfo } from "./api";
 import { viewAs } from "./viewAs";
 import { isSimplePath, lockedToSimple, rememberView } from "./simple/entry";
@@ -64,7 +64,7 @@ export function askEarly() {
 const RETRY_MS = 5000;
 
 const LAST_PERSON = "havn_last_person";
-const OF_ONE_PERSON = ["havn_query_draft", "havn_query_params", "havn_query_history"];
+const OF_ONE_PERSON = ["havn_query_draft", "havn_query_sheets", "havn_query_params", "havn_query_history"];
 
 function remember(username: string) {
   try {
@@ -88,6 +88,11 @@ function tookOver(username: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Home, for the one who signs in next: the page that is open is where the last one stood. A link opened signed out is kept. */
+function toHome() {
+  if (!isSimplePath(window.location.pathname)) window.history.replaceState(null, "", "/");
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -151,10 +156,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("havn_auth_required", handler);
   }, [checkAuth]);
 
+  // Somebody has been signed in since the page was loaded.
+  const stoodHere = useRef(false);
   const handleLogin = useCallback((user: UserInfo) => {
     const other = tookOver(user.username);
     remember(user.username);
     if (other) {
+      if (stoodHere.current) toHome();
       window.location.reload();
       return;
     }
@@ -165,6 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signedInAs = currentUser?.username;
+  if (signedInAs) stoodHere.current = true;
   // Before the pages below ask for anything: what they ask for waits when this session ends.
   useLayoutEffect(() => {
     if (authEnabled && signedInAs && !authRequired) api.sessionOpened();
@@ -183,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* storage unavailable */
     }
+    toHome();
     setCurrentUser(null);
     setAuthRequired(true);
     setLeft(true);

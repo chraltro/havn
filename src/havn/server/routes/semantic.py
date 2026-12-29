@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.engine.masking_rewriter import MaskedColumnAccessError
+from havn.engine.query_governor import TOO_LONG
 from havn.engine.semantic import (
     SemanticError,
     compile_metric,
@@ -75,7 +76,7 @@ def query_metric_endpoint(request: Request, req: MetricQueryRequest, conn: DbCon
     except MaskedColumnAccessError as e:
         raise HTTPException(403, str(e))
     except QueryTimeoutError as e:
-        raise HTTPException(408, str(e))
+        raise HTTPException(TOO_LONG, str(e))
     except Exception as e:
         logger.warning("Metric query failed (%s): %s", req.metric, e)
         raise HTTPException(400, str(e))

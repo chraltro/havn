@@ -29,7 +29,7 @@ Three things that older versions had in `project.yml` have files of their own: j
 | `lint` | SQL checks | [below](#lint) |
 | `validation` | `schema_drift: warn` tells when the columns of a model have changed | [Contracts](contracts.md) |
 | `policies` | Columns that may not be used in some schemas | [below](#policies) |
-| `alerts` | Messages to Slack or a webhook | [below](#alerts) |
+| `alerts` | Messages to Slack, a webhook or by e-mail | [below](#alerts) |
 | `sentinel` | What happens when a source changes shape | [Sentinel](sentinel.md#configuration) |
 | `rewind` | How long earlier data is kept | [Versioning](versioning.md#settings) |
 | `governance` | Python for users with limited access | [Governance](governance.md#governed-python) |
@@ -123,7 +123,7 @@ streams:
 
 ## Scheduler
 
-Settings for `havn schedule` and `havn serve --schedule`:
+Settings for `havn schedule start` and `havn serve --schedule`:
 
 ```yaml
 scheduler:
@@ -248,9 +248,12 @@ The rule reads the SQL of each model. A `SELECT *` is not caught, and neither is
 
 ```yaml
 alerts:
-  channels: [slack]               # slack, webhook, log
+  channels: [slack, email]        # slack, webhook, email, log
   slack_webhook_url: ${SLACK_WEBHOOK_URL}
   webhook_url: https://alerts.example.com/havn
+  email_to: [data@example.com]
+  not_started_minutes: 15
+  heartbeat_url: ${ALERT_HEARTBEAT_URL}
   on_success: true
   on_failure: true
   freshness_hours: 24
@@ -260,12 +263,17 @@ alerts:
 |--------|---------|---------|
 | `channels` | every address that is set | Where to send |
 | `slack_webhook_url`, `webhook_url` | none | The addresses |
+| `email_to` | none | Who gets it by e-mail, through the mail server under [`reports.smtp`](dashboards-sharing.md#configuration) |
+| `not_started_minutes` | `15` | Tell when a scheduled run has not started this long after its time. `0` for never. See [Scheduler](scheduler.md#runs-that-did-not-start) |
+| `heartbeat_url` | none | An address that is called at a fixed interval, for a [watcher outside of the server](scheduler.md#a-watcher-outside-of-the-server) |
+| `heartbeat_minutes` | `5` | How often it is called |
+| `heartbeat_internal` | `false` | Allow an address in a private network |
 | `on_success` | `true` | Send when a run succeeds |
 | `on_failure` | `true` | Send when a stream, a job or a scheduled report fails |
 | `on_assertion_failure` | `true` | Send when a check stops a model |
 | `freshness_hours` | `24` | After how long a model counts as stale |
 
-An administrator can set the addresses and what is sent in **Settings > Alerts**, which also says when nobody is told. An address saved there is kept in `.env` and is not shown again. A job can name its own channels with [`notify`](orchestration-jobs.md).
+An administrator can set the addresses, the mail server and what is sent in **Settings > Alerts**, which also says when nobody is told. An address saved there is kept in `.env` and is not shown again. A job can name its own channels with [`notify`](orchestration-jobs.md).
 
 [Quality](quality.md#alerts) lists what gives an alert.
 

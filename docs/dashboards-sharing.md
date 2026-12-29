@@ -248,7 +248,7 @@ mail and the name of the files unless you give a subject.
 Schedules are standard five-field cron (`0 7 * * 1-5` is weekdays at 07:00),
 evaluated in `scheduler.timezone` from `project.yml`, or in the server's local
 time when that is not set. The scheduler that runs streams and jobs also sends
-reports; start it with `havn serve --schedule` (or `havn schedule`).
+reports; start it with `havn serve --schedule` (or `havn schedule start`).
 
 The project's `scheduler:` settings apply to reports as they do to streams and
 jobs (see [Scheduler](scheduler.md)). A report that comes due while another
@@ -275,6 +275,9 @@ reports:
   max_rows_per_widget: 1000
   charts: auto                          # "off" to never draw charts
 ```
+
+An administrator can fill in the mail server in **Settings > Alerts** instead, and send a test from there. The
+password is then kept in `.env`. Alerts by e-mail go through the same server.
 
 Slack targets on a report are `default` (the URL above, or
 `alerts.slack_webhook_url`), a `${VAR}` from `.env`, or a webhook URL. Stored

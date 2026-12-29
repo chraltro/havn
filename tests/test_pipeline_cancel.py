@@ -106,9 +106,9 @@ def test_run_waits_for_a_script_that_cannot_be_interrupted(tmp_path, monkeypatch
     monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     started = tmp_path / "started.txt"
     project = _project(tmp_path, (
-        "import time\n"
+        "import threading\n"
         f"open(r'{started}', 'w').write('x')\n"
-        "time.sleep(2.5)\n"
+        "threading.Event().wait(2.5)\n"
     ))
     cancel = threading.Event()
     _cancel_when(started, cancel)

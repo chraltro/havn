@@ -929,7 +929,7 @@ def test_schedule_env_option_resolves_like_havn_stream(tmp_path, monkeypatch):
     project = _project(tmp_path, ENV_PROJECT)
     _Captured.instances = []
     monkeypatch.setattr(scheduler_mod, "SchedulerThread", _Captured)
-    result = CliRunner().invoke(app, ["schedule", "--env", "prod", "--project", str(project)])
+    result = CliRunner().invoke(app, ["schedule", "start", "--env", "prod", "--project", str(project)])
     assert result.exit_code == 0, result.output
     assert "env=prod" in result.output
     (captured,) = _Captured.instances
@@ -937,7 +937,7 @@ def test_schedule_env_option_resolves_like_havn_stream(tmp_path, monkeypatch):
 
     # Without --env: the active environment, as `havn stream` picks it.
     _Captured.instances = []
-    result = CliRunner().invoke(app, ["schedule", "--project", str(project)])
+    result = CliRunner().invoke(app, ["schedule", "start", "--project", str(project)])
     assert result.exit_code == 0, result.output
     assert _Captured.instances[0].kwargs["config_loader"]().database.path == "dev.duckdb"
 

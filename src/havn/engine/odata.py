@@ -53,7 +53,7 @@ class ODataError(Exception):
 
 _CODES = {
     400: "BadRequest", 401: "Unauthorized", 403: "Forbidden", 404: "NotFound", 405: "MethodNotAllowed",
-    408: "Timeout", 415: "UnsupportedMediaType", 429: "TooManyRequests", 501: "NotImplemented",
+    409: "Stopped", 415: "UnsupportedMediaType", 422: "Timeout", 429: "TooManyRequests", 501: "NotImplemented",
 }
 
 

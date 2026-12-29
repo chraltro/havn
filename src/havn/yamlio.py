@@ -383,7 +383,25 @@ def edit_yaml(
         if exists and _equal(intended, before if before is not None else {}):
             return  # same data: leave the file exactly as it is
         out = _render_checked(path.name, doc, text, header, intended, yaml)
-        atomic_write_text(path, out, newline=newline)
+        with _keeping_versions(path):
+            atomic_write_text(path, out, newline=newline)
+
+
+@contextmanager
+def _keeping_versions(path: Path) -> Iterator[None]:
+    """Keep the version from before and after (engine/file_history.py), for a file of a project that is there already."""
+    real = Path(os.path.realpath(path))
+    root = next((p for p in list(real.parents)[:4] if (p / "project.yml").is_file()), None)
+    if root is None or not (root / ".havn").is_dir():
+        yield
+        return
+    from havn.engine import file_history
+    from havn.engine.run_origin import who
+
+    name = real.relative_to(root).as_posix()
+    was = file_history.before(root, name)
+    yield
+    file_history.keep(root, name, was, who())
 
 
 def check_editable(path: str | Path) -> None:

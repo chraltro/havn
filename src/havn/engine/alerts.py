@@ -1,6 +1,6 @@
 """Alert and notification engine.
 
-Supports Slack webhooks, generic webhooks, and console logging.
+Supports Slack webhooks, generic webhooks, e-mail, and console logging.
 Sends notifications for pipeline events: success, failure, assertion failures,
 freshness warnings, and anomalies.
 """
@@ -28,7 +28,21 @@ class AlertConfig:
 
     slack_webhook_url: str | None = None
     webhook_url: str | None = None
-    channels: list[str] = field(default_factory=list)  # ["slack", "webhook", "log"]
+    channels: list[str] = field(default_factory=list)  # ["slack", "webhook", "email", "log"]
+    email_to: list[str] = field(default_factory=list)
+    smtp: Any = None    # ``reports.smtp`` of the project
+
+
+def delivery(alerts: Any, channels: list[str] | None = None) -> AlertConfig:
+    """Where ``alerts`` (the project's ``AlertsConfig``, or None) delivers. ``channels`` instead of its own when given."""
+    return AlertConfig(
+        slack_webhook_url=getattr(alerts, "slack_webhook_url", None),
+        webhook_url=getattr(alerts, "webhook_url", None),
+        # A copy: send_alert fills an empty list.
+        channels=list(channels if channels is not None else getattr(alerts, "channels", None) or []),
+        email_to=list(getattr(alerts, "email_to", None) or []),
+        smtp=getattr(alerts, "smtp", None),
+    )
 
 
 @dataclass
@@ -59,6 +73,8 @@ def send_alert(
             channels.append("slack")
         if config.webhook_url:
             channels.append("webhook")
+        if config.email_to:
+            channels.append("email")
 
     for channel in channels:
         try:
@@ -68,6 +84,9 @@ def send_alert(
             elif channel == "webhook":
                 _send_webhook(alert, config)
                 results.append({"channel": "webhook", "status": "sent"})
+            elif channel == "email":
+                _send_email(alert, config)
+                results.append({"channel": "email", "status": "sent"})
             elif channel == "log":
                 _send_log(alert)
                 results.append({"channel": "log", "status": "sent"})
@@ -127,6 +146,7 @@ def _send_slack(alert: Alert, config: AlertConfig) -> None:
         "anomaly": ":mag:",
         "live_model_failed": ":x:",
         "live_model_recovered": ":white_check_mark:",
+        "not_started": ":alarm_clock:",
     }.get(alert.alert_type, ":bell:")
 
     blocks = [
@@ -198,6 +218,30 @@ def _send_webhook(alert: Alert, config: AlertConfig) -> None:
         headers={"Content-Type": "application/json"},
     )
     urlopen(req, timeout=10)
+
+
+#: What the subject of an e-mail says about the target.
+_SUBJECT = {
+    "pipeline_failure": "failed", "pipeline_success": "succeeded", "assertion_failed": "did not pass its checks",
+    "stale_model": "tables have not been built for a while", "anomaly": "has unusual numbers",
+    "live_model_failed": "failed", "live_model_recovered": "works again", "not_started": "did not run as planned",
+    "perf_regression": "has become slower", "test": "this is a test",
+}
+
+
+def _send_email(alert: Alert, config: AlertConfig) -> None:
+    """Send an e-mail to everybody in ``alerts.email_to``."""
+    from havn.engine import mail
+
+    if not config.email_to:
+        raise ValueError("No address to send e-mail to: set alerts.email_to")
+    what = _SUBJECT.get(alert.alert_type, alert.alert_type.replace("_", " "))
+    msg = mail.new_message(f"havn: {alert.target} {what}", config.email_to, config.smtp)
+    said = [f"{k.replace('_', ' ')}: {v}" for k, v in alert.details.items() if str(v) not in alert.message]
+    msg.set_content("\n".join([
+        alert.message.replace("`", ""), "", *said, "", f"Sent by havn at {datetime.now().strftime('%Y-%m-%d %H:%M')}.",
+    ]))
+    mail.send(msg, config.smtp)
 
 
 def _send_log(alert: Alert) -> None:

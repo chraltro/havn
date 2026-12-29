@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from havn.server.deps import (
+    code_that_starts,
     DbConnReadOnlyOptional,
     _get_config,
     _get_project_dir,
@@ -50,6 +51,10 @@ def _settings():
         return LiveSettings()
 
 
+def _code_dir():
+    return code_that_starts().path
+
+
 def _models():
     from havn.engine.transform.discovery import discover_all_models
 
@@ -57,7 +62,7 @@ def _models():
     if runner is not None and runner.running and runner.models:
         return runner.models
     try:
-        return discover_all_models(_get_project_dir())
+        return discover_all_models(_code_dir())
     except Exception as e:
         logger.debug("live: discovery failed: %s", e)
         return []
@@ -80,7 +85,7 @@ def start_live_runner(*, only_if_live: bool = True):
 
         runner = LiveRunner(
             _get_project_dir(), _get_write_queue(),
-            settings=settings, alerts=_get_config().alerts,
+            settings=settings, alerts=_get_config().alerts, code=_code_dir,
         )
         runner.start()
         _runner = runner

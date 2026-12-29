@@ -73,7 +73,7 @@ def test_a_query_stops_when_whoever_asked_has_left(server):
 
     def told():
         history = json.loads(send(server, "GET", "/api/query/history").getresponse().read())["history"]
-        return history and history[0]["error"] == "Query was cancelled"
+        return history and history[0]["error"] == "Query was cancelled" and history[0]["status"] == "stopped"
 
     until(told)
 

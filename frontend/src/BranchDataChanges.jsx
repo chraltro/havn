@@ -189,13 +189,7 @@ export default function BranchDataChanges({ addOutput }) {
 }
 
 function DiffRow({ e }) {
-  const [open, setOpen] = useState(false);
   const tone = st[STATUS_STYLE[e.status] || "dim"];
-  const samples = [
-    ["Added", e.sample_added, e.added],
-    ["Removed", e.sample_removed, e.removed],
-    ["Modified", beforeAndAfter(e.sample_modified, e.sample_before), e.modified],
-  ].filter(([, rows]) => rows && rows.length);
   return (
     <div style={st.row} data-testid="branch-diff-row">
       <div style={st.rowTop}>
@@ -223,9 +217,24 @@ function DiffRow({ e }) {
           ))}
         </div>
       )}
+      <SampleRows e={e} />
+    </div>
+  );
+}
+
+/** The first of the rows that were added, removed or changed, a changed one with what it held before. */
+export function SampleRows({ e }) {
+  const [open, setOpen] = useState(false);
+  const samples = [
+    ["Changed", beforeAndAfter(e.sample_modified, e.sample_before), e.modified],
+    ["Added", e.sample_added, e.added],
+    ["Removed", e.sample_removed, e.removed],
+  ].filter(([, rows]) => rows && rows.length);
+  return (
+    <>
       {samples.length > 0 && (
         <button style={{ ...st.link, marginTop: 6 }} onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? "Hide sample rows" : "Sample rows"}{e.primary_key ? ` (key: ${e.primary_key.join(", ")})` : ""}
+          {open ? "Hide the rows" : "Show the rows"}{e.primary_key ? ` (key: ${e.primary_key.join(", ")})` : ""}
         </button>
       )}
       {open && samples.map(([label, rows, total]) => (
@@ -234,7 +243,7 @@ function DiffRow({ e }) {
           <SampleTable rows={rows.slice(0, 20)} />
         </div>
       ))}
-    </div>
+    </>
   );
 }
 

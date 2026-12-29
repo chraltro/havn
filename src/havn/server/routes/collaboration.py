@@ -132,7 +132,7 @@ def session_query(
     governed = _govern(req.sql, user, conn)
     sess_sql = governed.sql
 
-    from havn.engine.query_governor import QueryTimeoutError, execute_governed, get_timeout_for_role
+    from havn.engine.query_governor import TOO_LONG, QueryTimeoutError, execute_governed, get_timeout_for_role
 
     query_timeout = get_timeout_for_role(user.get("role", "viewer"))
     start = time.time()
@@ -140,7 +140,7 @@ def session_query(
         try:
             result, _ = execute_governed(conn, sess_sql, timeout_s=query_timeout)
         except QueryTimeoutError as e:
-            raise HTTPException(408, str(e))
+            raise HTTPException(TOO_LONG, str(e))
         columns = (
             [desc[0] for desc in result.description] if result.description else []
         )

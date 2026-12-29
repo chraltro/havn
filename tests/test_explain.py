@@ -308,6 +308,17 @@ class TestExplainAPI:
         assert "raw" in data
         assert isinstance(data["plan"], dict)
         assert "operator" in data["plan"]
+        assert data["plan"]["_total_time_ms"] > 0
+        assert _any_node(data["plan"], lambda n: n.get("time_percentage") is not None)
+
+    def test_a_measured_query_has_the_time_limit_of_the_role(self, client, monkeypatch):
+        from havn.server.routes import query
+
+        monkeypatch.setattr(query, "get_timeout_for_role", lambda role: 0.3)
+        resp = client.post("/api/query/profile", json={
+            "sql": "SELECT count(*) FROM range(600000) a, range(4000000) b WHERE a.range * b.range % 7 = 3"})
+        assert resp.status_code == 422
+        assert "timeout" in resp.json()["detail"]
 
     def test_profile_endpoint_returns_structured(self, client):
         """Legacy /api/query/profile now returns structured plan too."""

@@ -85,7 +85,7 @@ def serve(
     threads = []
     if watch_files:
         from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_shared_conn, reregister_macros_on_shared_conns
+        from havn.server.deps import _get_config_cached, _get_shared_conn, reregister_macros_on_shared_conns
 
         watcher = FileWatcher(
             project_dir,
@@ -93,6 +93,8 @@ def serve(
             # Rebuild on a cursor of the server's shared connection, never
             # a second connection of its own in this process.
             connect=lambda: cursor_for(_get_shared_conn()),
+            config_loader=_get_config_cached,
+            sign_in=auth,
         )
         watcher.start()
         threads.append(watcher)
@@ -107,7 +109,7 @@ def serve(
         # The server's own resolution (--env, the environment switched to
         # in the UI, the checked-out branch's warehouse), so scheduled runs
         # build the warehouse the UI shows.
-        scheduler = SchedulerThread(project_dir, config_loader=_get_config_cached)
+        scheduler = SchedulerThread(project_dir, config_loader=_get_config_cached, sign_in=auth)
         try:
             scheduler.start()
         except SchedulerConfigError as e:
@@ -222,9 +224,18 @@ def serve(
         )
     import signal
 
+    from havn.engine import heartbeat
     from havn.server import nightly_backup
+    from havn.server.deps import _get_config, warehouse_answers
 
     nightly_backup.start_for_serve()
+
+    def _ill() -> str | None:
+        if scheduler is not None and not scheduler.is_alive():
+            return "the scheduler has stopped"
+        return warehouse_answers()
+
+    heartbeat.start(_get_config, _ill)
     terminated = False
 
     def _on_sigterm(_signum, _frame):
@@ -247,6 +258,7 @@ def serve(
                 server_key.drop(project_dir)
         except Exception:
             pass
+        heartbeat.stop()
         nightly_backup.stop_for_serve()
         # Also when it was turned on in Settings while the server ran.
         pgwire.stop_for_serve()

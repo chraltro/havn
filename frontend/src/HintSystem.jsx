@@ -36,6 +36,8 @@ export function HintProvider({ children }) {
   const [hintState, setHintState] = useState({});
   const [activeHintId, setActiveHintId] = useState(null);
   const [tips, setTipsOn] = useState(() => localStorage.getItem(OFF_KEY) !== "true");
+  // The tip has not been shown yet, so its time does not run.
+  const [waiting, setWaiting] = useState(false);
   const autoTimerRef = useRef(null);
 
   // Evaluate which hint should be active based on current state
@@ -78,7 +80,7 @@ export function HintProvider({ children }) {
       clearTimeout(autoTimerRef.current);
       autoTimerRef.current = null;
     }
-    if (!activeHintId) return;
+    if (!activeHintId || waiting) return;
 
     const hint = HINTS.find((h) => h.id === activeHintId);
     const timeout = hint?.autoDismissMs ?? 15000;
@@ -93,7 +95,7 @@ export function HintProvider({ children }) {
         autoTimerRef.current = null;
       }
     };
-  }, [activeHintId]);
+  }, [activeHintId, waiting]);
 
   const dismiss = useCallback((id) => {
     const hint = HINTS.find((h) => h.id === id);
@@ -163,6 +165,7 @@ export function HintProvider({ children }) {
     dismissedCount,
     tips,
     setTips,
+    setWaiting,
   };
 
   return (
@@ -203,13 +206,14 @@ export function useHintTriggerFn() {
  */
 export function useHintSettings() {
   const ctx = useContext(HintContext);
-  if (!ctx) return { resetHints: () => {}, totalHints: 0, dismissedCount: 0, tips: true, setTips: () => {} };
+  if (!ctx) return { resetHints: () => {}, totalHints: 0, dismissedCount: 0, tips: true, setTips: () => {}, setWaiting: () => {} };
   return {
     resetHints: ctx.resetHints,
     totalHints: ctx.totalHints,
     dismissedCount: ctx.dismissedCount,
     tips: ctx.tips,
     setTips: ctx.setTips,
+    setWaiting: ctx.setWaiting,
   };
 }
 

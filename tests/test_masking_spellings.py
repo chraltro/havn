@@ -549,7 +549,7 @@ def test_the_time_limit_is_for_the_whole_statement_not_for_each_batch(masked, st
                     rows.fetch(100_000)
                     took.append(time.monotonic() - began)
         # No batch took the limit: the batches together did. One of them may have waited for a busy machine.
-        assert stopped.value.status_code == 408 and "0.4s timeout" in str(stopped.value)
+        assert stopped.value.status_code == 422 and "0.4s timeout" in str(stopped.value)
         assert len(took) > 1 and sorted(took)[len(took) // 2] < 0.4
     finally:
         cur.close()

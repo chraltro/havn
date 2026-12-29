@@ -9,25 +9,29 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _exit_model_not_found, _resolve_project, _warehouse_exists, app, console
+from havn.cli import _resolve_project, _selected, _warehouse_exists, app, console
 from havn.cli.through_server import through_server
-from havn.console import plain
+from havn.console import count, lean_table, plain
 
 
 @app.command()
 @through_server()
 def diff(
-    targets: Annotated[Optional[list[str]], typer.Argument(help="Models to diff (e.g. gold.earthquake_summary)")] = None,
+    targets: Annotated[Optional[list[str]], typer.Argument(help="Models to compare, with the same selectors as havn transform, for example gold.orders+ (default: all)")] = None,
     target: Annotated[Optional[str], typer.Option("--target", "-t", help="Diff all models in a schema")] = None,
     format: Annotated[str, typer.Option("--format", "-f", help="Output format: table or json")] = "table",
     rows: Annotated[bool, typer.Option("--rows", help="Include sample rows in output")] = False,
     full: Annotated[bool, typer.Option("--full", help="Show all changed rows, not just samples")] = False,
+    every: Annotated[bool, typer.Option("--all", "-a", help="List the models that would not change as well")] = False,
     against: Annotated[Optional[str], typer.Option("--against", help="Only diff models changed vs a git branch/ref")] = None,
     snapshot: Annotated[Optional[str], typer.Option("--snapshot", help="Compare current state against a snapshot")] = None,
     exit_nonzero_on_change: Annotated[bool, typer.Option("--exit-nonzero-on-change", help="Exit with code 2 if any model has added/removed/modified rows or schema changes (for CI)")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
-    """Show what would change if transforms are run now. Compares model SQL output against materialized tables."""
+    """Show what would change if transforms are run now. Compares model SQL output against materialized tables.
+
+    Only the models that would change are listed. A model you name is always listed.
+    """
     import json as json_mod
 
     from havn.config import load_project
@@ -102,16 +106,13 @@ def diff(
         if targets:
             from havn.engine.transform import discover_all_models
 
-            known = discover_all_models(project_dir, config)
-            resolved = []
-            for name in targets:
-                match = next((m for m in known if m.full_name == name.lower()), None) or next(
-                    (m for m in known if m.name == name.lower()), None
-                )
-                if match is None:
-                    _exit_model_not_found(name, known)
-                resolved.append(match.full_name)
-            diff_targets = resolved
+            diff_targets = [m.full_name for m in _selected(targets, discover_all_models(project_dir, config), config, project_dir, conn)]
+            if not diff_targets:
+                if format == "json":
+                    plain("[]")
+                else:
+                    console.print("Nothing selected; nothing to compare.")
+                return
         results = diff_models(
             conn,
             transform_dir,
@@ -133,11 +134,13 @@ def diff(
             json_out = [_diff_result_to_dict(r) for r in results]
             plain(json_mod.dumps(json_out, indent=2, default=str))
         else:
-            _print_diff_summary(results)
+            named = set(diff_targets) if targets and len(diff_targets) == len(targets) else set()
+            shown = [r for r in results if every or r.model in named or _has_changes([r])]
+            _print_diff_summary(shown, unchanged=len(results) - len(shown))
             # Detailed output for a single model; an error is only in the
             # summary as a marker, so its message is always printed here.
-            detailed = (targets and len(targets) == 1) or (rows or full)
-            for r in results:
+            detailed = (targets and len(results) == 1) or (rows or full)
+            for r in shown:
                 if detailed or r.error:
                     _print_diff_detail(r, show_rows=rows or full)
 
@@ -194,31 +197,32 @@ def _diff_result_to_dict(r) -> dict:
     }
 
 
-def _print_diff_summary(results) -> None:
-    """Print a summary table of diff results."""
+def _print_diff_summary(results, unchanged: int = 0) -> None:
+    """Print a summary table of diff results, and how many models are left out of it because nothing changes in them."""
     from havn.engine.diff_words import say_changed
 
-    table = Table(title="Diff Summary")
-    table.add_column("Model", style="bold", overflow="fold")
-    table.add_column("Before", justify="right")
-    table.add_column("After", justify="right")
-    table.add_column("Added", justify="right", style="green")
-    table.add_column("Removed", justify="right", style="red")
-    table.add_column("Modified", justify="right", style="yellow")
-    table.add_column("Schema")
+    if not results:
+        console.print(f"[green]Nothing would change in {count(unchanged, 'model')}.[/green]")
+        return
+    columns = [
+        ("Model", {"style": "bold", "overflow": "fold"}), ("Before", {"justify": "right"}), ("After", {"justify": "right"}),
+        ("Added", {"justify": "right", "style": "green"}), ("Removed", {"justify": "right", "style": "red"}),
+        ("Modified", {"justify": "right", "style": "yellow"}), ("Schema", {}),
+    ]
+    rows: list[list[str]] = []
 
     for r in results:
         if r.error:
-            table.add_row(r.model, "", "", "", "", "", "[red]ERROR[/red]")
+            rows.append([r.model, "", "", "", "", "", "[red]ERROR[/red]"])
             continue
 
         before = "NEW" if r.is_new else f"{r.total_before:,}"
         after = f"{r.total_after:,}"
-        added = f"+{r.added}" if r.added else "0"
-        removed = str(r.removed) if r.removed else "0"
-        modified = str(r.modified) if r.modified else "0"
+        added = f"+{r.added:,}" if r.added else ""
+        removed = f"{r.removed:,}" if r.removed else ""
+        modified = f"{r.modified:,}" if r.modified else ""
 
-        schema_label = "\u2014"
+        schema_label = ""
         if r.schema_changes:
             adds = sum(1 for sc in r.schema_changes if sc.change_type == "added")
             removes = sum(1 for sc in r.schema_changes if sc.change_type == "removed")
@@ -233,17 +237,21 @@ def _print_diff_summary(results) -> None:
             schema_label = "[blue]" + ", ".join(parts) + "[/blue]"
 
         name = f"{r.model}\n[dim]reads {', '.join(r.because)}[/dim]" if r.because else r.model
-        table.add_row(name, before, after, added, removed, modified, schema_label)
+        rows.append([name, before, after, added, removed, modified, schema_label])
 
-    console.print(table)
+    console.print(lean_table(columns, rows, title="Diff Summary"))
     for r in results:
         if r.changed_columns:
             console.print(f"[bold]{r.model}[/bold] changed in {escape(say_changed(r.changed_columns))}")
         if r.key_problem and (r.added or r.removed):
             console.print(f"[yellow]{r.model}: {escape(r.key_problem)}, so a changed row counts as one removed and one added.[/yellow]")
+    if not _has_changes(results):
+        console.print("[green]Nothing would change.[/green]")
     stale = [r.model for r in results if r.old_inputs]
     if stale:
         console.print(f"[yellow]{', '.join(stale)} read a changed model from Python, and were compared with its rows as they are now.[/yellow]")
+    if unchanged:
+        console.print(f"[dim]{count(unchanged, 'other model')} would not change. --all lists them.[/dim]")
 
 
 def _print_diff_detail(r, show_rows: bool = False) -> None:

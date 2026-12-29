@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -62,6 +63,30 @@ class DiscardRequest(BaseModel):
 # --- Read endpoints ---
 
 
+def _mark_masked(project_dir: Path, files: list[dict]) -> None:
+    """``masked`` on each file that a masked table was loaded from: it holds the values the mask hides."""
+    from havn.engine.governance.catalog import get_snapshot
+    from havn.engine.governance.raw_files import CODE_SUFFIXES, raw_files
+    from havn.engine.governance.viewer import Viewer
+    from havn.server.routes.files import _reading
+
+    data = [f for f in files if f["status"] != "D" and Path(f["path"]).suffix.lower() not in CODE_SUFFIXES]
+    if not data:
+        return
+    try:
+        with _reading() as conn:
+            if conn is None:
+                return
+            # Whoever reads the repository is nobody a mask leaves out.
+            behind = {str(p) for p in raw_files(get_snapshot(conn, project_dir).for_viewer(Viewer("", "")), project_dir)}
+    except Exception:  # noqa: BLE001 - the list of changes is shown without the notes
+        logger.debug("The files behind masked tables could not be read", exc_info=True)
+        return
+    for f in data:
+        if str((project_dir / f["path"]).resolve()) in behind:
+            f["masked"] = True
+
+
 @router.get("/api/git/status")
 def get_git_status(request: Request) -> dict:
     """Get git status for the project (branch, dirty, changed files)."""
@@ -80,13 +105,15 @@ def get_git_status(request: Request) -> dict:
         project_dir = _get_project_dir()
         if not is_git_repo(project_dir):
             return {"is_git_repo": False}
+        files = git_status_detailed(project_dir)
+        _mark_masked(project_dir, files)
 
         return {
             "is_git_repo": True,
             "branch": current_branch(project_dir),
             "dirty": is_dirty(project_dir),
             "changed_files": changed_files(project_dir),
-            "files": git_status_detailed(project_dir),
+            "files": files,
             "last_commit": last_commit_hash(project_dir),
             "last_message": last_commit_message(project_dir),
         }

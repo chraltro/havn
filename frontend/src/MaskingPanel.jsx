@@ -28,7 +28,7 @@ function emptyPolicy(authEnabled) {
   return {
     schema_name: '', table_name: '', column_name: '', method: 'redact',
     method_config: {}, condition_column: '', condition_value: '',
-    exempted_roles: authEnabled ? ['admin'] : [],
+    exempted_roles: authEnabled ? ['admin'] : [], exempted_users: [],
   };
 }
 
@@ -100,7 +100,31 @@ function RoleBadge({ role }) {
 /* Inline form row (replaces modal)                                    */
 /* ------------------------------------------------------------------ */
 
-function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) {
+/** Ticks for the roles, and for each person who is not left out by role already. */
+function WhoSees({ roles, people, users, onRole, onPerson }) {
+  const others = users.filter(u => !roles.includes(u.role) || people.includes(u.username));
+  const gone = people.filter(name => !users.some(u => u.username === name));
+  return (
+    <div style={{ display: 'flex', gap: '4px 12px', paddingTop: 4, flexWrap: 'wrap' }}>
+      {ROLES.map(role => (
+        <label key={role} style={s.checkLabel}>
+          <input type="checkbox" checked={roles.includes(role)} onChange={() => onRole(role)} />
+          <span>{role}</span>
+        </label>
+      ))}
+      {[...others.map(u => u.username), ...gone].map(name => (
+        <label key={`@${name}`} style={s.checkLabel} title={gone.includes(name) ? 'There is no account with this name' : undefined}>
+          <input type="checkbox" checked={people.includes(name)} onChange={() => onPerson(name)} />
+          <Name>{name}</Name>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+const flipped = (list, value) => (list.includes(value) ? list.filter(v => v !== value) : [...list, value]);
+
+function PolicyFormRow({ initial, methods, users, onSave, onCancel, saving, colSpan }) {
   const [form, setForm] = useState(initial);
   const [showCondition, setShowCondition] = useState(!!(initial.condition_column));
   const isEdit = !!(initial.id);
@@ -155,12 +179,7 @@ function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) 
   const updateForm = useCallback((key, value) => setForm(f => ({ ...f, [key]: value })), []);
 
   const toggleRole = useCallback((role) => {
-    setForm(f => ({
-      ...f,
-      exempted_roles: f.exempted_roles.includes(role)
-        ? f.exempted_roles.filter(r => r !== role)
-        : [...f.exempted_roles, role]
-    }));
+    setForm(f => ({ ...f, exempted_roles: flipped(f.exempted_roles, role) }));
   }, []);
 
   const selectedMethod = useMemo(() => methods.find(m => m.id === form.method), [methods, form.method]);
@@ -298,15 +317,9 @@ function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) 
                 </div>
               ))}
               <div style={s.formField}>
-                <label style={s.label}>Exempted Roles</label>
-                <div style={{ display: 'flex', gap: 10, paddingTop: 4 }}>
-                  {ROLES.map(role => (
-                    <label key={role} style={s.checkLabel}>
-                      <input type="checkbox" checked={form.exempted_roles.includes(role)} onChange={() => toggleRole(role)} />
-                      <span>{role}</span>
-                    </label>
-                  ))}
-                </div>
+                <span style={s.label}>Exempt, sees the real values</span>
+                <WhoSees roles={form.exempted_roles} people={form.exempted_users} users={users} onRole={toggleRole}
+                         onPerson={(name) => setForm(f => ({ ...f, exempted_users: flipped(f.exempted_users, name) }))} />
               </div>
               <div style={s.formField}>
                 <button
@@ -360,6 +373,26 @@ export default function MaskingPanel({ showConfirm }) {
 
   // Inline form state: null | 'new' | policy id (for edit)
   const [formMode, setFormMode] = useState(null);
+
+  // The policies ticked, to change who is exempt from all of them in one go.
+  const [ticked, setTicked] = useState([]);
+  const [exempt, setExempt] = useState({ roles: ['admin'], people: [] });
+  const [users, setUsers] = useState([]);
+  useEffect(() => {
+    if (authEnabled && canManage) api.listUsers?.().then(found => setUsers(found || [])).catch(() => {});
+  }, [authEnabled, canManage]);
+  const saveExempt = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      for (const id of ticked) await api.updateMaskingPolicy(id, { exempted_roles: exempt.roles, exempted_users: exempt.people });
+      setTicked([]);
+    } catch (e) {
+      setError(e.message || 'Save failed');
+    }
+    setSaving(false);
+    await loadPolicies();
+  };
 
   // Filters
   const [search, setSearch] = useState('');
@@ -448,9 +481,9 @@ export default function MaskingPanel({ showConfirm }) {
     }
   }, [formMode, loadPolicies]);
 
-  const handleDelete = useCallback(async (id) => {
+  const handleDelete = useCallback(async ({ id, schema_name, table_name, column_name }) => {
     if (showConfirm) {
-      const ok = await showConfirm("Delete Masking Policy", "Are you sure you want to delete this masking policy? This action cannot be undone.", "Delete", true);
+      const ok = await showConfirm(`Delete the policy on ${schema_name}.${table_name}.${column_name}?`, `Everybody who can read ${schema_name}.${table_name} will see the values of ${column_name}. This cannot be undone.`, "Delete", true);
       if (!ok) return;
     }
     try {
@@ -476,12 +509,13 @@ export default function MaskingPanel({ showConfirm }) {
         condition_column: p.condition_column || '',
         condition_value: p.condition_value || '',
         exempted_roles: p.exempted_roles || ['admin'],
+        exempted_users: p.exempted_users || [],
       };
     }
     return emptyPolicy(authEnabled);
   }, [formMode, policies, authEnabled]);
 
-  const COL_COUNT = 7;
+  const COL_COUNT = canManage ? 8 : 7;
 
   return (
     <div style={s.container}>
@@ -520,6 +554,17 @@ export default function MaskingPanel({ showConfirm }) {
         </div>
       )}
 
+      {ticked.length > 0 && formMode == null && (
+        <div role="group" aria-label="Change the ticked policies" style={s.bulk}>
+          <span style={{ fontWeight: 500 }}>{ticked.length === 1 ? '1 policy' : `${ticked.length} policies`}: exempt</span>
+          <WhoSees roles={exempt.roles} people={exempt.people} users={users}
+                   onRole={role => setExempt(x => ({ ...x, roles: flipped(x.roles, role) }))}
+                   onPerson={name => setExempt(x => ({ ...x, people: flipped(x.people, name) }))} />
+          <button style={s.btnPrimary} onClick={saveExempt} disabled={saving}>{saving ? 'Saving...' : 'Save for these'}</button>
+          <button style={s.btnCancel} onClick={() => setTicked([])}>Cancel</button>
+        </div>
+      )}
+
       {/* Content */}
       <div style={s.content}>
         {error && (
@@ -552,11 +597,15 @@ export default function MaskingPanel({ showConfirm }) {
           <WideTable style={s.table}>
             <thead>
               <tr>
+                {canManage && <th style={{ ...s.th, width: 24 }}>
+                  <input type="checkbox" aria-label="Tick all the policies shown" disabled={formMode != null} checked={filteredPolicies.length > 0 && filteredPolicies.every(p => ticked.includes(p.id))}
+                         onChange={e => setTicked(e.target.checked ? filteredPolicies.map(p => p.id) : [])} />
+                </th>}
                 <SortTh label="Schema.Table" sortKey="target" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
                 <SortTh label="Column" sortKey="column_name" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
                 <SortTh label="Method" sortKey="method" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
                 <th style={s.th}>Config</th>
-                <th style={s.th}>Exempted Roles</th>
+                <th style={s.th}>Exempt</th>
                 <SortTh label="Created" sortKey="created_at" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
                 <th style={{ ...s.th, ...s.stays, zIndex: 2 }}>Actions</th>
               </tr>
@@ -567,6 +616,7 @@ export default function MaskingPanel({ showConfirm }) {
                 <PolicyFormRow
                   initial={formInitial}
                   methods={methods}
+                  users={users}
                   onSave={handleSave}
                   onCancel={handleCloseForm}
                   saving={saving}
@@ -583,6 +633,7 @@ export default function MaskingPanel({ showConfirm }) {
                       key={p.id}
                       initial={formInitial}
                       methods={methods}
+                      users={users}
                       onSave={handleSave}
                       onCancel={handleCloseForm}
                       saving={saving}
@@ -592,6 +643,10 @@ export default function MaskingPanel({ showConfirm }) {
                 }
                 return (
                   <tr key={p.id} style={s.row}>
+                    {canManage && <td style={s.td}>
+                      <input type="checkbox" aria-label={`Tick ${p.schema_name}.${p.table_name}.${p.column_name}`} disabled={formMode != null}
+                             checked={ticked.includes(p.id)} onChange={() => setTicked(t => flipped(t, p.id))} />
+                    </td>}
                     <td style={s.td}>
                       <span style={{ fontWeight: 500 }}>{p.schema_name}</span>
                       <span style={{ color: 'var(--havn-text-dim)' }}>.</span>
@@ -616,17 +671,19 @@ export default function MaskingPanel({ showConfirm }) {
                     </td>
                     <td style={s.td}>
                       {(p.exempted_roles || []).map(r => <RoleBadge key={r} role={r} />)}
-                      {(!p.exempted_roles || p.exempted_roles.length === 0) && <span style={{ color: 'var(--havn-text-dim)', fontSize: 12 }}>{'–'}</span>}
+                      {(p.exempted_users || []).map(name => <RoleBadge key={`@${name}`} role={name} />)}
+                      {!p.exempted_roles?.length && !p.exempted_users?.length && <span style={{ color: 'var(--havn-text-dim)', fontSize: 12 }}>{'–'}</span>}
                     </td>
                     <td style={s.td}>
                       <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>
                         {clockText(p.created_at) || '–'}
+                        {p.created_by && <div>by <Name>{p.created_by}</Name></div>}
                       </span>
                     </td>
                     <td style={{ ...s.td, ...s.stays }}>
                       {canManage && <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
                         <button style={s.actionBtn} onClick={() => handleEdit(p)} disabled={formMode != null} title={formMode != null ? 'Finish the open form first' : 'Edit'}>Edit</button>
-                        <button style={s.actionBtnDanger} onClick={() => handleDelete(p.id)} disabled={formMode != null} title={formMode != null ? 'Finish the open form first' : 'Delete'}>Delete</button>
+                        <button style={s.actionBtnDanger} onClick={() => handleDelete(p)} disabled={formMode != null} title={formMode != null ? 'Finish the open form first' : 'Delete'}>Delete</button>
                       </div>}
                     </td>
                   </tr>
@@ -653,6 +710,7 @@ const s = {
   toolbar: { display: 'flex', gap: 8, padding: '8px 20px 0', alignItems: 'center', flexWrap: 'wrap' },
   filterInput: { padding: '5px 10px', background: 'var(--havn-bg-tertiary)', color: 'var(--havn-text)', border: '1px solid var(--havn-border-light)', borderRadius: 6, fontSize: 12, width: 260 },
   filterSelect: { padding: '5px 8px', background: 'var(--havn-bg-tertiary)', color: 'var(--havn-text)', border: '1px solid var(--havn-border-light)', borderRadius: 6, fontSize: 12 },
+  bulk: { display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', margin: '8px 20px 0', padding: '8px 12px', fontSize: 12, border: '1px solid var(--havn-accent)', borderRadius: 6 },
   count: { fontSize: 12, color: 'var(--havn-text-dim)', marginLeft: 'auto' },
 
   // Table

@@ -89,6 +89,8 @@ def test_a_missed_night_is_made_up_for_a_little_after_the_start(project, night):
     assert not worker.tick()
     clock.now += dt.timedelta(minutes=6)
     assert worker.tick()
+    (made,) = list_backups(project)
+    assert made["note"].startswith("nightly, for 20") and made["nightly"], "it says which night it stands in for"
 
 
 @pytest.mark.parametrize("settings", ["name: t\n", "name: t\nscheduler: {timezone: Europe/Oslo}\n"])

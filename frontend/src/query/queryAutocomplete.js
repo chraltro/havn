@@ -5,6 +5,8 @@
 // before the cursor it replaces: completing `c.cus` replaces only `cus`, so
 // the `c.` qualifier stays.
 
+import { isSystemSchema } from "../schemaOrder";
+
 // SQL keywords that can follow a table name but are NOT aliases.
 const ALIAS_STOPWORDS = new Set([
   "ON", "WHERE", "AND", "OR", "SET", "LEFT", "RIGHT", "INNER", "OUTER",
@@ -110,7 +112,7 @@ const ALIAS_SLOT = new RegExp(`\\b(?:FROM|JOIN)\\s+(?:${NAME}\\.)?${NAME}\\s+(?:
  * `getColumns(schema, table)` resolves to the table's columns ([{name, type}]).
  * Returns [] when there is nothing worth showing. Items carry `typed` (the
  * text they replace, to re-check it at accept time) and `soft` (the typed
- * word is already a keyword or alias, so Enter should not accept).
+ * word is already a keyword, so Enter should not accept).
  */
 export async function buildCompletions(value, cursor, tables, getColumns) {
   const beforeCursor = value.substring(0, cursor);
@@ -127,7 +129,10 @@ export async function buildCompletions(value, cursor, tables, getColumns) {
   let items = [];
 
   if (parts.length === 1) {
-    const tableItems = tables
+    // The alias of a table in the query, whole as it stands.
+    if (refs.some((r) => r.alias === partial)) return [];
+    const tableItems = [...tables]
+      .sort((a, b) => isSystemSchema(a.schema) - isSystemSchema(b.schema))
       .filter((t) =>
         t.schema.toLowerCase().startsWith(partial) ||
         t.name.toLowerCase().startsWith(partial)
@@ -175,7 +180,7 @@ export async function buildCompletions(value, cursor, tables, getColumns) {
   // `gold.orders` makes a new line instead of turning it into `gold.orders_archive`.
   const typed = (n) => beforeCursor.slice(cursor - n).toLowerCase();
   if (items.some((it) => it.insert.toLowerCase() === typed(it.replace))) return [];
-  const soft = parts.length === 1 && (KEYWORDS.has(token.toUpperCase()) || refs.some((r) => r.alias === partial));
+  const soft = parts.length === 1 && KEYWORDS.has(token.toUpperCase());
   return items.slice(0, MAX_ITEMS).map((it) => ({ ...it, typed: typed(it.replace), soft }));
 }
 

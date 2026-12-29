@@ -117,7 +117,8 @@ describe("LivePanel", () => {
     getLiveStatus.mockResolvedValue({ ...STATUS, models: [], sources: [], runner: { running: false } });
     render(<LivePanel />);
     expect(await screen.findByText("No live models yet")).toBeTruthy();
-    expect(screen.getByText("Start runner")).toBeTruthy();
+    // Nothing for it to run.
+    expect(screen.queryByText("Start runner")).toBeNull();
   });
 });
 

@@ -224,7 +224,7 @@ export interface QueryResult {
 /** Named values bound to $name placeholders via DuckDB prepared statements. */
 export interface SavedQuery { name: string; sql: string; saved_at: string }
 export interface QueryStore {
-  history: { sql: string; ts: string; status: "ok" | "failed" | "kept"; params?: QueryParams; duration_ms?: number; rows?: number; error?: string }[];
+  history: { sql: string; ts: string; status: "ok" | "failed" | "stopped" | "kept"; params?: QueryParams; duration_ms?: number; rows?: number; error?: string }[];
   saved: SavedQuery[];
   days: number;
 }
@@ -453,6 +453,18 @@ export interface FileContent {
   file_hash?: string;
 }
 
+export interface FileVersion {
+  id: string;
+  at: string;
+  by: string | null;
+  how: "saved" | "outside" | "deleted" | "commit";
+  message?: string;
+  lines: number | null;
+  /** It held a password or a token, so its text was not kept. */
+  withheld: boolean;
+  current: boolean;
+}
+
 export interface OutputEntry {
   type: "info" | "error" | "warn" | "log" | "success";
   message: string;
@@ -476,6 +488,12 @@ export interface RunSummary {
   /** What went wrong, in the order it was reported: a model or script by name, or no name for the run itself. */
   failures?: RunFailure[];
   pipelineRunId?: string | null;
+  /** The model or selector that was built, when one was. */
+  asked?: string;
+  /** The run itself, the same for everybody who sees it. */
+  key?: string;
+  /** Its failures were on the server's list of what fails now. */
+  seen?: boolean;
 }
 
 export interface RunFailure {
@@ -563,10 +581,38 @@ export interface StreamConfig {
 /** Who is told when a run fails. An address is only the machine it is on. */
 export interface AlertSettings {
   told: string[];
-  addresses: { slack: string | null; webhook: string | null };
+  addresses: { slack: string | null; webhook: string | null; heartbeat: string | null };
   on_success: boolean;
   on_failure: boolean;
   on_assertion_failure: boolean;
+  not_started_minutes: number;
+  heartbeat: { minutes: number; internal: boolean; last_ok: string | null; problem: string | null };
+  mail_ready: boolean;
+  email_count: number;
+  email_to?: string[];       // for those who may write
+  mail?: MailServer & { password_saved: boolean };   // for those who may set secrets
+}
+
+/** What may be saved: what is left out stays, and an empty address takes the channel away. */
+export interface AlertChanges {
+  slack_webhook_url?: string;
+  webhook_url?: string;
+  on_success?: boolean;
+  on_failure?: boolean;
+  on_assertion_failure?: boolean;
+  email_to?: string[];
+  not_started_minutes?: number;
+  heartbeat_url?: string;
+  heartbeat_minutes?: number;
+  heartbeat_internal?: boolean;
+}
+
+export interface MailServer {
+  host: string;
+  port: number;
+  encryption: "starttls" | "tls" | "none";
+  username: string;
+  from_address: string;
 }
 
 export interface OrchestrationJob {
@@ -1113,6 +1159,14 @@ export interface BackupEntry {
   note?: string;
 }
 
+/** The last time somebody went back to a backup, within three days. `by` is null for an agent. */
+export interface WentBack {
+  at: string | null;
+  by: string | null;
+  backup: string | null;
+  taken: string | null;
+}
+
 export interface NightlyBackup {
   supported: boolean;
   nightly: boolean;
@@ -1217,6 +1271,11 @@ export const api = {
       throw e;
     }
   },
+  /** Earlier versions of a file, newest first: each save from the page, and the commits that changed it. */
+  listFileVersions: (path: string) =>
+    request<{ path: string; versions: FileVersion[]; keeps: number }>(`/file-versions?path=${encodeURIComponent(path)}`),
+  readFileVersion: (path: string, id: string) =>
+    request<{ path: string; id: string; content: string; language: string }>(`/file-versions/${id}?path=${encodeURIComponent(path)}`),
   deleteFile: (path: string, dropObject: boolean = false) =>
     request(`/files/${path}${dropObject ? "?drop_object=true" : ""}`, { method: "DELETE" }),
   moveFile: (source: string, destination: string) =>
@@ -1387,6 +1446,7 @@ export const api = {
   /** The answers saved in the simple view, by name. */
   listAnswers: () => request<{ answers: { slug: string; title: string }[] }>("/simple/home?quick=true").then((home) => home.answers),
   getQueryHistory: () => request<QueryStore>("/query/history"),
+  getEverybodysQueries: () => request<{ history: (QueryStore["history"][number] & { who: string })[]; days: number }>("/query/history/everybody"),
   keepQueries: (queries: { sql: string; ts?: string; params?: QueryParams }[]) =>
     request<QueryStore>("/query/history", { method: "POST", body: JSON.stringify({ queries }) }),
   clearQueryHistory: () => request("/query/history", { method: "DELETE" }),
@@ -1475,6 +1535,10 @@ export const api = {
     request<any>("/home/dismiss", { method: "POST", body: JSON.stringify({ key, dismissed }) }),
   listBackups: () => request<BackupEntry[]>("/backups"),
   takeBackup: () => request<BackupEntry>("/backup", { method: "POST", body: JSON.stringify({}) }),
+  /** The tables become what they were; people, masks and what was made since stay. `kept` is the warehouse of a moment ago. */
+  putBack: (path: string) =>
+    request<{ taken: string | null; kept: BackupEntry | null; alerted: string[] }>("/backup/restore", { method: "POST", body: JSON.stringify({ backup_path: path }) }),
+  getWentBack: () => request<WentBack>("/backup/restored"),
   getNightlyBackup: () => request<NightlyBackup>("/backup/nightly"),
   setNightlyBackup: (body: { nightly: boolean; at: string; keep: number }) =>
     request<NightlyBackup>("/backup/nightly", { method: "PUT", body: JSON.stringify(body) }),
@@ -1548,6 +1612,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ connector_type, config }),
     }),
+  /** The columns with their types and the first rows, before the connection is made. */
+  previewConnector: (connector_type: string, config: Record<string, unknown>, table: string): Promise<{ columns: { name: string; type: string }[]; rows: unknown[][] }> =>
+    request("/connectors/preview", { method: "POST", body: JSON.stringify({ connector_type, config, table }) }),
   setupConnector: (connector_type: string, connection_name: string, config: Record<string, unknown>, tables: string[], target_schema: string, schedule?: string, replace = false) =>
     request("/connectors/setup", {
       method: "POST",
@@ -1729,6 +1796,7 @@ export const api = {
   runCheck: () => request("/check", { method: "POST" }),
 
   // Unit tests (tests/unit/*.yml)
+  exampleUnitTest: (model: string) => request<{ path: string; content: string }>(`/unit-tests/example?model=${encodeURIComponent(model)}`),
   getUnitTests: () =>
     request<{ tests: UnitTestInfo[]; errors: string[] }>("/unit-tests"),
   runUnitTests: (model: string | null = null) =>
@@ -1796,8 +1864,12 @@ export const api = {
   // Alerts
   getAlertHistory: (limit: number = 50) => request(`/alerts?limit=${limit}`),
   getAlertSettings: () => request<AlertSettings>("/alerts/settings"),
-  saveAlertSettings: (settings: Partial<Omit<AlertSettings, "told" | "addresses">> & { slack_webhook_url?: string; webhook_url?: string }) =>
+  saveAlertSettings: (settings: AlertChanges) =>
     request<AlertSettings>("/alerts/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  saveMailServer: (mail: MailServer & { password?: string }) =>
+    request<AlertSettings>("/mail/settings", { method: "PUT", body: JSON.stringify(mail) }),
+  testMail: (to: string) => request("/mail/test", { method: "POST", body: JSON.stringify({ to }) }),
+  testHeartbeat: () => request("/alerts/heartbeat/test", { method: "POST" }),
   testAlert: (channel: string, config: { slack_webhook_url?: string; webhook_url?: string }) =>
     request("/alerts/test", { method: "POST", body: JSON.stringify({ channel, ...config }) }),
 
@@ -2014,7 +2086,8 @@ export const api = {
   },
 
   // Orchestration Jobs
-  listJobs: () => request<OrchestrationJob[]>("/jobs"),
+  /** `streams`: the streams of project.yml after the jobs, as `kind: "stream"`. */
+  listJobs: ({ streams = false }: { streams?: boolean } = {}) => request<OrchestrationJob[]>(streams ? "/jobs?streams=true" : "/jobs"),
   getJob: (name: string) =>
     request<OrchestrationJob & { plan: JobPlan }>(`/jobs/${encodeURIComponent(name)}`),
   /** What a job with these targets would run now, before it is saved. */

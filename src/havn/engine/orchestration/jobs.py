@@ -216,6 +216,8 @@ def discover_jobs(
             if not isinstance(raw_exclude, list):
                 raw_exclude = [raw_exclude]
             name = data.get("name", yml_file.stem)
+            # YAML reads `off` and `yes` as true or false; the file is called what was meant.
+            name = yml_file.stem if isinstance(name, bool) or name is None else str(name)
             if (taken := next((j.file_path.name for j in jobs if j.name == name), None)) is not None:
                 # Runs, schedules and history go by name, so this one would never run.
                 _skip(yml_file, f"the job name '{name}' is taken by orchestration/{taken}")
@@ -356,20 +358,7 @@ def save_job(project_dir: Path, job_data: dict) -> Path:
         if ".." in x:
             raise ValueError(f"Invalid exclude selector (contains '..'): {x}")
 
-    out_data = dict(job_data)
-    out_data["targets"] = targets
-    out_data["target"] = targets[0]
-    if schedules:
-        out_data["schedules"] = schedules
-        out_data["cron"] = schedules[0]
-    else:
-        out_data.pop("schedules", None)
-        out_data["cron"] = ""
-    out_data["tags"] = tags
-    if exclusions:
-        out_data["exclude"] = exclusions
-    else:
-        out_data.pop("exclude", None)
+    out_data = {**job_data, "targets": targets, "schedules": schedules, "tags": tags, "exclude": exclusions}
     # Written only when off, so files stay as they were for the default.
     if "full_refresh" in out_data and _as_bool(out_data["full_refresh"]):
         out_data.pop("full_refresh")
@@ -386,8 +375,31 @@ def save_job(project_dir: Path, job_data: dict) -> Path:
     from havn import yamlio
 
     with yamlio.edit_yaml(path, create=dict) as doc:
+        leave_out_defaults(doc, out_data)
+        one_key_each(out_data)
         yamlio.sync_mapping(doc, out_data)
     return path
+
+
+#: What a job is without these keys.
+_DEFAULTS = {"enabled": True, "retry_delay": 10, "timeout_minutes": 60, "full_refresh": True}
+
+
+def leave_out_defaults(doc: dict, data: dict, **more: object) -> None:
+    """Take out of ``data`` what holds without being said, unless the file ``doc`` says it already."""
+    for key, value in {**_DEFAULTS, **more}.items():
+        if key not in doc and key in data and data[key] == value:
+            del data[key]
+
+
+def one_key_each(data: dict) -> None:
+    """Every fact once, and nothing empty: ``targets`` and ``schedules`` stand for ``target`` and ``cron``."""
+    from havn import yamlio
+
+    twice = [one for many, one in (("targets", "target"), ("schedules", "cron")) if many in data and one in data]
+    empty = [key for key in ("schedules", "cron", "tags", "exclude", "notify", "description") if key in data and not data[key]]
+    for key in dict.fromkeys(twice + empty):
+        yamlio.delete_key(data, key)
 
 
 def point_after_at(project_dir: Path, old: str, new: str) -> None:
@@ -400,7 +412,7 @@ def point_after_at(project_dir: Path, old: str, new: str) -> None:
             continue
         with yamlio.edit_yaml(job.file_path) as doc:
             yamlio.set_value(doc, "schedules", list(dict.fromkeys(moved)))
-            yamlio.set_value(doc, "cron", moved[0])
+            one_key_each(doc)
 
 
 def delete_job(project_dir: Path, name: str) -> bool:

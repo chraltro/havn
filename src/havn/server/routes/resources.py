@@ -88,6 +88,7 @@ def stop_running(request: Request, run_id: str) -> dict:
         raise HTTPException(404, "It has ended")
     if not ticket.stoppable:
         raise HTTPException(409, "This one cannot be stopped. It ends by itself.")
+    ticket.origin.stopped_by = user["username"]
     ticket.origin.cancel.set()
     log_audit_shared(user["username"], "stop", ticket.label, f"started by {ticket.origin.by or ticket.origin.trigger}")
     return {"status": "stopping"}

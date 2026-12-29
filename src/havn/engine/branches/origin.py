@@ -113,7 +113,7 @@ def numbers_from(config: Any, conn: duckdb.DuckDBPyConnection | None = None) -> 
     as the main branch. ``undecided`` that project.yml does not say whether
     each branch should have its own. ``unlike`` lists the models in the
     warehouse that the main branch would have built otherwise, or None when
-    that cannot be told.
+    that cannot be told, and ``unlike_built`` who built each of them last.
     """
     state = config.branch
     project_dir = Path(config.project_dir)
@@ -128,22 +128,61 @@ def numbers_from(config: Any, conn: duckdb.DuckDBPyConnection | None = None) -> 
             state.in_repo and config.database.backend == "duckdb"
             and not (isinstance(raw, bool) or (isinstance(raw, dict) and "enabled" in raw))
         ),
-        "ahead": None, "behind": None, "uncommitted": None, "unlike": None,
+        "ahead": None, "behind": None, "uncommitted": None, "unlike": None, "unlike_built": [],
     }
     if not main:
         return out
     count = _run_git(project_dir, "rev-list", "--left-right", "--count", f"{main}...HEAD")
     if count.returncode == 0 and len(count.stdout.split()) == 2:
         out["behind"], out["ahead"] = (int(n) for n in count.stdout.split())
-    changed = _run_git(project_dir, "status", "--porcelain", "--untracked-files=all", "--", "transform", "macros", "ingest", "orchestration")
+    changed = _run_git(project_dir, "status", "--porcelain", "--untracked-files=all", "--", "transform", "macros", "ingest", "orchestration", here=True)
     out["uncommitted"] = len(changed.stdout.splitlines()) if changed.returncode == 0 else None
     if conn is not None and not state.active:
         try:
             unlike = built_unlike(conn, project_dir, main)
             out["unlike"] = sorted(unlike["changed"] + unlike["extra"])
+            out["unlike_built"] = who_built(conn, project_dir, main, out["unlike"]) if out["unlike"] else []
         except (duckdb.Error, ValueError) as e:
             logger.debug("tables could not be compared with %s: %s", main, e)
     return out
+
+
+def who_built(conn: duckdb.DuckDBPyConnection, project_dir: Path, ref: str, names: list[str]) -> list[dict]:
+    """The last build of each table that is not what ``ref`` gives: ``{name, known, by, run, at}``.
+
+    ``known`` says that ``ref`` has a model of that name, built from other code.
+    """
+    from havn.clock import stamp
+    from havn.engine.run_origin import origins
+
+    wanted = models_at(project_dir, ref)
+    last = {name.lower(): (run, at) for name, run, at in conn.execute(
+        "SELECT target, arg_max(pipeline_run_id, started_at), max(started_at) FROM _havn.run_log "
+        "WHERE status = 'success' AND lower(target) IN (SELECT unnest(?)) GROUP BY target", [names]).fetchall()}
+    runs = origins(conn, [run for run, _ in last.values() if run])
+    out = []
+    for name in names:
+        run, at = last.get(name, (None, None))
+        about = runs.get(run) or {}
+        out.append({"name": name, "known": name in wanted, "by": about.get("started_by"), "run": about.get("name"),
+                    "at": stamp(at) if at else None})
+    return out
+
+
+def on_its_own(config: Any, *, unless_said: bool = False) -> Any:
+    """``config`` with the checked-out branch's own warehouse, where the branch should have one.
+
+    That is where project.yml has ``branches.enabled: true``, and with
+    ``unless_said`` also where it says nothing. Otherwise ``config`` as it is.
+    """
+    from havn.config import load_project
+
+    info = numbers_from(config)
+    wanted = config.branches.enabled or (unless_said and info["undecided"])
+    if not (info["shared"] and info["branch"] and wanted) or config.active_environment:
+        return config
+    own = load_project(Path(config.project_dir), branch=info["branch"])
+    return own if own.branch.active else config
 
 
 def shared_sentence(info: dict, warehouse: str) -> str | None:

@@ -170,7 +170,7 @@ streams:
 Start the scheduler:
 
 ```bash
-havn schedule
+havn schedule start
 ```
 
 See [Scheduler](scheduler.md) for the full cron reference.

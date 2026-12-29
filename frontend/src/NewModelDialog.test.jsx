@@ -7,6 +7,8 @@ const createNotebook = vi.fn(() => Promise.resolve({ title: "n", cells: [] }));
 const createModel = vi.fn(() => Promise.resolve({ path: "transform/bronze/lise_try.sql" }));
 vi.mock("./api", () => ({ api: {
   saveFile: (...a) => saveFile(...a), createNotebook: (...a) => createNotebook(...a), createModel: (...a) => createModel(...a),
+  listModels: () => Promise.resolve([{ full_name: "gold.pay" }, { full_name: "gold.sales" }]),
+  exampleUnitTest: (m) => Promise.resolve({ path: `tests/unit/${m.split(".")[1]}.yml`, content: `model: ${m}` }),
 } }));
 const { default: NewModelDialog } = await import("./NewModelDialog");
 const { useFileActions } = await import("./shell/useFileActions");
@@ -29,6 +31,20 @@ describe("the New dialog", () => {
     saveFile.mockResolvedValue({});
     const onCreated = make(type, name);
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ path })));
+  });
+
+  it("makes a unit test with the model's own tables, and opens the one there is", async () => {
+    saveFile.mockResolvedValue({});
+    const onCreated = vi.fn();
+    render(<NewModelDialog onClose={() => {}} onCreated={onCreated} about="gold.pay" start="test" />);
+    await screen.findByRole("option", { name: "gold.sales" });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ path: "tests/unit/pay.yml" }));
+    expect(saveFile).toHaveBeenLastCalledWith("tests/unit/pay.yml", "model: gold.pay", { createOnly: true });
+    onCreated.mockClear();
+    saveFile.mockRejectedValue(Object.assign(new Error("exists"), { conflict: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ path: "tests/unit/pay.yml", already: true }));
   });
 
   it("never writes over a script that is there", async () => {

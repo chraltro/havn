@@ -57,6 +57,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import yaml
@@ -1018,7 +1019,7 @@ def _send_contract_alerts(
     conn: duckdb.DuckDBPyConnection,
     contract: Contract,
     cr: ContractResult,
-    alert_config: dict | None = None,
+    alert_config: Any = None,
 ) -> None:
     """Send alerts for a failed contract based on notify channels.
 
@@ -1034,7 +1035,7 @@ def _send_contract_alerts(
         return
 
     try:
-        from havn.engine.alerts import Alert, AlertConfig, send_alert
+        from havn.engine.alerts import Alert, delivery, send_alert
 
         failed_assertions = [r for r in cr.results if not r.get("passed")]
         assertion_list = ", ".join(r.get("expression", "?") for r in failed_assertions)
@@ -1055,13 +1056,7 @@ def _send_contract_alerts(
             },
         )
 
-        config = AlertConfig(
-            slack_webhook_url=(alert_config or {}).get("slack_webhook_url"),
-            webhook_url=(alert_config or {}).get("webhook_url"),
-            channels=contract.notify,
-        )
-
-        send_alert(alert, config, conn)
+        send_alert(alert, delivery(alert_config, contract.notify), conn)
     except Exception as e:
         logger.warning("Failed to send contract alert for %s: %s", contract.name, e)
 
@@ -1070,7 +1065,7 @@ def run_contracts(
     conn: duckdb.DuckDBPyConnection,
     contracts_dir: Path,
     targets: list[str] | None = None,
-    alert_config: dict | None = None,
+    alert_config: Any = None,
 ) -> list[ContractResult]:
     """Discover and run all contracts. Returns results for each contract.
 
@@ -1078,7 +1073,7 @@ def run_contracts(
         conn: DuckDB connection.
         contracts_dir: Path to contracts/ directory.
         targets: Optional list of contract names or model names to filter.
-        alert_config: Optional dict with slack_webhook_url/webhook_url for alerts.
+        alert_config: The project's ``alerts``, for the addresses of the channels a contract names.
 
     Returns:
         List of ContractResult for each evaluated contract.

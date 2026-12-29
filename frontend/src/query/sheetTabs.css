@@ -1,0 +1,18 @@
+.havn-sheets { display: flex; align-items: stretch; flex-shrink: 0; min-width: 0; background: var(--havn-bg-secondary); border-bottom: 1px solid var(--havn-border); }
+.havn-sheets-row { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.havn-sheets-row::-webkit-scrollbar { display: none; }
+.havn-sheet { display: flex; align-items: center; flex-shrink: 0; border-right: 1px solid var(--havn-border); border-bottom: 2px solid transparent; }
+.havn-sheet.open { background: var(--havn-bg); border-bottom-color: var(--havn-accent); }
+.havn-sheets button { background: none; border: none; cursor: pointer; font-size: 12px; color: var(--havn-text-secondary); }
+.havn-sheet > [role="tab"] { display: flex; align-items: center; gap: 6px; max-width: 200px; padding: 6px 4px 5px 12px; }
+.havn-sheet > [role="tab"] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.havn-sheet > [role="tab"] > i { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--havn-accent); }
+.havn-sheet > [role="tab"]:last-child { padding-right: 12px; }
+.havn-sheet.open > [role="tab"] { color: var(--havn-text); }
+.havn-sheet > input { width: 130px; margin: 0 4px 0 8px; padding: 2px 4px; font-size: 12px; background: var(--havn-bg); color: var(--havn-text); border: 1px solid var(--havn-border); border-radius: var(--havn-radius); }
+.havn-sheets .havn-sheet-close { padding: 4px 8px 4px 4px; font-size: 14px; line-height: 1; color: var(--havn-text-dim); }
+.havn-sheets .havn-sheet-new { padding: 0 12px; font-size: 16px; line-height: 1; }
+.havn-sheets button:hover { color: var(--havn-text); }
+@media (pointer: coarse) {
+  .havn-sheet > [role="tab"], .havn-sheets .havn-sheet-close, .havn-sheets .havn-sheet-new { min-height: 44px; min-width: 44px; }
+}

@@ -213,6 +213,8 @@ export default function HomePanel({
           value={t.models.total}
           detail={t.models.total === 0 ? "No models yet"
             : [
+                t.models.failing ? <span key="f" style={s.bad}>{t.models.failing} failing</span> : null,
+                t.models.skipped ? <span key="s" style={s.warn}>{t.models.skipped} skipped</span> : null,
                 t.models.changed ? <span key="c" style={s.warn}>{t.models.changed} changed</span> : null,
                 t.models.never_built ? <span key="n">{t.models.never_built} not built</span> : null,
                 t.models.deferred ? <span key="d">{t.models.deferred} from {data.branch?.base || "base"}</span> : null,

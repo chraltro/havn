@@ -49,7 +49,7 @@ function Sparkline({ runs }) {
 }
 
 /* Single job row (read-only) ----------------------------------------- */
-export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, onTagClick, disabled, startingJob }) {
+export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete, onToggle, onTagClick, disabled, startingJob }) {
   const targets = Array.isArray(job.targets) && job.targets.length > 0
     ? job.targets
     : job.target ? [job.target] : [];
@@ -57,11 +57,12 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
     ? job.schedules
     : job.cron ? [job.cron] : [];
   const tags = Array.isArray(job.tags) ? job.tags : [];
+  const stream = job.kind === "stream";
 
   return (
     <tr>
       <td style={s.td}>
-        <div style={{ fontWeight: 500, overflowWrap: "anywhere", minWidth: 110 }}>{job.name}</div>
+        <div style={{ fontWeight: 500, overflowWrap: "anywhere", minWidth: 110 }}>{job.name}{stream && <span style={{ marginLeft: 6, whiteSpace: "nowrap", display: "inline-block", fontSize: 11, fontWeight: 400, color: "var(--havn-text-dim)" }}>Stream</span>}</div>
         {job.description && (
           <div style={{ fontSize: 11, color: "var(--havn-text-dim)", marginTop: 2 }}>
             {job.description}
@@ -112,7 +113,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
         )}
       </td>
       <td style={s.td}>
-        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12 }}>
+        {!stream && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12 }}>
           <input
             type="checkbox"
             checked={job.enabled}
@@ -120,7 +121,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
             disabled={disabled}
           />
           {job.enabled ? "on" : "off"}
-        </label>
+        </label>}
       </td>
       <td style={s.td}>
         <Sparkline runs={job.sparkline || []} />
@@ -148,9 +149,12 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
       <td style={{ ...s.td, ...s.stays }}>
         <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
           <button style={s.btn} onClick={onRun} disabled={disabled || startingJob != null}>
-            {startingJob === job.name ? "Starting…" : "Run"}
+            {startingJob === `${job.kind || "job"}:${job.name}` ? (stream ? "Running…" : "Starting…") : "Run"}
           </button>
-          <button style={s.btn} onClick={onEdit} disabled={disabled}>Edit</button>
+          {stream && onOpenFile && (
+            <button style={s.btn} onClick={() => onOpenFile("project.yml")} title="A stream is written in project.yml">project.yml</button>
+          )}
+          {!stream && <><button style={s.btn} onClick={onEdit} disabled={disabled}>Edit</button>
           <button style={s.btn} onClick={onClone} disabled={disabled} title="Clone this job">Clone</button>
           <button
             style={s.btnDanger}
@@ -158,7 +162,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
             disabled={disabled}
             aria-label={`Delete job ${job.name}`}
             title={`Delete job ${job.name}`}
-          >×</button>
+          >×</button></>}
         </div>
       </td>
     </tr>
@@ -166,7 +170,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
 }
 
 /* Inline form row (new or edit) -------------------------------------- */
-export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCronWizard, onOpenDagPicker, projectZone, alerts }) {
+export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCronWizard, onOpenDagPicker, projectZone, alerts, jobs = [] }) {
   const [tagInput, setTagInput] = useState("");
 
   const removeSchedule = (idx) => {
@@ -179,9 +183,17 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
       return { ...f, schedules: next };
     });
   };
-  const addSchedule = () => {
-    setForm((f) => ({ ...f, schedules: [...f.schedules, ""] }));
+  const addSchedule = (sched = "") => {
+    setForm((f) => (sched && f.schedules.includes(sched) ? f : { ...f, schedules: [...f.schedules, sched] }));
   };
+  const buttons = (
+    <div style={{ display: "flex", gap: 6 }}>
+      <button style={s.btn} onClick={onCancel}>Cancel</button>
+      <button style={s.btnPrimary} onClick={onSave} disabled={saving}>
+        {saving ? "Saving..." : editing ? "Save" : "Create"}
+      </button>
+    </div>
+  );
   const addTag = () => {
     const t = tagInput.trim();
     if (!t) return;
@@ -202,12 +214,7 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
             <div style={{ fontSize: 13, fontWeight: 600 }}>
               {editing ? `Editing: ${form.name}` : "New job"}
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button style={s.btn} onClick={onCancel}>Cancel</button>
-              <button style={s.btnPrimary} onClick={onSave} disabled={saving}>
-                {saving ? "Saving..." : editing ? "Save" : "Create"}
-              </button>
-            </div>
+            {buttons}
           </div>
 
           {/* Row: name + description */}
@@ -246,7 +253,15 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
               <span style={s.formLabelText}>
                 Schedules {form.schedules.length > 0 && `(${form.schedules.length})`}
               </span>
-              <button style={s.btn} onClick={addSchedule}>+ Add schedule</button>
+              <div style={{ display: "flex", gap: 6 }}>
+                {jobs.length > 0 && (
+                  <select aria-label="Start after another job" style={{ ...s.btn, maxWidth: 220 }} value="" onChange={(e) => addSchedule(`after ${e.target.value}`)}>
+                    <option value="" disabled>+ After another job</option>
+                    {jobs.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                )}
+                <button style={s.btn} onClick={() => addSchedule()}>+ Add schedule</button>
+              </div>
             </div>
             {form.schedules.length === 0 ? (
               <div style={{ padding: "10px 12px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: 6, fontSize: 12, color: "var(--havn-text-dim)" }}>
@@ -372,6 +387,7 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
             </label>
           </div>
           <WhoIsTold notify={form.notify} alerts={alerts} onChange={(notify) => setForm((f) => ({ ...f, notify }))} />
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>{buttons}</div>
         </div>
       </td>
     </tr>

@@ -122,3 +122,74 @@ def test_on_the_command_line(project):
     assert "gold.pay" in cli.invoke(app, ["release", "-p", str(root)]).output
     assert cli.invoke(app, ["release", "gold.pay", "-p", str(root)]).exit_code == 0
     assert cli.invoke(app, ["release", "gold.pay", "-p", str(root)]).exit_code == 1
+
+
+def test_the_checks_run_again_when_a_table_is_put_back(tmp_path):
+    from havn.engine.transform.discovery import blocked_models
+    from havn.engine.transform.quality import checks_not_run, current_assertion_results
+
+    pay = "@config materialized=table, schema=gold\n@assert amount < 500\n\nSELECT {} AS amount\n"
+    (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
+    (tmp_path / "transform/gold").mkdir(parents=True)
+    (tmp_path / "contracts").mkdir()
+    (tmp_path / "contracts/pay.yml").write_text(
+        "contracts:\n  - name: pay_is_low\n    model: gold.pay\n    assertions: ['amount < 500']\n")
+    (tmp_path / "transform/gold/pay.sql").write_text(pay.format(100))
+    (tmp_path / "transform/gold/twice.sql").write_text("@config materialized=table, schema=gold\n\nSELECT amount * 2 AS amount FROM gold.pay\n")
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    ensure_meta_table(conn)
+    run_transform(conn, tmp_path / "transform", project_dir=tmp_path)
+    good = start_run(tmp_path, trigger="manual")
+    capture_snapshot(tmp_path, conn, "gold.pay", good, 1)
+    (tmp_path / "transform/gold/pay.sql").write_text(pay.format(999))
+    run_transform(conn, tmp_path / "transform", project_dir=tmp_path)
+    bad = start_run(tmp_path, trigger="manual")
+    capture_snapshot(tmp_path, conn, "gold.pay", bad, 1)
+    models = discover_all_models(tmp_path)
+    assert blocked_models(conn) == {"gold.pay"}
+
+    done = restore_with_cascade(tmp_path, conn, good, "gold.pay", tmp_path / "transform", hold_for="henrik")
+    assert done["failed_checks"] == [] and done["message"].endswith("Its checks hold")
+    assert [r[2] for r in current_assertion_results(conn, models)] == [True]
+    assert checks_not_run(conn, models) == {} and blocked_models(conn) == set()
+    assert conn.execute("SELECT passed FROM _havn.contract_results ORDER BY checked_at DESC LIMIT 1").fetchone() == (True,)
+    # What reads from it was held back by the failed check, and is built now.
+    assert done["cascade_results"]["gold.twice"] == "built" and amounts(conn) == (100, 200)
+
+    again = restore_with_cascade(tmp_path, conn, bad, "gold.pay", tmp_path / "transform", hold_for="henrik")
+    assert again["failed_checks"] == ["amount < 500", "pay_is_low"] and blocked_models(conn) == {"gold.pay"}
+    conn.close()
+
+
+def test_the_list_of_runs_counts_what_was_held(project):
+    root, conn, _ = project
+    restore(project, hold_for="henrik")
+    job = discover_jobs(root)[0]
+    execute_job(job, resolve_execution_plan(job.targets, build_dag(discover_all_models(root)), root, conn), conn, root)
+    conn.close()
+    import havn.server.app as server_app
+    from havn.server import deps
+
+    before = server_app.PROJECT_DIR
+    server_app.PROJECT_DIR = root
+    deps.reset_shared_conn()
+    deps._clear_config_cache()
+    try:
+        run = TestClient(server_app.app).get("/api/jobs/nightly/history").json()[0]
+        assert (run["status"], run["held"]) == ("success", 1)
+    finally:
+        server_app.PROJECT_DIR = before
+        deps.reset_shared_conn()
+        deps._clear_config_cache()
+
+
+def test_nothing_to_debug_in_a_model_whose_last_build_was_good(project):
+    from havn.cli import app
+
+    root, conn, _ = project
+    conn.close()
+    out = CliRunner().invoke(app, ["debug", "gold.pay", "--project", str(root)])
+    assert out.exit_code == 0 and "nothing to debug" in out.output, out.output
+    assert not list(root.rglob("*.dpnb"))
+    out = CliRunner().invoke(app, ["debug", "gold.pay", "--anyway", "--project", str(root)])
+    assert out.exit_code == 0 and list(root.rglob("*.dpnb")), out.output

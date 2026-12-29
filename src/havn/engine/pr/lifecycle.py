@@ -40,7 +40,7 @@ def create_pr(
 ) -> PullRequest:
     """Create a new PR and persist it under .havn/prs/."""
     if not title or not title.strip():
-        raise ValueError("PR title required")
+        raise ValueError("The pull request needs a title")
     if not _validate_branch_name(base_ref):
         raise ValueError(f"Invalid base_ref: {base_ref}")
     if not _validate_branch_name(head_ref):
@@ -104,9 +104,9 @@ def update_pr(
 ) -> PullRequest:
     pr = _load_pr(project_dir, pr_id)
     if pr is None:
-        raise ValueError(f"PR '{pr_id}' not found")
+        raise ValueError(f"There is no pull request {pr_id}")
     if pr.status != "open":
-        raise ValueError(f"Cannot update {pr.status} PR")
+        raise ValueError(f"Cannot update a pull request that is {pr.status}")
     if title is not None:
         pr.title = title.strip() or pr.title
     if description is not None:
@@ -120,9 +120,9 @@ def update_pr(
 def close_pr(project_dir: Path, pr_id: str, user: str) -> PullRequest:
     pr = _load_pr(project_dir, pr_id)
     if pr is None:
-        raise ValueError(f"PR '{pr_id}' not found")
+        raise ValueError(f"There is no pull request {pr_id}")
     if pr.status == "merged":
-        raise ValueError("Cannot close a merged PR")
+        raise ValueError("A merged pull request cannot be closed")
     pr.status = "closed"
     pr.closed_by = user
     pr.closed_at = _now_iso()
@@ -146,7 +146,7 @@ def add_comment(
 ) -> PRComment:
     pr = _load_pr(project_dir, pr_id)
     if pr is None:
-        raise ValueError(f"PR '{pr_id}' not found")
+        raise ValueError(f"There is no pull request {pr_id}")
     if not body or not body.strip():
         raise ValueError("Comment body required")
     comment = PRComment(
@@ -172,7 +172,7 @@ def keep_review(project_dir: Path, pr_id: str, author: str, text: str) -> list[P
     """Keep a language model's review on the change: what names a changed file and a line there, the rest as one comment."""
     pr = _load_pr(project_dir, pr_id)
     if pr is None:
-        raise ValueError(f"PR '{pr_id}' not found")
+        raise ValueError(f"There is no pull request {pr_id}")
     if not text.strip():
         raise ValueError("The review is empty")
     changed = pr_changed_files(project_dir, pr)
@@ -256,9 +256,9 @@ def pr_head_sha(project_dir: Path, pr: PullRequest) -> str | None:
 def approve_pr(project_dir: Path, pr_id: str, reviewer: str) -> PullRequest:
     pr = _load_pr(project_dir, pr_id)
     if pr is None:
-        raise ValueError(f"PR '{pr_id}' not found")
+        raise ValueError(f"There is no pull request {pr_id}")
     if pr.status != "open":
-        raise ValueError(f"Cannot approve {pr.status} PR")
+        raise ValueError(f"Cannot approve a pull request that is {pr.status}")
     reviewer = reviewer or "unknown"
     if _same_person(reviewer, pr.author):
         raise ValueError(
@@ -280,9 +280,9 @@ def approve_pr(project_dir: Path, pr_id: str, reviewer: str) -> PullRequest:
 def request_changes(project_dir: Path, pr_id: str, reviewer: str, reason: str = "") -> PullRequest:
     pr = _load_pr(project_dir, pr_id)
     if pr is None:
-        raise ValueError(f"PR '{pr_id}' not found")
+        raise ValueError(f"There is no pull request {pr_id}")
     if pr.status != "open":
-        raise ValueError(f"Cannot request changes on {pr.status} PR")
+        raise ValueError(f"Cannot request changes on a pull request that is {pr.status}")
     reviewer = reviewer or "unknown"
     if reviewer not in pr.change_requesters:
         pr.change_requesters.append(reviewer)

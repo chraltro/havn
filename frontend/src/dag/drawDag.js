@@ -240,16 +240,19 @@ export function drawDag({
 
     // Label — active nodes get the schema color to match their border/glow.
     ctx.fillStyle = isHovered || isSelected ? color : getCV("--havn-text");
-    ctx.font = `600 11px ${fontFamily}`;
+    ctx.font = `600 14px ${fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    foldLabel(ctx, n.label, NODE_W - 28).forEach((line, i) => ctx.fillText(line, pos.x + NODE_W / 2, pos.y + 16 + i * 14));
+    const label = foldLabel(ctx, n.label, NODE_W - 28);
+    // Up from the middle when the number of rows stands under it.
+    const first = rewindMode && snap ? 17 : NODE_H / 2 - 3 - (label.length - 1) * 8;
+    label.forEach((line, i) => ctx.fillText(line, pos.x + NODE_W / 2, pos.y + first + i * 16));
 
     // Rewind mode: show row count + delta
     if (rewindMode && snap) {
       const rowStr = snap.row_count?.toLocaleString() ?? "?";
       ctx.fillStyle = getCV("--havn-text-secondary") || "#8b949e";
-      ctx.font = `500 10px ${monoFamily}`;
+      ctx.font = `500 12px ${monoFamily}`;
       ctx.textAlign = "center";
       ctx.fillText(`${rowStr} ${rowStr === "1" ? "row" : "rows"}`, pos.x + NODE_W / 2, pos.y + NODE_H - 14, NODE_W - 16);
 
@@ -257,7 +260,7 @@ export function drawDag({
       const delta = formatRowDelta(snap.row_count, prevSnap?.row_count);
       if (delta) {
         ctx.fillStyle = delta.startsWith("+") ? "#3fb950" : "#f85149";
-        ctx.font = `bold 9px ${monoFamily}`;
+        ctx.font = `bold 11px ${monoFamily}`;
         ctx.textAlign = "right";
         ctx.fillText(delta, pos.x + NODE_W - 6, pos.y + NODE_H - 4);
       }
@@ -274,7 +277,7 @@ export function drawDag({
       if (!snap.file_path) {
         ctx.globalAlpha = 0.5;
         ctx.fillStyle = "#8b949e";
-        ctx.font = `9px ${monoFamily}`;
+        ctx.font = `11px ${monoFamily}`;
         ctx.textAlign = "left";
         ctx.fillText("expired", pos.x + 4, pos.y + NODE_H - 4);
         ctx.globalAlpha = 1;
@@ -283,7 +286,7 @@ export function drawDag({
       // Type badge
       const badge = n.type === "ingest" ? "I" : n.type === "import" ? "\u2191" : n.type === "source" ? "S" : n.type === "seed" ? "D" : n.type === "exposure" ? "E" : n.type === "table" ? "T" : n.type === "ephemeral" ? "\u25ca" : n.type === "snapshot" ? "\u29d6" : n.type === "incremental" ? "\u0394" : "V";
       ctx.fillStyle = color;
-      ctx.font = `bold 9px ${monoFamily}`;
+      ctx.font = `bold 11px ${monoFamily}`;
       ctx.textAlign = "right";
       ctx.fillText(badge, pos.x + NODE_W - 6, pos.y + 12);
 
@@ -293,7 +296,7 @@ export function drawDag({
       let footX = pos.x + 8;
       if (n.language === "python") {
         ctx.fillStyle = getCV("--havn-green") || "#3fb950";
-        ctx.font = `bold 9px ${monoFamily}`;
+        ctx.font = `bold 11px ${monoFamily}`;
         ctx.textAlign = "left";
         ctx.fillText("python", footX, pos.y + NODE_H - 9);
         footX += ctx.measureText("python ").width + 4;
@@ -307,7 +310,7 @@ export function drawDag({
         const text = !info ? "live"
           : info.status === "failing" || info.status === "paused" || info.status === "waiting" ? info.status
           : info.view ? "live" : `lag ${fmtLag(info.lag)}`;
-        ctx.font = `600 9px ${monoFamily}`;
+        ctx.font = `600 11px ${monoFamily}`;
         ctx.textAlign = "right";
         const tw = ctx.measureText(text).width;
         const cx = pos.x + NODE_W - 8 - tw - 8;
@@ -325,7 +328,7 @@ export function drawDag({
         const prevAlpha = ctx.globalAlpha;
         ctx.globalAlpha = prevAlpha * 0.6;
         ctx.fillStyle = getCV("--havn-text-secondary") || "#8b949e";
-        ctx.font = `9px ${monoFamily}`;
+        ctx.font = `11px ${monoFamily}`;
         ctx.textAlign = "left";
         ctx.fillText(`pkg:${n.package}`, footX, pos.y + NODE_H - 9, NODE_W - 12 - (footX - pos.x));
         ctx.globalAlpha = prevAlpha;

@@ -80,13 +80,26 @@ FUNCTIONS: dict[str, tuple[str, str]] = {
 FUNCTIONS["iif"] = FUNCTIONS["iff"]
 FUNCTIONS["timestampadd"] = FUNCTIONS["dateadd"]
 
+#: ``type: the type here``. Its length or precision is taken along where the type here has one.
+TYPES: dict[str, str] = {
+    "number": "DECIMAL", "bignumeric": "DECIMAL", "money": "DECIMAL(19, 4)", "smallmoney": "DECIMAL(10, 4)",
+    "byteint": "TINYINT", "mediumint": "INTEGER", "float64": "DOUBLE", "double_precision": "DOUBLE",
+    "varchar2": "VARCHAR", "nvarchar2": "VARCHAR", "ntext": "VARCHAR", "clob": "VARCHAR",
+    "tinytext": "VARCHAR", "mediumtext": "VARCHAR", "longtext": "VARCHAR",
+    "timestamp_ntz": "TIMESTAMP", "datetime2": "TIMESTAMP", "smalldatetime": "TIMESTAMP",
+    "timestamp_ltz": "TIMESTAMPTZ", "timestamp_tz": "TIMESTAMPTZ", "datetimeoffset": "TIMESTAMPTZ",
+    "object": "JSON", "bytes": "BLOB", "image": "BLOB", "uniqueidentifier": "UUID",
+}
+#: What a number is when nothing is said about its precision.
+_WHOLE = {"number": "DECIMAL(38, 0)", "bignumeric": "DECIMAL(38, 9)"}
+
 #: Statements, and names that only another database has. The first that fits is said.
 STATEMENTS: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p, re.IGNORECASE), said) for p, said in (
     (r"^\s*create\b.*\bclone\b",
-     "There is no CLONE here. The closest is a warehouse for each git branch (havn branch enable), or havn snapshot create to keep how things are now."),
+     "There is no CLONE here. The closest is a git branch: Ship builds it in a copy of the warehouse, and shows what differs before it is merged. havn snapshot create keeps how things are now."),
     (r"\b(?:at|before)\s*\(\s*(?:offset|timestamp|statement)\s*=>",
-     "There is no AT or BEFORE here. Earlier versions of a table are under Data, DAG, Rewind, and in havn version timeline --table NAME."),
-    (r"\bundrop\b", "There is no UNDROP here. Earlier versions of a table are under Data, DAG, Rewind, and in havn version list."),
+     "There is no AT or BEFORE here. Earlier versions of a table are under Data, DAG, Rewind, and in havn rewind SCHEMA.NAME."),
+    (r"\bundrop\b", "There is no UNDROP here. Earlier versions of a table are under Data, DAG, Rewind, and in havn rewind SCHEMA.NAME."),
     (r"\b(?:snowflake\s*\.\s*)?account_usage\s*\.|\binformation_schema\s*\.\s*(?:query_history|jobs)\b",
      "havn keeps its own records in the schema _havn, which administrators can read: _havn.run_log for runs, _havn.slow_queries for slow queries and _havn.audit_log for who did what. "
      "Runs are under Observe, Runs as well."),
@@ -99,7 +112,7 @@ STATEMENTS: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p, re.IG
 
 _UNKNOWN = re.compile(r"^Unknown function or type: ([^.]+)\. ")
 _NO_COLUMN = re.compile(r'Referenced column "(year|quarter|month|week|day|hour|minute|second)" not found', re.IGNORECASE)
-_MISSING = re.compile(r"(?:Function with name|table function) \"?(\w+)\"?", re.IGNORECASE)
+_MISSING = re.compile(r"(?:Function with name|Type with name|table function) \"?(\w+)\"?", re.IGNORECASE)
 
 
 _PASSED_OVER = re.compile(r"--[^\n]*|/\*.*?(?:\*/|$)|'(?:[^']|'')*(?:'|$)", re.DOTALL)
@@ -116,7 +129,20 @@ def _line_of(sql: str, name: str) -> str:
     return f"Line {text.count(chr(10), 0, found.start()) + 1}: " if found else ""
 
 
+def _said_type(name: str, sql: str) -> str:
+    text = _blanked(sql)
+    used = re.search(rf"(?:::|\bas)\s*{re.escape(name)}\b\s*(\([\d\s,]*\))?", text, re.IGNORECASE)
+    size = re.sub(r"\s*,\s*", ", ", used.group(1)) if used and used.group(1) else ""
+    here = TYPES[name]
+    if name in _WHOLE:
+        here = f"{here}{size}" if size else _WHOLE[name]
+    line = f"Line {text.count(chr(10), 0, used.end()) + 1}: " if used else ""
+    return f"{line}{'the' if line else 'The'} type {name}{size} is {here} here."
+
+
 def _said(name: str, sql: str) -> str:
+    if name in TYPES:
+        return _said_type(name, sql)
     line = _line_of(sql, name)
     # flatten(list) is there, and is another thing than the table function.
     kind = "table function " if name == "flatten" else ""
@@ -127,14 +153,14 @@ def with_hint(message: str, sql: str) -> str:
     """``message`` about ``sql``, with what the closest thing is called here when it uses a word from elsewhere."""
     if unknown := _UNKNOWN.match(message):
         names = [n.strip() for n in unknown.group(1).split(",")]
-        known = [n for n in names if n in FUNCTIONS]
+        known = [n for n in names if n in FUNCTIONS or n in TYPES]
         if not known:
             return message
         rest = [n for n in names if n not in known]
         # No extension has these: the advice about one is for the others.
         said = [_said(n, sql) for n in known]
         return "\n".join([*said, *([f"Unknown function or type: {', '.join(rest)}. {message[unknown.end():]}"] if rest else [])])
-    if (missing := _MISSING.search(message)) and missing.group(1).lower() in FUNCTIONS:
+    if (missing := _MISSING.search(message)) and missing.group(1).lower() in FUNCTIONS.keys() | TYPES.keys():
         return f"{_said(missing.group(1).lower(), sql)}\n{message}"
     text = _blanked(sql)
     if (part := _NO_COLUMN.search(message)) and (

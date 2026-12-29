@@ -14,6 +14,7 @@ vi.mock("./api", () => ({
     gitCommit: vi.fn(),
     gitUndo: vi.fn(),
     gitDiscard: vi.fn(),
+    gitStage: vi.fn(),
     initGit: vi.fn(),
   },
 }));
@@ -48,6 +49,29 @@ beforeEach(() => {
   api.getGitLog.mockResolvedValue([]);
   api.getGitStash.mockResolvedValue([]);
   api.gitDiscard.mockResolvedValue({ status: "discarded" });
+});
+
+describe("files with masked columns", () => {
+  const PAY = "data/payroll/employees.csv";
+  beforeEach(() => api.getGitStatus.mockResolvedValue({
+    is_git_repo: true, branch: "main", dirty: true,
+    files: [{ path: A, status: "M", staged: false }, { path: PAY, status: "U", staged: false, masked: true }],
+  }));
+
+  it("are named as such, and stay out of Stage all", async () => {
+    const showConfirm = vi.fn().mockResolvedValue(true);
+    render(<GitPanel showConfirm={showConfirm} />);
+    expect(await screen.findByText("holds masked columns")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Stage all" }));
+    expect(showConfirm.mock.calls[0][1]).toContain(PAY);
+    await waitFor(() => expect(api.gitStage).toHaveBeenCalledWith([A]));
+  });
+
+  it("can still be staged by themselves", async () => {
+    render(<GitPanel showConfirm={vi.fn()} />);
+    await userEvent.click(await screen.findByLabelText(`Stage ${PAY}`));
+    await waitFor(() => expect(api.gitStage).toHaveBeenCalledWith([PAY]));
+  });
 });
 
 describe("discarding a file's changes", () => {

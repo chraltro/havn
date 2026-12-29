@@ -186,7 +186,7 @@ def test_a_query_is_stopped_by_whoever_ran_it_or_may_run_things(people):
         assert people["asta"].get("/api/running").json()[0]["label"].startswith("SELECT count")
         assert people[stopper].post(f"/api/running/{query['id']}/stop").status_code == 200
         thread.join(timeout=10)
-        assert answers[key].status_code == 408 and answers[key].json()["detail"] == f"The query was stopped by {stopper}"
+        assert answers[key].status_code == 409 and answers[key].json()["detail"] == f"The query was stopped by {stopper}"
 
 
 def test_an_agent_is_not_told_who_started_a_run(tmp_path):
@@ -200,3 +200,14 @@ def test_an_agent_is_not_told_who_started_a_run(tmp_path):
         [run] = with_origins(conn, [{"pipeline_run_id": origin.run_id, "started_at": None, "status": "success"}], user)
         assert run["started_by"] == by
     conn.close()
+
+
+def test_no_answer_makes_a_browser_send_the_question_again():
+    """A browser that gets 408 on an open connection repeats the request by itself, also a POST."""
+    import re
+    from pathlib import Path
+
+    import havn
+
+    for path in Path(havn.__file__).parent.rglob("*.py"):
+        assert not re.search(r"(Error|Exception|Response)\(\s*(status_code=)?408\b", path.read_text(encoding="utf-8")), path

@@ -16,7 +16,7 @@ logger = logging.getLogger("havn.alerts")
 def alerts_configured(alerts) -> bool:
     """True when ``alerts`` names somewhere to deliver to.
 
-    A URL (Slack or generic webhook) or an explicit ``channels`` list,
+    A URL (Slack or generic webhook), an e-mail address or an explicit ``channels`` list,
     which is how the URL-less ``log`` channel is enabled.
     """
     if alerts is None:
@@ -24,12 +24,13 @@ def alerts_configured(alerts) -> bool:
     return bool(
         getattr(alerts, "slack_webhook_url", None)
         or getattr(alerts, "webhook_url", None)
+        or getattr(alerts, "email_to", None)
         or getattr(alerts, "channels", None)
     )
 
 
 #: The names a job can have in ``notify``. ``none`` is nobody.
-CHANNELS = ("slack", "webhook", "log")
+CHANNELS = ("slack", "webhook", "email", "log")
 
 
 def alerts_of(alerts, notify: list[str] | None):
@@ -48,21 +49,12 @@ def who_is_told(alerts) -> list[str]:
     """The channels a failure reaches. Empty when nobody is told."""
     if not alerts_configured(alerts) or not alerts.on_failure:
         return []
-    address = {"slack": alerts.slack_webhook_url, "webhook": alerts.webhook_url, "log": True}
-    names = alerts.channels or ["slack", "webhook"]
+    from havn.engine.mail import is_set_up
+
+    address = {"slack": alerts.slack_webhook_url, "webhook": alerts.webhook_url, "log": True,
+               "email": alerts.email_to and is_set_up(alerts.smtp)}
+    names = alerts.channels or ["slack", "webhook", "email"]
     return [n for n in dict.fromkeys(names) if address.get(n)]
-
-
-def _channels_of(alerts):
-    """The delivery side of ``alerts``, as the alert engine takes it."""
-    from havn.engine.alerts import AlertConfig
-
-    return AlertConfig(
-        slack_webhook_url=alerts.slack_webhook_url,
-        webhook_url=alerts.webhook_url,
-        # A copy: send_alert appends auto-detected channels to the list.
-        channels=list(alerts.channels or []),
-    )
 
 
 def send_pipeline_alert(
@@ -88,9 +80,9 @@ def send_pipeline_alert(
     if not ok and not getattr(alerts, "on_failure", True):
         return []
     try:
-        from havn.engine.alerts import alert_pipeline_failure, alert_pipeline_success
+        from havn.engine.alerts import alert_pipeline_failure, alert_pipeline_success, delivery
 
-        cfg = _channels_of(alerts)
+        cfg = delivery(alerts)
         if ok:
             return alert_pipeline_success(target, duration_s, cfg, conn, models_built=models_built)
         return alert_pipeline_failure(target, duration_s, error or "failed", cfg, conn)
@@ -113,13 +105,13 @@ def send_assertion_alert(project_dir, model_name: str, results: list, conn=None)
         return []
     try:
         from havn.config import load_project
-        from havn.engine.alerts import alert_assertion_failed
+        from havn.engine.alerts import alert_assertion_failed, delivery
 
         alerts = load_project(project_dir).alerts
         if not alerts_configured(alerts) or not alerts.on_assertion_failure:
             return []
         return alert_assertion_failed(
-            model_name, [{"expression": r.expression} for r in failed], _channels_of(alerts), conn,
+            model_name, [{"expression": r.expression} for r in failed], delivery(alerts), conn,
         )
     except Exception as exc:  # never fail a run over its notification
         logger.warning("Assertion alert for %s could not be sent: %s", model_name, exc)

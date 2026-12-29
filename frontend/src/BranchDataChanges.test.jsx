@@ -83,7 +83,7 @@ describe("BranchDataChanges", () => {
     expect(rows[0].textContent).toContain("+ tag");
     expect(screen.getByText(/1 model differs, 1 rebuilt with identical data/)).toBeTruthy();
 
-    fireEvent.click(screen.getByText(/Sample rows/));
+    fireEvent.click(screen.getByText(/Show the rows/));
     expect(screen.getByText(/Removed · 2 rows, showing 1/)).toBeTruthy();
   });
 

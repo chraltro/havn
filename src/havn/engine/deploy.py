@@ -29,11 +29,13 @@ import logging
 import threading
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
+from havn.engine import run_origin
 from havn.engine.parquet_copy import select_copy
 from havn.engine.utils import quote_identifier
 
@@ -566,6 +568,16 @@ def new_record(env: str, ref: str, *, pr_id: str | None = None, deployed_by: str
     }
 
 
+def _as_deploy(record: dict) -> run_origin.Origin:
+    """What the list of runs says of a deploy: "Deploy 71159d0", and who did it."""
+    now = run_origin.current()
+    by = record["deployed_by"]
+    if now is None:
+        now = run_origin.Origin(trigger=run_origin.COMMAND_LINE) if by == "cli" else run_origin.Origin(by=by)
+    commit = record["commit"][:7]
+    return replace(now, name=f"Deploy {commit}", code=f"{record['ref']} at {commit}", noted=set())
+
+
 def _close_quietly(conn: duckdb.DuckDBPyConnection, deploy_id: str) -> None:
     try:
         conn.close()
@@ -652,11 +664,12 @@ def run_deploy(
             record["rollback"] = _rollback_payload(snap, db_path, taken_at)
             _save(record_conn, record)
 
-            results = run_transform(
-                conn, co.path / "transform", targets=planned,
-                db_path=db_path, project_dir=co.path, pipeline_run_id=record["id"],
-                assertion_alerts=False,
-            ) or {}
+            with run_origin.started(_as_deploy(record)):
+                results = run_transform(
+                    conn, co.path / "transform", targets=planned,
+                    db_path=db_path, project_dir=co.path, pipeline_run_id=record["id"],
+                    assertion_alerts=False,
+                ) or {}
             record["results"] = {n: results.get(n) for n in planned}
             not_built = {n: s for n, s in record["results"].items() if s not in _OK_STATUSES}
             if not not_built:

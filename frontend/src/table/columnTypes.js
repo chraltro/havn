@@ -9,19 +9,9 @@ const CLR = {
 
 export function typeDisplay(dbType) {
   const t = dbType.toUpperCase().trim();
-  if (/^(BIGINT|INT8)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(INTEGER|INT4|INT|SIGNED)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(SMALLINT|INT2|SHORT)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(TINYINT|INT1)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(UBIGINT)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(UINTEGER|UINT)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(USMALLINT)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(UTINYINT)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(HUGEINT|UHUGEINT)$/.test(t)) return { label: "123", color: CLR.int };
-  if (/^(FLOAT|FLOAT4|REAL)$/.test(t)) return { label: "1.2", color: CLR.float };
-  if (/^(DOUBLE|FLOAT8)$/.test(t)) return { label: "1.2", color: CLR.float };
-  if (/^DECIMAL|^NUMERIC/.test(t)) return { label: "1.2", color: CLR.float };
-  if (/^BOOL(EAN)?$/.test(t)) return { label: "T/F", color: CLR.bool };
+  if (/^U?(BIG|SMALL|TINY|HUGE)?INT(EGER)?$|^INT[1248]$|^(SIGNED|SHORT)$/.test(t)) return { label: t, color: CLR.int };
+  if (/^(FLOAT[48]?|REAL|DOUBLE)$|^DECIMAL|^NUMERIC/.test(t)) return { label: t.replace(/\s+/g, ""), color: CLR.float };
+  if (/^BOOL(EAN)?$/.test(t)) return { label: "BOOLEAN", color: CLR.bool };
   if (/^VARCHAR/.test(t)) return { label: "VARCHAR", color: CLR.text };
   if (/^TEXT$/.test(t)) return { label: "TEXT", color: CLR.text };
   if (/^CHAR/.test(t)) return { label: "CHAR", color: CLR.text };
@@ -37,8 +27,8 @@ export function typeDisplay(dbType) {
   if (/^TIME$/.test(t)) return { label: "TIME", color: CLR.temporal };
   if (/^INTERVAL/.test(t)) return { label: "INTERVAL", color: CLR.temporal };
   if (/^JSON$/.test(t)) return { label: "JSON", color: CLR.other };
-  if (/^STRUCT|^MAP/.test(t)) return { label: "{ }", color: CLR.other };
-  if (/^LIST|^ARRAY|\[\]/.test(t)) return { label: "[ ]", color: CLR.other };
+  if (/^LIST|^ARRAY|\]$/.test(t)) return { label: "LIST", color: CLR.other };
+  if (/^STRUCT|^MAP/.test(t)) return { label: t.startsWith("MAP") ? "MAP" : "STRUCT", color: CLR.other };
   if (/^UNION/.test(t)) return { label: "UNION", color: CLR.other };
   return { label: t.length > 10 ? t.slice(0, 10) : t, color: CLR.other };
 }
@@ -88,11 +78,11 @@ export function inferTypeDisplay(rows, colIndex) {
     const v = rows[i]?.[colIndex];
     if (v === null || v === undefined) continue;
     if (typeof v === "boolean" || v === "true" || v === "false")
-      return { label: "T/F", color: CLR.bool };
+      return { label: "BOOLEAN", color: CLR.bool };
     const s = String(v).trim();
     if (s === "") continue;
     if (!isNaN(Number(s))) {
-      return s.includes(".") ? { label: "1.2", color: CLR.float } : { label: "123", color: CLR.int };
+      return { label: "NUMBER", color: s.includes(".") ? CLR.float : CLR.int };
     }
     if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s))
       return { label: "TIMESTAMP", color: CLR.temporal };

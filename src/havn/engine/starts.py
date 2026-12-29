@@ -17,10 +17,12 @@ from havn.clock import stamp
 
 
 def zone_text(timezone: str | None) -> str:
-    if timezone:
+    from havn.engine.schedule_time import local_zone_name
+
+    if timezone and timezone.lower() != "local":
         return timezone
-    offset = datetime.datetime.now().astimezone().strftime("%z")
-    return f"server time, UTC{offset[:3]}:{offset[3:5]}"
+    name = local_zone_name()
+    return f"server time, {name}" if name.startswith("UTC") else name
 
 
 def job_next_run(spec, last_run: datetime.datetime | None = None) -> datetime.datetime | None:
@@ -76,13 +78,14 @@ def scheduler_seen(conn) -> bool:
 
 def everything_that_starts(
     project_dir: Path, config, conn, *, reports: bool = True, backup: dict | None = None, live: list[str] | None = None,
-    live_running: bool = False,
+    live_running: bool = False, always_next: bool = False,
 ) -> dict[str, Any]:
-    """``{"starts": [...], "scheduler_runs": bool}``.
+    """``{"starts": [...], "scheduler_runs": bool, "last_runs": {"job:nightly": {"status", "at"}}}``.
 
     ``backup`` is the nightly backup's status and ``live`` the names of the
     live models, which only the server knows. ``reports`` is whether the
-    person asking may see scheduled reports. A paused job and a schedule that
+    person asking may see scheduled reports. ``always_next`` says when a schedule
+    is next due also when no scheduler runs. A paused job and a schedule that
     cannot work are in the list too, since they are what somebody looks for.
     """
     from havn.engine.orchestration import after_which, discover_jobs
@@ -101,16 +104,17 @@ def everything_that_starts(
         run = last.get(f"{kind}:{name}")
         out.append({
             "kind": kind, "name": name, "when": when, "description": "", "timezone": None, "next_run": None,
-            "on": True, "problem": None,
+            "on": True, "problem": None, "overlap": None, "catchup": False,
             "last_status": run["status"] if run else None, "last_run": stamp(run["at"]) if run else None, **more,
         })
 
     for spec in specs:
         run = last.get(spec.key)
-        nxt = job_next_run(spec, run["at"] if run else None) if running else None
+        nxt = job_next_run(spec, run["at"] if run else None) if running or always_next else None
         by_clock = [e for e in spec.expressions if not after_which(e)]
         add(spec.kind, spec.name, list(spec.expressions), description=spec.description, on=running,
-            timezone=zone_text(spec.timezone) if by_clock else None, next_run=stamp(nxt))
+            timezone=zone_text(spec.timezone) if by_clock else None, next_run=stamp(nxt),
+            overlap=spec.overlap, catchup=spec.catchup)
 
     listed = {(e["kind"], e["name"]) for e in out}
     said = errors + warnings
@@ -147,7 +151,7 @@ def everything_that_starts(
             description="Writes out waiting rows, joins small files, removes old snapshots")
     order = {"stream": 0, "job": 0, "report": 1}
     out.sort(key=lambda e: (order.get(e["kind"], 2), e["next_run"] or "~", e["name"]))
-    return {"starts": out, "scheduler_runs": running}
+    return {"starts": out, "scheduler_runs": running, "last_runs": last}
 
 
 def _gap(seconds: int) -> str:

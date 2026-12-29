@@ -258,7 +258,7 @@ def _build_pr_locked(
 
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        raise ValueError(f"PR '{pr_id}' not found")
+        raise ValueError(f"There is no pull request {pr_id}")
     if not _validate_branch_name(pr.head_ref):
         raise ValueError(f"Invalid head_ref: {pr.head_ref}")
 
@@ -387,7 +387,7 @@ def _build_pr_locked(
         union_dag = list(dag_by_fqn.values())
 
         if compared["error"] is None:
-            record["data_diff"] = _diff_across_attached(source, union_dag, attached_alias="pr_db")
+            record["data_diff"] = _diff_across_attached(source, [*union_dag, *pr_branch_dag], attached_alias="pr_db", config=_settings(project_dir))
 
         changed_files = diff_files_between(project_dir, pr.base_ref, pr.head_ref)
         record["lineage_impact"] = _compute_lineage_impact(
@@ -422,6 +422,16 @@ def _build_pr_locked(
     record["finished_at"] = _now_iso()
     _save_build_record(conn, record)
     return record
+
+
+def _settings(project_dir: Path) -> Any:
+    """project.yml, which may name the keys of models, or None when it cannot be read."""
+    from havn.config import load_project
+
+    try:
+        return load_project(project_dir, use_branches=False)
+    except Exception:
+        return None
 
 
 def _base_side(project_dir: Path, base_ref: str, source: duckdb.DuckDBPyConnection, path: Path, built: set[str],

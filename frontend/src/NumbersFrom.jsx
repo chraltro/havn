@@ -47,7 +47,7 @@ export default function NumbersFrom({ quiet = false, version, showConfirm, onCha
     try { await fn(); load(); onChanged?.(); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function toMain() {
-    const ok = await showConfirm?.(`Switch to ${n.main}`, `Files, jobs and builds on this server follow ${n.main} from then on. Tables keep what they hold until they are built again.`, `Switch to ${n.main}`);
+    const ok = await showConfirm?.(`Switch to ${n.main}`, `Files and builds on this server follow ${n.main} from then on. Tables keep what they hold until they are built again.`, `Switch to ${n.main}`);
     if (!ok) return;
     await act(async () => { await api.gitCheckout(n.main); window.dispatchEvent(new Event(GIT_CHECKOUT_EVENT)); });
   }
@@ -56,7 +56,7 @@ export default function NumbersFrom({ quiet = false, version, showConfirm, onCha
     <div style={{ ...s.box, ...(n.shared || unlike.length ? s.warn : null) }} role="status" aria-label="Where the numbers come from">
       <div>
         {own ? <>The numbers here come from <b style={s.ref}>{n.branch}</b>, in a database of its own.</>
-          : n.shared ? <>{runsSentence(n)} Jobs and builds write its work into the database everybody reads.</>
+          : n.shared ? <>{runsSentence(n)} {n.starts?.branch ? "What is built by hand writes" : "Jobs and builds write"} its work into the database everybody reads.</>
             : unlike.length ? <>This server runs {n.main}, but not all of its tables come from there.</>
               : n.unlike ? <>The numbers here come from <b style={s.ref}>{n.main}</b>.</>
                 : <>This server runs <b style={s.ref}>{n.main}</b>. Which branch its tables were built from is not known.</>}
@@ -69,6 +69,8 @@ export default function NumbersFrom({ quiet = false, version, showConfirm, onCha
           Every branch builds into one database. A database for each branch keeps unfinished work out of it.
         </div>
       )}
+      {n.starts?.branch && <div style={s.line}>What starts by itself runs {n.starts.branch} as it is committed.</div>}
+      {n.starts?.error && <div style={{ ...s.line, color: "var(--havn-red)" }} role="alert">Nothing starts by itself: {n.starts.error}.</div>}
       {n.sign_in && n.shared && <div style={s.line}>A server with sign-in has one database for all branches.</div>}
       {canWrite && (n.shared || (n.undecided && !n.sign_in)) && (
         <div style={s.actions}>

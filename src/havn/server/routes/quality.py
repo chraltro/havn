@@ -20,6 +20,7 @@ from havn.server.deps import (
     _discover_models_cached,
     _get_config,
     _get_project_dir,
+    _has_permission,
     _governed_tables,
     _is_governed,
     _require_permission,
@@ -30,11 +31,19 @@ from havn.server.deps import (
 router = APIRouter()
 
 
+def _in_project(path) -> str | None:
+    """``path`` as the editor names it, or None for a file of a package outside the project."""
+    try:
+        return path.relative_to(_get_project_dir()).as_posix()
+    except ValueError:
+        return None
+
+
 # --- Pydantic models ---
 
 
 class TestAlertRequest(BaseModel):
-    channel: str = Field(..., pattern=r"^(slack|webhook|log)$")
+    channel: str = Field(..., pattern=r"^(slack|webhook|email|log)$")
     slack_webhook_url: str | None = None
     webhook_url: str | None = None
 
@@ -47,6 +56,26 @@ class AlertSettings(BaseModel):
     on_success: bool | None = None
     on_failure: bool | None = None
     on_assertion_failure: bool | None = None
+    email_to: list[str] | None = Field(None, max_length=50)
+    not_started_minutes: int | None = Field(None, ge=0, le=1440)
+    heartbeat_url: str | None = Field(None, max_length=2000)
+    heartbeat_minutes: int | None = Field(None, ge=1, le=1440)
+    heartbeat_internal: bool | None = None
+
+
+class MailServer(BaseModel):
+    """``reports.smtp``. A password that is left out stays as it is."""
+
+    host: str = Field(..., max_length=253)
+    port: int = Field(587, ge=1, le=65535)
+    encryption: str = Field("starttls", pattern=r"^(starttls|tls|none)$")
+    username: str = Field("", max_length=320)
+    password: str | None = Field(None, max_length=1000)
+    from_address: str = Field(..., max_length=320)
+
+
+class TestMailRequest(BaseModel):
+    to: str = Field(..., max_length=254)
 
 
 class AnomalyConfigUpdate(BaseModel):
@@ -192,7 +221,7 @@ def get_assertions(
     """
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
-    from havn.engine.transform.quality import checks_not_run, current_assertion_results
+    from havn.engine.transform.quality import checks_not_run, current_assertion_results, failing_rows_sql
 
     models = _discover_models_cached(_get_project_dir() / "transform")
     not_run = checks_not_run(conn, models)
@@ -202,10 +231,14 @@ def get_assertions(
     rows += [(*key, None, None, severity.get(key, "error"), None) for key in not_run if key not in ran]
     rows.sort(key=lambda r: str(r[5] or ""), reverse=True)
     noted = _details_withheld(user, conn)
+    by_name = {m.full_name: m for m in models}
     return [
         {
             "model": r[0],
             "expression": r[1],
+            # Where a failed check is put right, and what shows the rows it is about: the same as on Home.
+            "file": _in_project(by_name[r[0]].path) if r[0] in by_name else None,
+            "sql": failing_rows_sql(by_name[r[0]], r[1]) if r[2] is False and r[0] in by_name and not noted(r[0]) else None,
             # Null for a check that says nothing about today's model, and ``not_run`` says why.
             "passed": None if (r[0], r[1]) in not_run else r[2],
             "not_run": not_run.get((r[0], r[1])),
@@ -287,32 +320,52 @@ def get_alert_history(
 _ALERT_ADDRESS = {
     "slack": ("slack_webhook_url", "ALERT_SLACK_WEBHOOK_URL"),
     "webhook": ("webhook_url", "ALERT_WEBHOOK_URL"),
+    "heartbeat": ("heartbeat_url", "ALERT_HEARTBEAT_URL"),
 }
+_MAIL_PASSWORD = "SMTP_PASSWORD"
 
 
-def _alert_settings(alerts) -> dict:
+def _alert_settings(request: Request) -> dict:
     from urllib.parse import urlsplit
 
+    from havn.engine import heartbeat
+    from havn.engine.mail import is_set_up
     from havn.engine.pipeline_alerts import who_is_told
+
+    config = _get_config()
+    alerts, smtp = config.alerts, config.reports.smtp
 
     def host(address: str | None) -> str | None:
         return (urlsplit(address).hostname or "an address that cannot be read") if address else None
 
-    return {
+    out = {
         "told": who_is_told(alerts),
         # The machine only: the rest of the address is as good as a password.
         "addresses": {name: host(getattr(alerts, key)) for name, (key, _) in _ALERT_ADDRESS.items()},
         "on_success": alerts.on_success,
         "on_failure": alerts.on_failure,
         "on_assertion_failure": alerts.on_assertion_failure,
+        "not_started_minutes": alerts.not_started_minutes,
+        "heartbeat": {"minutes": alerts.heartbeat_minutes, "internal": alerts.heartbeat_internal, **heartbeat.status()},
+        "mail_ready": is_set_up(smtp),
+        "email_count": len(alerts.email_to),
     }
+    if _has_permission(request, "write"):
+        out["email_to"] = alerts.email_to
+    if _has_permission(request, "manage_secrets"):
+        out["mail"] = {
+            "host": smtp.host or "", "port": smtp.port, "username": smtp.username or "",
+            "from_address": smtp.from_address or "", "password_saved": bool(smtp.password),
+            "encryption": "tls" if smtp.ssl else "starttls" if smtp.starttls else "none",
+        }
+    return out
 
 
 @router.get("/api/alerts/settings")
 def get_alert_settings(request: Request) -> dict:
     """Who is told when a run fails, without the addresses."""
     _require_permission(request, "read")
-    return _alert_settings(_get_config().alerts)
+    return _alert_settings(request)
 
 
 @router.put("/api/alerts/settings")
@@ -334,6 +387,8 @@ def put_alert_settings(request: Request, req: AlertSettings) -> dict:
             fine = False
         if not fine:
             raise HTTPException(400, f"The {name} address must begin with https://")
+    if req.email_to is not None:
+        req.email_to = _addresses(req.email_to)
     project_dir = _get_project_dir()
     try:
         with yamlio.edit_yaml(project_dir / "project.yml") as data:
@@ -344,16 +399,25 @@ def put_alert_settings(request: Request, req: AlertSettings) -> dict:
                 if address:
                     set_secret(project_dir, secret, address)
                     yamlio.set_value(alerts, key, f"${{{secret}}}")
-                    if channels and name not in channels:
+                    if channels and name not in channels and name != "heartbeat":
                         channels.append(name)
                 else:
                     yamlio.delete_key(alerts, key)
                     delete_secret(project_dir, secret)
                     if channels and name in channels:
                         channels.remove(name)
-            for key in ("on_success", "on_failure", "on_assertion_failure"):
+            for key in ("on_success", "on_failure", "on_assertion_failure", "not_started_minutes",
+                        "heartbeat_minutes", "heartbeat_internal"):
                 if getattr(req, key) is not None:
                     yamlio.set_value(alerts, key, getattr(req, key))
+            if req.email_to:
+                yamlio.set_value(alerts, "email_to", req.email_to)
+                if channels and "email" not in channels:
+                    channels.append("email")
+            elif req.email_to is not None:
+                yamlio.delete_key(alerts, "email_to")
+                if channels and "email" in channels:
+                    channels.remove("email")
             if not alerts:
                 yamlio.delete_key(data, "alerts")
     except (yamlio.YamlLoadError, ValueError) as e:
@@ -362,22 +426,118 @@ def put_alert_settings(request: Request, req: AlertSettings) -> dict:
     log_audit_shared(user=admin["username"], action="config_change", resource="alerts",
                      detail=", ".join(sorted(req.model_fields_set)),
                      ip_address=request.client.host if request.client else None)
-    return _alert_settings(_get_config().alerts)
+    return _alert_settings(request)
+
+
+def _addresses(given: list[str]) -> list[str]:
+    from havn.engine.reports import ReportError, validate_recipients
+
+    try:
+        return validate_recipients({"email": [a for a in given if a.strip()]}, _get_config().reports.allowed_recipient_domains)["email"]
+    except ReportError as e:
+        raise HTTPException(e.status_code, str(e)) from e
+
+
+@router.put("/api/mail/settings")
+def put_mail_server(request: Request, req: MailServer) -> dict:
+    """Save the mail server that reports and alerts go through. The password goes to ``.env``, and project.yml refers to it."""
+    admin = _require_permission(request, "manage_secrets")
+    import re
+
+    from havn import yamlio
+    from havn.engine.mail import ADDRESS
+    from havn.engine.secrets import delete_secret, set_secret
+
+    host, username, sender = req.host.strip(), req.username.strip(), req.from_address.strip()
+    if host and not re.fullmatch(r"[A-Za-z0-9.:_-]+", host):
+        raise HTTPException(400, "Write only the name of the mail server, such as smtp.example.com")
+    if host and not re.fullmatch(rf"(?:[^<>\"\r\n]*<)?{ADDRESS.pattern}>?", sender):
+        raise HTTPException(400, "Write the address the mail comes from, such as havn@example.com")
+    if "\n" in username or "\r" in username:
+        raise HTTPException(400, "The user name has more than one line")
+    saved = _get_config().reports.smtp
+    moved = bool(saved.password) and (saved.host or "") != host
+    if host and moved and username and not req.password:
+        # The one that is saved is for the other server, and is not sent to this one.
+        raise HTTPException(400, "This is another mail server. Type the password for it")
+    project_dir = _get_project_dir()
+    try:
+        with yamlio.edit_yaml(project_dir / "project.yml") as data:
+            reports = yamlio.ensure_map(data, "reports")
+            if not host:
+                yamlio.delete_key(reports, "smtp")
+                delete_secret(project_dir, _MAIL_PASSWORD)
+            else:
+                smtp = yamlio.ensure_map(reports, "smtp")
+                yamlio.set_value(smtp, "host", host)
+                yamlio.set_value(smtp, "port", req.port)
+                yamlio.set_value(smtp, "from", sender)
+                yamlio.set_value(smtp, "starttls", req.encryption == "starttls")
+                yamlio.set_value(smtp, "ssl", req.encryption == "tls")
+                if username:
+                    yamlio.set_value(smtp, "username", username)
+                    if req.password:
+                        set_secret(project_dir, _MAIL_PASSWORD, req.password)
+                        yamlio.set_value(smtp, "password", f"${{{_MAIL_PASSWORD}}}")
+                else:
+                    yamlio.delete_key(smtp, "username")
+                    yamlio.delete_key(smtp, "password")
+                    delete_secret(project_dir, _MAIL_PASSWORD)
+            if not reports:
+                yamlio.delete_key(data, "reports")
+    except (yamlio.YamlLoadError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    _clear_config_cache()
+    log_audit_shared(user=admin["username"], action="config_change", resource="mail server", detail=host or "removed",
+                     ip_address=request.client.host if request.client else None)
+    return _alert_settings(request)
+
+
+@router.post("/api/mail/test")
+def test_mail(request: Request, req: TestMailRequest) -> dict:
+    """Send a test e-mail through the saved mail server."""
+    _require_permission(request, "manage_secrets")
+    from havn.engine import mail
+
+    to = _addresses([req.to])
+    if not to:
+        raise HTTPException(400, "Write an address to send the test to")
+    smtp = _get_config().reports.smtp
+    try:
+        msg = mail.new_message("havn: a test", to, smtp)
+        msg.set_content("This is a test from havn. The mail server works, and reports and alerts can use it.\n")
+        mail.send(msg, smtp)
+    except mail.MailError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"status": "sent", "to": to[0]}
+
+
+@router.post("/api/alerts/heartbeat/test")
+def test_heartbeat(request: Request) -> dict:
+    """Call the saved address of the outside watcher once."""
+    _require_permission(request, "manage_secrets")
+    from havn.engine.heartbeat import knock
+
+    alerts = _get_config().alerts
+    if not alerts.heartbeat_url:
+        raise HTTPException(400, "No address is saved")
+    problem = knock(alerts.heartbeat_url, alerts.heartbeat_internal)
+    if problem:
+        raise HTTPException(400, f"The watcher got no call: {problem}")
+    return {"status": "sent"}
 
 
 @router.post("/api/alerts/test")
 def test_alert(request: Request, req: TestAlertRequest) -> dict:
     """Send a test alert to verify configuration."""
     _require_permission(request, "execute")
-    from havn.engine.alerts import Alert, AlertConfig, send_alert
+    from havn.engine.alerts import Alert, delivery, send_alert
 
     # Without an address, the one that is saved.
     saved = _get_config().alerts
-    config = AlertConfig(
-        slack_webhook_url=req.slack_webhook_url or saved.slack_webhook_url,
-        webhook_url=req.webhook_url or saved.webhook_url,
-        channels=[req.channel],
-    )
+    config = delivery(saved, [req.channel])
+    config.slack_webhook_url = req.slack_webhook_url or config.slack_webhook_url
+    config.webhook_url = req.webhook_url or config.webhook_url
     alert = Alert(
         alert_type="test",
         target="havn_test",
@@ -416,6 +576,7 @@ def list_contracts(request: Request) -> list[dict]:
             "notify": c.notify,
             "escalate_after": c.escalate_after,
             "path": str(c.path) if c.path else None,
+            "file": _in_project(c.path) if c.path else None,
             "columns": [
                 {
                     "name": col.name,
@@ -440,7 +601,7 @@ def run_contracts_endpoint(request: Request, conn: DbConn) -> dict:
     from havn.engine.contracts import run_contracts
 
     contracts_dir = _get_project_dir() / "contracts"
-    results = run_contracts(conn, contracts_dir)
+    results = run_contracts(conn, contracts_dir, alert_config=_get_config().alerts)
     return {
         "total": len(results),
         "passed": sum(1 for r in results if r.passed),
@@ -536,20 +697,25 @@ def get_anomalies(
 
 def _shown_anomalies(user: dict, conn, rows: list[tuple]) -> list[dict]:
     """Rows of the anomaly log as ``user`` is shown them."""
+    from havn.engine.anomaly import back_to_usual
+
     governed = _governed_tables(user, conn)
+    settled = back_to_usual(conn, [(r[0], r[1], r[3], r[4], r[8]) for r in rows], _get_config().quality.anomaly_detection.threshold)
     return [
         {
             "model": r[0],
             "metric": r[1],
             "direction": r[6],
             "detected_at": stamp(r[8]),
+            # The first build after it with a usual number again.
+            "settled_at": stamp(at),
             # Measured over every row and every value, the ones this reader is not shown too.
             **({"current_value": None, "mean_value": None, "stddev_value": None, "z_score": None,
                 "message": "The figures are kept back: a mask or a row policy applies to what you read of this table."}
                if governed(r[0]) else
                {"current_value": r[2], "mean_value": r[3], "stddev_value": r[4], "z_score": r[5], "message": r[7]}),
         }
-        for r in rows
+        for r, at in zip(rows, settled)
     ]
 
 
@@ -576,12 +742,14 @@ def get_watched_numbers(request: Request, conn: DbConnReadOnly) -> dict:
 
     ensure_meta_table(conn)
     ad = _get_config().quality.anomaly_detection
-    builds = dict(conn.execute("SELECT model_path, count(*) FROM _havn.profile_history GROUP BY 1").fetchall())
+    builds = {name: (n, at) for name, n, at in conn.execute(
+        "SELECT model_path, count(*), max(profiled_at) FROM _havn.profile_history GROUP BY 1").fetchall()}
     models = []
     for m in _discover_models_cached(_get_project_dir() / "transform"):
         if m.full_name in builds:
             summed, left_out = summed_columns(conn, m)
-            models.append({"model": m.full_name, "builds": builds[m.full_name], "summed": summed, "not_summed": left_out})
+            models.append({"model": m.full_name, "builds": builds[m.full_name][0],
+                           "checked_at": stamp(builds[m.full_name][1]), "summed": summed, "not_summed": left_out})
     return {"enabled": ad.enabled, "lookback": ad.lookback, "threshold": ad.threshold,
             "builds_needed": MIN_HISTORY + 1, "models": sorted(models, key=lambda m: m["model"])}
 

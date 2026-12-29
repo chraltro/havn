@@ -20,6 +20,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from havn.engine.query_governor import STOPPED, TOO_LONG
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
@@ -385,7 +386,7 @@ def query_published(
                 # Public viewers get no detail: messages can name tables, columns
                 # and masking rules the page does not otherwise reveal.
                 message = "This widget could not be loaded." if public else str(e)
-                if getattr(e, "status_code", 400) == 408:
+                if getattr(e, "status_code", 400) in (STOPPED, TOO_LONG):
                     message = "This widget took too long to load."
                 result = {"columns": [], "rows": [], "row_count": 0, "error": message}
             results[w["id"]] = result

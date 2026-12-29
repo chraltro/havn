@@ -4,9 +4,8 @@ import { clockText } from "../timeAgo";
 
 export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }) {
   const sorted = runs.slice().reverse(); // oldest first
-  const earliest = new Date(sorted[0].started_at).getTime();
-  const latest = new Date(sorted[sorted.length - 1].started_at).getTime();
-  const span = latest - earliest || 1;
+  // Equal steps: to scale, ten runs in ten minutes lay on top of each other.
+  const at = (i) => (sorted.length === 1 ? 0.5 : i / (sorted.length - 1));
   const fmtDate = (s) => clockText(s).slice(0, 10);
   const fmtTime = (s) => clockText(s).slice(11, 16);
   // Map sliderIndex (0=newest in runs[]) to position in sorted array
@@ -32,32 +31,28 @@ export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const pct = (e.clientX - rect.left) / rect.width;
-          // Find closest run by position
-          let bestIdx = 0;
-          let bestDist = Infinity;
-          sorted.forEach((r, i) => {
-            const t = new Date(r.started_at).getTime();
-            const pos = sorted.length === 1 ? 0.5 : (t - earliest) / span;
-            const d = Math.abs(pos - pct);
-            if (d < bestDist) { bestDist = d; bestIdx = i; }
-          });
-          setSliderIndex(sorted.length - 1 - bestIdx);
+          const nearest = Math.min(sorted.length - 1, Math.max(0, Math.round(pct * (sorted.length - 1))));
+          setSliderIndex(sorted.length - 1 - nearest);
         }}
       >
         {/* Track line */}
         <div style={{ position: "absolute", top: 14, left: 0, right: 0, height: 2, background: "var(--havn-border)", borderRadius: 1 }} />
         {/* Run dots */}
         {sorted.map((r, i) => {
-          const t = new Date(r.started_at).getTime();
-          const pct = sorted.length === 1 ? 50 : ((t - earliest) / span) * 100;
+          const pct = at(i) * 100;
+          const newDay = i > 0 && fmtDate(r.started_at) !== fmtDate(sorted[i - 1].started_at);
           const isSelected = i === selectedSortedIdx;
           const statusColor = r.status === "success" ? "var(--havn-green)" : r.status === "failed" ? "var(--havn-red)" : "var(--havn-yellow)";
           const failed = r.status === "failed";
           // A failed run carries a cross as well as a colour, the way the
           // run history marks it.
           return (
+            <React.Fragment key={r.run_id}>
+            {newDay && (
+              <span aria-hidden="true" title={`${fmtDate(r.started_at)} starts here`}
+                style={{ position: "absolute", left: `${((at(i) + at(i - 1)) / 2) * 100}%`, top: 6, width: 1, height: 18, background: "var(--havn-text-dim)" }} />
+            )}
             <button
-              key={r.run_id}
               type="button"
               data-run-index={i}
               aria-label={`Run ${i + 1} of ${sorted.length}, ${r.status}, ${clockText(r.started_at)}`}
@@ -92,6 +87,7 @@ export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }
             >
               {failed ? "✗" : null}
             </button>
+            </React.Fragment>
           );
         })}
       </div>
@@ -101,7 +97,7 @@ export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }
       {/* Selected run info */}
       {currentRun && (
         <div style={{ marginLeft: 12, fontSize: 11, whiteSpace: "nowrap", flexShrink: 0 }}>
-          <span style={{ fontWeight: 600 }}>{clockText(currentRun.started_at, true).slice(11)}</span>
+          <span style={{ fontWeight: 600 }}>{clockText(currentRun.started_at, true)}</span>
           <span style={{
             marginLeft: 6, fontSize: 10, fontWeight: 600,
             color: currentRun.status === "success" ? "var(--havn-green)" : currentRun.status === "failed" ? "var(--havn-red)" : "var(--havn-yellow)",

@@ -6,6 +6,12 @@ export const STRINGS = {
   "as.viewer": { nb: "Du ser siden slik en som bare kan se, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can only look sees it. Nothing can be changed here." },
   "as.editor": { nb: "Du ser siden slik en som kan lage og endre, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can make and change things sees it. Nothing can be changed here." },
   "as.person": { nb: "Du ser siden slik {name} ser den. Ingenting kan endres her.", en: "You see the page as {name} sees it. Nothing can be changed here." },
+  "back.said": {
+    nb: "Tallene er satt tilbake til slik de var {taken}. {who} gjorde det {at}. De blir nye igjen når tabellene bygges.",
+    en: "The numbers are back to what they were {taken}. {who} did it {at}. They are new again when the tables are built.",
+  },
+  "back.somebody": { nb: "Noen", en: "Somebody" },
+  "back.ok": { nb: "Skjønner", en: "Got it" },
   "as.end": { nb: "Avslutt", en: "End" },
   "nav.engineer": { nb: "Ingeniørvisning", en: "Engineer view" },
   "foot.more": { nb: "Mer i havn", en: "More in havn" },

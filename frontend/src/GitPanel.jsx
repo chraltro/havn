@@ -93,11 +93,25 @@ export default function GitPanel({ showConfirm }) {
 
   // Derived data
   const stagedFiles = (status?.files || []).filter((f) => f.staged);
-  const unstagedFiles = (status?.files || []).filter((f) => !f.staged);
+  // What the reviews write as they go. The merge commits them, so they are no work of yours that waits.
+  const isRecord = (f) => !f.staged && /(^|\/)\.havn\/prs\//.test(f.path);
+  const records = (status?.files || []).filter(isRecord);
+  const unstagedFiles = (status?.files || []).filter((f) => !f.staged && !isRecord(f));
   const localBranches = branches.filter((b) => !b.is_remote);
   const currentBranch = status?.branch || "unknown";
 
   // Actions
+  /** Values a mask hides would be open to everybody who reads the repository, also after the file is removed again. */
+  async function handleStageAll() {
+    const masked = unstagedFiles.filter((f) => f.masked).map((f) => f.path);
+    const all = unstagedFiles.map((f) => f.path);
+    if (!masked.length) return handleStage(all);
+    const message = `${masked.join(", ")}: ${masked.length === 1 ? "this file holds" : "these files hold"} masked columns. What is committed stays in the history, and everybody who reads the repository can read it. They are left out, and you can stage them one at a time.`;
+    const others = all.filter((path) => !masked.includes(path));
+    const ok = showConfirm ? await showConfirm("Stage all but the files with masked columns?", message, "Stage the others") : window.confirm(message);
+    if (ok && others.length) handleStage(others);
+  }
+
   async function handleStage(files) {
     setActionError(null);
     try {
@@ -291,6 +305,7 @@ export default function GitPanel({ showConfirm }) {
               setInitializing(true);
               try {
                 await api.initGit("main");
+                window.dispatchEvent(new Event(GIT_CHECKOUT_EVENT));
                 await refresh();
               } catch (e) {
                 setError(e.message || "Failed to initialize git");
@@ -406,6 +421,13 @@ export default function GitPanel({ showConfirm }) {
           </div>
         )}
 
+        {records.length > 0 && (
+          <div style={{ ...st.emptyHint, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <span>{records.length === 1 ? "The record of a pull request is" : `The records of ${records.length} pull requests are`} committed when it merges.</span>
+            <button type="button" style={st.sectionAction} onClick={() => handleStage(records.map((f) => f.path))}>Stage {records.length === 1 ? "it" : "them"} now, to share</button>
+          </div>
+        )}
+
         {/* Changes section */}
         {stagedFiles.length === 0 && unstagedFiles.length === 0 ? (
           <div style={st.cleanState}>
@@ -462,7 +484,7 @@ export default function GitPanel({ showConfirm }) {
             <span style={st.sectionTitle}>Changes</span>
             <span style={st.sectionCount}>{unstagedFiles.length}</span>
             {unstagedFiles.length > 0 && (
-              <button onClick={() => handleStage(unstagedFiles.map((f) => f.path))} style={st.sectionAction}>
+              <button onClick={handleStageAll} style={st.sectionAction}>
                 Stage all
               </button>
             )}
@@ -488,6 +510,7 @@ export default function GitPanel({ showConfirm }) {
                     aria-expanded={isShown(f.path, false)}
                     title={f.path}
                   ><Name>{f.path}</Name></span>
+                  {f.masked && <span style={st.maskedNote} title="A table with a mask was loaded from this file">holds masked columns</span>}
                   <span
                     style={{ ...st.statusBadge, color: STATUS_COLORS[f.status] || "var(--havn-text-dim)" }}
                     title={STATUS_LABELS[f.status] || f.status}
@@ -784,6 +807,7 @@ const st = {
     flex: 1, fontFamily: "var(--havn-font-mono)", fontSize: "12px", color: "var(--havn-text)",
     ...FOLDS,
   },
+  maskedNote: { fontSize: 11, color: "var(--havn-yellow)", whiteSpace: "nowrap" },
   statusBadge: {
     fontSize: "10px", fontWeight: 700, fontFamily: "var(--havn-font-mono)", flexShrink: 0,
     width: "14px", textAlign: "center",

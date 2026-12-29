@@ -108,6 +108,16 @@ describe("EnvironmentSwitcher branch warehouses", () => {
     expect(screen.getByTestId("defer-badge").textContent).toContain("defer: prod");
   });
 
+  it("shows the branch as soon as there is a repository", async () => {
+    getEnvironment.mockResolvedValue({ ...environment(null), branch: branchInfo({ enabled: false, active: false, in_repo: false, server: null }) });
+    getBranch.mockResolvedValue(branchInfo({ enabled: false, active: false, in_repo: true, branch: "main", server: null }));
+    render(<EnvironmentSwitcher showConfirm={vi.fn()} />);
+    await screen.findByText("dev");
+    expect(screen.queryByTestId("branch-badge")).toBeNull();
+    window.dispatchEvent(new Event(GIT_CHECKOUT_EVENT));
+    expect((await screen.findByTestId("branch-badge")).textContent).toContain("main");
+  });
+
   it("shows a plain branch pill on main next to the environment", async () => {
     getEnvironment.mockResolvedValue({
       active: "dev",

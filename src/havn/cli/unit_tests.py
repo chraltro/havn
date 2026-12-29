@@ -9,6 +9,8 @@ import typer
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
 from havn.cli.through_server import through_server
+from havn.clock import took
+from havn.console import plain
 
 
 @app.command("test")
@@ -48,7 +50,7 @@ def test_cmd(
     if example and not model:
         from havn.engine.unit_tests import EXAMPLE
 
-        typer.echo(EXAMPLE, nl=False)
+        plain(EXAMPLE, end="")
         return
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)
@@ -69,7 +71,7 @@ def _print_example(project_dir: Path, config, name: str) -> None:
     model = next((m for m in models if name.lower() in (m.full_name.lower(), m.name.lower())), None)
     if model is None:
         _exit_model_not_found(name, models)
-    typer.echo(example_for(model, _warehouse_catalog(project_dir, config)), nl=False)
+    plain(example_for(model, _warehouse_catalog(project_dir, config)), end="")
 
 
 def run_and_report(
@@ -132,7 +134,7 @@ def run_and_report(
             icon = "[red]FAIL[/red]"
         else:
             icon = "[red]err[/red] "
-        table.add_row(icon, res.model, res.name, res.message, f"{res.duration_ms}ms")
+        table.add_row(icon, res.model, res.name, res.message, f"{took(res.duration_ms)}")
     console.print(table)
 
     for res in result.results:
@@ -154,7 +156,7 @@ def run_and_report(
     if result.errored:
         summary += f", {result.errored} errored"
     color = "green" if result.ok else "red"
-    console.print(f"[{color}]{summary}[/{color}] in {result.duration_ms}ms")
+    console.print(f"[{color}]{summary}[/{color}] in {took(result.duration_ms)}")
     if not result.ok and not verbose:
         console.print("[dim]Run with -v to see the differing rows.[/dim]")
     return result.ok

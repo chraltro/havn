@@ -18,7 +18,13 @@ import { BlockerDialog, TargetDialog } from "./RenameDialogs";
 const JUMP_SETTLE_MS = 1500;
 const shownJumps = new WeakSet();
 
-export default function Editor({ content, language, onChange, activeFile, dirty, onReloadFile, onMount, goToLine, onFormat, onPreview, onOpenModel, onPreviewCte, onStatus, readOnly = false }) {
+// The files opened last, newest first, and who had them open. Their text models outlive the editor, so that undo
+// still works after a visit to another page.
+const opened = { user: undefined, recent: [] };
+
+const sameText = (a, b) => a.replace(/\r/g, "") === b.replace(/\r/g, "");
+
+export default function Editor({ content, language, onChange, activeFile, dirty, onReloadFile, onMount, goToLine, onFormat, onPreview, onOpenModel, onPreviewCte, onStatus, readOnly = false, user }) {
   const phone = usePhone();
   const { themeId } = useTheme();
   const monacoTheme = `havn-${themeId}`;
@@ -105,16 +111,33 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
   useEffect(() => settlePendingDialogs, [activeFile]);
 
   // --- Keep the number of live text models bounded ---
-  // Every file opened gets its own model and @monaco-editor/react keeps it
-  // until unmount. The recent ones stay, so switching back is instant; the
-  // rest are disposed.
-  const recentPathsRef = useRef([]);
+  // Every file opened gets its own model, which is kept with its undo when
+  // another file or page is shown. The recent ones stay; the rest are disposed.
   useEffect(() => {
     if (!activeFile) return;
-    const recent = [activeFile, ...recentPathsRef.current.filter((p) => p !== activeFile)];
+    const recent = [activeFile, ...opened.recent.filter((p) => p !== activeFile)];
     pruneOpenModels(monacoRef.current, recent);
-    recentPathsRef.current = recent.slice(0, MAX_OPEN_MODELS);
+    opened.recent = monacoRef.current ? recent.slice(0, MAX_OPEN_MODELS) : recent;
   }, [activeFile, monacoReady]);
+
+  /** A kept model can be behind the file. What the file holds now goes in as an edit, so undo leads past it. */
+  const catchingUpRef = useRef(false);
+  function catchUp() {
+    const editor = editorRef.current;
+    const model = editor?.getModel?.();
+    const text = contentRef.current || "";
+    if (!model || sameText(model.getValue(), text)) return;
+    catchingUpRef.current = true;
+    if (readOnly) {
+      model.setValue(text);
+    } else {
+      editor.pushUndoStop();
+      editor.executeEdits("", [{ range: model.getFullModelRange(), text, forceMoveMarkers: true }]);
+      editor.pushUndoStop();
+    }
+    catchingUpRef.current = false;
+  }
+  useEffect(catchUp, [activeFile]);
 
   function reportStatus(state) {
     if (onStatusRef.current) onStatusRef.current(state);
@@ -240,11 +263,15 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
 
   function handleBeforeMount(monaco) {
     defineHavnThemes(monaco);
+    // What one person typed is not for the next one to undo their way back to.
+    if (opened.user !== user) pruneOpenModels(monaco, opened.recent, 0);
+    opened.user = user;
   }
 
   function handleEditorMount(editor, monaco) {
     editorRef.current = editor;
     monacoRef.current = monaco;
+    catchUp();
     setMonacoReady(true);
     if (onMount) onMount(editor);
 
@@ -395,7 +422,8 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
       path={modelUriFor(activeFile)}
       value={editorText}
       defaultValue={content}
-      onChange={reportText}
+      keepCurrentModel
+      onChange={(text) => { if (!catchingUpRef.current) reportText(text); }}
       theme={monacoTheme}
       beforeMount={handleBeforeMount}
       onMount={(editor, monaco) => handleEditorMount(editor, monaco)}

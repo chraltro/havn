@@ -35,7 +35,7 @@ Only `targets` is required.
 | `exclude` | list | `[]` | Subtracted from the selection, same grammar |
 | `resolve` | string | `upstream` | `upstream` or `none`, see [resolve](#resolve) |
 | `full_refresh` | bool | `true` | `false` skips unchanged models, see [full_refresh](#full_refresh) |
-| `unit_tests` | bool | `true` | Run the models' [unit tests](unit-tests.md#before-a-build) first. A model with a failing test is not built and the job fails |
+| `unit_tests` | bool | `true` | Run the models' [unit tests](unit-tests.md#before-a-build) first. A model with a failing test is not built and the job fails. They are step 0 of the run, with each test by name |
 | `schedules` | list | `[]` | Cron expressions, intervals or `after <job>`, see [Schedules](#schedules) |
 | `timezone` | string | `scheduler.timezone` | Time zone of the cron expressions |
 | `overlap` | string | `scheduler.overlap` | `skip` or `queue` when the last run is still going |
@@ -105,7 +105,7 @@ With `full_refresh: false` the job builds the way `havn transform` does. `havn j
 
 ## Schedules
 
-`schedules` takes three formats, and a job fires whenever any of its schedules matches. The scheduler must be running: `havn schedule`, or `havn serve --schedule`.
+`schedules` takes three formats, and a job fires whenever any of its schedules matches. The scheduler must be running: `havn schedule start`, or `havn serve --schedule`.
 
 **Cron**, with five fields: minute, hour, day of month, month, day of week.
 
@@ -137,7 +137,9 @@ schedules:
 
 The job starts when the other one has succeeded, whether the scheduler, a person or `havn jobs run` started it. A run that failed starts nothing, and several runs in quick succession start it once. Jobs that would start each other are refused. To start work when new rows arrive, use a [live model](live-models.md) instead.
 
-A job without `schedules` runs only when you start it.
+In the web UI, choose the job under **+ After another job** in the form.
+
+A job without `schedules` runs only when you start it. A job that is saved after a time has passed waits for the next one.
 
 ## Commands
 
@@ -184,7 +186,7 @@ The **Orchestration** tab (under **Build**) has three pages.
 
 **Job Results** lists recent runs, including runs started with the **Run** button in the top bar. Select a run to follow its steps live. Click a step to see its output, error or rows.
 
-**Starts by itself** lists everything in the project that starts without a person: streams, jobs, reports, the nightly backup, live models and DuckLake housekeeping. Each line has when it starts, in which time zone, the next time and how the last run went. A paused job and a schedule that cannot work are in the list too, with the reason. Below the list are the tables that are not in any schedule, so that nobody builds them unless somebody does it by hand. The same list is under **Settings > Scheduler**. A dashboard that reads such a table says so under its toolbar, and so does the form for a scheduled report.
+**Schedules** lists everything in the project that starts without a person: streams, jobs, reports, the nightly backup, live models and DuckLake housekeeping. Each line has when it starts, in which time zone, the next time and how the last run went. A paused job and a schedule that cannot work are in the list too, with the reason. Below the list are the tables that are not in any schedule, so that nobody builds them unless somebody does it by hand. The same list is under **Settings > Scheduler**. A dashboard that reads such a table says so under its toolbar, and so does the form for a scheduled report.
 
 **Observe > Runs** has every run: the job or stream it was, whether a person, a schedule, the command line or another job started it, who, the exact time, and the planned time beside it for a scheduled run.
 

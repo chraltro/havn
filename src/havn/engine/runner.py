@@ -20,6 +20,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import duckdb
+from rich.markup import escape
+
 from havn.console import HavnConsole
 
 from havn.engine import script_supervisor
@@ -428,6 +430,7 @@ def run_script(
         # A script that failed can have loaded some tables first; one still running holds the connection.
         held = [] if orphaned_script(conn) else hold_new(conn, before)
         if held:
+            console.print(f"  [yellow]{escape(told(held))}[/yellow]")
             result = {**result, "held": held, "log_output": f"{result.get('log_output') or ''}\n{told(held)}".lstrip()}
         # Whoever may see the run may not be allowed to see the secrets it used.
         return redact_result(result)
@@ -442,7 +445,9 @@ def _project_dir_of(script_path: Path) -> Path | None:
 
 def output_dir(script_path: Path, project_dir: Path | None) -> Path:
     """The folder an export script is given as ``out``: ``output/<script name>`` in the project."""
-    out = (project_dir or script_path.parent.parent) / "output" / script_path.stem
+    from havn.engine.main_code import home_of
+
+    out = home_of(project_dir or script_path.parent.parent) / "output" / script_path.stem
     out.mkdir(parents=True, exist_ok=True)
     return out
 
@@ -577,12 +582,13 @@ def _run_script_body(
     out = output_dir(script_path, project_dir) if uses_out else None
     if viewer is None and apart:
         viewer = apart_viewer(run_as, script_type)
+    before = _tables(conn) if cancel is not None else {}
     if viewer is not None and script_path.suffix != ".dpnb":
         return _run_governed_py(
             conn, script_path, _source_cache or read_project_text(script_path), viewer,
             script_type=script_type, timeout=timeout, idle_timeout=idle_timeout,
             use_circuit_breaker=use_circuit_breaker, pipeline_run_id=pipeline_run_id,
-            project_dir=project_dir, out=out,
+            project_dir=project_dir, out=out, cancel=cancel, before=before,
         )
 
     # Dispatch .dpnb notebooks. They run under the same hard/idle timeout
@@ -609,7 +615,7 @@ def _run_script_body(
         )
         duration_ms = int(sup["elapsed"] * 1000)
         if sup["reason"] == "cancelled":
-            return _cancelled_result(conn, script_path, script_type, sup, "", pipeline_run_id)
+            return _cancelled_result(conn, script_path, script_type, sup, "", pipeline_run_id, before)
         if sup["reason"] is not None:
             error_msg = _timeout_message(sup, timeout, notebook=True)
             logger.warning("Script %s: %s", script_path.name, error_msg)
@@ -698,7 +704,7 @@ def _run_script_body(
 
     if sup["reason"] == "cancelled":
         return _cancelled_result(conn, script_path, script_type, sup,
-                                 stdout_capture.getvalue() + stderr_capture.getvalue(), pipeline_run_id)
+                                 stdout_capture.getvalue() + stderr_capture.getvalue(), pipeline_run_id, before)
 
     if sup["reason"] is not None:
         duration_ms = int(sup["elapsed"] * 1000)
@@ -750,24 +756,56 @@ def _run_script_body(
     return {"script": script_path.name, "status": "success", "duration_ms": duration_ms, "log_output": log_output, "error": None, "rows_affected": rows_affected}
 
 
+def _tables(conn) -> dict[str, tuple[int, int]]:
+    """``{table: (its number, rows)}``. The number is another one when the table was made again."""
+    try:
+        return {
+            f"{schema}.{name}": (oid, rows) for schema, name, oid, rows in conn.execute(
+                "SELECT schema_name, table_name, table_oid, estimated_size FROM duckdb_tables() "
+                "WHERE database_name = current_database() AND NOT internal AND schema_name <> '_havn'"
+            ).fetchall()
+        }
+    except Exception:
+        logger.debug("The tables could not be listed", exc_info=True)
+        return {}
+
+
+def _what_changed(before: dict, after: dict) -> str:
+    """Which tables changed while a script that was stopped ran. They are left as they are."""
+    changed = [f"{t} ({after[t][1]:,} row{'' if after[t][1] == 1 else 's'} now)" for t in after if after[t] != before.get(t)]
+    gone = [f"{t} (dropped)" for t in before if t not in after]
+    if not changed and not gone:
+        return "No table had got more or fewer rows."
+    return f"What it had written is kept: {', '.join(changed + gone)}."
+
+
 def _cancelled_result(conn, script_path: Path, script_type: str, sup: dict, log_output: str,
-                      pipeline_run_id: str | None) -> dict:
+                      pipeline_run_id: str | None, before: dict) -> dict:
     """The result (and run_log row) of a script stopped by a cancelled run.
 
     Not a failure: the circuit breaker is not told, and the run reports it
     as cancelled rather than failed.
     """
+    from havn.engine.run_origin import current
+
+    origin = current()
     duration_ms = int(sup["elapsed"] * 1000)
-    msg = "Cancelled while running"
-    if sup["orphaned"]:
-        msg += "; it did not stop and is still running"
     log_conn = conn.cursor() if sup["orphaned"] else conn
+    if not sup["orphaned"]:
+        try:
+            conn.rollback()   # a transaction the script had open
+        except Exception:
+            logger.debug("Nothing to roll back after %s", script_path.name)
+    by = f" by {origin.stopped_by}" if origin is not None and origin.stopped_by else ""
+    msg = f"Stopped{by} after {max(1, round(sup['elapsed']))}s. {_what_changed(before, _tables(log_conn))}"
+    if sup["orphaned"]:
+        msg += " It did not stop, and is still running."
     try:
         log_run(log_conn, script_type, script_path.name, "cancelled", duration_ms, error=msg,
                 log_output=log_output or None, pipeline_run_id=pipeline_run_id)
     except Exception:
         logger.debug("Could not log the cancelled script %s", script_path.name, exc_info=True)
-    console.print(f"  [yellow]cancelled[/yellow] [bold]{script_path.name}[/bold]")
+    console.print(f"  [yellow]stopped[/yellow] [bold]{script_path.name}[/bold]: {msg}")
     return {
         "script": script_path.name, "status": "cancelled", "duration_ms": duration_ms,
         "log_output": log_output, "error": msg, "orphaned": sup["orphaned"],
@@ -787,18 +825,21 @@ def _run_governed_py(
     pipeline_run_id: str | None,
     project_dir: Path | None,
     out: Path | None = None,
+    cancel: threading.Event | None = None,
+    before: dict | None = None,
 ) -> dict:
     """A .py script for a governed user: a child process with a governed ``db``."""
     from havn.engine.governance.python_host import GovernedPythonError, run_governed_script
+    from havn.engine.main_code import home_of
 
     label = f"[bold]{script_path.name}[/bold]"
     if idle_timeout is None:
         idle_timeout = script_supervisor.SCRIPT_IDLE_TIMEOUT_SECONDS
     try:
         outcome = run_governed_script(
-            conn, script_path, source, viewer, project_dir=project_dir,
+            conn, script_path, source, viewer, project_dir=home_of(project_dir) if project_dir else None,
             timeout=timeout, idle_timeout=idle_timeout,
-            out_dir=out, preview=False if script_type == "export" else None,
+            out_dir=out, preview=False if script_type == "export" else None, cancel=cancel,
         )
     except GovernedPythonError as e:
         msg = str(e)
@@ -809,6 +850,9 @@ def _run_governed_py(
                 "log_output": msg, "error": msg, "governed": True}
     duration_ms = int(outcome.elapsed * 1000)
     base = {"script": script_path.name, "duration_ms": duration_ms, "governed": True}
+    if outcome.reason == "cancelled":
+        return {**_cancelled_result(conn, script_path, script_type, {"elapsed": outcome.elapsed, "orphaned": False},
+                                    outcome.log_output, pipeline_run_id, before or {}), "governed": True}
     if outcome.status == "timeout":
         sup = {"elapsed": outcome.elapsed, "reason": outcome.reason, "orphaned": False,
                "idle_timeout": idle_timeout}

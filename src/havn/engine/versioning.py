@@ -424,6 +424,18 @@ def restore_version(
                 "error": str(e),
             })
 
+    done = [r["table"] for r in restored if r["status"] == "success"]
+    try:
+        from havn.engine.transform.quality import check_again
+
+        failed = check_again(conn, project_dir, done)
+    except Exception:
+        logger.warning("The checks could not be run after version %s was restored", version_id, exc_info=True)
+        failed = {}
+    for r in restored:
+        if r["table"] in failed:
+            r["failed_checks"] = failed[r["table"]]
+
     return {
         "version_id": version_id,
         "tables_restored": len([r for r in restored if r["status"] == "success"]),

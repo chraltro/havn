@@ -78,8 +78,8 @@ describe("pages a role cannot use", () => {
     const shown = sectionsFor(reads);
     expect(shown.map((s) => s.id)).toEqual(["Overview", "Build", "Data", "Observe", "Configure"]);
     expect(shown.find((s) => s.id === "Build").tabs).toEqual(["Editor"]);
-    expect(shown.find((s) => s.id === "Data").tabs).toEqual(["Query", "Ask", "Tables", "DAG", "Dashboards"]);
-    expect(shown.find((s) => s.id === "Configure").tabs).toEqual(["Settings", "Governance", "Wiki", "Docs"]);
+    expect(shown.find((s) => s.id === "Data").tabs).toEqual(["Query", "Ask", "Tables", "DAG", "Docs", "Dashboards"]);
+    expect(shown.find((s) => s.id === "Configure").tabs).toEqual(["Settings", "Governance", "Wiki"]);
     expect(tabAllowed("Ship", reads)).toBe(false);
     expect(sectionsFor(() => true)).toEqual(SECTIONS);
   });

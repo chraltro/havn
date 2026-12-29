@@ -1,12 +1,11 @@
 import React from "react";
 import Elapsed from "../Elapsed";
 import SortableTable from "../SortableTable";
-import { session } from "./session";
 import { DEFAULT_LIMIT } from "./sqlText";
 import { st } from "./styles";
 import { formatElapsed } from "./format";
 
-export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, runQuery }) {
+export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, runQuery, since, older }) {
   return (
     <div className="havn-query-results" style={queryRunning ? { ...st.results, ...st.resultsStale } : st.results} aria-busy={queryRunning}>
       <div style={st.resultsHeader}>
@@ -43,7 +42,8 @@ export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, r
             </span>
           )
         )}
-        {queryRunning && <span style={st.resultsRunning}>Running query… {session.running && <Elapsed since={session.running.since} />}</span>}
+        {older && !queryRunning && <span style={st.resultsTruncated}>From before your last change to the query</span>}
+        {queryRunning && <span style={st.resultsRunning}>Running query… {since && <Elapsed since={since} />}</span>}
       </div>
       <div style={st.resultsBody}>
         {/* Keyed per result: sort, filters and pinned columns belong to

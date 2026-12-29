@@ -15,7 +15,7 @@ from havn.engine.local_state import IGNORED, ensure_ignored
 DATA = [
     "snapshots/run_1/gold.orders.parquet", "metadata/sentinel.duckdb", "metadata/rewind.json",
     "branches/feature.duckdb", "branches/feature.json", "data/main/x.parquet", "catalog.ducklake",
-    "pr-build/1/warehouse.duckdb", "deploy/1/x.sql", "ci-base/base.duckdb",
+    "pr-build/1/warehouse.duckdb", "deploy/1/x.sql", "versions/ab/index.json", "ci-base/base.duckdb",
     "wizard/files/budget.xlsx", "wizard/uploads/ws_1", "wizard/sessions/ws_1.json",
     "wizard/checks/revenue.json", "wizard/removed/1_x.py",
     "changesets/a.json", "ask/history.json", "serve.json", "live.json", "scheduler/x.lock", "streaming/x.pid",

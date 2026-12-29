@@ -24,6 +24,7 @@ export function StatusBadge({ status }) {
 }
 
 const TYPE_BADGE_CFG = {
+  test:      { bg: "color-mix(in srgb, var(--havn-green) 18%, transparent)",   color: "var(--havn-green)",  label: "TEST" },
   ingest:    { bg: "color-mix(in srgb, cyan 18%, transparent)",                color: "cyan",               label: "ING" },
   transform: { bg: "color-mix(in srgb, var(--havn-accent) 18%, transparent)",  color: "var(--havn-accent)", label: "TRF" },
   export:    { bg: "color-mix(in srgb, orchid 18%, transparent)",              color: "orchid",             label: "EXP" },

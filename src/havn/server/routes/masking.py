@@ -41,6 +41,7 @@ class PolicyCreate(BaseModel):
     condition_column: str | None = None
     condition_value: str | None = None
     exempted_roles: list[str] | None = None
+    exempted_users: list[str] | None = Field(None, max_length=200)
 
 
 class PolicyUpdate(BaseModel):
@@ -52,6 +53,7 @@ class PolicyUpdate(BaseModel):
     condition_column: str | None = None
     condition_value: str | None = None
     exempted_roles: list[str] | None = None
+    exempted_users: list[str] | None = Field(None, max_length=200)
 
 
 # --- Endpoints ---
@@ -59,6 +61,12 @@ class PolicyUpdate(BaseModel):
 
 def _column_of(policy: dict) -> str:
     return f"{policy['schema_name']}.{policy['table_name']}.{policy['column_name']}"
+
+
+def _shown_to(policy: dict) -> str:
+    """Who the policy leaves out, for the audit log."""
+    who = policy["exempted_roles"] + policy["exempted_users"]
+    return f", exempt: {', '.join(who) or 'nobody'}"
 
 
 @router.get("/api/masking/methods")
@@ -117,6 +125,7 @@ def create_policy(request: Request, req: PolicyCreate, conn: DbConn) -> dict:
             condition_column=req.condition_column,
             condition_value=req.condition_value,
             exempted_roles=exempted,
+            exempted_users=req.exempted_users,
         )
         try:
             from havn.engine.audit import log_audit
@@ -127,7 +136,7 @@ def create_policy(request: Request, req: PolicyCreate, conn: DbConn) -> dict:
                 user=user["username"],
                 action="masking_policy_create",
                 resource=f"{req.schema_name}.{req.table_name}.{req.column_name}",
-                detail=f"method={req.method}",
+                detail=f"method={req.method}{_shown_to(result)}",
                 ip_address=client_ip,
             )
         except Exception:
@@ -176,7 +185,8 @@ def update_policy(request: Request, policy_id: str, req: PolicyUpdate, conn: DbC
             action="masking_policy_update",
             resource=_column_of(result),
             detail=f"method={result['method']}" + (f" (was {before['method']})" if before and before["method"] != result["method"] else "")
-            + f", updated fields: {', '.join(updates.keys())}",
+            + f", updated fields: {', '.join(updates.keys())}"
+            + (_shown_to(result) if {"exempted_roles", "exempted_users"} & set(updates) else ""),
             ip_address=client_ip,
         )
     except Exception:

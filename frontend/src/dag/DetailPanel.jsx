@@ -42,10 +42,12 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
     let next = "";
     try {
       const [first, ...others] = await api.getModelBuilders(modelName);
-      if (first) next = ` ${first.name}${others.length ? ` and ${others.length} more job${others.length > 1 ? "s" : ""}` : ""} will build it${first.next_run ? `, the next time ${first.next_run.slice(0, 16).replace("T", " ")}` : ""}.`;
+      const when = first?.next_run ? first.next_run.slice(0, 16).replace("T", " ") : "";
+      if (first && keep) next = ` ${first.name}${others.length ? ` and ${others.length} more job${others.length > 1 ? "s" : ""}` : ""} will skip this table${when ? `, also at ${when}` : ""}, until you release it.`;
+      else if (first) next = ` ${first.name}${others.length ? ` and ${others.length} more job${others.length > 1 ? "s" : ""}` : ""} will build it${when ? `, the next time ${when}` : ""}, and writes over what you restore.`;
     } catch { /* the question can be asked without it */ }
-    const text = `Restore ${modelName} from this run? Downstream models will be re-built. The SQL stays as it is now.${next} `
-      + (keep ? "Builds leave the table alone until you release it." : "The next build writes over what you restore.");
+    const text = `Restore ${modelName} from this run? Downstream models will be re-built. The SQL stays as it is now.`
+      + (next || (keep ? " Builds skip this table until you release it." : " The next build writes over what you restore."));
     if (!(await (showConfirm ? showConfirm("Restore Snapshot", text, "Restore", true) : confirm(text)))) return;
     setRestoring(true);
     try {

@@ -104,6 +104,9 @@ class SpreadsheetConnector(BaseConnector):
         name = identifier(sheet.sheet or self._path(config).stem, "sheet")
         return [DiscoveredResource(name=name, description=f"{len(columns)} columns")]
 
+    def preview(self, config: dict[str, Any], table: str) -> dict[str, Any]:
+        return {"columns": [{"name": c["name"], "type": c["sql"]} for c in self._read(config)[2]], "rows": []}
+
     def _parts(self, config: dict[str, Any], tables: list[str]) -> list[dict]:
         """``{"table", "sheets": [(name, header row)], "columns", "sheet_column"}`` for each table to fill."""
         if config.get("parts"):

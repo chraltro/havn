@@ -114,7 +114,7 @@ def get_row_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> dict | No
     return _row_to_policy(row) if row else None
 
 
-def _clean_names(values: list[str] | None, label: str) -> list[str]:
+def clean_names(values: list[str] | None, label: str) -> list[str]:
     out: list[str] = []
     for v in values or []:
         if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_.@-]{1,100}", v):
@@ -161,12 +161,12 @@ def create_row_policy(
             schema_name.lower(),
             table_name.lower(),
             filter_sql,
-            json.dumps(_clean_names(applies_to_roles, "role")),
-            json.dumps(_clean_names(applies_to_users, "user")),
-            json.dumps(_clean_names(
+            json.dumps(clean_names(applies_to_roles, "role")),
+            json.dumps(clean_names(applies_to_users, "user")),
+            json.dumps(clean_names(
                 exempted_roles if exempted_roles is not None else ["admin"], "role"
             )),
-            json.dumps(_clean_names(exempted_users, "user")),
+            json.dumps(clean_names(exempted_users, "user")),
             bool(follow_lineage),
             bool(enabled),
             (description or "").strip()[:2000],
@@ -202,9 +202,9 @@ def update_row_policy(conn: duckdb.DuckDBPyConnection, policy_id: str, **updates
     for key in sorted(_UPDATABLE & set(updates)):
         value = merged[key]
         if key in ("applies_to_roles", "exempted_roles"):
-            value = json.dumps(_clean_names(value, "role"))
+            value = json.dumps(clean_names(value, "role"))
         elif key in ("applies_to_users", "exempted_users"):
-            value = json.dumps(_clean_names(value, "user"))
+            value = json.dumps(clean_names(value, "user"))
         elif key in ("schema_name", "table_name"):
             value = str(value).lower()
         elif key in ("follow_lineage", "enabled"):

@@ -11,7 +11,7 @@ export const SETTINGS = [
   { group: "Access", id: "password", name: "Your password", words: "change password account", for: signedIn },
   { group: "Access", id: "tokens", name: "Tokens", words: "api key", for: signedIn },
   { group: "Access", id: "secrets", name: "Secrets", words: ".env password key", for: may("manage_secrets") },
-  { group: "Access", id: "alerts", name: "Alerts", words: "slack webhook notify", for: may("write") },
+  { group: "Access", id: "alerts", name: "Alerts", words: "slack webhook notify e-mail email smtp mail server watcher heartbeat uptime", for: may("write") },
   { group: "Project", id: "scheduler", name: "Scheduler", words: "cron schedule starts", for: may("write") },
   { group: "Project", id: "backups", name: "Backups", words: "backup restore copy", for: may("write") },
   { group: "Project", id: "lint", name: "SQLFluff Config", words: "lint style format", for: may("write") },

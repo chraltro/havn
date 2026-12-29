@@ -1,7 +1,7 @@
 """One scheduler per warehouse, enforced with an OS-level file lock.
 
-Two schedulers on one warehouse (``havn schedule`` in a terminal and
-``havn serve --schedule``, or two ``havn schedule`` processes) would both
+Two schedulers on one warehouse (``havn schedule start`` in a terminal and
+``havn serve --schedule``, or two ``havn schedule start`` processes) would both
 dispatch every fire, and each one's startup marks the other's live history
 rows ``interrupted``. :class:`SchedulerLock` is held for the scheduler's
 whole lifetime: an exclusive, non-blocking lock on a file under

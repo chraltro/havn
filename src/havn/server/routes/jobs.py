@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from havn.clock import stamp
+from havn.engine.holds import HELD
 from havn.engine.utils import serialize_value
 from havn.server.deps import (
     PageLimit,
@@ -184,6 +185,9 @@ def _run_row_to_dict(row) -> dict:
         "finished_at": stamp(row[10]),
         "error": row[11],
         "step_details": step_details or [],
+        # Tables a build left as they are because somebody holds them. The run is good, and they are not new.
+        "held": sum(s.get("status") == "skipped" and str(s.get("log_output") or s.get("error") or "").startswith(HELD)
+                    for s in step_details or [] if isinstance(s, dict)),
     }
 
 
@@ -218,7 +222,8 @@ def _next_runs(jobs: list, last_started: dict[str, str | None]) -> dict[str, str
 
 
 @router.get("/api/jobs")
-def list_jobs(request: Request, conn: DbConnReadOnly):
+def list_jobs(request: Request, conn: DbConnReadOnly, streams: bool = False):
+    """The jobs in ``orchestration/``; with ``streams=true`` the streams of ``project.yml`` after them, as ``kind: stream``."""
     _require_permission(request, "read")
     from havn.engine.orchestration import (
         discover_jobs,
@@ -297,6 +302,20 @@ def list_jobs(request: Request, conn: DbConnReadOnly):
             "last_run": last_runs.get(job.name),
             "next_run": next_runs.get(job.name),
         })
+    if streams:
+        from havn.engine.scheduler import get_scheduled_streams
+
+        planned = {s["name"]: s for s in get_scheduled_streams(project_dir)}
+        for name, stream in config.streams.items():
+            kept_as = f"stream ({name})"
+            result.append({
+                "kind": "stream", "name": name, "description": stream.description, "enabled": True, "tags": [],
+                "targets": [f"{step.action}: {', '.join(step.targets) or 'all'}" for step in stream.steps],
+                "schedules": [stream.schedule] if stream.schedule else [],
+                "runs_in": _runs_in(stream, config), "file": "project.yml",
+                "sparkline": sparklines.get(kept_as, []), "last_run": last_runs.get(kept_as),
+                "next_run": planned.get(name, {}).get("next_run"),
+            })
     return result
 
 
@@ -465,6 +484,7 @@ def update_job(name: str, req: UpdateJobRequest, request: Request):
     _require_permission(request, "write")
     from havn import yamlio
     from havn.engine.orchestration import _find_job
+    from havn.engine.orchestration.jobs import leave_out_defaults, one_key_each
 
     project_dir = _get_project_dir()
     job = _find_job(project_dir, name)
@@ -481,19 +501,10 @@ def update_job(name: str, req: UpdateJobRequest, request: Request):
                 if key in req.model_fields_set and updates.get(key) in (None, ""):
                     updates.pop(key, None)
                     yamlio.delete_key(data, key)
-            # If `targets` is sent, replace both targets and the mirrored target field
-            if "targets" in updates:
-                yamlio.set_value(data, "targets", updates["targets"])
-                yamlio.set_value(
-                    data, "target",
-                    updates["targets"][0] if updates["targets"] else data.get("target", ""),
-                )
-                updates.pop("targets", None)
-                updates.pop("target", None)
-            # If `schedules` is sent, replace both schedules and the mirrored cron field
-            if "schedules" in updates:
-                new_schedules = updates["schedules"] or []
-                # Validate each schedule
+            if updates.get("targets") == []:
+                raise HTTPException(400, "A job must have at least one target")
+            if "schedules" in updates or "cron" in updates:
+                new_schedules = updates["schedules"] if "schedules" in updates else [c for c in [updates["cron"]] if c]
                 from havn.engine.orchestration import after_problem, discover_jobs, is_valid_schedule
                 from havn.engine.orchestration.schedules import schedule_problem
 
@@ -505,12 +516,14 @@ def update_job(name: str, req: UpdateJobRequest, request: Request):
                 problem = after_problem(job.name, new_schedules, discover_jobs(project_dir, problems=[]))
                 if problem:
                     raise HTTPException(400, f"The job cannot be saved: {problem}")
-                yamlio.set_value(data, "schedules", new_schedules)
-                yamlio.set_value(data, "cron", new_schedules[0] if new_schedules else "")
-                updates.pop("schedules", None)
-                updates.pop("cron", None)
+            for one, many in (("target", "targets"), ("cron", "schedules")):
+                # The one of the pair that is sent is the one that holds.
+                if one in updates and many not in updates and many in data:
+                    updates[many] = [updates.pop(one)] if updates[one] else []
+            leave_out_defaults(data, updates, unit_tests=_get_config().quality.unit_tests_before_build)
             for key, value in updates.items():
                 yamlio.set_value(data, key, value)
+            one_key_each(data)
     except yamlio.YamlLoadError as e:
         raise HTTPException(400, str(e))
     return {"status": "updated", "file": job.file_path.name}
@@ -585,7 +598,10 @@ def get_job_run(run_id: str, request: Request, conn: DbConnReadOnly):
     ).fetchall()
     if not rows:
         raise HTTPException(404, "Run not found")
-    return _runs_shown_to(user, conn, [_run_row_to_dict(rows[0])])[0]
+    from havn.engine.run_origin import origins
+
+    run = _runs_shown_to(user, conn, [_run_row_to_dict(rows[0])])[0]
+    return {**run, "code": origins(conn, [run_id]).get(run_id, {}).get("code")}
 
 
 @router.get("/api/step-preview/{schema_name}/{table_name}")

@@ -21,19 +21,20 @@ logger = logging.getLogger("havn.branches")
 
 
 @contextmanager
-def base_attached(conn, config: Any) -> Iterator[str]:
+def base_attached(conn, config: Any, *, snapshot: bool = False) -> Iterator[str]:
     """Attach the base read-only on ``conn`` for the block; yields its alias.
 
     Shares the refcounted attach of :func:`havn.engine.defer.defer_attachment`
     (same alias, derived from the path), so it nests with a transform run's own
-    defer session instead of detaching the base out from under it.
+    defer session instead of detaching the base out from under it. ``snapshot``
+    reads a copy, for when something holds the base open.
     """
-    from havn.engine.defer import alias_for_path, defer_attachment
+    from havn.engine.defer import alias_for_path, defer_attachment, readable_target
 
-    path = require_base(config)
-    alias = alias_for_path(path)
-    with defer_attachment(conn, path, alias=alias):
-        yield alias
+    with readable_target(require_base(config), project_dir=config.project_dir, snapshot=snapshot) as found:
+        alias = alias_for_path(found.path)
+        with defer_attachment(conn, found.path, alias=alias):
+            yield alias
 
 
 def _catalog_has(conn, catalog: str, schema: str, table: str) -> bool:
@@ -363,7 +364,7 @@ def build_branch(
     models = discover_all_models(project_dir, config)
     by_name = {m.full_name for m in models}
 
-    with base_attached(conn, config) as alias:
+    with base_attached(conn, config, snapshot=snapshot) as alias:
         plan = plan_branch(conn, config, alias, models)
         local_state = _model_state(conn)
         local_catalog = catalog_objects(conn)

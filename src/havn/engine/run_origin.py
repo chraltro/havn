@@ -29,13 +29,15 @@ FILE_CHANGE = "file change"
 
 @dataclass(eq=False)
 class Origin:
-    """How one operation came about. ``cancel`` is set to stop it, for what can be stopped."""
+    """How one operation came about. ``cancel`` is set to stop it, for what can be stopped, by ``stopped_by``."""
 
     trigger: str = MANUAL
     by: str | None = None
     planned_for: datetime.datetime | None = None    # aware
     name: str | None = None
+    code: str | None = None     # which code it ran, when that is worth telling
     cancel: threading.Event = field(default_factory=threading.Event)
+    stopped_by: str | None = None
     run_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     noted: set[str] = field(default_factory=set)
 
@@ -101,12 +103,20 @@ def note_run(conn: Any, run_id: str, kind: str, name: str | None = None, trigger
         how, by = trigger, None
     try:
         conn.execute(
-            "INSERT INTO _havn.runs (id, kind, name, trigger, started_by, planned_for, started_at) "
-            "VALUES (?, ?, ?, ?, ?, CAST(? AS TIMESTAMPTZ)::TIMESTAMP, current_timestamp)",
-            [run_id, kind, name or origin.name, how, by, planned.isoformat() if planned else None],
+            "INSERT INTO _havn.runs (id, kind, name, trigger, started_by, planned_for, started_at, code) "
+            "VALUES (?, ?, ?, ?, ?, CAST(? AS TIMESTAMPTZ)::TIMESTAMP, current_timestamp, ?)",
+            [run_id, kind, name or origin.name, how, by, planned.isoformat() if planned else None, origin.code],
         )
     except Exception as e:
         logger.debug("Could not note what started run %s: %s", run_id, e)
+
+
+def note_time(conn: Any, run_id: str, duration_ms: int) -> None:
+    """Keep how long run ``run_id`` took. Never raises."""
+    try:
+        conn.execute("UPDATE _havn.runs SET duration_ms = ? WHERE id = ?", [duration_ms, run_id])
+    except Exception as e:
+        logger.debug("Could not note how long run %s took: %s", run_id, e)
 
 
 #: The run a row of ``_havn.run_log`` belongs to. A load or a seed from before every run had an id is a run of its own;
@@ -116,7 +126,7 @@ RUN_KEY = ("COALESCE(pipeline_run_id, CASE WHEN run_type IN ('ingest', 'export',
 
 
 def origins(conn: Any, run_ids: list[str]) -> dict[str, dict]:
-    """``{run id: {name, kind, trigger, started_by, planned_for, status}}`` of the runs something is known about.
+    """``{run id: {name, kind, trigger, started_by, planned_for, status, duration_ms}}`` of the runs something is known about.
 
     ``status`` is what the job or stream itself ended with, when it was one.
     Runs from before migration 16 have the job and its trigger only.
@@ -128,19 +138,20 @@ def origins(conn: Any, run_ids: list[str]) -> dict[str, dict]:
     found: dict[str, dict] = {}
     marks = ", ".join("?" for _ in run_ids)
     try:
-        for run_id, name, trigger, status in conn.execute(
-            f"SELECT id, job_name, trigger, status FROM _havn.job_runs WHERE id IN ({marks})", run_ids).fetchall():
+        for run_id, name, trigger, status, took in conn.execute(
+            f"SELECT id, job_name, trigger, status, duration_ms FROM _havn.job_runs WHERE id IN ({marks})", run_ids).fetchall():
             found[run_id] = {
                 "name": name, "kind": "job", "trigger": SCHEDULED if trigger == "schedule" else trigger or MANUAL,
-                "started_by": None, "planned_for": None, "status": status}
-        for run_id, kind, name, trigger, by, planned, begun in conn.execute(
-            f"SELECT id, kind, name, trigger, started_by, planned_for, started_at FROM _havn.runs WHERE id IN ({marks})",
+                "started_by": None, "planned_for": None, "status": status, "duration_ms": took}
+        for run_id, kind, name, trigger, by, planned, begun, code, took in conn.execute(
+            f"SELECT id, kind, name, trigger, started_by, planned_for, started_at, code, duration_ms FROM _havn.runs WHERE id IN ({marks})",
             run_ids,
         ).fetchall():
             old = found.get(run_id, {})
             found[run_id] = {
                 "name": name or old.get("name"), "kind": kind, "trigger": trigger, "started_by": by,
-                "planned_for": stamp(planned), "started_at": stamp(begun), "status": old.get("status")}
+                "planned_for": stamp(planned), "started_at": stamp(begun), "status": old.get("status"), "code": code,
+                "duration_ms": old.get("duration_ms") or took}
     except Exception as e:  # a warehouse opened for reading may not have the tables yet
         logger.debug("Could not read what started the runs: %s", e)
     return found
@@ -157,7 +168,11 @@ def with_origins(conn: Any, runs: list[dict], user: dict | None = None) -> list[
         run["trigger"] = origin.get("trigger")
         run["started_by"] = None if agent else origin.get("started_by")
         run["planned_for"] = origin.get("planned_for")
+        run["code"] = origin.get("code")
         run["started_at"] = origin.get("started_at") or run["started_at"]
+        for key in ("duration_ms", "total_duration_ms"):
+            if key in run and origin.get("duration_ms"):
+                run[key] = origin["duration_ms"]
         if run["status"] == "success" and origin.get("status") in ("cancelled", "timeout"):
             run["status"] = "cancelled" if origin["status"] == "cancelled" else "failed"
     return runs

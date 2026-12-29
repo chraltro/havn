@@ -1,6 +1,6 @@
 # Scheduler
 
-The scheduler runs [jobs](orchestration-jobs.md), streams and dashboard reports at set times. The file watcher builds models when you save them. Both are off until you start them: `havn schedule` and `havn watch` run them on their own, and `havn serve --schedule --watch` runs them inside the web server.
+The scheduler runs [jobs](orchestration-jobs.md), streams and dashboard reports at set times. The file watcher builds models when you save them. Both are off until you start them: `havn schedule start` and `havn watch` run them on their own, and `havn serve --schedule --watch` runs them inside the web server.
 
 ## Cron Scheduling
 
@@ -113,26 +113,20 @@ When both day of month and day of week are restricted, a day matches if either d
 ### CLI
 
 ```bash
-havn schedule
+havn schedule          # look: nothing is started
+havn schedule start    # run the scheduler in this terminal
 ```
 
-This checks the scheduler settings, shows every scheduled stream and job with its next run, and starts the scheduler:
+`havn schedule` shows everything that starts by itself, with its next and last run, and says whether a scheduler is running. `havn schedule start` checks the scheduler settings, shows the same list, and starts the scheduler. While a `havn serve` has the project open it refuses, since the scheduler then belongs in the server: `havn serve --schedule`.
 
-```
-                         Scheduled Streams
-  Stream       Schedule    Next run                      Overlap  Description
-  daily-etl    0 6 * * *   2026-11-28 06:00 local        skip     Daily ETL pipeline
-  weekly-rep…  0 9 * * 1   2026-11-30 09:00 Europe/Oslo  skip     Weekly summary export
-
-Starting scheduler... (at most 1 run at a time; Ctrl+C to stop)
-```
+A systemd service or a container whose command is `havn schedule` still starts the scheduler, and logs that the command should be changed to `havn schedule start`.
 
 The next run is shown in the schedule's own time zone (`local` is the server's local time). The scheduler runs as a foreground process. Press Ctrl+C to stop it (see [Stopping](#stopping)).
 
 Scheduled runs build the active environment's warehouse (`havn env use`), or the one `--env` names, chosen exactly as `havn stream --env` chooses it:
 
 ```bash
-havn schedule --env prod
+havn schedule start --env prod
 havn schedule --env prod --history
 ```
 
@@ -146,7 +140,7 @@ runs the same scheduler inside the server process. It resolves the warehouse the
 
 ### One scheduler per warehouse
 
-Only one scheduler may run against a warehouse. A second one, whether `havn schedule` while `havn serve --schedule` is running, two `havn schedule` processes, or two schedulers in one process, refuses to start:
+Only one scheduler may run against a warehouse. A second one, whether `havn schedule start` while `havn serve --schedule` is running, two `havn schedule start` processes, or two schedulers in one process, refuses to start:
 
 ```
 Another scheduler is already running on warehouse.duckdb: process 12345 (havn schedule),
@@ -154,11 +148,11 @@ started 2026-11-28T06:00:01+01:00. Only one scheduler may run per warehouse; sto
 other one first (lock file: .havn/scheduler/warehouse-1a2b3c4d5e6f.lock).
 ```
 
-The scheduler holds an operating-system lock on a file under `.havn/scheduler/` for as long as it runs (`msvcrt` on Windows, `flock` elsewhere). The operating system drops it when the process ends, also after a crash or `kill -9`, so a leftover lock file never blocks the next start. The lock is per warehouse: `havn schedule --env dev` and `havn schedule --env prod` can run side by side. Without it, two schedulers would both run every fire, and each one's startup would mark the other's running fires `interrupted`.
+The scheduler holds an operating-system lock on a file under `.havn/scheduler/` for as long as it runs (`msvcrt` on Windows, `flock` elsewhere). The operating system drops it when the process ends, also after a crash or `kill -9`, so a leftover lock file never blocks the next start. The lock is per warehouse: `havn schedule start --env dev` and `havn schedule start --env prod` can run side by side. Without it, two schedulers would both run every fire, and each one's startup would mark the other's running fires `interrupted`.
 
 ### Settings are checked before anything runs
 
-An unknown time zone name, an `overlap` other than `skip` or `queue`, or a `max_concurrent` below 1 stops `havn schedule` and `havn serve --schedule` with a message naming the setting, and `havn validate` reports the same errors. A misspelt time zone never falls back to local time.
+An unknown time zone name, an `overlap` other than `skip` or `queue`, or a `max_concurrent` below 1 stops `havn schedule start` and `havn serve --schedule` with a message naming the setting, and `havn validate` reports the same errors. A misspelt time zone never falls back to local time.
 
 ## How It Works
 
@@ -223,6 +217,18 @@ Runs that were queued or running when an earlier scheduler process ended are mar
 
 Interval schedules on jobs (`every 2h`) count from the job's last run in `_havn.job_runs`, so an overdue interval job runs on the first tick after a restart whatever `catchup` says.
 
+### Runs that did not start
+
+A run that fails sends an alert. One that never started is told about too, when it has not started 15 minutes after its time: the server was down, the run before it had not ended, it still waits for another one, or it was cut off when the server stopped. The scheduler looks once a minute, and first of all when it starts again. Each stop is told once, and not when a later run has started in the meantime, by the clock or by hand. A problem that keeps the scheduler from starting something, such as a schedule it cannot read, is told in the same way.
+
+`alerts.not_started_minutes` sets the time, and `0` turns it off. The message goes to the channels of the job, or to those under [`alerts`](configuration.md#alerts).
+
+### A watcher outside of the server
+
+A server that is down cannot tell anybody. Give `alerts.heartbeat_url` the address of a watcher that expects to be called (Healthchecks, Better Stack, Uptime Kuma, Cronitor), here or in **Settings > Alerts**. havn calls it every 5 minutes (`alerts.heartbeat_minutes`) while all is well: `havn serve` as long as the warehouse answers and, with `--schedule`, the scheduler runs; `havn schedule` as long as the scheduler runs. When the calls stop, the watcher tells you.
+
+Only public addresses are called. For a watcher in your own network, set `alerts.heartbeat_internal: true`. An address that machines in a cloud ask for their own keys (169.254.0.0/16) is never called, and a redirect is not followed.
+
 ### Time zones
 
 Cron expressions are evaluated in the server's local time unless `timezone` is set, on `scheduler:` for the whole project or on a stream or job. Docker images usually run in UTC, so `timezone: Europe/Oslo` is the way to get 06:00 Oslo time there. Names are IANA zone names (`Europe/Oslo`, `America/New_York`, `UTC`); `local` on a stream or job means the server's local time even when the project has a default zone. havn depends on the `tzdata` package so that zone names work on Windows and in slim containers too.
@@ -236,7 +242,7 @@ These rules apply to configured zones and to server local time alike.
 
 ### Stopping
 
-Stopping the scheduler (Ctrl+C on `havn schedule`, or shutting down `havn serve --schedule`):
+Stopping the scheduler (Ctrl+C on `havn schedule start`, or shutting down `havn serve --schedule`):
 
 1. No new runs are dispatched.
 2. Runs that were queued but had not started are recorded as `cancelled`.
@@ -366,7 +372,7 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-Run one scheduler per warehouse: either `havn schedule` or `havn serve --schedule`, not both. A second one refuses to start (see [One scheduler per warehouse](#one-scheduler-per-warehouse)).
+Run one scheduler per warehouse: either `havn schedule start` or `havn serve --schedule`, not both. A second one refuses to start (see [One scheduler per warehouse](#one-scheduler-per-warehouse)).
 
 ### Monitoring
 

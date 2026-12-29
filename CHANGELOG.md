@@ -618,6 +618,49 @@ All notable changes to havn are documented in this file.
 - **Every check on one page**: Quality opens on All checks. Sentinel is called Schema drift.
 - **A long wait says what it is for.**
 - **Groups that are numbered to be sorted ("2 1–30 days") are drawn without the number.**
+- **A branch no longer reaches everybody's tables by accident.** On a server
+  with sign-in, jobs, streams and live models run main as it is committed, also
+  while somebody has another branch checked out, and the run says which code it
+  ran. Set `scheduler.branch` in project.yml to choose another branch, or
+  `folder` for the files as they are. The first build by hand on a branch asks
+  first. After a merge the server goes back to main.
+- **`havn branch` and `havn transform` on a branch work while the server runs.**
+  Beside a server with sign-in, `havn transform` on a branch builds into a
+  warehouse for that branch. `--shared` builds into everybody's tables.
+- **Stop stops.** A query that was stopped, or ran out of time, was sent again
+  by the browser and started over. A script that slept, waited for a program or
+  for an address ran to its end. Both now end, and the run says who stopped it
+  and what had been written.
+- **Alerts by e-mail.** `alerts.email_to` lists who gets them, through the same mail server as reports. An administrator fills in the server in **Settings > Alerts** and sends a test from there; the password goes to `.env`. A contract's `notify` and a job's `notify` can say `email` too.
+- **An alarm for a run that never started.** When a scheduled stream, job or report has not started 15 minutes after its time (`alerts.not_started_minutes`), the alert channels are told, once, also when the server was down at the time and starts again. The same goes for something the scheduler cannot start at all.
+- **An address for an outside watcher.** havn calls `alerts.heartbeat_url` every 5 minutes while the scheduler runs and the warehouse answers, so that a service outside of the server can tell when it is down. Only public addresses are called, unless `heartbeat_internal` is set.
+- **A contract that names Slack or a webhook in `notify` now reaches it.** The addresses under `alerts` were not used.
+- **What is fixed is no longer red.** The Models card on Home counts what fails and what was skipped. The card about a failed run goes when what failed works again, whoever built it, and stays away once it is put away, also after signing in again. An unusual number settles itself at the first later build with a usual one, and Quality says when; the usual is measured from before the strange build, so building the same wrong number again does not settle it.
+- **A table that is put back is checked again.** Restoring from Rewind or a version runs the checks and contracts of the table, so what was red about the version that is gone goes away, and what a failed check held back is built.
+- **Whoever signs in after somebody else starts at Home**, not on the page the last one had open.
+- **Several queries side by side.** Data, Query has a tab for each, with its own answer, and they can run at the same time. A name is changed by pressing it twice. "See rows", a table's Query button and a saved query open a tab of their own and no longer write over what stood there. They are kept over a reload, and a closed one is in History.
+- **A cancelled query leaves no rows of the query before**, says "Query cancelled" where the answer would be, and is not listed as failed. Rows that are older than the text above them say so.
+- **Explain can measure.** "Run it and measure" shows rows and time for each step. It has the time limit and the Stop of any query.
+- **Administrators see everybody's queries** in History, with who, how many rows and how long.
+- Types are spelled out over the columns (DECIMAL(18,2), INTEGER). An error about `number(18,2)`, `timestamp_ntz` and other type names from Snowflake, SQL Server and Oracle says what the type is here.
+- `havn rewind gold.orders` lists the kept versions of a table.
+- The list of completions no longer opens after a paste or an alias, closes when the query runs, and has internal tables last.
+- The output line at the bottom is closed until it is opened, and shows the last message. The file list is closed on the Query page, with a button for it. The button at the top says "Run pipeline". A tip no longer appears, or goes away, while you work on a page.
+- **Earlier versions of a file, without git.** Each time a file is saved, moved or deleted in the web UI, the text is kept with who and when. **Versions** in the Editor lists them, with the commits where there is git, compares one with what is there now, and puts it back. A text with a password in it is never kept.
+- **Undo survives a visit to another page.** The Editor used to forget it as soon as another page was opened.
+- **`havn schedule` shows, and `havn schedule start` starts.** Somebody who only wanted to look used to start a second scheduler. A systemd service or a container that runs `havn schedule` still starts it, and logs that the command should be `havn schedule start`. The list has streams, jobs, reports and the nightly backup, all in a named time zone, and starting is refused beside a server that has the project open.
+- **Streams and jobs in one list**, under Orchestration and in `havn jobs`.
+- **Tables in the terminal.** No name is broken over two lines at 80 columns, and what is piped to a file or another command is whole.
+- A mask can leave out named people as well as roles, and several masks can be changed in one go. `havn access export` and `havn access apply` keep masks and row policies in a file for review. A load also holds back what somebody's pay can be worked out from, no longer holds back a date, and says the same in the terminal as on the page. Git marks the files a masked table was loaded from, and Stage all leaves them out.
+- A CSV connection can take a folder or a pattern, shows the columns and the first rows before anything is loaded, and lets you choose the types. A job can be started after another one from the form, its unit tests are a step of the run, and its file says each thing once. A run has the same duration on every page.
+- Ship: "pull request" is the one name for it, the form for a new one opens where you press, and a build shows the rows that changed with their old values. An AI review reads the changed lines. The merge commits the pull request's record. A deploy has its commit and its person in the list of runs.
+- **Go back to a backup from the page.** Under **Settings > Backups** an administrator can go back to a backup while the server runs. The tables become what they were; people, masks, dashboards and the list of runs stay as they are. The warehouse of today is backed up first, and everybody is told in both views. The endpoint `POST /api/backup/restore` now asks for an administrator, and refuses while something runs.
+- **Writing tests from the page**: New has Unit test and Contract. A unit test comes with the model's own tables and columns to fill in.
+- **Tables** shows the size of each table, when a loaded one was loaded, and the file that makes it. **Docs** has moved from Settings to Data.
+- `havn diff` lists the models that would change, and `--all` lists every one. `havn diff` and `havn check` take the same selectors as `havn transform`. `havn check` before a first build no longer fails.
+- `havn debug` makes no notebook for a model whose last build was good, unless `--anyway` is given.
+- **Rewind** has its runs at equal steps, and a job run says how many tables were held back.
+- A file that could not be opened or saved is said above the editor. A failed check on Quality opens its rows or its model.
 - **The history on the Query page is still there tomorrow.** It is kept on the
   server for each person for 14 days, in place of in the browser until you sign
   out. Queries that failed are in it, with the reason, and it can be searched.

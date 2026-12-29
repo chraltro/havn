@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const auth = { authEnabled: true, currentUser: { username: "ingrid", role: "viewer" } };
 
@@ -15,12 +15,15 @@ vi.mock("./api", () => ({
       id: "p2", schema_name: "landing", table_name: "people", column_name: "email",
       method: "redact", method_config: {}, exempted_roles: ["admin"], origin: "simple_view",
     }]),
+    updateMaskingPolicy: vi.fn(() => Promise.resolve({})),
+    listUsers: () => Promise.resolve([{ username: "astrid", role: "admin" }, { username: "ingrid", role: "editor" }]),
     listTables: () => Promise.resolve([{ schema: "landing", name: "people" }]),
     describeTable: () => Promise.resolve({ columns: [{ name: "salary", type: "DOUBLE" }, { name: "city", type: "VARCHAR" }] }),
   },
 }));
 vi.mock("./AuthContext", () => ({ useAuth: () => auth }));
 
+const { api } = await import("./api");
 const { default: MaskingPanel } = await import("./MaskingPanel");
 
 describe("MaskingPanel", () => {
@@ -38,6 +41,24 @@ describe("MaskingPanel", () => {
     expect(await screen.findByText("ssn")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Add policy/ }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Delete" }).length).toBe(2);
+  });
+
+  it("lets one person see several columns in one go", async () => {
+    auth.currentUser = { username: "astrid", role: "admin" };
+    api.updateMaskingPolicy.mockClear();
+    render(<MaskingPanel showConfirm={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Tick all the policies shown" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "ingrid" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for these" }));
+    await waitFor(() => expect(api.updateMaskingPolicy).toHaveBeenCalledTimes(2));
+    expect(api.updateMaskingPolicy).toHaveBeenCalledWith("p1", { exempted_roles: ["admin"], exempted_users: ["ingrid"] });
+  });
+
+  it("names the column before a policy is deleted", async () => {
+    const ask = vi.fn().mockResolvedValue(false);
+    render(<MaskingPanel showConfirm={ask} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Delete" }))[0]);
+    expect(ask.mock.calls[0][0]).toBe("Delete the policy on landing.people.ssn?");
   });
 
   it("says which policies come from the simple view", async () => {

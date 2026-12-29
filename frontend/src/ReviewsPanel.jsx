@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
-import { useAuth } from "./AuthContext";
+import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";
 import { clickable } from "./a11y";
 import { timeAgoSeconds } from "./timeAgo";
+import NewPullRequest from "./NewPullRequest";
 import WideTable from "./WideTable";
 
 /* ------------------------------------------------------------------ */
@@ -34,7 +35,7 @@ function StatusBadge({ status }) {
 
 const LIST_SUB_TABS = ["Open", "Merged", "Closed", "All"];
 
-/** The list of changes and the form for a new one. A change itself is read, approved and merged under Ship. */
+/** The list of pull requests and the form for a new one. A pull request is read, approved and merged under Ship. */
 export default function ReviewsPanel({ onNavigate }) {
   const [prs, setPrs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -51,7 +52,7 @@ export default function ReviewsPanel({ onNavigate }) {
       const data = await api.listPrs();
       setPrs(Array.isArray(data) ? data : []);
     } catch (e) {
-      setError(e.message || "Failed to load PRs");
+      setError(e.message || "The pull requests could not be loaded");
     } finally {
       setLoading(false);
     }
@@ -137,8 +138,7 @@ export default function ReviewsPanel({ onNavigate }) {
                 Not a git repository yet
               </div>
               <div style={{ fontSize: 11, color: "var(--havn-text-dim)", marginTop: 2 }}>
-                Pull requests and PR state sharing require git. Initialize here
-                to start tracking changes.
+                Pull requests need git. Initialize it here to start tracking changes.
               </div>
             </div>
             <button
@@ -155,6 +155,7 @@ export default function ReviewsPanel({ onNavigate }) {
               onClick={async () => {
                 try {
                   await api.initGit("main");
+                  window.dispatchEvent(new Event(GIT_CHECKOUT_EVENT));
                   await loadStateStatus();
                   await loadPrs();
                 } catch (e) {
@@ -166,12 +167,11 @@ export default function ReviewsPanel({ onNavigate }) {
             </button>
           </div>
         )}
-        {stateStatus && stateStatus.is_git_repo && (stateStatus.dirty || stateStatus.unpushed_count > 0) && (
+        {stateStatus?.has_remote && (stateStatus.dirty || stateStatus.unpushed_count > 0) && (
           <div style={s.banner}>
-            Comments and approvals are not shared yet.{" "}
-            {stateStatus.dirty && "Their records in .havn/prs are not committed. "}
-            {stateStatus.unpushed_count > 0 && `${stateStatus.unpushed_count} ${stateStatus.unpushed_count === 1 ? "commit" : "commits"} with them not pushed. `}
-            A merge does not wait for this. Commit and push .havn/prs when others have a copy of the project of their own.
+            Comments and approvals are shared through git, and the newest ones are only here.{" "}
+            {stateStatus.dirty && "The merge commits them. To share them before that, commit them under Status. "}
+            {stateStatus.unpushed_count > 0 && `${stateStatus.unpushed_count} ${stateStatus.unpushed_count === 1 ? "commit" : "commits"} with them not pushed.`}
           </div>
         )}
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Pull request status">
@@ -204,15 +204,14 @@ export default function ReviewsPanel({ onNavigate }) {
           <button style={s.btn} onClick={loadPrs} disabled={loading}>
             Refresh
           </button>
-          <button style={s.btnPrimary} onClick={() => setCreating(true)}>+ New PR</button>
+          <button style={s.btnPrimary} onClick={() => setCreating(true)}>+ New pull request</button>
           <span style={s.count}>{filteredPrs.length} of {prs.length}</span>
         </div>
 
         {creating && (
-          <CreatePrRow
+          <NewPullRequest
             onCancel={() => setCreating(false)}
             onCreated={() => { setCreating(false); loadPrs(); loadStateStatus(); }}
-            onError={setError}
           />
         )}
 
@@ -224,7 +223,7 @@ export default function ReviewsPanel({ onNavigate }) {
           <div style={s.emptyState}>
             <div style={s.emptyTitle}>No pull requests</div>
             <div style={s.emptyText}>
-              Create one with <code style={s.emptyCode}>+ New PR</code> above, or from the CLI:
+              Create one with <code style={s.emptyCode}>+ New pull request</code> above, or from the CLI:
               <br />
               <code style={s.emptyCode}>havn pr create --branch feature/x --title "..."</code>
             </div>
@@ -291,129 +290,6 @@ export default function ReviewsPanel({ onNavigate }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Create PR row                                                       */
-/* ------------------------------------------------------------------ */
-
-function CreatePrRow({ onCancel, onCreated, onError }) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [headRef, setHeadRef] = useState("");
-  const [baseRef, setBaseRef] = useState("");
-  const { authEnabled, currentUser } = useAuth();
-  const [author, setAuthor] = useState("");
-  const [requireApproval, setRequireApproval] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [branches, setBranches] = useState([]);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const gitStatus = await api.getGitStatus();
-        if (gitStatus && gitStatus.is_git_repo) {
-          const bs = await api.getGitBranches();
-          if (Array.isArray(bs)) {
-            const local = bs.filter((b) => !b.is_remote);
-            setBranches(local.map((b) => b.name));
-            setBaseRef(local.find((b) => b.is_default)?.name || "");
-            const mine = local.find((b) => b.is_current && !b.is_default);
-            if (mine) setHeadRef((chosen) => chosen || mine.name);
-          }
-        }
-      } catch {
-        // silent — branches field becomes a plain text input
-      }
-    })();
-  }, []);
-
-  const handleSave = async () => {
-    if (!title.trim() || !headRef.trim() || !baseRef.trim()) {
-      onError("A title and both branches are required");
-      return;
-    }
-    setSaving(true);
-    try {
-      await api.createPr({
-        title: title.trim(),
-        description,
-        head_ref: headRef.trim(),
-        base_ref: baseRef.trim(),
-        ...(authEnabled ? {} : { author: author.trim() || "local" }),
-        require_approval: requireApproval,
-      });
-      onCreated();
-    } catch (e) {
-      onError(e.message || "Failed to create PR");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div style={s.createCard}>
-      <div style={s.createTitle}>New pull request</div>
-      <div className="havn-one-col" style={s.formGrid}>
-        <label style={s.label}>
-          Title
-          <input style={s.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short, descriptive title" />
-        </label>
-        <label style={s.label}>
-          Head branch
-          {branches.length > 0 ? (
-            <select style={s.input} value={headRef} onChange={(e) => setHeadRef(e.target.value)}>
-              <option value="">-- select branch --</option>
-              {branches.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
-          ) : (
-            <input style={s.input} value={headRef} onChange={(e) => setHeadRef(e.target.value)} placeholder="feature/my-branch" />
-          )}
-        </label>
-        <label style={s.label}>
-          Base branch
-          {branches.length > 0 ? (
-            <select style={s.input} value={baseRef} onChange={(e) => setBaseRef(e.target.value)}>
-              <option value="">-- select branch --</option>
-              {branches.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
-          ) : (
-            <input style={s.input} value={baseRef} onChange={(e) => setBaseRef(e.target.value)} placeholder="main" />
-          )}
-        </label>
-        {authEnabled ? (
-          <div style={s.label}>
-            Author
-            <span style={{ padding: "7px 0", fontSize: 13, color: "var(--havn-text)" }}>{currentUser?.username}</span>
-          </div>
-        ) : (
-          <label style={s.label}>
-            Author
-            <input style={s.input} value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Your name" />
-          </label>
-        )}
-        <label style={{ ...s.label, gridColumn: "1 / -1" }}>
-          Description
-          <textarea
-            style={{ ...s.input, minHeight: 60, fontFamily: "inherit" }}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="What does this PR change and why?"
-          />
-        </label>
-        <label style={{ ...s.label, flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <input type="checkbox" checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} />
-          <span>Require approval before merging</span>
-        </label>
-      </div>
-      <div style={s.formActions}>
-        <button style={s.btn} onClick={onCancel}>Cancel</button>
-        <button style={s.btnPrimary} onClick={handleSave} disabled={saving}>
-          {saving ? "Creating…" : "Create PR"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Styles — mirror QualityPanel's visual language                      */
 /* ------------------------------------------------------------------ */
 
@@ -466,25 +342,4 @@ const s = {
   emptyTitle: { fontSize: 14, fontWeight: 600, color: "var(--havn-text-secondary)", marginBottom: 6 },
   emptyText: { fontSize: 12, color: "var(--havn-text-dim)", lineHeight: 1.6, maxWidth: 440, margin: "0 auto" },
   emptyCode: { fontSize: 11, fontFamily: "var(--havn-font-mono)", background: "var(--havn-bg-tertiary)", padding: "1px 5px", borderRadius: 3 },
-  createCard: {
-    marginBottom: 16,
-    padding: 16,
-    background: "var(--havn-bg-secondary)",
-    border: "1px solid var(--havn-border)",
-    borderRadius: 8,
-  },
-  createTitle: { fontSize: 14, fontWeight: 600, marginBottom: 12, color: "var(--havn-text)" },
-  formGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 },
-  label: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--havn-text-secondary)" },
-  input: {
-    width: "100%",
-    padding: "6px 10px",
-    background: "var(--havn-bg-tertiary)",
-    border: "1px solid var(--havn-border-light)",
-    borderRadius: 6,
-    color: "var(--havn-text)",
-    fontSize: 13,
-    boxSizing: "border-box",
-  },
-  formActions: { display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 },
 };

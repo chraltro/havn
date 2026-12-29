@@ -11,10 +11,12 @@ from pydantic import BaseModel, Field
 
 from havn.server.deps import (
     _get_backend,
+    _get_auth_enabled,
     _get_config,
     _get_write_queue,
     _require_permission,
     branch_sync_state,
+    code_that_starts,
     sync_branch_warehouse,
 )
 
@@ -41,7 +43,7 @@ def branch_payload(config) -> dict:
     """What every branch response carries: the resolution and the server's sync state."""
     from havn.engine.branches import branch_summary
 
-    return {**branch_summary(config), "server": branch_sync_state()}
+    return {**branch_summary(config), "server": branch_sync_state(), "sign_in": _get_auth_enabled(), "starts": what_starts()}
 
 
 def _cursor_or_memory():
@@ -62,9 +64,8 @@ def get_branch(request: Request) -> dict:
 @router.get("/api/branch/numbers")
 def get_branch_numbers(request: Request) -> dict:
     """Which branch the tables come from, and which of them the main branch would build otherwise."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.branches import numbers_from
-    from havn.server.deps import _get_auth_enabled
 
     config = _get_config()
     conn = _cursor_or_memory()
@@ -72,7 +73,21 @@ def get_branch_numbers(request: Request) -> dict:
         info = numbers_from(config, conn)
     finally:
         conn.close()
-    return {**info, "warehouse": config.database.path, "sign_in": _get_auth_enabled()}
+    if user.get("agent"):
+        for table in info["unlike_built"]:
+            table["by"] = None
+    return {**info, "warehouse": config.database.path, "sign_in": _get_auth_enabled(), "starts": what_starts()}
+
+
+def what_starts() -> dict:
+    """What a job that starts by itself would run: ``{branch, error}``, ``branch`` None for the folder as it is."""
+    from havn.engine.main_code import NoMainCode
+
+    try:
+        code = code_that_starts()
+    except NoMainCode as e:
+        return {"branch": None, "error": str(e)}
+    return {"branch": code.branch if code.from_main else None, "error": None}
 
 
 class BranchChoice(BaseModel):

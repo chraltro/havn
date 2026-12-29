@@ -6,6 +6,8 @@ const runQuery = vi.fn();
 const explainQuery = vi.fn();
 const formatSql = vi.fn();
 const exportCsv = vi.fn();
+const profileQuery = vi.fn();
+const getEverybodysQueries = vi.fn();
 const listTables = vi.fn();
 const describeTable = vi.fn();
 const getQueryHistory = vi.fn();
@@ -20,6 +22,8 @@ vi.mock("../api", () => ({
   api: {
     runQuery: (...a) => runQuery(...a),
     explainQuery: (...a) => explainQuery(...a),
+    profileQuery: (...a) => profileQuery(...a),
+    getEverybodysQueries: (...a) => getEverybodysQueries(...a),
     formatSql: (...a) => formatSql(...a),
     exportCsv: (...a) => exportCsv(...a),
     listTables: (...a) => listTables(...a),
@@ -37,7 +41,7 @@ vi.mock("../api", () => ({
 
 // Both measure the DOM; the panel's own behaviour is what is under test.
 vi.mock("../ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
-vi.mock("../ExplainPanel", () => ({ default: () => <div data-testid="plan">plan</div> }));
+vi.mock("../ExplainPanel", () => ({ default: ({ isAnalyze, onMeasure }) => <div data-testid="plan"><button onClick={onMeasure}>{isAnalyze ? "measured" : "measure"}</button></div> }));
 
 // The panel keeps a module-level session (it outlives tab switches), so each
 // test imports a fresh copy of the module.
@@ -70,7 +74,7 @@ async function mount(QueryPanel, props = {}) {
 }
 
 function editor() {
-  return screen.getByLabelText("SQL query editor");
+  return screen.getByRole("textbox", { name: "SQL query editor" });
 }
 
 function type(text) {
@@ -80,6 +84,7 @@ function type(text) {
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   listTables.mockReset().mockResolvedValue([]);
   // A server that keeps what it is given, as the real one does.
   const store = { history: [], saved: [], days: 14 };
@@ -389,5 +394,119 @@ describe("dropping a table", () => {
     expect(dropTable).not.toHaveBeenCalled();
     await press();
     expect(dropTable).toHaveBeenCalledWith("scratch", "try_1");
+  });
+});
+
+describe("a query that was stopped", () => {
+  it("leaves nothing of the query before, says so where the rows would be, and is not a failure", async () => {
+    await mount(await freshPanel());
+    runQuery.mockResolvedValueOnce(result(["of the first"]));
+    type("SELECT 1");
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }));
+    await screen.findByText("of the first");
+
+    const pending = deferred();
+    runQuery.mockReturnValueOnce(pending.promise);
+    type("SELECT heavy");
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel query" }));
+    await act(async () => { pending.reject(Object.assign(new Error("gone"), { name: "AbortError" })); });
+    expect(screen.queryByText("of the first")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(/^Query cancelled after /);
+    fireEvent.click(screen.getByRole("button", { name: "Query history" }));
+    expect(screen.getByText("Query cancelled")).toBeInTheDocument();
+    expect(screen.queryByText(/^Failed/)).toBeNull();
+  });
+
+  it("says who stopped it", async () => {
+    await mount(await freshPanel());
+    runQuery.mockRejectedValueOnce(Object.assign(new Error("The query was stopped by kari"), { status: 409 }));
+    type("SELECT heavy");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run query" })); });
+    expect(screen.getByRole("status")).toHaveTextContent(/^The query was stopped by kari after /);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("what a query took, and what others ran", () => {
+  it("runs the query to measure it when asked, not before", async () => {
+    await mount(await freshPanel());
+    type("SELECT 1");
+    explainQuery.mockResolvedValueOnce({ plan: {}, raw: "" });
+    fireEvent.click(screen.getByRole("button", { name: "Explain" }));
+    fireEvent.click(await screen.findByText("measure"));
+    expect(profileQuery).toHaveBeenCalledWith("SELECT 1", undefined);
+  });
+
+  it("lists everybody's queries with who, for who may", async () => {
+    getEverybodysQueries.mockResolvedValue({ days: 14, history: [{ sql: "SELECT theirs", who: "kari", status: "ok", rows: 3, duration_ms: 12000, ts: new Date().toISOString() }] });
+    await mount(await freshPanel());
+    fireEvent.click(screen.getByRole("button", { name: "Query history" }));
+    expect(getEverybodysQueries).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Everybody's" }));
+    expect(await screen.findByText("kari")).toBeInTheDocument();
+    expect(screen.getByText("3 rows · 12.0 s")).toBeInTheDocument();
+  });
+});
+
+describe("several queries", () => {
+  const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+
+  it("opens See rows beside what is written, and finds it again the next time", async () => {
+    await mount(await freshPanel());
+    type("SELECT mine FROM hr.pay");
+    runQuery.mockResolvedValue(result(["row"]));
+    const see = () => act(async () => {
+      window.__havn_prefill_query = { sql: "SELECT * FROM gold.orders", name: "orders", run: true };
+      window.dispatchEvent(new Event("havn-prefill-query"));
+    });
+    await see();
+    expect(tabs()).toEqual(["pay", "orders"]);
+    expect(await screen.findByText("row")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "pay" }));
+    expect(editor().value).toBe("SELECT mine FROM hr.pay");
+    await see();
+    expect(tabs()).toEqual(["pay", "orders"]);
+    expect(runQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps them over a reload, with their names, and puts a closed one in History", async () => {
+    const view = await mount(await freshPanel());
+    type("SELECT 1");
+    fireEvent.click(screen.getByRole("button", { name: "New query" }));
+    type("SELECT 2");
+    fireEvent.doubleClick(screen.getByRole("tab", { name: "Query 2" }));
+    const name = screen.getByLabelText("Name of this query");
+    fireEvent.change(name, { target: { value: "Bonus" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    fireEvent.blur(name);
+    view.unmount();
+
+    await mount(await freshPanel());
+    expect(tabs()).toEqual(["Query 1", "Bonus"]);
+    expect(editor().value).toBe("SELECT 2");
+    fireEvent.click(screen.getByRole("button", { name: "Close Bonus" }));
+    expect(tabs()).toEqual(["Query 1"]);
+    expect(editor().value).toBe("SELECT 1");
+    fireEvent.click(screen.getByRole("button", { name: "Query history" }));
+    expect(screen.getByTitle("SELECT 2")).toBeInTheDocument();
+  });
+
+  it("runs them at the same time, each with its own answer", async () => {
+    await mount(await freshPanel());
+    const slow = deferred();
+    runQuery.mockReturnValueOnce(slow.promise);
+    type("SELECT slow");
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }));
+    fireEvent.click(screen.getByRole("button", { name: "New query" }));
+    runQuery.mockResolvedValueOnce(result(["quick one"]));
+    type("SELECT quick");
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }));
+    expect(await screen.findByText("quick one")).toBeVisible();
+    await act(async () => { slow.resolve(result(["slow one"])); });
+    expect(screen.getByText("slow one")).not.toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Query 1" }));
+    expect(screen.getByText("slow one")).toBeVisible();
   });
 });

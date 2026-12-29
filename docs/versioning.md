@@ -33,12 +33,13 @@ A restore does not change the SQL file, so the next build would give the same ro
 
 ```bash
 havn rewind runs                                       # recent runs
+havn rewind gold.orders                                # the versions of one table
 havn rewind snapshot --run <run_id>                    # what a run built
 havn rewind sample --run <run_id> --model gold.orders  # some rows from it
 havn rewind gc                                         # delete expired files now
 ```
 
-`havn restore gold.orders --run <run_id>` puts the rows back and holds the table. The web UI and the API can do the same.
+The checks of the table run again on the rows that were put back, so a red mark says how the table is now. `havn restore gold.orders --run <run_id>` puts the rows back and holds the table. The web UI and the API can do the same.
 
 ### Settings
 
@@ -95,6 +96,16 @@ A restore replaces every table in the version. Tables that were created later st
 | `GET /api/versions/{from_version}/diff?to_version=...` | any | Compare. Without `to_version`, with the current state |
 | `GET /api/versions/timeline/{table_name}` | any | One table in all versions |
 | `POST /api/versions/{version_id}/restore` | editor | Restore all tables |
+
+## Earlier Versions of a File
+
+The sections above are about data. The files of the project, such as models, jobs and `project.yml`, have versions of their own, and they need no git.
+
+Each time a file is saved, moved, renamed in or deleted from the web UI, havn keeps the text with who saved it and when. If something else had changed the file since, that text is kept first. Press **Versions** above the file in the **Editor** to see the list, compare one with what is in the editor, and press **Put this back**. That is a save like any other, so the text you replaced is in the list too. Where the project uses git, the commits that changed the file stand in the same list.
+
+- 50 versions of each file are kept in `.havn/versions/`. When there are more, the first one and the newest 15 stay, and of the rest those that were saved closest to the next one go first.
+- `.env`, other files with a leading dot, keys, and files named `secrets` or `credentials` are never kept. A text that holds a password or a token is listed, but not kept.
+- A deleted file: make a new one with the same name, and **Versions** shows what the old one held.
 
 ## Snapshots
 
@@ -157,7 +168,18 @@ havn backup-verify <path>
 havn backup-restore <path>     # stop havn serve first
 ```
 
-Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts, for example `_backups/warehouse-20250115_060000_000000.duckdb`. With `havn serve` running, the server takes the backup; see the [CLI Reference](cli-reference.md#havn-backup). The SHA-256 sum of each is in `_backups/manifest.json`. `havn backup-restore` checks the file before it replaces the warehouse. The **Home** page shows when the last backup was made, and has a button to take one now. So has **Settings > Backups**, with the list of them.
+Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts, for example `_backups/warehouse-20250115_060000_000000.duckdb`. With `havn serve` running, the server takes the backup; see the [CLI Reference](cli-reference.md#havn-backup). The SHA-256 sum of each is in `_backups/manifest.json`. `havn backup-restore` checks the file before it replaces the warehouse, and puts the whole file back. The **Home** page shows when the last backup was made, and has a button to take one now. So has **Settings > Backups**, with the list of them.
+
+### Go back to one from the page
+
+An administrator can go back to a backup under **Settings > Backups** while the server runs. Every table becomes what it was when the backup was taken, for everybody.
+
+- **What stays as it is now:** people and their passwords, masks and row policies, dashboards, answers, reports, and the list of runs. Somebody you have removed since does not get back in, and a column you have masked since stays masked. The files in the project are not touched either.
+- **The state from before is kept.** The warehouse as it is now is backed up first, so you can go forward again the same way.
+- **Everybody is told.** A line at the top of every page, in both views, says who did it and from when the tables are. It is also in the list of runs and in the audit log, and it is sent to the project's alert channels.
+- **It waits for nothing to be running.** While a build, a deploy or a query runs, havn says what it is and changes nothing.
+
+`havn backup-restore` is for when the server does not start. It puts the whole file back, people and masks as well.
 
 ### Every night
 
@@ -174,7 +196,7 @@ Before it copies, havn checks that the disk has room for the copy and as much ag
 
 Copy the files to another machine as well: a backup on the same disk goes when the disk goes.
 
-The endpoints are `GET /api/backups`, `GET` and `PUT /api/backup/nightly`, `POST /api/backup`, `POST /api/backup/verify`, `POST /api/backup/restore` and `POST /api/backup/cleanup`.
+The endpoints are `GET /api/backups`, `GET` and `PUT /api/backup/nightly`, `POST /api/backup`, `POST /api/backup/verify`, `POST /api/backup/restore`, `GET /api/backup/restored` and `POST /api/backup/cleanup`.
 
 ## Related Pages
 

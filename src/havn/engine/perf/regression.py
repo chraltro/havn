@@ -407,12 +407,10 @@ def alert_regressions(
     """Send one ``perf_regression`` alert per regression; return how many went out."""
     if not regressions or alerts_config is None:
         return 0
-    from havn.engine.alerts import Alert, AlertConfig, send_alert
+    from havn.engine.alerts import Alert, delivery, send_alert
+    from havn.engine.pipeline_alerts import alerts_configured
 
-    slack = getattr(alerts_config, "slack_webhook_url", None)
-    webhook = getattr(alerts_config, "webhook_url", None)
-    channels = list(getattr(alerts_config, "channels", []) or [])
-    if not channels and not slack and not webhook:
+    if not alerts_configured(alerts_config):
         return 0
     sent = 0
     for reg in regressions:
@@ -427,9 +425,7 @@ def alert_regressions(
             details["plan"] = "; ".join(reg.plan_diff["summary"][:3])
         send_alert(
             Alert(alert_type="perf_regression", target=reg.model, message=reg.message, details=details),
-            # A fresh config each time: send_alert fills an empty channel
-            # list in place from the webhook URLs.
-            AlertConfig(slack_webhook_url=slack, webhook_url=webhook, channels=list(channels)),
+            delivery(alerts_config),
             conn,
         )
         sent += 1

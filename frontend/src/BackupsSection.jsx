@@ -3,6 +3,7 @@ import { api } from "./api";
 import { useCan } from "./AuthContext";
 import { fmtBytes } from "./HomePanel";
 import { clockText } from "./timeAgo";
+import { WENT_BACK_EVENT } from "./useWentBack";
 import WideTable from "./WideTable";
 
 const size = (n) => {
@@ -10,8 +11,8 @@ const size = (n) => {
   return typeof s === "string" ? s : `${s.value} ${s.unit}`;
 };
 
-/** The nightly backup, a button for one now, and the backups there are. */
-export default function BackupsSection({ sec }) {
+/** The nightly backup, a button for one now, and the backups there are, each to go back to. */
+export default function BackupsSection({ sec, showConfirm }) {
   const can = useCan();
   const admin = can("manage_users");
   const [state, setState] = useState(null);
@@ -21,6 +22,7 @@ export default function BackupsSection({ sec }) {
   const [keep, setKeep] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [done, setDone] = useState("");
 
   const take = (s) => {
     setState(s);
@@ -41,6 +43,22 @@ export default function BackupsSection({ sec }) {
   };
   const save = () => work(api.setNightlyBackup({ nightly, at, keep: Number(keep) }).then(take), "Could not save");
   const backUp = () => work(api.takeBackup().then(list), "The backup failed");
+
+  const goBack = async (b) => {
+    const taken = clockText(b.timestamp);
+    const sure = await showConfirm(
+      `Go back to the backup from ${taken}?`,
+      `Every table becomes what it was ${taken}, for everybody. What was loaded or built since is gone from the tables until it is run again. People, masks, dashboards, answers and the list of runs stay as they are, and so do the files.\n\nThe warehouse as it is now is backed up first, so you can go forward again. Everybody is told on every page.`,
+      "Go back", true,
+    );
+    if (!sure) return;
+    setDone("");
+    work(api.putBack(b.path).then((r) => {
+      setDone(`The tables are as they were ${taken}.${r.kept ? ` The warehouse of a moment ago is ${r.kept.filename} in the list.` : ""}`);
+      window.dispatchEvent(new Event(WENT_BACK_EVENT));
+      return list();
+    }), "Going back failed, and nothing was changed");
+  };
 
   if (state && !state.supported) return null;
   const good = /^([01]\d|2[0-3]):[0-5]\d$/.test(at) && Number.isInteger(Number(keep)) && Number(keep) >= 1 && Number(keep) <= 365;
@@ -73,15 +91,20 @@ export default function BackupsSection({ sec }) {
       {backups.length > 0 && (
         <WideTable style={sec.table}>
           <thead>
-            <tr><th style={sec.th}>Taken</th><th style={sec.th}>Size</th><th style={sec.th}>Checked</th><th style={sec.th}>File</th></tr>
+            <tr><th style={sec.th}>Taken</th><th style={sec.th}>Size</th><th style={sec.th}>Checked</th><th style={sec.th}>File</th>{admin && <th style={sec.th} />}</tr>
           </thead>
           <tbody>
             {backups.map((b) => (
               <tr key={b.path}>
-                <td style={sec.td}>{clockText(b.timestamp)}{b.nightly ? " · nightly" : ""}</td>
-                <td style={sec.td}>{size(b.size_bytes)}</td>
+                <td style={sec.td}>{clockText(b.timestamp)}{b.nightly ? " · nightly" : b.note ? ` · ${b.note}` : ""}</td>
+                <td style={{ ...sec.td, whiteSpace: "nowrap" }}>{size(b.size_bytes)}</td>
                 <td style={sec.td}>{b.verified ? "Yes" : <span style={{ color: "var(--havn-yellow)" }}>No</span>}</td>
                 <td style={sec.td}><code style={sec.code}>{b.filename}</code></td>
+                {admin && (
+                  <td style={{ ...sec.td, whiteSpace: "nowrap" }}>
+                    <button type="button" style={{ padding: "2px 10px", fontSize: 12, cursor: "pointer", color: "var(--havn-text)", background: "none", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)" }} disabled={busy} onClick={() => goBack(b)} aria-label={`Go back to the backup from ${clockText(b.timestamp)}`}>Go back to this</button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -90,9 +113,10 @@ export default function BackupsSection({ sec }) {
       {can("write") && <button type="button" style={sec.addBtn} disabled={busy || !state} onClick={backUp}>{busy ? "Working…" : "Back up now"}</button>}
       {backups.length > 0 && (
         <p style={{ ...sec.desc, margin: "8px 0 0" }}>
-          To go back to one, stop the server and run <code style={sec.code}>havn backup-restore _backups/FILE</code>.
+          {admin ? "If the server does not start, go back" : "An administrator can go back to one here. With the server stopped, it is done"} with <code style={sec.code}>havn backup-restore _backups/FILE</code>, which puts the whole file back: people, masks and dashboards as well.
         </p>
       )}
+      {done && <p role="status" style={{ ...sec.desc, margin: "8px 0 0" }}>{done}</p>}
       {error && <p role="alert" style={{ color: "var(--havn-red)", fontSize: "12px", margin: "8px 0 0" }}>{error}</p>}
     </div>
   );

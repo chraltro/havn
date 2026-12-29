@@ -10,6 +10,9 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager
 
+from havn.engine.script_waits import ScriptStop as _ScriptStop
+from havn.engine.script_waits import Waits, watched
+
 logger = logging.getLogger("havn.runner")
 
 
@@ -25,14 +28,6 @@ SCRIPT_POLL_INTERVAL_SECONDS = 5
 # After a timeout, how long to keep trying to stop the script thread
 # (interrupting DuckDB and raising in the thread) before giving up on it.
 SCRIPT_STOP_GRACE_SECONDS = 5
-
-
-class _ScriptStop(BaseException):
-    """Raised inside a timed-out script thread to stop it.
-
-    A BaseException, so the ``except Exception:`` of a script's retry loop
-    does not swallow it.
-    """
 
 
 # Script threads that timed out and could not be stopped, keyed by id() of
@@ -61,9 +56,9 @@ def _raise_in_thread(thread: threading.Thread, exc_type: type[BaseException]) ->
     """Ask the interpreter to raise ``exc_type`` in ``thread``.
 
     Takes effect at the thread's next bytecode, so it stops a Python loop
-    but not a blocking C call (a long sleep, a socket read); DuckDB queries
-    are covered separately by ``conn.interrupt()``. Returns True once the
-    exception is pending.
+    but not a blocking C call. DuckDB queries are ended by
+    ``conn.interrupt()``, and sleeps, programs and connections by
+    engine/script_waits.py. Returns True once the exception is pending.
     """
     import ctypes
 
@@ -94,7 +89,7 @@ def _is_importing(ident: int) -> bool:
     return False
 
 
-def _stop_threads(conn, thread: threading.Thread, extra: list[threading.Thread], name: str) -> bool:
+def _stop_threads(conn, thread: threading.Thread, extra: list[threading.Thread], name: str, waits: Waits) -> bool:
     """Try to stop a timed-out script. True once every thread has exited.
 
     The stop exception is raised in ``thread`` once (deferred while it is
@@ -117,6 +112,8 @@ def _stop_threads(conn, thread: threading.Thread, extra: list[threading.Thread],
             logger.debug("Script %s: conn.interrupt() failed", name, exc_info=True)
         if not raised and thread.is_alive():
             raised = _raise_in_thread(thread, _ScriptStop)
+            if raised:
+                waits.end()
         alive[0].join(timeout=min(0.25, max(0.0, deadline - time.perf_counter())))
 
 
@@ -248,10 +245,10 @@ def _run_supervised(
     of the script after a timeout (waited for, and kept in the orphan
     record), for notebooks, whose code cells run in a sandbox thread.
 
-    Limitation: a script blocked in a C call that neither DuckDB's interrupt
-    nor an injected exception reaches (``time.sleep(3600)``, a socket read
-    with no timeout) cannot be killed from inside the process. It is
-    reported as orphaned and left running; ``orphaned_script`` then stops
+    Limitation: a script blocked in a C call that neither DuckDB's interrupt,
+    an injected exception nor engine/script_waits.py reaches (a long
+    computation inside a library) cannot be killed from inside the process.
+    It is reported as orphaned and left running; ``orphaned_script`` then stops
     later scripts from using the same connection.
 
     ``stop_event`` is set on timeout, for targets that can stop cooperatively
@@ -270,9 +267,12 @@ def _run_supervised(
     """
     box: dict = {}
 
+    waits = Waits()
+
     def _execute():
         try:
-            box["value"] = target()
+            with watched(waits):
+                box["value"] = target()
         except SystemExit as e:
             # sys.exit() / sys.exit(0) in a script is a clean finish.
             if e.code not in (None, 0):
@@ -328,7 +328,7 @@ def _run_supervised(
             if t not in before and t is not thread and t.is_alive()
             and t.name.endswith("(_worker)")
         ] if track_child_threads else []
-        orphaned = not _stop_threads(conn, thread, extra, name)
+        orphaned = not _stop_threads(conn, thread, extra, name, waits)
         if orphaned and reason == "cancelled":
             # Wait it out (the run stays "cancelling"); only the hard
             # timeout orphans a cancelled script.

@@ -11,11 +11,12 @@ from rich.text import Text
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
 from havn.cli.through_server import through_server
+from havn.clock import took
 from havn.console import plain
 
 pr_app = typer.Typer(
     name="pr",
-    help="Pull request commands",
+    help="Pull requests: build, review and merge a branch, as on the Ship page",
     no_args_is_help=False,
 )
 app.add_typer(pr_app)
@@ -85,11 +86,11 @@ def list_command(
 
 @pr_app.command()
 def create(
-    branch: str = typer.Option(..., "--branch", "-b", help="Head branch (the PR's source)"),
-    title: str = typer.Option(..., "--title", "-t", help="PR title"),
-    description: str = typer.Option("", "--description", "-d", help="PR description"),
+    branch: str = typer.Option(..., "--branch", "-b", help="Head branch (the pull request's source)"),
+    title: str = typer.Option(..., "--title", "-t", help="Title"),
+    description: str = typer.Option("", "--description", "-d", help="Description"),
     base: Optional[str] = typer.Option(None, "--base", help="Base branch to merge into (default: main, or master)"),
-    author: Optional[str] = typer.Option(None, "--author", "-a", help="PR author (default: your name in Git)"),
+    author: Optional[str] = typer.Option(None, "--author", "-a", help="Author (default: your name in Git)"),
     no_approval: bool = typer.Option(False, "--no-approval", help="Skip approval requirement"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
@@ -120,7 +121,7 @@ def create(
 @pr_app.command()
 @through_server()
 def show(
-    pr_id: str = typer.Argument(..., help="PR id"),
+    pr_id: str = typer.Argument(..., help="ID of the pull request"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
     """Show details of a pull request."""
@@ -131,7 +132,7 @@ def show(
     config = _load_config(project_dir)
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        console.print(f"[red]PR '{pr_id}' not found[/red]")
+        console.print(f"[red]There is no pull request {pr_id}[/red]")
         raise typer.Exit(1)
 
     console.print(f"\n[bold]{pr.id}[/bold] — {pr.title}")
@@ -160,7 +161,7 @@ def show(
         finally:
             conn.close()
         if build:
-            console.print(f"\n[bold]Latest build:[/bold] {build['status']} ({build.get('duration_ms', 0)}ms)")
+            console.print(f"\n[bold]Latest build:[/bold] {build['status']} ({took(build.get('duration_ms', 0))})")
             if build.get("data_diff"):
                 mods = [k for k, v in build["data_diff"].items() if v.get("status") == "modified"]
                 adds = [k for k, v in build["data_diff"].items() if v.get("status") == "added"]
@@ -188,7 +189,7 @@ def comment(
     author: Optional[str] = typer.Option(None, "--author", "-a", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Add a comment to a PR."""
+    """Add a comment to a pull request."""
     from havn.engine.pr import add_comment
 
     project_dir = _resolve_project(project_dir)
@@ -206,7 +207,7 @@ def approve(
     reviewer: Optional[str] = typer.Option(None, "--reviewer", "-r", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Approve a PR."""
+    """Approve a pull request."""
     from havn.engine.pr import approve_pr
 
     project_dir = _resolve_project(project_dir)
@@ -225,7 +226,7 @@ def request_changes_command(
     reason: str = typer.Option("", "--reason"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Request changes on a PR."""
+    """Request changes on a pull request."""
     from havn.engine.pr import request_changes
 
     project_dir = _resolve_project(project_dir)
@@ -243,7 +244,7 @@ def build(
     pr_id: str = typer.Argument(...),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Build a PR branch in an isolated worktree and diff against main."""
+    """Build a pull request branch in an isolated worktree and diff against main."""
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.pr import build_pr
 
@@ -252,7 +253,7 @@ def build(
     conn = open_warehouse(config, project_dir)
     ensure_meta_table(conn)
     try:
-        console.print(f"[bold]Building PR {pr_id}...[/bold]")
+        console.print(f"[bold]Building pull request {pr_id}...[/bold]")
         record = build_pr(project_dir, pr_id, conn)
     except (RuntimeError, ValueError) as e:
         console.print(f"[red]{e}[/red]")
@@ -262,7 +263,7 @@ def build(
 
     status_color = "green" if record["status"] == "success" else "red"
     console.print(
-        f"[{status_color}]{record['status']}[/{status_color}] — {record.get('duration_ms', 0)}ms"
+        f"[{status_color}]{record['status']}[/{status_color}] — {took(record.get('duration_ms', 0))}"
     )
     if record.get("error"):
         console.print(f"[red]Error: {record['error']}[/red]")
@@ -278,7 +279,10 @@ def build(
             sign = "+" if delta >= 0 else ""
             console.print(
                 f"  {status:<10} {fqn}: {d.get('main_rows', 0)} -> {d.get('pr_rows', 0)} "
-                f"({sign}{delta})"
+                f"({sign}{delta})" + "".join(
+                    f", {d[key]} {word}" for key, word in (("added_rows", "added"), ("removed_rows", "removed"), ("modified_rows", "changed"))
+                    if d.get(key) and status == "modified")
+                + (f" in {', '.join(c['column'] for c in d['changed_columns'][:4])}" if d.get("changed_columns") else "")
             )
 
 
@@ -289,7 +293,7 @@ def review(
     ai: bool = typer.Option(False, "--ai", help="Print the AI review prompt to stdout"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Print an AI-ready review prompt for a PR.
+    """Print an AI-ready review prompt for a pull request.
 
     Pipe the output to your own agent: ``havn pr review <id> --ai | claude``
     """
@@ -300,7 +304,7 @@ def review(
     config = _load_config(project_dir)
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        console.print(f"[red]PR '{pr_id}' not found[/red]")
+        console.print(f"[red]There is no pull request {pr_id}[/red]")
         raise typer.Exit(1)
     build = None
     if _warehouse_exists(config, project_dir):
@@ -326,7 +330,7 @@ def merge(
     user: Optional[str] = typer.Option(None, "--user", "-u", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Merge a PR into its base branch."""
+    """Merge a pull request into its base branch."""
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.pr import merge_pr
 
@@ -352,7 +356,7 @@ def undo(
     user: Optional[str] = typer.Option(None, "--user", "-u", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Take a merged PR out of its base branch again, with a commit that reverts it."""
+    """Take a merged pull request out of its base branch again, with a commit that reverts it."""
     from havn.engine.pr import undo_merge
 
     project_dir = _resolve_project(project_dir)
@@ -370,7 +374,7 @@ def close(
     user: Optional[str] = typer.Option(None, "--user", "-u", help="Default: your name in Git"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Close a PR without merging."""
+    """Close a pull request without merging."""
     from havn.engine.pr import close_pr
 
     project_dir = _resolve_project(project_dir)
@@ -388,13 +392,13 @@ def diff(
     lines: bool = typer.Option(False, "--lines", "-l", help="Show the changed lines too"),
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
 ) -> None:
-    """Show the files a PR changes, and with --lines what changes in them."""
+    """Show the files a pull request changes, and with --lines what changes in them."""
     from havn.engine.pr import get_pr, pr_changed_files, pr_changed_lines
 
     project_dir = _resolve_project(project_dir)
     pr = get_pr(project_dir, pr_id)
     if pr is None:
-        console.print(f"[red]PR '{pr_id}' not found[/red]")
+        console.print(f"[red]There is no pull request {pr_id}[/red]")
         raise typer.Exit(1)
     files = pr_changed_files(project_dir, pr)
     if not files:

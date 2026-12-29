@@ -25,12 +25,8 @@ import json
 import logging
 import re
 import secrets
-import smtplib
-import ssl
 import unicodedata
 from dataclasses import dataclass, field
-from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
 from typing import Any
 
 import duckdb
@@ -686,21 +682,12 @@ def _resolve_secret(value: str | None, what: str) -> str | None:
 
 def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
     """Send the rendered report to ``to`` via the project's SMTP settings."""
-    host = _resolve_secret(getattr(smtp_cfg, "host", None), "reports.smtp.host")
-    if not host:
-        raise ReportError(400, "Email is not configured: set reports.smtp.host in project.yml")
-    sender = _resolve_secret(smtp_cfg.from_address or smtp_cfg.username, "reports.smtp.from")
-    if not sender:
-        raise ReportError(400, "Set reports.smtp.from in project.yml")
-    username = _resolve_secret(smtp_cfg.username, "reports.smtp.username")
-    password = _resolve_secret(smtp_cfg.password, "reports.smtp.password")
+    from havn.engine import mail
 
-    msg = EmailMessage()
-    msg["Subject"] = rendered.subject
-    msg["From"] = sender
-    msg["To"] = ", ".join(to)
-    msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain="havn.local")
+    try:
+        msg = mail.new_message(rendered.subject, to, smtp_cfg)
+    except mail.MailError as e:
+        raise ReportError(400, str(e)) from e
     from havn.engine.report_render import picture_type
 
     msg.set_content(rendered.text)
@@ -713,24 +700,10 @@ def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
         maintype, subtype = mime.split("/", 1)
         msg.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
 
-    timeout = getattr(smtp_cfg, "timeout", 30) or 30
-    if smtp_cfg.ssl:
-        client = smtplib.SMTP_SSL(host, smtp_cfg.port or 465, timeout=timeout, context=ssl.create_default_context())
-    else:
-        client = smtplib.SMTP(host, smtp_cfg.port or 587, timeout=timeout)
     try:
-        client.ehlo()
-        if not smtp_cfg.ssl and smtp_cfg.starttls:
-            client.starttls(context=ssl.create_default_context())
-            client.ehlo()
-        if username and password:
-            client.login(username, password)
-        client.send_message(msg)
-    finally:
-        try:
-            client.quit()
-        except Exception:
-            pass
+        mail.send(msg, smtp_cfg)
+    except mail.MailError as e:
+        raise ReportError(502, str(e)) from e
 
 
 def slack_payload(rendered: RenderedReport) -> dict:

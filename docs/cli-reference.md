@@ -224,7 +224,7 @@ havn seed [--force] [--schema NAME] [--env NAME] [--project PATH]
 Build SQL models in dependency order.
 
 ```bash
-havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequential] [--workers N] [--env NAME] [--skip-check] [--event-time-start TS] [--event-time-end TS] [--defer/--no-defer] [--defer-snapshot] [--unit-tests/--no-unit-tests] [--verbose] [--project PATH]
+havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequential] [--workers N] [--env NAME] [--skip-check] [--event-time-start TS] [--event-time-end TS] [--defer/--no-defer] [--defer-snapshot] [--unit-tests/--no-unit-tests] [--shared] [--verbose] [--project PATH]
 ```
 
 | Flag | Default | Description |
@@ -242,6 +242,7 @@ havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequenti
 | `--event-time-end` | none | Backfill microbatch models up to this event time (UTC), exclusive |
 | `--defer / --no-defer` | on when the environment declares `defer:` | Read models this warehouse has not built from the environment's defer target |
 | `--defer-snapshot` | false | Defer to a consistent copy of the target, for when it is open for writing elsewhere |
+| `--shared` | false | On a branch beside a server with sign-in: build into the tables everybody reads, not into the branch's own warehouse |
 | `--verbose, -v` | false | Print the resolved selection and which selector matched what |
 
 ```bash
@@ -485,7 +486,9 @@ havn check [TARGETS...] [--unit-tests/--no-unit-tests] [--env NAME] [--project P
 ```
 
 Runs model validation, inline assertions, YAML contracts, and the unit tests
-in `tests/unit/`. Pass `--no-unit-tests` to skip the last step.
+in `tests/unit/`. Pass `--no-unit-tests` to skip the last step. `TARGETS` takes
+the [selectors](#havn-transform) of `havn transform`. The checks of a model that
+is not built yet are skipped, and the command says how many.
 
 ### havn test
 
@@ -619,8 +622,10 @@ havn promote SQL_SOURCE [--name NAME] [--schema NAME] [--desc TEXT] [--file PATH
 Generate a debug notebook for a failed model.
 
 ```bash
-havn debug MODEL [--project PATH]
+havn debug MODEL [--anyway] [--project PATH]
 ```
+
+When the last build of the model was good, it says so and makes nothing. `--anyway` makes the notebook all the same.
 
 Creates a `.dpnb` notebook pre-populated with error info, upstream queries, and the failing SQL.
 
@@ -641,13 +646,14 @@ havn snapshot delete NAME [--project PATH]
 Run the SQL of the models and compare the result with the tables, without changing anything.
 
 ```bash
-havn diff [TARGETS...] [--target SCHEMA] [--format FMT] [--rows] [--full] [--against REF] [--snapshot NAME] [--exit-nonzero-on-change] [--project PATH]
+havn diff [TARGETS...] [--target SCHEMA] [--all] [--format FMT] [--rows] [--full] [--against REF] [--snapshot NAME] [--exit-nonzero-on-change] [--project PATH]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `TARGETS` | every model | Models to compare |
+| `TARGETS` | every model | Models to compare, with the [selectors](#havn-transform) of `havn transform` |
 | `--target, -t` | none | Only the models in one schema |
+| `--all, -a` | false | List the models that would not change as well |
 | `--format, -f` | `table` | Output format: `table` or `json` |
 | `--rows` | false | Print sample rows |
 | `--full` | false | Print every changed row |
@@ -658,10 +664,11 @@ havn diff [TARGETS...] [--target SCHEMA] [--format FMT] [--rows] [--full] [--aga
 ```bash
 havn diff                    # every model
 havn diff gold.orders        # one model, with details
+havn diff silver.orders+     # it and everything below it
 havn diff --against main     # models you have changed on this branch
 ```
 
-A model below a changed one is compared as it will be once that one is built, and the table names the model it reads. See [Versioning](versioning.md) for how rows are matched.
+Only the models that would change are listed, and a model you name. A model below a changed one is compared as it will be once that one is built, and the table names the model it reads. See [Versioning](versioning.md) for how rows are matched.
 
 ## Connectors
 
@@ -721,13 +728,17 @@ Actions:
 
 ### havn schedule
 
-Start the cron scheduler, or show its history. Scheduled runs build the
-environment's warehouse (default: the active environment, as `havn stream`).
-Only one scheduler may run per warehouse; a second one refuses to start and
-names the process that holds it.
+Show what starts by itself, when each is next, and whether a scheduler is
+running. It starts nothing, except when a service runs it (see
+[Scheduler](scheduler.md)). `havn schedule start` runs the scheduler in this
+terminal until you stop it. Scheduled runs build the environment's warehouse
+(default: the active environment, as `havn stream`). Only one scheduler may
+run per warehouse; a second one refuses to start and names the process that
+holds it.
 
 ```bash
 havn schedule [--env ENV] [--project PATH]
+havn schedule start [--env ENV] [--project PATH]
 havn schedule --history [--name NAME] [--status STATUS] [--limit N] [--env ENV]
 ```
 
@@ -749,6 +760,7 @@ Manage masking policies. See [Masking](masking.md).
 ```bash
 havn mask list
 havn mask add --schema S --table T --column C --method M [OPTIONS]
+havn mask exempt --id POLICY_ID --exempt NAMES
 havn mask remove --id POLICY_ID
 ```
 
@@ -758,8 +770,25 @@ havn mask remove --id POLICY_ID
 | `--method, -m` | `hash`, `redact`, `null`, `partial`, `truncate`, `email`, `phone`, `first_initial`, `ip_address`, `credit_card`, `range`, `noise`, `date_shift` or `consistent_hash` |
 | `--show-first`, `--show-last` | With `partial`: how many characters to leave at the start and the end |
 | `--condition-column`, `--condition-value` | Only mask rows where this column has this value |
-| `--id` | For `remove`: the full id, as `GET /api/masking/policies` shows it. `havn mask list` prints only the start of it. |
+| `--exempt` | For `add` and `exempt`: roles and usernames that see the real values, such as `admin,ida`, or `nobody`. `add` uses `admin` when it is left out |
+| `--id` | For `remove` and `exempt`: the id, or the start of it as `havn mask list` prints it. Several with commas |
 | `--env, -e` | Environment override |
+
+### havn access
+
+Keep the masks and the row policies in a file. See [Masking](masking.md#in-a-file).
+
+```bash
+havn access export [FILE] [--env NAME] [--project PATH]
+havn access apply [FILE] [--dry-run] [--remove] [--yes] [--env NAME] [--project PATH]
+```
+
+| Argument/Flag | Default | Description |
+|---------------|---------|-------------|
+| `FILE` | `access.yml` in the project | The file |
+| `--dry-run` | off | Say what would change, and change nothing |
+| `--remove` | off | Also remove what the warehouse has and the file has not |
+| `--yes, -y` | off | Do not ask |
 
 ## Governance
 
@@ -1204,6 +1233,7 @@ Look at what Pipeline Rewind has saved. See [Versioning](versioning.md).
 
 ```bash
 havn rewind runs [--limit N]
+havn rewind gold.orders [--limit N]     # the versions of a table that are kept
 havn rewind snapshot --run RUN_ID [--limit N]
 havn rewind sample --run RUN_ID --model NAME [--limit N]
 havn rewind gc

@@ -6,6 +6,7 @@ import SortableTable from "./SortableTable";
 import { useHintTriggerFn } from "./HintSystem";
 import LoadError from "./LoadError";
 import usePhone from "./usePhone";
+import { clockText } from "./timeAgo";
 import BiConnectDialog from "./BiConnectDialog";
 import { isSystemSchema, schemaCompare } from "./schemaOrder";
 
@@ -20,12 +21,16 @@ function splitTableName(qualified) {
 
 const count = (n) => (n == null ? "" : Number(n).toLocaleString());
 const money = (n) => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// A table smaller than a block takes a whole one, so nothing under a megabyte is given as a number.
+const bytes = (n) => (n == null ? "" : n < 1024 ** 2 ? "under 1 MB" : n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
 const COLS = [
   ["Rows", (c) => count(c.rows), true],
   ["Columns", (c) => count(c.columns), true],
   ["From", (c) => (c.first || "").slice(0, 10)],
   ["To", (c) => (c.last || "").slice(0, 10)],
-  ["Updated", (c) => (c.built_at || "").slice(0, 16)],
+  ["Updated", (c) => clockText(c.built_at)],
+  ["Size", (c) => bytes(c.bytes), true],
+  ["Made by", (c) => c.made_by || ""],
 ];
 
 // The tables of a schema with how much is in each. A ledger also says its vouchers, debit and credit.

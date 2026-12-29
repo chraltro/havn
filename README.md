@@ -326,7 +326,7 @@ The ones used most. [CLI Reference](docs/cli-reference.md) has them all.
 | `havn backup` | Back up the warehouse database |
 | `havn connect <type>` | Set up a data connector |
 | `havn watch` | Watch files and auto-rebuild on change |
-| `havn schedule` | Start the cron scheduler |
+| `havn schedule` | Show what starts by itself and when. `havn schedule start` runs the scheduler |
 | `havn deploy <env>` | Deploy models to an environment, and roll back on failure |
 | `havn test` | Run model unit tests |
 | `havn check` | Validate, and run assertions, contracts and unit tests |

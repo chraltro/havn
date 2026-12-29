@@ -421,3 +421,32 @@ def test_a_key_or_a_code_is_not_summed(project, name, summed):
     conn.execute(f'CREATE SCHEMA IF NOT EXISTS gold; CREATE TABLE gold.t AS SELECT 1 AS "{name}", true AS yes, \'x\' AS word')
     model = SQLModel(path=Path("t.sql"), name="t", schema="gold", full_name="gold.t", sql="", query="SELECT 1", materialized="table")
     assert summed_columns(conn, model) == (([name], []) if summed else ([], [name]))
+
+
+def test_a_strange_number_settles_when_a_later_build_is_usual_again(project):
+    from havn.engine.anomaly import back_to_usual
+
+    root, conn, db = project
+    _write_models(root / "transform")
+
+    def build(n):
+        _load(conn, n)
+        run_transform(conn, root / "transform", force=True, project_dir=root, db_path=db, parallel=False)
+
+    def settled():
+        found = conn.execute(
+            "SELECT model_name, metric, mean_value, stddev_value, detected_at FROM _havn.anomaly_log "
+            "WHERE model_name = 'bronze.a' AND metric = 'row_count' ORDER BY detected_at LIMIT 1").fetchall()
+        return back_to_usual(conn, found, 2.0)
+
+    for n in (100, 101, 102, 101, 10):
+        build(n)
+    assert settled() == [None]
+    # The same wrong number again and again does not become the usual one.
+    for _ in range(4):
+        build(10)
+    assert settled() == [None]
+    build(101)
+    assert settled()[0] is not None
+    build(10)
+    assert settled()[0] is not None  # what was settled stays so; the new one has a row of its own

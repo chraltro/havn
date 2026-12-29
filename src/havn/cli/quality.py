@@ -8,15 +8,16 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _exit_model_not_found, _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import _exit_model_not_found, _load_config, _resolve_project, _selected, _warehouse_exists, app, console
 from havn.cli.through_server import through_server
-from havn.clock import said
+from havn.clock import said, took
+from havn.console import count
 
 
 @app.command()
 @through_server()
 def check(
-    targets: Annotated[Optional[list[str]], typer.Argument(help="Specific models to check")] = None,
+    targets: Annotated[Optional[list[str]], typer.Argument(help="Models to check, with the same selectors as havn transform (default: all)")] = None,
     unit_tests: Annotated[bool, typer.Option("--unit-tests/--no-unit-tests", help="Also run model unit tests from tests/unit/")] = True,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -42,13 +43,10 @@ def check(
         return
 
     if targets and targets != ["all"]:
-        target_set = set(targets)
-        known = {name for m in models for name in (m.full_name, m.name)}
-        for name in targets:
-            if name != "all" and name not in known:
-                _exit_model_not_found(name, models)
-        if "all" not in target_set:
-            models = [m for m in models if m.full_name in target_set or m.name in target_set]
+        models = _selected(targets, models, config, project_dir)
+        if not models:
+            console.print("Nothing selected; nothing to check.")
+            return
 
     # Gather known table names from seeds and sources
     known_tables: set[str] = set()
@@ -102,7 +100,11 @@ def check(
 
         # Run inline assertions against live data
         if conn:
-            models_with_assertions = [m for m in models if m.assertions]
+            there = {f"{s}.{t}".lower() for s, t in conn.execute(
+                "SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = current_database()").fetchall()}
+            unbuilt = {m.full_name.lower() for m in models if m.materialized != "ephemeral"} - there
+            waiting = sum(len(m.assertions) for m in models if m.full_name.lower() in unbuilt)
+            models_with_assertions = [m for m in models if m.assertions and m.full_name.lower() not in unbuilt]
             if models_with_assertions:
                 console.print()
                 console.print(f"[bold]Running assertions for {len(models_with_assertions)} model(s)...[/bold]")
@@ -129,7 +131,9 @@ def check(
         if conn and contracts_dir.exists():
             from havn.engine.contracts import discover_contracts, evaluate_contract
 
-            contract_list = discover_contracts(contracts_dir)
+            everything = discover_contracts(contracts_dir)
+            contract_list = [c for c in everything if c.model.lower() not in unbuilt]
+            waiting += sum(max(len(c.assertions), 1) for c in everything if c.model.lower() in unbuilt)
             if contract_list:
                 console.print()
                 console.print(f"[bold]Running {len(contract_list)} contract(s)...[/bold]")
@@ -139,7 +143,7 @@ def check(
                         cr = evaluate_contract(conn, contract)
                         bad = "[yellow]warn[/yellow]" if cr.only_warns else "[red]FAIL[/red]"
                         status = "[green]pass[/green]" if cr.passed else bad
-                        console.print(f"  {status}  [bold]{cr.contract_name}[/bold] ({cr.model}) [{cr.duration_ms}ms]")
+                        console.print(f"  {status}  [bold]{cr.contract_name}[/bold] ({cr.model}) [{took(cr.duration_ms)}]")
                         for ar in cr.results:
                             if not ar["passed"]:
                                 console.print(f"         {bad}  {ar['expression']} ({ar['detail']})")
@@ -154,6 +158,13 @@ def check(
                         contract_failures += 1
                 if contract_failures:
                     has_failure = True
+
+        if conn and unbuilt:
+            names = ", ".join(sorted(unbuilt)[:5]) + (f" and {len(unbuilt) - 5} more" if len(unbuilt) > 5 else "")
+            console.print()
+            console.print(f"[yellow]Not built yet: {names}. {count(waiting, 'check')} skipped.[/yellow]")
+        elif conn is None and any(m.assertions for m in models):
+            console.print("[yellow]Nothing is built yet, so no check of the data was run.[/yellow]")
 
         # Unit tests last: they need no warehouse, so they still run (and
         # still fail the command) on a project that has never been built.
@@ -190,6 +201,7 @@ def freshness(
     so "fresh" can't mask an upstream that has zero rows.
     """
     from havn.engine.database import ensure_meta_table, open_warehouse
+    from havn.engine.pipeline_alerts import alerts_configured
     from havn.engine.transform import check_freshness
 
     project_dir = _resolve_project(project_dir)
@@ -257,14 +269,10 @@ def freshness(
 
         if stale_models:
             console.print(f"\n[yellow]{len(stale_models)} stale model(s)[/yellow]")
-            if alert and (config.alerts.slack_webhook_url or config.alerts.webhook_url):
-                from havn.engine.alerts import AlertConfig, alert_stale_models
-                alert_cfg = AlertConfig(
-                    slack_webhook_url=config.alerts.slack_webhook_url,
-                    webhook_url=config.alerts.webhook_url,
-                    channels=config.alerts.channels,
-                )
-                alert_stale_models(stale_models, alert_cfg)
+            if alert and alerts_configured(config.alerts):
+                from havn.engine.alerts import alert_stale_models, delivery
+
+                alert_stale_models(stale_models, delivery(config.alerts))
                 console.print("[dim]Stale alert sent.[/dim]")
         else:
             console.print(f"\n[green]All models are fresh (within {hours}h).[/green]")
@@ -482,7 +490,7 @@ def contracts(
                     console.print(f"[dim]Contracts: {', '.join(c.name for c in contracts)}[/dim]")
                 raise typer.Exit(1)
 
-        results = run_contracts(conn, contracts_dir, targets=targets)
+        results = run_contracts(conn, contracts_dir, targets=targets, alert_config=config.alerts)
         if not results:
             console.print("[yellow]No contracts found.[/yellow]")
             return
@@ -502,7 +510,7 @@ def contracts(
         for cr in results:
             bad = "[yellow]WARN[/yellow]" if cr.only_warns else "[red]FAIL[/red]"
             status = "[green]PASS[/green]" if cr.passed else bad
-            console.print(f"  {status}  [bold]{cr.contract_name}[/bold] ({cr.model}) [{cr.duration_ms}ms]")
+            console.print(f"  {status}  [bold]{cr.contract_name}[/bold] ({cr.model}) [{took(cr.duration_ms)}]")
             contract = declared.get(cr.contract_name)
             if contract is not None and contract.columns:
                 strict = " [dim](strict)[/dim]" if contract.strict else ""

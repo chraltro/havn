@@ -5,7 +5,7 @@ import { styles } from "./styles";
 /** The open file's name, diagnostics, save and run, at the end of the tab bar. */
 export function EditorFileActions({
   running, bindStatus, activeFile, dirty, setGoToLine, runOnSave, setRunOnSave, saveFile,
-  runCurrentFile, isTransformFile, runnable, bindStatusText, previewExport, previewRunning,
+  runCurrentFile, isTransformFile, runnable, bindStatusText, previewExport, previewRunning, onVersions,
 }) {
   const can = useCan();
   const runs = can("execute") && (runnable || isTransformFile);
@@ -41,6 +41,7 @@ export function EditorFileActions({
         </span>
       ))}
       {!can("write") && <span style={styles.fileNote}>Read only</span>}
+      <button onClick={onVersions} style={styles.btn} title="Earlier versions of this file, to compare and put back">Versions</button>
       {!isTransformFile && can("write") && (
         <button onClick={() => saveFile()} disabled={!dirty} style={styles.btn}>
           Save

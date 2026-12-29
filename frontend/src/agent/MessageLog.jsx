@@ -6,6 +6,22 @@ import { st } from "./styles";
 import { ToolEntry } from "./ToolEntry";
 import { renderMarkdown } from "./markdown";
 
+// A prompt of more than this many lines is folded: what matters in the log is the answer.
+const LINES = 8;
+
+/** What was sent, with the line breaks it had. */
+function Sent({ text }) {
+  const [open, setOpen] = useState(false);
+  const lines = String(text || "").split("\n");
+  const long = lines.length > LINES;
+  return (
+    <>
+      <div style={st.userText}>{long && !open ? lines.slice(0, LINES).join("\n") : text}</div>
+      {long && <button type="button" style={{ ...btn, marginTop: 4 }} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : `Show all ${lines.length} lines`}</button>}
+    </>
+  );
+}
+
 /** The agent's review is only here until somebody keeps it. Nothing is kept unasked: whoever sees the change can read it. */
 function KeepReview({ review, onKeep }) {
   const [state, setState] = useState(null); // "busy" or what went wrong
@@ -20,8 +36,8 @@ function KeepReview({ review, onKeep }) {
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, padding: "10px 12px" }}>
-      <button type="button" style={btn} disabled={state === "busy"} onClick={keep}>{state === "busy" ? "Posting" : "Post as comments on the change"}</button>
-      <span style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>Each remark goes to its line. Everybody who sees the change can read them.</span>
+      <button type="button" style={btn} disabled={state === "busy"} onClick={keep}>{state === "busy" ? "Posting" : "Post as comments on the pull request"}</button>
+      <span style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>Each remark goes to its line. Everybody who sees the pull request can read them.</span>
       {state && state !== "busy" && <span role="alert" style={{ fontSize: 12, color: "var(--havn-red)" }}>{state}</span>}
     </div>
   );
@@ -104,7 +120,7 @@ export function MessageLog({
               <div style={st.entryHeader}>
                 <span style={st.ts}>{msg.ts}</span>
               </div>
-              <div style={st.userText}>{msg.content}</div>
+              <Sent text={msg.content} />
             </div>
           );
         }

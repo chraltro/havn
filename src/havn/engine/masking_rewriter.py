@@ -16,7 +16,7 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
-from havn.engine.masking import STAND_IN, load_policies
+from havn.engine.masking import STAND_IN, is_exempt, load_policies
 
 logger = logging.getLogger(__name__)
 
@@ -796,7 +796,7 @@ def rewrite_query_with_masking(
     if policies is None:
         policies = load_policies(conn)
     active_policies = [
-        p for p in policies if user_role not in p["exempted_roles"]
+        p for p in policies if not is_exempt(p, user_role)
     ]
     if not active_policies:
         return sql, False, set()

@@ -59,7 +59,7 @@ describe("OrchestrationPanel", () => {
     fireEvent.click(run);
     fireEvent.click(run);
 
-    expect(runJob).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(runJob).toHaveBeenCalledTimes(1));
     expect(run.disabled).toBe(true);
     expect(run.textContent).toBe("Starting…");
 
@@ -107,7 +107,7 @@ describe("OrchestrationPanel", () => {
     const rerun = await screen.findByRole("button", { name: "Rerun" });
     fireEvent.click(rerun);
     fireEvent.click(rerun);
-    expect(runJob).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(runJob).toHaveBeenCalledTimes(1));
     expect(rerun.disabled).toBe(true);
     await act(async () => { finish({}); });
   });

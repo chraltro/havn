@@ -408,6 +408,7 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                 {/* Expanded detail */}
                 {isExpanded && (
                   <div style={styles.detailContainer}>
+                    {run.code && <div style={styles.ranCode}>Ran {run.code}.</div>}
                     {hasErrors && onNavigate && run.started_at && (
                       <div style={styles.wayBack}>
                         <button type="button" style={styles.wayBackBtn} onClick={() => onNavigate(`DAG:Rewind:${new Date(run.started_at).getTime()}`)}>
@@ -684,6 +685,7 @@ const styles = {
   idle: { padding: "7px 12px", fontSize: "11px", color: "var(--havn-text-dim)", borderBottom: "1px solid var(--havn-border)" },
 
   // Expanded detail rows
+  ranCode: { padding: "8px 16px 0 40px", fontSize: 12, color: "var(--havn-text-secondary)" },
   wayBack: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 12px 4px 28px", fontSize: 12, color: "var(--havn-text-secondary)" },
   wayBackBtn: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", cursor: "pointer", fontSize: 12, fontWeight: 500 },
   detailContainer: { background: "color-mix(in srgb, var(--havn-bg-tertiary) 50%, transparent)", borderBottom: "1px solid var(--havn-border)" },

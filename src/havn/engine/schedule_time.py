@@ -62,10 +62,34 @@ def load_zone(name: str | None):
         raise ScheduleTimezoneError(f"unknown time zone {text!r} ({hint})") from None
 
 
+def local_zone_name() -> str:
+    """What the server's own zone is called: ``Europe/Oslo``, or ``UTC+01:00`` where the machine does not say its name."""
+    import os
+    from pathlib import Path
+
+    now = datetime.datetime.now().astimezone()
+    names = [os.environ.get("TZ", "").lstrip(":")]
+    try:
+        names.append(os.path.realpath("/etc/localtime").partition("zoneinfo/")[2])
+        names.append(Path("/etc/timezone").read_text(encoding="utf-8").strip())
+    except OSError:
+        pass
+    for name in names:
+        try:
+            tz = load_zone(name)
+        except ScheduleTimezoneError:
+            continue
+        # A name left over from before the clock was set otherwise is not the zone the times are in.
+        if tz is not None and now.astimezone(tz).utcoffset() == now.utcoffset():
+            return {"Etc/UTC": "UTC"}.get(name, name)
+    offset = now.strftime("%z")
+    return f"UTC{offset[:3]}:{offset[3:5]}"
+
+
 def zone_label(tz) -> str:
-    """How a zone is shown to users: its IANA key, or ``local``."""
+    """How a zone is shown to users: its IANA key, for the server's own as well."""
     if tz is None:
-        return "local"
+        return local_zone_name()
     return getattr(tz, "key", None) or str(tz)
 
 

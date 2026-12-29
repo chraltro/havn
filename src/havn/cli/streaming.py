@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from havn.clock import said
+from havn.clock import said, took
 from havn.textio import read_project_text
 
 import logging
@@ -90,7 +90,7 @@ def poll_once(
     console.print(
         f"  rows inserted: {result.rows_inserted}  "
         f"watermark: {result.new_watermark or '-'}  "
-        f"({result.duration_ms}ms)"
+        f"({took(result.duration_ms)})"
     )
 
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useActiveHint, useHintSettings } from "./HintSystem";
 import { PHONE_QUERY } from "./usePhone";
 
@@ -10,42 +10,64 @@ const isThere = (hint) => !!hint.target && !!document.querySelector(hint.target)
  * page. It lies on top of nothing, and is not there on a phone, whose page has
  * no line to spare. One without an action only explains its target, so it
  * stays away where that is not shown.
+ *
+ * Nothing moves under the hand of who is working: a tip comes when a page has just been opened, and goes when it is
+ * pressed away or the page is left.
  */
 export default function Hint({ onNavigate, page }) {
   const activeHint = useActiveHint();
-  const { setTips } = useHintSettings();
-  const [shown, setShown] = useState(false);
+  const { setTips, setWaiting, tips } = useHintSettings();
+  const [shown, setShown] = useState(null);
+  const used = useRef(false);
+  const id = activeHint?.id;
 
   useEffect(() => {
-    if (!activeHint || window.matchMedia?.(PHONE_QUERY)?.matches) return setShown(false);
-    const look = () => setShown(!!activeHint.action || isThere(activeHint));
+    used.current = false;
+    setShown(null);
+    const use = () => { used.current = true; };
+    window.addEventListener("pointerdown", use, true);
+    window.addEventListener("keydown", use, true);
+    return () => {
+      window.removeEventListener("pointerdown", use, true);
+      window.removeEventListener("keydown", use, true);
+    };
+  }, [page]);
+
+  useEffect(() => {
+    if (!activeHint) return undefined;
+    const look = () => {
+      const fits = !used.current && !window.matchMedia?.(PHONE_QUERY)?.matches && (!!activeHint.action || isThere(activeHint));
+      setWaiting(!fits);
+      if (fits) setShown(activeHint);
+    };
     look();
     // Once more when what it explains has been drawn.
     const soon = requestAnimationFrame(look);
-    return () => cancelAnimationFrame(soon);
-  }, [activeHint, page]);
+    return () => { cancelAnimationFrame(soon); setWaiting(false); };
+  }, [id, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!activeHint || !shown) return null;
+  if (!shown || !tips) return null;
 
+  const away = () => { shown.dismiss(); setShown(null); };
   const handleAction = () => {
-    if (activeHint.action?.navigate && onNavigate) {
-      onNavigate(activeHint.action.navigate);
+    if (shown.action?.navigate && onNavigate) {
+      onNavigate(shown.action.navigate);
     }
-    if (activeHint.action?.callback) {
-      activeHint.action.callback();
+    if (shown.action?.callback) {
+      shown.action.callback();
     }
-    activeHint.dismiss();
+    away();
   };
 
   return (
     <div role="status" style={styles.line}>
-      <p style={styles.text}><strong style={styles.lead}>Tip</strong> {activeHint.text}</p>
-      {activeHint.action?.label && (
+      <p style={styles.text}><strong style={styles.lead}>Tip</strong> {shown.text}</p>
+      {shown.action?.label && (
         <button onClick={handleAction} style={styles.primaryBtn}>
-          {activeHint.action.label}
+          {shown.action.label}
         </button>
       )}
-      <button onClick={() => activeHint.dismiss()} style={styles.dismissBtn}>Got it</button>
+      <button onClick={away} style={styles.dismissBtn}>Got it</button>
       <button onClick={() => setTips(false)} style={styles.dismissBtn} title="They can be turned on again under Settings, Experience">Turn off tips</button>
     </div>
   );

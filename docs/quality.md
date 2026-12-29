@@ -240,14 +240,15 @@ havn check --env test                           # another environment
 
 ## Alerts
 
-havn can send a message to Slack, to a webhook of your own, or to its log:
+havn can send a message to Slack, to a webhook of your own, by e-mail, or to its log:
 
 ```yaml
 # project.yml
 alerts:
-  channels: [slack]               # slack, webhook, log
+  channels: [slack, email]        # slack, webhook, email, log
   slack_webhook_url: ${SLACK_WEBHOOK_URL}
   webhook_url: https://alerts.example.com/havn
+  email_to: [data@example.com]    # through the mail server under reports.smtp
   on_success: false
   on_failure: true
   on_assertion_failure: true
@@ -257,6 +258,7 @@ Leave out `channels` to use every address you have set. havn sends an alert when
 
 - a job, a stream or `havn transform` ends, with failure or success as set above. Failed assertions count as failure
 - an assertion rejects a model in one of those runs, one alert for each model (`on_assertion_failure`, on unless you turn it off). An assertion with severity `warn` sends nothing, and neither does a build for a pull request, a branch or a deploy
+- a scheduled run has not started within a chosen time; see [Scheduler](scheduler.md#runs-that-did-not-start)
 - an anomaly is found
 - a stale model is found by `havn freshness --alert`
 - a build is much slower than before, or a live model has trouble; see [Performance](performance.md) and [Live Models](live-models.md)

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, app, console
@@ -17,7 +18,7 @@ from havn.clock import said
 @app.command()
 @through_server()
 def rewind(
-    action: Annotated[str, typer.Argument(help="Action: runs, snapshot, sample, gc")] = "runs",
+    action: Annotated[str, typer.Argument(help="Action: runs, snapshot, sample, gc [or the name of a table]")] = "runs",
     run_id: Annotated[Optional[str], typer.Option("--run", "-r", help="Run ID to inspect")] = None,
     model: Annotated[Optional[str], typer.Option("--model", "-m", help="Model name")] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", help="Number of results")] = 20,
@@ -26,6 +27,8 @@ def rewind(
 ) -> None:
     """Pipeline Rewind: browse snapshot history and inspect past runs.
 
+    With the name of a table (havn rewind gold.orders), the versions of it that are kept.
+
     Actions:
       runs       List recent pipeline runs with snapshot counts
       snapshot   View snapshot details for a run (--run required)
@@ -33,6 +36,7 @@ def rewind(
       gc         Run garbage collection on expired snapshots
     """
     from havn.engine.snapshots import (
+        get_all_snapshots,
         get_runs,
         get_snapshot_sample,
         get_snapshots_for_run,
@@ -152,9 +156,26 @@ def rewind(
         else:
             console.print("[dim]No expired snapshots to clean up.[/dim]")
 
+    elif "." in action:
+        kept = [s for s in get_all_snapshots(project_dir, limit=1_000_000) if s.model_name.lower() == action.lower()]
+        if not kept:
+            console.print(f"[yellow]No earlier versions of {escape(action)} are kept.[/yellow]")
+            console.print("One is kept at each build, for as long as rewind.retention in project.yml says.")
+            raise typer.Exit(1)
+        tbl = Table(title=f"Versions of {kept[0].model_name}")
+        tbl.add_column("Run", no_wrap=True)
+        tbl.add_column("Built")
+        tbl.add_column("Rows", justify="right")
+        tbl.add_column("Can be put back")
+        for s in kept[:limit]:
+            tbl.add_row(s.run_id[:8], said(s.created_at) or "-", f"{s.row_count:,}", "yes" if s.file_path else "no, only its size is kept")
+        console.print(tbl)
+        console.print(f"[dim]Look: havn rewind sample --run RUN --model {kept[0].model_name}[/dim]")
+        console.print(f"[dim]Put back: havn restore {kept[0].model_name} --run RUN[/dim]")
+
     else:
-        console.print(f"[red]Unknown action: {action}[/red]")
-        console.print("Available: runs, snapshot, sample, gc")
+        console.print(f"[red]Unknown action: {escape(action)}[/red]")
+        console.print("Available: runs, snapshot, sample, gc, or the name of a table (havn rewind gold.orders)")
         raise typer.Exit(1)
 
 

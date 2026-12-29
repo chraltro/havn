@@ -427,12 +427,13 @@ def failing_before_build(
     project_dir: str | Path,
     models: list[Any],
     conn: duckdb.DuckDBPyConnection | None = None,
+    ran: list[UnitTestResult] | None = None,
 ) -> dict[str, str]:
     """``{model: reason}`` for each of ``models`` that a unit test of its own fails for.
 
     A test that cannot run counts as failing, as it does for ``havn test``. A
     file so broken that it does not say which model it tests holds back
-    nothing, and is logged.
+    nothing, and is logged. ``ran`` is given what each test came to.
     """
     if not unit_tests_dir(project_dir).is_dir():
         return {}
@@ -446,11 +447,15 @@ def failing_before_build(
         name = by_name.get(getattr(problem, "model", None) or "")
         if name:
             reasons.setdefault(name, []).append(f"unit test cannot be read: tests/unit/{problem}")
+            if ran is not None:
+                ran.append(UnitTestResult(name="cannot be read", model=name, status="error", message=f"tests/unit/{problem}"))
         elif getattr(problem, "model", None) is None:
             logger.warning("Unit test file skipped: tests/unit/%s", problem)
     if chosen:
         catalog = catalog_from_connection(conn) if conn is not None else {}
         for r in run_unit_tests(project_dir, cases=chosen, catalog=catalog, keep=True).results:
+            if ran is not None:
+                ran.append(r)
             if r.status != "pass":
                 reasons.setdefault(by_name[r.model.lower()], []).append(f"unit test '{r.name}' failed: {r.message}")
     return {name: "; ".join(said) for name, said in reasons.items()}

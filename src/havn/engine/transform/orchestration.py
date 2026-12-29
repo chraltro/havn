@@ -294,6 +294,7 @@ def refused_models(
     project_dir: Path | None,
     *,
     unit_tests: bool | None = None,
+    ran: list | None = None,
 ) -> dict[str, tuple[str, str]]:
     """``{model: (status, reason)}`` for what must not be built in this run.
 
@@ -301,7 +302,7 @@ def refused_models(
     unit tests fail ("error"). Asked before anything is built, so the tables
     of a model with a failing test stay as they were, and callers hold back
     what is below it like any other failure. ``unit_tests`` None follows
-    ``quality.unit_tests_before_build``.
+    ``quality.unit_tests_before_build``, and ``ran`` is given the result of each test.
     """
     out = {
         name: ("policy_denied", f"policy_denied: {reason}")
@@ -320,7 +321,7 @@ def refused_models(
     if unit_tests:
         from havn.engine.unit_tests import failing_before_build
 
-        for name, reason in failing_before_build(project_dir, models, conn).items():
+        for name, reason in failing_before_build(project_dir, models, conn, ran).items():
             out.setdefault(name, ("error", reason))
     return out
 

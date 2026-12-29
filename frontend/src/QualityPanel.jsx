@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Waiting from "./Waiting";
 import { api } from './api';
 import { useCan } from './AuthContext';
@@ -34,7 +34,7 @@ function freshLabel(m) {
   return "FRESH";
 }
 
-export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = {}) {
+export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQuery, onOpenFile } = {}) {
   const pipeline = usePipeline();
   const canRun = useCan()('execute');
   const addOutput = addOutputProp || pipeline.addOutput;
@@ -162,7 +162,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = 
   const assertionRate = assertions.length > 0 && loadErrors.assertions === undefined ? Math.round((passedAssertions / assertions.length) * 100) : null;
   const passedContracts = contractHistory.filter(c => c.passed === true).length;
   const contractRate = contractHistory.length > 0 && loadErrors.history === undefined ? Math.round((passedContracts / contractHistory.length) * 100) : null;
-  const anomalyCount = anomalies.length;
+  const anomalyCount = anomalies.filter((a) => !a.settled_at).length;
 
   // Each tab shows the errors of the loads it depends on in place of its table.
   const tabLoads = {
@@ -339,6 +339,10 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = 
     }));
   };
 
+  // Each list is read from its top.
+  const scroller = useRef(null);
+  useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [tab]);
+
   return (
     <div style={s.container}>
       <div style={s.header}>
@@ -376,7 +380,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = 
           ))}
         </div>
       </div>
-      <div style={s.content}>
+      <div style={s.content} ref={scroller}>
         {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label={`Loading ${awaited.join(", ") || "quality data"}`} /></p> : (
           <>
             {tabFailures.map(([what, message]) => (
@@ -384,7 +388,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = 
             ))}
 
             {tab === 'All checks' && (
-              <AllChecks assertions={assertions} contracts={mergedContracts} watched={watched} anomalies={anomalies} freshness={freshness} onNavigate={onNavigate} styles={s}
+              <AllChecks assertions={assertions} contracts={mergedContracts} watched={watched} anomalies={anomalies} freshness={freshness} onNavigate={onNavigate} onQuery={onQuery} onOpenFile={onOpenFile} styles={s}
                 failures={[['fresh', loadErrors.freshness], ['assertion', loadErrors.assertions], ['contract', loadErrors.contracts ?? loadErrors.history], ['anomaly', loadErrors.anomalies]].filter(([, m]) => m !== undefined).map(([k]) => k)} />
             )}
 
@@ -815,6 +819,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = 
                       <SortTh label="Z-Score" sortKey="z_score" current={anomalySort.sortKey} dir={anomalySort.sortDir} onToggle={anomalySort.toggle} style={s.th} />
                       <th style={s.th}>Direction</th>
                       <SortTh label="Detected" sortKey="detected_at" current={anomalySort.sortKey} dir={anomalySort.sortDir} onToggle={anomalySort.toggle} style={s.th} />
+                      <SortTh label="Now" sortKey="settled_at" current={anomalySort.sortKey} dir={anomalySort.sortDir} onToggle={anomalySort.toggle} style={s.th} />
                     </tr></thead>
                     <tbody>
                       {filteredAnomalies.map((a, i) => {
@@ -849,10 +854,11 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate } = 
                                 </span>
                               </td>
                               <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{clockText(a.detected_at) || '–'}</td>
+                              <td style={{ ...s.td, whiteSpace: 'nowrap', color: a.settled_at ? 'var(--havn-green)' : 'var(--havn-yellow)' }}>{a.settled_at ? `Back to normal ${clockText(a.settled_at)}` : 'Still unusual'}</td>
                             </tr>
                             {isExpanded && (
                               <tr>
-                                <td colSpan={6} style={{ padding: '8px 12px', background: 'var(--havn-bg-tertiary)' }}>
+                                <td colSpan={7} style={{ padding: '8px 12px', background: 'var(--havn-bg-tertiary)' }}>
                                   <div style={{ fontSize: 12, color: 'var(--havn-text-secondary)', marginBottom: 6 }}>{a.message}</div>
                                   {histData ? (
                                     <AnomalySparkline data={histData} metric={a.metric} currentValue={a.current_value} meanValue={a.mean_value} stddevValue={a.stddev_value} />

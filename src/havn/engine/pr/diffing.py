@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
+from havn.engine.diff import _rows_to_dicts
+
 logger = logging.getLogger("havn.pr")
+
+#: The rows a build keeps to show what changed. They are values of the tables: see ``routes/pr.py:_build_shown_to``.
+SAMPLES = ("sample_added", "sample_removed", "sample_modified", "sample_before")
 
 
 # ---------------------------------------------------------------------------
@@ -79,6 +85,7 @@ def _diff_across_attached(
     main_conn: duckdb.DuckDBPyConnection,
     dag: list | None = None,
     attached_alias: str = "pr_db",
+    config: Any = None,
 ) -> dict[str, dict]:
     """Diff every user table in main vs the attached PR database.
 
@@ -90,7 +97,8 @@ def _diff_across_attached(
 
     Returns a mapping of ``schema.name`` to a diff record with status, row
     counts, added/removed counts, and schema column changes. System schemas
-    (``_havn``, ``information_schema``, ``main``) are skipped.
+    (``_havn``, ``information_schema``, ``main``) are skipped. A table whose rows
+    differ also has ``modified_rows`` and up to 20 rows of each kind in ``SAMPLES``.
     """
     results: dict[str, dict] = {}
 
@@ -114,7 +122,8 @@ def _diff_across_attached(
 
     main_set = {(s, n) for s, n in main_tables if s not in skip_schemas}
     pr_set = {(s, n) for s, n in pr_tables if s not in skip_schemas}
-    models = {m.full_name.lower() for m in dag or []}
+    by_name = {m.full_name.lower(): m for m in dag or []}
+    models = set(by_name)
     for database, found in ((main_db, main_set), (attached_alias, pr_set)):
         for s, n in main_conn.execute(
             "SELECT schema_name, view_name FROM duckdb_views() WHERE database_name = ? AND internal = false",
@@ -143,6 +152,7 @@ def _diff_across_attached(
                 "added_rows": pr_count,
                 "removed_rows": 0,
                 "schema_changes": [],
+                "sample_added": _short(_rows_to_dicts(main_conn, f'SELECT * FROM "{attached_alias}"."{schema}"."{name}"')),
             }
             continue
 
@@ -260,5 +270,35 @@ def _diff_across_attached(
             "removed_rows": removed,
             "schema_changes": schema_changes,
         }
+        if added or removed:
+            results[fqn].update(_rows_that_differ(main_conn, by_name.get(fqn.lower()), config, attached_alias, schema, name, common_cols))
 
     return results
+
+
+def _rows_that_differ(
+    conn: duckdb.DuckDBPyConnection, model: Any, config: Any, alias: str, schema: str, name: str, columns: list[str],
+) -> dict:
+    """What changed in a table and the first of the rows, paired by the model's key when it has one."""
+    from havn.engine.diff import diff_model, model_key
+
+    listed = ", ".join(f'"{c}"' for c in columns)
+    try:
+        found = diff_model(
+            conn, f'SELECT {listed} FROM "{alias}"."{schema}"."{name}"', schema, name,
+            primary_key=model_key(model, config) if model is not None else None)
+    except Exception as e:
+        logger.debug("The rows of %s.%s could not be compared: %s", schema, name, e)
+        return {}
+    if found.error:
+        return {}
+    return {
+        "added_rows": found.added, "removed_rows": found.removed, "modified_rows": found.modified,
+        "primary_key": found.primary_key, "changed_columns": found.changed_columns, "key_problem": found.key_problem,
+        **{key: _short(getattr(found, key)) for key in SAMPLES},
+    }
+
+
+def _short(rows: list[dict]) -> list[dict]:
+    """A build is kept, and a document in a column would be kept with each of its rows."""
+    return [{c: f"{v[:200]}…" if isinstance(v, str) and len(v) > 200 else v for c, v in row.items()} for row in rows]

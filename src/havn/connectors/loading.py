@@ -13,6 +13,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from havn.engine.secrets import redact
 _NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
             "UHUGEINT", "DECIMAL", "FLOAT", "DOUBLE")
 _INCOMING = "havn_incoming_rows"
+DATA_ENDINGS = {"csv": (".csv", ".tsv", ".txt"), "parquet": (".parquet", ".pq"), "json": (".json", ".jsonl", ".ndjson")}
 
 
 def quoted(name: str, quote: str = '"') -> str:
@@ -160,14 +162,48 @@ def write_rows(
     return rows
 
 
-def write_csv(db: Any, path: str, schema: str, table: str, **how: Any) -> int:
+def file_rows(db: Any, path: str, kind: str = "csv", *, text: tuple[str, ...] = (), types: Mapping[str, str] | None = None) -> str:
+    """The query for a file, or for all the files a pattern finds. Columns are matched by name.
+
+    ``types`` are used in place of what the file seems to hold: ``{"zip_code": "VARCHAR"}`` keeps its zeros.
+    """
+    types = dict(types or {})
+    if kind == "csv":
+        text += tuple(name for name, wanted in types.items() if wanted.upper() == "VARCHAR")
+        query = csv_rows(db, path, text=text, as_text=tuple(n for n, wanted in types.items() if wanted.upper() == "VARCHAR"))
+    else:
+        reader = {"parquet": "read_parquet({}, union_by_name=true)", "json": "read_json({}, auto_detect=true, union_by_name=true)"}[kind]
+        query = f"SELECT * FROM {reader.format(_text(path))}"
+    if not types:
+        return query
+    have = {name.lower(): name for name, *_ in db.execute(f"SELECT * FROM ({query}) LIMIT 0").description}
+    missing = [name for name in types if name.lower() not in have]
+    if missing:
+        raise ValueError(f"The file has no column {', '.join(missing)}. It has {', '.join(have.values())}")
+    casts = ", ".join(f"CAST({quoted(have[n.lower()])} AS {wanted}) AS {quoted(have[n.lower()])}" for n, wanted in types.items())
+    return f"SELECT * REPLACE ({casts}) FROM ({query})"
+
+
+def not_loaded(pattern: str, loaded: list[str]) -> None:
+    """Name the files a pattern finds that are in no table, since somebody may be waiting for them."""
+    folder, _, name = pattern.replace(os.sep, "/").rpartition("/")
+    ends = tuple(f"{end}{packed}" for ends in DATA_ENDINGS.values() for end in ends for packed in ("", ".gz", ".zst"))
+    new = sorted(f.name for f in Path(folder or "/").glob(name)
+                 if f.is_file() and f.name.lower().endswith(ends) and not f.name.startswith(".") and f.name not in loaded)
+    if new:
+        print(f"Not loaded: {', '.join(new)}. Make the connection again with the same name to choose them.")
+
+
+def write_csv(db: Any, path: str, schema: str, table: str, *, types: Mapping[str, str] | None = None, **how: Any) -> int:
     """:func:`write_rows` for a CSV file. Raises ValueError with what is wrong with the file.
 
     A column that is text in the table already stays text, since models may count on it.
     """
     text = tuple(name for name, kind in columns_of(db, schema, table).items() if kind == "VARCHAR")
     try:
-        return write_rows(db, csv_rows(db, path, text=text), schema, table, **how)
+        given = {name.lower() for name in types or ()}
+        query = file_rows(db, path, text=tuple(name for name in text if name.lower() not in given), types=types)
+        return write_rows(db, query, schema, table, **how)
     except engine_errors() as e:
         raise ValueError(csv_problem(e)) from e
 

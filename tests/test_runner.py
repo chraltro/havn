@@ -503,7 +503,7 @@ def test_orphaned_script_blocks_later_scripts(tmp_path, fast_timeouts, monkeypat
     monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     conn = _conn(tmp_path)
     (tmp_path / "export").mkdir()
-    (tmp_path / "export" / "a_blocking.py").write_text("import time\ntime.sleep(1.5)\n")
+    (tmp_path / "export" / "a_blocking.py").write_text("import threading\nthreading.Event().wait(1.5)\n")
     (tmp_path / "export" / "b_next.py").write_text("db.execute('CREATE TABLE ran AS SELECT 1')\n")
 
     results = run_scripts_in_dir(conn, tmp_path / "export", "export")
@@ -548,10 +548,10 @@ def test_notebook_step_has_a_timeout(tmp_path, fast_timeouts, monkeypatch):
 
 
 def test_notebook_step_runs_no_cell_after_timeout(tmp_path, fast_timeouts, monkeypatch):
-    """A code cell runs in the sandbox's own thread and cannot be killed;
-    once the step has timed out, no further cell may start."""
+    """A code cell runs in the sandbox's own thread. Once the step has timed
+    out its sleep ends, and no further cell may start."""
     monkeypatch.setattr(script_supervisor, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.2)
-    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.1)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 1)
     conn = _conn(tmp_path)
     nb = {"title": "slow", "cells": [
         {"id": "c1", "type": "code", "source": "import time\nfor _ in range(80):\n    time.sleep(0.01)"},
@@ -561,7 +561,7 @@ def test_notebook_step_runs_no_cell_after_timeout(tmp_path, fast_timeouts, monke
     path.write_text(json.dumps(nb))
     result = run_script(conn, path, "ingest", timeout=60, use_circuit_breaker=False)
     assert result["status"] == "error"
-    assert result["orphaned"] is True
+    assert result["orphaned"] is False
     deadline = time.perf_counter() + 5
     while runner_mod.orphaned_script(conn) and time.perf_counter() < deadline:
         time.sleep(0.05)
@@ -644,7 +644,7 @@ def test_orphan_check_comes_before_any_use_of_the_connection(tmp_path, fast_time
     touch it at all (ensure_meta_table, schedule=once lookup, resource SETs)."""
     monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     conn = _conn(tmp_path)
-    (tmp_path / "a.py").write_text("import time\ntime.sleep(1.5)\n")
+    (tmp_path / "a.py").write_text("import threading\nthreading.Event().wait(1.5)\n")
     (tmp_path / "b.py").write_text("# @havn: schedule=once\nprint('b')\n")
     assert run_script(conn, tmp_path / "a.py", "export", use_circuit_breaker=False)["orphaned"]
 
@@ -666,7 +666,7 @@ def test_orphan_does_not_hijack_process_output(tmp_path, fast_timeouts, monkeypa
     monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     conn = _conn(tmp_path)
     (tmp_path / "a.py").write_text(
-        "import time\nprint('from-script-early', flush=True)\ntime.sleep(1.2)\n"
+        "import threading\nprint('from-script-early', flush=True)\nthreading.Event().wait(1.2)\n"
         "print('from-script-late', flush=True)\n"
     )
     monkeypatch.setattr(script_supervisor, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.3)

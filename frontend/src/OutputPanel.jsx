@@ -1,7 +1,6 @@
 import { many } from "./plural";
 import React, { useEffect, useRef, useMemo } from "react";
 import { clickable } from "./a11y";
-import usePhone from "./usePhone";
 
 // Match file:line:col at start of message (lint output, e.g. "transform\silver\foo.sql:19:20 ...")
 const FILE_LINE_RE = /^([\w./\\-]+\.\w+):(\d+):(\d+)/;
@@ -134,7 +133,6 @@ const END_RE = /(?:Ingested|Built|Skipped|Failed) ([^\s]+)/;
 
 export default function OutputPanel({ output, onClear, height = 80, onOpenFile, running, progress, collapsed, onToggleCollapse }) {
   const endRef = useRef(null);
-  const phone = usePhone();
   const last = output[output.length - 1];
 
   useEffect(() => {
@@ -166,8 +164,8 @@ export default function OutputPanel({ output, onClear, height = 80, onOpenFile, 
         </button>
         <span style={styles.headerTitle}>Output</span>
         {running && <span style={styles.runningBadge} aria-live="polite">{pctText || "running"}</span>}
-        {phone && collapsed && last ? (
-          <span className="havn-output-last" style={{ color: (typeStyles[last.type] || typeStyles.info).color }}>{last.message}</span>
+        {collapsed && last ? (
+          <span className="havn-output-last" title={last.message} style={{ ...styles.last, color: (typeStyles[last.type] || typeStyles.info).color }}>{last.message}</span>
         ) : (
           <span style={styles.count}>{output.length > 0 ? many(output.length, "entry") : ""}</span>
         )}
@@ -226,6 +224,7 @@ const styles = {
   header: { display: "flex", alignItems: "center", gap: "8px", padding: "4px 12px", fontSize: "12px", fontWeight: "600", color: "var(--havn-text-secondary)", borderBottom: "1px solid var(--havn-border)" },
   headerTitle: { fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" },
   count: { fontSize: "10px", color: "var(--havn-text-dim)", flex: 1 },
+  last: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 400, fontSize: "11.5px" },
   clearBtn: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px" },
   collapseBtn: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "9px", padding: "0 2px", lineHeight: 1 },
   log: { flex: 1, overflow: "auto", padding: "4px 12px", fontFamily: "var(--havn-font-mono)", fontSize: "12px", lineHeight: "1.7" },

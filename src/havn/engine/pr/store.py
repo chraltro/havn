@@ -172,9 +172,11 @@ def _now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
-def _save_pr(project_dir: Path, pr: PullRequest) -> None:
+def _save_pr(project_dir: Path, pr: PullRequest, *, again: bool = False) -> None:
+    """Write the record. ``again`` is one that was saved already and is to be the same to the letter."""
     _pr_dir(project_dir).mkdir(parents=True, exist_ok=True)
-    pr.updated_at = _now_iso()
+    if not again:
+        pr.updated_at = _now_iso()
     _pr_path(project_dir, pr.id).write_text(json.dumps(pr.to_dict(), indent=2), encoding="utf-8")
 
 

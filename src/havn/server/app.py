@@ -184,7 +184,7 @@ def _config_unreadable(request: Request, e: ProjectConfigError) -> Response:
 def _no_such_pr(request: Request, e: InvalidPrId) -> Response:
     from starlette.responses import JSONResponse
 
-    return JSONResponse(status_code=404, content={"detail": "PR not found"})
+    return JSONResponse(status_code=404, content={"detail": "There is no such pull request"})
 
 
 @app.exception_handler(OSError)

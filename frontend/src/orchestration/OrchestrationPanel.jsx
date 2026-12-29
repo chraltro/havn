@@ -13,7 +13,7 @@ import { JobResultsTab } from "./JobResultsTab";
  * {'\uXXXX'} expressions. We use literal chars throughout.
  * ================================================================= */
 
-export default function OrchestrationPanel({ showConfirm }) {
+export default function OrchestrationPanel({ showConfirm, onOpenFile }) {
   const [subTab, setSubTab] = useState("plan-jobs");
   return (
     <div style={s.container}>
@@ -22,7 +22,7 @@ export default function OrchestrationPanel({ showConfirm }) {
           {[
             { id: "plan-jobs", label: "Plan Jobs" },
             { id: "job-results", label: "Job Results" },
-            { id: "starts", label: "Starts by itself" },
+            { id: "starts", label: "Schedules" },
           ].map((t) => (
             <button
               key={t.id}
@@ -37,7 +37,7 @@ export default function OrchestrationPanel({ showConfirm }) {
           ))}
         </div>
       </div>
-      {subTab === "plan-jobs" && <PlanJobsTab onSwitchToResults={() => setSubTab("job-results")} showConfirm={showConfirm} />}
+      {subTab === "plan-jobs" && <PlanJobsTab onOpenFile={onOpenFile} onSwitchToResults={() => setSubTab("job-results")} showConfirm={showConfirm} />}
       {subTab === "starts" && <div style={{ padding: 16 }}><StartsList /></div>}
       {subTab === "job-results" && <JobResultsTab showConfirm={showConfirm} />}
     </div>

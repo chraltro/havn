@@ -349,7 +349,7 @@ def _run_contracts_thread(project_dir):
         conn = cursor_for(_get_shared_conn())
         contracts_dir = project_dir / "contracts"
         try:
-            results = run_contracts(conn, contracts_dir)
+            results = run_contracts(conn, contracts_dir, alert_config=_get_config().alerts)
         finally:
             conn.close()
 
@@ -1265,19 +1265,33 @@ def get_everything_that_starts(request: Request, conn: DbConnReadOnlyOptional) -
     user = _require_permission(request, "read")
     from havn.engine.auth import has_permission
     from havn.engine.schedule_cover import standing_still
+
+    found = all_starts(conn, reports=has_permission(user["role"], "write"))
+    found.pop("last_runs")
+    return {**found, "standing_still": standing_still(_get_project_dir(), _get_config(), conn)}
+
+
+def all_starts(conn, *, reports: bool, always_next: bool = False) -> dict:
+    """``everything_that_starts`` for the code this server's scheduler runs, with what only the server knows."""
     from havn.engine.starts import everything_that_starts
     from havn.server import nightly_backup
     from havn.server.routes import live
 
+    from havn.server.deps import code_that_starts
+    from havn.server.routes.branch import what_starts
+
     runner = live._runner
+    runs = what_starts()
+    code = code_that_starts() if runs["branch"] else None
     found = everything_that_starts(
-        _get_project_dir(), _get_config(), conn,
-        reports=has_permission(user["role"], "write"),
+        code.path if code else _get_project_dir(), code.config() if code else _get_config(), conn,
+        reports=reports,
         backup=nightly_backup.status(),
         live=sorted(m.full_name for m in live._models() if m.live),
         live_running=runner is not None and runner.running,
+        always_next=always_next,
     )
-    return {**found, "standing_still": standing_still(_get_project_dir(), _get_config(), conn)}
+    return {**found, "runs": runs}
 
 
 @router.get("/api/scheduler/history")

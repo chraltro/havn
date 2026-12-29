@@ -41,6 +41,7 @@ from typing import Any, Iterator
 import duckdb
 
 from havn.engine.client_gone import gone, stopped_when_gone
+from havn.engine.query_governor import STOPPED, TOO_LONG
 from havn.engine.utils import serialize_value
 
 logger = logging.getLogger("havn.engine.governed_query")
@@ -380,6 +381,38 @@ def read_only_execution(conn: duckdb.DuckDBPyConnection) -> Iterator[None]:
                 pass
 
 
+@contextmanager
+def watched(conn: duckdb.DuckDBPyConnection, username: str | None, timeout_s: float, label: str) -> Iterator[None]:
+    """Run what is inside as a query: listed with what runs now, and stopped by Stop, by its time limit, or when whoever asked has left."""
+    from havn.engine.resource_manager import current_task, get_resource_manager
+
+    manager = get_resource_manager()
+    late = threading.Event()
+
+    def too_long() -> None:
+        late.set()
+        conn.interrupt()
+
+    timer = threading.Timer(timeout_s, too_long)
+    timer.daemon = True
+    task = None
+    try:
+        with manager.acquire_sync("query", label, conn=conn), stopped_when_gone(conn):
+            task = current_task()
+            if task is not None:
+                task.by = task.by or username
+                manager.register_cancel(task.task_id, conn.interrupt)
+            timer.start()
+            yield
+    except duckdb.InterruptException as e:
+        if late.is_set():
+            raise GovernedQueryError(TOO_LONG, f"Query exceeded {timeout_s}s timeout. Try adding filters or a LIMIT clause.") from e
+        by = task.stopped_by if task is not None else None
+        raise GovernedQueryError(STOPPED, "Query was cancelled" if gone() or not by else f"The query was stopped by {by}") from e
+    finally:
+        timer.cancel()
+
+
 def run_governed_query(
     conn: duckdb.DuckDBPyConnection,
     sql: str,
@@ -402,7 +435,7 @@ def run_governed_query(
     havn's own change to the query once it has passed every check.
 
     Raises :class:`GovernedQueryError`: 400 for invalid or failing SQL,
-    403 for masked-column access, 408 on timeout.
+    403 for masked-column access, ``STOPPED`` and ``TOO_LONG`` (engine/query_governor.py).
     """
     from havn.engine.query_governor import get_timeout_for_role
     from havn.engine.resource_manager import current_task, get_resource_manager
@@ -462,7 +495,7 @@ def run_governed_query(
                     # Again until it stops: an interrupt sent before the query had begun does nothing.
                     conn.interrupt()
             if gone():
-                raise GovernedQueryError(408, "Query was cancelled")
+                raise GovernedQueryError(STOPPED, "Query was cancelled")
             if thread.is_alive():
                 try:
                     conn.interrupt()
@@ -471,14 +504,14 @@ def run_governed_query(
                 # The caller closes this cursor next, which DuckDB refuses while the query is still stopping.
                 thread.join(timeout=5)
                 raise GovernedQueryError(
-                    408,
+                    TOO_LONG,
                     f"Query exceeded {query_timeout}s timeout. "
                     f"Try adding filters or a LIMIT clause.",
                 )
     except GovernedQueryError:
         raise
     except duckdb.InterruptException as e:
-        raise GovernedQueryError(408, f"Query was cancelled: {e}") from e
+        raise GovernedQueryError(STOPPED, f"Query was cancelled: {e}") from e
     duration_ms = int((time.monotonic() - t_start) * 1000)
 
     if errors:
@@ -489,7 +522,7 @@ def run_governed_query(
             raise err
         if isinstance(err, duckdb.InterruptException):
             by = task.stopped_by if task is not None else None
-            raise GovernedQueryError(408, "The query was stopped" + (f" by {by}" if by else "")) from err
+            raise GovernedQueryError(STOPPED, "The query was stopped" + (f" by {by}" if by else "")) from err
         raise GovernedQueryError(
             400, _own_words(_unwrap_error_context(str(err), wrapped, prepared.sql), prepared),
         ) from err
@@ -551,7 +584,7 @@ class GovernedCursor:
 
     def _too_long(self) -> GovernedQueryError:
         return GovernedQueryError(
-            408, f"Query exceeded {self._timeout_s}s timeout. Try adding filters or a LIMIT clause.")
+            TOO_LONG, f"Query exceeded {self._timeout_s}s timeout. Try adding filters or a LIMIT clause.")
 
     def _guarded(self, call):
         """Run one call into DuckDB under the timeout.
@@ -571,7 +604,7 @@ class GovernedCursor:
         except duckdb.InterruptException as e:
             if self._timed_out:
                 raise self._too_long() from e
-            raise GovernedQueryError(408, "Query was cancelled") from e
+            raise GovernedQueryError(STOPPED, "Query was cancelled") from e
         except duckdb.Error as e:
             raise GovernedQueryError(400, _own_words(str(e), self._prepared)) from e
         finally:

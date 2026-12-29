@@ -53,12 +53,12 @@ def test_every_change_of_access_is_in_the_log(client):
         ("kari", "user_create", "kari", "role=admin (the first user)"),
         ("kari", "user_create", "lise", "role=editor simple_only=true"),
         ("kari", "user_update", "lise", "role=viewer (was editor)"),
-        ("kari", "masking_policy_create", "gold.people.email", "method=hash"),
+        ("kari", "masking_policy_create", "gold.people.email", "method=hash, exempt: admin"),
         ("kari", "masking_policy_update", "gold.people.email", "method=redact (was hash), updated fields: method"),
         ("kari", "masking_policy_delete", "gold.people.email", "policy deleted, was redact"),
         ("kari", "row_policy_create", "gold.people", "filter=region = 'north'"),
         ("kari", "row_policy_delete", "gold.people", "row policy deleted, was filter=region = 'north'"),
-        ("kari", "masking_policy_create", "gold.people.email", "method=hash"),
+        ("kari", "masking_policy_create", "gold.people.email", "method=hash, exempt: admin"),
         ("kari", "user_delete", "lise", "was viewer"),
     ]
     assert made["password"] not in client.get("/api/audit?limit=1000").text

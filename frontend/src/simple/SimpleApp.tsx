@@ -9,6 +9,7 @@ import Heading from "./parts/Heading";
 import Link from "./parts/Link";
 import MeMenu from "./parts/MeMenu";
 import Notice from "./parts/Notice";
+import WentBack from "./parts/WentBack";
 import Answer from "./pages/Answer";
 import Connect from "./pages/Connect";
 import Links from "./pages/Links";
@@ -150,6 +151,7 @@ function Shell({ off }: { off: boolean }) {
           <button type="button" className="sv-textlink" onClick={endViewAs}>{t("as.end")}</button>
         </div>
       )}
+      {!off && <WentBack />}
       <header className="sv-top">
         <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
           havn

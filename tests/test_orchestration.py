@@ -254,7 +254,7 @@ def test_discover_jobs_reads_targets_list(project):
 
 
 def test_save_job_with_targets_list(project):
-    """save_job should persist targets and mirror to target for BC readers."""
+    """The list is written, and not its first entry once more."""
     path = save_job(project, {
         "name": "multi-save",
         "targets": ["bronze.orders", "silver.orders"],
@@ -262,7 +262,7 @@ def test_save_job_with_targets_list(project):
     import yaml as _yaml
     data = _yaml.safe_load(path.read_text())
     assert data["targets"] == ["bronze.orders", "silver.orders"]
-    assert data["target"] == "bronze.orders"
+    assert "target" not in data
 
 
 # --- Multi-schedule + tags ---
@@ -293,7 +293,7 @@ def test_save_job_persists_schedules(project):
     import yaml as _yaml
     data = _yaml.safe_load(path.read_text())
     assert data["schedules"] == ["0 6 * * *", "0 18 * * *"]
-    assert data["cron"] == "0 6 * * *"
+    assert "cron" not in data
 
 
 def test_save_job_rejects_invalid_schedule(project):
@@ -1107,3 +1107,38 @@ def test_a_second_file_with_the_same_job_name_is_reported(project):
     assert [j.target for j in twins] == ["gold.a"]
     assert [(f.name, reason) for f, reason in problems] == [
         ("x_two.yml", "the job name 'twin' is taken by orchestration/x_one.yml")]
+
+
+def test_a_job_file_says_each_thing_once_and_nothing_empty(project):
+    """A file somebody approves in a review has what was chosen, and no more."""
+    path = save_job(project, {"name": "quiet", "targets": ["bronze.orders"], "schedules": ["0 6 * * *"], "resolve": "none", "tags": [],
+                              "notify": [], "description": "", "enabled": True, "retry_delay": 10, "timeout_minutes": 60})
+    assert path.read_text() == "name: quiet\ntargets:\n- bronze.orders\nschedules:\n- 0 6 * * *\nresolve: none\n"
+
+
+def test_what_a_file_says_already_stays_in_it(project):
+    path = project / "orchestration" / "own.yml"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("name: own\ntarget: bronze.orders\ntimeout_minutes: 60  # as agreed\ncron: 0 6 * * *\nschedules: [0 7 * * *]\n")
+    save_job(project, {"name": "own", "targets": ["bronze.orders"], "timeout_minutes": 60, "schedules": ["0 7 * * *"]})
+    text = path.read_text()
+    assert "# as agreed" in text and "cron" not in text and "target:" not in text
+    assert _find_job(project, "own").schedules == ["0 7 * * *"]
+
+
+def test_the_unit_tests_are_a_step_of_the_run(project, conn):
+    from havn.engine.transform import build_dag, discover_models
+
+    tests = project / "tests" / "unit"
+    tests.mkdir(parents=True)
+    (tests / "orders.yml").write_text(
+        "model: bronze.orders\ntests:\n- name: counts\n  given:\n    landing.raw_orders:\n      rows:\n      - {id: 1}\n  expect:\n  - {id: 1}\n")
+    path = save_job(project, {"name": "tested", "targets": ["bronze.orders"], "resolve": "none"})
+    job = _find_job(project, path.stem)
+    plan = resolve_execution_plan("bronze.orders", build_dag(discover_models(project / "transform")), project, conn=conn)
+    result = execute_job(job, plan, conn, project)
+    first = result.step_details[0]
+    assert (first["step"], first["type"], first["target"]) == (0, "test", "unit tests")
+    assert "bronze.orders: counts" in first["log_output"]
+    # It counts in no total: a test that fails holds its model back.
+    assert result.steps_total == len(plan.steps) == result.steps_completed

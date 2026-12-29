@@ -11,6 +11,12 @@ from havn.cli import app
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _not_a_service(monkeypatch):
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    monkeypatch.setattr("os.getppid", lambda: 4321)
+
+
 def _project(tmp_path, extra_yaml: str = ""):
     (tmp_path / "project.yml").write_text(
         "name: t\ndatabase:\n  path: warehouse.duckdb\n" + extra_yaml, encoding="utf-8"
@@ -53,18 +59,21 @@ def test_schedule_starts_for_a_project_with_only_scheduled_jobs(tmp_path, fake_s
         'name: nightly\ntargets:\n  - bronze.*\nschedules:\n  - "0 6 * * *"\n', encoding="utf-8"
     )
 
-    result = runner.invoke(app, ["schedule", "--project", str(project)])
+    looked = runner.invoke(app, ["schedule", "--project", str(project)])
+    assert looked.exit_code == 0, looked.output
+    assert "nightly" in looked.output and "0 6 * * *" in looked.output
+    assert "No scheduler is running" in looked.output
+    assert fake_scheduler.started == []
 
+    result = runner.invoke(app, ["schedule", "start", "--project", str(project)])
     assert result.exit_code == 0, result.output
-    assert "nightly" in result.output
-    assert "0 6 * * *" in result.output
     assert fake_scheduler.started == [project]
 
 
 def test_schedule_does_not_start_with_nothing_scheduled(tmp_path, fake_scheduler):
     project = _project(tmp_path)
 
-    result = runner.invoke(app, ["schedule", "--project", str(project)])
+    result = runner.invoke(app, ["schedule", "start", "--project", str(project)])
 
     assert result.exit_code == 0, result.output
     assert "No scheduled streams or jobs" in result.output
@@ -79,9 +88,59 @@ def test_schedule_ignores_a_disabled_job(tmp_path, fake_scheduler):
         encoding="utf-8",
     )
 
-    result = runner.invoke(app, ["schedule", "--project", str(project)])
+    result = runner.invoke(app, ["schedule", "start", "--project", str(project)])
 
     assert result.exit_code == 0, result.output
+    assert fake_scheduler.started == []
+
+
+def test_streams_and_jobs_stand_in_one_list_with_one_zone(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setenv("TZ", "Europe/Oslo")
+    time.tzset()
+    project = _project(tmp_path, 'streams:\n  sync-x:\n    schedule: "30 5 * * *"\n    steps:\n      - ingest: [x]\n')
+    (project / "orchestration").mkdir()
+    (project / "orchestration" / "nightly.yml").write_text(
+        'name: nightly\ntimezone: Europe/Oslo\ntargets:\n  - bronze.*\nschedules:\n  - "15 5 * * *"\n', encoding="utf-8")
+    try:
+        for words in (["schedule"], ["jobs"], ["jobs", "list"]):
+            r = runner.invoke(app, [*words, "--project", str(project)])
+            assert r.exit_code == 0, r.output
+            lines = [line for line in r.output.splitlines() if "sync-x" in line or "nightly" in line]
+            assert len(lines) == 2 and "Europe/Oslo" in r.output and " local" not in r.output, r.output
+            assert any("05:30" in line for line in lines) and any("05:15" in line for line in lines)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    r = runner.invoke(app, ["jobs", "run", "sync-x", "--project", str(project)])
+    assert r.exit_code == 1 and "havn stream sync-x" in r.output
+
+
+def test_a_service_that_runs_the_old_command_still_starts_it(tmp_path, fake_scheduler, monkeypatch):
+    import havn.cli.through_server as through
+
+    project = _project(tmp_path, 'streams:\n  sync-x:\n    schedule: "30 5 * * *"\n    steps:\n      - ingest: [x]\n')
+    r = runner.invoke(app, ["schedule", "--project", str(project)])
+    assert r.exit_code == 0 and fake_scheduler.started == []
+
+    monkeypatch.setenv("INVOCATION_ID", "4f1c")
+    r = runner.invoke(app, ["schedule", "--project", str(project)])
+    assert r.exit_code == 0 and "havn schedule start" in r.output, r.output
+    assert len(fake_scheduler.started) == 1
+
+    monkeypatch.setattr(through, "_served", lambda params: project)
+    runner.invoke(app, ["schedule", "--project", str(project)])
+    assert len(fake_scheduler.started) == 1
+
+
+def test_a_scheduler_is_not_started_beside_a_server(tmp_path, fake_scheduler, monkeypatch):
+    import havn.cli.through_server as through
+
+    project = _project(tmp_path)
+    monkeypatch.setattr(through, "_served", lambda params: project)
+    r = runner.invoke(app, ["schedule", "start", "--project", str(project)])
+    assert r.exit_code == 1 and "havn serve --schedule" in r.output
     assert fake_scheduler.started == []
 
 

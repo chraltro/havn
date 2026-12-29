@@ -157,7 +157,10 @@ class NightlyBackup(threading.Thread):
             self._tried = self._clock()
             problem = room_problem(project_dir, db_path)
             if problem is None:
-                entry = take(note="nightly", nightly=True)
+                # Which night it stands in for, when the server was not running then.
+                night, _ = nights(_get_config().backup.at, self._clock())
+                late = self._clock() - night > RETRY
+                entry = take(note=f"nightly, for {night:%Y-%m-%d %H:%M}" if late else "nightly", nightly=True)
                 logger.info("Nightly backup: %s", entry["filename"])
                 prune_nightly(project_dir, db_path, _get_config().backup.keep)
         except (BackupError, OSError) as e:

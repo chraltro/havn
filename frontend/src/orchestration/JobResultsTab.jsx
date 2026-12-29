@@ -154,9 +154,14 @@ export function JobResultsTab({ showConfirm }) {
                       ({run.steps_failed} failed)
                     </span>
                   )}
-                  {run.steps_skipped > 0 && (
+                  {run.held > 0 && (
+                    <span style={{ color: "var(--havn-yellow)", fontWeight: 600, marginLeft: 6, fontSize: 11 }} title="Somebody holds the table, so it was not built. Open the run to see who.">
+                      {run.held} held
+                    </span>
+                  )}
+                  {run.steps_skipped > (run.held || 0) && (
                     <span style={{ color: "var(--havn-text-dim)", marginLeft: 6, fontSize: 11 }}>
-                      ({run.steps_skipped} skipped)
+                      ({run.steps_skipped - (run.held || 0)} skipped)
                     </span>
                   )}
                 </td>

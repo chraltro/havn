@@ -30,6 +30,8 @@ from typing import Callable
 
 import duckdb
 
+from havn.engine.script_waits import end_programs
+
 from .rewrite import GovernanceError
 from .statements import GovernedSession
 from .viewer import Viewer
@@ -338,8 +340,9 @@ class GovernedProcess:
         timeout: float,
         idle_timeout: float = 0,
         on_poll: Callable[[], None] | None = None,
+        cancel: threading.Event | None = None,
     ) -> dict:
-        """Send one command and answer the child's requests until it is done."""
+        """Send one command and answer the child's requests until it is done, or until ``cancel`` is set."""
         assert self.wire is not None
         self.wire.send(header)
         start = time.monotonic()
@@ -357,13 +360,29 @@ class GovernedProcess:
         watchdog = threading.Timer(timeout, _expire)
         watchdog.daemon = True
         watchdog.start()
+        ended = threading.Event()
+
+        def _stop_when_asked() -> None:
+            while not ended.wait(_POLL):
+                if cancel.is_set():
+                    self.session.interrupt()
+                    if self.proc is not None and self.proc.poll() is None:
+                        end_programs({self.proc.pid})
+                    self.kill()
+                    return
+
+        if cancel is not None:
+            threading.Thread(target=_stop_when_asked, daemon=True, name=f"havn-governed-stop:{self.name}").start()
         try:
             return self._serve(start, timeout, idle_timeout, on_poll, expired, last_activity, last_token)
         except (GovernedPythonError, EOFError, OSError):
             if expired.is_set():
                 raise GovernedTimeout("timeout") from None
+            if cancel is not None and cancel.is_set():
+                raise GovernedTimeout("cancelled") from None
             raise
         finally:
+            ended.set()
             watchdog.cancel()
 
     def _serve(self, start, timeout, idle_timeout, on_poll, expired, last_activity, last_token) -> dict:
@@ -508,6 +527,7 @@ def run_governed_script(
     out_dir: Path | None = None,
     preview: bool | None = None,
     scratch: Path | None = None,
+    cancel: threading.Event | None = None,
 ) -> ScriptOutcome:
     """Run a .py script in a governed child process for ``viewer``.
 
@@ -536,7 +556,7 @@ def run_governed_script(
                  **({"preview": bool(preview), "company": _company(project_dir)} if preview is not None else {}),
                  **({"scratch": str(scratch), "project": str(project_dir or script_path.parent)}
                     if scratch is not None else {})},
-                timeout=timeout, idle_timeout=idle_timeout,
+                timeout=timeout, idle_timeout=idle_timeout, cancel=cancel,
             )
         except GovernedTimeout as t:
             process.kill()

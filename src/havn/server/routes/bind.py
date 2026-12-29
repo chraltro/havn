@@ -23,6 +23,7 @@ the author's formatting instead of a sqlglot round trip.
 from __future__ import annotations
 
 import logging
+import re
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -91,6 +92,28 @@ def _known_tables(project_models) -> set[str]:
     except Exception:
         logger.debug("Could not list sources for the bind request")
     return names
+
+
+_NOT_IN = re.compile(r"Column '([^']+)' not found")
+
+
+def _said_once(rows: list[tuple]) -> list[tuple]:
+    """One error for a column that is not there: the words of the check of names, where the binder found it.
+
+    Both find it, and the first knows no line, so it marked line 1.
+    """
+    out = list(rows)
+    for named in rows:
+        wrong = _NOT_IN.match(named[1]) if named[6] == "validate" and named[2] is None else None
+        if wrong is None:
+            continue
+        name = wrong.group(1).lower()
+        i = next((i for i, r in enumerate(out) if r[6] == "bind" and r[0] == "error" and r[2] is not None
+                  and f'"{name}"' in r[1].lower()), None)
+        if i is not None:
+            out[i] = (*named[:2], *out[i][2:])
+            out.remove(named)
+    return out
 
 
 def _errors_payload(items) -> list[dict]:
@@ -237,7 +260,7 @@ def bind_endpoint(request: Request, req: BindRequest) -> dict:
             if described:
                 upstream[key] = [{"name": n, "type": t} for n, t in described]
 
-    errors = _errors_payload(rows)
+    errors = _errors_payload(_said_once(rows))
     return {
         # A pathless scratch buffer has no model identity to report.
         "model": buffer_model.full_name if req.path else None,

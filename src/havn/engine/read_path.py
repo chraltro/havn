@@ -23,7 +23,7 @@ from typing import Any
 import duckdb
 
 from havn.engine.masking_rewriter import MaskedColumnAccessError
-from havn.engine.query_governor import QueryTimeoutError
+from havn.engine.query_governor import STOPPED, TOO_LONG, QueryTimeoutError
 from havn.engine.sql_safety import ReadOnlyQueryError
 
 logger = logging.getLogger("havn.engine.read_path")
@@ -133,7 +133,7 @@ def run_read_query(
         cause = e.__cause__
         if isinstance(cause, (ReadOnlyQueryError, MaskedColumnAccessError)):
             raise cause from None
-        if e.status_code == 408:
+        if e.status_code in (STOPPED, TOO_LONG):
             raise QueryTimeoutError(str(e)) from None
         if e.status_code == 403:
             raise MaskedColumnAccessError(str(e)) from None

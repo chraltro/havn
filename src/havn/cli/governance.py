@@ -47,7 +47,7 @@ def pii(
     finally:
         conn.close()
     table = Table(title="Classified columns")
-    for col in ("Relation", "Column", "Source", "From", "Masking"):
+    for col in ("Column", "Masking", "Source", "From"):
         table.add_column(col)
     rows = 0
     for entry in report["classifications"]:
@@ -56,7 +56,7 @@ def pii(
         for c in entry["columns"]:
             rows += 1
             masking = c.get("method") or "[red]none[/red]"
-            table.add_row(entry["relation"], c["column"], c["source"], ", ".join(c.get("from") or []), masking)
+            table.add_row(f"{entry['relation']}.{c['column']}", masking, c["source"], ", ".join(c.get("from") or []))
     if rows:
         console.print(table)
     else:

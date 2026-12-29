@@ -4,6 +4,7 @@ import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
 import { useTypedText } from "./editor/useTypedText";
 import { api } from "./api";
+import { mayBuildHere } from "./sharedBuild";
 import { useCan } from "./AuthContext";
 import { styles } from "./shell/styles";
 import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
@@ -73,6 +74,7 @@ export default function ModelNotebookView({ modelName, onClose, onSaved, showCon
     // the build only the sample data is refreshed, so the source is never
     // reloaded over something typed meanwhile.
     if (dirty && !(await handleSave())) return;
+    if (!(await mayBuildHere())) return;
     try {
       await api.runTransform([modelName], false);
       setData(await api.getModelNotebookView(modelName));

@@ -57,7 +57,7 @@ export const st = {
   historyWrapper: { position: "relative" },
   historyBtn: { background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text-secondary)", cursor: "pointer", padding: "5px 10px", fontSize: "12px", fontWeight: 500, display: "flex", alignItems: "center", gap: "4px", whiteSpace: "nowrap" },
   historyCount: { fontSize: "10px", background: "var(--havn-bg-tertiary)", padding: "0 5px", borderRadius: "8px", color: "var(--havn-text-dim)", fontWeight: 500 },
-  historyDropdown: { position: "absolute", top: "100%", right: 0, marginTop: "4px", background: "var(--havn-bg-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)", zIndex: 100, width: "400px", maxHeight: "300px", overflow: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.3)" },
+  historyDropdown: { position: "absolute", top: "100%", right: 0, marginTop: "4px", background: "var(--havn-bg-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)", zIndex: 100, width: "520px", maxWidth: "calc(100vw - 32px)", maxHeight: "300px", overflow: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.3)" },
   historyHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 12px", fontSize: "11px", fontWeight: 600, color: "var(--havn-text-secondary)", borderBottom: "1px solid var(--havn-border)" },
   historyClear: { background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "10px", fontWeight: 500, padding: "0 2px", textDecoration: "underline" },
   historyFailed: { fontSize: "10px", color: "var(--havn-red)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
@@ -68,7 +68,7 @@ export const st = {
   historyEmpty: { padding: "16px", color: "var(--havn-text-dim)", fontSize: "12px", textAlign: "center" },
   historyItem: { display: "block", width: "100%", padding: "6px 12px", background: "none", border: "none", borderBottom: "1px solid var(--havn-border)", color: "var(--havn-text)", cursor: "pointer", textAlign: "left", fontSize: "12px" },
   historySQL: { fontFamily: "var(--havn-font-mono)", fontSize: "11px", color: "var(--havn-text)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  historyMeta: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginTop: "2px" },
+  historyMeta: { display: "flex", alignItems: "center", gap: "8px", marginTop: "2px" },
   historyParams: { fontFamily: "var(--havn-font-mono)", fontSize: "10px", color: "var(--havn-accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   historyTime: { fontSize: "10px", color: "var(--havn-text-dim)", flexShrink: 0, marginLeft: "auto" },
 

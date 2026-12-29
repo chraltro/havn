@@ -71,12 +71,12 @@ class SchedulerConfigError(ValueError):
 
 
 def _run_stream_task(project_dir_str: str, stream_name: str, trigger: str = "scheduled",
-                     config=None) -> dict:
+                     config=None, home: Path | None = None) -> dict:
     """Run one stream through the shared stream runner; return its result dict.
 
     ``config`` is the project config the scheduler resolved (its host's
     environment and branch warehouse); None loads project.yml as is.
-    Never raises for a failing stream: the result's ``status`` is
+    ``home`` is the project when the code is the main branch beside it. Never raises for a failing stream: the result's ``status`` is
     ``"success"`` or ``"error"``.
     """
     from havn.config import load_project
@@ -86,19 +86,19 @@ def _run_stream_task(project_dir_str: str, stream_name: str, trigger: str = "sch
     if config is None:
         config = load_project(project_dir)
     try:
-        result = run_stream(config, project_dir, stream_name, trigger=trigger)
+        result = run_stream(config, project_dir, stream_name, trigger=trigger, home=home)
     except StreamNotFound:
         return {"stream": stream_name, "status": "error", "error": f"Stream '{stream_name}' not found"}
     return result.to_dict()
 
 
 def _run_job_task(project_dir_str: str, job_name: str, trigger: str = "scheduled",
-                  config=None) -> dict:
+                  config=None, home: Path | None = None) -> dict:
     """Run one orchestration job as a scheduled run; return ``{status, error}``.
 
     ``status`` is the job's own (``success``, ``failure``, ``timeout``,
     ``cancelled``) or ``error`` when the job could not be planned.
-    ``config`` as for :func:`_run_stream_task`.
+    ``config`` and ``home`` as for :func:`_run_stream_task`.
     """
     from havn.config import load_project
     from havn.engine.database import ensure_meta_table, open_warehouse
@@ -118,7 +118,7 @@ def _run_job_task(project_dir_str: str, job_name: str, trigger: str = "scheduled
         return {"job": job_name, "status": "error", "error": f"Job '{job_name}' not found"}
     if config is None:
         config = load_project(project_dir)
-    conn = open_warehouse(config, project_dir)
+    conn = open_warehouse(config, home or project_dir)
     try:
         ensure_meta_table(conn)
         ensure_job_runs_table(conn)
@@ -134,7 +134,7 @@ def _run_job_task(project_dir_str: str, job_name: str, trigger: str = "scheduled
             )
         except Exception as e:
             # Nothing ran, and what waits for the job must still hear of it.
-            run_after_job(job, JobResult(job_name=job.name, status="failure", error=str(e)), conn, project_dir)
+            run_after_job(job, JobResult(job_name=job.name, status="failure", error=str(e)), conn, home or project_dir)
             raise
         result = execute_job(job, plan, conn, project_dir, trigger=trigger)
         return {"job": job_name, "status": result.status, "error": result.error}
@@ -182,6 +182,8 @@ class ScheduleSpec:
     ref: str = ""
     last_fired: datetime.datetime | None = None
     changed_at: datetime.datetime | None = None
+    # Streams and jobs: when the file they are in was last written.
+    saved_at: datetime.datetime | None = None
 
     @property
     def key(self) -> str:
@@ -289,7 +291,8 @@ def collect_schedules(project_dir: Path, config=None, jobs=None) -> tuple[list[S
         )
         if settings is None:
             continue
-        specs.append(ScheduleSpec("stream", name, (expr,), *settings, description=stream.description))
+        specs.append(ScheduleSpec("stream", name, (expr,), *settings, description=stream.description,
+                                  saved_at=_saved(Path(project_dir) / "project.yml")))
 
     for job in jobs:
         if not job.enabled:
@@ -311,8 +314,15 @@ def collect_schedules(project_dir: Path, config=None, jobs=None) -> tuple[list[S
             schedules = tuple(s for s in schedules if not after_which(s))
             if not schedules:
                 continue
-        specs.append(ScheduleSpec("job", job.name, schedules, *settings, description=job.description))
+        specs.append(ScheduleSpec("job", job.name, schedules, *settings, description=job.description, saved_at=_saved(job.file_path)))
     return specs, errors, warnings
+
+
+def _saved(path) -> datetime.datetime | None:
+    try:
+        return datetime.datetime.fromtimestamp(Path(path).stat().st_mtime, UTC)
+    except (OSError, TypeError):
+        return None
 
 
 def report_schedules(conn, config) -> list[ScheduleSpec]:
@@ -376,7 +386,7 @@ def next_run(spec: ScheduleSpec, now: datetime.datetime | None = None) -> dateti
 
 
 def format_in_zone(instant: datetime.datetime | None, timezone: str | None, *, label: bool = True) -> str:
-    """``2026-11-28 06:00 Europe/Oslo`` (or ``... local``) for an instant."""
+    """``2026-11-28 06:00 Europe/Oslo`` for an instant."""
     if instant is None:
         return "-"
     from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, zone_label
@@ -555,7 +565,9 @@ class SchedulerThread(threading.Thread):
     warehouse its host does. ``havn serve`` passes the server's own resolver
     (``--env``, the environment switched to in the UI, the branch warehouse
     of the checked-out branch); ``havn schedule --env`` resolves like the
-    other run commands. Default: ``load_project(project_dir)``.
+    other run commands. Default: ``load_project(project_dir)``. ``sign_in``:
+    the host is a server with sign-in, whose one warehouse every branch
+    shares, so what starts here is the main branch (:mod:`havn.engine.main_code`).
 
     Injectable for tests: ``clock`` returns the current time (an aware
     datetime), ``runner(task)`` runs one stream/job and returns ``(status,
@@ -569,6 +581,7 @@ class SchedulerThread(threading.Thread):
     # in the log, not stored one row each.
     MISSED_ROWS_LIMIT = 100
     PURGE_EVERY = datetime.timedelta(hours=1)
+    LATE_EVERY = datetime.timedelta(minutes=1)
 
     def __init__(
         self,
@@ -580,12 +593,14 @@ class SchedulerThread(threading.Thread):
         shutdown_grace: float | None = None,
         poll_seconds: float | None = None,
         config_loader=None,
+        sign_in: bool = False,
     ):
         super().__init__(daemon=True, name="havn-scheduler")
         from havn.engine.schedule_history import HistoryStore, WarehouseLease, new_id
 
         self.project_dir = Path(project_dir)
         self._config_loader = config_loader
+        self._sign_in = sign_in
         self._clock = clock or (lambda: datetime.datetime.now(UTC))
         self._runner = runner or self._default_runner
         self._max_concurrent_override = max_concurrent
@@ -619,6 +634,10 @@ class SchedulerThread(threading.Thread):
         self._cron_clock_settled = False
         self._config = None
         self._logged_problems: set[str] = set()
+        # Schedules that cannot run, until somebody has been told.
+        self._untold_problems: list[str] = []
+        self._late_look: threading.Thread | None = None
+        self._late_looked_at: datetime.datetime | None = None
         self._last_purge: datetime.datetime | None = None
         # Held from the moment a run is queued until it finishes; see
         # WarehouseLease for the DuckDB instance-teardown race it prevents.
@@ -638,6 +657,25 @@ class SchedulerThread(threading.Thread):
 
             self._config = load_project(self.project_dir)
         return self._config
+
+    def _code(self):
+        """The code to run (:class:`havn.engine.main_code.Code`), looked up afresh."""
+        from havn.engine.main_code import code_for
+
+        return code_for(self.project_dir, self._config or self._load_config(), sign_in=self._sign_in)
+
+    def _specs(self) -> tuple[list[ScheduleSpec], Path]:
+        """The streams and jobs to start, and where they are defined."""
+        from havn.engine.main_code import NoMainCode
+
+        try:
+            code = self._code()
+        except NoMainCode as e:
+            self._log_problems([str(e)])
+            return [], self.project_dir
+        specs, errors, _ = collect_schedules(code.path, code.config())
+        self._log_problems(errors)
+        return specs, code.path
 
     def _connect(self):
         from havn.engine.database import open_warehouse
@@ -717,18 +755,20 @@ class SchedulerThread(threading.Thread):
 
         return as_instant(self._clock())
 
-    def _clock_origin(self, now: datetime.datetime) -> datetime.datetime:
+    def _clock_origin(self, now: datetime.datetime, saved_at: datetime.datetime | None = None) -> datetime.datetime:
         """Where a schedule seen for the first time starts counting from.
 
         Schedules present when the scheduler starts count from the start of
-        the minute it started in; one added to project.yml later counts from
-        the start of the minute it first appears in. Fires before that are
+        the minute it started in; one added later counts from the start of the
+        minute it first appears in, but not from before it was written: a job
+        saved at 06:00:30 has not missed 06:00. Fires before that are
         never run by the loop (restart catch-up is separate; see _startup).
         """
         from havn.engine.schedule_time import as_instant
 
         base = now if self._started_at is None or self._cron_clock_settled else as_instant(self._started_at)
-        return as_instant(base).replace(second=0, microsecond=0) - datetime.timedelta(microseconds=1)
+        origin = as_instant(base).replace(second=0, microsecond=0) - datetime.timedelta(microseconds=1)
+        return max(origin, saved_at) if saved_at is not None and self._cron_clock_settled else origin
 
     # -- lifecycle -----------------------------------------------------
 
@@ -764,6 +804,8 @@ class SchedulerThread(threading.Thread):
         """Stop the runs (see ``_shutdown_runs``), then give up the scheduler lock."""
         try:
             self._shutdown_runs()
+            if self._late_look is not None:
+                self._late_look.join(timeout=2)
         finally:
             self.release_lock()
 
@@ -869,8 +911,7 @@ class SchedulerThread(threading.Thread):
         # Before touching history: marking "interrupted" rows is only right
         # when no other scheduler is alive on this warehouse.
         self.acquire_lock()
-        specs, errors, _ = collect_schedules(self.project_dir, config)
-        self._log_problems(errors)
+        specs, _ = self._specs()
         self._restore_interval_clocks(specs)
         specs += self._report_specs(config) or []
         info = self._history.startup(config.scheduler.history_days, now)
@@ -949,6 +990,7 @@ class SchedulerThread(threading.Thread):
         for p in problems:
             if p not in self._logged_problems:
                 self._logged_problems.add(p)
+                self._untold_problems.append(p)
                 logger.error("Scheduler: %s (this schedule is not run)", p)
 
     def _tick(self, now: datetime.datetime | None = None) -> None:
@@ -967,16 +1009,16 @@ class SchedulerThread(threading.Thread):
             if self._pool is not None:
                 # project.yml is re-read every tick; so is max_concurrent.
                 self._pool.resize(self.max_concurrent)
-            specs, errors, _ = collect_schedules(self.project_dir, config)
-            self._log_problems(errors)
+            specs, code_dir = self._specs()
             for spec in specs:
                 try:
                     self._evaluate(spec, now)
                 except Exception as e:
                     logger.error("Scheduler: could not evaluate %s %s: %s", spec.kind, spec.name, e)
-            self._evaluate_after(specs, now)
+            self._evaluate_after(specs, now, code_dir)
             self._evaluate_reports(config, now)
             self._history.heartbeat(now)
+            self._look_for_late(specs, config, now, code_dir)
             if self._last_purge is None or now - self._last_purge >= self.PURGE_EVERY:
                 self._history.purge(config.scheduler.history_days, now)
                 self._last_purge = now
@@ -986,6 +1028,44 @@ class SchedulerThread(threading.Thread):
             # Every schedule present at the first poll has its clock now;
             # any that appears later starts counting from when it appears.
             self._cron_clock_settled = True
+
+    def _look_for_late(self, specs: list[ScheduleSpec], config, now: datetime.datetime, code_dir: Path) -> None:
+        """Once a minute, on a thread of its own: tell about runs that did not start (engine/late_runs.py)."""
+        from havn.engine.pipeline_alerts import alerts_configured
+
+        if not config.alerts.not_started_minutes or self._stopping:
+            return
+        if self._late_look is not None and self._late_look.is_alive():
+            return
+        if self._late_looked_at is not None and now - self._late_looked_at < self.LATE_EVERY:
+            return
+        self._late_looked_at = now
+        problems = list(self._untold_problems)
+        if not alerts_configured(config.alerts) and not any(s.kind == "job" for s in specs):
+            return
+
+        def look() -> None:
+            from havn.engine.late_runs import tell, tell_late
+
+            if not self._lease.try_acquire():
+                return
+            try:
+                conn = self._lease.cursor()
+                try:
+                    if problems and alerts_configured(config.alerts) and tell(
+                        conn, config.alerts, "scheduler", "Something is not started by itself: " + "; ".join(problems),
+                    ):
+                        self._untold_problems = [p for p in self._untold_problems if p not in problems]
+                    tell_late(conn, config, specs + (self._report_specs(config) or []), now, code_dir)
+                finally:
+                    conn.close()
+            except Exception as e:
+                logger.warning("Scheduler: could not tell about runs that did not start: %s", e)
+            finally:
+                self._lease.release()
+
+        self._late_look = threading.Thread(target=look, daemon=True, name="havn-late-runs")
+        self._late_look.start()
 
     def _evaluate(self, spec: ScheduleSpec, now: datetime.datetime) -> None:
         """Dispatch ``spec`` if one of its expressions fired since the last poll.
@@ -1004,7 +1084,7 @@ class SchedulerThread(threading.Thread):
             key = f"{spec.key}|{expr}"
             last = self._cron_clock.get(key)
             if last is None:
-                last = self._clock_origin(now)
+                last = self._clock_origin(now, spec.saved_at)
             self._cron_clock[key] = max(last, now)
             if now <= last:
                 continue
@@ -1029,7 +1109,7 @@ class SchedulerThread(threading.Thread):
             ])
         self._dispatch(spec, expr, latest, now)
 
-    def _evaluate_after(self, specs: list[ScheduleSpec], now: datetime.datetime) -> None:
+    def _evaluate_after(self, specs: list[ScheduleSpec], now: datetime.datetime, project_dir: Path | None = None) -> None:
         """Dispatch the jobs that start after another one that has succeeded.
 
         Read from ``_havn.job_runs``, so it does not matter who started the
@@ -1058,7 +1138,7 @@ class SchedulerThread(threading.Thread):
                         before = from_utc_naive(row[0])
                         origin = now if self._cron_clock_settled or self._started_at is None else self._started_at
                         self._after_clock[key] = before if before and spec.catchup else max(before or origin, origin)
-                    other = _find_job(self.project_dir, after_which(expr))
+                    other = _find_job(project_dir or self.project_dir, after_which(expr))
                     row = conn.execute(
                         "SELECT max(finished_at) FROM _havn.job_runs WHERE job_name = ? AND status = 'success'",
                         [other.name if other else after_which(expr)],
@@ -1323,9 +1403,16 @@ class SchedulerThread(threading.Thread):
         console.print(f"[bold blue]Scheduler:[/bold blue] Running {label}")
         config = self._config or self._load_config()
         began = time.monotonic()
+        code = None
         # Streams and jobs send the project's alert when they end. What never
         # got that far, and a report, which sends none, is alerted from here.
         try:
+            if spec.kind != "report":
+                code = self._code()
+                config = code.config()
+                origin = run_origin.current()
+                if origin is not None:
+                    origin.code = code.said()
             if spec.kind == "report":
                 conn = self._connect()
                 try:
@@ -1334,14 +1421,14 @@ class SchedulerThread(threading.Thread):
                     conn.close()
                 result = {"status": "success" if status == "success" else "error", "error": error}
             elif spec.kind == "stream":
-                result = _run_stream_task(str(self.project_dir), spec.name, config=config)
+                result = _run_stream_task(str(code.path), spec.name, config=config, home=self.project_dir)
             else:
-                result = _run_job_task(str(self.project_dir), spec.name, config=config)
+                result = _run_job_task(str(code.path), spec.name, config=config, home=self.project_dir)
         except Exception as e:
-            self._alert_failure(spec, config, str(e), time.monotonic() - began)
+            self._alert_failure(spec, config, str(e), time.monotonic() - began, code and code.path)
             raise
         if spec.kind != "stream" and result.get("status") == "error":
-            self._alert_failure(spec, config, result.get("error"), time.monotonic() - began)
+            self._alert_failure(spec, config, result.get("error"), time.monotonic() - began, code and code.path)
         ok = result.get("status") == "success"
         error = result.get("error")
         if ok:
@@ -1354,7 +1441,8 @@ class SchedulerThread(threading.Thread):
         )
         return "failed", error
 
-    def _alert_failure(self, spec: ScheduleSpec, config, error: str | None, seconds: float) -> None:
+    def _alert_failure(self, spec: ScheduleSpec, config, error: str | None, seconds: float,
+                       project_dir: Path | None = None) -> None:
         """Send ``alerts.on_failure`` for a scheduled run that could not send it itself."""
         from havn.engine.pipeline_alerts import alerts_configured, alerts_of, send_pipeline_alert
 
@@ -1362,7 +1450,7 @@ class SchedulerThread(threading.Thread):
         if spec.kind == "job":
             from havn.engine.orchestration import _find_job
 
-            job = _find_job(self.project_dir, spec.name)
+            job = _find_job(project_dir or self.project_dir, spec.name)
             alerts = alerts_of(alerts, job.notify if job else None)
         if not alerts_configured(alerts):
             return
@@ -1409,8 +1497,9 @@ class FileWatcher(threading.Thread):
 
     def __init__(self, project_dir: Path, on_change=None, on_macro_change=None,
                  route_globs: list[str] | None = None, *, connect=None, config_loader=None,
-                 debounce: float | None = None, clock=None):
+                 debounce: float | None = None, clock=None, sign_in: bool = False):
         super().__init__(daemon=True, name="havn-watcher")
+        self._sign_in = sign_in
         self.project_dir = Path(project_dir)
         self.on_change = on_change
         self.on_macro_change = on_macro_change
@@ -1502,11 +1591,27 @@ class FileWatcher(threading.Thread):
             config = load_project(self.project_dir)
         return open_warehouse(config, self.project_dir)
 
+    def _held_back(self) -> str | None:
+        """Why a changed file is not built: it is on a branch, and the warehouse is everybody's."""
+        from havn.engine.main_code import NoMainCode, code_for
+
+        if not self._sign_in or self._config_loader is None:
+            return None
+        try:
+            code = code_for(self.project_dir, self._config_loader(), sign_in=True)
+        except NoMainCode as e:
+            return str(e)
+        return f"the folder is on {code.beside}, and the tables are everybody's" if code.from_main else None
+
     def _rebuild(self, targets: list[str] | None) -> None:
         from havn.config import load_project
         from havn.engine.snapshots import rewind_run
         from havn.engine.transform import run_transform
 
+        held_back = self._held_back()
+        if held_back:
+            console.print(f"[bold yellow]Watcher:[/bold yellow] Not rebuilt: {held_back}")
+            return
         label = f"Running transform (target: {', '.join(targets)})..." if targets else "Running transform..."
         console.print(f"[bold yellow]Watcher:[/bold yellow] {label}")
         try:

@@ -41,6 +41,13 @@ describe("NumbersFrom", () => {
     expect(screen.queryByRole("button", { name: "Give each branch its own" })).toBeNull();
   });
 
+  it("says what starts by itself on a server with sign-in", async () => {
+    getBranchNumbers.mockResolvedValue({ ...base, sign_in: true, starts: { branch: "master", error: null } });
+    render(<NumbersFrom />);
+    expect(await screen.findByText("What starts by itself runs master as it is committed.")).toBeTruthy();
+    expect(screen.getByText(/What is built by hand writes its work into the database everybody reads/)).toBeTruthy();
+  });
+
   it("goes back to the main branch after a question", async () => {
     getBranchNumbers.mockResolvedValue(base);
     const showConfirm = vi.fn(() => Promise.resolve(true));

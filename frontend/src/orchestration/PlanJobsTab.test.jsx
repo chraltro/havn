@@ -29,6 +29,35 @@ describe("PlanJobsTab", () => {
     expect(screen.getByText(/2 Jun, 06:00/)).toBeInTheDocument();
   });
 
+  it("has the streams in the same list, to run and to open where they are written", async () => {
+    api.listJobs.mockResolvedValue([NIGHT, {
+      kind: "stream", name: "sync-pay", targets: ["ingest: pay"], schedules: ["30 5 * * *"], tags: [], enabled: true, runs_in: "Europe/Oslo",
+    }]);
+    const run = vi.spyOn(api, "runStream").mockResolvedValue({});
+    const open = vi.fn();
+    render(<PlanJobsTab onSwitchToResults={vi.fn()} onOpenFile={open} showConfirm={vi.fn()} />);
+    expect(await screen.findByText("1 job and 1 stream")).toBeInTheDocument();
+    expect(screen.getByText("Every day at 05:30, Europe/Oslo")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "project.yml" }));
+    expect(open).toHaveBeenCalledWith("project.yml");
+    expect(screen.queryByRole("button", { name: "Delete job sync-pay" })).toBe(null);
+    fireEvent.click(screen.getAllByRole("button", { name: "Run" })[1]);
+    await waitFor(() => expect(run).toHaveBeenCalledWith("sync-pay"));
+  });
+
+  it("starts a job after another one, chosen where the schedules are", async () => {
+    const create = vi.spyOn(api, "createJob").mockResolvedValue({});
+    render(<PlanJobsTab onSwitchToResults={vi.fn()} showConfirm={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "+ New job" }));
+    fireEvent.change(screen.getByPlaceholderText("daily-refresh"), { target: { value: "mine" } });
+    fireEvent.change(screen.getByLabelText("Add a target"), { target: { value: "gold.a" } });
+    fireEvent.blur(screen.getByLabelText("Add a target"));
+    fireEvent.change(screen.getByLabelText("Start after another job"), { target: { value: "night" } });
+    expect(screen.getByText("When night has succeeded")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Create" }).at(-1));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ schedules: ["after night"] })));
+  });
+
   it("says nothing when somebody is told, or when the job is meant to be silent", async () => {
     api.listJobs.mockResolvedValue([{ ...NIGHT, told: ["slack"] }, { ...NIGHT, name: "quiet", notify: ["none"] }]);
     render(<PlanJobsTab onSwitchToResults={vi.fn()} showConfirm={vi.fn()} />);
@@ -54,7 +83,7 @@ describe("PlanJobsTab", () => {
     expect([...tell.options].map((o) => o.text)).toEqual([
       "As in Settings: Slack and the webhook", "Only Slack", "Only the webhook", "Only the server's log", "Nobody"]);
     fireEvent.change(tell, { target: { value: "webhook" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Create" }).at(-1));
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][0]).toMatchObject({
       targets: ["+gold.a", "bronze.b"], timezone: "America/New_York", notify: ["webhook"], retry: null });
@@ -70,7 +99,7 @@ describe("PlanJobsTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Add schedule" }));
     fireEvent.change(screen.getByPlaceholderText("0 6 * * *"), { target: { value: "61 6 * * *" } });
     expect(screen.getAllByText(/Minute: 61 is outside 0-59/)).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Create" }).at(-1));
     expect(screen.getAllByText(/Minute: 61 is outside 0-59/)).toHaveLength(2);
     expect(create).not.toHaveBeenCalled();
   });

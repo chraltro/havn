@@ -88,6 +88,8 @@ class BatchSaveRequest(BaseModel):
 _SKIP_DIRS = {
     "__pycache__", "node_modules", ".venv", ".pytest_cache",
     ".havn", "dist", "build",
+    # Copies of the warehouse. They are in Settings, Backups.
+    "_backups",
 }
 
 
@@ -321,6 +323,20 @@ def check_authoring(user: dict, changes: dict[Path, str | None]) -> None:
             raise HTTPException(403, str(e))
 
 
+@contextmanager
+def keeping_versions(user: dict, files: Iterable[Path], *, how: str = "saved") -> Iterator[None]:
+    """Keep the text of ``files`` from before and after what is done to them inside (engine/file_history.py)."""
+    from havn.engine import file_history
+
+    project_dir = _get_project_dir()
+    root = project_dir.resolve()
+    paths = [f.resolve().relative_to(root).as_posix() for f in files if f.resolve().is_relative_to(root)]
+    was = {p: file_history.before(project_dir, p) for p in paths if Path(p).suffix in WRITABLE_SUFFIXES}
+    yield
+    for path, earlier in was.items():
+        file_history.keep(project_dir, path, earlier, user.get("username"), how=how)
+
+
 WRITABLE_SUFFIXES = (
     ".sql", ".py", ".yml", ".yaml", ".dpnb", ".sqlfluff", ".csv", ".md",
 )
@@ -404,7 +420,8 @@ def save_files(request: Request, req: BatchSaveRequest) -> dict:
 
     contents = {item.path: item.content for item in req.files}
     try:
-        write_files_atomically(project_dir, contents)
+        with keeping_versions(user, seen):
+            write_files_atomically(project_dir, contents)
     except RenameError as e:
         raise HTTPException(500, str(e))
 
@@ -413,6 +430,46 @@ def save_files(request: Request, req: BatchSaveRequest) -> dict:
         _audit_file_action(request, user, "file_edit", item.path)
         written.append({"path": item.path, "file_hash": _file_hash(item.content)})
     return {"status": "saved", "files": written}
+
+
+def _open_to(user: dict, project_dir: Path, file_path: str) -> None:
+    """Refuse an earlier version of a file ``user`` may not read as it is now, or whose saved outputs were left out."""
+    full = _safe_project_path(project_dir, file_path)
+    if full.suffix not in WRITABLE_SUFFIXES:
+        raise HTTPException(400, f"Unsupported file type: {full.suffix}")
+    if _holds_data(project_dir, full) or full.suffix == ".dpnb":
+        from havn.server.deps import _is_governed
+
+        with _reading() as conn:
+            if conn is not None and _is_governed(user, conn):
+                raise HTTPException(403, "Masking or row policies apply to you, and earlier versions of this file can hold "
+                                         "values as they were written.")
+    _refuse_raw_file(user, project_dir, full)
+
+
+@router.get("/api/file-versions")
+def list_file_versions(request: Request, path: str = Query(max_length=1000)) -> dict:
+    """Earlier versions of a file: each save from the page, and the commits that changed it."""
+    from havn.engine import file_history
+
+    user = _require_permission(request, "read")
+    project_dir = _get_project_dir()
+    _open_to(user, project_dir, path)
+    return {"path": path, "versions": file_history.versions(project_dir, path), "keeps": file_history.KEEP}
+
+
+@router.get("/api/file-versions/{version}")
+def read_file_version(request: Request, version: str, path: str = Query(max_length=1000)) -> dict:
+    """The text of one earlier version. It is put back by saving it, which keeps the text of today as well."""
+    from havn.engine import file_history
+
+    user = _require_permission(request, "read")
+    project_dir = _get_project_dir()
+    _open_to(user, project_dir, path)
+    text = file_history.content(project_dir, path, version)
+    if text is None:
+        raise HTTPException(404, "That version is not kept")
+    return {"path": path, "id": version, "content": text, "language": _detect_language(Path(path))}
 
 
 @router.get("/api/files/{file_path:path}")
@@ -509,8 +566,9 @@ def save_file(request: Request, file_path: str, req: SaveFileRequest) -> dict:
             )
     _refuse_broken_project_file(project_dir, full_path, req.content)
     check_authoring(user, {full_path: req.content})
-    full_path.parent.mkdir(parents=True, exist_ok=True)
-    full_path.write_text(req.content, encoding="utf-8")
+    with keeping_versions(user, [full_path]):
+        full_path.parent.mkdir(parents=True, exist_ok=True)
+        full_path.write_text(req.content, encoding="utf-8")
     _audit_file_action(request, user, "file_edit", file_path)
     new_hash = _file_hash(req.content)
     return JSONResponse(
@@ -551,6 +609,10 @@ def move_file(request: Request, file_path: str, req: MoveFileRequest) -> dict:
     check_authoring(user, {src: None, dst: src.read_text(encoding="utf-8", errors="replace")})
     dst.parent.mkdir(parents=True, exist_ok=True)
     src.rename(dst)
+    from havn.engine import file_history
+
+    root = project_dir.resolve()
+    file_history.moved(project_dir, src.relative_to(root).as_posix(), dst.relative_to(root).as_posix())
     # Remove empty parent directories up to project root
     parent = src.parent
     while parent != project_dir.resolve() and parent.is_dir() and not any(parent.iterdir()):
@@ -583,7 +645,8 @@ def delete_file(
     if drop_object:
         dropped = _drop_db_object(full_path, file_path)
 
-    full_path.unlink()
+    with keeping_versions(user, [full_path], how="deleted"):
+        full_path.unlink()
     # Remove empty parent directories up to project root
     parent = full_path.parent
     while (

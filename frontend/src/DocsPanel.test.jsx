@@ -6,15 +6,23 @@ const table = (name) => ({
   name, full_name: `silver.${name}`, type: "table", description: "", columns: [{ name: "id", type: "INTEGER", nullable: false }],
 });
 
-vi.mock("./api", () => ({
-  api: {
-    getStructuredDocs: () => Promise.resolve({ schemas: [{ name: "silver", tables: [table("customers"), table("orders")] }] }),
-  },
-}));
+let schemas = [{ name: "silver", tables: [table("customers"), table("orders")] }];
+vi.mock("./api", () => ({ api: { getStructuredDocs: () => Promise.resolve({ schemas }) } }));
 
 const { default: DocsPanel } = await import("./DocsPanel");
 
 describe("DocsPanel navigation", () => {
+  it("opens on a gold table that says something about itself", async () => {
+    const before = schemas;
+    schemas = [
+      { name: "landing", tables: [{ ...table("raw"), full_name: "landing.raw" }] },
+      { name: "gold", tables: [{ ...table("bare"), full_name: "gold.bare" }, { ...table("sales"), full_name: "gold.sales", description: "Sales per month" }] },
+    ];
+    render(<DocsPanel />);
+    expect(await screen.findByText("gold.sales")).toBeInTheDocument();
+    schemas = before;
+  });
+
   it("selects tables and folds schemas with buttons", async () => {
     render(<DocsPanel />);
     const orders = await screen.findByRole("button", { name: /orders/ });

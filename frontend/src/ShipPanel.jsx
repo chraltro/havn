@@ -2,18 +2,21 @@ import { many } from "./plural";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
+import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";
 import { useAuth, useCan } from "./AuthContext";
 import { timeAgo } from "./HomePanel";
 import NumbersFrom from "./NumbersFrom";
 import DeployCard from "./DeployCard";
-import BranchDataChanges from "./BranchDataChanges";
+import BranchDataChanges, { SampleRows } from "./BranchDataChanges";
+import NewPullRequest from "./NewPullRequest";
+import { keyProblem, sayChanged } from "./changedRows";
 import ChangeFiles, { Comment, CommentForm } from "./ChangeFiles";
 import { btn } from "./buttonStyle";
 import { UseList, useUsedBy } from "./UsedBy";
 
 /*
- * Ship: should this change go in? A change is a havn PR (a git branch with a
- * build, data diff and reviews). The page shows what the change touches, how
+ * Ship: should this change go in? A pull request is a git branch with a
+ * build, data diff and reviews. The page shows what the change touches, how
  * the data moves, and a merge gate that mirrors exactly what merge enforces.
  */
 
@@ -46,6 +49,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
   const can = useCan();
   const [prs, setPrs] = useState(null);
   const [listError, setListError] = useState(null);
+  const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState(null);
   const [review, setReview] = useState(null);
   const [reviewError, setReviewError] = useState(null);
@@ -117,6 +121,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
     setGitInitError(null);
     try {
       await api.initGit("main");
+      window.dispatchEvent(new Event(GIT_CHECKOUT_EVENT));
       loadGit();
       loadList();
     } catch (e) {
@@ -125,6 +130,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
   }
   useEffect(() => {
     setReview(null);
+    setCreating(false);
     setReviewError(null);
     setMerged(null);
     setReasonOpen(false);
@@ -167,7 +173,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
   async function waiveApproval() {
     const ok = await showConfirm(
       "Merge without review",
-      "Turn off the approval requirement for this change? It can then merge without anyone else reviewing it. With sign-in on, only an admin can do this.",
+      "Turn off the approval requirement for this pull request? It can then merge without anyone else reviewing it. With sign-in on, only an admin can do this.",
       "Turn off approval",
       true,
     );
@@ -177,7 +183,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
 
   async function merge() {
     if (!review) return;
-    const title = "Merge change";
+    const title = "Merge pull request";
     const msg = review.build_current
       ? `Merge "${review.pr.title}" into ${review.pr.base_ref}?`
       : `The latest commit on ${review.pr.head_ref} has no passing build, so its checks have not run. Merge "${review.pr.title}" into ${review.pr.base_ref} anyway?`;
@@ -190,6 +196,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
       setMerged(res);
       addOutput?.("info", `Merged ${review.pr.head_ref} into ${review.pr.base_ref} (${(res.merge_commit || "").slice(0, 7)})`);
       onMerged?.();
+      window.dispatchEvent(new Event(GIT_CHECKOUT_EVENT));
       await Promise.all([loadReview(review.pr.id), loadList()]);
     } catch (e) {
       setReviewError(e.message);
@@ -215,7 +222,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
   }
 
   async function closeChange() {
-    const ok = await showConfirm("Close change", `Close "${review.pr.title}" without merging? It cannot be opened again.`, "Close", true);
+    const ok = await showConfirm("Close pull request", `Close "${review.pr.title}" without merging? It cannot be opened again.`, "Close", true);
     if (ok) await act("close", () => api.closePr(review.pr.id, user));
   }
 
@@ -250,10 +257,10 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
     <div style={s.page}>
     <div style={s.from}><NumbersFrom showConfirm={showConfirm} onChanged={() => { loadBranch(); onMerged?.(); }} /></div>
     <div style={!selected || selected === BRANCH_VIEW ? { ...s.layout, gridTemplateColumns: "250px minmax(0, 1fr)" } : s.layout} className="havn-ship">
-      <aside style={s.list} aria-label="Changes">
+      <aside style={s.list} aria-label="Pull requests">
         <div style={s.listHead}>
-          <h2 style={s.h2}>Changes</h2>
-          <button style={s.link} onClick={() => onNavigate("Git:Reviews")}>+ New</button>
+          <h2 style={s.h2}>Pull requests</h2>
+          {isRepo && <button style={s.link} aria-label="New pull request" onClick={() => setCreating(true)}>+ New</button>}
         </div>
         {branchView && (
           <>
@@ -268,19 +275,23 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
         )}
         {listError && <div style={s.err}>{listError}</div>}
         {prs && open.length === 0 && (
-          <div style={s.dim}>No open changes. Create one from a branch in <button style={s.link} onClick={() => onNavigate("Git:Reviews")}>Git → Reviews</button>.</div>
+          <div style={s.dim}>No open pull requests.</div>
         )}
         {open.map((p) => <ListItem key={p.id} pr={p} selected={selected === p.id} onClick={() => setSelected(p.id)} />)}
         {done.length > 0 && <h2 style={{ ...s.h2, marginTop: 18 }}>Recent</h2>}
         {done.map((p) => <ListItem key={p.id} pr={p} selected={selected === p.id} onClick={() => setSelected(p.id)} />)}
       </aside>
 
-      <section style={s.center} aria-label="Change">
-        {!selected && prs && (
+      <section style={s.center} aria-label="Pull request">
+        {creating && (
+          <NewPullRequest onCancel={() => setCreating(false)}
+                          onCreated={(made) => { setCreating(false); loadList(); if (made?.id) setSelected(made.id); }} />
+        )}
+        {!selected && !creating && prs && (
           <div style={s.emptyHero}>
             <h1 style={{ ...s.h1, marginBottom: 10 }}>Ship a change</h1>
             <p style={{ ...s.dim, marginBottom: 14 }}>
-              A change is a branch you want to merge. havn builds it in isolation, shows how the
+              A pull request is a branch you want to merge. havn builds it in isolation, shows how the
               data moves, and checks it can merge cleanly before anything reaches {`main`}.
             </p>
             {isRepo === false ? (
@@ -291,7 +302,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
               </>
             ) : isRepo && (
               <>
-                <button style={s.btnPrimary} onClick={() => onNavigate("Git:Reviews")}>Create a change</button>
+                <button style={s.btnPrimary} onClick={() => setCreating(true)}>New pull request</button>
                 <p style={{ ...s.dim, marginTop: 28 }}>Or deploy what is already on the base branch:</p>
                 <DeployCard showConfirm={showConfirm} onDeployed={onMerged} />
               </>
@@ -300,7 +311,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
         )}
         {reviewError && <div style={{ ...s.err, marginBottom: 12 }}>{reviewError}</div>}
         {selected === BRANCH_VIEW && <BranchDataChanges addOutput={addOutput} />}
-        {selected && selected !== BRANCH_VIEW && !review && !reviewError && <div style={s.dim}><Waiting label="Loading the change" /></div>}
+        {selected && selected !== BRANCH_VIEW && !review && !reviewError && <div style={s.dim}><Waiting label="Loading the pull request" /></div>}
         {review && (
           <ChangeDetail review={review} busy={busyHere} buildRunning={buildRunning} onOpenFile={onOpenFile}
                         canWrite={can("write")} onComment={comment}
@@ -321,7 +332,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
 
           {review.pr.status === "open" && isAuthor && review.pr.require_approval && (
             <div style={s.authorNote}>
-              You opened this change, so someone else has to approve it.
+              You opened this pull request, so someone else has to approve it.
               {" "}
               <button style={s.link} disabled={!!busyHere} onClick={waiveApproval}>Merge without review</button>
             </div>
@@ -329,7 +340,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
           {review.pr.status === "open" && (
             <div style={s.reviewActs}>
               <button style={s.btn} disabled={!!busyHere || isAuthor}
-                      title={isAuthor ? "You can't approve your own change" : undefined}
+                      title={isAuthor ? "You can't approve your own pull request" : undefined}
                       onClick={() => act("approve", () => api.approvePr(review.pr.id, user))}>
                 Approve
               </button>
@@ -461,9 +472,9 @@ function ChangeDetail({ review, busy, buildRunning, onOpenFile, onBuild, canWrit
       <ChangeFiles key={pr.id} pr={pr} headSha={review.head_sha} canWrite={canWrite && pr.status === "open"} onComment={onComment} />
 
       <h2 style={{ ...s.h2, marginTop: 24 }}>Comments{general.length ? ` (${general.length})` : ""}</h2>
-      {general.length === 0 && <div style={s.dim}>No comments on the change as a whole.</div>}
+      {general.length === 0 && <div style={s.dim}>No comments on the pull request as a whole.</div>}
       {general.map((c) => <Comment key={c.id} c={c} />)}
-      {canWrite && pr.status === "open" && <CommentForm label="Comment on the change" onSend={(body) => onComment({ body })} />}
+      {canWrite && pr.status === "open" && <CommentForm label="Comment on the pull request" onSend={(body) => onComment({ body })} />}
     </div>
   );
 }
@@ -617,7 +628,7 @@ function DataDiff({ build, buildRunning, onBuild }) {
   if (!build) {
     return (
       <div style={{ ...s.card, ...s.pad }}>
-        <div style={s.dim}>Build this change to see how its data differs from the base branch.</div>
+        <div style={s.dim}>Build this branch to see how its data differs from the base branch.</div>
         {onBuild && <button style={{ ...s.btn, marginTop: 10 }} onClick={onBuild}>Build</button>}
       </div>
     );
@@ -656,8 +667,16 @@ function DataDiff({ build, buildRunning, onBuild }) {
               {r.main_rows != null && r.pr_rows != null && <span>{Number(r.main_rows).toLocaleString()} → {many(r.pr_rows, "row")}</span>}
               {r.added_rows ? <span style={s.ok}> +{Number(r.added_rows).toLocaleString()}</span> : null}
               {r.removed_rows ? <span style={s.bad}> −{Number(r.removed_rows).toLocaleString()}</span> : null}
+              {r.modified_rows ? <span style={s.warn}> {Number(r.modified_rows).toLocaleString()} changed</span> : null}
             </span>
           </div>
+          {r.changed_columns?.length > 0 && <div style={s.diffNote}>Changed in {sayChanged(r.changed_columns)}</div>}
+          {keyProblem({ ...r, added: r.added_rows, removed: r.removed_rows }) && <div style={{ ...s.diffNote, ...s.warn }}>{keyProblem({ ...r, added: r.added_rows, removed: r.removed_rows })}</div>}
+          {!r.primary_key && !r.key_problem && r.status === "modified" && r.added_rows > 0 && r.removed_rows > 0 && (
+            <div style={s.diffNote}>A changed row counts as one removed and one added, since {r.table} has no key. Give it one with <span style={s.mono}>@grain</span> or a unique check.</div>
+          )}
+          <SampleRows e={{ ...r, added: r.added_rows, removed: r.removed_rows, modified: r.modified_rows }} />
+          {r.samples_withheld && <div style={s.diffNote}>The rows are not shown, since masks or row policies apply to you.</div>}
           {(r.schema_changes || []).length > 0 && (
             <div style={s.schema}>
               {r.schema_changes.map((c, i) => (
@@ -733,6 +752,7 @@ const s = {
   },
   diffMeta: { fontSize: 12, color: "var(--havn-text-secondary)", padding: "10px 16px", borderBottom: "1px solid var(--havn-border)" },
   diffRow: { padding: "10px 16px", borderBottom: "1px solid var(--havn-border)" },
+  diffNote: { fontSize: 12, color: "var(--havn-text-secondary)", marginTop: 4 },
   diffTop: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   diffNums: { marginLeft: "auto", fontSize: 12.5, color: "var(--havn-text-secondary)", fontVariantNumeric: "tabular-nums" },
   schema: { fontFamily: "var(--havn-font-mono)", fontSize: 12, marginTop: 6, lineHeight: 1.7 },

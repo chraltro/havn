@@ -58,6 +58,7 @@ import shutil
 import tempfile
 import threading
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -338,11 +339,9 @@ def _classify_attach_failure(error: Exception, path: Path) -> DeferError:
         holder = _lock_holder(text)
         who = f" It is held by {holder}." if holder else ""
         return DeferLockedError(
-            f"Cannot defer to {path}: another process has it open for "
-            f"writing, so DuckDB will not attach it read-only.{who} This "
-            "happens whenever a run against that environment is in flight. "
-            "Retry once it finishes, or use --defer-snapshot to defer to a "
-            "consistent copy instead."
+            f"{path} is open for writing in another program, and DuckDB lets only one have it.{who} "
+            "Run the command where havn serve runs, so the server can do it, stop that program first, "
+            "or read a copy with --defer-snapshot."
         )
     if "Unique file handle conflict" in text:
         return DeferSameProcessError(
@@ -493,6 +492,67 @@ def snapshot_defer_target(
                 logger.debug("Closing snapshot connection failed: %s", close_err)
 
 
+def _copy_from_open(conn: duckdb.DuckDBPyConnection, path: Path) -> DeferSnapshot:
+    """A copy of a warehouse this process has open, made through that connection."""
+    folder = Path(tempfile.mkdtemp(prefix="havn-defer-"))
+    out = folder / "defer-snapshot.duckdb"
+    name = f"havn_copy_{folder.name.rpartition('-')[2].replace('-', '_')}"
+    literal = out.as_posix().replace("'", "''")
+    try:
+        source = conn.execute("SELECT current_database()").fetchone()[0].replace('"', '""')
+        conn.execute(f"ATTACH '{literal}' AS \"{name}\"")
+        try:
+            conn.execute(f'COPY FROM DATABASE "{source}" TO "{name}"')
+        finally:
+            conn.execute(f'DETACH "{name}"')
+    except Exception as e:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise DeferError(f"{path} could not be copied to build beside it: {e}") from e
+    return DeferSnapshot(path=out, source="copy", description=f"a copy of {path.name}", cleanup_dir=folder)
+
+
+#: Copies made for this operation: a build that asks for its base twice reads one.
+_copies: ContextVar[dict[str, DeferSnapshot]] = ContextVar("havn_defer_copies", default={})
+
+
+@contextmanager
+def readable_target(
+    path: Path, *, project_dir: Path | None = None, snapshot: bool = False,
+) -> Iterator[DeferSnapshot]:
+    """A file that can be attached to read ``path``: itself, or a consistent copy for as long as the block lasts.
+
+    A copy is made with ``snapshot``, and when this is a command the server
+    runs: it has the warehouse open, and DuckDB opens a file once in a process.
+    """
+    from havn.config import DatabaseConfig
+    from havn.engine.database import lender
+
+    key = str(Path(path).resolve())
+    made = _copies.get().get(key)
+    if made is not None:
+        yield made
+        return
+    lend = lender.get()
+    lent = lend(DatabaseConfig(path=key), project_dir) if lend is not None else None
+    if lent is not None:
+        try:
+            made = _copy_from_open(lent, path)
+        finally:
+            lent.close()
+    elif snapshot:
+        made = snapshot_defer_target(path, project_dir=project_dir)
+    else:
+        yield DeferSnapshot(path=path, source="file", description=str(path))
+        return
+    token = _copies.set({**_copies.get(), key: made})
+    try:
+        yield made
+    finally:
+        _copies.reset(token)
+        if made.cleanup_dir is not None:
+            shutil.rmtree(made.cleanup_dir, ignore_errors=True)
+
+
 def _newest_verified_backup(project_dir: Path | None) -> Path | None:
     """The most recent backup that is on disk, verified and still readable."""
     if project_dir is None:
@@ -636,29 +696,15 @@ def defer_session(
     One message is emitted at the start naming the target and the file the
     run will actually read, which is the snapshot's path in snapshot mode.
     """
-    snapshot: DeferSnapshot | None = None
-    path = spec.path
-    origin = str(spec.path)
-    if spec.snapshot:
-        snapshot = snapshot_defer_target(spec.path, project_dir=spec.project_dir)
-        path = snapshot.path
-        origin = snapshot.description
-
-    alias = spec.alias or alias_for_path(path)
-
     def say(message: str) -> None:
         logger.info("%s", message)
         if on_message is not None:
             on_message(message)
 
-    # The snapshot copy is a whole warehouse in a temp dir, so its cleanup
-    # guards everything that follows, not just the body of the session. An
-    # ATTACH that fails -- the target went away, the alias is taken -- raises
-    # before the manager ever yields, and a cleanup that lived only in the
-    # inner finally would never run for it.
-    try:
-        with defer_attachment(conn, path, alias=alias):
-            say(f"defer: reading unbuilt models from '{spec.target}' ({origin})")
+    with readable_target(spec.path, project_dir=spec.project_dir, snapshot=spec.snapshot) as found:
+        alias = spec.alias or alias_for_path(found.path)
+        with defer_attachment(conn, found.path, alias=alias):
+            say(f"defer: reading unbuilt models from '{spec.target}' ({found.description})")
 
             local = catalog_objects(conn) | {m.lower() for m in spec.local_models}
 
@@ -672,9 +718,6 @@ def defer_session(
                 report=report_redirects if spec.verbose else None,
             )
             yield rewriter
-    finally:
-        if snapshot is not None and snapshot.cleanup_dir is not None:
-            shutil.rmtree(snapshot.cleanup_dir, ignore_errors=True)
 
 
 def _validate_alias(alias: str) -> None:

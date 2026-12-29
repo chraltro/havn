@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import inspect
 import json
+import os
 from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
@@ -84,6 +85,11 @@ def _login() -> str | None:
         return None
 
 
+def served_by(project_dir: Path, env: str | None = None) -> Path | None:
+    """The project, when its running server has the warehouse open."""
+    return _served({"project_dir": project_dir, "env": env})
+
+
 def _served(params: dict) -> Path | None:
     """The project, when its running server has the warehouse this command needs."""
     from havn.engine.governance.viewer import run_by_agent
@@ -99,7 +105,18 @@ def _served(params: dict) -> Path | None:
     from havn.cli import _load_config
     from havn.cli.query import _is_held
 
-    return project_dir if _is_held(_load_config(project_dir, params.get("env")), project_dir) else None
+    config = _load_config(project_dir, params.get("env"))
+    if _is_held(config, project_dir):
+        return project_dir
+    if config.branch.active:
+        # The branch's own warehouse is free, and it reads the rest from one that may not be.
+        from havn.engine.branches import base_warehouse_path
+        from havn.engine.defer import target_lockable
+
+        base = base_warehouse_path(config)
+        if base.exists() and not target_lockable(base)[0]:
+            return project_dir
+    return None
 
 
 def _send(project_dir: Path, name: str, params: dict) -> None:
@@ -112,6 +129,7 @@ def _send(project_dir: Path, name: str, params: dict) -> None:
 
     from havn.cli import console
     from havn.cli.query import _err_console
+    from havn.console import printed_whole
     from havn.engine import server_client, server_key
 
     def fail(message: str) -> typer.Exit:
@@ -129,7 +147,7 @@ def _send(project_dir: Path, name: str, params: dict) -> None:
         data=json.dumps({
             "command": name,
             "params": {k: _packed(v) for k, v in params.items()},
-            "width": console.width,
+            "width": 1000 if printed_whole(console) else console.width,
             "color": console.color_system if console.is_terminal else None,
         }).encode("utf-8"),
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
@@ -145,8 +163,13 @@ def _send(project_dir: Path, name: str, params: dict) -> None:
                         raise typer.Exit(said["exit"])
                     return
                 stream = sys.stderr if "err" in said else sys.stdout
-                stream.write(said.get("out") or said.get("err") or "")
-                stream.flush()
+                try:
+                    stream.write(said.get("out") or said.get("err") or "")
+                    stream.flush()
+                except BrokenPipeError:
+                    # Whoever read this, such as `head`, has what it wanted.
+                    os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+                    return
         raise fail("The server stopped before the command was finished.")
     except urllib.error.HTTPError as e:
         if e.code == 404:

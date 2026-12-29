@@ -20,6 +20,7 @@ const STATUS = {
   pass: { label: "Holds", many: "hold", color: "var(--havn-green)" },
 };
 const ORDER = Object.keys(STATUS);
+const go = { marginLeft: 6, padding: "2px 10px", fontSize: 12, cursor: "pointer", color: "var(--havn-text)", background: "none", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)" };
 const DAY = 24 * 3600 * 1000;
 const latest = (times) => times.filter(Boolean).map(String).sort().pop() || null;
 const held = (passed) => (passed == null ? "not_run" : passed ? "pass" : "fail");
@@ -27,18 +28,22 @@ const held = (passed) => (passed == null ? "not_run" : passed ? "pass" : "fail")
 /** Every check of every kind as one list: `{kind, table, check, status, says, at}`. */
 export function allChecks({ assertions = [], contracts = [], tests = [], watched, anomalies = [], sources = [], freshness = [] }, now = Date.now()) {
   const rows = [];
-  for (const a of assertions) rows.push({ kind: "assertion", table: a.model, check: a.expression, status: a.passed === false && a.severity === "warn" ? "warn" : held(a.passed), says: a.passed ? "" : a.not_run || a.detail, at: a.checked_at });
-  for (const c of contracts) rows.push({ kind: "contract", table: c.model, check: c.name, status: c.passed === false && c.severity === "warn" ? "warn" : held(c.passed), says: c.passed ? "" : c.detail, at: c.checked_at });
-  for (const t of tests) rows.push({ kind: "unit", table: t.model, check: t.name, status: t.last ? held(t.last.status === "pass") : "not_run", says: t.last?.status === "pass" ? "" : t.last?.message, at: t.last?.at });
+  for (const a of assertions) rows.push({ kind: "assertion", table: a.model, check: a.expression, status: a.passed === false && a.severity === "warn" ? "warn" : held(a.passed), says: a.passed ? "" : a.not_run || a.detail, at: a.checked_at, sql: a.sql, file: a.file });
+  for (const c of contracts) rows.push({ kind: "contract", table: c.model, check: c.name, status: c.passed === false && c.severity === "warn" ? "warn" : held(c.passed), says: c.passed ? "" : c.detail, at: c.checked_at, file: c.file });
+  for (const t of tests) rows.push({ kind: "unit", table: t.model, check: t.name, status: t.last ? held(t.last.status === "pass") : "not_run", says: t.last?.status === "pass" ? "" : t.last?.message, at: t.last?.at, file: t.source_path });
   if (watched?.enabled) {
     for (const m of watched.models) {
       // A strange number is news for a day; the log of them is on the page of their own.
-      const found = anomalies.filter((a) => a.model === m.model && now - new Date(a.detected_at).getTime() < DAY);
+      const lately = anomalies.filter((a) => a.model === m.model && now - new Date(a.detected_at).getTime() < DAY);
+      const found = lately.filter((a) => !a.settled_at);
       const learning = m.builds < watched.builds_needed;
       rows.push({
         kind: "anomaly", table: m.model, check: ["rows, empty cells, distinct values", ...m.summed].join(", "),
         status: found.length ? "warn" : learning ? "not_run" : "pass",
-        says: found.length ? found.map((a) => a.message).join("; ") : learning ? `${m.builds} of the ${watched.builds_needed} builds it needs` : "", at: found[0]?.detected_at || null,
+        says: found.length ? found.map((a) => a.message).join("; ")
+          : learning ? `${m.builds} of the ${watched.builds_needed} builds it needs`
+            : lately.length ? `Back to normal ${clockText(lately[0].settled_at)}: ${lately[0].metric}` : "",
+        at: found[0]?.detected_at || m.checked_at || null,
       });
     }
   }
@@ -54,7 +59,7 @@ export function allChecks({ assertions = [], contracts = [], tests = [], watched
 }
 
 /** What is checked, when, and how it went: every kind of check on one page. */
-export default function AllChecks({ assertions, contracts, watched, anomalies, freshness, failures, onNavigate, styles: s }) {
+export default function AllChecks({ assertions, contracts, watched, anomalies, freshness, failures, onNavigate, onQuery, onOpenFile, styles: s }) {
   const [tests, setTests] = useState([]);
   const [sources, setSources] = useState([]);
   const [unread, setUnread] = useState([]);
@@ -118,9 +123,9 @@ export default function AllChecks({ assertions, contracts, watched, anomalies, f
         <span style={s.count}>{shown.length.toLocaleString()} of {rows.length.toLocaleString()}</span>
       </div>
       <WideTable style={s.table}>
-        <thead><tr>{["Table", "Kind", "Check", "Result", "When"].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
+        <thead><tr>{["Table", "Kind", "Check", "Result", "When", ""].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
         <tbody>
-          {shown.length === 0 && <tr><td colSpan={5} style={{ ...s.td, color: "var(--havn-text-dim)" }}>No checks match.</td></tr>}
+          {shown.length === 0 && <tr><td colSpan={6} style={{ ...s.td, color: "var(--havn-text-dim)" }}>No checks match.</td></tr>}
           {shown.map((r, i) => (
             <tr key={i}>
               <td style={s.td}>{r.table}</td>
@@ -128,6 +133,10 @@ export default function AllChecks({ assertions, contracts, watched, anomalies, f
               <td style={{ ...s.td, fontFamily: r.kind === "assertion" ? "var(--havn-font-mono)" : undefined }}>{r.check}</td>
               <td style={s.td}>{mark(r.status)}{r.says && <span style={{ color: "var(--havn-text-secondary)" }}> {r.says}</span>}</td>
               <td style={{ ...s.td, whiteSpace: "nowrap" }}>{clockText(r.at) || "–"}</td>
+              <td style={{ ...s.td, whiteSpace: "nowrap", textAlign: "right" }}>
+                {r.sql && onQuery && <button type="button" style={go} onClick={() => onQuery(r.sql)}>See rows</button>}
+                {r.status !== "pass" && r.file && onOpenFile && <button type="button" style={go} onClick={() => onOpenFile(r.file)}>Open</button>}
+              </td>
             </tr>
           ))}
         </tbody>
