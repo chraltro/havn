@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import nullcontext
 from decimal import Decimal
 from pathlib import Path
@@ -281,6 +282,8 @@ def test_a_list_kept_by_hand_is_read_as_a_person_reads_it(project):  # noqa: F81
         assert by["Dato"]["unread"]["number"][-1]["sheet"] == "Jul-Sep"
 
         finish(c, body)
+        kept = "".join(f.read_text() for f in (project / ".havn/wizard/sessions").glob("*.json"))
+        assert not re.search(r"\b\d{6} ?\d{5}\b", kept), "the numbers of the preview do not stay behind in the session"
         assert "fodselsnummer" not in [r[0] for r in query("DESCRIBE landing.sheet_vaktliste")]
         assert query("SELECT CAST(dato AS VARCHAR), timer, sheet FROM landing.sheet_vaktliste WHERE sheet = 'Okt-Nov' ORDER BY 1") == [
             ("2026-10-01", 4.25, "Okt-Nov"), ("2026-10-02", 5, "Okt-Nov")]
@@ -290,6 +293,15 @@ def test_a_list_kept_by_hand_is_read_as_a_person_reads_it(project):  # noqa: F81
 
         assert ServerRuntime().run_script("ingest/connector_sheet_vaktliste.py", {"username": "local", "role": "admin"})["status"] == "success"
         assert query("SELECT count(*) FROM landing.sheet_vaktliste") == [(13,)]
+
+
+def test_what_the_preview_covers_is_covered_in_the_choice_of_header_row_too(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, shifts(), "Vaktliste", "vaktliste.xlsx", expect="choose_sheets")
+        body = step_to(c, body, "continue", {"selected": ["Jul-Sep"], "together": False}, expect="preview")
+        texts = [o["label"] for o in body["step"]["props"]["header"]["options"]]
+        assert any("Navn, " in x for x in texts), "the headers themselves can be read"
+        assert any("•••••, •••••" in x for x in texts) and not any(re.search(r"\d{6} ?\d{5}", x) for x in texts)
 
 
 def test_birth_numbers_come_in_when_somebody_says_yes(project):  # noqa: F811
@@ -592,6 +604,13 @@ def test_what_came_in_can_be_ticked_off(project):  # noqa: F811
         assert c.get("/api/simple/sources/nothing/contents").status_code == 404
         (row,) = [x for x in c.get("/api/tables/contents").json() if x["schema"] == "landing"]
         assert (row["name"], row["rows"], row["columns"], row["last"]) == ("sheet_budsjett", 2, 4, "2026-02-01") and row["built_at"]
+
+
+def test_the_numbers_of_people_and_orders_are_not_added_up(project):  # noqa: F811
+    with client_for(project) as c:
+        add(c, "Montør;Ordre;Vekt;Antall\n1091;5001;2,5;3\n1092;5002;1;4\n".encode(), "Oppdrag")
+        (t,) = c.get("/api/simple/sources/sheet_oppdrag/contents").json()["tables"]
+        assert [(s["column"], s["sum"]) for s in t["sums"]] == [("vekt", 3.5), ("antall", 7)]
 
 
 def test_the_ledger_says_its_vouchers_and_its_debit_and_credit():

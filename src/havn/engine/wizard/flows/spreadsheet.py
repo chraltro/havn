@@ -28,6 +28,8 @@ CONNECTOR = "spreadsheet"
 UPLOADS_DIR = ".havn/wizard/uploads"
 PREVIEW_ROWS = 8
 HEADER_CHOICES = 10
+COVER = "•••••"
+_ELEVEN = re.compile(r"\d{6}[ .-]?\d{5}")
 #: How many column names a line of text holds.
 MAX_NAMES = 16
 
@@ -272,10 +274,18 @@ def _read_part(ctx: Ctx, part: dict) -> dict:
         "header": header, "columns": columns, "rows": shown, "row_count": len(rows),
         "private": private, "left_out": _left_out_of(ctx, part, sheet, header),
         "merged": sheet.merged, "merged_numbers": sheet.merged_numbers,
-        "heads": [{"row": n, "text": ", ".join(reader.as_text(v) for v in r if v is not None)[:80]}
+        "heads": [{"row": n, "text": _line(r, {c["at"] for c in columns if column_key(c) in private} if n > header else set())}
                   for n, r in zip(sheet.numbers[:HEADER_CHOICES], sheet.rows)],
         "missing": [k for k, v in before.items() if v != "skip" and k not in {column_key(c) for c in columns}],
     }
+
+
+def _line(row: list, covered: set[int]) -> str:
+    """A row of the file as a choice of header row, with what the preview covers covered here too."""
+    from havn.connectors import spreadsheet_reader as reader
+
+    texts = [COVER if at in covered else reader.as_text(v) for at, v in enumerate(row) if v is not None]
+    return ", ".join(COVER if _ELEVEN.fullmatch(t) else t for t in texts)[:80]
 
 
 def _left_out_of(ctx: Ctx, part: dict, sheet, header: int) -> dict:
@@ -617,6 +627,8 @@ def place(ctx: Ctx, handle: jobs.JobHandle) -> dict:
         # A column nobody was asked about is remembered too, so that a file without it is noticed.
         part["kinds"] = {**{column_key(c): c["kind"] for c in every}, **part["kinds"]}
     ctx.data["tables"] = [p["table"] for p in parts]
+    # The rows of the preview are not kept with the session once the file is in.
+    ctx.data.pop("found", None)
     return config(ctx)
 
 

@@ -471,6 +471,10 @@ All notable changes to havn are documented in this file.
 
 ### Security
 
+- **What the preview of a file covers is covered in the list of header rows too.**
+  Names and national identity numbers stood in full in the choice of header row on
+  the same page. The rows of the preview are no longer kept on the server once the
+  file is in.
 - **Salaries are held back when they are loaded.** A new column that looks like
   pay, absence, health, a birth number or a bank account is masked by an upload,
   an import, a sync or an ingest script, and the load says so. Only administrators
@@ -520,6 +524,8 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **"See what came in" adds up amounts only.** The numbers of employees, orders and
+  invoices in a file were added up as if they were money.
 - **Whole kroner add up in one way everywhere.** A change was worked out from
   exact amounts in one place and from rounded ones in another, so 1 in the last
   digit could differ between a report, an answer, a dashboard and the paper.

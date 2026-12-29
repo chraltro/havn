@@ -22,6 +22,8 @@ _VOUCHERS = ("voucher_id", "voucher_number", "bilagsnummer", "bilagsnr", "bilag"
 _DEBIT, _CREDIT, _AMOUNT = ("debit", "debet"), ("credit", "kredit"), ("amount", "belop")
 #: Numbers of a file that name or count something, and are never added up.
 _NOT_ADDED = {"year", "ar", "month", "maned", "week", "uke", "id", "nr", "nummer", "number", "no", "rate", "sats", "price", "pris", "percent", "prosent", "share", "andel"}
+#: Numbers that are added up also when all of them are whole.
+_ADDED = {"amount", "belop", "sum", "total", "totalt", "timer", "hours", "antall", "quantity", "kr", "nok", "kroner", "debet", "debit", "kredit", "credit"}
 MAX_SUMS = 4
 
 
@@ -53,7 +55,9 @@ def _measures(columns: list[tuple[str, str]], hidden: set[str], file: bool) -> d
             out["debit"], out["credit"] = (f"coalesce(sum({_q(amount)}) FILTER (WHERE {_q(amount)} {s} 0), 0)" for s in (">", "<"))
     elif file:
         added = [c for k, c in numbers.items() if not set(words(c.replace("_", " "))) & _NOT_ADDED]
-        out.update({f"sum:{c}": f"sum({_q(c)})" for c in added[:MAX_SUMS]})
+        # A column of whole numbers only is as likely the number of an employee or an invoice, and is added up when its name says it is an amount.
+        out.update({f"sum:{c}": f"sum({_q(c)})" if set(words(c.replace("_", " "))) & _ADDED else f"CASE WHEN bool_or({_q(c)} <> floor({_q(c)})) THEN sum({_q(c)}) END"
+                    for c in added})
     return out
 
 
@@ -81,6 +85,8 @@ def table_contents(conn, schema: str, table: str, read: Callable[[str], dict], *
         if value is None:
             continue
         if name.startswith("sum:"):
+            if len(sums) == MAX_SUMS:
+                continue
             sums.append({"column": name[4:], "sum": value})
         else:
             out[name] = value
