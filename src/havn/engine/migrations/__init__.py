@@ -46,8 +46,10 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 import duckdb
@@ -354,6 +356,8 @@ def _apply_locked(conn: duckdb.DuckDBPyConnection, path: str | None) -> list[Mig
 
     ctx = MigrationContext(is_lake=_is_ducklake_connection(conn))
     version = _havn_version()
+    if not fresh and path is not None and not ctx.is_lake and not _in_transaction(conn):
+        _copy_first(conn, Path(path), version)
     done: list[Migration] = []
     for migration in pending:
         own_transaction = _begin(conn)
@@ -387,6 +391,32 @@ def _apply_locked(conn: duckdb.DuckDBPyConnection, path: str | None) -> list[Mig
     if path is not None:
         _settled.add(path)
     return done
+
+
+def _copy_first(conn: duckdb.DuckDBPyConnection, path: Path, version: str | None) -> None:
+    """Keep the warehouse as it was before an upgrade changes it.
+
+    Without room for a copy, or when making one fails, the upgrade goes on and the log says so: a server
+    that does not start is no safer. A database that is not in a project is somebody's own file.
+    """
+    from havn.engine import backup
+
+    project = next((d for d in path.resolve().parents if (d / "project.yml").is_file()), None)
+    if project is None:
+        return
+    try:
+        if shutil.disk_usage(path.parent).free < 2 * path.stat().st_size:
+            raise backup.BackupError("there is not enough free disk space for a copy")
+        cursor = conn.cursor()
+        try:
+            entry = backup.create_backup(project, path, note=f"before the upgrade to {version or 'a newer havn'}",
+                                         conn=cursor, before_upgrade=True)
+        finally:
+            cursor.close()
+        backup.prune_before_upgrade(project, entry)
+        logger.info("Copied %s to %s before upgrading it", path, entry["path"])
+    except Exception as e:
+        logger.warning("%s is upgraded without a backup: %s", path, e)
 
 
 def _begin(conn: duckdb.DuckDBPyConnection) -> bool:

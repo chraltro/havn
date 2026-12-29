@@ -196,6 +196,8 @@ Before it copies, havn checks that the disk has room for the copy and as much ag
 
 Copy the files to another machine as well: a backup on the same disk goes when the disk goes.
 
+Before a new version of havn changes its own tables in a warehouse, it copies the warehouse to `_backups` and keeps the two newest of these copies. When there is no room for a copy, or it cannot be made, the upgrade goes on and the log says so. A warehouse in DuckLake, or one outside a project, is not copied.
+
 The endpoints are `GET /api/backups`, `GET` and `PUT /api/backup/nightly`, `POST /api/backup`, `POST /api/backup/verify`, `POST /api/backup/restore`, `GET /api/backup/restored` and `POST /api/backup/cleanup`.
 
 ## Related Pages

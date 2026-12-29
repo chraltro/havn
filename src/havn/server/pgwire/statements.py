@@ -522,6 +522,10 @@ def _translate(tree, info: SessionInfo, for_catalog: bool):
         if isinstance(node, exp.DataType) and node.this == exp.DataType.Type.DECIMAL and not node.expressions:
             # PostgreSQL's numeric without a size holds any number; DuckDB's would be DECIMAL(18, 3).
             return exp.DataType.build("DECIMAL(38, 8)")
+        if isinstance(node, exp.Table) and isinstance(node.this, (exp.GenerateSeries, exp.ExplodingGenerateSeries)) \
+                and node.args.get("alias") is not None and not node.args["alias"].columns:
+            # PostgreSQL calls the column what the table is called. In DuckDB 1.5 that name is the whole row.
+            node.args["alias"].set("columns", [node.args["alias"].this.copy()])
         if isinstance(node, exp.Table) and for_catalog:
             db = node.db.lower()
             if isinstance(node.this, exp.Identifier):

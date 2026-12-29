@@ -153,12 +153,16 @@ def test_the_report_reads_the_same(client, monkeypatch):
     data["generated_at"], data["freshness"] = "2025-12-31T08:00:00", {"as_of": None}
     out = reports.render_report(conn, report, data, None)
     # A filter on the page has nothing to say on paper, and was a heading with nothing under it.
-    assert out.text.split() == SAVED["report"]["text"].replace("Region filter", "").split()
+    # How many characters an error of the database underlines differs from one version of it to the next.
+    def said(text: str) -> list[str]:
+        return re.sub(r"\^+", "^", text).split()
+
+    assert said(out.text) == said(SAVED["report"]["text"].replace("Region filter", ""))
     assert [a[0] for a in out.attachments] == SAVED["report"]["attachments"]
     pdf = reports.render_report(conn, {**report, "formats": ["pdf"]}, data, None).attachments
     assert [a[2][:4] for a in pdf] == [b"%PDF"]
 
     def words(html: str) -> list[str]:
-        return re.sub(r"<[^>]+>", " ", re.sub(r"<style.*?</style>", "", html, flags=re.S)).split()
+        return said(re.sub(r"<[^>]+>", " ", re.sub(r"<style.*?</style>", "", html, flags=re.S)))
 
     assert words(out.html) == words(re.sub(r"Region filter</div><div[^>]*>No rows", "", SAVED["report"]["html"]))

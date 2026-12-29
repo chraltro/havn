@@ -264,7 +264,7 @@ def test_ready_question_passes_every_check(both, pb_id):
     context = PlanContext(project_dir=both, source_tables=source_tables, existing_models=set(), existing_metrics=set(),
                           playbook=True)
     assert check_plan(plan, context) == []
-    apply_files(both, plan["files"], pb_id)
+    build_once(both, pb_id)
     metrics, errors = load_metrics(both)
     assert not errors
     conn = duckdb.connect(str(both / "warehouse.duckdb"), read_only=True)
@@ -284,14 +284,21 @@ def test_ready_question_passes_every_check(both, pb_id):
         for locale in ("nb", "en"):
             assert seen <= set(labels[locale]), locale
 
+
+def build_once(root: Path, pb_id: str) -> dict:
+    """The plan of a ready question, built unless another test has done it: they run in any order, in several processes."""
+    plan = library.plan_of(library.playbook(pb_id))
+    if not all((root / f["path"]).exists() for f in plan["files"]):
+        apply_files(root, plan["files"], pb_id)
+    return plan
+
+
 def rechecked(root: Path, pb_id: str, change: str) -> dict:
     """The checks of a built ready question after ``change`` was made to what it built, by id."""
     from havn.engine.semantic import load_metrics
     from havn.engine.wizard.reconcile import reconcile
 
-    plan = library.plan_of(library.playbook(pb_id))
-    if not all((root / f["path"]).exists() for f in plan["files"]):
-        apply_files(root, plan["files"], pb_id)
+    plan = build_once(root, pb_id)
     metrics, _ = load_metrics(root)
     conn = duckdb.connect(str(root / "warehouse.duckdb"))
     try:
@@ -347,6 +354,7 @@ def test_questions_wait_for_their_source(both):
 
 
 def test_the_ages_of_the_overdue_bills_add_up_to_what_is_overdue(both):
+    build_once(both, "overdue_per_customer")
     conn = duckdb.connect(str(both / "warehouse.duckdb"), read_only=True)
     try:
         (overdue, ages, oldest), = conn.execute(

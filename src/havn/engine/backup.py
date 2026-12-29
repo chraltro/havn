@@ -345,6 +345,7 @@ def create_backup(
     note: str = "",
     conn: duckdb.DuckDBPyConnection | None = None,
     nightly: bool = False,
+    before_upgrade: bool = False,
 ) -> dict[str, Any]:
     """Create a consistent backup of the warehouse database.
 
@@ -359,7 +360,8 @@ def create_backup(
     another process holds raises :class:`WarehouseLockedError`: copying the
     file from outside would miss what is still in its write-ahead log.
 
-    ``nightly`` marks it as one :func:`prune_nightly` may remove later.
+    ``nightly`` marks it as one :func:`prune_nightly` may remove later, and
+    ``before_upgrade`` as one :func:`prune_before_upgrade` may.
 
     Returns backup metadata dict.
     """
@@ -442,6 +444,9 @@ def create_backup(
     }
     if nightly:
         entry["nightly"] = True
+    if before_upgrade:
+        entry["before_upgrade"] = True
+    if nightly or before_upgrade:
         entry["warehouse"] = _warehouse_name(project_dir, db_path)
 
     with _manifest_lock:
@@ -733,6 +738,14 @@ def prune_nightly(project_dir: Path, db_path: Path, keep: int) -> list[dict]:
         raise ValueError(f"keep must be at least 1, got {keep}")
     with _manifest_lock:
         return _remove(project_dir, _load_manifest(project_dir), list_nightly(project_dir, db_path)[:-keep])
+
+
+def prune_before_upgrade(project_dir: Path, newest: dict, keep: int = 2) -> list[dict]:
+    """Remove the oldest copies made before an upgrade of the warehouse ``newest`` is of, beyond ``keep``."""
+    with _manifest_lock:
+        manifest = _load_manifest(project_dir)
+        made = [e for e in manifest if e.get("before_upgrade") and e.get("warehouse") == newest.get("warehouse")]
+        return _remove(project_dir, manifest, sorted(made, key=lambda e: e["timestamp"])[:-keep])
 
 
 def _remove(project_dir: Path, manifest: list[dict], to_remove: list[dict]) -> list[dict]:

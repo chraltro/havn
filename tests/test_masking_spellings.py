@@ -35,13 +35,18 @@ EDITOR = g.QueryIdentity("eva", "editor")
 AGENT = g.QueryIdentity("kari", "admin", agent=True)
 
 
+DUCKDB = int(duckdb.__version__.split(".")[0])
+#: DuckDB 1.5 does not take the name of a table before a dot and a function.
+WHOLE_ROW = "p.to_json()" if DUCKDB >= 2 else "to_json(p)"
+
+
 def warehouse(path):
     path.mkdir(exist_ok=True)
     (path / "project.yml").write_text("name: x\ndatabase:\n  path: w.duckdb\n", encoding="utf-8")
     db = duckdb.connect(str(path / "w.duckdb"))
     ensure_meta_table(db)
     gate.ensure_ai_tables(db)
-    db.execute("""
+    db.execute(f"""
         CREATE SCHEMA landing;
         CREATE TABLE landing.people AS
             SELECT i::INTEGER AS id, 'CNRY' || i AS name, CASE i WHEN 1 THEN 'Oslo' ELSE 'Bergen' END AS city,
@@ -49,7 +54,7 @@ def warehouse(path):
             FROM range(1, 4) t(i);
         CREATE VIEW landing.v_people AS SELECT * FROM landing.people;
         CREATE VIEW landing.d_people AS SELECT id, name.trim() AS x, salary.abs() AS y FROM landing.people;
-        CREATE VIEW landing.w_people AS SELECT p.to_json() AS j FROM landing.people p;
+        CREATE VIEW landing.w_people AS SELECT {WHOLE_ROW} AS j FROM landing.people p;
         CREATE MACRO m(x) AS x || 'q';
         CREATE MACRO mt() AS TABLE SELECT * FROM landing.people;
         CREATE MACRO ms() AS (SELECT max(name) FROM landing.people);
@@ -240,7 +245,7 @@ BUILT = {
     "silver/call.sql": "@config materialized=table, schema=silver\n\nSELECT id, name.trim() AS x, salary.abs() AS y, city FROM landing.people\n",
     "silver/chain.sql": "@config materialized=view, schema=silver\n\nSELECT p.id, p.name.trim().lower().upper() AS x FROM landing.people p\n",
     "silver/unnamed.sql": "@config materialized=table, schema=silver\n\nSELECT id, salary + 0, city FROM landing.people\n",
-    "silver/whole.sql": "@config materialized=table, schema=silver\n\nSELECT id, to_json(p) AS j, p AS s, p.to_json() AS k FROM landing.people p\n",
+    "silver/whole.sql": f"@config materialized=table, schema=silver\n\nSELECT id, to_json(p) AS j, p AS s, {WHOLE_ROW} AS k FROM landing.people p\n",
     "silver/swapped.sql": ("@config materialized=table, schema=silver\n\nSELECT city AS a, name AS b FROM landing.people\n"
                            "UNION ALL BY NAME\nSELECT city AS b, name AS a FROM landing.people\n"),
     "silver/turned.sql": ("@config materialized=table, schema=silver\n\nWITH RECURSIVE r(a, b, n) AS (SELECT city, name, 0 FROM landing.people "
@@ -319,7 +324,8 @@ def test_no_list_the_database_keeps_of_itself_names_havns_own_tables(masked, sti
 @pytest.mark.parametrize("sql", [
     "SHOW ALL TABLES", "show all tables ;", "DESCRIBE", "desc", "SHOW",
     "SELECT * FROM (SHOW ALL TABLES)", "FROM (DESCRIBE) SELECT *",
-    "WITH listed AS (SHOW ALL TABLES) SELECT * FROM listed",
+    # DuckDB 1.5 takes a SELECT only there.
+    *(["WITH listed AS (SHOW ALL TABLES) SELECT * FROM listed"] if DUCKDB >= 2 else []),
     # What a driver or a person adds: a comment after it, before it or in the middle.
     "SHOW ALL TABLES -- from a tool", "/* a */ SHOW ALL TABLES", "SELECT * FROM (SHOW /* */ ALL TABLES)",
     "FROM (DESCRIBE -- x\n)", "SELECT * FROM ((desc))",

@@ -527,7 +527,7 @@ def run_governed_query(
             raise GovernedQueryError(err.status_code, str(err)) from err
         if isinstance(err, GovernedQueryError):
             raise err
-        if isinstance(err, duckdb.InterruptException):
+        if _broken_off(err):
             by = task.stopped_by if task is not None else None
             raise GovernedQueryError(STOPPED, "The query was stopped" + (f" by {by}" if by else "")) from err
         raise GovernedQueryError(
@@ -554,6 +554,12 @@ def run_governed_query(
         "duration_ms": duration_ms,
         **({"masked": hidden} if (hidden := prepared.governed.hidden(columns, conn) if prepared.governed else {}) else {}),
     }
+
+
+def _broken_off(e: Exception) -> bool:
+    """Whether ``e`` says the query was interrupted. DuckDB 1.5 says it in another error when the rows are being fetched."""
+    return isinstance(e, duckdb.InterruptException) or (
+        isinstance(e, duckdb.InvalidInputException) and str(e).rstrip().endswith("INTERRUPT Error: Interrupted!"))
 
 
 class GovernedCursor:
@@ -608,11 +614,9 @@ class GovernedCursor:
         timer.start()
         try:
             return call()
-        except duckdb.InterruptException as e:
-            if self._timed_out:
-                raise self._too_long() from e
-            raise GovernedQueryError(STOPPED, "Query was cancelled") from e
         except duckdb.Error as e:
+            if _broken_off(e):
+                raise (self._too_long() if self._timed_out else GovernedQueryError(STOPPED, "Query was cancelled")) from e
             raise GovernedQueryError(400, _own_words(str(e), self._prepared)) from e
         finally:
             timer.cancel()

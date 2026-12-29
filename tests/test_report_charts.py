@@ -410,6 +410,7 @@ def test_a_pie_nobody_chose_a_number_for_stops_at_twelve_and_one_with_a_choice_d
 
 @pytest.mark.parametrize("config,color", [({}, charts.REST_COLOR), ({"seriesColors": {"Andre": "#aa0000"}}, "#aa0000")])
 def test_the_others_are_grey_until_someone_gives_them_a_colour(config, color):
+    pytest.importorskip("matplotlib")
     from matplotlib.colors import to_hex
 
     fig = drawn(chosen("donut", ["city", "n"], CITIES, rows=2, **config))
@@ -459,6 +460,7 @@ def test_a_series_keeps_its_color_when_the_others_are_filtered_away():
 
 
 def test_all_columns_have_one_color_and_one_its_own():
+    pytest.importorskip("matplotlib")
     from matplotlib.colors import to_hex
 
     fig = drawn(widget("bar", ["who", "n"], [["a", 1], ["b", 2], ["c", 3]], seriesColors={"n": "#111111", "b": "#222222"}))

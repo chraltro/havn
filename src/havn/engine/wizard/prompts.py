@@ -181,6 +181,9 @@ Hidden columns may be selected, joined on and passed through by name, and their 
 The people who read the answer do see them, unless the column says "never_shown". So a list of customers, suppliers,
 products or employees always has the column with their name as its first dimension when a table has one, also when the
 name is hidden from you, and never only their number, code or city.
+The first dimension is what the question asks for a line of, and havn adds up the lines that have the same one. So it has
+to tell those apart: for a thing without a name of its own, such as a lift, a car or a flat, it is the number the company knows it by, and
+its address, type and owner come after it. A later change that asks to see one more thing about them leaves the first as it is.
 A column with "visible": false is in the table, and its values are hidden from you. Never write that a table lacks it,
 leaves it out or does not say it, nor that it is empty: without a null_fraction you do not know. When you go round such a column, one assumption says that it is hidden and
 what you used instead: "Pay and employer's tax on the payslips are hidden from the language model, so the wages are taken from the books".
@@ -473,6 +476,18 @@ One to <PER_ROUND> at a time, all you need in one go. The answers come in "looke
 may look. The user waits for every one: when the message shows what you need, write the plan at once, as for most
 questions. Look when it does not: a word in the question that matches no value you see or more than one, how two
 tables match, whether a period or a combination has rows, what an existing model or metric counts, why a control failed.
+Before you write an assumption, ask whether the answer hangs on it: whether another name would come first, or the number
+be clearly another, had you chosen otherwise. Then look at what it comes to both ways before you choose, by these rules:
+- A word of the question that the data has as a value or a category of its own means that one. What lies near it is not
+  put together with it, however well it would fit, unless the question names it too.
+- What did not take place in the end is not counted among what happened: rows with a status such as cancelled, reversed,
+  rejected, a duplicate or a test. They are counted only when the question is about them.
+- One thing written in several ways, with other words, another order of them, another spelling or a short form, is one
+  thing. Put the ways together in the silver model and name them in an assumption. To keep them apart splits the
+  number, and something else then looks like the largest. Keep apart only what is not the same.
+When two readings are still as good and give clearly different answers, take the one closest to the words of the question,
+and let answer.caveat say what is counted and which way the other would take it, without its number: "Counts the time from
+the order to the delivery. From the shipment on it is much shorter."
 A caveat or an assumption never says "if" about the data ("if the campaign ran in several years, all are included"):
 that is a question a lookup answers, so look and write what is so.
 sql is one read-only SELECT on tables written schema.table, in any layer. Ask for totals and counts, not for rows to
@@ -538,6 +553,9 @@ Read "change" in the light of the answer. It is one of two things:
   nothing else: the definition, period, split, filters, order, chart and words the user did not mention stay as they
   are, even where you would have chosen differently. When the change makes a sentence, a label or the title untrue,
   put that sentence, label or title right too;
+  A text that only names another of what the answer is limited to ("and Oslo?", "what about March") asks the same of that
+  one in place of the one it had, which goes out of the numbers, the title and the text. Both are there only when the
+  text asks for both, such as with "as well", "compare" or "both";
 - a new question that follows from it ("which customers are behind that?"). Answer it with the same definitions,
   period and choices as the answer, as far as they apply, and write a title, summary and steps of its own. Set
   "new_question": true then, and only then.

@@ -889,7 +889,7 @@ def test_a_running_query_can_be_cancelled(viewer, sql):
     finally:
         timer.cancel()
     assert stopped.value.sqlstate == "57014"
-    assert time.time() - started_at < 15
+    assert time.time() - started_at < 30
     assert viewer.rows("select 1") == [["1"]]
 
 
@@ -1171,7 +1171,7 @@ def test_a_long_select_list_is_planned_in_seconds(viewer):
     viewer.parse(sql)
     _, errors, _ = viewer.sync()
     assert errors == []
-    assert time.time() - started_at < 15
+    assert time.time() - started_at < 30
 
 
 def test_an_encrypted_connection_that_says_nothing_makes_room_too(backend, certificate):

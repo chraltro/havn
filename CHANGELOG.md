@@ -4,6 +4,15 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- havn copies the warehouse to `_backups` before a new version changes its tables, and keeps the two newest of these copies. Without room for a copy it upgrades anyway and says so in the log.
+
+### Fixed
+- A question in the simple view that could be read in several ways: Claude now compares what the readings come to before it picks one, leaves out cancelled rows, and counts one thing written in several ways as one. When two readings are equally good, the text under the number says which one was used.
+- A follow-up such as "and Bergen?" replaces the place in the answer and no longer adds to it.
+- A top list of things without a name, such as lifts, no longer adds up two that share an address.
+- On DuckDB 1.5, which Python 3.10 installs: psql can list tables and columns, and a query stopped by the time limit says so.
+
 ## [0.8.6] - 2026-12-29
 
 ### Added
