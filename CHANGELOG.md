@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-29
+
 ### Added
 
 - **Press a number in a report to see what it is made of.** In a draft and in a
