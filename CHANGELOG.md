@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-29
+
 ### Added
 - havn copies the warehouse to `_backups` before a new version changes its tables, and keeps the two newest of these copies. Without room for a copy it upgrades anyway and says so in the log.
 
