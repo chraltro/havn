@@ -524,6 +524,10 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **A step in the simple view no longer waits for ever.** When the work behind it
+  ended without a result, on a full disk for instance, the page went on waiting
+  until the server was restarted. It now says that something went wrong and
+  offers to try again.
 - **"See what came in" adds up amounts only.** The numbers of employees, orders and
   invoices in a file were added up as if they were money.
 - **Whole kroner add up in one way everywhere.** A change was worked out from

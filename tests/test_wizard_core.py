@@ -242,6 +242,37 @@ class TestEngine:
         assert s.state == "problem" and s.job["error"] == "interrupted"
         assert s.step["props"]["details"] == COPY["problem.interrupted"]["en"]
 
+    @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+    def test_a_job_that_could_not_save_its_result_does_not_wait_for_ever(self, tmp_path, monkeypatch):
+        rt = LocalRuntime(tmp_path)
+        s = flows.create(rt, "toy", ADMIN, "en")
+        s = _answer(rt, s, name="A", mode="slow")
+
+        def full(*args, **kwargs):
+            raise OSError(28, "No space left on device")
+
+        with monkeypatch.context() as m:
+            m.setattr(sessions, "save", full)
+            _release.set()
+            jobs.wait(s.id)
+        # It may still be about to start.
+        assert flows.get(rt, s.id, ADMIN).step["pending"]
+        monkeypatch.setattr(flows, "JOB_STARTS_WITHIN_S", -1)
+        s = flows.get(rt, s.id, ADMIN)
+        assert s.state == "problem" and not s.step.get("pending")
+        assert [a["id"] for a in s.step["actions"]][0] == "retry"
+        s = flows.answer(rt, s.id, {"step_id": s.step["id"], "action": "back", "values": {}}, ADMIN)
+        assert s.state == "ask"
+
+    def test_a_job_that_runs_is_left_alone(self, tmp_path, monkeypatch):
+        rt = LocalRuntime(tmp_path)
+        s = flows.create(rt, "toy", ADMIN, "en")
+        s = _answer(rt, s, name="A", mode="slow")
+        monkeypatch.setattr(flows, "JOB_STARTS_WITHIN_S", -1)
+        assert flows.get(rt, s.id, ADMIN).step["pending"]
+        _release.set()
+        jobs.wait(s.id)
+
     def test_cancel_stops_the_job(self, tmp_path):
         rt = LocalRuntime(tmp_path)
         s = flows.create(rt, "toy", ADMIN, "en")

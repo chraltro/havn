@@ -18,6 +18,7 @@ import logging
 import secrets
 import threading
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Callable
 
 from havn.engine.governance.viewer import on_page
@@ -37,6 +38,8 @@ from havn.engine.wizard.steps import (
 logger = logging.getLogger("havn.wizard")
 
 POLL_MS = 800
+#: How long after it is on file a job may take to start, before it counts as gone.
+JOB_STARTS_WITHIN_S = 10
 MAX_TEXT = 2000
 
 
@@ -401,22 +404,37 @@ def _after_enter(rt: Runtime, session: Session, user: dict) -> None:
         _start_job(rt, session.id, user)
 
 
+def _end_without_its_job(rt: Runtime, s: Session, why: str) -> None:
+    """Take a session whose job is gone to ``problem``, from where it can be tried again. Under the session's lock."""
+    ctx = Ctx(rt, s, {"username": s.user, "role": "admin"})
+    failed = (s.job or {}).get("state") or s.state
+    s.job["status"] = "failed"
+    s.job["error"] = "interrupted"
+    try:
+        _to_problem(ctx, failed, ctx.t(why))
+    except Exception:
+        logger.exception("Could not mark wizard session %s interrupted", s.id)
+        return
+    s.revision += 1
+    try:
+        sessions.save(rt.project_dir, s)
+    except OSError:  # a full disk is one of the things a job ends of; whoever waits is told all the same
+        logger.exception("Wizard session %s could not be saved", s.id)
+
+
+def _job_is_gone(s: Session) -> bool:
+    """Whether the session waits for a job that no longer runs: one that could not save what it came to, or start the next."""
+    if not s.job or s.job.get("status") != "running" or not s.step.get("pending") or jobs.running(s.id):
+        return False
+    # A job is on file a moment before its thread starts.
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(s.job["started_at"])).total_seconds() > JOB_STARTS_WITHIN_S
+
+
 def mark_interrupted(rt: Runtime) -> None:
     """Sessions whose job was running when the process stopped: to ``problem``."""
 
     def mark(s: Session) -> None:
-        user = {"username": s.user, "role": "admin"}
-        ctx = Ctx(rt, s, user)
-        failed = (s.job or {}).get("state") or s.state
-        s.job["status"] = "failed"
-        s.job["error"] = "interrupted"
-        try:
-            _to_problem(ctx, failed, ctx.t("problem.interrupted"))
-        except Exception:
-            logger.exception("Could not mark wizard session %s interrupted", s.id)
-            return
-        s.revision += 1
-        sessions.save(rt.project_dir, s)
+        _end_without_its_job(rt, s, "problem.interrupted")
 
     def abandoned(s: Session) -> None:
         ctx = Ctx(rt, s, {"username": s.user, "role": "admin"})
@@ -452,6 +470,9 @@ def get(rt: Runtime, session_id: str, user: dict) -> Session:
     mark_interrupted(rt)
     with sessions.lock_for(session_id):
         s = sessions.load(rt.project_dir, session_id)
+        if _job_is_gone(s):
+            logger.error("The job of wizard session %s ended without a result", session_id)
+            _end_without_its_job(rt, s, "problem.unexpected")
     _check_owner(s, user)
     if s.state == "problem":
         # Written for whoever ran the job, which after a restart is nobody:

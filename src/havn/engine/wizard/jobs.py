@@ -141,6 +141,11 @@ def thread_for(session_id: str) -> threading.Thread | None:
         return _threads.get(session_id)
 
 
+def running(session_id: str) -> bool:
+    t = thread_for(session_id)
+    return t is not None and t.is_alive()
+
+
 def wait(session_id: str, timeout: float = 120.0) -> None:
     """Tests: block until the session's job thread ends."""
     t = thread_for(session_id)
