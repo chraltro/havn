@@ -573,6 +573,10 @@ All notable changes to havn are documented in this file.
   all burgundy and pink" coloured two lines of six and kept the others.
 - **The check line of somebody who may not see the figures says what was not
   checked**, and not "Every source is checked: Differs".
+- **Numbers about many people are no longer kept back by mistake.** "How much of the
+  mechanics' time do we get paid for" said that the group was too small, when the
+  query picked the mechanics from a list of employees. They are now counted through it.
+- **A text says that groups are kept back**, where it could say that there were none.
 - **A question about one day or month keeps it on a dashboard.** "What did we
   invoice on 15 October?" showed the newest day there. It now shows 15 October until somebody picks a period.
 - **What a chart does not follow is said in full screen too**, and under a low tile in

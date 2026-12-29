@@ -113,8 +113,12 @@ def _follow(node: Any, known: Behind, ctes: dict[str, set[str]], seen: frozenset
     # What only decides which rows there are, and what is read inside a column.
     chosen_by = [j.this for j in joins if j.kind in ("SEMI", "ANTI")] + [x for x in (node.args.get("where"), node.args.get("qualify")) if x is not None]
     chosen_by = [x for x in chosen_by if _persons_in(x, known, ctes)]
-    if any(_persons_in(x, known, ctes) for x in (*node.expressions, node.args.get("having"), *(j.args.get("on") for j in joins)) if x is not None):
-        raise Unknown("persons in a query inside a column")
+    of_all: set[str] = set()
+    for x in (*node.expressions, node.args.get("having"), *(j.args.get("on") for j in joins)):
+        inside = [q for q in x.find_all(exp.Subquery) if _persons_in(q, known, ctes)] if x is not None else []
+        if not all(_of_everybody(q.this) for q in inside) or (not inside and x is not None and _persons_in(x, known, ctes)):
+            raise Unknown("persons in a query inside a column")
+        of_all |= {_relation(q.this.find(exp.Table)) for q in inside}
     read = {}
     for source in sources:
         name = source.alias_or_name
@@ -127,16 +131,26 @@ def _follow(node: Any, known: Behind, ctes: dict[str, set[str]], seen: frozenset
         for table in persons:
             found.setdefault(table, []).append(name)
 
+    keys = []
     if chosen_by and not found:
-        raise Unknown("persons only in what the rows are chosen by")
+        for i, (value, listed) in enumerate(_chosen_from(node, known, ctes)):
+            name, key = f"_chosen_{i}", f"_key_{i}"
+            for table in (persons := _join_chosen(node, value, listed, name, key, known, ctes, seen)):
+                found.setdefault(table, []).append(name)
+            if persons:
+                keys.append(key)
+        if not found:
+            raise Unknown("persons only in what the rows are chosen by")
+    if of_all and not found:
+        raise Unknown("persons only in a query inside a column")
     if any(len(names) > 4 for names in found.values()):
         raise Unknown("the same persons in too many places")
 
     for star in [e for e in node.expressions if e.is_star]:
         whole = star.this if isinstance(star, exp.Column) else star
-        if not isinstance(whole, exp.Star) or (isinstance(star, exp.Column) and star.table.lower() not in read) or not read:
+        if not isinstance(whole, exp.Star) or (isinstance(star, exp.Column) and star.table.lower() not in read) or not (read or keys):
             continue
-        whole.set(but, [*(whole.args.get(but) or []), *(exp.column(c) for c in known.names)])
+        whole.set(but, [*(whole.args.get(but) or []), *(exp.column(c) for c in (*known.names, *(keys if not isinstance(star, exp.Column) else [])))])
 
     if distinct := node.args.get("distinct"):
         if distinct.args.get("on") or node.args.get("group"):
@@ -153,6 +167,46 @@ def _follow(node: Any, known: Behind, ctes: dict[str, set[str]], seen: frozenset
             persons = f"list_distinct(flatten(list({persons})))"
         node.append("expressions", _alias(persons, column))
     return set(found)
+
+
+def _of_everybody(query: Any) -> bool:
+    """Whether ``query`` is one figure over every row of one table, such as its newest date: that is about nobody more than another."""
+    from sqlglot import exp
+
+    if not isinstance(query, exp.Select) or len(query.expressions) != 1 or not query.expressions[0].find(exp.AggFunc):
+        return False
+    said = {k for k, v in query.args.items() if v}
+    return said <= {"expressions", "from_", "from", "kind"} and len(list(query.find_all(exp.Table))) == 1 and isinstance(
+        (query.args.get("from_") or query.args.get("from")).this, exp.Table) and not query.find(exp.Filter)
+
+
+def _chosen_from(node: Any, known: Behind, ctes: dict[str, set[str]]) -> list[tuple[Any, Any]]:
+    """``(value, query)`` for each ``value IN (query)`` about persons that every row of ``node`` has to pass."""
+    from sqlglot import exp
+
+    where = node.args.get("where")
+    if where is None:
+        return []
+    every = where.this.flatten() if isinstance(where.this, exp.And) else [where.this]
+    asked = [(one.this, one.args.get("query")) for one in (e.unnest() for e in every) if isinstance(one, exp.In)]
+    return [(value, query.unnest()) for value, query in asked
+            if query is not None and isinstance(query.unnest(), exp.Select) and len(query.unnest().expressions) == 1
+            and not query.unnest().is_star and _persons_in(query, known, ctes)]
+
+
+def _join_chosen(node: Any, value: Any, listed: Any, name: str, key: str, known: Behind, ctes: dict[str, set[str]], seen: frozenset) -> set[str]:
+    """Joins to ``node`` whom each value in the list stands for, with one row for each value. Says which tables they are from."""
+    from sqlglot import exp
+
+    inner = listed.copy()
+    inner.set("expressions", [exp.alias_(inner.expressions[0].unalias(), key)])
+    inner.set("order", None)
+    persons = _follow(inner, known, ctes, seen)
+    if persons:
+        columns = [f"list_distinct(flatten(list(coalesce({c}, [])))) AS {c}" for c in known.names]
+        one_each = exp.select(key, *columns, dialect="duckdb").from_(inner.subquery("_listed")).group_by(key)
+        node.join(one_each.subquery(name), on=exp.EQ(this=value.copy(), expression=exp.column(key, table=name)), copy=False)
+    return persons
 
 
 def _fewest(lists: list[str]) -> str:

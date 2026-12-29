@@ -1185,6 +1185,14 @@ COPY: dict[str, dict[str, str]] = {
         "en": "Working out what the dashboard should show",
     },
     "task.arrange": {"nb": "Setter sammen dashbordet", "en": "Putting the dashboard together"},
+    "dashboard.cap": {
+        "nb": "Månedens grense for bruk av språkmodellen er nådd. Du kan fortsatt velge et av de ferdige dashbordene.",
+        "en": "This month's limit for the language model is reached. You can still choose one of the ready dashboards.",
+    },
+    "dashboard.no_model": {
+        "nb": "Språkmodellen svarte ikke. Velg et av de ferdige dashbordene, eller prøv igjen.",
+        "en": "The language model did not answer. Choose one of the ready dashboards, or try again.",
+    },
     "dashboard.no_match": {
         "nb": "Det ble ikke noe forslag av det du skrev. Skriv det på en annen måte.",
         "en": "What you wrote did not give a suggestion. Put it another way.",

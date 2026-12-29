@@ -483,7 +483,7 @@ def _breakdown(answer: dict, metrics: dict, spec, read, words: _Words, metric_na
 
     What ``about`` names is among them wherever it stands.
     """
-    from havn.engine.wizard import answers
+    from havn.engine.wizard import answers, small_groups
 
     got = read(answers.answer_sql(answer, metrics), answers.answer_spec(answer))
     if not got or got.truncated:
@@ -506,6 +506,9 @@ def _breakdown(answer: dict, metrics: dict, spec, read, words: _Words, metric_na
         return figures.say_period(value, "day", words.locale) if isinstance(value, (date, datetime)) else value
 
     now = lines(asked)
+    # A line about too few persons has no number here, and is there all the same.
+    held_back = sum(1 for r in got.rows if (spec.grain is None or figures.day_of(r[at[spec.grain]]) == asked) and r[at[first.lower()]] is None) \
+        if small_groups.RULE in answer else 0
     value = {k: _number(r[at[first.lower()]]) for k, r in now.items()}
     total = of(first, asked)
     # Parts of a whole only when they add up to it: an average has none.
@@ -525,7 +528,9 @@ def _breakdown(answer: dict, metrics: dict, spec, read, words: _Words, metric_na
 
     out: dict[str, Any] = {"split_by": ", ".join(metric_name(d) for d in dims),
                            "order": "smallest first" if _lowest_first(spec) else "largest first",
-                           "number_of_lines": len(value), "lines": [line(k) for k in order[:TOP]]}
+                           "number_of_lines": len(value) + held_back, "lines": [line(k) for k in order[:TOP]]}
+    if held_back:
+        out["lines_not_shown"] = held_back
     if last := order[TOP:][-ENDS:]:
         out["last_lines"] = [line(k) for k in reversed(last)]
     if about and (between := order[TOP:][:-ENDS]):
@@ -707,6 +712,9 @@ def _ends_of(out: _List, main: str, kind: str, ends: dict, among: str) -> None:
 def _lines(out: _List, given: dict, main: str, kinds: dict, asked: str | None) -> None:
     split, many = given["split_by"], given["number_of_lines"]
     out.add(f"number of lines, one for each {split}", many, kind="count", period=asked)
+    if held := given.get("lines_not_shown"):
+        out.add("number of those lines that are kept back, each being about too few persons to be shown. None of them is zero or missing", held, kind="count",
+                period=asked)
     last = given.get("last_lines") or []
     for i, line in [*enumerate(given["lines"], 1), *((x["place"], x) for x in given.get("lines_asked_for") or []), *((many - n, line) for n, line in enumerate(last))]:
         place = f"{i} of {many}, {given['order']}"

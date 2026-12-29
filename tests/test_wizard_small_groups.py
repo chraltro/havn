@@ -151,10 +151,27 @@ COUNTED = {
         "SELECT d.department, COUNT(s.ansatt) AS n FROM (VALUES ('Lager'), ('Kontor')) AS d(department) LEFT JOIN landing.shift AS s USING (department) GROUP BY 1",
         {"Lager": 7, "Kontor": 0}),
     "a table that is about nobody": ("SELECT customer AS department, owed FROM landing.other", None),
+    "the newest day of all of them inside a column": (
+        "SELECT department, SUM(CASE WHEN day = (SELECT MAX(x.day) FROM landing.shift AS x) THEN hours END) AS n FROM landing.shift GROUP BY 1",
+        {"Lager": 7, "Butikk": 6, "Truck": 2}),
+    "a figure of some of them inside a column": (
+        "SELECT department, (SELECT SUM(x.hours) FROM landing.shift AS x WHERE x.department = 'Truck') AS n FROM landing.shift", "unknown"),
+    "a figure of one of them inside a column": (
+        "SELECT department, (SELECT SUM(x.hours) FILTER (WHERE x.ansatt = 'Truck 1') FROM landing.shift AS x) AS n FROM landing.shift", "unknown"),
     "persons in a query inside a column": (
         "SELECT o.customer AS department, (SELECT COUNT(*) FROM landing.shift AS s WHERE s.department = o.customer) AS n FROM landing.other AS o", "unknown"),
-    "persons only in what the rows are chosen by": (
-        "SELECT customer AS department FROM landing.other WHERE customer IN (SELECT department FROM landing.shift)", "unknown"),
+    "a list the rows are chosen from": (
+        "SELECT o.customer AS department, SUM(o.owed) AS n FROM landing.other AS o WHERE o.owed > 0 AND o.customer IN "
+        "(SELECT s.department FROM landing.shift AS s WHERE s.hours > 1) GROUP BY 1",
+        {"Lager": 7, "Truck": 2}),
+    "a list in a step, and every column": (
+        "WITH who AS (SELECT DISTINCT department FROM landing.shift), o AS (SELECT * FROM landing.other WHERE customer IN (SELECT department FROM who)) "
+        "SELECT customer AS department FROM o",
+        {"Lager": 7, "Truck": 2}),
+    "persons in a list the rows are not in": (
+        "SELECT customer AS department FROM landing.other WHERE customer NOT IN (SELECT department FROM landing.shift)", "unknown"),
+    "persons in one of two ways to be chosen": (
+        "SELECT customer AS department FROM landing.other WHERE owed > 5 OR customer IN (SELECT department FROM landing.shift)", "unknown"),
     "a join on whatever is alike": ("SELECT department FROM landing.shift NATURAL JOIN landing.other", "unknown"),
     "two sets against each other": ("SELECT department FROM landing.shift EXCEPT SELECT customer FROM landing.other", "unknown"),
     "persons through a function": ("SELECT s.department FROM landing.other, LATERAL (SELECT * FROM landing.shift) AS s", "unknown"),
@@ -166,6 +183,7 @@ def test_persons_are_followed_through_a_query(db, sql, expected):
     from havn.engine.wizard import persons
 
     db.execute("CREATE TABLE landing.other (customer VARCHAR, owed DOUBLE)")
+    db.execute("INSERT INTO landing.other VALUES ('Lager', 1), ('Truck', 1), ('Nes Bygg', 1)")
     known = persons.Behind(who={"landing.shift": "ansatt"})
     if expected == "unknown":
         with pytest.raises(persons.Unknown):
@@ -206,3 +224,13 @@ def test_a_number_put_together_by_hand_is_held_back_too(db, tmp_path):
         assert got["rows"] and all(row[-1] is None for row in got["rows"])
         assert answers.headline(db, guarded, metrics, PAGE, got, "nb", project_dir=tmp_path)["value"] is None
         assert small_groups.keeps_back(db, tmp_path, drafted, PAGE, metrics)
+
+
+def test_a_text_is_told_that_lines_are_kept_back_and_not_that_there_are_none(db, tmp_path):
+    from havn.engine.wizard import explain
+
+    db.execute("DELETE FROM landing.shift WHERE ansatt NOT LIKE '% 0' AND ansatt NOT LIKE '% 1'")
+    given, _ = explain.facts(db, ANSWER, METRICS, PAGE, project_dir=tmp_path, locale="en", stand_ins=None)
+    assert given["lines"] == [] and given["number_of_lines"] == given["lines_not_shown"] == 3
+    assert given["now"][0]["value"] == "18"
+    assert any(f.value == "3" and "kept back" in f.what for f in explain.listed(given, {}, "en"))

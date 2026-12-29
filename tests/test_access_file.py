@@ -41,7 +41,7 @@ def test_a_mask_leaves_out_one_person_and_not_the_others_of_the_role(conn):
 def test_a_column_made_of_two_masked_ones_is_shown_only_to_somebody_both_leave_out(conn):
     a = create_policy(conn, schema_name="gold", table_name="people", column_name="salary", method="null", exempted_roles=["editor"])
     b = create_policy(conn, schema_name="gold", table_name="people", column_name="name", method="null", exempted_users=["ida", "per"])
-    both = _merge_masks([a, b], ("gold", "sum"), "x", [["gold.people", "salary"], ["gold.people", "name"]])
+    both = _merge_masks([a, b], ("gold", "sum"), "x", [["gold.people", "salary"], ["gold.people", "name"]], {})
     assert (both["exempted_roles"], both["exempted_users"]) == ([], [])
     from havn.engine.masking import is_exempt
 

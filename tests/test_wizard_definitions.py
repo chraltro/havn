@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import duckdb
 import pytest
+import yaml
 
 from havn.engine.dashboards.windows import Range
 from havn.engine.semantic import MetricDef
@@ -125,9 +126,9 @@ def test_an_answer_from_before_the_text_was_stamped_is_told_of_from_now_on(tmp_p
     plan = {"title": {"nb": "Resultat"}, "answer": {"slug": "books", "spec": BOOKS["spec"]}}
     slug = answers.write_answer(tmp_path, plan, origin="built", user="a", session_id="ws_1", change_set_id=None, models=["gold.books"], sources=[])
     file = next((tmp_path / "simple" / "answers").glob("books.yml"))
-    text = file.read_text(encoding="utf-8")
-    at = text.index("written_for:")
-    file.write_text(text[:at] + text[text.index("sources:"):], encoding="utf-8")
+    before = yaml.safe_load(file.read_text(encoding="utf-8"))
+    del before["written_for"]
+    file.write_text(yaml.safe_dump(before), encoding="utf-8")
     saved = answers.load_answer(tmp_path, slug)
     assert "written_for" not in saved and written_for.changed(tmp_path, saved) == []
     written_for.remember(tmp_path)
