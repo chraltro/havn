@@ -187,7 +187,7 @@ describe("the lines under a figure", () => {
     expect(trustLine("nb", partly, "i dag kl. 12.00")).toBe("Delvis kontrollert, oppdatert i dag kl. 12.00");
     expect(checksLine("nb", checks, "stale", false).tone).toBe("wait");
     // After a new build the old finding is about another number. A table that lost its values is not an old finding.
-    expect(checksLine("nb", failed, "stale", false)).toEqual({ tone: "wait", text: "Ikke kontrollert etter siste oppdatering." });
+    expect(checksLine("nb", failed, "stale", false)).toEqual({ tone: "warn", text: "Stemte ikke før siste oppdatering, og er ikke kontrollert etterpå." });
     const lost = { id: "lost_0", label: "En tabell bak tallet har mistet verdier", status: "warn", detail: "a i b er nå tom", left: "" };
     expect(checksLine("nb", [...checks, lost], "stale", false)).toEqual({ tone: "warn", text: "En tabell bak tallet har mistet verdier: a i b er nå tom." });
     expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
