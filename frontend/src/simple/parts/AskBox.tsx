@@ -21,9 +21,9 @@ interface Props {
   /** Another way to a number, for those who use it. */
   children?: ReactNode;
   onAsk: (ask: Known["ask"]) => void;
+  /** Whoever asks has asked something before. */
+  asked?: boolean;
   /** The question that waits for the network, and how to take it back. */
-  /** What was asked before, for whoever has asked something. */
-  before?: ReactNode;
   waiting?: KeptQuestion | null;
   onTakeBack?: () => void;
 }
@@ -45,8 +45,34 @@ export function Waits({ onTakeBack }: { onTakeBack?: () => void }) {
   );
 }
 
+type Ready = Pick<Props, "ready" | "onAsk"> & { busy: boolean };
+
+/** The ready questions, each with one press. */
+const readyOnes = ({ ready, busy, onAsk }: Ready) =>
+  ready.map((r) => (
+    <li key={r.id}>
+      <button type="button" className="sv-textlink" disabled={busy} onClick={() => onAsk(r.ask ? { text: r.ask } : { ready: r.id })}>
+        {r.text}
+      </button>
+    </li>
+  ));
+
+/** On a phone the ready questions stand with what was asked before, for whoever has asked something. */
+export function ReadyOnPhone(props: Ready) {
+  const { t } = useCopy();
+  if (!props.ready.length) return null;
+  return (
+    <>
+      <p className="sv-small sv-hint sv-ask-more">{t("ask.or")}</p>
+      <ul className="sv-ask-ready sv-ask-more" aria-label={t("ask.ready")}>
+        {readyOnes(props)}
+      </ul>
+    </>
+  );
+}
+
 /** The question first: typed, or one of the ready ones. */
-export default function AskBox({ ready, busy, first, lead, children, before, onAsk, waiting, onTakeBack }: Props) {
+export default function AskBox({ ready, busy, first, lead, children, asked, onAsk, waiting, onTakeBack }: Props) {
   const { t } = useCopy();
   const [text, setText] = useState(() => (waiting && "text" in waiting.ask ? waiting.ask.text : ""));
   const [empty, setEmpty] = useState(false);
@@ -65,15 +91,7 @@ export default function AskBox({ ready, busy, first, lead, children, before, onA
       field.current?.focus();
     }
   };
-  const ways = ready.map((r) => (
-    <li key={r.id}>
-      <button type="button" className="sv-textlink" disabled={busy || !!waiting} onClick={() => onAsk(r.ask ? { text: r.ask } : { ready: r.id })}>
-        {r.text}
-      </button>
-    </li>
-  ));
-  // Who has asked before knows how, and has the numbers further up instead.
-  const onPhone = before ? 0 : ON_PHONE;
+  const ways = readyOnes({ ready, busy: busy || !!waiting, onAsk });
   if (children) ways.push(<li key="own">{children}</li>);
   return (
     <section className="sv-ask">
@@ -111,20 +129,16 @@ export default function AskBox({ ready, busy, first, lead, children, before, onA
         </p>
       )}
       {ways.length > 0 && (
-        <ul className="sv-ask-ready" data-asked={before ? "" : undefined} aria-label={t("ask.ready")}>
+        <ul className="sv-ask-ready" data-asked={asked ? "" : undefined} aria-label={t("ask.ready")}>
           {ways}
         </ul>
       )}
-      {(before || ways.length > ON_PHONE) && (
-        <div className={before ? "sv-ask-before" : "sv-ask-before sv-ask-more"}>
-          <Disclosure label={t(before ? "recent.title" : "ask.more")}>
-            {before}
-            {before && ways.length > onPhone && <p className="sv-small sv-hint sv-ask-more">{t("ask.or")}</p>}
-            {ways.length > onPhone && (
-              <ul className="sv-ask-ready sv-ask-more" aria-label={t("ask.ready")}>
-                {ways.slice(onPhone)}
-              </ul>
-            )}
+      {!asked && ways.length > ON_PHONE && (
+        <div className="sv-ask-before sv-ask-more">
+          <Disclosure label={t("ask.more")}>
+            <ul className="sv-ask-ready sv-ask-more" aria-label={t("ask.ready")}>
+              {ways.slice(ON_PHONE)}
+            </ul>
           </Disclosure>
         </div>
       )}

@@ -941,7 +941,6 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-front .sv-dash-head { align-items: baseline; justify-content: flex-start; gap: var(--sv-1) var(--sv-4); margin-bottom: var(--sv-4); }
 .sv .sv-front-title { font-size: 1.25rem; }
 .sv-front-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sv-4); }
-.sv-front .sv-front-edit { margin-left: auto; font-size: 0.84375rem; }
 .sv-front-checked { margin-top: var(--sv-6); }
 .sv-front-checked + .sv-signed { margin-top: var(--sv-2); }
 .sv-signed > button { margin-left: var(--sv-2); }
@@ -960,6 +959,9 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-recent li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sv-1) var(--sv-4); }
 .sv-recent li > :first-child { overflow-wrap: anywhere; }
 .sv-ask-before .sv-fold { border-top: 0; }
+.sv-home-folds > .sv-foot { display: block; margin-top: 0; }
+.sv-home-folds .sv-fold-line { color: var(--havn-text); }
+.sv-sources-amiss { margin-top: var(--sv-6); }
 .sv .sv-working li { flex-wrap: nowrap; }
 .sv .sv-working li > :first-child { flex: 1 1 auto; }
 .sv-recent + .sv-textlink, .sv-recent + .sv-ask-ready, .sv-recent + .sv-textlink + .sv-ask-ready { margin-top: var(--sv-3); }

@@ -233,7 +233,8 @@ describe("the front page", () => {
         <Home />
       </EngineerContext.Provider>,
     );
-    expect(await screen.findByRole("link", { name: "Rediger i ingeniørvisningen" })).toHaveAttribute(
+    await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    expect(screen.getByRole("link", { name: `Rediger ${recorded.dashboard.title} i ingeniørvisningen` })).toHaveAttribute(
       "href",
       `/data/dashboards/${ID}?edit=1`,
     );
@@ -244,7 +245,8 @@ describe("the front page", () => {
     serve(answers(board({ can })));
     const locked = show(<Home />);
     await screen.findByRole("link", { name: recorded.dashboard.title });
-    expect(screen.queryByRole("link", { name: "Rediger i ingeniørvisningen" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    expect(screen.queryByRole("link", { name: `Rediger ${recorded.dashboard.title} i ingeniørvisningen` })).toBeNull();
     locked.unmount();
 
     seen.forget();
@@ -255,7 +257,8 @@ describe("the front page", () => {
       </EngineerContext.Provider>,
     );
     await screen.findByRole("link", { name: recorded.dashboard.title });
-    expect(screen.queryByRole("link", { name: "Rediger i ingeniørvisningen" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    expect(screen.queryByRole("link", { name: `Rediger ${recorded.dashboard.title} i ingeniørvisningen` })).toBeNull();
   });
 
   it("has the period of the dashboard's own page", async () => {
@@ -266,20 +269,34 @@ describe("the front page", () => {
     expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBe("last_year");
   });
 
+  it("says nothing beside the period, and has the way back in the list", async () => {
+    const own = board({ own_periods: true });
+    own.tiles = own.tiles.map((x) => ({ ...x, in_period: false }));
+    localStorage.setItem(`havn_simple_period_${ID}`, "all");
+    serve(answers({ ...own, period: { ...own.period, id: "all" } }));
+    show(<Home />);
+    const list = await screen.findByRole("combobox", { name: "Annen periode" });
+    expect(screen.queryByText(/Ditt valg/)).toBeNull();
+    await userEvent.selectOptions(list, "Perioden hvert svar har");
+    await waitFor(() => expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBeFalsy());
+  });
+
   it("offers to make another, and asks also when only an engineer's tables are there", async () => {
     serve((at: string, init: RequestInit) => {
       const got = answers(board(), list({ can: { change: true, ask: true, build: true } as any }))(at, init);
       return at.startsWith("GET /simple/home") ? { body: { ...(got as any).body, sources: [], answers: [], has_data: true } } : got;
     });
     show(<Home />);
-    expect(await screen.findByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    expect(screen.getByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
     expect(screen.getByLabelText("Hva vil du vite?")).toBeInTheDocument();
   });
 
   it("offers to make one while there is none", async () => {
     serve(answers(board(), list({ dashboards: [], front: null, can: { change: true, ask: true, build: true } as any })));
     show(<Home />);
-    expect(await screen.findByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    expect(screen.getByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Bruttofortjeneste per måned/ })).toBeInTheDocument();
   });
 });

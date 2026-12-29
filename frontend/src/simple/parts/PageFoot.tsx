@@ -1,6 +1,7 @@
 import { Children, type ReactNode } from "react";
 import { useCopy, useEngineerLink } from "../context";
 import type { StringId } from "../strings";
+import Disclosure from "./Disclosure";
 import Link from "./Link";
 
 /** Links that belong together, under one name. Entries that are not shown (false, null) are left out. */
@@ -25,12 +26,22 @@ function Group({ label, links }: FootGroup) {
   );
 }
 
+interface Props {
+  /** What there is to say before the links. */
+  children?: ReactNode;
+  groups?: FootGroup[];
+  /** Stands with the settings. */
+  setup?: ReactNode;
+  /** One closed line, under a page that has something else to look at. */
+  folded?: boolean;
+}
+
 /** The foot of the front page: what is seldom needed, each link under what it is for, and havn's own setup last. */
-export default function PageFoot({ children, groups = [] }: { children?: ReactNode; groups?: FootGroup[] }) {
+export default function PageFoot({ children, groups = [], setup, folded }: Props) {
   const { t } = useCopy();
   const engineer = useEngineerLink();
-  return (
-    <footer className="sv-foot">
+  const all = (
+    <>
       {children}
       <nav className="sv-foot-groups" aria-label={t("foot.more")}>
         {groups.map((group) => (
@@ -42,6 +53,7 @@ export default function PageFoot({ children, groups = [] }: { children?: ReactNo
             <Link key="settings" className="sv-textlink" href="/simple/settings">
               {t("settings.title")}
             </Link>,
+            setup,
             engineer && (
               <span key="engineer">
                 <Link className="sv-textlink" href="/">
@@ -53,6 +65,7 @@ export default function PageFoot({ children, groups = [] }: { children?: ReactNo
           ]}
         />
       </nav>
-    </footer>
+    </>
   );
+  return <footer className="sv-foot">{folded ? <Disclosure label={t("foot.more")}>{all}</Disclosure> : all}</footer>;
 }

@@ -10,6 +10,7 @@ import DayField from "./DayField";
 const NAMED = [...PERIODS, ...ROLLING] as const;
 const DAY = 86_400_000;
 const OWN = "own";
+const EACH = "each";
 /** "2026-01-15_2026-03-31", both included. */
 const DATES = /^(\d{4}-\d\d-\d\d)_(\d{4}-\d\d-\d\d)$/;
 
@@ -98,6 +99,10 @@ interface Props {
   /** Nobody has chosen, and each answer is of the time it was asked about. */
   own?: boolean;
   onPick: (id: string) => void;
+  /** Nothing is said beside the list, so the list itself has the last twelve months with the month that is running. */
+  quiet?: boolean;
+  /** Back to the period each answer has itself, as a choice in the list. */
+  onOwn?: () => void;
 }
 
 /** Two dates of the reader's own. They start as what is shown now, up to the last day there are numbers for. */
@@ -138,9 +143,10 @@ function OwnDates({ period, chosen, onPick, short }: Props & { short?: boolean }
  * One period for every tile: the usual ones at hand, and any year, quarter, month or dates behind one choice.
  * On a phone it is one choice that names the period shown, so that it takes one line.
  */
-export default function PeriodPicker({ period, chosen: given, own: itself, onPick }: Props) {
-  // With the running month or without it, it is the last twelve months; the line below says which.
-  const chosen = given === WITH_THIS_MONTH ? "last12" : given;
+export default function PeriodPicker({ period, chosen: given, own: itself, onPick, quiet, onOwn }: Props) {
+  // With the running month or without it, it is the last twelve months; the line below says which, where there is one.
+  const chosen = given === WITH_THIS_MONTH && !quiet ? "last12" : given;
+  const running = quiet && (given === WITH_THIS_MONTH || !!runningMonth(period));
   const { t } = useCopy();
   const name = usePeriodName();
   const narrow = useNarrow();
@@ -154,15 +160,18 @@ export default function PeriodPicker({ period, chosen: given, own: itself, onPic
     { label: t("period.months"), ids: ["this_month", "last_month", ...period.months] },
   ].filter((g) => g.ids.length);
   // A period from an earlier visit may have left the data since.
-  const gone = !usual && !itself && !own && !groups.some((g) => g.ids.includes(chosen));
+  const gone = !usual && !itself && !own && chosen !== WITH_THIS_MONTH && !groups.some((g) => g.ids.includes(chosen));
   const pick = (id: string) => {
     setOpen(id === OWN);
-    if (id !== OWN) onPick(id);
+    if (id === EACH) onOwn?.();
+    else if (id !== OWN) onPick(id);
   };
   const rest = (
     <>
       {gone && <option value={chosen}>{name(chosen)}</option>}
+      {running && <option value={WITH_THIS_MONTH}>{name(WITH_THIS_MONTH)}</option>}
       <option value={OWN}>{t("period.own")}</option>
+      {onOwn && !itself && <option value={EACH}>{t("period.each_own")}</option>}
       {groups.map((g) => (
         <optgroup key={g.label} label={g.label}>
           {g.ids.map((id) => (

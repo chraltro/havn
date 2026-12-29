@@ -63,8 +63,8 @@ where the system gives it without counting. All are ticked beforehand, except in
 a database with more than 20. A table that a ready question reads says which
 questions go with it when it is unticked. The models that need a table that was
 left out are not built, and the questions that need them are not offered.
-"Koble til en datakilde" / "Connect a data source" is on the front page and the
-sources page. The sample company and webshop stand last once something is connected.
+"Koble til en datakilde" / "Connect a data source" is under "More in havn" on the
+front page, and on the sources page. The sample company and webshop stand last once something is connected.
 "Velg tabeller" / "Choose tables" on the sources page opens the same list later.
 A table that is added has its columns asked about; those already decided are
 not asked about again.
@@ -334,9 +334,11 @@ one, without being typed again. Below are the first dashboard or the saved answe
 its figure, a small chart and its caveat. Under the dashboard one line says that
 the figures are checked and when the oldest was updated; a figure that is not
 checked, or that failed a check, says so itself. On a phone the period is one
-choice beside the dashboard's name. One line says
-how many sources there are and when the oldest was loaded. A source that did not
-load, or that is a test server, is named in a line of its own.
+choice beside the dashboard's name. Everything else is in two closed lines at the
+bottom: "What you have asked before", and "More in havn" with how many sources
+there are and when the oldest was loaded, what can be made, reports, exports and
+settings. A source that did not load, or that is a test server, is named on the
+page itself. Before there is an answer or a dashboard, the links are open.
 
 An answer shows its figure, one or two sentences, the caveat if there is one,
 and the chart. One line then says what the checks were made against and how many
@@ -424,7 +426,7 @@ that shows the answer in a form of its own keeps that form.
 
 ### Put a number together yourself
 
-"Put a number together yourself" at the bottom of the front page, and in the
+"Put a number together yourself" under "More in havn" on the front page, and in the
 list of answers to add on a dashboard, makes an answer without a language model.
 Choose a number the project already calculates, what to split it by, and whether
 it is per month, quarter or year. Tick the names to keep if only some of them
@@ -449,8 +451,8 @@ it. A schedule concerns every number from the source.
 
 The simple view is light or dark as the device is. "Dark" and "Light" in the menu
 under your name change that for this browser, and do not touch the theme of the
-engineer view. The link to the engineer view is in the same menu and at the foot
-of the front page. A shared report is always light.
+engineer view. The link to the engineer view is in the same menu, and under "More
+in havn" on the front page. A shared report is always light.
 
 ### The company's colours and font
 
@@ -728,8 +730,8 @@ such as `amount_ex_vat_sum` reads "Amount ex vat", and a count reads "Number
 of".
 
 Someone who may open the engineer view and may change the dashboard has "Edit in
-the engineer view" at the bottom of the page, and beside the dashboard's title
-on the front page. It opens the same dashboard in the editor, ready to be
+the engineer view" at the bottom of the page, and under "More in havn" on the
+front page. It opens the same dashboard in the editor, ready to be
 changed. Under "Change", every tile has the same link, which
 opens the editor on that chart. In the engineer view, "Show in simple view" on
 the dashboard and in the menu of its card in the list leads back here.
@@ -797,8 +799,8 @@ before it is uploaded, and under the choice of columns.
 
 ### Settings, and inviting people
 
-"Innstillinger" / "Settings", in the menu under your name and at the foot of the
-front page, has the language, which follows the browser and not the workspace,
+"Innstillinger" / "Settings", in the menu under your name and under "More in
+havn" on the front page, has the language, which follows the browser and not the workspace,
 light or dark, the size of the text and a form to change your own password.
 "Sign out" is in the menu. For an admin the page also has:
 
@@ -1139,8 +1141,8 @@ questions and figures you have put together yourself do not have it.
 
 ### What you have asked before
 
-The last questions stand under the question box, with the answers, whether they
-were saved or not. The same question again on the same day opens the answer that
+"What you have asked before" is a closed line under the figures on the front page.
+It has the last questions with their answers, whether they were saved or not. The same question again on the same day opens the answer that
 is there. While one is being worked out the front page says so, and says when it
 is ready. "Undo" stands for a while after a question is stopped and after an
 answer is deleted. A deleted answer is kept for 30 days in `.havn`. Its links stop
@@ -1381,7 +1383,8 @@ dashboard is printed as described under [On paper](#on-paper).
 ## Exports
 
 An export takes data out: an Excel file, a PDF, a CSV file, a picture, a web
-page, or a delivery to another system. Open **Exports** from the front page.
+page, or a delivery to another system. Open **Exports** under
+"More in havn" on the front page.
 
 **Describe it.** Write what you want out and in which form, for example
 "every customer with this year's revenue as an Excel file, sorted by revenue"
@@ -1419,8 +1422,8 @@ script is written to `export/` with an entry in the audit log.
 
 ## Power BI, Excel and Tableau
 
-**Power BI, Excel og Tableau** / **Power BI, Excel and Tableau** at the foot of
-the front page opens a page with one button for Power BI, one for each table in
+**Power BI, Excel og Tableau** / **Power BI, Excel and Tableau** under "More in
+havn" on the front page opens a page with one button for Power BI, one for each table in
 Tableau, and the address Excel needs. Each tool asks for the person's havn user
 name and password and shows what that person may see: a column or a row hidden from
 them here is hidden there too, and nothing can be changed from the tool. Groups of

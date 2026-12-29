@@ -4,7 +4,7 @@ import type { Source } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
 
-/** All the sources in one line. One that did not load, or is not the real system, is named in a line of its own. */
+/** All the sources in one line. */
 export default function SourcesLine({ sources }: { sources: Source[] }) {
   const { locale, t } = useCopy();
   const loaded = sources.filter((s) => s.status === "ok" && s.last_sync_at);
@@ -22,6 +22,16 @@ export default function SourcesLine({ sources }: { sources: Source[] }) {
           {t("home.sources_link")}
         </Link>
       </p>
+    </div>
+  );
+}
+
+/** A source that did not load, or is not the real system, is named in a line of its own. This is never folded away. */
+export function SourcesAmiss({ sources }: { sources: Source[] }) {
+  const { locale, t } = useCopy();
+  if (sources.every((s) => s.status === "ok" && !s.test_server)) return null;
+  return (
+    <div className="sv-sources-line sv-sources-amiss">
       {sources
         .filter((s) => s.status !== "ok")
         .map((s) => (

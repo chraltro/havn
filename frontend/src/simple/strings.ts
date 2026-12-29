@@ -17,6 +17,7 @@ export const STRINGS = {
   "as.end": { nb: "Avslutt", en: "End" },
   "nav.engineer": { nb: "Ingeniørvisning", en: "Engineer view" },
   "nav.engineer_for": { nb: "for den som bygger", en: "for whoever builds" },
+  "foot.edit": { nb: "Rediger {title} i ingeniørvisningen", en: "Edit {title} in the engineer view" },
   "foot.more": { nb: "Mer i havn", en: "More in havn" },
   "foot.make": { nb: "Lag nytt", en: "Make new" },
   "foot.setup": { nb: "Oppsett", en: "Setup" },

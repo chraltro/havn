@@ -4,6 +4,10 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- The front page of the simple view has the question and the figures, and nothing else in the way. What you have asked before and all other links are in two closed lines at the bottom. A source that was not loaded is still named on the page.
+- The period on the front page is one list. The way back to each answer's own period is in it, and no longer a line of its own.
+
 ## [0.8.8] - 2026-12-29
 
 ### Fixed

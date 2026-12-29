@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { dashboardPath } from "../../navigation";
-import { useCopy, useEngineerLink } from "../context";
+import { useCopy } from "../context";
 import {
   chosenPeriod,
   choosePeriod,
@@ -19,6 +18,7 @@ import { covered, measuredAs, over, when } from "../format";
 import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
 import { useProgress } from "../pages/useProgress";
+import { seen } from "../seen";
 import { checksLine, largest, trustLine, afterFigure } from "../summary";
 import { hasBackground, themed } from "../themes";
 import type { AnswerCard, Headline, Locale } from "../types";
@@ -27,7 +27,7 @@ import Mark from "./Mark";
 import OneName from "./OneName";
 import PageChecked from "./PageChecked";
 import Samples from "./Samples";
-import PeriodPicker, { OwnChoice } from "./PeriodPicker";
+import PeriodPicker from "./PeriodPicker";
 import { useAllChecked } from "./Tile";
 import BoardPages from "./BoardPages";
 
@@ -112,7 +112,6 @@ interface Props {
 
 export default function FrontDashboard({ dashboard, answers, pending, checking, reload }: Props) {
   const { locale, t } = useCopy();
-  const engineer = useEngineerLink();
   useStaleChecks(dashboard.tiles, reload);
   useProgress(dashboard.refresh.running, () => dashboards.progress(dashboard.id), reload);
   const { id, period, refresh } = dashboard;
@@ -123,6 +122,9 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, period.id, refresh.running, locale]);
   const itsOwn = itsOwnPeriods(dashboard, chosenPeriod(id));
+  // Offered to whoever has chosen another, unless the figures are known to follow the page's period anyway.
+  const unchosen = seen.get<Dashboard>(dashboardKey(id, null, locale));
+  const mayReturn = !!dashboard.own_periods && !!chosenPeriod(id) && (!unchosen || itsOwnPeriods(unchosen, null));
   const href = `/simple/d/${encodeURIComponent(dashboard.id)}`;
   const [allSaved, setAllSaved] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -145,7 +147,6 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
       fine: others.filter((a) => a.preview && passed(locale, a, checking.includes(a.slug))).map((a) => a.updated_at),
       figures: others.filter((a) => a.preview).length,
     });
-  const edit = engineer && dashboard.can.change;
   return (
     <div className="sv-front">
       <div className="sv-dash-head">
@@ -154,13 +155,7 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
             <Link href={href}>{dashboard.title}</Link>
           </h2>
         </div>
-        <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} own={itsOwn} onPick={pick} />
-        {!itsOwn && <OwnChoice period={dashboard.period} usual={dashboard.usual_period} mine={dashboard.own_periods && !!chosenPeriod(dashboard.id)} onPick={pick} onBack={() => pick(null)} />}
-        {edit && (
-          <Link className="sv-textlink sv-front-edit" href={dashboardPath(dashboard.id, { edit: true })}>
-            {t("dash.engineer")}
-          </Link>
-        )}
+        <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} own={itsOwn} onPick={pick} quiet onOwn={mayReturn ? () => pick(null) : undefined} />
         {!!dashboard.said?.length && <p className="sv-small">{dashboard.said.join(" · ")}</p>}
       </div>
       <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined} className={hasBackground(dashboard.theme) ? "sv-themed" : undefined} style={themed(dashboard.theme)}>

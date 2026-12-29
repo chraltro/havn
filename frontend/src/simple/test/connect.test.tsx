@@ -75,13 +75,15 @@ describe("the way into Power BI, Excel and Tableau", () => {
     home(false);
     show(<Home />);
     // It names what works.
-    expect(await screen.findByRole("link", { name: "Tallene i Excel" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    expect(screen.getByRole("link", { name: "Tallene i Excel" })).toBeInTheDocument();
     expect(screen.queryByText(/Tableau/)).toBeNull();
     cleanup();
     seen.forget();
     home(true);
     show(<Home />);
-    const link = await screen.findByRole("link", { name: /^Power\sBI, Excel og Tableau$/ });
+    await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    const link = screen.getByRole("link", { name: /^Power\sBI, Excel og Tableau$/ });
     expect(link).toHaveAttribute("href", "/simple/connect");
     expect(link.closest("footer")).not.toBeNull();
   });

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { dashboardPath } from "../../navigation";
 import Waiting from "../../Waiting";
 import { simple } from "../api";
-import { useCopy } from "../context";
+import { useCopy, useEngineerLink } from "../context";
 import { span, when } from "../format";
 import AnswerTile from "../parts/AnswerTile";
-import AskBox from "../parts/AskBox";
+import AskBox, { ReadyOnPhone } from "../parts/AskBox";
 import Button, { ButtonLink } from "../parts/Button";
+import Disclosure from "../parts/Disclosure";
 import FirstNumber from "../parts/FirstNumber";
 import FrontDashboard, { useFront } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
@@ -16,7 +18,7 @@ import Mark from "../parts/Mark";
 import Moved from "../parts/Moved";
 import PageFoot from "../parts/PageFoot";
 import Recent from "../parts/Recent";
-import SourcesLine from "../parts/SourcesLine";
+import SourcesLine, { SourcesAmiss } from "../parts/SourcesLine";
 import Working from "../parts/Working";
 import { readHome } from "../home";
 import { isWaiting, takeBack as takeItBack } from "../later";
@@ -56,6 +58,7 @@ export default function Home() {
   const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<HomeData>(() => readHome(locale), [locale], () => homeKey(locale));
   const { front, reload: reloadFront } = useFront();
+  const engineer = useEngineerLink();
   const [allOpen, setAllOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   /** The answer that was deleted just now, which can be had back. */
@@ -171,6 +174,8 @@ export default function Home() {
   };
   const empty = !data.sources.length && !data.answers.length && !data.has_data;
   const canAsk = data.can_ask && !empty;
+  const ready = (data.ready ?? []).filter((r) => !recent.some((a) => a.text && sameWords(a.text) === sameWords(r.text)));
+  const board = front?.dashboard;
   const mayAdd = data.can_connect || data.can_upload;
   const alert = (problem || note) && (
     <p className="sv-line sv-error" role="alert">
@@ -225,14 +230,14 @@ export default function Home() {
     <div className="sv-page sv-wide sv-home">
       {canAsk ? (
         <AskBox
-          ready={(data.ready ?? []).filter((r) => !recent.some((a) => a.text && sameWords(a.text) === sameWords(r.text)))}
+          ready={ready}
           busy={starting}
           first={data.recent && !recent.length ? data.claude : undefined}
           waiting={waiting}
           onTakeBack={takeBack}
           lead={data.answers.length || data.first_number ? undefined : t("home.no_answers_text")}
           onAsk={(known) => ask({ ask: known })}
-          before={recent.length > 0 && <Recent asked={recent} discard={discard} putBack={putBack} />}
+          asked={recent.length > 0}
         >
           {data.by_hand && (
             <Link className="sv-textlink" href="/simple/figure">
@@ -338,56 +343,74 @@ export default function Home() {
           ))}
         </ul>
       )}
-      <PageFoot
-        groups={[
-          {
-            label: "foot.make",
-            links: [
-              mayAdd && (
-                <button key="source" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_source")}>
-                  {t("action.connect")}
-                </button>
-              ),
-              canAsk && front?.build && (
-                <button key="dashboard" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard", { at_once: true })}>
-                  {t("dash.make")}
-                </button>
-              ),
-              canAsk && !data.by_hand && (
-                <Link key="figure" className="sv-textlink" href="/simple/figure">
-                  {t("figure.make")}
-                </Link>
-              ),
-            ],
-          },
-          {
-            label: "foot.out",
-            links: [
-              // At the top of every page once there is one.
-              canAsk && data.made?.dashboards === false && (
-                <Link key="dashboards" className="sv-textlink" href="/simple/d">
-                  {t("nav.dashboards")}
-                </Link>
-              ),
-              canAsk && data.made?.reports === false && (
-                <Link key="reports" className="sv-textlink" href="/simple/reports">
-                  {t("nav.reports")}
-                </Link>
-              ),
-              data.sources.length > 0 && (
-                <Link key="exports" className="sv-textlink" href="/simple/exports">
-                  {t("exports.title")}
-                </Link>
-              ),
-              <Link key="connect" className="sv-textlink" href="/simple/connect">
-                {t(data.bi ? "connect.link" : "connect.link_excel")}
-              </Link>,
-            ],
-          },
-        ]}
-      >
-        {data.sources.length > 0 && <SourcesLine sources={data.sources} />}
-      </PageFoot>
+      <SourcesAmiss sources={data.sources} />
+      <div className="sv-folds sv-home-folds">
+        {canAsk && recent.length > 0 && (
+          <Disclosure label={t("recent.title")}>
+            <Recent asked={recent} discard={discard} putBack={putBack} />
+            <ReadyOnPhone ready={ready} busy={starting || !!waiting} onAsk={(known) => ask({ ask: known })} />
+          </Disclosure>
+        )}
+        <PageFoot
+          folded={!!board || data.answers.length > 0}
+          setup={
+            engineer &&
+            board?.can.change && (
+              <Link className="sv-textlink" href={dashboardPath(board.id, { edit: true })}>
+                {t("foot.edit", { title: board.title })}
+              </Link>
+            )
+          }
+          groups={[
+            {
+              label: "foot.make",
+              links: [
+                mayAdd && (
+                  <button key="source" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_source")}>
+                    {t("action.connect")}
+                  </button>
+                ),
+                canAsk && front?.build && (
+                  <button key="dashboard" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard", { at_once: true })}>
+                    {t("dash.make")}
+                  </button>
+                ),
+                canAsk && (
+                  <Link key="figure" className="sv-textlink" href="/simple/figure">
+                    {t("figure.make")}
+                  </Link>
+                ),
+              ],
+            },
+            {
+              label: "foot.out",
+              links: [
+                // At the top of every page once there is one.
+                canAsk && data.made?.dashboards === false && (
+                  <Link key="dashboards" className="sv-textlink" href="/simple/d">
+                    {t("nav.dashboards")}
+                  </Link>
+                ),
+                canAsk && data.made?.reports === false && (
+                  <Link key="reports" className="sv-textlink" href="/simple/reports">
+                    {t("nav.reports")}
+                  </Link>
+                ),
+                data.sources.length > 0 && (
+                  <Link key="exports" className="sv-textlink" href="/simple/exports">
+                    {t("exports.title")}
+                  </Link>
+                ),
+                <Link key="connect" className="sv-textlink" href="/simple/connect">
+                  {t(data.bi ? "connect.link" : "connect.link_excel")}
+                </Link>,
+              ],
+            },
+          ]}
+        >
+          {data.sources.length > 0 && <SourcesLine sources={data.sources} />}
+        </PageFoot>
+      </div>
     </div>
   );
 }

@@ -149,8 +149,8 @@ describe("the first page", () => {
       { ...source, name: "a", label: "Tripletex", status: "failed" },
       { ...source, name: "b", label: "Fiken", test_server: true },
     ] }));
-    expect(await screen.findByText(/^2 kilder/)).toBeInTheDocument();
-    expect(screen.getByText(/^Tripletex ble ikke hentet sist/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Tripletex ble ikke hentet sist/), "never folded away").toBeInTheDocument();
+    expect(screen.queryByText(/^2 kilder/)).toBeNull();
     expect(screen.getByText("Dataene kommer fra en testserver, ikke fra Fiken.")).toBeInTheDocument();
   });
 
@@ -176,10 +176,11 @@ describe("the first page", () => {
 
   it("leads to each kind of page from the top once there is one, and from the foot until then", async () => {
     const with_ = (made: object) => (at: string, init: RequestInit) => (at === "GET /simple/menu" ? { body: made } : home({ made } as object)(at, init));
-    await visit("/simple", with_({ answers: true, dashboards: true, reports: false }));
+    const { user } = await visit("/simple", with_({ answers: true, dashboards: true, reports: false }));
     const top = await screen.findByRole("navigation", { name: "Meny" });
     expect(within(top).getAllByRole("link").map((x) => [x.textContent, x.getAttribute("href")])).toEqual([["Svar", "/simple/answers"], ["Dashbord", "/simple/d"]]);
-    const foot = await screen.findByRole("navigation", { name: "Mer i havn" });
+    await user.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    const foot = screen.getByRole("navigation", { name: "Mer i havn" });
     expect(within(foot).getByRole("link", { name: "Rapporter" })).toHaveAttribute("href", "/simple/reports");
     expect(within(foot).queryByRole("link", { name: "Dashbord" })).toBeNull();
   });
@@ -192,13 +193,18 @@ describe("the first page", () => {
   it("makes a dashboard at once from the foot", async () => {
     const { calls, user } = await visit("/simple", (at, init) =>
       at === "POST /wizard/sessions" ? { body: payload("goal") } : at.startsWith("GET /simple/dashboards") ? { body: { dashboards: [], answers: [], front: null, bin: [], can: { change: true, build: true } } } : home()(at, init));
-    await user.click(await screen.findByRole("button", { name: "Lag dashbord for meg" }));
+    await user.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    await user.click(screen.getByRole("button", { name: "Lag dashbord for meg" }));
     await waitFor(() => expect(calls.find((c) => c.at === "POST /wizard/sessions")?.body).toMatchObject({ kind: "new_dashboard", at_once: true }));
   });
 
   it("groups the links at the foot under what they are for", async () => {
-    await visit("/simple", home());
-    const more = await screen.findByRole("navigation", { name: "Mer i havn" });
+    const { user } = await visit("/simple", home());
+    const line = await screen.findByRole("button", { name: "Mer i havn" });
+    expect(screen.queryByRole("navigation", { name: "Mer i havn" }), "one closed line until it is asked for").toBeNull();
+    await user.click(line);
+    const more = screen.getByRole("navigation", { name: "Mer i havn" });
+    expect(screen.getByRole("link", { name: "Se kildene" })).toBeInTheDocument();
     const names = (group: string) =>
       within(within(more).getByRole("list", { name: group }))
         .getAllByRole("listitem")
@@ -221,9 +227,26 @@ describe("the first page", () => {
     expect(calls.map((c) => c.at)).toContain("DELETE /simple/asked/a1");
   });
 
+  it("keeps what was asked before in a closed line under the figures", async () => {
+    const { user } = await visit("/simple", home({ recent: [{ id: "ws_1", text: "hva taper vi penger på", at: "2026-12-28T10:00:00", slug: null }] }));
+    const line = await screen.findByRole("button", { name: "Dette har du spurt om før" });
+    const figure = screen.getByRole("link", { name: "Omsetning per kunde per måned" });
+    expect(figure.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("hva taper vi penger på")).toBeNull();
+    await user.click(line);
+    expect(screen.getByText("hva taper vi penger på")).toBeInTheDocument();
+  });
+
+  it("has the links open while there is nothing else to look at", async () => {
+    await visit("/simple", home({ answers: [], has_data: true }));
+    expect(await screen.findByRole("navigation", { name: "Mer i havn" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mer i havn" })).toBeNull();
+  });
+
   it("leaves out a group that has nothing in it", async () => {
-    await visit("/simple", home({ can_connect: false, can_ask: false }));
-    const more = await screen.findByRole("navigation", { name: "Mer i havn" });
+    const { user } = await visit("/simple", home({ can_connect: false, can_ask: false }));
+    await user.click(await screen.findByRole("button", { name: "Mer i havn" }));
+    const more = screen.getByRole("navigation", { name: "Mer i havn" });
     expect(within(more).queryByRole("list", { name: "Lag nytt" })).toBeNull();
     expect(within(more).getByRole("list", { name: "Del og eksporter" })).toBeInTheDocument();
   });
@@ -280,7 +303,7 @@ describe("the first page", () => {
   it("offers nothing a reader may not do", async () => {
     await visit("/simple", home({ can_ask: false, can_connect: false }));
     await screen.findByRole("link", { name: /Omsetning/ });
-    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Meny"]);
+    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Meny", "Mer i havn"]);
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
