@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -1781,6 +1809,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#in-a-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In a File
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#with-sql" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2508,6 +2547,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#in-a-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In a File
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#with-sql" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2610,22 +2660,45 @@
 
 
 <h1 id="data-masking">Data Masking<a class="headerlink" href="#data-masking" title="Permanent link">&para;</a></h1>
-<p>A masking policy hides the values of a column from the people who should not see them. It names a table, a column, a method, and the roles that still see the real values. Everybody else gets the masked value, in every query, table preview, dashboard and export.</p>
-<p>Masking needs <a href="../auth/">sign-in</a> to be useful: havn has to know who is asking. It protects data from viewers. An editor can run Python and change models, and an admin manages the policies.</p>
+<p>A masking policy hides the values of a column from the people who should not see them. It names a table, a column, a method, and the roles and people that still see the real values. Everybody else gets the masked value, in every query, table preview, dashboard and export.</p>
+<p>Masking needs <a href="../auth/">sign-in</a> to be useful: havn has to know who is asking. It protects data from viewers, and from an editor who <a href="../auth/#roles">cannot run Python</a>. Any other editor can read everything, masked or not, since Python that a schedule starts runs as the system. An admin manages the policies.</p>
 <h2 id="adding-a-policy">Adding a Policy<a class="headerlink" href="#adding-a-policy" title="Permanent link">&para;</a></h2>
 <h3 id="in-the-web-ui">In the Web UI<a class="headerlink" href="#in-the-web-ui" title="Permanent link">&para;</a></h3>
-<p>Open <strong>Masking</strong> under <strong>Settings</strong> and add a policy: choose the table, the column, the method and the exempted roles. The page lists all policies, and you can edit or delete them there.</p>
+<p>Open <strong>Masking</strong> under <strong>Settings</strong> and add a policy: choose the table, the column, the method, and the roles and people that are exempt. The page lists all policies with who made them, and you can edit or delete them there. Tick several to change who is exempt from all of them in one go, for instance to let one person see every column with pay.</p>
 <h3 id="on-the-command-line">On the Command Line<a class="headerlink" href="#on-the-command-line" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>mask<span class="w"> </span>add<span class="w"> </span>--schema<span class="w"> </span>gold<span class="w"> </span>--table<span class="w"> </span>customers<span class="w"> </span>--column<span class="w"> </span>email<span class="w"> </span>--method<span class="w"> </span>email
 havn<span class="w"> </span>mask<span class="w"> </span>add<span class="w"> </span>--schema<span class="w"> </span>gold<span class="w"> </span>--table<span class="w"> </span>customers<span class="w"> </span>--column<span class="w"> </span>phone<span class="w"> </span>--method<span class="w"> </span>partial<span class="w"> </span>--show-last<span class="w"> </span><span class="m">4</span>
+havn<span class="w"> </span>mask<span class="w"> </span>add<span class="w"> </span>--schema<span class="w"> </span>gold<span class="w"> </span>--table<span class="w"> </span>staff<span class="w"> </span>--column<span class="w"> </span>salary<span class="w"> </span>--method<span class="w"> </span>null<span class="w"> </span>--exempt<span class="w"> </span>admin,ida
 havn<span class="w"> </span>mask<span class="w"> </span>list
-havn<span class="w"> </span>mask<span class="w"> </span>remove<span class="w"> </span>--id<span class="w"> </span>&lt;policy_id&gt;<span class="w">      </span><span class="c1"># the full id</span>
+havn<span class="w"> </span>mask<span class="w"> </span>exempt<span class="w"> </span>--id<span class="w"> </span>4bbd879c,89865146<span class="w"> </span>--exempt<span class="w"> </span>admin,ida,ola
+havn<span class="w"> </span>mask<span class="w"> </span>remove<span class="w"> </span>--id<span class="w"> </span>4bbd879c
 </code></pre></div>
-<p><code>havn mask list</code> shortens the ids. <code>SHOW MASKING POLICIES</code> on the <strong>Query</strong> page shows them in full.</p>
+<p><code>--exempt</code> takes roles and usernames, or <code>nobody</code>. Without it only administrators are exempt. The start of an id is enough, as <code>havn mask list</code> prints it.</p>
+<h3 id="in-a-file">In a File<a class="headerlink" href="#in-a-file" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>access<span class="w"> </span><span class="nb">export</span><span class="w">            </span><span class="c1"># writes access.yml</span>
+havn<span class="w"> </span>access<span class="w"> </span>apply<span class="w"> </span>--dry-run<span class="w">   </span><span class="c1"># says what would change</span>
+havn<span class="w"> </span>access<span class="w"> </span>apply
+</code></pre></div>
+<p><code>access.yml</code> has every mask and every <a href="../governance/">row policy</a>, so that a change to them can be reviewed in Git like any other change. It names tables, columns, roles and people, and holds no values:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">masks</span><span class="p">:</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">column</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gold.staff.salary</span>
+<span class="w">  </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="s">'null'</span>
+<span class="w">  </span><span class="nt">exempt</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">roles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">admin</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">people</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">ida</span><span class="p p-Indicator">]</span>
+<span class="nt">rows</span><span class="p">:</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">table</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gold.sales</span>
+<span class="w">  </span><span class="nt">filter</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">region = havn_attr('region')</span>
+<span class="w">  </span><span class="nt">applies_to</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">roles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">viewer</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">exempt</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">roles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">admin</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p>The warehouse decides what holds. Nothing reads the file by itself. <code>havn access apply</code> lists what it will change and asks first, and then changes all of it or nothing. A mask that is in the warehouse and not in the file is named and left as it is, since the simple view and the loads add masks on their own. <code>--remove</code> removes those too. Every entry must say who is exempt: <code>exempt: {}</code> is nobody. Each change is written to the <a href="../auth/">audit log</a>.</p>
 <h3 id="with-sql">With SQL<a class="headerlink" href="#with-sql" title="Permanent link">&para;</a></h3>
 <p>On the <strong>Query</strong> page:</p>
 <div class="highlight"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="n">MASKING</span><span class="w"> </span><span class="n">POLICY</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">gold</span><span class="p">.</span><span class="n">customers</span><span class="p">.</span><span class="n">email</span><span class="w"> </span><span class="k">METHOD</span><span class="w"> </span><span class="n">hash</span>
-<span class="k">CREATE</span><span class="w"> </span><span class="n">MASKING</span><span class="w"> </span><span class="n">POLICY</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">gold</span><span class="p">.</span><span class="n">customers</span><span class="p">.</span><span class="n">ssn</span><span class="w"> </span><span class="k">METHOD</span><span class="w"> </span><span class="n">redact</span><span class="w"> </span><span class="n">EXEMPT</span><span class="w"> </span><span class="k">admin</span><span class="p">,</span><span class="n">editor</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="n">MASKING</span><span class="w"> </span><span class="n">POLICY</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">gold</span><span class="p">.</span><span class="n">customers</span><span class="p">.</span><span class="n">ssn</span><span class="w"> </span><span class="k">METHOD</span><span class="w"> </span><span class="n">redact</span><span class="w"> </span><span class="n">EXEMPT</span><span class="w"> </span><span class="k">admin</span><span class="p">,</span><span class="n">ida</span>
 <span class="k">SHOW</span><span class="w"> </span><span class="n">MASKING</span><span class="w"> </span><span class="n">POLICIES</span>
 <span class="k">DROP</span><span class="w"> </span><span class="n">MASKING</span><span class="w"> </span><span class="n">POLICY</span><span class="w"> </span><span class="o">&lt;</span><span class="n">policy_id</span><span class="o">&gt;</span>
 </code></pre></div>
@@ -2719,6 +2792,11 @@ havn<span class="w"> </span>mask<span class="w"> </span>remove<span class="w"> <
 <td><code>exempted_roles</code></td>
 <td>no</td>
 <td>Roles that see the real values. Default: <code>["admin"]</code></td>
+</tr>
+<tr>
+<td><code>exempted_users</code></td>
+<td>no</td>
+<td>Usernames that see the real values, whatever their role</td>
 </tr>
 </tbody>
 </table>
@@ -2841,13 +2919,20 @@ havn<span class="w"> </span>mask<span class="w"> </span>remove<span class="w"> <
 <h2 id="what-is-refused">What Is Refused<a class="headerlink" href="#what-is-refused" title="Permanent link">&para;</a></h2>
 <p>A person who sees a column masked cannot use it in <code>WHERE</code>, <code>HAVING</code>, <code>ORDER BY</code> or <code>JOIN ... ON</code>. The query is refused with status 403. Otherwise it would be possible to find the real value by asking for one value after the other. This also means that masked columns cannot be joined on, whatever the method. A name the query gives itself is not the column: <code>SELECT upper(city) AS name ... ORDER BY name</code> sorts by the city and runs, while <code>ORDER BY lower(name)</code> reads the masked column and is refused.</p>
 <p><code>GROUP BY</code> on the column alone works, and the groups are those of the real values: a count per customer still has one row per customer, each of them named <code>***</code>. This tells how many different values there are and which rows have the same one. It never tells a value. When that is too much to tell, leave the column out of the table people read, or hide the rows with a <a href="../governance/">row policy</a>.</p>
+<p>A model saved by somebody who sees a column masked follows the same rule: it may not filter, sort or join on the column, or go through the rows by it in a window such as <code>row_number() OVER (ORDER BY salary)</code>, however it is named on the way there, since a model is built on the real values and the rows that are left, or their order, would tell. The same holds for a check (<code>@assert</code>, a contract) that asks for the value, and for a change that makes a column masked in a model that filters on it. Somebody who sees the column can save the model.</p>
+<p>The order of the rows tells as much as which rows there are. So such a model may not rank, number or split its rows by the column in a window (<code>row_number() OVER (ORDER BY salary)</code>), and the same goes for <code>DISTINCT ON</code>, <code>ASOF JOIN</code> and <code>LIMIT</code> after a sort. Sums, averages and counts per another column are saved as before. What a model works out from a masked column, such as <code>CASE WHEN salary &gt; 900000 THEN 1 END</code> or <code>arg_max(name, salary)</code>, can be saved, and is shown as <code>***</code> in every row, the empty ones too. An editor who <a href="../auth/#roles">cannot run Python</a> has some more limits, since for them the mask is all there is: no <code>GROUP BY</code>, <code>DISTINCT</code>, <code>UNION</code> or <code>unique_key</code> on a masked column, no <code>error()</code>, and no table in the <code>_havn</code> schema. Take the column with <code>any_value()</code> and group by an id.</p>
+<p>One thing is left. A model that fails to build for some values and not for others, a number that is too large for its type for instance, tells one yes or no for each build. The error itself is not shown to the person.</p>
 <h2 id="how-it-is-applied">How It Is Applied<a class="headerlink" href="#how-it-is-applied" title="Permanent link">&para;</a></h2>
 <p>The values are masked where the table is read. Before a query runs, havn puts a subquery in place of every table that has a masked column, and the subquery gives the masked values. The rest of the query only has those, whatever it says and however it names the column. A query that havn cannot follow is refused when it names a table with masked columns.</p>
-<p>An empty value stays empty. <code>rowid</code> cannot be used on a table with masked columns. When the column's type is an <code>ENUM</code>, which lists its values, those who see it masked cannot ask about types in SQL either.</p>
-<p>Masking follows the data. If <code>gold.customer_list</code> takes its email column from a masked column in <code>silver.customers</code>, it is masked as well, without a policy of its own. <a href="../governance/">Governance</a> explains how, how to stop it for a column, and how to hide whole rows. A table is refused when havn cannot tell which of its columns were made from a masked one, for instance when a Python model made it.</p>
+<p>An empty value stays empty, except in a column that was worked out from a masked one. <code>rowid</code> cannot be used on a table with masked columns. When the column's type is an <code>ENUM</code>, which lists its values, those who see it masked cannot ask about types in SQL either.</p>
+<p>Masking follows the data. A column made of several masked ones is shown to those who are exempt from all of them. If <code>gold.customer_list</code> takes its email column from a masked column in <code>silver.customers</code>, it is masked as well, without a policy of its own. <a href="../governance/">Governance</a> explains how, how to stop it for a column, and how to hide whole rows. A table is refused when havn cannot tell which of its columns were made from a masked one, for instance when a Python model made it.</p>
 <p>Commands, jobs and schedules run as the system and see the real values.</p>
 <p>A coding agent is never exempt. The assistant in the sidebar and the <a href="../mcp/">MCP server</a> read every masked column masked, also when an administrator uses them. On Linux the sidebar's shell cannot open the warehouse file, its copies or <code>.env</code> either; <a href="../ask/#what-the-agent-can-see">In the agent sidebar</a> says what cannot be closed.</p>
 <p>When somebody turns a column off for the language model in the <a href="../simple-view/#a-hidden-column-is-masked-in-the-engineer-view">simple view</a>, havn makes a policy for it. The page marks it with "Set in the simple view", and <code>origin</code> is <code>simple_view</code> in the API. You can change its method and roles. If you delete it, the simple view asks about the column again.</p>
+<p>Such a policy keeps the values from the language model. People may still need them: a list of who has not paid is of no use without the names. The page therefore says, for each of these policies, whether people see the column on the pages of the simple view, and has a button to hide it there too, or show it. In queries, tables, dashboards in the engineer view, files, links and BI tools only the exempted roles see the values, whatever is chosen. <strong>View as...</strong> on a dashboard opens the page of the simple view as that person gets it. In the API the choice is <code>people_see</code>.</p>
+<p>A load does the same for a new column that looks like pay, absence, health, a birth number or a bank account: an uploaded file, a database import, a sync, or a script in <code>ingest/</code>. Only administrators read it until one of them deletes or changes the policy. A policy that was deleted is not made again by the next load. A project without accounts holds nothing back.</p>
+<p>In a table of people with pay, the amounts that the pay can be worked out from are held back too: tax, net pay, pension, and any amount that is the same share of the pay on every row. A date is not pay, whatever it is called. The page and the terminal both name what was held back, and the other new columns of the table that were not.</p>
+<p>A file that a masked table was loaded from is marked "holds masked columns" under <strong>Git</strong>. <strong>Stage all</strong> leaves it out, and you can stage it by itself.</p>
 <p>The policies are stored in <code>_havn.masking_policies</code> in the warehouse, so each environment has its own.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>

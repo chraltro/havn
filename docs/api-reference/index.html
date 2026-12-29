@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -3354,6 +3382,42 @@
 <td>Run one query that only reads. Body: <code>sql</code>, <code>limit?</code>, <code>offset?</code>, <code>params?</code></td>
 </tr>
 <tr>
+<td>GET</td>
+<td><code>/api/query/history</code></td>
+<td>read</td>
+<td>What you ran in the last days, and the queries you have saved</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/query/history/everybody</code></td>
+<td>manage_users</td>
+<td>What everybody ran in the last days, with who</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/query/history</code></td>
+<td>read</td>
+<td>Put queries in your history without running them. Body: <code>queries</code></td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/api/query/history</code></td>
+<td>read</td>
+<td>Empty your history. Saved queries stay</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/query/saved</code></td>
+<td>read</td>
+<td>Save a query for yourself. Body: <code>name</code>, <code>sql</code>, <code>replace?</code></td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/api/query/saved</code></td>
+<td>read</td>
+<td>Delete one you saved. <code>?name=</code></td>
+</tr>
+<tr>
 <td>POST</td>
 <td><code>/api/query/explain</code></td>
 <td>read</td>
@@ -3385,6 +3449,12 @@
 </tr>
 <tr>
 <td>GET</td>
+<td><code>/api/tables/contents</code></td>
+<td>read</td>
+<td>How much is in each table: rows, columns, first and last date, vouchers, when it was built or loaded, <code>bytes</code> in the warehouse file, and <code>made_by</code>, the file that makes it. Only the name where the counts are kept from you</td>
+</tr>
+<tr>
+<td>GET</td>
 <td><code>/api/tables/{schema}/{table}</code></td>
 <td>read</td>
 <td>The columns: <code>{schema, name, columns: [{name, type, nullable}]}</code></td>
@@ -3394,6 +3464,18 @@
 <td><code>/api/tables/{schema}/{table}/sample</code></td>
 <td>read</td>
 <td>Some rows. <code>?limit=100&amp;offset=0</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/tables/{schema}/{table}/drop</code></td>
+<td>administrator</td>
+<td>What builds, loads and reads a table, to know before dropping it</td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/api/tables/{schema}/{table}</code></td>
+<td>administrator</td>
+<td>Drops a table or view. Its masks and row policies are kept for a new one of the same name</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3475,6 +3557,18 @@
 <td><code>/api/bi/connection</code></td>
 <td>read</td>
 <td><code>{username, postgres: {enabled, host, port, database, encrypted, tls, local_only}, odata: {url}}</code>. With the endpoint off, <code>postgres</code> is <code>{enabled: false}</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/bi/endpoint</code></td>
+<td>manage_users</td>
+<td><code>{on, port, cert, key, fixed_by, postgres}</code>: the PostgreSQL endpoint as Settings shows it. <code>fixed_by</code> says why it cannot be switched here</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/bi/endpoint</code></td>
+<td>manage_users</td>
+<td><code>{on, port, cert, key}</code> opens or closes the port at once and saves it in <code>project.yml</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3619,7 +3713,7 @@
 <td>POST</td>
 <td><code>/api/diff</code></td>
 <td>read</td>
-<td>Compare what the SQL gives with the tables. Body: <code>targets?</code>, <code>target_schema?</code>, <code>full?</code>, <code>mode?</code> (<code>all</code>, <code>changed</code> or <code>single</code>)</td>
+<td>Compare what the SQL gives with the tables. Body: <code>targets?</code>, <code>target_schema?</code>, <code>full?</code>, <code>mode?</code> (<code>all</code>, <code>changed</code> or <code>single</code>). Rows that changed are found by the key of the model (<code>primary_key</code>, or <code>key_problem</code>), <code>changed_columns</code> has <code>{column, rows}</code>, and <code>sample_before</code> has what those columns held in each row of <code>sample_modified</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3683,7 +3777,13 @@
 <td>GET</td>
 <td><code>/api/impact/{model_name}</code></td>
 <td>read</td>
-<td>What a change to a model touches. <code>?column=</code> for one column</td>
+<td>What a change to a model touches, and in <code>uses</code> who sees it. <code>?column=</code> for one column</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/used-by</code></td>
+<td>read</td>
+<td><code>?table=gold.orders</code>, several times for several. <code>downstream</code> models, and <code>uses</code>: dashboards, reports (with <code>write</code>), saved answers, metrics, exports, notebooks and exposures, each with <code>through</code>, the model further down that it reads</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3750,6 +3850,18 @@
 <td><code>/api/files/{file_path}/move</code></td>
 <td>write</td>
 <td>Move or rename. Body: <code>destination</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/file-versions</code></td>
+<td>read</td>
+<td>Earlier versions of a file, newest first: each save, and the commits that changed it. Query: <code>path</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/file-versions/{version}</code></td>
+<td>read</td>
+<td>The text of one of them. Query: <code>path</code></td>
 </tr>
 <tr>
 <td>DELETE</td>
@@ -3863,7 +3975,7 @@
 <td>GET</td>
 <td><code>/api/history/runs</code></td>
 <td>read</td>
-<td>The same, one row per run</td>
+<td>The same, one row per run, with the job or stream (<code>name</code>), <code>trigger</code>, <code>started_by</code>, <code>started_at</code> and <code>planned_for</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3884,7 +3996,7 @@
 <h3 id="get-apistreamactive">GET /api/stream/active<a class="headerlink" href="#get-apistreamactive" title="Permanent link">&para;</a></h3>
 <p><code>{running, operation, operation_label, stream_name, started_at, total_events, finished, status, duration_seconds}</code>. A run without a sign of life for 10 minutes is no longer shown as running.</p>
 <h3 id="post-apistreamcancel">POST /api/stream/cancel<a class="headerlink" href="#post-apistreamcancel" title="Permanent link">&para;</a></h3>
-<p>No new script or model starts. A script that is running is stopped and gets the status <code>skipped</code> with the error "Cancelled while running". A model that is being built is finished first. The run's <code>complete</code> event, with the status <code>cancelled</code>, comes when nothing is running any more, and only then can something else start. A script that cannot be interrupted, because it waits in a long call or runs in a process of its own, holds the run until it returns.</p>
+<p>No new script or model starts. A script that is running is stopped and gets the status <code>skipped</code> with the error "Cancelled while running". A model that is being built is broken off within a second or so and gets the status <code>cancelled</code>; its table is as it was before the build. The run's <code>complete</code> event, with the status <code>cancelled</code>, comes when nothing is running any more, and only then can something else start. A script that cannot be interrupted, because it waits in a long call or runs in a process of its own, holds the run until it returns.</p>
 <h2 id="jobs-and-schedules">Jobs and Schedules<a class="headerlink" href="#jobs-and-schedules" title="Permanent link">&para;</a></h2>
 <p>See <a href="../orchestration-jobs/">Orchestration Jobs</a> and <a href="../scheduler/">Scheduler</a>.</p>
 <table>
@@ -3901,13 +4013,19 @@
 <td>GET</td>
 <td><code>/api/jobs</code></td>
 <td>read</td>
-<td>The jobs, with the last and next run</td>
+<td>The jobs, with the last and next run. <code>?streams=true</code> adds the streams, with <code>kind</code> <code>stream</code></td>
 </tr>
 <tr>
 <td>POST</td>
 <td><code>/api/jobs</code></td>
 <td>write</td>
 <td>Make a job. Body: <code>name</code> and the fields of the job file</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/jobs/plan</code></td>
+<td>read</td>
+<td>What targets would run, before a job is saved. Body: <code>targets</code>, <code>exclude?</code>, <code>resolve?</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3973,13 +4091,19 @@
 <td>GET</td>
 <td><code>/api/scheduler</code></td>
 <td>read</td>
-<td>Streams with a schedule, and their next run</td>
+<td>Streams with a schedule, their next run, and the project's time zone</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/scheduler/starts</code></td>
+<td>read</td>
+<td>Everything that starts by itself, with time, time zone and last run, and the tables no schedule refreshes (<code>standing_still</code>). Reports need write</td>
 </tr>
 <tr>
 <td>GET</td>
 <td><code>/api/scheduler/history</code></td>
 <td>read</td>
-<td>What the scheduler has started, missed and skipped. <code>?limit=&amp;name=&amp;status=</code></td>
+<td>What the scheduler has started, missed and skipped. <code>?limit=&amp;name=&amp;status=</code>. <code>?not_run=true</code> gives those that wait, were skipped, missed or stopped, with the reason</td>
 </tr>
 </tbody>
 </table>
@@ -4061,6 +4185,12 @@
 <td>The <a href="../unit-tests/">unit tests</a>, and files that could not be read</td>
 </tr>
 <tr>
+<td>GET</td>
+<td><code>/api/unit-tests/example</code></td>
+<td>read</td>
+<td>A test to fill in for <code>?model=</code>, with the model's own tables and columns: <code>path</code>, <code>content</code></td>
+</tr>
+<tr>
 <td>POST</td>
 <td><code>/api/unit-tests/run</code></td>
 <td>execute</td>
@@ -4070,7 +4200,7 @@
 <td>GET</td>
 <td><code>/api/anomalies</code></td>
 <td>read</td>
-<td>Unusual changes in the data. <code>?model=&amp;limit=</code></td>
+<td>Unusual changes in the data, with <code>settled_at</code> when a later build was usual again. <code>?model=&amp;limit=</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -4083,6 +4213,12 @@
 <td><code>/api/anomalies/{model_name}/history</code></td>
 <td>read</td>
 <td>The numbers behind them</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/anomalies/watched</code></td>
+<td>read</td>
+<td>What is watched: for each model how many builds it has (<code>builds</code>, <code>builds_needed</code>), the number columns whose sum and average are compared (<code>summed</code>) and those that are not (<code>not_summed</code>)</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -4103,16 +4239,52 @@
 <td>Alerts that were sent. <code>?limit=50</code></td>
 </tr>
 <tr>
+<td>GET</td>
+<td><code>/api/alerts/settings</code></td>
+<td>read</td>
+<td>Who is told when a run fails, and what is sent. An address is given as its host only</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/alerts/settings</code></td>
+<td>admin</td>
+<td>Save them. Body: <code>slack_webhook_url?</code>, <code>webhook_url?</code>, <code>on_success?</code>, <code>on_failure?</code>, <code>on_assertion_failure?</code>, <code>email_to?</code>, <code>not_started_minutes?</code>, <code>heartbeat_url?</code>, <code>heartbeat_minutes?</code>, <code>heartbeat_internal?</code>. An empty address removes it</td>
+</tr>
+<tr>
 <td>POST</td>
 <td><code>/api/alerts/test</code></td>
 <td>execute</td>
-<td>Send a test. Body: <code>channel</code>, <code>slack_webhook_url?</code>, <code>webhook_url?</code></td>
+<td>Send a test. Body: <code>channel</code> (<code>slack</code>, <code>webhook</code>, <code>email</code> or <code>log</code>), <code>slack_webhook_url?</code>, <code>webhook_url?</code>. Without an address the saved one is used. E-mail goes to the saved addresses</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/alerts/heartbeat/test</code></td>
+<td>admin</td>
+<td>Call the saved address of the outside watcher once</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/mail/settings</code></td>
+<td>admin</td>
+<td>Save the mail server that reports and alerts use. Body: <code>host</code>, <code>port</code>, <code>encryption</code> (<code>starttls</code>, <code>tls</code> or <code>none</code>), <code>from_address</code>, <code>username?</code>, <code>password?</code>. An empty <code>host</code> removes it. The password goes to <code>.env</code>. A new host takes a new password</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/mail/test</code></td>
+<td>admin</td>
+<td>Send a test through it. Body: <code>to</code></td>
 </tr>
 <tr>
 <td>POST</td>
 <td><code>/api/lint</code></td>
 <td>execute</td>
 <td>Check the SQL files. <code>?fix=true</code> also corrects them</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/lint/fixes</code></td>
+<td>write</td>
+<td>What a fix would change in each file. Changes nothing</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -4168,7 +4340,7 @@
 <td>GET</td>
 <td><code>/api/sentinel/sources</code></td>
 <td>read</td>
-<td>The sources that are watched</td>
+<td>The sources, whether each exists, when it was last checked (<code>checked_at</code>), how many <code>changes</code> that found and whether one is <code>breaking</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -4246,15 +4418,27 @@
 </tr>
 <tr>
 <td>POST</td>
+<td><code>/api/connectors/preview</code></td>
+<td>execute</td>
+<td>The columns with their types and the first rows of one table, for a connector that reads a file. Body: <code>connector_type</code>, <code>config</code>, <code>table</code></td>
+</tr>
+<tr>
+<td>POST</td>
 <td><code>/api/connectors/setup</code></td>
 <td>execute</td>
 <td>Test, write the ingest script and save</td>
 </tr>
 <tr>
+<td>PUT</td>
+<td><code>/api/connectors/{connection_name}</code></td>
+<td>execute</td>
+<td>Change settings or the schedule. Body: <code>config?</code> with only what changes, <code>schedule?</code>, <code>overwrite?</code>. <code>status</code> is <code>edited</code>, with the <code>change</code>, when the script has edits that would be lost: nothing is saved then</td>
+</tr>
+<tr>
 <td>POST</td>
 <td><code>/api/connectors/regenerate/{connection_name}</code></td>
 <td>execute</td>
-<td>Write the script again</td>
+<td>Write the script again. <code>?dry_run=true</code> only gives the <code>change</code></td>
 </tr>
 <tr>
 <td>POST</td>
@@ -4272,7 +4456,7 @@
 <td>POST</td>
 <td><code>/api/import/preview-file</code></td>
 <td>execute</td>
-<td>The first rows of an uploaded file. Body: <code>file_path</code>, <code>target_schema?</code>, <code>target_table?</code></td>
+<td>The first rows of an uploaded file. Body: <code>file_path</code>, from the project's folder, <code>target_schema?</code>, <code>target_table?</code>, <code>sheet?</code> of an Excel file</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -4408,7 +4592,7 @@
 </tr>
 </tbody>
 </table>
-<p><code>/api/webhook/{webhook_name}</code> has no user, but needs a shared secret in the header <code>X-Havn-Webhook-Secret</code>. Set it as <code>HAVN_WEBHOOK_SECRET_&lt;NAME&gt;</code> for one webhook, or <code>HAVN_WEBHOOK_SECRET</code> for all. <code>HAVN_WEBHOOK_OPEN=true</code> turns the check off; use it only on your own computer. A body can have 5 MB.</p>
+<p><code>/api/webhook/{webhook_name}</code> has no user, but needs a shared secret in the header <code>X-Havn-Webhook-Secret</code>. It is the secret of the webhook connector for that table, or set it as <code>HAVN_WEBHOOK_SECRET_&lt;NAME&gt;</code> for one webhook, or <code>HAVN_WEBHOOK_SECRET</code> for all. <code>HAVN_WEBHOOK_OPEN=true</code> turns the check off; use it only on your own computer. A body can have 5 MB.</p>
 <h2 id="live-models">Live Models<a class="headerlink" href="#live-models" title="Permanent link">&para;</a></h2>
 <p>See <a href="../live-models/">Live Models</a>.</p>
 <table>
@@ -4514,6 +4698,18 @@
 <td>Answer a question. Body: <code>question</code>, <code>history?</code>, <code>exploratory?</code>, <code>summarize?</code></td>
 </tr>
 <tr>
+<td>GET</td>
+<td><code>/api/ask/conversations</code></td>
+<td>read</td>
+<td>What you asked in the last days, without the numbers</td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/api/ask/conversations</code></td>
+<td>read</td>
+<td>Forget what you asked</td>
+</tr>
+<tr>
 <td>POST</td>
 <td><code>/api/ask/accept-metric</code></td>
 <td>write</td>
@@ -4573,7 +4769,7 @@
 <td>PUT</td>
 <td><code>/api/dashboards/{dashboard_id}</code></td>
 <td>write</td>
-<td>Change <code>name</code>, <code>description</code>, <code>layout</code>, <code>filters</code>, <code>settings</code> or <code>is_template</code></td>
+<td>Change <code>name</code>, <code>description</code>, <code>layout</code>, <code>filters</code>, <code>settings</code> or <code>is_template</code>. A filter has <code>start</code>, <code>shown</code> (<code>menu</code>, <code>buttons</code>, <code>list</code>, <code>slider</code>), and <code>place</code> (<code>page</code> or <code>strip</code>) with <code>page_id?</code>; <code>ignored_by</code> lists the widgets that do not follow it</td>
 </tr>
 <tr>
 <td>DELETE</td>
@@ -4592,6 +4788,12 @@
 <td><code>/api/dashboards/{dashboard_id}/export</code></td>
 <td>read</td>
 <td>The dashboard as JSON</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/dashboards/{dashboard_id}/standing-still</code></td>
+<td>read</td>
+<td>The tables behind the dashboard that no schedule refreshes</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -4618,10 +4820,64 @@
 <td>Move widgets. Body: <code>positions</code></td>
 </tr>
 <tr>
+<td>PATCH</td>
+<td><code>/api/dashboards/{dashboard_id}/widgets</code></td>
+<td>write</td>
+<td>Change several widgets in one step: all of them, or none when one cannot be. Body: <code>changes</code></td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/api/dashboards/{dashboard_id}/pages/{page_id}</code></td>
+<td>write</td>
+<td>Delete a page with everything on it</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/dashboards/{dashboard_id}/undo</code></td>
+<td>write</td>
+<td>Take back the last change, in whichever view it was made. Body: <code>sure?</code>. For a step made in the simple view or by somebody else, <code>ask</code> says what it is, and nothing is changed before <code>sure</code></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/dashboards/{dashboard_id}/redo</code></td>
+<td>write</td>
+<td>Make the change that was taken back again. Body: <code>sure?</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/dashboards/{dashboard_id}/checked</code></td>
+<td>read</td>
+<td>Who has checked the numbers, and whether they are still worked out the same way</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/dashboards/{dashboard_id}/checked</code></td>
+<td>write</td>
+<td>Put your name to the numbers, or take the name away. Body: <code>checked</code></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/dashboards/{dashboard_id}/preview</code></td>
+<td>write</td>
+<td>What a widget that is not saved will show on the dashboard. Body: <code>widget_type</code>, <code>sql_query</code>, <code>config?</code>, <code>source?</code>, <code>source_ref?</code>, <code>filters?</code>, <code>parameters?</code>, <code>period?</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/dashboards/{dashboard_id}/widgets/{widget_id}/source</code></td>
+<td>write</td>
+<td>The query behind a widget, also where it shows an answer or a metric, as <code>sql</code>, and the tables it reads with the file of each model, as <code>models</code></td>
+</tr>
+<tr>
 <td>POST</td>
 <td><code>/api/dashboards/{dashboard_id}/widgets/{widget_id}/query</code></td>
 <td>read</td>
-<td>Run the query of one widget. Body: <code>filters?</code>, <code>parameters?</code>, <code>timeout?</code></td>
+<td>Run the query of one widget. Body: <code>filters?</code>, <code>parameters?</code>, <code>timeout?</code>, <code>drill?</code> (the marks that were pressed, as <code>[{column, value}]</code>: the widget as the steps in its <code>config.drill_down.by</code> divide it), <code>draft?</code> (<code>widget_type</code>, <code>chart_type</code>, <code>rows</code>, <code>along</code>, <code>rest</code>, <code>split</code>: the widget as it would be with these, without saving them). <code>adds</code> in the result names the columns whose rows are parts of one sum</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/dashboards/drill-choices</code></td>
+<td>write</td>
+<td>The columns a chart can be opened by when a mark is pressed. Body: <code>sql_query</code>, <code>parameters?</code>. <code>problem</code> says why there are none</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -4630,10 +4886,40 @@
 <td>Run all of them, or those in <code>widgets?</code>. Body: <code>filters?</code>, <code>parameters?</code>, <code>fresh?</code>. Each result has <code>duration_ms</code> and <code>read_at</code></td>
 </tr>
 <tr>
+<td>POST</td>
+<td><code>/api/dashboards/{dashboard_id}/widgets/{widget_id}/rows</code></td>
+<td>read</td>
+<td>The rows behind a mark, at most 1000. Body: <code>mark</code> (<code>{column, value, also?}</code>, where <code>also</code> has the other names of a line in a table), <code>filters?</code>, <code>parameters?</code>, <code>period?</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/dashboards/{dashboard_id}/filters/{filter_id}/options</code></td>
+<td>read</td>
+<td>What a filter can be set to: <code>options</code>, or <code>low</code> and <code>high</code> for a range</td>
+</tr>
+<tr>
 <td>DELETE</td>
 <td><code>/api/dashboards/{dashboard_id}/cache</code></td>
 <td>write</td>
 <td>Forget saved results</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/relations</code></td>
+<td>read</td>
+<td>The relations between tables, from <code>relations.yml</code></td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/relations</code></td>
+<td>write</td>
+<td>Save them. Body: <code>relations</code>, <code>columns</code>, <code>stamp?</code> (from the GET, so that nobody else is written over)</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/relations/suggest</code></td>
+<td>write</td>
+<td>Relations that seem to be there, tried on the data</td>
 </tr>
 </tbody>
 </table>
@@ -4920,6 +5206,24 @@
 <td>Put a model back. Body: <code>run_id</code>, <code>model_name</code>, <code>cascade?</code></td>
 </tr>
 <tr>
+<td>GET</td>
+<td><code>/api/rewind/holds</code></td>
+<td>read</td>
+<td>The tables builds leave alone, and who put them back</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/rewind/builders/{model_name}</code></td>
+<td>read</td>
+<td>The scheduled jobs that build a model</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/rewind/release</code></td>
+<td>execute</td>
+<td>Let builds write a restored table again. Body: <code>model_name</code></td>
+</tr>
+<tr>
 <td>POST</td>
 <td><code>/api/rewind/gc</code></td>
 <td>execute</td>
@@ -4930,6 +5234,18 @@
 <td><code>/api/backups</code></td>
 <td>read</td>
 <td>All backups</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/backup/nightly</code></td>
+<td>read</td>
+<td><code>{supported, nightly, at, keep, running, next, problem}</code>. <code>problem</code> says why the last night was skipped</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/backup/nightly</code></td>
+<td>manage_users</td>
+<td><code>{nightly, at, keep}</code>, saved in <code>project.yml</code></td>
 </tr>
 <tr>
 <td>POST</td>
@@ -4946,8 +5262,14 @@
 <tr>
 <td>POST</td>
 <td><code>/api/backup/restore</code></td>
-<td>write</td>
-<td>Go back to one. Body: <code>backup_path</code>, <code>verify?</code></td>
+<td>manage_users</td>
+<td>Go back to one while the server runs. Body: <code>backup_path</code>. The tables become what they were; people, masks, dashboards and the list of runs stay. Answers with <code>kept</code>, the backup taken of the warehouse as it was a moment before. 409 while something runs</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/backup/restored</code></td>
+<td>read</td>
+<td>The last time somebody went back to a backup, within three days: <code>at</code>, <code>by</code>, <code>backup</code>, <code>taken</code></td>
 </tr>
 <tr>
 <td>POST</td>
@@ -4973,7 +5295,7 @@
 <td>GET</td>
 <td><code>/api/git/status</code></td>
 <td>read</td>
-<td>Branch, changed files and last commit. <code>{is_git_repo: false}</code> when there is no repository</td>
+<td>Branch, changed files and last commit. <code>{is_git_repo: false}</code> when there is no repository. <code>masked</code> on a file that a masked table was loaded from</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -4985,13 +5307,19 @@
 <td>GET</td>
 <td><code>/api/git/diff</code></td>
 <td>read</td>
-<td>Changes as text. <code>?file=&amp;staged=false</code></td>
+<td>Changed lines: <code>diff</code> as text, and <code>files</code> with <code>path</code>, <code>status</code>, <code>added</code>, <code>removed</code> and <code>patch</code>. <code>?file=&amp;staged=false</code>. A new file is all new lines. The lines of a file with values that are masked for you are left out (<code>withheld</code>)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/git/commits/{commit}</code></td>
+<td>read</td>
+<td>One commit: message, author, date, and <code>files</code> with their lines</td>
 </tr>
 <tr>
 <td>GET</td>
 <td><code>/api/git/branches</code></td>
 <td>read</td>
-<td>Branches: <code>[{name, current}]</code></td>
+<td>Branches: <code>[{name, is_current, is_remote, is_default}]</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -5031,15 +5359,21 @@
 </tr>
 <tr>
 <td>POST</td>
+<td><code>/api/git/undo</code></td>
+<td>write</td>
+<td>Take a commit back with a new commit. Body: <code>commit</code>. 400 when its lines have changed since</td>
+</tr>
+<tr>
+<td>POST</td>
 <td><code>/api/git/pull</code></td>
 <td>write</td>
-<td>Body: <code>remote?</code>, <code>branch?</code></td>
+<td>Body: <code>remote?</code>, <code>branch?</code>. Answers how many <code>commits</code> came</td>
 </tr>
 <tr>
 <td>POST</td>
 <td><code>/api/git/push</code></td>
 <td>write</td>
-<td>Body: <code>remote?</code>, <code>branch?</code></td>
+<td>Body: <code>remote?</code>, <code>branch?</code>. Answers how many <code>commits</code> went</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -5130,7 +5464,7 @@
 <td>GET</td>
 <td><code>/api/prs/{pr_id}/diff</code></td>
 <td>read</td>
-<td>The files that differ</td>
+<td>The files that differ, and in <code>changes</code> their lines, as in <code>/api/git/diff</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -5170,6 +5504,12 @@
 </tr>
 <tr>
 <td>POST</td>
+<td><code>/api/prs/{pr_id}/ai-review</code></td>
+<td>write</td>
+<td>Keep an AI review. Body: <code>text</code>, <code>author?</code>. A row that starts with <code>path:line:</code> becomes a comment on that line</td>
+</tr>
+<tr>
+<td>POST</td>
 <td><code>/api/prs/{pr_id}/approve</code></td>
 <td>write</td>
 <td>Approve. Body: <code>reviewer?</code>, <code>reason?</code></td>
@@ -5185,6 +5525,12 @@
 <td><code>/api/prs/{pr_id}/merge</code></td>
 <td>execute</td>
 <td>Merge. Body: <code>user?</code></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/prs/{pr_id}/undo</code></td>
+<td>execute</td>
+<td>Take a merged change out of the base branch, with a new commit. Body: <code>user?</code></td>
 </tr>
 <tr>
 <td>POST</td>
@@ -5211,6 +5557,18 @@
 <td><code>/api/branch</code></td>
 <td>read</td>
 <td>The branch and its warehouse</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/branch/numbers</code></td>
+<td>read</td>
+<td>Which branch the tables come from</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/branch/own-warehouse</code></td>
+<td>write</td>
+<td>Give each branch a warehouse of its own, or keep one for all. Body: <code>enabled</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -5356,7 +5714,7 @@
 <td>GET</td>
 <td><code>/api/changesets/{cs_id}</code></td>
 <td>write</td>
-<td>Its files and the test report</td>
+<td>Its files, the lines they change (<code>changes</code>) and the test report</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -5397,6 +5755,42 @@
 <td>Sign in: <code>username</code>, <code>password</code>. Answers <code>{token, username}</code></td>
 </tr>
 <tr>
+<td>POST</td>
+<td><code>/api/auth/new-password</code></td>
+<td>the key in the link</td>
+<td>Choose a new password with a link from an administrator. Body: <code>key</code>, <code>password</code>. Without <code>password</code>, the answer is only who the link is for</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/auth/password</code></td>
+<td>signed in</td>
+<td>Change your own password. Body: <code>password</code> (the one you have), <code>new</code>. Your other sessions and tokens end</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/auth/tokens</code></td>
+<td>signed in</td>
+<td>Your own <a href="../auth/#tokens-for-programs">tokens for programs</a></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/auth/tokens</code></td>
+<td>signed in</td>
+<td>Make one. Body: <code>name</code>, <code>days</code>, <code>password</code></td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/api/auth/tokens/{token_id}</code></td>
+<td>signed in</td>
+<td>Withdraw one of your tokens</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/command-line</code></td>
+<td>the key in <code>.havn/serve.key</code></td>
+<td>Used by <a href="../auth/#commands-and-a-running-server">commands on the same machine</a></td>
+</tr>
+<tr>
 <td>GET</td>
 <td><code>/api/auth/me</code></td>
 <td>any user</td>
@@ -5415,6 +5809,12 @@
 <td>Make the first user. Body: <code>username</code>, <code>password</code>, <code>role?</code>, <code>display_name?</code>, <code>setup_code?</code></td>
 </tr>
 <tr>
+<td>POST</td>
+<td><code>/api/auth/new-password</code></td>
+<td>the key in the link</td>
+<td>Choose a new password with a link from an administrator. Body: <code>key</code>, <code>password</code>. Without <code>password</code>, the answer is only who the link is for</td>
+</tr>
+<tr>
 <td>GET</td>
 <td><code>/api/users</code></td>
 <td>admin</td>
@@ -5424,7 +5824,7 @@
 <td>POST</td>
 <td><code>/api/users</code></td>
 <td>admin</td>
-<td>Add one. Body: <code>username</code>, <code>password</code>, <code>role?</code>, <code>display_name?</code></td>
+<td>Add one. Body: <code>username</code>, <code>password?</code>, <code>role?</code>, <code>display_name?</code>, <code>no_python?</code>, <code>simple_only?</code>. Without <code>password</code> the answer has <code>link</code> (<code>path</code>, <code>hours</code>) where the person chooses one. When the simple view is off, a <code>password</code> is made instead, and is in this one answer</td>
 </tr>
 <tr>
 <td>PUT</td>
@@ -5466,7 +5866,7 @@
 <td>GET</td>
 <td><code>/api/audit</code></td>
 <td>manage_users</td>
-<td>Who did what. <code>?limit=100&amp;user=&amp;action=&amp;resource=</code></td>
+<td>Who did what. <code>?limit=100&amp;user=&amp;action=&amp;resource=</code>. <code>access=true</code>: only who gave or took away access</td>
 </tr>
 </tbody>
 </table>
@@ -5567,7 +5967,8 @@
 <span class="w">  </span><span class="nt">"method_config"</span><span class="p">:</span><span class="w"> </span><span class="p">{},</span>
 <span class="w">  </span><span class="nt">"condition_column"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"condition_value"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-<span class="w">  </span><span class="nt">"exempted_roles"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"admin"</span><span class="p">]</span>
+<span class="w">  </span><span class="nt">"exempted_roles"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"admin"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"exempted_users"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"ida"</span><span class="p">]</span>
 <span class="p">}</span>
 </code></pre></div>
 <h2 id="performance-and-resources">Performance and Resources<a class="headerlink" href="#performance-and-resources" title="Permanent link">&para;</a></h2>
@@ -5674,6 +6075,30 @@
 </tr>
 <tr>
 <td>GET</td>
+<td><code>/api/running</code></td>
+<td>read</td>
+<td>The runs and queries of this moment, with who started each and for how long. The text of somebody else's query is for administrators</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/running/{run_id}/stop</code></td>
+<td>read</td>
+<td>Stop one of them. Your own query with read, anything else with execute</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/config/currency</code></td>
+<td>read</td>
+<td>The currency amounts are shown in</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/config/currency</code></td>
+<td>write</td>
+<td>Write it in <code>project.yml</code>. Body: <code>currency</code></td>
+</tr>
+<tr>
+<td>GET</td>
 <td><code>/api/config/database</code></td>
 <td>read</td>
 <td>The memory and thread limits of DuckDB</td>
@@ -5759,6 +6184,12 @@
 <td>Everything on the <strong>Home</strong> page</td>
 </tr>
 <tr>
+<td>POST</td>
+<td><code>/api/home/dismiss</code></td>
+<td>write</td>
+<td>Put an entry of <code>attention</code> away until it goes wrong again, or bring it back. Body: <code>key</code>, <code>dismissed</code> (default true). Gives the same as <code>GET /api/home</code></td>
+</tr>
+<tr>
 <td>GET</td>
 <td><code>/api/overview</code></td>
 <td>read</td>
@@ -5821,9 +6252,11 @@
 <li><code>tiles.checks</code>: <code>passed</code>, <code>failed</code>, <code>warned</code>, <code>contracts_failed</code>, from the latest result of each check that is still in its model</li>
 <li><code>tiles.last_run</code>: the latest run</li>
 <li><code>tiles.warehouse</code>: <code>size_bytes</code> and <code>last_backup</code></li>
-<li><code>attention</code>: up to 25 items <code>{kind, severity, title, subject, detail, at, path, sql}</code>, errors first. <code>kind</code> is <code>build</code>, <code>assertion</code>, <code>contract</code>, <code>freshness</code> or <code>anomaly</code>. <code>sql</code> gives the rows that fail a check</li>
+<li><code>attention</code>: up to 25 items <code>{kind, severity, title, subject, detail, at, path, sql}</code>, errors first. <code>kind</code> is <code>build</code>, <code>assertion</code>, <code>contract</code>, <code>freshness</code>, <code>anomaly</code> or <code>answer</code> (a saved answer with a check that does not hold, as the simple view shows it), or one of <code>config</code>, <code>deploy</code>, <code>held</code> and <code>backup</code>, which have no <code>key</code> and cannot be put away. A failure of a file that is gone is left out. <code>sql</code> gives the rows that fail a check</li>
+<li><code>dismissed</code>: the entries somebody has put away, with <code>dismissed_by</code></li>
 <li><code>attention_total</code>: how many there are without the limit of 25</li>
 <li><code>runs</code>: the runs of the last 24 hours, oldest first</li>
+<li><code>steps</code>: how many scripts and models a run takes: <code>ingest</code>, <code>transform</code>, <code>export</code></li>
 <li><code>layers</code>: <code>[{schema, models: [{name, full_name, path, status, ...}]}]</code>. <code>status</code> is <code>failing</code>, <code>blocked</code>, <code>changed</code>, <code>never_built</code>, <code>fresh</code> or <code>source</code></li>
 </ul>
 <h2 id="documentation-and-the-wiki">Documentation and the Wiki<a class="headerlink" href="#documentation-and-the-wiki" title="Permanent link">&para;</a></h2>

@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2793,6 +2821,16 @@ havn<span class="w"> </span>impact<span class="w"> </span>silver.customers<span 
     silver.customers -&gt; gold.customer_summary, gold.email_analytics
     gold.email_analytics -&gt; gold.marketing_segments
 </code></pre></div>
+<p>Below it stands who sees the change: the dashboards, reports, saved answers,
+metrics, exports and notebooks that read the model, or one made from it.</p>
+<div class="highlight"><pre><span></span><code>  Used by 1 dashboard, 1 metric:
+    dashboard: Management report  through gold.customer_summary
+    metric: customers
+</code></pre></div>
+<p>The model's own page in the editor has the same list under <strong>Used by</strong>, and so
+have the DAG, Diff and Ship pages, and the question before a model is deleted.
+What reads the warehouse from outside, such as Power BI, is not known to havn
+unless it is declared in <code>exposures.yml</code> (<a href="../sources/#exposures">Sources</a>).</p>
 <p>JSON output:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>impact<span class="w"> </span>silver.customers<span class="w"> </span>--column<span class="w"> </span>email<span class="w"> </span>--json
 </code></pre></div>

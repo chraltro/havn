@@ -16,7 +16,7 @@
         <link rel="prev" href="../configuration/">
       
       
-        <link rel="next" href="../upgrading/">
+        <link rel="next" href="../from-snowflake/">
       
       
         
@@ -759,6 +759,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2772,7 +2800,7 @@ extraction is what decides build order, and it handles every construct below.</p
 <tr>
 <td><code>table</code></td>
 <td>Supported</td>
-<td>Rebuilt in full when the model's content hash or any upstream hash changes. <code>incremental_strategy</code>, <code>incremental_filter</code>, <code>partition_by</code> and <code>watermark</code> do nothing here, and <code>havn validate</code> and <code>havn check</code> warn when a table sets one. <code>unique_key</code> does not change how a table is built. <code>havn diff</code> matches rows of a SQL model with a <code>-- havn:primary_key = col</code> comment.</td>
+<td>Rebuilt in full when the model's content hash or any upstream hash changes. <code>incremental_strategy</code>, <code>incremental_filter</code>, <code>partition_by</code> and <code>watermark</code> do nothing here, and <code>havn validate</code> and <code>havn check</code> warn when a table sets one. <code>unique_key</code> does not change how a table is built. <code>havn diff</code> finds changed rows by it, by <code>@grain</code>, or by a <code>-- havn:primary_key = col</code> comment.</td>
 </tr>
 <tr>
 <td><code>incremental</code>, <code>delete+insert</code></td>
@@ -3024,7 +3052,7 @@ source mapping against a written-out expectation. See
 <tr>
 <td>Scheduler</td>
 <td>Supported</td>
-<td>Cron schedules of jobs, streams and dashboard reports, run by <code>havn schedule</code> or <code>havn serve --schedule</code>, plus <code>havn watch</code> for rebuild on file change.</td>
+<td>Cron schedules of jobs, streams and dashboard reports, run by <code>havn schedule start</code> or <code>havn serve --schedule</code>, plus <code>havn watch</code> for rebuild on file change.</td>
 </tr>
 <tr>
 <td>Parallel execution</td>

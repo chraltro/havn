@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2696,7 +2724,7 @@
 <li><strong>Profiles and anomalies</strong> record row counts, nulls and distinct values, and point out unusual changes.</li>
 </ul>
 <p>Two more check the SQL itself, without looking at the data: the <a href="#validation-and-type-resolution">bind pass</a> below, and <a href="../unit-tests/">unit tests</a> on rows you write yourself.</p>
-<p>In the web UI, all of this is on the <strong>Quality</strong> page under <strong>Observe</strong>, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies. <strong>Check</strong> in the <strong>Run</strong> menu runs validation, assertions and contracts at once.</p>
+<p>In the web UI, all of this is on the <strong>Quality</strong> page under <strong>Observe</strong>, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies. The first view, <strong>All checks</strong>, lists every check of every kind, unit tests and <a href="../sentinel/">schema drift</a> too: where it is written, when it is checked, and how it went the last time. <strong>Check</strong> in the <strong>Run</strong> menu runs validation, assertions and contracts at once.</p>
 <h2 id="assertions">Assertions<a class="headerlink" href="#assertions" title="Permanent link">&para;</a></h2>
 <p>Write <code>@assert</code> lines at the top of the model:</p>
 <div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">config</span><span class="w"> </span><span class="n">materialized</span><span class="o">=</span><span class="k">table</span><span class="p">,</span><span class="w"> </span><span class="k">schema</span><span class="o">=</span><span class="n">gold</span>
@@ -2779,12 +2807,22 @@ havn<span class="w"> </span>profile<span class="w"> </span>gold.earthquake_summa
 <p>The same as JSON: <code>GET /api/profiles</code> and <code>GET /api/profiles/{model_name}</code>.</p>
 <p>For a closer look at any table, open it under <strong>Tables</strong>, or call <code>GET /api/tables/{schema}/{table}/profile</code>. That also gives the lowest, highest and average values.</p>
 <h2 id="anomalies">Anomalies<a class="headerlink" href="#anomalies" title="Permanent link">&para;</a></h2>
-<p>After every build, havn compares the new profile of each model with its last 30 profiles. It looks at the row count, the average share of nulls and the average number of distinct values. A value more than 2 standard deviations from the mean is reported as an anomaly: in the output of the run, in the <strong>Anomalies</strong> view, and as an <a href="#alerts">alert</a> if you have set up a channel.</p>
-<p>Nothing is reported for a model with fewer than 3 earlier profiles, or for a number that has always been the same.</p>
+<p>After every build, havn compares the new numbers of each model with those of its last 30 builds. It looks at the row count, the average share of nulls, the average number of distinct values, and the sum of each number column. Where the sum is as usual, it looks at the average of the column too. A value more than 2 standard deviations from the mean is reported as an anomaly: in the output of the run, in the <strong>Anomalies</strong> view, and as an <a href="#alerts">alert</a> if you have set up a channel.</p>
+<p>havn also looks at each column by itself. A column that is empty in every row and had values in the build before is reported from the second build on, and one that is empty in far more rows than ever (10 percentage points) from the fourth. This is how a join shows that it no longer finds its rows: a stray blank at the end of an order number gives no error, only a column without values. The <a href="../simple-view/">simple view</a> says so on every answer built on the table, for 30 days or until a build has the values again. A check on such a column, <code>ABS(difference) &lt; 0.005</code>, holds because there is nothing left to test, so it is a warning and not a pass. havn does not change the key: that belongs in your SQL.</p>
+<p>Number columns that nobody adds up are not summed: the key of the model (<code>@grain</code>, <code>unique_key</code> or <code>@assert unique(...)</code>), and columns whose name ends as a key, a code or a part of a date does, such as <code>customer_id</code>, <code>postcode</code> and <code>year</code>. <strong>What is watched</strong> in the <strong>Anomalies</strong> view lists the columns of each model, both kinds.</p>
+<p>Nothing else is reported before the fourth build of a model. Sums and averages count from the first build with a havn that keeps them. A number that has been the same in every build is reported when it changes by more than a tenth, and so is a sum that hardly moves.</p>
+<p>Where a mask or a row policy applies to a table, the output of the run and the alert say which number is unusual, but not what it is.</p>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/anomalies
 curl<span class="w"> </span>http://localhost:3000/api/anomalies/gold.customer_summary
 </code></pre></div>
-<p><code>project.yml</code> accepts a <code>quality.anomaly_detection</code> block with <code>enabled</code>, <code>lookback</code>, <code>threshold</code> and <code>notify</code>. It is stored, but the check always uses the values above.</p>
+<p>Change this in <code>project.yml</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">quality</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">anomaly_detection</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">lookback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">30</span><span class="w">        </span><span class="c1"># builds to compare with</span>
+<span class="w">    </span><span class="nt">threshold</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2.0</span><span class="w">      </span><span class="c1"># standard deviations from the mean</span>
+<span class="w">    </span><span class="nt">notify</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">slack</span><span class="p p-Indicator">]</span><span class="w">     </span><span class="c1"># channels, instead of those under alerts</span>
+</code></pre></div>
 <h2 id="freshness">Freshness<a class="headerlink" href="#freshness" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>freshness<span class="w">                  </span><span class="c1"># every model; stale after 24 hours</span>
 havn<span class="w"> </span>freshness<span class="w"> </span>--hours<span class="w"> </span><span class="m">6</span><span class="w">        </span><span class="c1"># another limit</span>
@@ -2920,12 +2958,13 @@ havn<span class="w"> </span>check<span class="w"> </span>--env<span class="w"> <
 </code></pre></div>
 <p><code>havn check</code> validates the models, runs their assertions on the tables as they are now, runs the contracts, and runs the unit tests (skip those with <code>--no-unit-tests</code>). It exits with 1 if anything fails, so it can serve as a step in CI.</p>
 <h2 id="alerts">Alerts<a class="headerlink" href="#alerts" title="Permanent link">&para;</a></h2>
-<p>havn can send a message to Slack, to a webhook of your own, or to its log:</p>
+<p>havn can send a message to Slack, to a webhook of your own, by e-mail, or to its log:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># project.yml</span>
 <span class="nt">alerts</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">channels</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">slack</span><span class="p p-Indicator">]</span><span class="w">               </span><span class="c1"># slack, webhook, log</span>
+<span class="w">  </span><span class="nt">channels</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">slack</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">email</span><span class="p p-Indicator">]</span><span class="w">        </span><span class="c1"># slack, webhook, email, log</span>
 <span class="w">  </span><span class="nt">slack_webhook_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${SLACK_WEBHOOK_URL}</span>
 <span class="w">  </span><span class="nt">webhook_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://alerts.example.com/havn</span>
+<span class="w">  </span><span class="nt">email_to</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">data@example.com</span><span class="p p-Indicator">]</span><span class="w">    </span><span class="c1"># through the mail server under reports.smtp</span>
 <span class="w">  </span><span class="nt">on_success</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
 <span class="w">  </span><span class="nt">on_failure</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 <span class="w">  </span><span class="nt">on_assertion_failure</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
@@ -2934,6 +2973,7 @@ havn<span class="w"> </span>check<span class="w"> </span>--env<span class="w"> <
 <ul>
 <li>a job, a stream or <code>havn transform</code> ends, with failure or success as set above. Failed assertions count as failure</li>
 <li>an assertion rejects a model in one of those runs, one alert for each model (<code>on_assertion_failure</code>, on unless you turn it off). An assertion with severity <code>warn</code> sends nothing, and neither does a build for a pull request, a branch or a deploy</li>
+<li>a scheduled run has not started within a chosen time; see <a href="../scheduler/#runs-that-did-not-start">Scheduler</a></li>
 <li>an anomaly is found</li>
 <li>a stale model is found by <code>havn freshness --alert</code></li>
 <li>a build is much slower than before, or a live model has trouble; see <a href="../performance/">Performance</a> and <a href="../live-models/">Live Models</a></li>

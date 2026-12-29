@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -3200,7 +3228,7 @@
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">transform</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">all</span><span class="p p-Indicator">]</span>
 </code></pre></div>
 <p>Start the scheduler:</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>schedule
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>schedule<span class="w"> </span>start
 </code></pre></div>
 <p>See <a href="../scheduler/">Scheduler</a> for the full cron reference.</p>
 <h2 id="orchestration-jobs">Orchestration Jobs<a class="headerlink" href="#orchestration-jobs" title="Permanent link">&para;</a></h2>
@@ -3222,13 +3250,16 @@ havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>
 <h2 id="python-ingest-scripts">Python Ingest Scripts<a class="headerlink" href="#python-ingest-scripts" title="Permanent link">&para;</a></h2>
 <p>Ingest scripts are plain Python files. A DuckDB connection is pre-injected as <code>db</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># ingest/customers.py</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">requests</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">urllib.request</span><span class="w"> </span><span class="kn">import</span> <span class="n">urlopen</span>
 
-<span class="n">response</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"https://api.example.com/customers"</span><span class="p">)</span>
-<span class="n">data</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pa</span>
+
+<span class="k">with</span> <span class="n">urlopen</span><span class="p">(</span><span class="s2">"https://api.example.com/customers"</span><span class="p">)</span> <span class="k">as</span> <span class="n">response</span><span class="p">:</span>
+    <span class="n">customers</span> <span class="o">=</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_pylist</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">response</span><span class="p">))</span>
 
 <span class="n">db</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"CREATE SCHEMA IF NOT EXISTS landing"</span><span class="p">)</span>
-<span class="n">db</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"CREATE OR REPLACE TABLE landing.customers AS SELECT * FROM ?"</span><span class="p">,</span> <span class="p">[</span><span class="n">data</span><span class="p">])</span>
+<span class="n">db</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"CREATE OR REPLACE TABLE landing.customers AS SELECT * FROM customers"</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="legacy-format">Legacy Format<a class="headerlink" href="#legacy-format" title="Permanent link">&para;</a></h3>
 <p>The older <code>def run(db)</code> function format is still supported for backward compatibility:</p>
@@ -3259,6 +3290,8 @@ another system. It gets three names besides <code>db</code>:</p>
 <li><code>preview</code> is <code>True</code> when the script runs as a preview and <code>False</code> in a real
   run. Send to another system only when it is <code>False</code>, and print what would
   have been sent when it is <code>True</code>.</li>
+<li><code>company</code> is the name of the company in the books that are connected, or the
+  name of the project.</li>
 <li><code>havn.files</code> writes the usual files with the standard library alone:</li>
 </ul>
 <div class="highlight"><pre><span></span><code><span class="c1"># export/revenue.py</span>
@@ -3274,7 +3307,10 @@ another system. It gets three names besides <code>db</code>:</p>
 <span class="n">write_csv</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="s2">"revenue.csv"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"Customer"</span><span class="p">,</span> <span class="s2">"Revenue"</span><span class="p">],</span> <span class="n">rows</span><span class="p">)</span>   <span class="c1"># semicolons, decimal comma</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> customers"</span><span class="p">)</span>
 </code></pre></div>
-<p><code>write_xlsx</code> also takes <code>{sheet name: (columns, rows)}</code> for several sheets.
+<p><code>write_xlsx</code> also takes <code>{sheet name: (columns, rows)}</code> for several sheets, and
+<code>above=[f"{company}. Revenue per customer, 2026", "From the invoices"]</code> for lines
+of text over the table. The first of them stands at the foot of every printed
+page. The column names are printed on every page.
 <code>write_csv</code> writes what Excel opens in Norway; <code>delimiter=","</code> with
 <code>decimal="."</code> is the file other programs expect. <code>write_pdf</code> writes an A4 page
 with the title over one table, numbers to the right, the column names on every
@@ -3343,7 +3379,7 @@ havn<span class="w"> </span><span class="nb">export</span><span class="w">      
 <h3 id="run-history">Run History<a class="headerlink" href="#run-history" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">history</span>
 </code></pre></div>
-<p>Shows all pipeline runs with type, target, status, duration, and row counts. The <strong>Runs</strong> tab (under <strong>Observe</strong>) shows the same log in the web UI, with the error of each failed run.</p>
+<p>Shows all pipeline runs with type, target, status, duration, and row counts. The <strong>Runs</strong> tab (under <strong>Observe</strong>) shows the same log in the web UI, with the error of each failed run, the job it was, who or what started it and when it was planned. On top is what runs now, with <strong>Stop</strong>.</p>
 <h3 id="freshness">Freshness<a class="headerlink" href="#freshness" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>freshness<span class="w"> </span>--hours<span class="w"> </span><span class="m">24</span>
 </code></pre></div>

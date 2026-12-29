@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2734,7 +2762,8 @@
 <span class="w">    </span><span class="nt">cert</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">certs/fullchain.pem</span><span class="w">     </span><span class="c1"># relative to the project folder</span>
 <span class="w">    </span><span class="nt">key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">certs/privkey.pem</span>
 </code></pre></div>
-<p>Without <code>--pg-port</code> (or <code>server.postgres.port</code>) the endpoint is off. The OData feed needs no setting: it is at <code>/odata/</code> on the web server.</p>
+<p>An administrator can also turn it on and off while the server runs: <strong>Settings &gt; Power BI and Tableau</strong>. It opens the port at once and writes the port, and the certificate if there is one, to <code>server.postgres</code> in <code>project.yml</code>, so it is on after a restart too. Turning it off closes the port and ends the connections that are open. Where the port was given with <code>--pg-port</code> or <code>HAVN_PG_PORT</code>, that decides and the page only shows it.</p>
+<p>The endpoint is off from the start, because it opens a port. Without <code>--pg-port</code>, <code>server.postgres.port</code> or the switch it stays off. The OData feed needs no setting: it is at <code>/odata/</code> on the web server.</p>
 <table>
 <thead>
 <tr>

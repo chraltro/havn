@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2553,6 +2581,7 @@ havn<span class="w"> </span>seed<span class="w"> </span>--env<span class="w"> </
 <span class="w">    </span><span class="k">ON</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">magnitude</span><span class="w"> </span><span class="k">BETWEEN</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">magnitude_min</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">magnitude_max</span>
 </code></pre></div>
 <p>havn sees the reference in the <code>JOIN</code>. In the <strong>DAG</strong> the seed is one of the tables at the start of the graph.</p>
+<p>Every line of the file becomes a row or stops the load: a line with too many or too few values is reported with its number, and nothing is loaded. Files saved by Excel on Windows (Windows-1252) and UTF-16 files are read as they are.</p>
 <p>In the web UI you can edit the CSV file in the <strong>Editor</strong>, and look at the loaded table under <strong>Tables</strong>.</p>
 <h2 id="api">API<a class="headerlink" href="#api" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/seeds<span class="w">          </span><span class="c1"># list the files</span>

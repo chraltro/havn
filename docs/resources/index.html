@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2509,8 +2537,8 @@
 </tr>
 </tbody>
 </table>
-<p>The numbers are the defaults. When a category is full, new tasks wait for a free place.</p>
-<p>Only <strong>At once</strong> is a firm limit. Memory and threads are set on DuckDB when a task starts, and DuckDB has one such setting for the whole process, so the task that started last decides for everything that is running. When DuckDB reaches the memory limit it writes to disk where it can.</p>
+<p>The numbers are the defaults. When a category is full, new tasks wait for a free place. A step of a job that waited says so in its log: "Waited 2m 32s for transform:gold.orders".</p>
+<p>Only <strong>At once</strong> is a firm limit. DuckDB has one setting for memory and one for threads in the whole process. Memory is set to the largest of what the running categories have. The number of threads is set when a task starts and nothing else is running: changing it would wait for every running query, and hold everybody else up meanwhile. When DuckDB reaches the memory limit it writes to disk where it can.</p>
 <h2 id="changing-the-limits">Changing the Limits<a class="headerlink" href="#changing-the-limits" title="Permanent link">&para;</a></h2>
 <p>In project.yml. Leave out the categories you do not want to change:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">resources</span><span class="p">:</span>
@@ -2555,9 +2583,19 @@
 <td>write</td>
 <td>Change the limits of a category</td>
 </tr>
+<tr>
+<td><code>GET /api/running</code></td>
+<td>read</td>
+<td>What runs now: runs and queries, who started each, for how long</td>
+</tr>
+<tr>
+<td><code>POST /api/running/{run_id}/stop</code></td>
+<td>read</td>
+<td>Stop one of them: your own query with read, anything else with execute</td>
+</tr>
 </tbody>
 </table>
-<p>Cancelling interrupts the statement in DuckDB. It works for model builds. Queries, notebooks, scripts and statements from the SQL API are listed too, but cancelling them does not stop them yet.</p>
+<p><strong>Observe &gt; Runs</strong> has the same list on top, with a clock and <strong>Stop</strong>. The list is also in <strong>History</strong> on the Query page. Stopping a query interrupts it in DuckDB, and whoever ran it reads who stopped it. A script is stopped at once. A run that is building a model finishes that model first and starts no other. The text of a query can hold a value from the data, so only the person who ran it and administrators see it; others see that a query runs and whose it is.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../performance/">Performance</a>: slow models and what to do about them</li>

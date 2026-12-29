@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2018,6 +2046,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#earlier-versions-of-a-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Earlier Versions of a File
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#snapshots" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2047,6 +2086,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Backups">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#go-back-to-one-from-the-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Go back to one from the page
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#every-night" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every night
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2546,6 +2613,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#earlier-versions-of-a-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Earlier Versions of a File
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#snapshots" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2575,6 +2653,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Backups">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#go-back-to-one-from-the-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Go back to one from the page
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#every-night" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every night
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2650,20 +2756,21 @@
 <p>To take back one bad build, use Rewind. Before something risky, make a version. For protection against a lost disk, make a backup and copy it to another machine.</p>
 <p>Snapshot models (<code>@config materialized=snapshot</code>) are something else: they keep the history of each row inside one table. See <a href="../transforms/#snapshot-models-scd2">Transforms</a>.</p>
 <h2 id="rewind">Rewind<a class="headerlink" href="#rewind" title="Permanent link">&para;</a></h2>
-<p>When a model has been built, havn writes its data to a Parquet file in <code>.havn/snapshots/</code>. If the data is the same as last time, no new file is written. This happens for builds with <code>havn transform</code>, builds and pipelines started in the web UI, streams, and builds by an agent through MCP. Jobs do not record it.</p>
+<p>When a model has been built, havn writes its data to a Parquet file in <code>.havn/snapshots/</code>. If the data is the same as last time, no new file is written. This happens for every run that builds models: <code>havn transform</code>, the web UI, streams, jobs (also at night), the file watcher, a branch build, a deploy to the project's own warehouse, and an agent through MCP. <a href="../live-models/">Live models</a> are not recorded, since they change all the time. Nor are tables an ingest script loads: go back to a <a href="#backups">backup</a> for those.</p>
 <h3 id="in-the-web-ui">In the Web UI<a class="headerlink" href="#in-the-web-ui" title="Permanent link">&para;</a></h3>
 <p>Open <strong>Data &gt; DAG</strong> and click <strong>Rewind</strong>. A line with one dot per run appears: green for a run that succeeded, red for one that failed. Click a dot, and the graph shows how many rows each model had after that run, and how many more or fewer than the run before. An orange mark shows that the columns changed.</p>
 <p>Click a model to see its size, its row count over time and some sample rows. <strong>Restore to this point</strong> puts the data from that run back in the table and builds every model that reads it again. The current data is not saved first, but its last build is in the timeline as long as it has not expired. "Expired" means that the file is deleted and only the numbers are left.</p>
 <p>A model that is a view holds no data of its own. Restoring it puts the rows from that run in a table in its place, until the model is built again: the next <code>havn transform</code> makes it a view.</p>
 <p>havn 0.5.0 and earlier did not compare every column before it recorded a build as unchanged. Such a run cannot be restored or sampled. The message names the run whose data was kept, and that run can be restored.</p>
-<p>A restore does not change the SQL file. The next build of the model replaces the restored data, so correct the model as well.</p>
+<p>A restore does not change the SQL file, so the next build would give the same rows as before. The table is therefore <strong>held</strong>: jobs, runs and forced builds leave it as it is, and build what reads from it. Correct the model, and press <strong>Release</strong> on Home or in the DAG, or run <code>havn release gold.orders</code>. The next build then writes the table. Untick <strong>Keep it like this until I release it</strong> (<code>--no-hold</code>) to restore only until the next build. The question before a restore names the job that builds the model next.</p>
 <h3 id="on-the-command-line">On the Command Line<a class="headerlink" href="#on-the-command-line" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>rewind<span class="w"> </span>runs<span class="w">                                       </span><span class="c1"># recent runs</span>
+havn<span class="w"> </span>rewind<span class="w"> </span>gold.orders<span class="w">                                </span><span class="c1"># the versions of one table</span>
 havn<span class="w"> </span>rewind<span class="w"> </span>snapshot<span class="w"> </span>--run<span class="w"> </span>&lt;run_id&gt;<span class="w">                    </span><span class="c1"># what a run built</span>
 havn<span class="w"> </span>rewind<span class="w"> </span>sample<span class="w"> </span>--run<span class="w"> </span>&lt;run_id&gt;<span class="w"> </span>--model<span class="w"> </span>gold.orders<span class="w">  </span><span class="c1"># some rows from it</span>
 havn<span class="w"> </span>rewind<span class="w"> </span>gc<span class="w">                                         </span><span class="c1"># delete expired files now</span>
 </code></pre></div>
-<p>Restoring is done in the web UI or with the API.</p>
+<p>The checks of the table run again on the rows that were put back, so a red mark says how the table is now. <code>havn restore gold.orders --run &lt;run_id&gt;</code> puts the rows back and holds the table. The web UI and the API can do the same.</p>
 <h3 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="c1"># project.yml</span>
 <span class="nt">rewind</span><span class="p">:</span>
@@ -2771,6 +2878,14 @@ havn<span class="w"> </span>version<span class="w"> </span>cleanup<span class="w
 </tr>
 </tbody>
 </table>
+<h2 id="earlier-versions-of-a-file">Earlier Versions of a File<a class="headerlink" href="#earlier-versions-of-a-file" title="Permanent link">&para;</a></h2>
+<p>The sections above are about data. The files of the project, such as models, jobs and <code>project.yml</code>, have versions of their own, and they need no git.</p>
+<p>Each time a file is saved, moved, renamed in or deleted from the web UI, havn keeps the text with who saved it and when. If something else had changed the file since, that text is kept first. Press <strong>Versions</strong> above the file in the <strong>Editor</strong> to see the list, compare one with what is in the editor, and press <strong>Put this back</strong>. That is a save like any other, so the text you replaced is in the list too. Where the project uses git, the commits that changed the file stand in the same list.</p>
+<ul>
+<li>50 versions of each file are kept in <code>.havn/versions/</code>. When there are more, the first one and the newest 15 stay, and of the rest those that were saved closest to the next one go first.</li>
+<li><code>.env</code>, other files with a leading dot, keys, and files named <code>secrets</code> or <code>credentials</code> are never kept. A text that holds a password or a token is listed, but not kept.</li>
+<li>A deleted file: make a new one with the same name, and <strong>Versions</strong> shows what the old one held.</li>
+</ul>
 <h2 id="snapshots">Snapshots<a class="headerlink" href="#snapshots" title="Permanent link">&para;</a></h2>
 <p>A snapshot remembers the hash of every file in <code>transform/</code>, <code>ingest/</code>, <code>export/</code> and of <code>project.yml</code>, and the number of rows and the columns of every table. It holds no data, so it can only be compared with, not restored.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>snapshot<span class="w"> </span>create<span class="w"> </span>before-refactor<span class="w">     </span><span class="c1"># without a name, havn makes one</span>
@@ -2813,9 +2928,26 @@ havn<span class="w"> </span>backup-list
 havn<span class="w"> </span>backup-verify<span class="w"> </span>&lt;path&gt;
 havn<span class="w"> </span>backup-restore<span class="w"> </span>&lt;path&gt;<span class="w">     </span><span class="c1"># stop havn serve first</span>
 </code></pre></div>
-<p>Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts, for example <code>_backups/warehouse-20250115_060000_000000.duckdb</code>. With <code>havn serve</code> running, the server takes the backup; see the <a href="../cli-reference/#havn-backup">CLI Reference</a>. The SHA-256 sum of each is in <code>_backups/manifest.json</code>. <code>havn backup-restore</code> checks the file before it replaces the warehouse. The <strong>Home</strong> page shows when the last backup was made.</p>
-<p>Backups are not made on a schedule by havn itself. Use the scheduler of the operating system, and copy the files to another machine: a backup on the same disk goes when the disk goes.</p>
-<p>The endpoints are <code>GET /api/backups</code>, <code>POST /api/backup</code>, <code>POST /api/backup/verify</code>, <code>POST /api/backup/restore</code> and <code>POST /api/backup/cleanup</code>.</p>
+<p>Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts, for example <code>_backups/warehouse-20250115_060000_000000.duckdb</code>. With <code>havn serve</code> running, the server takes the backup; see the <a href="../cli-reference/#havn-backup">CLI Reference</a>. The SHA-256 sum of each is in <code>_backups/manifest.json</code>. <code>havn backup-restore</code> checks the file before it replaces the warehouse, and puts the whole file back. The <strong>Home</strong> page shows when the last backup was made, and has a button to take one now. So has <strong>Settings &gt; Backups</strong>, with the list of them.</p>
+<h3 id="go-back-to-one-from-the-page">Go back to one from the page<a class="headerlink" href="#go-back-to-one-from-the-page" title="Permanent link">&para;</a></h3>
+<p>An administrator can go back to a backup under <strong>Settings &gt; Backups</strong> while the server runs. Every table becomes what it was when the backup was taken, for everybody.</p>
+<ul>
+<li><strong>What stays as it is now:</strong> people and their passwords, masks and row policies, dashboards, answers, reports, and the list of runs. Somebody you have removed since does not get back in, and a column you have masked since stays masked. The files in the project are not touched either.</li>
+<li><strong>The state from before is kept.</strong> The warehouse as it is now is backed up first, so you can go forward again the same way.</li>
+<li><strong>Everybody is told.</strong> A line at the top of every page, in both views, says who did it and from when the tables are. It is also in the list of runs and in the audit log, and it is sent to the project's alert channels.</li>
+<li><strong>It waits for nothing to be running.</strong> While a build, a deploy or a query runs, havn says what it is and changes nothing.</li>
+</ul>
+<p><code>havn backup-restore</code> is for when the server does not start. It puts the whole file back, people and masks as well.</p>
+<h3 id="every-night">Every night<a class="headerlink" href="#every-night" title="Permanent link">&para;</a></h3>
+<p><code>havn serve</code> takes a backup every night at 03:30 and keeps the last seven. It needs no scheduler. A night the server was off is made up for ten minutes after it starts. Backups you take yourself are never removed by it. An administrator changes this under <strong>Settings &gt; Backups</strong>, or in <code>project.yml</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">backup</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nightly</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">  </span><span class="nt">at</span><span class="p">:</span><span class="w"> </span><span class="s">"03:30"</span><span class="w">      </span><span class="c1"># in scheduler.timezone, else the server's time</span>
+<span class="w">  </span><span class="nt">keep</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">7</span>
+</code></pre></div>
+<p>Before it copies, havn checks that the disk has room for the copy and as much again (at least 500 MB). If not, it skips the night, removes nothing, says so on <strong>Home</strong> and in Settings, and tries again every half hour.</p>
+<p>Copy the files to another machine as well: a backup on the same disk goes when the disk goes.</p>
+<p>The endpoints are <code>GET /api/backups</code>, <code>GET</code> and <code>PUT /api/backup/nightly</code>, <code>POST /api/backup</code>, <code>POST /api/backup/verify</code>, <code>POST /api/backup/restore</code>, <code>GET /api/backup/restored</code> and <code>POST /api/backup/cleanup</code>.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../transforms/">Transforms</a>: building models, and snapshot models</li>

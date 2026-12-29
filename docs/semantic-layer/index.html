@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2475,6 +2503,8 @@ means the same in all of them.</p>
 <span class="nt">metrics</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">revenue</span>
 <span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Total order revenue</span>
+<span class="w">    </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Revenue</span><span class="w">                </span><span class="c1"># what it is called on screen</span>
+<span class="w">    </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">NOK</span>
 <span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gold.orders</span><span class="w">            </span><span class="c1"># table or view to aggregate over</span>
 <span class="w">    </span><span class="nt">measure</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SUM(amount)</span><span class="w">          </span><span class="c1"># any SQL aggregate expression</span>
 <span class="w">    </span><span class="nt">dimensions</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">region</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">status</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># columns that may be grouped by</span>
@@ -2512,6 +2542,16 @@ means the same in all of them.</p>
 <td>Shown in listings</td>
 </tr>
 <tr>
+<td><code>label</code></td>
+<td>no</td>
+<td>What it is called over a chart and in a table. Without it the name is written in plain words</td>
+</tr>
+<tr>
+<td><code>unit</code></td>
+<td>no</td>
+<td><code>NOK</code>, <code>%</code> and the like, shown after the label</td>
+</tr>
+<tr>
 <td><code>dimensions</code></td>
 <td>no</td>
 <td>Whitelist of columns callers may group by</td>
@@ -2530,6 +2570,10 @@ means the same in all of them.</p>
 </table>
 <p>One file can declare many metrics; many files are merged. Invalid
 definitions are reported but don't break loading of the valid ones.</p>
+<p>A metric that is called a variance, a deviation or a change, and adds up a column
+that is the difference of two others which are metrics too (or is written as
+<code>SUM(sales) - SUM(budget)</code>), is all of the one less all of the other. Rows with only
+one of the two count, in the months that have both.</p>
 <h2 id="querying-metrics">Querying metrics<a class="headerlink" href="#querying-metrics" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>metrics<span class="w">                       </span><span class="c1"># list all metrics</span>
 havn<span class="w"> </span>metrics<span class="w"> </span>sql<span class="w"> </span>revenue<span class="w"> </span>--by<span class="w"> </span>region<span class="w"> </span>--grain<span class="w"> </span>month<span class="w">     </span><span class="c1"># show compiled SQL</span>

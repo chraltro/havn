@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2677,10 +2705,16 @@
 <td><code>false</code> skips unchanged models, see <a href="#full_refresh">full_refresh</a></td>
 </tr>
 <tr>
+<td><code>unit_tests</code></td>
+<td>bool</td>
+<td><code>true</code></td>
+<td>Run the models' <a href="../unit-tests/#before-a-build">unit tests</a> first. A model with a failing test is not built and the job fails. They are step 0 of the run, with each test by name</td>
+</tr>
+<tr>
 <td><code>schedules</code></td>
 <td>list</td>
 <td><code>[]</code></td>
-<td>Cron expressions or intervals, see <a href="#schedules">Schedules</a></td>
+<td>Cron expressions, intervals or <code>after &lt;job&gt;</code>, see <a href="#schedules">Schedules</a></td>
 </tr>
 <tr>
 <td><code>timezone</code></td>
@@ -2709,7 +2743,7 @@
 <tr>
 <td><code>retry</code></td>
 <td>int</td>
-<td><code>0</code></td>
+<td>see below</td>
 <td>Attempts after the first for each step that fails</td>
 </tr>
 <tr>
@@ -2730,8 +2764,15 @@
 <td><code>true</code></td>
 <td><code>false</code> pauses the schedules</td>
 </tr>
+<tr>
+<td><code>notify</code></td>
+<td>list</td>
+<td><code>[]</code></td>
+<td>Who is told when the job ends: <code>slack</code>, <code>webhook</code>, <code>log</code> or <code>none</code>. Empty is the channels in <a href="../configuration/#alerts"><code>alerts:</code></a></td>
+</tr>
 </tbody>
 </table>
+<p>Without <code>retry</code>, a load that fails in a scheduled run is tried twice more, a minute apart, so that a source that is away for a moment does not leave old numbers in the morning. Models and exports, and jobs that you start yourself, are not tried again. <code>retry: 0</code> turns it off.</p>
 <p><a href="../scheduler/">Scheduler</a> explains <code>timezone</code>, <code>overlap</code> and <code>catchup</code>. The older single-value keys <code>target:</code> and <code>cron:</code> are still read. Files that havn writes itself, for scheduled meeting reports in the <a href="../simple-view/">simple view</a>, also have an <code>after:</code> list.</p>
 <p>A file that cannot be read as a job is left out of the list. <code>havn jobs</code> and <code>havn validate</code> say which one and why.</p>
 <h2 id="targets">Targets<a class="headerlink" href="#targets" title="Permanent link">&para;</a></h2>
@@ -2809,7 +2850,7 @@
 </code></pre></div>
 <p>With <code>full_refresh: false</code> the job builds the way <code>havn transform</code> does. <code>havn jobs run &lt;name&gt; --force</code> rebuilds everything regardless.</p>
 <h2 id="schedules">Schedules<a class="headerlink" href="#schedules" title="Permanent link">&para;</a></h2>
-<p><code>schedules</code> takes two formats, and a job fires whenever any of its schedules matches. The scheduler must be running: <code>havn schedule</code>, or <code>havn serve --schedule</code>.</p>
+<p><code>schedules</code> takes three formats, and a job fires whenever any of its schedules matches. The scheduler must be running: <code>havn schedule start</code>, or <code>havn serve --schedule</code>.</p>
 <p><strong>Cron</strong>, with five fields: minute, hour, day of month, month, day of week.</p>
 <div class="highlight"><pre><span></span><code><span class="nt">schedules</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"0</span><span class="nv"> </span><span class="s">6</span><span class="nv"> </span><span class="s">*</span><span class="nv"> </span><span class="s">*</span><span class="nv"> </span><span class="s">*"</span><span class="w">       </span><span class="c1"># 6 AM daily</span>
@@ -2824,7 +2865,13 @@
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"every</span><span class="nv"> </span><span class="s">1</span><span class="nv"> </span><span class="s">month"</span>
 </code></pre></div>
 <p>The units are <code>minute</code>, <code>hour</code>, <code>day</code>, <code>week</code>, <code>month</code> (30 days) and <code>year</code> (365 days), singular or plural.</p>
-<p>A job without <code>schedules</code> runs only when you start it.</p>
+<p><strong>After another job</strong>, by its name:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">schedules</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"after</span><span class="nv"> </span><span class="s">nightly-load"</span>
+</code></pre></div>
+<p>The job starts when the other one has succeeded, whether the scheduler, a person or <code>havn jobs run</code> started it. A run that failed starts nothing, and several runs in quick succession start it once. Jobs that would start each other are refused. To start work when new rows arrive, use a <a href="../live-models/">live model</a> instead.</p>
+<p>In the web UI, choose the job under <strong>+ After another job</strong> in the form.</p>
+<p>A job without <code>schedules</code> runs only when you start it. A job that is saved after a time has passed waits for the next one.</p>
 <h2 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">jobs</span><span class="w">                       </span><span class="c1"># list jobs with status and next run</span>
 havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>preview<span class="w"> </span>&lt;name&gt;<span class="w">        </span><span class="c1"># show the resolved plan without running</span>
@@ -2835,6 +2882,7 @@ havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>
 havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>disable<span class="w"> </span>&lt;name&gt;
 </code></pre></div>
 <p><code>havn jobs run</code> exits with an error code when the job did not succeed, so cron and CI can tell.</p>
+<p>A target that names nothing in the project, such as a misspelt model, makes the run fail with the name in its error. The steps that can run still do. <code>havn validate</code> finds such targets before a run does.</p>
 <p><code>havn jobs preview</code> resolves the targets against the current DAG. The estimates come from earlier runs, and a script that does not exist is marked <code>missing</code>:</p>
 <div class="highlight"><pre><span></span><code>full-refresh — gold.*
 Steps: 9 (1 ingest, 7 transform, 1 export)
@@ -2849,13 +2897,15 @@ Estimated: 0.1s
 <h2 id="notifications">Notifications<a class="headerlink" href="#notifications" title="Permanent link">&para;</a></h2>
 <p>Job runs use the project's <code>alerts:</code> settings. <code>on_failure</code> covers a failed or timed-out job and <code>on_success</code> a finished one; a run that a person cancelled sends nothing. See <a href="../quality/#alerts">Quality</a>.</p>
 <h2 id="web-ui">Web UI<a class="headerlink" href="#web-ui" title="Permanent link">&para;</a></h2>
-<p>The <strong>Orchestration</strong> tab (under <strong>Build</strong>) has two pages.</p>
+<p>The <strong>Orchestration</strong> tab (under <strong>Build</strong>) has three pages.</p>
 <p><strong>Plan Jobs</strong> lists the jobs with their targets, schedules, last and next run, and the last ten runs as dots. <strong>+ New job</strong> opens a form in the list itself, and <strong>Edit</strong> and <strong>Clone</strong> open the same form for an existing job. Two helpers fill in the harder fields:</p>
 <ul>
 <li>The target picker draws ingest scripts, models and exports side by side. Click a box to select it. The arrow on its left adds everything upstream (<code>+x</code>), the arrow on its right everything downstream (<code>x+</code>), and the boxes that will run are highlighted.</li>
-<li>The schedule wizard has common schedules, intervals, a page for each cron field and a raw expression. It shows the next run times as you go.</li>
+<li>The schedule wizard has common schedules, intervals, another job to start after, a page for each cron field and a raw expression. It shows the next run times as you go.</li>
 </ul>
 <p><strong>Job Results</strong> lists recent runs, including runs started with the <strong>Run</strong> button in the top bar. Select a run to follow its steps live. Click a step to see its output, error or rows.</p>
+<p><strong>Schedules</strong> lists everything in the project that starts without a person: streams, jobs, reports, the nightly backup, live models and DuckLake housekeeping. Each line has when it starts, in which time zone, the next time and how the last run went. A paused job and a schedule that cannot work are in the list too, with the reason. Below the list are the tables that are not in any schedule, so that nobody builds them unless somebody does it by hand. The same list is under <strong>Settings &gt; Scheduler</strong>. A dashboard that reads such a table says so under its toolbar, and so does the form for a scheduled report.</p>
+<p><strong>Observe &gt; Runs</strong> has every run: the job or stream it was, whether a person, a schedule, the command line or another job started it, who, the exact time, and the planned time beside it for a scheduled run.</p>
 <p>Saving a job in the UI writes the YAML file, and editing the file changes the job. No restart is needed. Run history is kept in <code>_havn.job_runs</code> in the warehouse.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>

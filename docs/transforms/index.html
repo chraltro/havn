@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -3711,7 +3739,7 @@
 </table>
 <p>A value that is not in the list for <code>materialized</code>, <code>incremental_strategy</code>, <code>on_schema_change</code>, <code>strategy</code>, <code>hard_deletes</code> or <code>batch_size</code> is an error: <code>havn validate</code> reports it and the model is not built.</p>
 <p><code>live</code>, <code>live_interval</code> and the <code>cdc_*</code> keys are described in <a href="../live-models/">Live models</a>.</p>
-<p>Keys that only apply to incremental models (<code>incremental_strategy</code>, <code>incremental_filter</code>, <code>partition_by</code>, <code>watermark</code>) have no effect on a <code>table</code> or <code>view</code>; <code>havn validate</code> and <code>havn check</code> warn when a model sets one. <code>unique_key</code> on a table does not change how it is built. <code>havn diff</code> matches the rows of a SQL model with a <code>-- havn:primary_key = col</code> comment, and uses <code>unique_key</code> only for Python models; snapshots require <code>unique_key</code>.</p>
+<p>Keys that only apply to incremental models (<code>incremental_strategy</code>, <code>incremental_filter</code>, <code>partition_by</code>, <code>watermark</code>) have no effect on a <code>table</code> or <code>view</code>; <code>havn validate</code> and <code>havn check</code> warn when a model sets one. <code>unique_key</code> on a table does not change how it is built. <code>havn diff</code> finds changed rows by it, by <code>@grain</code>, or by a <code>-- havn:primary_key = col</code> comment; snapshots require <code>unique_key</code>.</p>
 <p><code>tags</code> labels a model for the <code>tag:</code> selector:</p>
 <div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">config</span><span class="w"> </span><span class="n">materialized</span><span class="o">=</span><span class="k">table</span><span class="p">,</span><span class="w"> </span><span class="n">tags</span><span class="o">=</span><span class="n">daily</span><span class="p">,</span><span class="n">finance</span>
 </code></pre></div>
@@ -3935,6 +3963,14 @@ pass against an empty warehouse.</p>
 <tr>
 <td><code>package:</code></td>
 <td>the project's own models, without any package's</td>
+</tr>
+<tr>
+<td><code>source:landing.orders</code></td>
+<td>models that read a table no model builds, such as one a connector loads</td>
+</tr>
+<tr>
+<td><code>source:landing.orders+</code></td>
+<td>... plus everything downstream of them</td>
 </tr>
 <tr>
 <td><code>state:modified</code></td>
@@ -4232,7 +4268,7 @@ that set. The grammar is in the input's tooltip.</p>
 <ul>
 <li><strong>Replaying is free.</strong> A run whose source has not changed writes nothing. A to B and back to A produces three versions, because coming back is a change like any other.</li>
 <li><strong>Duplicate keys are refused before any write.</strong> If the query returns a key more than once, the run fails, names the key, and leaves history exactly as it was. DuckDB's <code>UPDATE ... FROM</code> picks an arbitrary row when the source matches more than once, so the alternative is silently storing whichever version the scan reached first. The usual fix is a <code>QUALIFY row_number() OVER (PARTITION BY key ORDER BY ...) = 1</code> in the query.</li>
-<li><strong><code>--force</code> re-runs the merge; it never drops history.</strong> Forcing a rebuild must not be a way to lose years of versions by accident. If you really do want to start over, drop the table: <code>havn query "DROP TABLE silver.dim_customer"</code>, then run the model again.</li>
+<li><strong><code>--force</code> re-runs the merge; it never drops history.</strong> Forcing a rebuild must not be a way to lose years of versions by accident. If you really do want to start over, drop the table: <strong>Drop...</strong> under the table on the <strong>Query</strong> page (administrators), then run the model again.</li>
 <li><strong>New source columns are appended</strong>, <code>NULL</code> for every row already in history, exactly as an incremental model does it. A removed or retyped column is an error, because a snapshot cannot rewrite what it already wrote.</li>
 <li><strong><code>@assert</code>, <code>@grain</code> and profiling work</strong> the same as for a <code>table</code> model; they run against the history table after the merge, so an assertion can talk about <code>is_current</code> directly.</li>
 <li><strong><code>incremental_filter</code> and <code>watermark</code> are rejected.</strong> A snapshot has to read the source's current state in full: filtering the read would look exactly like a hard delete of every filtered-out row.</li>

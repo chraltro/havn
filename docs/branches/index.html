@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2643,6 +2671,10 @@ read-only.</p>
 <p>A pull request then shows the row-level data diff next to the code diff, in
 CI and in the web UI.</p>
 <h2 id="turning-it-on">Turning it on<a class="headerlink" href="#turning-it-on" title="Permanent link">&para;</a></h2>
+<p>A project made by <code>havn init</code> has it on. For an older project run
+<code>havn branch enable</code>, or press <strong>Give each branch its own</strong> on the <strong>Ship</strong>
+page, which asks once. Until somebody has chosen, every branch builds into one
+database: work that is not merged ends up in the numbers everybody reads.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># project.yml</span>
 <span class="nt">environments</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">dev</span><span class="p">:</span>
@@ -2669,7 +2701,7 @@ CI and in the web UI.</p>
 <tbody>
 <tr>
 <td><code>enabled</code></td>
-<td><code>false</code></td>
+<td><code>false</code> when left out</td>
 <td>Resolve the warehouse from the checked-out branch.</td>
 </tr>
 <tr>
@@ -2748,8 +2780,11 @@ loaded new source data after it. <code>havn branch build</code> brings it up to 
 <p><code>havn branch diff</code> compares every model the branch built or changed with the
 same model in the base, using the <a href="../transforms/">diff engine</a>: schema changes
 (added, removed and retyped columns), and added, removed and modified rows.
-Modified rows need a key: <code>-- havn:primary_key = id</code>, <code>models.&lt;name&gt;.primary_key</code>
-in project.yml, or the model's <code>unique_key</code>. Statuses:</p>
+A changed row is found by the model's key, and the report names the columns that
+changed. The key is what the model promises already: <code>@grain</code>, <code>unique_key</code> or
+<code>@assert unique(...)</code>, or else <code>-- havn:primary_key = id</code> or
+<code>models.&lt;name&gt;.primary_key</code> in project.yml, which come first. A key that is not
+unique is not used, and that is said. Statuses:</p>
 <table>
 <thead>
 <tr>
@@ -2800,7 +2835,12 @@ one: no pipeline, deploy or change build running and no other request open.
 Until then the top bar shows the branch in amber ("switching…") and the
 switch happens on a later request. A checkout from the <strong>Git</strong> tab switches at
 once.</p>
-<p>The top bar names the checked-out branch: in the accent colour on a branch
+<p><strong>Ship</strong> begins with where the numbers come from: the branch this server runs,
+how many commits it is ahead of or behind the main branch, and the tables that
+are not what the main branch gives. <strong>Switch this server to main</strong> changes the
+branch; the tables change with the next build.</p>
+<p>The top bar names the checked-out branch: in yellow when it builds into the
+database every branch uses, in the accent colour on a branch
 warehouse, next to a <code>defer: &lt;base&gt;</code> badge whose dot says whether the base
 can be read right now. When the warehouse moves, the tables and files reload
 and the Output panel says where the data is now. The Home page calls models
@@ -2833,8 +2873,12 @@ carries the branch too.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>branch<span class="w"> </span>build<span class="w"> </span>--name<span class="w"> </span>feature/x<span class="w"> </span>--base<span class="w"> </span>/backups/prod.duckdb
 havn<span class="w"> </span>branch<span class="w"> </span>diff<span class="w">  </span>--name<span class="w"> </span>feature/x<span class="w"> </span>--base<span class="w"> </span>/backups/prod.duckdb<span class="w"> </span>--markdown<span class="w"> </span>&gt;<span class="w"> </span>diff.md
 </code></pre></div>
-<p>The in-app change build (Ship → Build) keeps diffing against main's
-warehouse even while the server is on a branch warehouse.</p>
+<p>The in-app change build (Ship → Build) diffs against main's warehouse even
+while the server is on a branch warehouse. When that warehouse holds tables
+the base branch would not have given, since a branch built into it, or an older
+build, havn builds the base branch in a copy as well and compares with that.
+If the base branch cannot be built, Ship says that it has nothing to compare
+with.</p>
 <h2 id="deploys">Deploys<a class="headerlink" href="#deploys" title="Permanent link">&para;</a></h2>
 <p>Deploying is unchanged: <code>havn deploy prod</code> merges into production as before.
 A branch warehouse is never a deploy target; deploy resolves environments as
@@ -2854,7 +2898,8 @@ if no branch were checked out.</p>
 <li><strong><code>havn serve --auth</code> does not follow branches.</strong> Users, tokens and masking
   policies live in the warehouse, and a new branch warehouse has none:
   following a checkout would sign everyone out and offer first-run admin
-  setup to the next visitor.</li>
+  setup to the next visitor. On such a server the page says that work on a
+  branch reaches the database everybody reads; run it from the main branch.</li>
 <li><strong>The base must be readable.</strong> DuckDB refuses a read-only attach while
   another process writes the file; <code>havn branch build --defer-snapshot</code>
   reads a consistent copy instead.</li>

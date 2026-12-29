@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2668,9 +2696,9 @@ havn<span class="w"> </span>sentinel<span class="w"> </span><span class="nb">his
 </table>
 <p>A direct impact comes with the columns, the line numbers and a suggested fix, such as "Update <code>cust_name</code> to <code>full_name</code> in <code>silver.customers</code>". A Python model that reads the source is always <code>direct</code>, because havn cannot see which columns a function uses.</p>
 <h2 id="in-the-web-ui">In the Web UI<a class="headerlink" href="#in-the-web-ui" title="Permanent link">&para;</a></h2>
-<p>Open <strong>Sentinel</strong> under <strong>Observe</strong>. It has three views:</p>
+<p>Open <strong>Schema drift</strong> under <strong>Observe</strong>. <strong>All checks</strong> under <strong>Quality</strong> has the last result for each table. The page has three views:</p>
 <ul>
-<li><strong>check</strong>: click <strong>Run schema check</strong> to compare every source with its last recorded schema. Each change is listed with its severity, and the affected models below it.</li>
+<li><strong>check</strong>: every source, when it was last checked and whether it had changed. Click <strong>Run schema check</strong> to compare every source with its last recorded schema. Each change is listed with its severity, and the affected models below it.</li>
 <li><strong>diffs</strong>: earlier changes, newest first. Select one to see the affected models. <strong>Dismiss</strong> marks a model as dealt with.</li>
 <li><strong>history</strong>: every source and whether it exists in the warehouse. Select one to see each recorded schema with its time, number of columns and hash.</li>
 </ul>
@@ -2744,7 +2772,7 @@ havn<span class="w"> </span>sentinel<span class="w"> </span><span class="nb">his
 <tr>
 <td><code>GET /api/sentinel/sources</code></td>
 <td>read</td>
-<td>Sources, and whether each exists</td>
+<td>Sources, whether each exists, and how the last check of it went</td>
 </tr>
 <tr>
 <td><code>GET /api/sentinel/history/{source_name}?limit=20</code></td>

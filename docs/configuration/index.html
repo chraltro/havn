@@ -678,6 +678,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#backup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Backup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#server" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -704,6 +715,17 @@
     <span class="md-ellipsis">
       
         Models
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#unit-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unit tests
       
     </span>
   </a>
@@ -811,6 +833,34 @@
     
   
     What havn Supports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
   
 
     
@@ -2600,6 +2650,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#backup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Backup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#server" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2626,6 +2687,17 @@
     <span class="md-ellipsis">
       
         Models
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#unit-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unit tests
       
     </span>
   </a>
@@ -2751,6 +2823,11 @@
 <td></td>
 </tr>
 <tr>
+<td><code>currency</code></td>
+<td>Three letters, such as <code>NOK</code>, for numbers shown as currency. Without it, that of the accounts the project loads</td>
+<td></td>
+</tr>
+<tr>
 <td><code>database</code></td>
 <td>The warehouse file and its limits</td>
 <td><a href="#database">below</a></td>
@@ -2817,7 +2894,7 @@
 </tr>
 <tr>
 <td><code>alerts</code></td>
-<td>Messages to Slack or a webhook</td>
+<td>Messages to Slack, a webhook or by e-mail</td>
 <td><a href="#alerts">below</a></td>
 </tr>
 <tr>
@@ -3005,7 +3082,7 @@
 </table>
 <p><a href="../pipelines/">Pipelines</a> describes how a stream runs. For new pipelines, write <a href="../orchestration-jobs/">jobs</a> instead: <a href="../streams-to-jobs/">Streams to Jobs</a>.</p>
 <h2 id="scheduler">Scheduler<a class="headerlink" href="#scheduler" title="Permanent link">&para;</a></h2>
-<p>Settings for <code>havn schedule</code> and <code>havn serve --schedule</code>:</p>
+<p>Settings for <code>havn schedule start</code> and <code>havn serve --schedule</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">scheduler</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">max_concurrent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
 <span class="w">  </span><span class="nt">overlap</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">skip</span><span class="w">              </span><span class="c1"># skip | queue</span>
@@ -3058,6 +3135,34 @@
 <p><code>overlap</code>, <code>catchup</code> and <code>timezone</code> are defaults: a stream (above) or a job
 file in <code>orchestration/</code> can set its own. <code>timezone: local</code> on a stream or
 job means the server's local time even when the project default is a zone.</p>
+<h2 id="backup">Backup<a class="headerlink" href="#backup" title="Permanent link">&para;</a></h2>
+<p><code>havn serve</code> takes a backup of a DuckDB warehouse every night. See <a href="../versioning/#every-night">Versioning</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>backup.nightly</code></td>
+<td><code>true</code></td>
+<td>Whether to take one</td>
+</tr>
+<tr>
+<td><code>backup.at</code></td>
+<td><code>"03:30"</code></td>
+<td>When, in <code>scheduler.timezone</code> or else the server's time</td>
+</tr>
+<tr>
+<td><code>backup.keep</code></td>
+<td><code>7</code></td>
+<td>Nightly backups to keep. Those you took yourself are not counted</td>
+</tr>
+</tbody>
+</table>
 <h2 id="server">Server<a class="headerlink" href="#server" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="nt">server</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">trusted_proxies</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">172.18.0.0/16</span><span class="p p-Indicator">]</span><span class="w">   </span><span class="c1"># whose X-Forwarded-For is believed</span>
@@ -3083,12 +3188,19 @@ job means the server's local time even when the project default is a zone.</p>
 </code></pre></div>
 <p>The name becomes the start of the schema names, so it must be a valid SQL name. See <a href="../packages/">Packages</a>.</p>
 <h2 id="models">Models<a class="headerlink" href="#models" title="Permanent link">&para;</a></h2>
-<p><code>havn diff</code> needs a key to tell a changed row from a new one. Write it in the SQL file with <code>-- havn:primary_key = customer_id</code>, or here:</p>
+<p><code>havn diff</code> needs a key to tell a changed row from a new one. It uses <code>@grain</code>, <code>unique_key</code> or <code>@assert unique(...)</code> in the model. To use another one, write it in the SQL file with <code>-- havn:primary_key = customer_id</code>, or here:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">models</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">gold.customers</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">primary_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">customer_id</span><span class="w">      </span><span class="c1"># or a list</span>
 </code></pre></div>
 <p>Everything else about a model is in its own file.</p>
+<h2 id="unit-tests">Unit tests<a class="headerlink" href="#unit-tests" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="nt">quality</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">unit_tests_before_build</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</code></pre></div>
+<p>The unit tests of a model run before it is built, and a model with a failing one is
+not built. Set it to <code>false</code> to run them only with <code>havn test</code>. <strong>Run</strong> in the
+interface has a choice for the single run.</p>
 <h2 id="lint">Lint<a class="headerlink" href="#lint" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="nt">lint</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">dialect</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">duckdb</span>
@@ -3096,6 +3208,7 @@ job means the server's local time even when the project default is a zone.</p>
 </code></pre></div>
 <p>Without <code>rules</code>, <code>havn lint</code> looks for mistakes only: ambiguous joins, references to nothing, common table expressions that are never used. <code>havn lint --style</code> adds layout, names and upper and lower case.</p>
 <p>If the project has a file <code>.sqlfluff</code>, that file decides instead, apart from <code>rules</code>. <code>havn init</code> writes one. You can edit it under <strong>Settings &gt; Settings</strong>, in the section <strong>SQLFluff Config</strong>.</p>
+<p>The editor marks what <code>havn lint</code> marks. The light bulb on a mark fixes that rule in the file, or all of them. "Format" and <code>havn lint --fix</code> also set layout and upper and lower case.</p>
 <h2 id="policies">Policies<a class="headerlink" href="#policies" title="Permanent link">&para;</a></h2>
 <p>Keeps a column out of some schemas:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">policies</span><span class="p">:</span>
@@ -3109,9 +3222,12 @@ job means the server's local time even when the project default is a zone.</p>
 <p><code>havn validate</code> warns about an entry that matches no column, no table or no schema.</p>
 <h2 id="alerts">Alerts<a class="headerlink" href="#alerts" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="nt">alerts</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">channels</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">slack</span><span class="p p-Indicator">]</span><span class="w">               </span><span class="c1"># slack, webhook, log</span>
+<span class="w">  </span><span class="nt">channels</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">slack</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">email</span><span class="p p-Indicator">]</span><span class="w">        </span><span class="c1"># slack, webhook, email, log</span>
 <span class="w">  </span><span class="nt">slack_webhook_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${SLACK_WEBHOOK_URL}</span>
 <span class="w">  </span><span class="nt">webhook_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://alerts.example.com/havn</span>
+<span class="w">  </span><span class="nt">email_to</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">data@example.com</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">not_started_minutes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">15</span>
+<span class="w">  </span><span class="nt">heartbeat_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${ALERT_HEARTBEAT_URL}</span>
 <span class="w">  </span><span class="nt">on_success</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 <span class="w">  </span><span class="nt">on_failure</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 <span class="w">  </span><span class="nt">freshness_hours</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">24</span>
@@ -3136,6 +3252,31 @@ job means the server's local time even when the project default is a zone.</p>
 <td>The addresses</td>
 </tr>
 <tr>
+<td><code>email_to</code></td>
+<td>none</td>
+<td>Who gets it by e-mail, through the mail server under <a href="../dashboards-sharing/#configuration"><code>reports.smtp</code></a></td>
+</tr>
+<tr>
+<td><code>not_started_minutes</code></td>
+<td><code>15</code></td>
+<td>Tell when a scheduled run has not started this long after its time. <code>0</code> for never. See <a href="../scheduler/#runs-that-did-not-start">Scheduler</a></td>
+</tr>
+<tr>
+<td><code>heartbeat_url</code></td>
+<td>none</td>
+<td>An address that is called at a fixed interval, for a <a href="../scheduler/#a-watcher-outside-of-the-server">watcher outside of the server</a></td>
+</tr>
+<tr>
+<td><code>heartbeat_minutes</code></td>
+<td><code>5</code></td>
+<td>How often it is called</td>
+</tr>
+<tr>
+<td><code>heartbeat_internal</code></td>
+<td><code>false</code></td>
+<td>Allow an address in a private network</td>
+</tr>
+<tr>
 <td><code>on_success</code></td>
 <td><code>true</code></td>
 <td>Send when a run succeeds</td>
@@ -3146,12 +3287,18 @@ job means the server's local time even when the project default is a zone.</p>
 <td>Send when a stream, a job or a scheduled report fails</td>
 </tr>
 <tr>
+<td><code>on_assertion_failure</code></td>
+<td><code>true</code></td>
+<td>Send when a check stops a model</td>
+</tr>
+<tr>
 <td><code>freshness_hours</code></td>
 <td><code>24</code></td>
 <td>After how long a model counts as stale</td>
 </tr>
 </tbody>
 </table>
+<p>An administrator can set the addresses, the mail server and what is sent in <strong>Settings &gt; Alerts</strong>, which also says when nobody is told. An address saved there is kept in <code>.env</code> and is not shown again. A job can name its own channels with <a href="../orchestration-jobs/"><code>notify</code></a>.</p>
 <p><a href="../quality/#alerts">Quality</a> lists what gives an alert.</p>
 <h2 id="secrets-env">Secrets (.env)<a class="headerlink" href="#secrets-env" title="Permanent link">&para;</a></h2>
 <p>Any value in <code>project.yml</code>, <code>sources.yml</code> or <code>exposures.yml</code> can take its value from the environment with <code>${NAME}</code>. havn reads the file <code>.env</code> in the project folder first:</p>
@@ -3176,7 +3323,7 @@ havn<span class="w"> </span>secrets<span class="w"> </span>delete<span class="w"
 <tbody>
 <tr>
 <td><code>HAVN_TOKEN</code></td>
-<td>Token that commands use when they go through a server with sign-in</td>
+<td><a href="../auth/#tokens-for-programs">Token</a> for commands that go through a server somebody else started</td>
 </tr>
 <tr>
 <td><code>HAVN_AUTH</code>, <code>HAVN_SCHEDULE</code></td>

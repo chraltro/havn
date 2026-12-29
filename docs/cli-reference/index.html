@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2176,6 +2204,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#with-havn-serve-running" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        With havn serve running
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#project-management" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2880,6 +2919,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#havn-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn access
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3286,6 +3336,17 @@
     <span class="md-ellipsis">
       
         havn restore
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#havn-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn release
       
     </span>
   </a>
@@ -3631,6 +3692,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#with-havn-serve-running" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        With havn serve running
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#project-management" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4335,6 +4407,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#havn-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn access
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4748,6 +4831,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#havn-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn release
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#havn-rewind" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4926,6 +5020,14 @@
 <h1 id="cli-reference">CLI Reference<a class="headerlink" href="#cli-reference" title="Permanent link">&para;</a></h1>
 <p>Every <code>havn</code> command. <code>havn --help</code> and <code>havn &lt;command&gt; --help</code> print the same options.</p>
 <p>Most commands take <code>--project, -p</code> with the folder of the project (the current one if you leave it out), and many take <code>--env, -e</code> with an <a href="../environments/">environment</a>.</p>
+<h2 id="with-havn-serve-running">With <code>havn serve</code> running<a class="headerlink" href="#with-havn-serve-running" title="Permanent link">&para;</a></h2>
+<p>Only one process can have the warehouse open. When the server has it, the server carries the command out and the command prints what it says. The user who started the server needs nothing for this; see <a href="../auth/#commands-and-a-running-server">Commands and a running server</a>. Three things differ:</p>
+<ul>
+<li>A command that writes (<code>transform</code>, <code>run</code>, <code>seed</code>, <code>stream</code>, <code>jobs run</code>, <code>deploy</code> and so on) is refused while another run is in progress, as in the web UI.</li>
+<li><code>havn transform</code> builds one model at a time.</li>
+<li>With Ctrl-C you stop watching. The server finishes the command.</li>
+</ul>
+<p>These do not go through the server, and need it stopped: <code>havn users create</code> and <code>delete</code> (use <strong>Settings</strong>), <code>havn migrate</code>, <code>havn backup-restore</code>, <code>havn clear</code>, <code>havn poll start</code>, and <code>havn live</code> and <code>havn watch</code> in the foreground (the server runs live models itself, and watches files with <code>havn serve --watch</code>). An environment whose warehouse the server does not have open is opened directly.</p>
 <h2 id="project-management">Project Management<a class="headerlink" href="#project-management" title="Permanent link">&para;</a></h2>
 <h3 id="havn-init">havn init<a class="headerlink" href="#havn-init" title="Permanent link">&para;</a></h3>
 <p>Scaffold a new data platform project.</p>
@@ -5004,7 +5106,7 @@
 </tr>
 </tbody>
 </table>
-<p>Checks <code>project.yml</code> parsing, directory structure, stream actions, model dependencies, circular dependencies, environment variable references and each model's <code>@config</code> header: an unknown key or materialization is an error, and a key that has no effect on the model's materialization (such as <code>incremental_strategy</code> on a table) is a warning. <code>havn check</code> runs the same header checks.</p>
+<p>Checks <code>project.yml</code> parsing, directory structure, stream actions, that every script and model named by a stream or a job in <code>orchestration/</code> exists, that no two jobs share a name, model dependencies, circular dependencies, environment variable references and each model's <code>@config</code> header: an unknown key or materialization is an error, and a key that has no effect on the model's materialization (such as <code>incremental_strategy</code> on a table) is a warning. <code>havn check</code> runs the same header checks.</p>
 <p>With the bind pass on, each model is also created as a view in a temporary
 database in memory, which has no access to the warehouse or to files. That
 resolves the output types and reports <strong>bind errors</strong> with a line number:</p>
@@ -5072,7 +5174,7 @@ It reads only; see <a href="../upgrading/">Upgrading</a>.</p>
 <p>A backup holds the warehouse as of one moment. The command copies the database file while holding checkpoints back, counts the rows of every table, opens the copy and compares. The counts and a SHA-256 checksum are recorded in <code>_backups/manifest.json</code>.</p>
 <p>Only the process that has a DuckDB file open can copy it safely, so:</p>
 <ul>
-<li>With <code>havn serve</code> running, the server takes the backup and the command reports it. If the server runs with <code>--auth</code>, set <code>HAVN_TOKEN</code> to the token of an editor or admin (see <a href="../auth/#tokens">Tokens</a>).</li>
+<li>With <code>havn serve</code> running, the server takes the backup and the command reports it. If the server runs with <code>--auth</code> and somebody else started it, set <code>HAVN_TOKEN</code> to the token of an editor or admin (see <a href="../auth/#tokens-for-programs">Tokens</a>).</li>
 <li>With another process holding the warehouse, or a write that does not finish within a minute, no backup is made. The command says why and exits with status 1, so a scheduled <code>havn backup</code> that failed can be noticed.</li>
 </ul>
 <h3 id="havn-backup-list">havn backup-list<a class="headerlink" href="#havn-backup-list" title="Permanent link">&para;</a></h3>
@@ -5089,7 +5191,7 @@ It reads only; see <a href="../upgrading/">Upgrading</a>.</p>
 <p>Turn the sample project into an empty one.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>clear<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
-<p>It asks first, and then deletes <strong>everything</strong> in <code>ingest/</code>, <code>transform/</code>, <code>export/</code>, <code>macros/</code>, <code>seeds/</code>, <code>contracts/</code> and <code>notebooks/</code>, files of your own included, together with the warehouse with the accounts and dashboards in it, <code>.havn/</code>, <code>_snapshots/</code> and <code>output/</code>. It also writes a new <code>project.yml</code>, so connections you have added are gone. It only runs in a project whose <code>project.yml</code> says <code>sample: true</code>.</p>
+<p>It asks first, and then deletes <strong>everything</strong> in <code>ingest/</code>, <code>transform/</code>, <code>export/</code>, <code>macros/</code>, <code>seeds/</code>, <code>contracts/</code> and <code>notebooks/</code>, files of your own included, together with the sample's jobs and unit test, the warehouse with the accounts and dashboards in it, <code>.havn/</code>, <code>_snapshots/</code> and <code>output/</code>. It also writes a new <code>project.yml</code>, so connections you have added are gone. It only runs in a project whose <code>project.yml</code> says <code>sample: true</code>.</p>
 <h3 id="havn-backup-restore">havn backup-restore<a class="headerlink" href="#havn-backup-restore" title="Permanent link">&para;</a></h3>
 <p>Restore the warehouse database from a backup.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>backup-restore<span class="w"> </span>BACKUP_PATH<span class="w"> </span><span class="o">[</span>--no-verify<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
@@ -5168,7 +5270,7 @@ havn<span class="w"> </span>run<span class="w"> </span>export/daily_report.py
 </table>
 <h3 id="havn-transform">havn transform<a class="headerlink" href="#havn-transform" title="Permanent link">&para;</a></h3>
 <p>Build SQL models in dependency order.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform<span class="w"> </span><span class="o">[</span>TARGETS...<span class="o">]</span><span class="w"> </span><span class="o">[</span>--select<span class="w"> </span>SEL<span class="o">]</span><span class="w"> </span><span class="o">[</span>--exclude<span class="w"> </span>SEL<span class="o">]</span><span class="w"> </span><span class="o">[</span>--force<span class="o">]</span><span class="w"> </span><span class="o">[</span>--sequential<span class="o">]</span><span class="w"> </span><span class="o">[</span>--workers<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--skip-check<span class="o">]</span><span class="w"> </span><span class="o">[</span>--event-time-start<span class="w"> </span>TS<span class="o">]</span><span class="w"> </span><span class="o">[</span>--event-time-end<span class="w"> </span>TS<span class="o">]</span><span class="w"> </span><span class="o">[</span>--defer/--no-defer<span class="o">]</span><span class="w"> </span><span class="o">[</span>--defer-snapshot<span class="o">]</span><span class="w"> </span><span class="o">[</span>--verbose<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform<span class="w"> </span><span class="o">[</span>TARGETS...<span class="o">]</span><span class="w"> </span><span class="o">[</span>--select<span class="w"> </span>SEL<span class="o">]</span><span class="w"> </span><span class="o">[</span>--exclude<span class="w"> </span>SEL<span class="o">]</span><span class="w"> </span><span class="o">[</span>--force<span class="o">]</span><span class="w"> </span><span class="o">[</span>--sequential<span class="o">]</span><span class="w"> </span><span class="o">[</span>--workers<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--skip-check<span class="o">]</span><span class="w"> </span><span class="o">[</span>--event-time-start<span class="w"> </span>TS<span class="o">]</span><span class="w"> </span><span class="o">[</span>--event-time-end<span class="w"> </span>TS<span class="o">]</span><span class="w"> </span><span class="o">[</span>--defer/--no-defer<span class="o">]</span><span class="w"> </span><span class="o">[</span>--defer-snapshot<span class="o">]</span><span class="w"> </span><span class="o">[</span>--unit-tests/--no-unit-tests<span class="o">]</span><span class="w"> </span><span class="o">[</span>--shared<span class="o">]</span><span class="w"> </span><span class="o">[</span>--verbose<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <table>
 <thead>
@@ -5215,6 +5317,11 @@ havn<span class="w"> </span>run<span class="w"> </span>export/daily_report.py
 <td>Environment override</td>
 </tr>
 <tr>
+<td><code>--unit-tests/--no-unit-tests</code></td>
+<td>the project's setting</td>
+<td>Run the models' <a href="../unit-tests/#before-a-build">unit tests</a> first and hold back a model whose test fails</td>
+</tr>
+<tr>
 <td><code>--skip-check</code></td>
 <td>false</td>
 <td>No effect, and the command says so: <code>havn transform</code> runs no check before the build. Kept so that scripts which pass it still run; <code>havn check</code> is the check</td>
@@ -5238,6 +5345,11 @@ havn<span class="w"> </span>run<span class="w"> </span>export/daily_report.py
 <td><code>--defer-snapshot</code></td>
 <td>false</td>
 <td>Defer to a consistent copy of the target, for when it is open for writing elsewhere</td>
+</tr>
+<tr>
+<td><code>--shared</code></td>
+<td>false</td>
+<td>On a branch beside a server with sign-in: build into the tables everybody reads, not into the branch's own warehouse</td>
 </tr>
 <tr>
 <td><code>--verbose, -v</code></td>
@@ -5397,7 +5509,7 @@ havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>
 </tr>
 </tbody>
 </table>
-<p>A <code>lint.rules</code> list in <code>project.yml</code> replaces the default set. <code>havn lint</code> does not lint <code>havn_packages/</code>.</p>
+<p>A <code>lint.rules</code> list in <code>project.yml</code>, or <code>rules</code> in <code>.sqlfluff</code>, replaces the default set. The other settings in <code>.sqlfluff</code>, such as <code>exclude_rules</code>, apply with and without <code>--style</code>. <code>havn lint</code> does not lint <code>havn_packages/</code>.</p>
 <h2 id="querying-and-inspection">Querying and Inspection<a class="headerlink" href="#querying-and-inspection" title="Permanent link">&para;</a></h2>
 <h3 id="havn-query">havn query<a class="headerlink" href="#havn-query" title="Permanent link">&para;</a></h3>
 <p>Run an ad-hoc SQL query.</p>
@@ -5451,8 +5563,8 @@ havn<span class="w"> </span>api<span class="w"> </span>/api/lineage/gold.orders
 </code></pre></div>
 <p>The addresses are in the <a href="../api-reference/">API reference</a>.</p>
 <p><code>havn query</code>, <code>havn tables</code>, <code>havn history</code> and <code>havn api</code> go to the server when
-one is running for the project. If it has sign-in, set <code>HAVN_TOKEN</code> to a token
-(see <a href="../auth/#tokens">Tokens</a>); you then see what that user may see.</p>
+one is running for the project. With <code>HAVN_TOKEN</code> set to a token (see
+<a href="../auth/#tokens-for-programs">Tokens</a>) you see what that user may see.</p>
 <h2 id="semantic-layer">Semantic Layer<a class="headerlink" href="#semantic-layer" title="Permanent link">&para;</a></h2>
 <p>Metrics are defined as YAML in the project's <code>metrics/</code> directory. See <a href="../semantic-layer/">Semantic Layer</a> for the definition format.</p>
 <h3 id="havn-metrics">havn metrics<a class="headerlink" href="#havn-metrics" title="Permanent link">&para;</a></h3>
@@ -5552,11 +5664,16 @@ havn<span class="w"> </span>metrics<span class="w"> </span>list<span class="w"> 
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>check<span class="w"> </span><span class="o">[</span>TARGETS...<span class="o">]</span><span class="w"> </span><span class="o">[</span>--unit-tests/--no-unit-tests<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <p>Runs model validation, inline assertions, YAML contracts, and the unit tests
-in <code>tests/unit/</code>. Pass <code>--no-unit-tests</code> to skip the last step.</p>
+in <code>tests/unit/</code>. Pass <code>--no-unit-tests</code> to skip the last step. <code>TARGETS</code> takes
+the <a href="#havn-transform">selectors</a> of <code>havn transform</code>. The checks of a model that
+is not built yet are skipped, and the command says how many.</p>
 <h3 id="havn-test">havn test<a class="headerlink" href="#havn-test" title="Permanent link">&para;</a></h3>
 <p>Run model unit tests: fixture rows in, expected rows out.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">test</span><span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--verbose<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+havn<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--example<span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span>&gt;<span class="w"> </span>tests/unit/NAME.yml
 </code></pre></div>
+<p><code>--example</code> prints a test to start from. With <code>--model</code> it has that model's own
+tables and columns.</p>
 <p>Each test runs its model against the mock rows declared in <code>tests/unit/*.yml</code>
 on a throwaway in-memory DuckDB, so nothing is read from or written to the
 warehouse. <code>--verbose, -v</code> prints the rows that differ. Exits 1 if any test fails.
@@ -5633,7 +5750,7 @@ See <a href="../unit-tests/">Unit Tests</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>lineage<span class="w"> </span>MODEL<span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <h3 id="havn-impact">havn impact<a class="headerlink" href="#havn-impact" title="Permanent link">&para;</a></h3>
-<p>Analyze downstream impact of changing a model or column.</p>
+<p>Analyze downstream impact of changing a model or column: the models made from it, and the dashboards, reports, saved answers, metrics and exports that read them.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>impact<span class="w"> </span>MODEL<span class="w"> </span><span class="o">[</span>--column<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <h3 id="havn-rename-column">havn rename-column<a class="headerlink" href="#havn-rename-column" title="Permanent link">&para;</a></h3>
@@ -5704,8 +5821,9 @@ naming the column each block it; <code>--force</code> goes ahead with the rest. 
 </table>
 <h3 id="havn-debug">havn debug<a class="headerlink" href="#havn-debug" title="Permanent link">&para;</a></h3>
 <p>Generate a debug notebook for a failed model.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>debug<span class="w"> </span>MODEL<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>debug<span class="w"> </span>MODEL<span class="w"> </span><span class="o">[</span>--anyway<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
+<p>When the last build of the model was good, it says so and makes nothing. <code>--anyway</code> makes the notebook all the same.</p>
 <p>Creates a <code>.dpnb</code> notebook pre-populated with error info, upstream queries, and the failing SQL.</p>
 <h2 id="diff-and-versioning">Diff and Versioning<a class="headerlink" href="#diff-and-versioning" title="Permanent link">&para;</a></h2>
 <h3 id="havn-snapshot">havn snapshot<a class="headerlink" href="#havn-snapshot" title="Permanent link">&para;</a></h3>
@@ -5716,7 +5834,7 @@ havn<span class="w"> </span>snapshot<span class="w"> </span>delete<span class="w
 </code></pre></div>
 <h3 id="havn-diff">havn diff<a class="headerlink" href="#havn-diff" title="Permanent link">&para;</a></h3>
 <p>Run the SQL of the models and compare the result with the tables, without changing anything.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>diff<span class="w"> </span><span class="o">[</span>TARGETS...<span class="o">]</span><span class="w"> </span><span class="o">[</span>--target<span class="w"> </span>SCHEMA<span class="o">]</span><span class="w"> </span><span class="o">[</span>--format<span class="w"> </span>FMT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--rows<span class="o">]</span><span class="w"> </span><span class="o">[</span>--full<span class="o">]</span><span class="w"> </span><span class="o">[</span>--against<span class="w"> </span>REF<span class="o">]</span><span class="w"> </span><span class="o">[</span>--snapshot<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--exit-nonzero-on-change<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>diff<span class="w"> </span><span class="o">[</span>TARGETS...<span class="o">]</span><span class="w"> </span><span class="o">[</span>--target<span class="w"> </span>SCHEMA<span class="o">]</span><span class="w"> </span><span class="o">[</span>--all<span class="o">]</span><span class="w"> </span><span class="o">[</span>--format<span class="w"> </span>FMT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--rows<span class="o">]</span><span class="w"> </span><span class="o">[</span>--full<span class="o">]</span><span class="w"> </span><span class="o">[</span>--against<span class="w"> </span>REF<span class="o">]</span><span class="w"> </span><span class="o">[</span>--snapshot<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--exit-nonzero-on-change<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <table>
 <thead>
@@ -5730,12 +5848,17 @@ havn<span class="w"> </span>snapshot<span class="w"> </span>delete<span class="w
 <tr>
 <td><code>TARGETS</code></td>
 <td>every model</td>
-<td>Models to compare</td>
+<td>Models to compare, with the <a href="#havn-transform">selectors</a> of <code>havn transform</code></td>
 </tr>
 <tr>
 <td><code>--target, -t</code></td>
 <td>none</td>
 <td>Only the models in one schema</td>
+</tr>
+<tr>
+<td><code>--all, -a</code></td>
+<td>false</td>
+<td>List the models that would not change as well</td>
 </tr>
 <tr>
 <td><code>--format, -f</code></td>
@@ -5755,7 +5878,7 @@ havn<span class="w"> </span>snapshot<span class="w"> </span>delete<span class="w
 <tr>
 <td><code>--against</code></td>
 <td>none</td>
-<td>Only models whose files differ from a git branch, tag or commit</td>
+<td>Only models whose files differ from a git branch, tag or commit, and the models below them whose rows change</td>
 </tr>
 <tr>
 <td><code>--snapshot</code></td>
@@ -5771,9 +5894,10 @@ havn<span class="w"> </span>snapshot<span class="w"> </span>delete<span class="w
 </table>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>diff<span class="w">                    </span><span class="c1"># every model</span>
 havn<span class="w"> </span>diff<span class="w"> </span>gold.orders<span class="w">        </span><span class="c1"># one model, with details</span>
+havn<span class="w"> </span>diff<span class="w"> </span>silver.orders+<span class="w">     </span><span class="c1"># it and everything below it</span>
 havn<span class="w"> </span>diff<span class="w"> </span>--against<span class="w"> </span>main<span class="w">     </span><span class="c1"># models you have changed on this branch</span>
 </code></pre></div>
-<p>See <a href="../versioning/">Versioning</a> for how rows are matched.</p>
+<p>Only the models that would change are listed, and a model you name. A model below a changed one is compared as it will be once that one is built, and the table names the model it reads. See <a href="../versioning/">Versioning</a> for how rows are matched.</p>
 <h2 id="connectors">Connectors<a class="headerlink" href="#connectors" title="Permanent link">&para;</a></h2>
 <h3 id="havn-connect">havn connect<a class="headerlink" href="#havn-connect" title="Permanent link">&para;</a></h3>
 <p>Set up a data source: test the connection, write the ingest script and add it to <code>project.yml</code>.</p>
@@ -5810,6 +5934,11 @@ havn<span class="w"> </span>connect<span class="w"> </span>list<span class="w"> 
 <td>Cron expression</td>
 </tr>
 <tr>
+<td><code>--overwrite</code></td>
+<td>false</td>
+<td>Replace the connection that has this name; without it a taken name is refused</td>
+</tr>
+<tr>
 <td><code>--test</code></td>
 <td>false</td>
 <td>Only test the connection</td>
@@ -5843,7 +5972,7 @@ havn<span class="w"> </span>connect<span class="w"> </span>list<span class="w"> 
 havn<span class="w"> </span>connectors<span class="w"> </span>available<span class="w">             </span><span class="c1"># types there are</span>
 havn<span class="w"> </span>connectors<span class="w"> </span><span class="nb">test</span><span class="w"> </span>NAME<span class="w">             </span><span class="c1"># test the connection</span>
 havn<span class="w"> </span>connectors<span class="w"> </span>sync<span class="w"> </span>NAME<span class="w">             </span><span class="c1"># run its ingest script</span>
-havn<span class="w"> </span>connectors<span class="w"> </span>regenerate<span class="w"> </span>NAME<span class="w">       </span><span class="c1"># write the script again from the settings</span>
+havn<span class="w"> </span>connectors<span class="w"> </span>regenerate<span class="w"> </span>NAME<span class="w">       </span><span class="c1"># write the script again from the settings; shows what is lost and asks (`--yes`: does not ask)</span>
 havn<span class="w"> </span>connectors<span class="w"> </span>remove<span class="w"> </span>NAME<span class="w">           </span><span class="c1"># delete the script and the settings</span>
 </code></pre></div>
 <h2 id="cdc">CDC<a class="headerlink" href="#cdc" title="Permanent link">&para;</a></h2>
@@ -5858,11 +5987,15 @@ havn<span class="w"> </span>connectors<span class="w"> </span>remove<span class=
 </ul>
 <h2 id="scheduling">Scheduling<a class="headerlink" href="#scheduling" title="Permanent link">&para;</a></h2>
 <h3 id="havn-schedule">havn schedule<a class="headerlink" href="#havn-schedule" title="Permanent link">&para;</a></h3>
-<p>Start the cron scheduler, or show its history. Scheduled runs build the
-environment's warehouse (default: the active environment, as <code>havn stream</code>).
-Only one scheduler may run per warehouse; a second one refuses to start and
-names the process that holds it.</p>
+<p>Show what starts by itself, when each is next, and whether a scheduler is
+running. It starts nothing, except when a service runs it (see
+<a href="../scheduler/">Scheduler</a>). <code>havn schedule start</code> runs the scheduler in this
+terminal until you stop it. Scheduled runs build the environment's warehouse
+(default: the active environment, as <code>havn stream</code>). Only one scheduler may
+run per warehouse; a second one refuses to start and names the process that
+holds it.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>schedule<span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>ENV<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+havn<span class="w"> </span>schedule<span class="w"> </span>start<span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>ENV<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 havn<span class="w"> </span>schedule<span class="w"> </span>--history<span class="w"> </span><span class="o">[</span>--name<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--status<span class="w"> </span>STATUS<span class="o">]</span><span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>ENV<span class="o">]</span>
 </code></pre></div>
 <h3 id="havn-watch">havn watch<a class="headerlink" href="#havn-watch" title="Permanent link">&para;</a></h3>
@@ -5875,6 +6008,7 @@ last save and waits while another run holds the project's run gate.</p>
 <p>Manage masking policies. See <a href="../masking/">Masking</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>mask<span class="w"> </span>list
 havn<span class="w"> </span>mask<span class="w"> </span>add<span class="w"> </span>--schema<span class="w"> </span>S<span class="w"> </span>--table<span class="w"> </span>T<span class="w"> </span>--column<span class="w"> </span>C<span class="w"> </span>--method<span class="w"> </span>M<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+havn<span class="w"> </span>mask<span class="w"> </span>exempt<span class="w"> </span>--id<span class="w"> </span>POLICY_ID<span class="w"> </span>--exempt<span class="w"> </span>NAMES
 havn<span class="w"> </span>mask<span class="w"> </span>remove<span class="w"> </span>--id<span class="w"> </span>POLICY_ID
 </code></pre></div>
 <table>
@@ -5902,12 +6036,52 @@ havn<span class="w"> </span>mask<span class="w"> </span>remove<span class="w"> <
 <td>Only mask rows where this column has this value</td>
 </tr>
 <tr>
+<td><code>--exempt</code></td>
+<td>For <code>add</code> and <code>exempt</code>: roles and usernames that see the real values, such as <code>admin,ida</code>, or <code>nobody</code>. <code>add</code> uses <code>admin</code> when it is left out</td>
+</tr>
+<tr>
 <td><code>--id</code></td>
-<td>For <code>remove</code>: the full id, as <code>GET /api/masking/policies</code> shows it. <code>havn mask list</code> prints only the start of it.</td>
+<td>For <code>remove</code> and <code>exempt</code>: the id, or the start of it as <code>havn mask list</code> prints it. Several with commas</td>
 </tr>
 <tr>
 <td><code>--env, -e</code></td>
 <td>Environment override</td>
+</tr>
+</tbody>
+</table>
+<h3 id="havn-access">havn access<a class="headerlink" href="#havn-access" title="Permanent link">&para;</a></h3>
+<p>Keep the masks and the row policies in a file. See <a href="../masking/#in-a-file">Masking</a>.</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>access<span class="w"> </span><span class="nb">export</span><span class="w"> </span><span class="o">[</span>FILE<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+havn<span class="w"> </span>access<span class="w"> </span>apply<span class="w"> </span><span class="o">[</span>FILE<span class="o">]</span><span class="w"> </span><span class="o">[</span>--dry-run<span class="o">]</span><span class="w"> </span><span class="o">[</span>--remove<span class="o">]</span><span class="w"> </span><span class="o">[</span>--yes<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Argument/Flag</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FILE</code></td>
+<td><code>access.yml</code> in the project</td>
+<td>The file</td>
+</tr>
+<tr>
+<td><code>--dry-run</code></td>
+<td>off</td>
+<td>Say what would change, and change nothing</td>
+</tr>
+<tr>
+<td><code>--remove</code></td>
+<td>off</td>
+<td>Also remove what the warehouse has and the file has not</td>
+</tr>
+<tr>
+<td><code>--yes, -y</code></td>
+<td>off</td>
+<td>Do not ask</td>
 </tr>
 </tbody>
 </table>
@@ -5983,8 +6157,10 @@ havn<span class="w"> </span>rls<span class="w"> </span>remove<span class="w"> </
 <p><code>RELATION</code> limits the output to one <code>schema.table</code>.</p>
 <h2 id="branches">Branches<a class="headerlink" href="#branches" title="Permanent link">&para;</a></h2>
 <h3 id="havn-branch">havn branch<a class="headerlink" href="#havn-branch" title="Permanent link">&para;</a></h3>
-<p>A warehouse per git branch: build what the branch changed, diff it against the base. Requires <code>branches: {enabled: true}</code> in <code>project.yml</code>; see <a href="../branches/">Branches</a>.</p>
+<p>A warehouse per git branch: build what the branch changed, diff it against the base. Needs <code>branches: {enabled: true}</code> in <code>project.yml</code>, which a project made by <code>havn init</code> has; see <a href="../branches/">Branches</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>branch<span class="w"> </span>status
+havn<span class="w"> </span>branch<span class="w"> </span><span class="nb">enable</span>
+havn<span class="w"> </span>branch<span class="w"> </span>disable
 havn<span class="w"> </span>branch<span class="w"> </span>build
 havn<span class="w"> </span>branch<span class="w"> </span>diff<span class="w"> </span><span class="o">[</span>MODELS...<span class="o">]</span>
 havn<span class="w"> </span>branch<span class="w"> </span>list
@@ -6002,6 +6178,14 @@ havn<span class="w"> </span>branch<span class="w"> </span>clean
 <tr>
 <td><code>status</code></td>
 <td>Which branch and warehouse are active, what is built locally, what is deferred</td>
+</tr>
+<tr>
+<td><code>enable</code></td>
+<td>Give each branch a warehouse of its own (<code>branches.enabled</code> in <code>project.yml</code>)</td>
+</tr>
+<tr>
+<td><code>disable</code></td>
+<td>Let every branch build into one warehouse; warehouses that exist are kept</td>
 </tr>
 <tr>
 <td><code>build</code></td>
@@ -6264,7 +6448,7 @@ havn<span class="w"> </span>changes<span class="w"> </span>discard<span class="w
 <tbody>
 <tr>
 <td><code>list</code></td>
-<td>List change sets; <code>--all</code> includes applied and discarded</td>
+<td>List the change sets that wait. When none does, those applied or discarded; <code>--all</code> shows both</td>
 </tr>
 <tr>
 <td><code>show</code></td>
@@ -6420,7 +6604,7 @@ havn<span class="w"> </span>secrets<span class="w"> </span>delete<span class="w"
 <p>Manage platform users for <code>havn serve --auth</code>. See <a href="../auth/">Auth</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>users<span class="w"> </span>list<span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 havn<span class="w"> </span>users<span class="w"> </span>create<span class="w"> </span>USERNAME<span class="w"> </span>PASSWORD<span class="w"> </span><span class="o">[</span>--role<span class="w"> </span>admin<span class="p">|</span>editor<span class="p">|</span>viewer<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
-havn<span class="w"> </span>users<span class="w"> </span>create<span class="w"> </span>USERNAME<span class="w"> </span>--password-stdin<span class="w"> </span><span class="o">[</span>--attribute<span class="w"> </span><span class="nv">KEY</span><span class="o">=</span>VALUE<span class="o">]</span>...<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+havn<span class="w"> </span>users<span class="w"> </span>create<span class="w"> </span>USERNAME<span class="w"> </span>--password-stdin<span class="w"> </span><span class="o">[</span>--attribute<span class="w"> </span><span class="nv">KEY</span><span class="o">=</span>VALUE<span class="o">]</span>...<span class="w"> </span><span class="o">[</span>--no-python<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> </span>USERNAME<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <p>The password must be at least 8 characters. <code>--role, -r</code> defaults to <code>viewer</code>.</p>
@@ -6618,12 +6802,17 @@ queries, history, and tab completion.</p>
 <h2 id="pipeline-rewind">Pipeline Rewind<a class="headerlink" href="#pipeline-rewind" title="Permanent link">&para;</a></h2>
 <h3 id="havn-restore">havn restore<a class="headerlink" href="#havn-restore" title="Permanent link">&para;</a></h3>
 <p>Restore a model's table to the state captured by a past run, then rebuild what depends on it.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>restore<span class="w"> </span>MODEL<span class="w"> </span>--run<span class="w"> </span>RUN_ID<span class="w"> </span><span class="o">[</span>--cascade<span class="w"> </span><span class="p">|</span><span class="w"> </span>--no-cascade<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>restore<span class="w"> </span>MODEL<span class="w"> </span>--run<span class="w"> </span>RUN_ID<span class="w"> </span><span class="o">[</span>--cascade<span class="w"> </span><span class="p">|</span><span class="w"> </span>--no-cascade<span class="o">]</span><span class="w"> </span><span class="o">[</span>--hold<span class="w"> </span><span class="p">|</span><span class="w"> </span>--no-hold<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
-<p><code>--run, -r</code> is required; find run ids with <code>havn rewind runs</code>. <code>--cascade</code> (the default) re-runs the downstream models.</p>
+<p><code>--run, -r</code> is required; find run ids with <code>havn rewind runs</code>. <code>--cascade</code> (the default) re-runs the downstream models. <code>--hold</code> (the default) keeps the table as it is until <code>havn release</code>; with <code>--no-hold</code> the next build writes over it.</p>
+<h3 id="havn-release">havn release<a class="headerlink" href="#havn-release" title="Permanent link">&para;</a></h3>
+<p>Let builds write a restored table again. Without a name it lists the tables that are held.</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>release<span class="w"> </span><span class="o">[</span>MODEL<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+</code></pre></div>
 <h3 id="havn-rewind">havn rewind<a class="headerlink" href="#havn-rewind" title="Permanent link">&para;</a></h3>
 <p>Look at what Pipeline Rewind has saved. See <a href="../versioning/">Versioning</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>rewind<span class="w"> </span>runs<span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span>
+havn<span class="w"> </span>rewind<span class="w"> </span>gold.orders<span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span><span class="w">     </span><span class="c1"># the versions of a table that are kept</span>
 havn<span class="w"> </span>rewind<span class="w"> </span>snapshot<span class="w"> </span>--run<span class="w"> </span>RUN_ID<span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span>
 havn<span class="w"> </span>rewind<span class="w"> </span>sample<span class="w"> </span>--run<span class="w"> </span>RUN_ID<span class="w"> </span>--model<span class="w"> </span>NAME<span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span>
 havn<span class="w"> </span>rewind<span class="w"> </span>gc
@@ -6668,15 +6857,16 @@ havn<span class="w"> </span>sentinel<span class="w"> </span><span class="nb">his
 <h3 id="havn-pr">havn pr<a class="headerlink" href="#havn-pr" title="Permanent link">&para;</a></h3>
 <p>Pull requests inside the project, without GitHub. They need a git repository. See <a href="../pull-requests/">Pull Requests</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>pr<span class="w"> </span><span class="o">[</span>--status<span class="w"> </span>open<span class="p">|</span>merged<span class="p">|</span>closed<span class="o">]</span>
-havn<span class="w"> </span>pr<span class="w"> </span>create<span class="w"> </span><span class="o">[</span>--branch<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--title<span class="w"> </span>TEXT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--description<span class="w"> </span>TEXT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--base<span class="w"> </span>main<span class="o">]</span><span class="w"> </span><span class="o">[</span>--author<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--no-approval<span class="o">]</span>
+havn<span class="w"> </span>pr<span class="w"> </span>create<span class="w"> </span><span class="o">[</span>--branch<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--title<span class="w"> </span>TEXT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--description<span class="w"> </span>TEXT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--base<span class="w"> </span>BRANCH<span class="o">]</span><span class="w"> </span><span class="o">[</span>--author<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--no-approval<span class="o">]</span>
 havn<span class="w"> </span>pr<span class="w"> </span>show<span class="w"> </span>ID
-havn<span class="w"> </span>pr<span class="w"> </span>diff<span class="w"> </span>ID
+havn<span class="w"> </span>pr<span class="w"> </span>diff<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--lines<span class="o">]</span>
 havn<span class="w"> </span>pr<span class="w"> </span>build<span class="w"> </span>ID
 havn<span class="w"> </span>pr<span class="w"> </span>review<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--ai<span class="o">]</span>
 havn<span class="w"> </span>pr<span class="w"> </span>comment<span class="w"> </span>ID<span class="w"> </span><span class="s2">"TEXT"</span><span class="w"> </span><span class="o">[</span>--author<span class="w"> </span>NAME<span class="o">]</span>
 havn<span class="w"> </span>pr<span class="w"> </span>approve<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--reviewer<span class="w"> </span>NAME<span class="o">]</span>
 havn<span class="w"> </span>pr<span class="w"> </span>request-changes<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--reviewer<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--reason<span class="w"> </span>TEXT<span class="o">]</span>
 havn<span class="w"> </span>pr<span class="w"> </span>merge<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--user<span class="w"> </span>NAME<span class="o">]</span>
+havn<span class="w"> </span>pr<span class="w"> </span>undo<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--user<span class="w"> </span>NAME<span class="o">]</span>
 havn<span class="w"> </span>pr<span class="w"> </span>close<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--user<span class="w"> </span>NAME<span class="o">]</span>
 </code></pre></div>
 <table>

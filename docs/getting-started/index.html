@@ -943,6 +943,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -3092,15 +3120,15 @@ havn<span class="w"> </span>query<span class="w"> </span><span class="s2">"SELEC
 <li><strong>Ask</strong>: questions in words, answered from your metrics. See <a href="../ask/">Ask</a>.</li>
 <li><strong>Tables</strong>: every table and view by schema, with column types, profile and sample rows.</li>
 <li><strong>DAG</strong>: the graph of the models and the tables and scripts that feed them.</li>
-<li><strong>Dashboards</strong> and <strong>Reports</strong>: see <a href="../dashboards-sharing/">Dashboards and Sharing</a>.</li>
+<li><strong>Dashboards</strong> and <strong>Subscriptions</strong> (reports sent by email or Slack): see <a href="../dashboards-sharing/">Dashboards and Sharing</a>.</li>
 <li><strong>Data Sources</strong>: connect databases, APIs and files. See <a href="../connectors/">Connectors</a>.</li>
 </ul>
 <h3 id="observe">Observe<a class="headerlink" href="#observe" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Quality</strong>: freshness, profiles, assertions, contracts and anomalies. See <a href="../quality/">Quality</a>.</li>
+<li><strong>Quality</strong>: every check on one page, with when it ran and how it went, and a page each for freshness, profiles, assertions, contracts and anomalies. See <a href="../quality/">Quality</a>.</li>
 <li><strong>Performance</strong>: slow models and advice. See <a href="../performance/">Performance</a>.</li>
 <li><strong>Live</strong>: models that refresh continuously. See <a href="../live-models/">Live Models</a>.</li>
-<li><strong>Unit Tests</strong>, <strong>Sentinel</strong> (changes in the columns of a source), <strong>Diff</strong> (what a rebuild would change) and <strong>Runs</strong> (the full run log, with errors).</li>
+<li><strong>Unit Tests</strong>, <strong>Schema drift</strong> (changes in the columns of a source), <strong>Diff</strong> (what a rebuild would change) and <strong>Runs</strong> (the full run log, with errors).</li>
 </ul>
 <h3 id="ship">Ship<a class="headerlink" href="#ship" title="Permanent link">&para;</a></h3>
 <p>Ship is where a change is reviewed before it is merged. It shows the models a branch changes and everything downstream of them, and can build the branch in a separate copy of the warehouse to compare the data. After the merge, <strong>Deploy</strong> builds the base branch in an environment. See <a href="../pull-requests/">Pull Requests</a> and <a href="../environments/#deploying-to-an-environment">Environments</a>.</p>

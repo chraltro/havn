@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -1603,6 +1631,17 @@
     <span class="md-ellipsis">
       
         When no metric answers it
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#earlier-conversations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Earlier conversations
       
     </span>
   </a>
@@ -2625,6 +2664,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#earlier-conversations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Earlier conversations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#exploratory-sql-off-by-default" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2908,6 +2958,12 @@ overwrites a file or an existing metric.</p>
 <p>A spec the model gets wrong (an undeclared dimension, an unknown metric) is
 sent back once with the errors. If the second attempt is still wrong, the
 question is reported as unanswerable with those errors.</p>
+<h3 id="earlier-conversations">Earlier conversations<a class="headerlink" href="#earlier-conversations" title="Permanent link">&para;</a></h3>
+<p>A conversation is there when you come back from another tab, and what you
+asked in the last 14 days is listed on the empty page. The server keeps the
+question, the query spec and the SQL for each person in <code>.havn/queries/</code>, never
+the numbers. They are read again when you open one, by the rules that hold for
+you then.</p>
 <h3 id="exploratory-sql-off-by-default">Exploratory SQL (off by default)<a class="headerlink" href="#exploratory-sql-off-by-default" title="Permanent link">&para;</a></h3>
 <p>With <code>ai.exploratory_sql: true</code>, an unanswerable question offers <strong>Try
 exploratory SQL</strong>. The model then writes a SELECT from the table and column
@@ -3133,7 +3189,7 @@ as not carried over.</p>
 </tr>
 <tr>
 <td>Data diff</td>
-<td>Each scratch copy against the real table: rows added, removed and modified (with <code>-- havn:primary_key</code>), schema changes, a few sample rows (masked for your role).</td>
+<td>Each scratch copy against the real table: rows added, removed and modified, and in which columns (found by the key of the model, such as <code>@grain</code>), schema changes, a few sample rows (masked for your role).</td>
 </tr>
 </tbody>
 </table>

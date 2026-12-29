@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -1163,6 +1191,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="On the Command Line">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#several-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Several Files
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#columns-and-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Columns and Types
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -2538,6 +2594,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="On the Command Line">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#several-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Several Files
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#columns-and-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Columns and Types
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2696,9 +2780,9 @@
 <td>Tables from a Databricks SQL warehouse or Unity Catalog</td>
 </tr>
 <tr>
-<td>CSV / File Upload</td>
+<td>CSV, Parquet or JSON file</td>
 <td><code>csv</code></td>
-<td>One CSV, Parquet or JSON file, from disk or a URL</td>
+<td>A file, a folder or a pattern such as <code>data/*.csv</code>, in the project or elsewhere on the machine, or one file at a web address. See <a href="#several-files">Several files</a></td>
 </tr>
 <tr>
 <td>Spreadsheet</td>
@@ -2762,15 +2846,18 @@
 <h3 id="in-the-web-ui">In the Web UI<a class="headerlink" href="#in-the-web-ui" title="Permanent link">&para;</a></h3>
 <p>Open <strong>Data Sources</strong> under <strong>Data</strong>. It offers three ways in:</p>
 <ul>
-<li><strong>Upload file</strong>: load one CSV, Parquet or JSON file once. You see the first rows before you import.</li>
-<li><strong>Database Import</strong>: copy one table once from PostgreSQL, MySQL or SQLite.</li>
+<li><strong>Upload file</strong>: load one Excel, CSV, Parquet or JSON file once. You see the first rows before you import. A column where every value is an amount written like <code>196 000,00</code> becomes numbers.</li>
+<li><strong>Database Import</strong>: copy one table once from PostgreSQL, MySQL or SQLite. Snowflake, BigQuery, Databricks and
+  Redshift stand in the same list and lead to their connector.</li>
 <li><strong>Recurring Connector</strong>: choose a connector, fill in its parameters, test the connection, pick the tables, and set a schedule.</li>
 </ul>
-<p><strong>Manage Connectors</strong> lists the connectors you have, with buttons to sync, test, regenerate the script and remove.</p>
+<p><strong>Manage Connectors</strong> lists the connectors you have, with the schedule and the next run of each. <strong>Edit</strong> changes the settings, such as a path, and the schedule. The connection is tested first, and the script is written again. When you have edited the script yourself, havn shows the lines that would be lost and saves nothing until you say so. <strong>Regenerate</strong> shows the same before it writes the script again. A password you leave empty stays as it is.</p>
 <h3 id="on-the-command-line">On the Command Line<a class="headerlink" href="#on-the-command-line" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connect<span class="w"> </span>postgres<span class="w"> </span>--host<span class="w"> </span>localhost<span class="w"> </span>--database<span class="w"> </span>mydb<span class="w"> </span>--user<span class="w"> </span>admin<span class="w"> </span>--password<span class="w"> </span>secret
 havn<span class="w"> </span>connect<span class="w"> </span>stripe<span class="w"> </span>--api-key<span class="w"> </span>sk_live_xxx
 havn<span class="w"> </span>connect<span class="w"> </span>csv<span class="w"> </span>--path<span class="w"> </span>/data/customers.csv
+havn<span class="w"> </span>connect<span class="w"> </span>csv<span class="w"> </span>--path<span class="w"> </span>data/payroll<span class="w">                                  </span><span class="c1"># a table for each file</span>
+havn<span class="w"> </span>connect<span class="w"> </span>csv<span class="w"> </span>--path<span class="w"> </span><span class="s2">"data/orders/*.csv"</span><span class="w"> </span>--set<span class="w"> </span><span class="nv">table_name</span><span class="o">=</span>orders<span class="w">   </span><span class="c1"># all of them in one table</span>
 <span class="c1"># Excel or CSV file with Norwegian numbers and dates (path relative to the project)</span>
 havn<span class="w"> </span>connect<span class="w"> </span>spreadsheet<span class="w"> </span>--set<span class="w"> </span><span class="nv">file</span><span class="o">=</span>data/budget.xlsx
 havn<span class="w"> </span>connect<span class="w"> </span>google-sheets<span class="w"> </span>--set<span class="w"> </span><span class="nv">spreadsheet_id</span><span class="o">=</span>1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms
@@ -2778,6 +2865,11 @@ havn<span class="w"> </span>connect<span class="w"> </span>s3-gcs<span class="w"
 havn<span class="w"> </span>connect<span class="w"> </span>rest-api<span class="w"> </span>--url<span class="w"> </span>https://api.example.com/v1/data<span class="w"> </span>--set<span class="w"> </span><span class="nv">auth_header</span><span class="o">=</span><span class="s2">"Bearer ..."</span>
 havn<span class="w"> </span>connect<span class="w"> </span>postgres<span class="w"> </span>--config<span class="w"> </span>./postgres.json
 </code></pre></div>
+<h4 id="several-files">Several Files<a class="headerlink" href="#several-files" title="Permanent link">&para;</a></h4>
+<p>With a folder or a pattern as the path, one connection loads several files. Each file becomes a table named after it, and you choose which ones when you set it up. A file that comes later is named in the log of the next sync, and is loaded once you set up the connection again with the same name.</p>
+<p>Give the table a name, and all the files go into that one table. Their columns are matched by name, and a new file in the folder is loaded at the next sync by itself. A pattern can be used in the name of the file, not in the name of a folder, and finds at most 200 files.</p>
+<h4 id="columns-and-types">Columns and Types<a class="headerlink" href="#columns-and-types" title="Permanent link">&para;</a></h4>
+<p>Before you create a connection to a file, the web UI shows the columns of each table, their types and the first rows. Choose another type for a column when havn found the wrong one. The choice is kept in the connection as <code>types</code>, such as <code>payslips.zip_code: VARCHAR, amount: DECIMAL(18,2)</code>. A column read as <code>VARCHAR</code> keeps the text as it stands in the file.</p>
 <p><code>--config</code> takes a JSON object, as a file or as text. <code>--set key=value</code> sets any parameter of the connector and can be repeated. These options are shortcuts for the common ones: <code>--host</code>, <code>--port</code>, <code>--database</code>, <code>--user</code>, <code>--password</code>, <code>--url</code>, <code>--api-key</code>, <code>--token</code> (the parameter <code>access_token</code>) and <code>--path</code>.</p>
 <table>
 <thead>
@@ -2804,6 +2896,10 @@ havn<span class="w"> </span>connect<span class="w"> </span>postgres<span class="
 <td>Cron schedule for the sync</td>
 </tr>
 <tr>
+<td><code>--overwrite</code></td>
+<td>Replace the connection that has this name. Without it, a name that is taken is refused</td>
+</tr>
+<tr>
 <td><code>--test</code></td>
 <td>Only test the connection</td>
 </tr>
@@ -2817,7 +2913,7 @@ havn<span class="w"> </span>connect<span class="w"> </span>postgres<span class="
 <ol>
 <li><code>ingest/connector_&lt;name&gt;.py</code>, an ordinary ingest script. You may edit it. <strong>Regenerate</strong> overwrites it.</li>
 <li>An entry under <code>connections:</code> in <code>project.yml</code>.</li>
-<li>A stream <code>sync-&lt;name&gt;</code> in <code>project.yml</code>, which runs the script and then builds every model. Most connectors have a default schedule, such as <code>0 6 * * *</code> for the databases; the scheduler has to be running for it to matter. See <a href="../scheduler/">Scheduler</a>.</li>
+<li>A stream <code>sync-&lt;name&gt;</code> in <code>project.yml</code>, which runs the script and then builds the models that read what it loaded, with everything built from them. Most connectors have a default schedule, such as <code>0 6 * * *</code> for the databases; the scheduler has to be running for it to matter. See <a href="../scheduler/">Scheduler</a>.</li>
 <li>Secrets in <code>.env</code>. A password, key or token is saved there under a name such as <code>PROD_POSTGRES_PASSWORD</code>, and <code>project.yml</code> and the script refer to that name.</li>
 </ol>
 <h2 id="managing-connectors">Managing Connectors<a class="headerlink" href="#managing-connectors" title="Permanent link">&para;</a></h2>
@@ -2827,25 +2923,23 @@ havn<span class="w"> </span>connectors<span class="w"> </span>sync<span class="w
 havn<span class="w"> </span>connectors<span class="w"> </span>regenerate<span class="w"> </span>prod_postgres<span class="w">   </span><span class="c1"># write the ingest script again</span>
 havn<span class="w"> </span>connectors<span class="w"> </span>remove<span class="w"> </span>prod_postgres<span class="w">       </span><span class="c1"># delete the script, the connection and the stream</span>
 </code></pre></div>
-<p><code>regenerate</code> reads the parameters from <code>project.yml</code>, asks the source for its tables again and loads all of them into <code>landing</code>. If you chose certain tables or another schema at setup, correct the script afterwards.</p>
+<p><code>regenerate</code> reads the parameters from <code>project.yml</code> and keeps the tables and the schema of the script that is there. Anything else you changed in the script by hand is lost. Run it once for each connection made before 0.8.6: scripts written since then keep passwords out of the run log and do not lose rows when a load fails halfway.</p>
 <h2 id="loading-only-new-rows">Loading Only New Rows<a class="headerlink" href="#loading-only-new-rows" title="Permanent link">&para;</a></h2>
 <p>The database connectors take a <code>cdc_column</code>, such as <code>updated_at</code>. The script then fetches only the rows with a higher value than last time. See <a href="../cdc/">Change Data Capture</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connect<span class="w"> </span>postgres<span class="w"> </span>--name<span class="w"> </span>crm<span class="w"> </span>--host<span class="w"> </span>db.example.com<span class="w"> </span>--database<span class="w"> </span>crm<span class="w"> </span>--user<span class="w"> </span>ro<span class="w"> </span>--password<span class="w"> </span>secret<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--tables<span class="w"> </span>customers,orders<span class="w"> </span>--set<span class="w"> </span><span class="nv">cdc_column</span><span class="o">=</span>updated_at
 </code></pre></div>
 <h2 id="webhook-connector">Webhook Connector<a class="headerlink" href="#webhook-connector" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connect<span class="w"> </span>webhook<span class="w"> </span>--name<span class="w"> </span>orders_webhook<span class="w"> </span>--set<span class="w"> </span><span class="nv">table_name</span><span class="o">=</span>orders
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connect<span class="w"> </span>webhook<span class="w"> </span>--name<span class="w"> </span>orders_webhook<span class="w"> </span>--set<span class="w"> </span><span class="nv">table_name</span><span class="o">=</span>orders<span class="w"> </span>--set<span class="w"> </span><span class="nv">secret</span><span class="o">=</span>change-me
 </code></pre></div>
 <p>Other services can now send JSON to the server. The last part of the address names the table, so it must be the same as <code>table_name</code>. A request without the shared secret is refused:</p>
-<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">HAVN_WEBHOOK_SECRET</span><span class="o">=</span>change-me<span class="w">      </span><span class="c1"># set where `havn serve` runs</span>
-
-curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/webhook/orders<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/webhook/orders<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-H<span class="w"> </span><span class="s2">"X-Havn-Webhook-Secret: change-me"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"order_id": 123, "amount": 99.99}'</span>
 </code></pre></div>
-<p>The data arrives in <code>landing.orders_inbox</code> with the columns <code>id</code>, <code>received_at</code> and <code>payload</code> (JSON). The connector's ingest script moves it on to <code>landing.orders</code>.</p>
-<p><code>HAVN_WEBHOOK_SECRET_ORDERS</code> sets a secret for this webhook only. <code>HAVN_WEBHOOK_OPEN=true</code> turns the check off, for development on your own machine. One request can hold up to 5 MB.</p>
+<p>The data arrives in <code>landing.orders_inbox</code> with the columns <code>id</code>, <code>received_at</code> and <code>payload</code> (JSON). The connector's ingest script moves it on to <code>landing.orders</code>, with a column for each field. An object becomes one row, a list of objects one row each. Lists and objects inside a field stay JSON. A field nobody sent before gets a new column.</p>
+<p>Without a secret on the connector, set <code>HAVN_WEBHOOK_SECRET</code> where <code>havn serve</code> runs, or <code>HAVN_WEBHOOK_SECRET_ORDERS</code> for this webhook only. <code>HAVN_WEBHOOK_OPEN=true</code> turns the check off, for development on your own machine. One request can hold up to 5 MB.</p>
 <p>For many small events there is a second endpoint that collects them in batches; see <a href="../streaming/#webhooks">Streaming Ingestion</a>.</p>
 <h2 id="warehouse-connectors">Warehouse Connectors<a class="headerlink" href="#warehouse-connectors" title="Permanent link">&para;</a></h2>
 <p>Some need an extra Python package:</p>
@@ -2936,6 +3030,11 @@ havn<span class="w"> </span>connect<span class="w"> </span>databricks<span class
 <td><code>POST /api/connectors/regenerate/{connection_name}</code></td>
 <td>execute</td>
 <td>Write the script again</td>
+</tr>
+<tr>
+<td><code>PUT /api/connectors/{connection_name}</code></td>
+<td>execute</td>
+<td>Change settings or the schedule</td>
 </tr>
 <tr>
 <td><code>DELETE /api/connectors/{connection_name}</code></td>

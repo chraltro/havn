@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -1375,6 +1403,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#before-a-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before a build
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#file-format" class="md-nav__link">
@@ -2486,6 +2525,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#before-a-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Before a build
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#file-format" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2646,9 +2696,25 @@ havn<span class="w"> </span><span class="nb">test</span><span class="w"> </span>
 havn<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-v<span class="w">                   </span><span class="c1"># show the rows that differ</span>
 havn<span class="w"> </span>check<span class="w">                     </span><span class="c1"># validation + assertions + contracts + unit tests</span>
 </code></pre></div>
+<h2 id="before-a-build">Before a build<a class="headerlink" href="#before-a-build" title="Permanent link">&para;</a></h2>
+<p>The unit tests of a model run before the model is built: in a job, a stream,
+<code>havn transform</code> and every Run button. If one fails, the model is not built,
+and neither is anything that reads from it. Their tables stay as they were
+and the run is reported as failed, with the name of the test. The build of a
+change under Ship fails too.</p>
+<p>To build anyway, untick "Run unit tests first" on a job (<code>unit_tests: false</code>
+in its file), set <code>unit_tests: false</code> on a stream, or pass <code>--no-unit-tests</code> to
+<code>havn transform</code>. To turn it off everywhere:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># project.yml</span>
+<span class="nt">quality</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">unit_tests_before_build</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+</code></pre></div>
 <h2 id="file-format">File format<a class="headerlink" href="#file-format" title="Permanent link">&para;</a></h2>
 <p>Unit tests live in <code>tests/unit/*.yml</code> (or <code>.yaml</code>) inside your project.
-<code>havn init</code> scaffolds one worked example there.</p>
+<code>havn init</code> scaffolds one worked example there. <code>havn test --example</code> prints one,
+and <code>havn test --example --model silver.customers</code> prints one with the tables and
+columns of that model, to fill in. In the page it is under <strong>New &gt; Unit Test</strong>, and in
+<strong>Checks</strong> beside the model.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># tests/unit/customers.yml</span>
 <span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">silver.customers</span>
 
@@ -2704,11 +2770,15 @@ havn<span class="w"> </span>check<span class="w">                     </span><sp
 </tr>
 <tr>
 <td><code>expect.rows</code></td>
-<td>The rows the model must produce.</td>
+<td>The rows the model must produce, with the columns the test is about. The others are not compared.</td>
 </tr>
 <tr>
 <td><code>expect.columns</code></td>
 <td>Required only when <code>expect.rows</code> uses the list form.</td>
+</tr>
+<tr>
+<td><code>expect.all_columns</code></td>
+<td><code>true</code> makes the test fail on a column it does not name. Default <code>false</code>.</td>
 </tr>
 <tr>
 <td><code>expect.ordered</code></td>
@@ -2774,7 +2844,8 @@ do: two identical output rows need two identical expected rows. Set
 <code>ordered: true</code> to compare positionally, which is what you want for a model
 whose <code>ORDER BY</code> is part of its contract.</p>
 <p>A failure reports three things: rows that were expected but not produced,
-rows that were produced but not expected, and column-set mismatches.</p>
+rows that were produced but not expected, and expected columns the model does not
+have.</p>
 <h2 id="warehouse-free-on-purpose">Warehouse-free, on purpose<a class="headerlink" href="#warehouse-free-on-purpose" title="Permanent link">&para;</a></h2>
 <p>If a model reads an upstream that has no <code>given</code> entry, the test is an
 <strong>error</strong>, not a silent read of the real table:</p>
@@ -2822,7 +2893,9 @@ curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </spa
 <span class="w">     </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
 <span class="w">     </span>-d<span class="w"> </span><span class="s1">'{"model": "silver.customers"}'</span>
 </code></pre></div>
-<p>The web UI has the same thing under <strong>Observe &gt; Unit Tests</strong>, and AI agents
+<p>The web UI has the same thing under <strong>Observe &gt; Unit Tests</strong>. It shows how each
+test went last, whether it ran there, in a terminal or before a build, until the
+test or its model is changed. AI agents
 can call the <code>run_unit_tests</code> MCP tool.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>

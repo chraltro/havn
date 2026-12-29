@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2074,6 +2102,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#undoing-a-merge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Undoing a merge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#can-merge-check" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2741,6 +2780,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#undoing-a-merge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Undoing a merge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#can-merge-check" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2833,12 +2883,12 @@
 
 <h1 id="pull-requests">Pull Requests<a class="headerlink" href="#pull-requests" title="Permanent link">&para;</a></h1>
 <p>havn has its own pull requests, for reviewing a change to the models together with the data it produces. A PR is a JSON file in <code>.havn/prs/</code>, committed to git next to your SQL, so the review history travels with the repository and needs no hosted service.</p>
-<p>havn can <strong>build</strong> the PR: it copies your warehouse, runs the branch's models on the copy, and compares every table with the original. Reviewers then see which rows change, as well as which lines of SQL.</p>
+<p>havn can <strong>build</strong> the PR: it copies your warehouse, runs the branch's models on the copy, and compares every table, and every view that is a model, with the original. Reviewers then see which rows change, as well as which lines of SQL.</p>
 <p>If your team reviews on GitHub, <code>havn ci generate</code> puts the same kind of data diff on GitHub pull requests instead; see <a href="../branches/">Branches</a>.</p>
 <h2 id="concepts">Concepts<a class="headerlink" href="#concepts" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>PR files</strong>: <code>.havn/prs/&lt;id&gt;.json</code> stores the PR state (title, branches, comments, approvals). It is committed to git and shared by pushing the branch.</li>
-<li><strong>Build results</strong>: <code>_havn.pr_builds</code> in the warehouse stores the outcome of each build. It stays on the machine that built.</li>
+<li><strong>PR files</strong>: <code>.havn/prs/&lt;id&gt;.json</code> stores the PR state (title, branches, comments, approvals). The merge commits it to the base branch, and pushing the branch shares it.</li>
+<li><strong>Build results</strong>: <code>_havn.pr_builds</code> in the warehouse stores the outcome of each build. It stays on the machine that built, with up to 20 changed rows for each table.</li>
 <li><strong>AI review</strong>: the review prompt goes to your own agent (Claude Code, Codex or Gemini) in the agent sidebar. The server needs no API key for it.</li>
 </ul>
 <h2 id="creating-a-pr">Creating a PR<a class="headerlink" href="#creating-a-pr" title="Permanent link">&para;</a></h2>
@@ -2876,12 +2926,12 @@
 </tr>
 <tr>
 <td><code>--base</code></td>
-<td><code>"main"</code></td>
+<td><code>main</code>, or <code>master</code></td>
 <td>Branch to merge into</td>
 </tr>
 <tr>
 <td><code>--author, -a</code></td>
-<td><code>"local"</code></td>
+<td>your name in Git</td>
 <td>Author name</td>
 </tr>
 <tr>
@@ -2891,9 +2941,9 @@
 </tr>
 </tbody>
 </table>
-<p>After creation, commit and push <code>.havn/prs/&lt;id&gt;.json</code> to share the PR with teammates.</p>
+<p>The record is committed with the merge. To share the PR before that with teammates who have a copy of their own, commit and push <code>.havn/prs/&lt;id&gt;.json</code>.</p>
 <h3 id="via-web-ui">Via Web UI<a class="headerlink" href="#via-web-ui" title="Permanent link">&para;</a></h3>
-<p>Open the <strong>Git</strong> tab (under <strong>Build</strong>), choose <strong>Reviews</strong> and click <strong>+ New PR</strong>.</p>
+<p>Click <strong>New pull request</strong> on the <strong>Ship</strong> page, or <strong>+ New pull request</strong> under <strong>Build &gt; Git &gt; Reviews</strong>. The branch you are on and the default branch are filled in, and the author is whoever is signed in. The list under <strong>Reviews</strong> opens each PR on the <strong>Ship</strong> page, which is where it is read, commented, approved and merged.</p>
 <h2 id="building-a-pr">Building a PR<a class="headerlink" href="#building-a-pr" title="Permanent link">&para;</a></h2>
 <p>Building runs the PR branch's SQL models in an isolated environment and diffs every table against main.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>pr<span class="w"> </span>build<span class="w"> </span>&lt;pr-id&gt;
@@ -2903,7 +2953,7 @@
 <li>A git worktree is created at <code>.havn/pr-build/&lt;pr-id&gt;/</code> pinned to the PR branch's commit.</li>
 <li>The main warehouse is cloned into the worktree so landing tables (raw data) are available.</li>
 <li><code>havn transform</code> runs inside the worktree using the PR branch's SQL.</li>
-<li>Every table in the warehouse is compared: row counts, added rows, removed rows, schema changes.</li>
+<li>Every table in the warehouse is compared: row counts, added rows, removed rows, changed rows, schema changes. A changed row is found by the model's key (<code>@grain</code>, <code>unique_key</code> or <code>@assert unique(...)</code>). Without one it counts as one removed and one added.</li>
 <li>Results are stored in <code>_havn.pr_builds</code> and the worktree is removed.</li>
 </ol>
 <p>Sample output:</p>
@@ -2911,12 +2961,13 @@
 success -- 3420ms
 
 Data diff:
-  modified   gold.revenue_summary: 1234 -&gt; 1289 (+55)
+  modified   gold.revenue_summary: 1234 -&gt; 1289 (+55), 55 added, 12 changed in revenue
   unchanged  silver.orders
   added      gold.revenue_by_region: 0 -&gt; 142
 </code></pre></div>
 <p>The worktree directory (<code>.havn/pr-build/</code>) is gitignored. It is always cleaned up after the build, even on failure.</p>
 <h2 id="reviewing-a-pr">Reviewing a PR<a class="headerlink" href="#reviewing-a-pr" title="Permanent link">&para;</a></h2>
+<p>The <strong>Ship</strong> page shows the models a change touches, how the data moves, and every changed line, side by side or in one column. Click a line number to comment on that line. <strong>Show the rows</strong> under a table shows the first of the rows that changed, each value beside what it was before. The rows are left out for anybody whom masks or row policies apply to. A comment made before the branch got new commits is shown at the top of its file, as one about an earlier version.</p>
 <h3 id="listing-and-showing">Listing and Showing<a class="headerlink" href="#listing-and-showing" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>pr<span class="w">                         </span><span class="c1"># List all PRs</span>
 havn<span class="w"> </span>pr<span class="w"> </span>--status<span class="w"> </span>open<span class="w">           </span><span class="c1"># Filter by status (open / merged / closed)</span>
@@ -2938,28 +2989,32 @@ havn<span class="w"> </span>pr<span class="w"> </span>review<span class="w"> </s
 <span class="c1"># Pipe directly to your agent</span>
 havn<span class="w"> </span>pr<span class="w"> </span>review<span class="w"> </span>&lt;pr-id&gt;<span class="w"> </span>--ai<span class="w"> </span><span class="p">|</span><span class="w"> </span>claude
 </code></pre></div>
-<p>In the web UI, click the <strong>AI Review</strong> button on any PR. The prompt goes to the agent in the sidebar, and its answer stays there. Copy what you want to keep into a comment.</p>
+<p>In the web UI, click <strong>AI review</strong> on the Ship page. The prompt goes to the agent in the sidebar. When it has answered, <strong>Post as comments on the pull request</strong> keeps the answer there, each remark at the line it is about. Nothing is kept before you press it, since everybody who can see the PR can read its comments.</p>
+<p>The prompt has the changed lines of the code. Lines of data files, such as seeds, are left out, and so are the rows of the tables and files the person who asks may not open.</p>
 <h3 id="file-diff">File Diff<a class="headerlink" href="#file-diff" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>pr<span class="w"> </span>diff<span class="w"> </span>&lt;pr-id&gt;
 </code></pre></div>
-<p>Shows the list of files changed between the PR branch and its base branch.</p>
+<p>Shows the list of files changed between the PR branch and its base branch. <code>--lines</code> shows what changes in them.</p>
 <h2 id="merging-a-pr">Merging a PR<a class="headerlink" href="#merging-a-pr" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>pr<span class="w"> </span>merge<span class="w"> </span>&lt;pr-id&gt;<span class="w"> </span>--user<span class="w"> </span>alice
 </code></pre></div>
 <p>Preconditions checked before merge:</p>
 <ol>
 <li>PR status is <code>open</code>.</li>
-<li>Unless the PR was created with <code>--no-approval</code>, someone other than the author has approved the latest commit. A new commit on the branch makes earlier approvals stale.</li>
+<li>Unless the PR was created with <code>--no-approval</code>, someone other than the author has approved the latest commit. New code on the branch makes earlier approvals stale; committing the PR file does not.</li>
 <li>No reviewer has an outstanding change request.</li>
 <li><code>git merge-tree</code> reports no conflicts (virtual merge, does not touch the working tree).</li>
-<li>The working tree must be clean.</li>
+<li>The working tree must be clean. PR files that are not committed yet are fine.</li>
 </ol>
 <p>If all checks pass:</p>
 <ul>
 <li>A pre-merge version snapshot is created (see <a href="../versioning/">Versioning</a>) for rollback.</li>
 <li><code>git merge</code> runs and produces a merge commit.</li>
-<li>The PR status is set to <code>merged</code>.</li>
+<li>The PR status is set to <code>merged</code>, and its record is committed after the merge.</li>
 </ul>
+<h3 id="undoing-a-merge">Undoing a merge<a class="headerlink" href="#undoing-a-merge" title="Permanent link">&para;</a></h3>
+<p><strong>Undo merge</strong> on the Ship page, or <code>havn pr undo &lt;pr-id&gt;</code>, takes the change out of the base branch again with a commit that reverts the merge. What was committed after it stays. If the same lines have changed since, nothing is done and you are told which files. Like the merge, it changes the code and not the tables, so deploy or build afterwards.</p>
+<p>Any other commit can be undone the same way under <strong>Build &gt; Git &gt; History</strong>, where each commit opens with its lines.</p>
 <h3 id="can-merge-check">Can-Merge Check<a class="headerlink" href="#can-merge-check" title="Permanent link">&para;</a></h3>
 <p>havn uses <code>git merge-tree</code> to test mergeability without modifying any files. It uses the 2-arg form on git &gt;= 2.38 and falls back to the 3-arg form on older versions. The working tree is never modified.</p>
 <h2 id="closing-a-pr">Closing a PR<a class="headerlink" href="#closing-a-pr" title="Permanent link">&para;</a></h2>
@@ -2974,13 +3029,13 @@ havn<span class="w"> </span>pr<span class="w"> </span>review<span class="w"> </s
 <li>Latest build result (row counts, modified tables)</li>
 <li>Comment thread</li>
 </ul>
-<p>Click a PR row to expand the comment thread, build diff, and action buttons (Approve, Request changes, Build, AI Review, Merge, Close).</p>
-<p>If the project is not yet a git repository, both the <strong>Status</strong> and <strong>Reviews</strong> sub-tabs show an <strong>Initialize git</strong> button.</p>
+<p>Click a PR to open it on the <strong>Ship</strong> page.</p>
+<p>If the project is not yet a git repository, both the <strong>Status</strong> and <strong>Reviews</strong> sub-tabs show an <strong>Initialize git</strong> button. It makes the repository and a first commit, without passwords, warehouses, the <code>data/</code> folder and files over 2 MB. <code>havn init</code> does the same for a new project.</p>
 <p><strong>Ship</strong> is the page to merge from. For the selected change it draws the changed models and everything downstream of them, shows the build and which tables' data differ, and lists what merging still needs. If the project defines metrics, the build also shows how each affected metric moves. After a merge, <strong>Deploy</strong> builds the base branch in an environment; see <a href="../environments/#deploying-to-an-environment">Environments</a>.</p>
 <h2 id="storage-layout">Storage Layout<a class="headerlink" href="#storage-layout" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>.havn/
   prs/
-    &lt;pr-id&gt;.json    # PR state (commit this to share)
+    &lt;pr-id&gt;.json    # PR state (committed by the merge)
   pr-build/         # temporary worktrees (gitignored)
 </code></pre></div>
 <h2 id="full-cli-reference">Full CLI Reference<a class="headerlink" href="#full-cli-reference" title="Permanent link">&para;</a></h2>

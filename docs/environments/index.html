@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -2068,10 +2096,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#in-memory-testing" class="md-nav__link">
+  <a href="#a-warehouse-for-tests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        In-Memory Testing
+        A warehouse for tests
       
     </span>
   </a>
@@ -2819,10 +2847,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#in-memory-testing" class="md-nav__link">
+  <a href="#a-warehouse-for-tests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        In-Memory Testing
+        A warehouse for tests
       
     </span>
   </a>
@@ -2907,7 +2935,7 @@
 <span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod_warehouse.duckdb</span>
 <span class="w">  </span><span class="nt">test</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">database</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="s">":memory:"</span><span class="w">             </span><span class="c1"># In-memory database for tests</span>
+<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test_warehouse.duckdb</span>
 </code></pre></div>
 <p>Each environment can override <code>database.path</code> and <code>connections</code>. The active environment is resolved in this order:</p>
 <ol>
@@ -3143,12 +3171,12 @@ havn<span class="w"> </span>serve<span class="w"> </span>--env<span class="w"> <
 <p>Production:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>run<span class="w"> </span>daily-etl<span class="w"> </span>--env<span class="w"> </span>prod
 </code></pre></div>
-<h3 id="in-memory-testing">In-Memory Testing<a class="headerlink" href="#in-memory-testing" title="Permanent link">&para;</a></h3>
-<p>Use <code>:memory:</code> for fast, disposable test databases:</p>
+<h3 id="a-warehouse-for-tests">A warehouse for tests<a class="headerlink" href="#a-warehouse-for-tests" title="Permanent link">&para;</a></h3>
+<p>Give tests a file of their own, and delete it when you want to start over. <code>:memory:</code> is refused: each command opens the warehouse for itself, so a database in memory would be empty every time.</p>
 <div class="highlight"><pre><span></span><code><span class="nt">environments</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">test</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">database</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="s">":memory:"</span>
+<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test_warehouse.duckdb</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform<span class="w"> </span>--env<span class="w"> </span><span class="nb">test</span>
 havn<span class="w"> </span>check<span class="w"> </span>--env<span class="w"> </span><span class="nb">test</span>

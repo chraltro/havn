@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -1122,6 +1150,28 @@
     <span class="md-ellipsis">
       
         Missed fires and restarts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runs-that-did-not-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runs that did not start
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-watcher-outside-of-the-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A watcher outside of the server
       
     </span>
   </a>
@@ -2880,6 +2930,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runs-that-did-not-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runs that did not start
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-watcher-outside-of-the-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A watcher outside of the server
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#time-zones" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3066,7 +3138,7 @@
 
 
 <h1 id="scheduler">Scheduler<a class="headerlink" href="#scheduler" title="Permanent link">&para;</a></h1>
-<p>The scheduler runs <a href="../orchestration-jobs/">jobs</a>, streams and dashboard reports at set times. The file watcher builds models when you save them. Both are off until you start them: <code>havn schedule</code> and <code>havn watch</code> run them on their own, and <code>havn serve --schedule --watch</code> runs them inside the web server.</p>
+<p>The scheduler runs <a href="../orchestration-jobs/">jobs</a>, streams and dashboard reports at set times. The file watcher builds models when you save them. Both are off until you start them: <code>havn schedule start</code> and <code>havn watch</code> run them on their own, and <code>havn serve --schedule --watch</code> runs them inside the web server.</p>
 <h2 id="cron-scheduling">Cron Scheduling<a class="headerlink" href="#cron-scheduling" title="Permanent link">&para;</a></h2>
 <h3 id="defining-schedules">Defining Schedules<a class="headerlink" href="#defining-schedules" title="Permanent link">&para;</a></h3>
 <p>A job in <code>orchestration/*.yml</code> takes <code>schedules:</code>, a list of cron expressions or intervals such as <code>every 2h</code>:</p>
@@ -3172,19 +3244,14 @@ An entry that fails, or a kind havn does not know, marks the run as failed.</p>
 </code></pre></div>
 <h2 id="starting-the-scheduler">Starting the Scheduler<a class="headerlink" href="#starting-the-scheduler" title="Permanent link">&para;</a></h2>
 <h3 id="cli">CLI<a class="headerlink" href="#cli" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>schedule
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>schedule<span class="w">          </span><span class="c1"># look: nothing is started</span>
+havn<span class="w"> </span>schedule<span class="w"> </span>start<span class="w">    </span><span class="c1"># run the scheduler in this terminal</span>
 </code></pre></div>
-<p>This checks the scheduler settings, shows every scheduled stream and job with its next run, and starts the scheduler:</p>
-<div class="highlight"><pre><span></span><code>                         Scheduled Streams
-  Stream       Schedule    Next run                      Overlap  Description
-  daily-etl    0 6 * * *   2026-11-28 06:00 local        skip     Daily ETL pipeline
-  weekly-rep…  0 9 * * 1   2026-11-30 09:00 Europe/Oslo  skip     Weekly summary export
-
-Starting scheduler... (at most 1 run at a time; Ctrl+C to stop)
-</code></pre></div>
+<p><code>havn schedule</code> shows everything that starts by itself, with its next and last run, and says whether a scheduler is running. <code>havn schedule start</code> checks the scheduler settings, shows the same list, and starts the scheduler. While a <code>havn serve</code> has the project open it refuses, since the scheduler then belongs in the server: <code>havn serve --schedule</code>.</p>
+<p>A systemd service or a container whose command is <code>havn schedule</code> still starts the scheduler, and logs that the command should be changed to <code>havn schedule start</code>.</p>
 <p>The next run is shown in the schedule's own time zone (<code>local</code> is the server's local time). The scheduler runs as a foreground process. Press Ctrl+C to stop it (see <a href="#stopping">Stopping</a>).</p>
 <p>Scheduled runs build the active environment's warehouse (<code>havn env use</code>), or the one <code>--env</code> names, chosen exactly as <code>havn stream --env</code> chooses it:</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>schedule<span class="w"> </span>--env<span class="w"> </span>prod
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>schedule<span class="w"> </span>start<span class="w"> </span>--env<span class="w"> </span>prod
 havn<span class="w"> </span>schedule<span class="w"> </span>--env<span class="w"> </span>prod<span class="w"> </span>--history
 </code></pre></div>
 <h3 id="with-the-web-server">With the Web Server<a class="headerlink" href="#with-the-web-server" title="Permanent link">&para;</a></h3>
@@ -3192,14 +3259,14 @@ havn<span class="w"> </span>schedule<span class="w"> </span>--env<span class="w"
 </code></pre></div>
 <p>runs the same scheduler inside the server process. It resolves the warehouse the way the server does: the server's <code>--env</code>, the environment switched to in the web UI, and (without <code>--auth</code>, when <code>branches.enabled</code>) the checked-out branch's warehouse. So with <code>havn serve --env prod --schedule</code>, scheduled runs build the same warehouse the UI shows. The scheduler re-resolves on every tick, so switching the environment in the UI moves scheduled runs with it.</p>
 <h3 id="one-scheduler-per-warehouse">One scheduler per warehouse<a class="headerlink" href="#one-scheduler-per-warehouse" title="Permanent link">&para;</a></h3>
-<p>Only one scheduler may run against a warehouse. A second one, whether <code>havn schedule</code> while <code>havn serve --schedule</code> is running, two <code>havn schedule</code> processes, or two schedulers in one process, refuses to start:</p>
+<p>Only one scheduler may run against a warehouse. A second one, whether <code>havn schedule start</code> while <code>havn serve --schedule</code> is running, two <code>havn schedule start</code> processes, or two schedulers in one process, refuses to start:</p>
 <div class="highlight"><pre><span></span><code>Another scheduler is already running on warehouse.duckdb: process 12345 (havn schedule),
 started 2026-11-28T06:00:01+01:00. Only one scheduler may run per warehouse; stop the
 other one first (lock file: .havn/scheduler/warehouse-1a2b3c4d5e6f.lock).
 </code></pre></div>
-<p>The scheduler holds an operating-system lock on a file under <code>.havn/scheduler/</code> for as long as it runs (<code>msvcrt</code> on Windows, <code>flock</code> elsewhere). The operating system drops it when the process ends, also after a crash or <code>kill -9</code>, so a leftover lock file never blocks the next start. The lock is per warehouse: <code>havn schedule --env dev</code> and <code>havn schedule --env prod</code> can run side by side. Without it, two schedulers would both run every fire, and each one's startup would mark the other's running fires <code>interrupted</code>.</p>
+<p>The scheduler holds an operating-system lock on a file under <code>.havn/scheduler/</code> for as long as it runs (<code>msvcrt</code> on Windows, <code>flock</code> elsewhere). The operating system drops it when the process ends, also after a crash or <code>kill -9</code>, so a leftover lock file never blocks the next start. The lock is per warehouse: <code>havn schedule start --env dev</code> and <code>havn schedule start --env prod</code> can run side by side. Without it, two schedulers would both run every fire, and each one's startup would mark the other's running fires <code>interrupted</code>.</p>
 <h3 id="settings-are-checked-before-anything-runs">Settings are checked before anything runs<a class="headerlink" href="#settings-are-checked-before-anything-runs" title="Permanent link">&para;</a></h3>
-<p>An unknown time zone name, an <code>overlap</code> other than <code>skip</code> or <code>queue</code>, or a <code>max_concurrent</code> below 1 stops <code>havn schedule</code> and <code>havn serve --schedule</code> with a message naming the setting, and <code>havn validate</code> reports the same errors. A misspelt time zone never falls back to local time.</p>
+<p>An unknown time zone name, an <code>overlap</code> other than <code>skip</code> or <code>queue</code>, or a <code>max_concurrent</code> below 1 stops <code>havn schedule start</code> and <code>havn serve --schedule</code> with a message naming the setting, and <code>havn validate</code> reports the same errors. A misspelt time zone never falls back to local time.</p>
 <h2 id="how-it-works">How It Works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
 <p>The scheduler is a dispatch loop and a pool of worker threads:</p>
 <ol>
@@ -3247,7 +3314,7 @@ other one first (lock file: .havn/scheduler/warehouse-1a2b3c4d5e6f.lock).
 <li>Starting a UI run while a scheduled run is in progress (or about to start) is refused straight away: the UI says a scheduled run is in progress and names it, and the blocking endpoints answer 409.</li>
 <li>Scheduled runs share the gate with each other, so <code>max_concurrent</code> above 1 still lets them overlap as described above.</li>
 <li>The file watcher (<code>havn serve --watch</code>) takes the gate like a UI run; see <a href="#file-watcher">File Watcher</a>.</li>
-<li>Cancelling a UI run frees the gate only when nothing of it is still writing: a running script is stopped, a model being built finishes, and only then does the run end.</li>
+<li>Cancelling a UI run frees the gate only when nothing of it is still writing: a running script and a model being built are both broken off, and only then does the run end.</li>
 </ul>
 <p><code>havn stream</code> and <code>havn jobs run</code> in a terminal are separate processes; DuckDB's file lock keeps them out of a warehouse a server has open.</p>
 <h3 id="missed-fires-and-restarts">Missed fires and restarts<a class="headerlink" href="#missed-fires-and-restarts" title="Permanent link">&para;</a></h3>
@@ -3262,6 +3329,12 @@ other one first (lock file: .havn/scheduler/warehouse-1a2b3c4d5e6f.lock).
 <p>The same applies when the process was suspended (a laptop asleep): if several fires of one schedule passed between two ticks, the newest runs and the older ones are recorded as <code>missed</code>.</p>
 <p>Runs that were queued or running when an earlier scheduler process ended are marked <code>interrupted</code> on the next start.</p>
 <p>Interval schedules on jobs (<code>every 2h</code>) count from the job's last run in <code>_havn.job_runs</code>, so an overdue interval job runs on the first tick after a restart whatever <code>catchup</code> says.</p>
+<h3 id="runs-that-did-not-start">Runs that did not start<a class="headerlink" href="#runs-that-did-not-start" title="Permanent link">&para;</a></h3>
+<p>A run that fails sends an alert. One that never started is told about too, when it has not started 15 minutes after its time: the server was down, the run before it had not ended, it still waits for another one, or it was cut off when the server stopped. The scheduler looks once a minute, and first of all when it starts again. Each stop is told once, and not when a later run has started in the meantime, by the clock or by hand. A problem that keeps the scheduler from starting something, such as a schedule it cannot read, is told in the same way.</p>
+<p><code>alerts.not_started_minutes</code> sets the time, and <code>0</code> turns it off. The message goes to the channels of the job, or to those under <a href="../configuration/#alerts"><code>alerts</code></a>.</p>
+<h3 id="a-watcher-outside-of-the-server">A watcher outside of the server<a class="headerlink" href="#a-watcher-outside-of-the-server" title="Permanent link">&para;</a></h3>
+<p>A server that is down cannot tell anybody. Give <code>alerts.heartbeat_url</code> the address of a watcher that expects to be called (Healthchecks, Better Stack, Uptime Kuma, Cronitor), here or in <strong>Settings &gt; Alerts</strong>. havn calls it every 5 minutes (<code>alerts.heartbeat_minutes</code>) while all is well: <code>havn serve</code> as long as the warehouse answers and, with <code>--schedule</code>, the scheduler runs; <code>havn schedule</code> as long as the scheduler runs. When the calls stop, the watcher tells you.</p>
+<p>Only public addresses are called. For a watcher in your own network, set <code>alerts.heartbeat_internal: true</code>. An address that machines in a cloud ask for their own keys (169.254.0.0/16) is never called, and a redirect is not followed.</p>
 <h3 id="time-zones">Time zones<a class="headerlink" href="#time-zones" title="Permanent link">&para;</a></h3>
 <p>Cron expressions are evaluated in the server's local time unless <code>timezone</code> is set, on <code>scheduler:</code> for the whole project or on a stream or job. Docker images usually run in UTC, so <code>timezone: Europe/Oslo</code> is the way to get 06:00 Oslo time there. Names are IANA zone names (<code>Europe/Oslo</code>, <code>America/New_York</code>, <code>UTC</code>); <code>local</code> on a stream or job means the server's local time even when the project has a default zone. havn depends on the <code>tzdata</code> package so that zone names work on Windows and in slim containers too.</p>
 <p>Daylight saving time changes have two awkward cases, handled like this:</p>
@@ -3271,11 +3344,11 @@ other one first (lock file: .havn/scheduler/warehouse-1a2b3c4d5e6f.lock).
 </ul>
 <p>These rules apply to configured zones and to server local time alike.</p>
 <h3 id="stopping">Stopping<a class="headerlink" href="#stopping" title="Permanent link">&para;</a></h3>
-<p>Stopping the scheduler (Ctrl+C on <code>havn schedule</code>, or shutting down <code>havn serve --schedule</code>):</p>
+<p>Stopping the scheduler (Ctrl+C on <code>havn schedule start</code>, or shutting down <code>havn serve --schedule</code>):</p>
 <ol>
 <li>No new runs are dispatched.</li>
 <li>Runs that were queued but had not started are recorded as <code>cancelled</code>.</li>
-<li>Runs in progress get up to 30 seconds to finish. Press Ctrl+C again to quit at once.</li>
+<li>Runs in progress get up to 30 seconds to finish. Then they are stopped, and recorded as <code>cancelled</code>. Press Ctrl+C again to quit at once.</li>
 <li>A run still going after that ends with the process: the worker threads never keep the process alive. Its history row stays <code>running</code> and becomes <code>interrupted</code> when the scheduler next starts; DuckDB rolls back the transaction it was in.</li>
 </ol>
 <h2 id="schedule-history">Schedule History<a class="headerlink" href="#schedule-history" title="Permanent link">&para;</a></h2>
@@ -3361,7 +3434,7 @@ Watcher: Transform completed
 </code></pre></div>
 <h2 id="scheduler-status">Scheduler Status<a class="headerlink" href="#scheduler-status" title="Permanent link">&para;</a></h2>
 <h3 id="via-api">Via API<a class="headerlink" href="#via-api" title="Permanent link">&para;</a></h3>
-<p><code>GET /api/scheduler</code> returns the scheduled streams with their time zone, overlap policy and next run. Scheduled jobs are in <code>GET /api/jobs</code>.</p>
+<p><code>GET /api/scheduler</code> returns the scheduled streams with their time zone, overlap policy and next run. Scheduled jobs are in <code>GET /api/jobs</code>. <code>GET /api/scheduler/starts</code> lists everything that starts by itself, also reports, the nightly backup and live models, and says whether a scheduler is running.</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"scheduled_streams"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">    </span><span class="p">{</span>
@@ -3379,7 +3452,7 @@ Watcher: Transform completed
 <span class="w">  </span><span class="p">]</span>
 <span class="p">}</span>
 </code></pre></div>
-<p><code>GET /api/scheduler/history?limit=50&amp;name=daily-etl&amp;status=failed</code> returns <code>{"history": [...]}</code>, newest first, with <code>scheduled_for</code>, <code>started_at</code> and <code>finished_at</code> as UTC timestamps, <code>lateness_ms</code>, <code>duration_ms</code>, <code>status</code>, <code>trigger</code> (<code>schedule</code> or <code>catchup</code>) and <code>error</code>. Both endpoints need read permission.</p>
+<p><code>GET /api/scheduler/history?limit=50&amp;name=daily-etl&amp;status=failed</code> returns <code>{"history": [...]}</code>, newest first, with <code>scheduled_for</code>, <code>started_at</code> and <code>finished_at</code> as UTC timestamps, <code>lateness_ms</code>, <code>duration_ms</code>, <code>status</code>, <code>trigger</code> (<code>schedule</code>, <code>catchup</code> or <code>after job</code>) and <code>error</code>. Both endpoints need read permission.</p>
 <h2 id="deployment-considerations">Deployment Considerations<a class="headerlink" href="#deployment-considerations" title="Permanent link">&para;</a></h2>
 <h3 id="running-as-a-service">Running as a Service<a class="headerlink" href="#running-as-a-service" title="Permanent link">&para;</a></h3>
 <p>On a server, let the system start havn and keep it running. With systemd on Linux:</p>
@@ -3397,7 +3470,7 @@ Watcher: Transform completed
 <span class="k">[Install]</span>
 <span class="na">WantedBy</span><span class="o">=</span><span class="s">multi-user.target</span>
 </code></pre></div>
-<p>Run one scheduler per warehouse: either <code>havn schedule</code> or <code>havn serve --schedule</code>, not both. A second one refuses to start (see <a href="#one-scheduler-per-warehouse">One scheduler per warehouse</a>).</p>
+<p>Run one scheduler per warehouse: either <code>havn schedule start</code> or <code>havn serve --schedule</code>, not both. A second one refuses to start (see <a href="#one-scheduler-per-warehouse">One scheduler per warehouse</a>).</p>
 <h3 id="monitoring">Monitoring<a class="headerlink" href="#monitoring" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>havn schedule --history --status failed</code> (or <code>missed</code>, <code>skipped_overlap</code>) shows what did not go to plan</li>

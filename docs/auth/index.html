@@ -603,6 +603,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../from-snowflake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Snowflake
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../upgrading/" class="md-nav__link">
         
   
@@ -1777,6 +1805,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Tokens">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tokens-for-programs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tokens for programs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#commands-and-a-running-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Commands and a running server
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2538,6 +2594,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Tokens">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tokens-for-programs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tokens for programs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#commands-and-a-running-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Commands and a running server
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2684,17 +2768,18 @@
 </tr>
 </tbody>
 </table>
-<p>An editor can run Python on the server, so give that role only to people you trust with the machine. <a href="../governance/">Governance</a> describes what is limited for editors who see masked or filtered data, and what is not.</p>
+<p>An editor can run Python on the server, so this role can read everything, masked or not. Give it only to people you trust with the machine. For anybody else there is one choice on an editor, <strong>Cannot run Python</strong>, under <strong>Settings &gt; Settings &gt; Users</strong> (<code>--no-python</code> for <code>havn users create</code>, the attribute <code>no_python</code>). Such a person builds models in SQL, runs jobs and makes dashboards, and masks and row policies hold for them everywhere. They cannot save or run scripts, notebooks and Python models, change <code>project.yml</code>, connect or import data, install packages, deploy, or read and write files with SQL. Steps of a job or a run that are scripts fail when they start it; a schedule runs them as before. <a href="../governance/">Governance</a> describes what is limited for editors who see masked or filtered data, and what is not.</p>
 <p>Two more things decide what somebody sees: <a href="../masking/">masking</a> hides the values of a column, and <a href="../governance/#row-policies">row policies</a> hide rows. A user with the attribute <code>simple_only</code> can only open the <a href="../simple-view/">simple view</a>.</p>
 <h2 id="users">Users<a class="headerlink" href="#users" title="Permanent link">&para;</a></h2>
-<p>Administrators manage users under <strong>Settings &gt; Settings</strong>, in the section <strong>Users</strong>. There you can add and delete users, change their role, and set their attributes, which row policies can read. To change a display name or a password, use the API.</p>
+<p>Administrators manage users under <strong>Settings &gt; Settings</strong>, in the section <strong>Users</strong>. There you can add and delete users, change their role, and set their attributes, which row policies can read. To change a display name or somebody else's password, use the API. Everybody can change their own password under <strong>Settings</strong>, in both views. In the engineer view a click on your name goes there.</p>
+<p>The only administrator cannot be deleted or given another role. Make somebody else an administrator first.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>users<span class="w"> </span>create<span class="w"> </span>analyst<span class="w"> </span><span class="s1">'a-long-passphrase'</span><span class="w"> </span>--role<span class="w"> </span>viewer
 havn<span class="w"> </span>users<span class="w"> </span>create<span class="w"> </span>kari<span class="w"> </span>--password-stdin<span class="w"> </span>-a<span class="w"> </span><span class="nv">simple_only</span><span class="o">=</span><span class="nb">true</span><span class="w"> </span>&lt;<span class="w"> </span>password.txt
 havn<span class="w"> </span>users<span class="w"> </span>list
 havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> </span>analyst
 </code></pre></div>
 <p>A password given as an argument ends up in the shell history; <code>--password-stdin</code> reads it from standard input instead. <code>-a</code> sets an attribute.</p>
-<p>These commands open the warehouse, so stop <code>havn serve</code> first.</p>
+<p><code>create</code> and <code>delete</code> open the warehouse, so stop <code>havn serve</code> first, or use <strong>Settings</strong>.</p>
 <table>
 <thead>
 <tr>
@@ -2709,7 +2794,7 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 </tr>
 <tr>
 <td><code>POST /api/users</code></td>
-<td>Add one: <code>username</code>, <code>password</code>, <code>role</code>, <code>display_name</code></td>
+<td>Add one: <code>username</code>, <code>password</code>, <code>role</code>, <code>display_name</code>, <code>simple_only</code>. Leave out <code>password</code> and one is made, in the answer to this one request</td>
 </tr>
 <tr>
 <td><code>PUT /api/users/{username}</code></td>
@@ -2735,7 +2820,36 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 
 curl<span class="w"> </span>http://localhost:3000/api/tables<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$HAVN_TOKEN</span><span class="s2">"</span>
 </code></pre></div>
-<p>A token works for 30 days. There are no separate tokens for programs: make a user for the program and sign in as that user. The commands that go through a running server, such as <code>havn query</code>, <code>havn tables</code>, <code>havn history</code>, <code>havn shell</code>, <code>havn metrics query</code>, <code>havn ask</code>, <code>havn live</code> and <code>havn mcp</code>, read the token from the environment variable <code>HAVN_TOKEN</code>.</p>
+<p>A token from signing in works for 30 days.</p>
+<h3 id="tokens-for-programs">Tokens for programs<a class="headerlink" href="#tokens-for-programs" title="Permanent link">&para;</a></h3>
+<p>Under <strong>Settings &gt; Settings</strong>, in the section <strong>Tokens</strong>, everyone makes tokens for their own scripts, Excel files and commands on other machines. Give it a name, choose how long it works (at most a year) and type your password. The token is shown once; havn keeps only its hash.</p>
+<p>A program with your token works as you: the same role, masks and row policies. Withdraw a token in the same list and it is refused at once. A new password ends all of them, and so does deleting the user. For a program that should do less than you, make a user for it and sign in as that user to make the token.</p>
+<table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/auth/tokens</code></td>
+<td>Your tokens: name, when it was made, when it stops working</td>
+</tr>
+<tr>
+<td><code>POST /api/auth/tokens</code></td>
+<td>Make one: <code>name</code>, <code>days</code> (1 to 365, 90 if left out), <code>password</code>. The answer has the token</td>
+</tr>
+<tr>
+<td><code>DELETE /api/auth/tokens/{id}</code></td>
+<td>Withdraw one</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-and-a-running-server">Commands and a running server<a class="headerlink" href="#commands-and-a-running-server" title="Permanent link">&para;</a></h3>
+<p>While <code>havn serve</code> runs, it has the warehouse open, and no other process can open it. Commands that read, build, check and list therefore go through the server, and print the same as without it. See <a href="../cli-reference/#with-havn-serve-running">the CLI reference</a> for the ones that do not.</p>
+<p>The user of the operating system who started the server needs no token for this. The server makes a new key each time it starts and writes it to <code>.havn/serve.key</code>, which only that user can read. The key works from the same machine only, not through a proxy, and ends with the server. Such a command is logged as <code>command line</code> in the audit log, and like a command without a server it is held to no mask or role. That person could stop the server and open the file, so the key gives them nothing new.</p>
+<p>Everybody else sets <code>HAVN_TOKEN</code>. It works for the commands that ask a question: <code>havn query</code>, <code>havn tables</code>, <code>havn history</code>, <code>havn shell</code>, <code>havn api</code>, <code>havn metrics query</code>, <code>havn ask</code>, <code>havn live</code>, <code>havn reports</code>, <code>havn backup</code> and <code>havn mcp</code>. When <code>HAVN_TOKEN</code> is set, those use it rather than the key.</p>
 <p><code>GET /api/auth/me</code> tells who a token belongs to. <code>GET /api/auth/status</code> tells whether sign-in is on and whether the first user is missing. It needs no token.</p>
 <h2 id="protection-against-guessing">Protection Against Guessing<a class="headerlink" href="#protection-against-guessing" title="Permanent link">&para;</a></h2>
 <ul>
@@ -2768,8 +2882,9 @@ curl<span class="w"> </span>http://localhost:3000/api/tables<span class="w"> </s
 <li>changes to users, secrets, masking policies, row policies and what the language model may see</li>
 <li>connectors that are added or run</li>
 <li>shared dashboards, reports, questions to Ask, and change sets</li>
+<li>tokens made and withdrawn, and commands that write and went through the server</li>
 </ul>
-<p><code>GET /api/audit</code> returns it, newest first. <code>limit</code>, <code>user</code>, <code>action</code> and <code>resource</code> narrow it down. Only an administrator can read it. File edits are not recorded; use git for those. Nothing is ever deleted from the log.</p>
+<p><code>GET /api/audit</code> returns it, newest first. <code>limit</code>, <code>user</code>, <code>action</code> and <code>resource</code> narrow it down. <code>access=true</code> gives only what changed who may do or see something: users, masks, row rules, shared links, tokens and secrets. The same list is under Settings, Users, Access log. Users, masks and row rules changed on the command line are in it too. Only an administrator can read it. File edits are not recorded; use git for those. Nothing is ever deleted from the log.</p>
 <h2 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h2>
 <p>Passwords and keys for connections belong in <code>.env</code>, never in <code>project.yml</code>. Administrators manage them under <strong>Settings &gt; Settings</strong>, in the section <strong>Secrets (.env)</strong>, with <code>havn secrets</code>, or through <code>GET /api/secrets</code>, <code>POST /api/secrets</code> and <code>DELETE /api/secrets/{key}</code>. Values are shown masked. See <a href="../configuration/#secrets-env">Configuration</a>.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
