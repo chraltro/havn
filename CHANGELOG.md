@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.10] - 2026-12-29
+
 ### Added
 - The line of SQL a number comes from, such as `LENGTH(city)`, where the page says how the number came to be.
 
