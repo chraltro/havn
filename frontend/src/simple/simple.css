@@ -782,9 +782,10 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-tile { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: var(--sv-6); border: 1px solid var(--havn-border); border-radius: var(--havn-radius-lg); background: var(--sv-surface); }
 .sv-tile-bare { border-color: transparent; background: none; }
 .sv-tile-body { display: contents; }
-/* Lines of bars share out what a taller neighbour leaves under them. */
+/* Lines of bars share out what a taller neighbour leaves under them, and stay close enough to be read as one list. */
 .sv-grid-tiles .hv-bars { flex: 1 1 auto; display: flex; flex-direction: column; }
-.sv-grid-tiles .hv-bars ol { flex: 1 1 auto; display: grid; grid-auto-rows: minmax(auto, 1fr); max-height: 560px; }
+.sv-grid-tiles .hv-bars ol { flex: 1 1 auto; display: grid; grid-auto-rows: minmax(auto, 1fr); max-height: min(560px, calc(var(--hv-rows) * 64px * var(--hv-scale, 1))); }
+@container (min-width: 520px) { .sv-grid-tiles .hv-bars ol { max-height: min(560px, calc(var(--hv-rows) * 48px * var(--hv-scale, 1))); } }
 .sv-grid-tiles .hv-bars-two ol { grid-template-rows: auto; }
 .sv-grid-tiles .hv-bars li { align-content: center; }
 .sv-tile:has(.sv-tile-grown) { container-type: inline-size; }

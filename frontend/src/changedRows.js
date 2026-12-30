@@ -1,4 +1,6 @@
-const count = (n) => Number(n).toLocaleString("en-GB");
+import { $tag } from "./words";
+
+const count = (n) => Number(n).toLocaleString($tag());
 
 /** "salary_cost (1,174), name (3)": the columns that changed, and in how many rows. */
 export function sayChanged(columns, most = 4) {

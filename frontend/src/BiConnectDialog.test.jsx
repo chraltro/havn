@@ -118,7 +118,7 @@ describe("BiConnectDialog", () => {
     biConnection.mockResolvedValue({ ...ready, postgres: { enabled: false } });
     render(<BiConnectDialog tables={tables} onClose={() => {}} />);
     expect(await screen.findByRole("dialog", { name: "Koble til et BI-verktøy" })).toBeInTheDocument();
-    expect(screen.getByRole("note")).toHaveTextContent("En administrator slår dem på under Settings i ingeniørvisningen. Excel virker allerede.");
+    expect(screen.getByRole("note")).toHaveTextContent("En administrator slår dem på under Innstillinger (Settings) i ingeniørvisningen. Excel virker allerede.");
     expect(screen.getByRole("button", { name: "Kopier adressen" })).toBeInTheDocument();
   });
 });

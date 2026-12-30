@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import React, { useContext, useMemo } from "react";
 import { formatsOf } from "./charts/tableLook";
 import Kpi from "./charts/Kpi";
@@ -19,7 +20,7 @@ import { totalOf } from "./table/totals";
  */
 
 /** What each column is called for somebody who reads: the name it was given, else readable words. */
-export const headings = (columns, config) => displayNames(columns, config).map(plainName);
+export const headings = (columns, config) => displayNames(columns, config, $locale()).map(plainName);
 
 /** Widgets that show what they are given and have no query. */
 export const isStill = (widget) => ["text", "image", "divider", "filter"].includes(widget.widget_type);
@@ -65,12 +66,12 @@ function Result({ widget, data, onPick }) {
   // The project's own currency, for an amount that does not say another.
   const config = useMemo(() => ({ ...saved, ...(data.currency && !saved.currency && { currency: data.currency }), ...data.written, ...(data.written?.columnFormats && { columnFormats: formatsOf(saved.columnFormats, data.written.columnFormats) }) }), [saved, data.currency, data.written]);
   const rows = useMemo(() => withoutNulls(data.rows, config.nullHandling), [data.rows, config.nullHandling]);
-  if (type === "kpi") return <Kpi columns={data.columns} rows={data.rows} config={config} unit={data.tile?.unit} />;
+  if (type === "kpi") return <Kpi columns={data.columns} rows={data.rows} config={config} unit={data.tile?.unit} locale={$locale()} />;
   if (type === "chart") {
     const { series, labels, grain, rest, unit, usual } = data.tile ?? {};
     return (
       <div style={st.chart}>
-        <WidgetChart type={form} data={{ columns: data.columns, rows: data.rows, series, labels, grain, rest, left: data.tile?.left, adds: data.tile?.adds, whole: data.tile?.whole, split: data.tile?.split, sums: data.adds, unit, usual }} config={config} name={widget.title || data.tile?.title || ""} fill onPick={onPick} />
+        <WidgetChart type={form} data={{ columns: data.columns, rows: data.rows, series, labels, grain, rest, left: data.tile?.left, adds: data.tile?.adds, whole: data.tile?.whole, split: data.tile?.split, sums: data.adds, unit, usual }} config={config} name={widget.title || data.tile?.title || ""} fill locale={$locale()} onPick={onPick} />
       </div>
     );
   }

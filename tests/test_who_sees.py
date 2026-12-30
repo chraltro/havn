@@ -127,22 +127,23 @@ def test_an_export_says_that_it_holds_only_a_part(conn, known, tmp_path):
     assert said(3, "lise") is None
 
 
-def test_a_new_source_is_open_to_those_who_are_limited_elsewhere(conn, known, tmp_path):
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-
+def test_a_new_source_is_closed_to_those_who_are_limited_elsewhere(conn, known):
     from havn.engine.auth import create_user
-    from havn.engine.wizard.copy import t
-    from havn.engine.wizard.flows import new_source
-
-    def said(tables: list[str], role: str = "admin"):
-        rt = SimpleNamespace(read_cursor=lambda: nullcontext(conn))
-        return new_source._open_to(SimpleNamespace(rt=rt, user={"username": "kari", "role": role}, t=lambda k, **kw: t(k, "en", **kw)), tables)
 
     for name, role in (("kari", "admin"), ("per", "viewer"), ("lise", "editor"), ("ola", "viewer")):
         create_user(conn, name, "long-enough", role, name.title())
-    assert said(["landing.budget"]) is None
+    conn.execute("CREATE TABLE landing.budget AS SELECT 1 AS n")
+    conn.execute("CREATE VIEW main.v AS SELECT * FROM landing.budget")
+
+    def closed(tables: list[str], by: str = "kari") -> list[str]:
+        return [u["username"] for u in who_sees.close(conn, tables, by)]
+
+    assert closed(["landing.budget"]) == [] and seen(conn, "landing.budget") == 1, "nobody is limited"
     decide(conn, known, LIFTS, some("Stavanger"))
     decide(conn, known, HOURS, {"rows": "none"}, "lise")
-    assert said(["landing.budget"]).startswith("Per and Lise can see everything") and said(["landing.budget"], "editor") is None
-    assert said([HOURS]) is None, "what follows from another table is a limit as well"
+    assert closed([]) == [] and closed([HOURS]) == [], "what follows from another table is a limit as well"
+    assert closed(["landing.budget"], by="lise") == ["per"], "whoever loads it sees it"
+    assert seen(conn, "landing.budget") == seen(conn, "main.v") == 0 and seen(conn, "landing.budget", "ola") == 1
+    assert who_sees.rules_of(conn, "per", "viewer")[0]["landing.budget"]["rows"] == "none", "it is a choice on the person's page"
+    decide(conn, known, "landing.budget", {"rows": "all"})
+    assert seen(conn, "landing.budget") == 1

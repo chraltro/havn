@@ -420,6 +420,7 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
   if (section.by_week) notes.push(t("report.by_week"));
   // On a draft the one who reads is the one it was read for.
   const none = !!write && !!section.limited && value === null;
+  if (section.yours) notes.push(t("report.yours"));
   if (section.limited && !none) notes.push(t(write ? "report.limited_you" : "report.limited"));
 
   return (
@@ -636,9 +637,15 @@ export default function ReportBody({ report, ready, logo, write, onOpen, childre
         <p className="sv-company">{report.company}</p>
         <Heading name={report.title} tab={reportName(locale, report)} />
         {!saysPeriod(locale, report) && <p className="sv-period">{sentence(span(locale, report.period))}</p>}
-        <p className="sv-small">{!ready || !prepared ? [t("report.draft"), report.author && t("report.by", { who: report.author })].filter(Boolean).join(". ") : report.author ? t("report.prepared_by", { who: report.author, when: at }) : t("report.prepared", { when: at })}</p>
+        <p className="sv-small">
+          {(!ready || !prepared
+            ? [t("report.draft"), report.author && t("report.by", { who: report.author })]
+            : [report.author ? t("report.prepared_by", { who: report.author, when: at }) : t("report.prepared", { when: at }), report.revised && t("report.revised", { number: report.revised.number })]
+          )
+            .filter(Boolean)
+            .join(". ")}
+        </p>
         <Samples names={report.samples} />
-        {report.revised && <p className="sv-small">{t("report.revised", { number: report.revised.number, first: moment(locale, report.revised.first) })}</p>}
         {report.later && !(ready && prepared) && <p className="sv-small">{t("report.later", { months: monthsIn(locale, report.later) })}</p>}
         {failed && (
           <p className="sv-line sv-note">

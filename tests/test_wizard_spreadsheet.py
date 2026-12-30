@@ -623,3 +623,54 @@ def test_the_ledger_says_its_vouchers_and_its_debit_and_credit():
                  "(DATE '2026-01-02', 7, 20), (DATE '2026-01-02', 7, -20)) t(posting_date, voucher_number, amount)")
     got = table_contents(conn, "main", "posting", lambda sql: {"rows": conn.execute(sql).fetchall()})
     assert (got["rows"], got["vouchers"], float(got["debit"]), float(got["credit"])) == (4, 2, 120.5, -120.5), "7 is another voucher next year"
+
+
+def test_several_files_in_one_go(project):  # noqa: F811
+    from havn.engine.auth import create_user
+    from havn.engine.row_policies import create_row_policy, load_row_policies
+    from havn.server.deps import _get_shared_conn
+
+    with client_for(project) as c:
+        cur = _get_shared_conn().cursor()
+        create_user(cur, "per", "long-enough-pass-1", "viewer", "Per Hauge")
+        cur.execute("CREATE SCHEMA landing")
+        cur.execute("CREATE TABLE landing.old AS SELECT 1 AS n")
+        create_row_policy(cur, schema_name="landing", table_name="old", filter_sql="false", applies_to_users=["per"])
+        body = choose(c)
+        at = f"/api/wizard/sessions/{body['session']['id']}/upload"
+        for i, (name, data) in enumerate((("Budsjett.csv", BUDGET), ("tom.csv", b"a;b\r\n"), ("vakt_liste.csv", b"dag;navn\r\n1;x\r\n"),
+                                          ("vakt liste.csv", b"dag;navn\r\n1;x\r\n2;y\r\n"))):
+            assert c.post(at, params={"name": name, "more": i > 0}, content=data).status_code == 200
+        assert len(stored(project)) == 4
+        body = step_to(c, body, "continue", {"fields": {"file": "Budsjett.csv", "name": "Budsjett"}}, expect="preview")
+        assert "Budsjett (" in body["step"]["title"] and "1" in body["step"]["title"] and "4" in body["step"]["title"]
+
+        def through(body: dict) -> dict:
+            return save_columns(c, settle(c, answer(c, body, "load", {}).json()))
+
+        body = through(body)
+        assert body["step"]["state"] == "upload" and body["step"]["error"] and "Tom (" in body["step"]["title"], "one that cannot be read stops there"
+        body = settle(c, answer(c, body, "skip").json())
+        assert body["step"]["state"] == "preview" and "Vakt liste (" in body["step"]["title"]
+        body = through(through(body))
+        assert body["step"]["state"] == "source_done", body["step"]
+        text = body["step"]["props"]["text"]
+        assert all(w in text for w in ("Budsjett (2", "Vakt liste (1", "Vakt liste 2 (2", "Tom", "Per Hauge")), text
+        assert not [p for p in stored(project) if p.startswith("ws_")], "nothing is left waiting"
+        assert sum(p["applies_to_users"] == ["per"] for p in load_row_policies(cur)) == 4, "each of them is closed to Per"
+        cur.close()
+
+
+def test_files_that_wait_go_with_the_session(project):  # noqa: F811
+    with client_for(project) as c:
+        body = choose(c)
+        at = f"/api/wizard/sessions/{body['session']['id']}/upload"
+        for more in (False, True, True):
+            assert c.post(at, params={"name": "a.csv", "more": more}, content=BUDGET).status_code == 200
+        assert len(stored(project)) == 3
+        assert c.post(at, params={"name": "b.csv"}, content=BUDGET).status_code == 200
+        assert len(stored(project)) == 1, "a new choice replaces all of them"
+        assert c.post(at, params={"name": "c.csv", "more": True}, content=BUDGET).status_code == 200
+        c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
+        jobs.wait(body["session"]["id"], 20)
+        assert stored(project) == []

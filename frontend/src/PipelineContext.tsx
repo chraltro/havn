@@ -1,3 +1,4 @@
+import { $f, $t } from "./words";
 import { many } from "./plural";
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
 import { api, type OutputEntry, type RunFailure, type RunSummary } from "./api";
@@ -308,9 +309,8 @@ export function createEventProcessor(
             addOutput("error", genericErr, serverTs);
             failures.push({ name: "", error: genericErr });
           }
-          const preposition = isCancelled ? "after" : "in";
-          const opLabel = op === "transform" ? "Transform" : "Pipeline";
-          addOutput(level as OutputEntry["type"], `${opLabel} ${pipelineStatus} ${preposition} ${durS}s`, serverTs);
+          const opLabel = op === "transform" ? $t("Transform") : $t("Pipeline");
+          addOutput(level as OutputEntry["type"], isCancelled ? $f("{0} {1} after {2}s", [opLabel, $t(pipelineStatus), durS]) : $f("{0} {1} in {2}s", [opLabel, $t(pipelineStatus), durS]), serverTs);
         }
 
         setProgress(1);

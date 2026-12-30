@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import React, { useContext, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss, inWindow } from "./a11y";
@@ -63,8 +64,8 @@ export default function DashboardWidget({
   // On paper there is nothing to press.
   const editMode = changing && !paper;
   const widget = describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error);
-  const dates = datesOf(widgetData[saved.id]?.tile, "en", widgetData[saved.id]);
-  const units = widget.widget_type === "table" ? null : unitsNote(withUnits({ ...widget.config, ...widgetData[saved.id]?.written }), widgetName(widget, widgetData[saved.id]?.tile?.title));
+  const dates = datesOf(widgetData[saved.id]?.tile, $locale(), widgetData[saved.id]);
+  const units = widget.widget_type === "table" ? null : unitsNote(withUnits({ ...widget.config, ...widgetData[saved.id]?.written }), widgetName(widget, widgetData[saved.id]?.tile?.title), $locale());
   const instead = drawnInstead(saved, widgetData[saved.id]?.tile);
   const [showMenu, setShowMenu] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -145,7 +146,7 @@ export default function DashboardWidget({
   // What the viewer has picked that this widget does not follow.
   const unfiltered = !hasError && (data?.unfiltered?.length ? data.unfiltered : data?.tile?.unfiltered) || [];
   const label = (column) => dashboard?.filters?.find((f) => f.column === column)?.label || plainName(column);
-  const stays = doesNotFollow("en", unfiltered, data?.why ?? data?.tile?.why, label);
+  const stays = doesNotFollow($locale(), unfiltered, data?.why ?? data?.tile?.why, label);
   const pressed = crossFilters.some((c) => c.sourceWidgetId === saved.id);
   const pageOf = useOnPage(crossFilters.filter((c) => c.sourceWidgetId === saved.id).map((c) => c.value), crossFilters.length > 0 || Object.values(globalFilters || {}).some(isSet));
 
@@ -163,7 +164,7 @@ export default function DashboardWidget({
     editMode && onCopyLook && canTakeLook(widget) && ["Copy the look", () => onCopyLook(saved)],
     editMode && [widget.config?.locked ? "Unlock" : "Lock", () => updateWidget(widget.id, { config: { ...saved.config, locked: !saved.config?.locked } })],
     asks && hasData && !hasError && ["Export CSV", () => { exportWidgetCSV(widget, data); showToast?.("CSV exported", "success"); }],
-    editMode && ["Delete", () => onDelete?.(saved)],
+    editMode && ["Delete", () => onDelete?.(saved), true],
   ].filter(Boolean);
 
   // What the card of a mark offers besides the numbers. The marks of a chart that has been opened are of another query.
@@ -293,10 +294,10 @@ export default function DashboardWidget({
           )}
           {showMenu && items.length > 0 && (
             <div ref={(el) => { menuRef.current = el; inWindow(el); }} style={st.menu}>
-              {items.map(([name, act]) => (
+              {items.map(([name, act, removes]) => (
                 <button
                   key={name}
-                  style={name === "Delete" ? { ...st.menuItem, color: "var(--havn-red)" } : st.menuItem}
+                  style={removes ? { ...st.menuItem, color: "var(--havn-red)" } : st.menuItem}
                   onClick={() => { setShowMenu(false); act(); }}
                   onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
                   onMouseLeave={(e) => e.currentTarget.style.background = "none"}

@@ -1,3 +1,4 @@
+import { $tag } from "./words";
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
 import { csvText, fileName, saveFile } from "./csv";
@@ -21,7 +22,7 @@ export default function MarkRows({ dashboardId, widget, title, mark, ask, onClos
         <div style={st.head}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3 id="havn-mark-rows-title" style={st.heading}>The rows behind {mark.name}</h3>
-            <p style={st.of}>{title}{got ? `, ${got.truncated ? `the first ${count.toLocaleString("en-US")} rows` : count === 1 ? "1 row" : `${count.toLocaleString("en-US")} rows`}` : ""}</p>
+            <p style={st.of}>{title}{got ? `, ${got.truncated ? `the first ${count.toLocaleString($tag())} rows` : count === 1 ? "1 row" : `${count.toLocaleString($tag())} rows`}` : ""}</p>
           </div>
           {count > 0 && <button type="button" style={st.button} onClick={() => saveFile(fileName(`${title} ${mark.name}`), csvText(got.columns, got.rows))}>Export CSV</button>}
           <button type="button" style={st.button} onClick={onClose}>Close</button>

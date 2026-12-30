@@ -1,3 +1,4 @@
+import { $t } from "./words";
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { clockText } from "./timeAgo";
@@ -5,7 +6,7 @@ import WideTable from "./WideTable";
 
 // Each kind of check: where it is written, when it runs by itself, and its own page.
 const KINDS = [
-  { id: "assertion", label: "Assertions", where: "@assert and @grain in a model", when: "After every build of the model", to: "Quality:Assertions" },
+  { id: "assertion", label: "Assertions", where: $t("@assert and @grain in a model"), when: "After every build of the model", to: "Quality:Assertions" },
   { id: "contract", label: "Contracts", where: "Files in contracts/", when: "With Check in the Run menu, or havn contracts", to: "Quality:Contracts" },
   { id: "unit", label: "Unit tests", where: "Files in tests/unit/", when: "Before the model is built, and with havn test", to: "Unit Tests" },
   { id: "anomaly", label: "Unusual numbers", where: "Every model, nothing to write", when: "After every build of the model", to: "Quality:Anomalies" },
@@ -17,7 +18,7 @@ const STATUS = {
   fail: { label: "Failed", color: "var(--havn-red)" },
   warn: { label: "Warning", color: "var(--havn-yellow)" },
   not_run: { label: "Not run", color: "var(--havn-text-secondary)" },
-  pass: { label: "Holds", many: "hold", color: "var(--havn-green)" },
+  pass: { label: "Holds", many: $t("hold"), color: "var(--havn-green)" },
 };
 const ORDER = Object.keys(STATUS);
 const go = { marginLeft: 6, padding: "2px 10px", fontSize: 12, cursor: "pointer", color: "var(--havn-text)", background: "none", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)" };

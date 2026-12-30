@@ -92,8 +92,8 @@ export const simple = {
   answer: (id: string, data: { step_id: string; action: string; values?: unknown; text?: string | null }) =>
     request<Payload>(`${at(id)}/answer`, { ...body(data), accept: [400, 403, 404, 409] }),
   /** The file itself is the body; its name only tells the user which one it was. */
-  upload: (id: string, file: File) =>
-    request<{ name: string; size: number }>(`${at(id)}/upload?${new URLSearchParams({ name: file.name })}`, {
+  upload: (id: string, file: File, more = false) =>
+    request<{ name: string; size: number }>(`${at(id)}/upload?${new URLSearchParams({ name: file.name, ...(more && { more: "true" }) })}`, {
       method: "POST",
       body: file,
       headers: { "Content-Type": "application/octet-stream" },

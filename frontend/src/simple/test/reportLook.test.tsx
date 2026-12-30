@@ -273,7 +273,7 @@ describe("a new report from a dashboard", () => {
     const versions = [{ version: 2, prepared_at: "2026-12-12T06:00:00+00:00", prepared_by: "ed" }, { version: 1, prepared_at: "2026-12-10T06:00:00+00:00", prepared_by: "ed" }];
     const calls = serve((at) => ({ body: at.includes("version=1") ? ready({ sections: [section("a", { value: 140 })] }) : ready({ sections: [section("a")], versions, revised: { number: 2, first: versions[1].prepared_at } }) }));
     show(<Report id="m1" />);
-    expect(await screen.findByText(/Dette er versjon 2\. Den første ble klargjort 10\. des/)).toBeTruthy();
+    expect(await screen.findByText(/Klargjort .*\. Versjon 2$/)).toBeTruthy();
     expect(await screen.findByText("Kostnader a: 140 er blitt 150.")).toBeTruthy();
     expect(calls.filter((x) => x.at.includes("version=1"))).toHaveLength(1);
   });

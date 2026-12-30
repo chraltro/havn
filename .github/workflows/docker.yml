@@ -60,10 +60,34 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }},enable=${{ github.event_name == 'workflow_dispatch' }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
 
+      - uses: docker/setup-buildx-action@v3
+
+      # The same official images are in three registries. Each refuses for a
+      # while when the machine's address has fetched too much, so the next is tried.
       - name: Build and push
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+        env:
+          PUSH: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          LABELS: ${{ steps.meta.outputs.labels }}
+        run: |
+          set -o pipefail
+          args=()
+          while IFS= read -r tag; do [ -z "$tag" ] || args+=(--tag "$tag"); done <<< "$TAGS"
+          while IFS= read -r label; do [ -z "$label" ] || args+=(--label "$label"); done <<< "$LABELS"
+          if [ "$PUSH" = true ]; then args+=(--push); fi
+          log="$RUNNER_TEMP/build.log"
+          named=public.ecr.aws/docker/library
+          for from in "$named" docker.io/library mirror.gcr.io/library; do
+            other=()
+            if [ "$from" != "$named" ]; then
+              sleep 15
+              for base in $(grep -oE "^FROM $named/[^ ]+" Dockerfile | sed "s|^FROM $named/||" | sort -u); do
+                other+=(--build-context "$named/$base=docker-image://$from/$base")
+              done
+            fi
+            if docker buildx build "${args[@]}" "${other[@]}" . 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            grep -qE "toomanyrequests|failed to resolve source metadata" "$log" || exit 1
+          done
+          exit 1

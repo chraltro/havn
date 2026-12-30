@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useDismiss, inWindow } from "./a11y";
 import { api } from "./api";
@@ -30,7 +31,7 @@ export default function DashboardFilterBar() {
 
   // What the column that was pressed is called: its filter's label, or its name in the chart.
   const clickedName = (pressed) => all.find((f) => f.column === pressed.column)?.label
-    || plainName(displayNames([pressed.column], dashboard?.widgets?.find((w) => w.id === pressed.sourceWidgetId)?.config)[0]);
+    || plainName(displayNames([pressed.column], dashboard?.widgets?.find((w) => w.id === pressed.sourceWidgetId)?.config, $locale())[0]);
 
   // Determine if any filter is active
   const hasActiveFilters = useMemo(() => {
@@ -48,7 +49,7 @@ export default function DashboardFilterBar() {
       {/* Global filters */}
       {filters.map(f => ["buttons", "slider"].includes(shownAs(f)) && loadChoices ? (
         <div key={f.id} style={{ maxWidth: "100%", ...(shownAs(f) === "slider" && { width: 240 }) }}>
-          <Slicer filter={f} value={globalFilters[f.column] ?? null} set={(val) => setFilter(f.column, val)} load={() => loadChoices(f)} locale="en" />
+          <Slicer filter={f} value={globalFilters[f.column] ?? null} set={(val) => setFilter(f.column, val)} load={() => loadChoices(f)} locale={$locale()} />
         </div>
       ) : (
         <FilterControl key={f.id} filter={f} value={globalFilters[f.column] ?? null} onChange={(val) => setFilter(f.column, val)} loadOptions={loadFilterOptions} />
@@ -390,9 +391,9 @@ function DateRangeFilter({ filter, value, onChange }) {
 }
 
 function isPresetActive(preset, value) {
-  if (preset.label === "All time") return value == null;
-  if (!value) return false;
   const calc = preset.calc();
+  if (!calc) return value == null;
+  if (!value) return false;
   return calc && calc.from === value.from && calc.to === value.to;
 }
 

@@ -8,6 +8,7 @@ import ErrorBoundary from "./ErrorBoundary";
 import { isSimplePath, opensSimple } from "./simple/entry";
 import { applyLook } from "./simple/look";
 import { readFirstPage } from "./simple/early";
+import { readWords } from "./words";
 
 // Published dashboards (/p/<key>) are a separate, chrome-less page: load only
 // what they need, so a phone opening a shared link never downloads the editor.
@@ -26,7 +27,7 @@ const fetchView = publishedMatch
     ? () => import("./simple/SharedReport")
     : simpleMatch
       ? () => import("./simple/SimpleApp")
-      : () => import("./App");
+      : () => readWords().then(() => import("./App"));
 
 /**
  * The view's code, fetched before anything is rendered. Through Suspense

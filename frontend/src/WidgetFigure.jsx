@@ -1,10 +1,11 @@
+import { $locale } from "./words";
 import React from "react";
 import { changeText, timeBeside } from "./simple/parts/Tile";
 import { tr } from "./simple/strings";
 import { amountIn } from "./simple/format";
 import { alsoText, besideFigure, largest, saidAlready, unfinishedText } from "./simple/summary";
 
-const LOCALE = "en";
+const LOCALE = $locale();
 const say = (id, words) => tr(LOCALE, id, words);
 /** They say the number themselves. */
 const SAYS_IT = ["gauge", "progress", "bullet", "sparkline"];

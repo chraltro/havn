@@ -4,6 +4,7 @@ import PasswordInput from "./PasswordInput";
 import { useAuth } from "./AuthContext";
 import { isSimplePath, rememberView, simpleConfig } from "./simple/entry";
 import { chosenLanguage } from "./simple/language";
+import { engineerLanguage } from "./words";
 
 const TEXT = {
   en: {
@@ -78,15 +79,15 @@ function useLogin() {
   useEffect(() => {
     let stopped = false;
     const settle = (value) => !stopped && setLogin((known) => known ?? value);
-    const plainEnglish = { locale: "en", simple: false };
+    const plain = { locale: engineerLanguage(), simple: false };
     simpleConfig().then(
       (c) => {
         const simple = c.enabled && (c.default_view === "simple" || isSimplePath(window.location.pathname));
-        settle({ locale: simple ? chosenLanguage() ?? c.locale : "en", simple });
+        settle({ locale: simple ? chosenLanguage() ?? c.locale : engineerLanguage(), simple });
       },
-      () => settle(plainEnglish),
+      () => settle(plain),
     );
-    const timer = setTimeout(() => settle(plainEnglish), CONFIG_WAIT_MS);
+    const timer = setTimeout(() => settle(plain), CONFIG_WAIT_MS);
     return () => {
       stopped = true;
       clearTimeout(timer);

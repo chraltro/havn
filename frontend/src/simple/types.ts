@@ -841,6 +841,8 @@ export interface ReportSection extends ReportWords {
   comment: string;
   checks: Check[];
   limited: boolean;
+  /** It is counted now over what the reader has access to, in place of the figures the report has. */
+  yours?: boolean;
   problem: "coarser" | "hidden" | "failed" | "deleted" | "withheld" | null;
   kind?: "period" | "as_of" | "tile";
   /** The period the section's own name gives, where that is not the report's. Absent on older reports. */

@@ -1,15 +1,20 @@
+import { $f, $locale, $t } from "../words";
+
 /* ------------------------------------------------------------------ */
 /* Cron engine (client-side matching + description + next runs)        */
 /* ------------------------------------------------------------------ */
 
 // POSIX cron weekday: 0=Sun, 1=Mon, ..., 6=Sat.
-export const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-export const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"];
-export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const called = (n, day, as) => Array.from({ length: n }, (_, i) => day(i).toLocaleDateString($locale() === "nb" ? "nb-NO" : "en-US", { ...as, timeZone: "UTC" }));
+const weekdays = (weekday) => called(7, (i) => new Date(Date.UTC(2023, 0, 1 + i)), { weekday });
+const months = (month) => called(12, (i) => new Date(Date.UTC(2023, i, 1)), { month });
+export const WEEKDAY_NAMES = weekdays("long");
+export const WEEKDAY_SHORT = weekdays("short");
+export const MONTH_NAMES = months("long");
+export const MONTH_SHORT = months("short");
 
 function ordinal(n) {
+  if ($locale() === "nb") return `${n}.`;
   const suf = ["th", "st", "nd", "rd"];
   const v = n % 100;
   return n + (suf[(v - 20) % 10] || suf[v] || suf[0]);
@@ -75,15 +80,15 @@ export function nextRunsForSchedule(expr, count = 5, lastFireIso = null) {
   return nextRuns(expr, count);
 }
 
-const names = (list, from) => Object.fromEntries(list.map((n, i) => [n.toUpperCase(), i + from]));
+const names = (list, from) => Object.fromEntries(list.map((n, i) => [n, i + from]));
 
 // The fields as the server reads them (engine/cron.py): lowest, highest, and the names a value can have.
 const FIELDS = [
   ["minute", 0, 59, {}],
   ["hour", 0, 23, {}],
   ["day of month", 1, 31, {}],
-  ["month", 1, 12, names(MONTH_SHORT, 1)],
-  ["day of week", 0, 7, names(WEEKDAY_SHORT, 0)],
+  ["month", 1, 12, names("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" "), 1)],
+  ["day of week", 0, 7, names("SUN MON TUE WED THU FRI SAT".split(" "), 0)],
 ];
 const ALIASES = {
   "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0",
@@ -243,7 +248,7 @@ export function describeCron(expr) {
   if (dom === "*" && mon === "*" && dow !== "*") {
     const t = timeStr();
     const dows = [...parseCron(expr).dow].sort((x, y) => (x || 7) - (y || 7));
-    const which = { "1,2,3,4,5": "weekday", "6,0": "weekend", "1,2,3,4,5,6,0": "day" }[dows.join(",")]
+    const which = { "1,2,3,4,5": $t("weekday"), "6,0": $t("weekend"), "1,2,3,4,5,6,0": $t("day") }[dows.join(",")]
       ?? (dows.length === 1 ? WEEKDAY_NAMES[dows[0]] : dows.map((d) => WEEKDAY_SHORT[d]).join(", "));
     return t ? `Every ${which} at ${t}` : `Every ${which}`;
   }
@@ -274,7 +279,7 @@ export function describeCron(expr) {
       const dayName = WEEKDAY_NAMES[parseInt(dow, 10)];
       const t = timeStr();
       const monPhrase = mon === "*" ? "every month" : /^\d+$/.test(mon) ? MONTH_NAMES[parseInt(mon, 10) - 1] : `month(s) ${mon}`;
-      const ord = ["first", "second", "third", "fourth"][weekNum - 1] || `${weekNum}th`;
+      const ord = [$t("first"), $t("second"), $t("third"), $t("fourth")][weekNum - 1] || `${weekNum}th`;
       return t
         ? `On the ${ord} ${dayName} of ${monPhrase} at ${t}`
         : `On the ${ord} ${dayName} of ${monPhrase}`;
@@ -283,16 +288,16 @@ export function describeCron(expr) {
 
   // Fallback: spelled-out field-by-field
   const fieldDesc = (field, unit, names) => {
-    if (field === "*") return `every ${unit}`;
-    if (/^\*\/\d+$/.test(field)) return `every ${field.slice(2)} ${unit}s`;
+    if (field === "*") return $f("every {0}", [unit]);
+    if (/^\*\/\d+$/.test(field)) return $f("every {0} {1}s", [field.slice(2), unit]);
     if (/^\d+$/.test(field)) {
       const n = parseInt(field, 10);
       return names ? names[n] || String(n) : String(n);
     }
     return field;
   };
-  const minDesc = fieldDesc(m, "minute");
-  const hourDesc = fieldDesc(h, "hour");
+  const minDesc = fieldDesc(m, $t("minute"));
+  const hourDesc = fieldDesc(h, $t("hour"));
   return `Runs at ${minDesc} of ${hourDesc}, day ${dom}, month ${mon}, weekday ${dow}`;
 }
 

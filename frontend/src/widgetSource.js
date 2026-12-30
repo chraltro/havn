@@ -3,6 +3,7 @@
  * `source_ref` names. The server runs both; only the first has `sql_query`.
  */
 
+import { $locale } from "./words";
 import { CHART_TYPES } from "./charts/types";
 import { periodText, spanText } from "./charts/format";
 
@@ -48,7 +49,7 @@ function storedAs(widget, form) {
  * city: "December 2025 to November 2026", and "March 2026" when that month was
  * pressed. The chart itself does not show them.
  */
-export function datesOf(tile, locale = "en", data = null) {
+export function datesOf(tile, locale = $locale(), data = null) {
   // Its axis, or its first column, has the dates already.
   if (data?.rows?.length > 1 && /^(DATE|TIMESTAMP)/i.test(data.column_types?.[0] ?? "")) return null;
   if (!tile?.in_period || tile.grain || !tile.from || !tile.to) return null;
@@ -99,5 +100,5 @@ export const plainError = (error) => String(error ?? "").replace(/\s*\n\s*LINE \
 export function pickedText(column, value) {
   const text = String(value);
   if (!/^\d{4}-\d{2}-\d{2}([ T]00:00(:00(\.0+)?)?)?$/.test(text)) return text;
-  return periodText("en", text, /(?:^|_)(year|quarter|month|week|day)$/i.exec(column)?.[1].toLowerCase());
+  return periodText($locale(), text, /(?:^|_)(year|quarter|month|week|day)$/i.exec(column)?.[1].toLowerCase());
 }

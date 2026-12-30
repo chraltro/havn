@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useActiveHint, useHintSettings } from "./HintSystem";
 import { PHONE_QUERY } from "./usePhone";
+import { $t } from "./words";
 
 /** Whether what the tip explains (its `target`, a data-havn-hint attribute) is on this page, with something in it. */
 const isThere = (hint) => !!hint.target && !!document.querySelector(hint.target)?.getBoundingClientRect().height;
@@ -61,10 +62,10 @@ export default function Hint({ onNavigate, page }) {
 
   return (
     <div role="status" style={styles.line}>
-      <p style={styles.text} title={shown.text}><strong style={styles.lead}>Tip</strong> {shown.text}</p>
+      <p style={styles.text} title={$t(shown.text)}><strong style={styles.lead}>Tip</strong> {$t(shown.text)}</p>
       {shown.action?.label && (
         <button onClick={handleAction} style={styles.primaryBtn}>
-          {shown.action.label}
+          {$t(shown.action.label)}
         </button>
       )}
       <button onClick={away} style={styles.dismissBtn}>Got it</button>

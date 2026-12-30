@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { api } from './api';
+import { $t } from './words';
 import { useAuth } from './AuthContext';
 import LoadError from './LoadError';
 import WideTable from './WideTable';
@@ -428,7 +429,7 @@ export default function GovernancePanel({ showConfirm }) {
         <div className="havn-tabs" style={s.tabs} role="tablist">
           {VIEWS.map((v) => (
             <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
-              style={{ ...s.tab, ...(view === v ? s.tabActive : {}) }}>{v}</button>
+              style={{ ...s.tab, ...(view === v ? s.tabActive : {}) }}>{$t(v)}</button>
           ))}
         </div>
       </div>

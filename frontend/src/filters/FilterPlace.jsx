@@ -1,3 +1,4 @@
+import { $locale } from "../words";
 import React, { useCallback } from "react";
 import { api } from "../api";
 import { useDashboard } from "../DashboardContext";
@@ -57,12 +58,12 @@ export default function FilterPlace({ filter, pageId, onChange, st }) {
         {dates && (
           <select style={st.select} aria-label="Starts with" value={relative ? filter.start : filter.start ? OWN : ""} onChange={(e) => onChange({ start: e.target.value === OWN ? { from: null, to: null } : e.target.value || null })}>
             <option value="">All dates</option>
-            {RELATIVE.map((r) => <option key={r} value={r}>{say("en", r)}</option>)}
+            {RELATIVE.map((r) => <option key={r} value={r}>{say($locale(), r)}</option>)}
             <option value={OWN}>Dates of your own</option>
           </select>
         )}
         {(!dates || (filter.start && !relative)) && (
-          <Slicer key={filter.options_sql || filter.type} filter={{ ...filter, shown: "menu", label: "Starts with" }} value={filter.start ?? null} set={(start) => onChange({ start: start ?? (dates ? { from: null, to: null } : null) })} load={load} locale="en" named={false} />
+          <Slicer key={filter.options_sql || filter.type} filter={{ ...filter, shown: "menu", label: "Starts with" }} value={filter.start ?? null} set={(start) => onChange({ start: start ?? (dates ? { from: null, to: null } : null) })} load={load} locale={$locale()} named={false} />
         )}
       </div>
       {filter.column && charts.length > 0 && (

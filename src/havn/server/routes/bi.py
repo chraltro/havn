@@ -204,8 +204,12 @@ def powerbi_file(request: Request, mode: str = "DirectQuery") -> Response:
 
 @router.get("/api/bi/tables")
 def tables(request: Request, conn: DbConnReadOnly) -> dict:
-    """The tables and views an outside tool can open, each model with its description and the saved answers that show it."""
-    _require_permission(request, "read")
+    """The tables and views an outside tool can open, each model with its description and the saved answers that show it.
+
+    ``kept`` is how many are left out for this person, because they hold numbers about people.
+    """
+    user = _require_permission(request, "read")
+    from havn.engine.wizard.small_groups import kept_in
     from havn.engine.wizard.answers import titles_by_table
     from havn.engine.transform import discover_all_models
     from havn.server.deps import _get_project_dir
@@ -220,16 +224,21 @@ def tables(request: Request, conn: DbConnReadOnly) -> dict:
         "WHERE table_catalog = current_database() AND table_schema <> 'information_schema' "
         "AND table_schema NOT LIKE '\\_havn%' ESCAPE '\\' ORDER BY 1, 2"
     ).fetchall()
-    return {"tables": [
+    kept = kept_in(conn, _get_project_dir(), user)
+    left_out = {(schema, name) for schema, name in rows if kept((schema, name))}
+    return {"kept": len(left_out), "tables": [
         {"schema": schema, "name": name, "description": described.get(f"{schema}.{name}".lower()) or "",
          "answers": shown_in.get(f"{schema}.{name}".lower()) or []}
-        for schema, name in rows
+        for schema, name in rows if (schema, name) not in left_out
     ]}
 
 
 @router.get("/api/bi/tableau.tds")
 def tableau_file(request: Request, conn: DbConnReadOnly, schema: str, table: str) -> Response:
     """A Tableau data source file for one table: opening it starts Tableau on that table."""
+    from havn.engine.wizard.small_groups import REFUSED, kept_in
+    from havn.server.deps import _get_project_dir
+
     user = _require_permission(request, "read")
     postgres = _require_postgres(request)
     found = conn.execute(
@@ -240,6 +249,8 @@ def tableau_file(request: Request, conn: DbConnReadOnly, schema: str, table: str
     ).fetchone()
     if not found:
         raise HTTPException(404, f"No table {schema}.{table}")
+    if kept_in(conn, _get_project_dir(), user)((schema, table)):
+        raise HTTPException(403, REFUSED)
 
     def bracket(name: str) -> str:
         return "[" + name.replace("]", "]]") + "]"

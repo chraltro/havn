@@ -62,7 +62,7 @@ export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete,
   return (
     <tr>
       <td style={s.td}>
-        <div style={{ fontWeight: 500, overflowWrap: "anywhere", minWidth: 110 }}>{job.name}{stream && <span style={{ marginLeft: 6, whiteSpace: "nowrap", display: "inline-block", fontSize: 11, fontWeight: 400, color: "var(--havn-text-dim)" }}>Stream</span>}</div>
+        <div className="havn-job-name" style={{ fontWeight: 500, overflowWrap: "anywhere", minWidth: 110 }}>{job.name}{stream && <span style={{ marginLeft: 6, whiteSpace: "nowrap", display: "inline-block", fontSize: 11, fontWeight: 400, color: "var(--havn-text-dim)" }}>Stream</span>}</div>
         {job.description && (
           <div style={{ fontSize: 11, color: "var(--havn-text-dim)", marginTop: 2 }}>
             {job.description}

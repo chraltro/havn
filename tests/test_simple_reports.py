@@ -407,7 +407,14 @@ def test_someone_a_policy_limits(c, team):
                                exempted_roles=["admin"])
     try:
         (s,) = read(c, vi, rid)["sections"]
+        assert s["problem"] is None and s["yours"] is True and 0 < s["value"] < 1230111 and s["comment"] == "", "their own part, and no words about the whole"
+        assert "yours" not in read(c, admin, rid)["sections"][0]
+        drilled = c.get(f"/api/simple/reports/{rid}/drill/{SLUG}", headers=vi)
+        assert drilled.status_code == 400, "it asks which number, as for everybody else"
+        nothing = create_row_policy(cur, schema_name="gold", table_name="revenue_by_customer_month", filter_sql="false", exempted_roles=["admin"])
+        (s,) = read(c, vi, rid)["sections"]
         assert s["problem"] == "withheld" and "value" not in s and s["comment"] == ""
+        delete_row_policy(cur, nothing["id"])
         assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 7}, headers=ed).status_code == 403
         assert read(c, admin, rid)["sections"][0]["value"] == pytest.approx(1230111.78)
         # Prepared by someone who is limited: it says so, on the shared page too.

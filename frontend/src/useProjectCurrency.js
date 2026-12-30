@@ -1,10 +1,11 @@
+import { $locale } from "./words";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
 /** How a currency is written beside an amount: "kr" for NOK. */
 export function symbolOf(currency) {
   try {
-    return new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency").value;
+    return new Intl.NumberFormat($locale(), { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency").value;
   } catch {
     return "";
   }

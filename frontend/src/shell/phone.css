@@ -129,6 +129,8 @@
   .havn-table-scroll { overflow-x: auto; max-width: 100%; }
   .havn-table-scroll > table { width: max-content !important; min-width: 100%; }
   .havn-table-scroll > table > * > tr > :is(td, th):not([colspan]) { max-width: 70vw; overflow-wrap: break-word; }
+  /* The buttons stand still over the right side of the row, so the name folds in what is left. */
+  .havn-job-name, .havn-job-name ~ div { max-width: 30vw; overflow-wrap: anywhere; }
 
   /* A form or detail row that spans the table is as wide as the box, and stays
      put while the columns scroll. */

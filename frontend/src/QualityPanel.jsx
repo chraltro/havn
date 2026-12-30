@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Waiting from "./Waiting";
 import { api } from './api';
+import { $t } from './words';
 import { useCan } from './AuthContext';
 import { schemaWeight } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
@@ -376,7 +377,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
         </div>
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Quality views">
           {SUB_TABS.map(t => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} style={{ ...s.tab, ...(tab === t ? s.tabActive : {}) }} onClick={() => setTab(t)}>{t}</button>
+            <button key={t} type="button" role="tab" aria-selected={tab === t} style={{ ...s.tab, ...(tab === t ? s.tabActive : {}) }} onClick={() => setTab(t)}>{$t(t)}</button>
           ))}
         </div>
       </div>

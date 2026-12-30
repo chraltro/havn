@@ -30,6 +30,8 @@ PREVIEW_ROWS = 8
 HEADER_CHOICES = 10
 COVER = "•••••"
 _ELEVEN = re.compile(r"\d{6}[ .-]?\d{5}")
+#: How many files are taken in one go.
+MOST_FILES = 20
 #: How many column names a line of text holds.
 MAX_NAMES = 16
 
@@ -38,6 +40,10 @@ def _sources():
     from havn.engine.wizard.flows import new_source
 
     return new_source
+
+
+class TooManyFiles(Exception):
+    """More files at once than :data:`MOST_FILES`."""
 
 
 # ---------------------------------------------------------------------------
@@ -66,8 +72,11 @@ def check_can_upload(rt, session_id: str, user: dict) -> None:
         raise Conflict(s)
 
 
-def attach(rt, session_id: str, user: dict, received: Path, filename: str) -> dict:
-    """Make ``received`` the file of the session. Returns what the step shows: its name and size."""
+def attach(rt, session_id: str, user: dict, received: Path, filename: str, *, more: bool = False) -> dict:
+    """Make ``received`` the file of the session, or with ``more`` one that waits for its turn after it.
+
+    Returns what the step shows: its name and size.
+    """
     check_can_upload(rt, session_id, user)
     sweep(rt.project_dir)
     size = received.stat().st_size
@@ -75,11 +84,30 @@ def attach(rt, session_id: str, user: dict, received: Path, filename: str) -> di
         s = sessions.load(rt.project_dir, session_id)
         if s.state != "upload":
             raise Conflict(s)
-        os.replace(received, upload_path(rt.project_dir, session_id))
-        s.data["upload"] = {"name": _shown_name(filename), "size": size}
-        s.data["parts"] = None
+        given = {"name": _shown_name(filename), "size": size}
+        if more and s.data.get("upload") and not s.data.get("replacing") and not s.data.get("batch"):
+            waiting = s.data.setdefault("waiting", [])
+            if len(waiting) >= MOST_FILES - 1:
+                raise TooManyFiles
+            os.replace(received, _waiting_path(rt.project_dir, session_id, len(waiting)))
+            waiting.append({**given, "at": len(waiting)})
+        else:
+            if not s.data.get("batch"):
+                _drop_waiting(rt.project_dir, session_id, s.data)
+            os.replace(received, upload_path(rt.project_dir, session_id))
+            s.data["upload"], s.data["parts"] = given, None
         sessions.save(rt.project_dir, s)
-    return s.data["upload"]
+    return given
+
+
+def _waiting_path(project_dir: Path, session_id: str, at: int) -> Path:
+    path = upload_path(project_dir, session_id)
+    return path.with_name(f"{path.name}.{int(at)}")
+
+
+def _drop_waiting(project_dir: Path, session_id: str, data: dict) -> None:
+    for w in data.pop("waiting", None) or []:
+        _waiting_path(project_dir, session_id, w["at"]).unlink(missing_ok=True)
 
 
 def _shown_name(filename: str) -> str:
@@ -96,8 +124,8 @@ def sweep(project_dir: Path) -> None:
         if path.name == ".gitignore":
             continue
         try:
-            if sessions.valid_id(path.name):
-                if not sessions.load(project_dir, path.name).finished:
+            if sessions.valid_id(owner := path.name.split(".")[0]):
+                if not sessions.load(project_dir, owner).finished:
                     continue
             elif time.time() - path.stat().st_mtime < 3600:
                 continue  # one that is being received
@@ -111,6 +139,7 @@ def sweep(project_dir: Path) -> None:
 def drop_unfinished(ctx: Ctx) -> None:
     """Take back the file of a session that was cancelled."""
     project_dir = ctx.rt.project_dir
+    _drop_waiting(project_dir, ctx.session.id, ctx.data)
     if ctx.data.pop("upload", None):
         upload_path(project_dir, ctx.session.id).unlink(missing_ok=True)
     placed, name = ctx.data.pop("placed", None), ctx.data.get("connection")
@@ -127,20 +156,24 @@ def drop_unfinished(ctx: Ctx) -> None:
 def upload_step(ctx: Ctx) -> dict:
     from havn.connectors.spreadsheet_reader import MAX_BYTES
 
-    replacing, refused = ctx.data.get("replacing"), ctx.data.pop("refused", None)
+    replacing, refused, batch = ctx.data.get("replacing"), ctx.data.pop("refused", None), ctx.data.get("batch")
     megabytes = MAX_BYTES // 1024 // 1024
     fields = [{"name": "file", "label": ctx.t("upload.file"), "type": "file", "required": True,
                "help": ctx.t("upload.file_help", megabytes=megabytes), "accept": ".csv,.xlsx,.xlsm,.txt,.tsv", "max_bytes": MAX_BYTES,
-               "value": (ctx.data.get("upload") or {}).get("name") or ""}]
+               "value": (ctx.data.get("upload") or {}).get("name") or "",
+               **({} if replacing or batch else {"multiple": True, "more": [w["name"] for w in ctx.data.get("waiting") or []]})}]
     actions = [action("continue", ctx.t("action.continue"), "primary")]
     if replacing:
         title, body = ctx.t("upload.title_again", source=ctx.data["label"]), ctx.t("upload.body_again")
         actions.append(action("sources", ctx.t("upload.keep"), "quiet", href="/simple/sources"))
     else:
-        title, body = ctx.t("upload.title"), None
+        title, body = in_turn(ctx, ctx.t("upload.title")), None
         fields.append({"name": "name", "label": ctx.t("upload.name"), "type": "text", "required": True,
                        "help": ctx.t("upload.name_help"), "value": ctx.data.get("label") or "", "from_file": "file"})
-        actions.append(_sources()._back(ctx))
+        if batch:
+            actions.append({**action("skip", ctx.t("upload.skip"), "quiet"), "skip_values": True})
+        else:
+            actions.append(_sources()._back(ctx))
     return make_step("upload", "form", title, body=body, props={"fields": fields}, actions=actions,
                      error=ctx.t(f"sheet.{refused}", megabytes=megabytes) if refused else None)
 
@@ -148,6 +181,11 @@ def upload_step(ctx: Ctx) -> dict:
 def upload_handle(ctx: Ctx, answer: Answer) -> Go:
     if answer.action == "back":
         return Go("choose_source")
+    if answer.action == "skip":
+        ctx.data["batch"]["skipped"].append(ctx.data["label"])
+        if next_file(ctx):
+            return Go("reading")
+        return Go("source_done" if ctx.data["batch"]["done"] else "cancelled")
     if not ctx.data.get("upload") or not upload_path(ctx.rt.project_dir, ctx.session.id).is_file():
         raise FieldErrors({"file": ctx.t("upload.missing")})
     if not ctx.data.get("replacing"):
@@ -156,7 +194,41 @@ def upload_handle(ctx: Ctx, answer: Answer) -> Go:
         if any(str(t).lower() == label.lower() for t in taken if t):
             raise FieldErrors({"name": ctx.t("upload.name_taken")})
         ctx.data["label"] = label
+        if (waiting := ctx.data.get("waiting")) and not ctx.data.get("batch"):
+            names = {str(t).lower() for t in taken if t} | {label.lower()}
+            for w in waiting:
+                w["label"] = plain = re.sub(r"[_\s]+", " ", Path(w["name"]).stem).strip()[:70] or label
+                w["label"] = plain = plain[0].upper() + plain[1:]
+                n = 1
+                while w["label"].lower() in names:
+                    n += 1
+                    w["label"] = f"{plain} {n}"
+                names.add(w["label"].lower())
+            ctx.data["batch"] = {"at": 1, "of": len(waiting) + 1, "done": [], "skipped": []}
     return Go("reading")
+
+
+def in_turn(ctx: Ctx, title: str) -> str:
+    """``title`` with which of several files the step is about."""
+    batch = ctx.data.get("batch")
+    return ctx.t("upload.in_turn", at=batch["at"], of=batch["of"], label=ctx.data["label"], title=title) if batch else title
+
+
+def next_file(ctx: Ctx) -> bool:
+    """Makes the next of several files the one the session is about. False when there is none left."""
+    waiting = ctx.data.get("waiting") or []
+    if not waiting:
+        return False
+    first, rest = waiting[0], waiting[1:]
+    path = _waiting_path(ctx.rt.project_dir, ctx.session.id, first["at"])
+    if path.is_file():
+        os.replace(path, upload_path(ctx.rt.project_dir, ctx.session.id))
+    batch = ctx.data["batch"]
+    kept = {k: ctx.data[k] for k in ("source", "mine") if k in ctx.data}
+    ctx.data.clear()
+    ctx.data.update({**kept, "batch": {**batch, "at": batch["at"] + 1}, "waiting": rest, "label": first["label"],
+                     "upload": {"name": first["name"], "size": first["size"]}})
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -425,7 +497,7 @@ def choose_sheets_step(ctx: Ctx) -> dict:
                            "help": ctx.t("choose_sheets.alike_help", sheets=sheets, columns=written) if differ
                            else ctx.t("choose_sheets.together_help", sheets=sheets), "value": together}
     return make_step(
-        "choose_sheets", "choice", ctx.t("choose_sheets.title"),
+        "choose_sheets", "choice", in_turn(ctx, ctx.t("choose_sheets.title")),
         body=ctx.t("choose_sheets.left_out", sheets=", ".join(ctx.data["left_out"])) if ctx.data.get("left_out") else None,
         props=props, actions=[action("continue", ctx.t("action.continue"), "primary"), _sources()._back(ctx)])
 
@@ -543,7 +615,7 @@ def preview_step(ctx: Ctx) -> dict:
         actions += [action("load", ctx.t("preview.load_rest"), "secondary"), action("next", ctx.t("preview.next"), "primary")]
     elif not blocked:
         actions.append(action("load", ctx.t("preview.load"), "primary"))
-    title = ctx.t("preview.title") if len(parts) == 1 else ctx.t("preview.title_one_of", label=part["label"], at=at + 1, total=len(parts))
+    title = in_turn(ctx, ctx.t("preview.title") if len(parts) == 1 else ctx.t("preview.title_one_of", label=part["label"], at=at + 1, total=len(parts)))
     return {**make_step("preview", "table_preview", title,
                         body=ctx.t("preview.found", rows=num(found["row_count"], ctx.locale)) + _left_out_text(ctx, found.get("left_out"))
                         + " " + ctx.t("preview.look"), props=props, actions=actions),

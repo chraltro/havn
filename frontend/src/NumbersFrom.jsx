@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
 import { btn } from "./buttonStyle";
+import { many as count } from "./plural";
 import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";
 
 const some = (names, most = 5) => names.slice(0, most).join(", ") + (names.length > most ? ` and ${names.length - most} more` : "");
-const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** "This server runs feature/hr, 6 commits ahead of master" and what follows from it. */
 export function runsSentence(n) {

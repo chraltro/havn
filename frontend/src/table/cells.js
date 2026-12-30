@@ -1,3 +1,4 @@
+import { $locale } from "../words";
 import { TYPE_NUMBER, TYPE_DATE, TYPE_BOOL } from "./columnTypes";
 import { periodText } from "../charts/format";
 
@@ -39,7 +40,7 @@ export function columnStyle(values, colType) {
   return { digits };
 }
 
-const inNorwegian = /^(nb|nn|no)\b/.test(new Intl.DateTimeFormat().resolvedOptions().locale);
+const inNorwegian = $locale() === "nb" || /^(nb|nn|no)\b/.test(new Intl.DateTimeFormat().resolvedOptions().locale);
 
 /** The language a table writes its cells in. */
 export const cellLocale = inNorwegian ? "nb" : "en";

@@ -14,7 +14,11 @@ describe("NotScheduled", () => {
       tables: [{ name: "gold.income", script: null }, { name: "landing.x", script: "ingest/x.py" }], reads: ["gold.income"], scheduler_runs: true,
     });
     render(<NotScheduled dashboardId="d1" />);
-    expect((await screen.findByRole("note")).textContent).toContain("Not scheduled: gold.income, landing.x (loaded by ingest/x.py).");
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toBe("2 tables here are not on a schedule.MoreHide");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(note.textContent).toContain("landing.x, loaded by ingest/x.py");
+    expect(note.textContent).toContain("Add them to a job");
   });
 
   it("says so when no scheduler runs, and nothing when all is well", async () => {

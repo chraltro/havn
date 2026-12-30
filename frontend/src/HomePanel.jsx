@@ -1,3 +1,4 @@
+import { $said, $t } from "./words";
 import { many } from "./plural";
 import React, { useState, useEffect, useCallback } from "react";
 import Waiting from "./Waiting";
@@ -46,14 +47,14 @@ export function fmtBytes(n) {
 }
 
 const STATUS = {
-  failing: { color: "var(--havn-red)", label: "failing" },
-  blocked: { color: "var(--havn-red)", label: "blocked" },
-  changed: { color: "var(--havn-yellow)", label: "changed" },
-  never_built: { color: "var(--havn-text-dim)", label: "not built" },
-  fresh: { color: "var(--havn-green)", label: "fresh" },
+  failing: { color: "var(--havn-red)", label: $t("failing") },
+  blocked: { color: "var(--havn-red)", label: $t("blocked") },
+  changed: { color: "var(--havn-yellow)", label: $t("changed") },
+  never_built: { color: "var(--havn-text-dim)", label: $t("not built") },
+  fresh: { color: "var(--havn-green)", label: $t("fresh") },
   // Branch warehouses: not built on this branch, read from the base.
-  deferred: { color: "var(--havn-text-dim)", label: "from base" },
-  source: { color: "transparent", ring: "var(--havn-accent)", label: "loaded table" },
+  deferred: { color: "var(--havn-text-dim)", label: $t("from base") },
+  source: { color: "transparent", ring: "var(--havn-accent)", label: $t("loaded table") },
 };
 
 // What the word for each colour means, in the order of the legend.
@@ -99,7 +100,7 @@ export default function HomePanel({
     const ok = showConfirm
       ? await showConfirm(
           `Restore ${item.subject}?`,
-          `${item.title}. Restoring puts the models it touched back as they were before it started. Data loaded into them since is replaced.`,
+          `${$said(item.title)}. Restoring puts the models it touched back as they were before it started. Data loaded into them since is replaced.`,
           "Restore", true,
         )
       : window.confirm(`Restore ${item.subject} to how it was before this deploy?`);
@@ -325,9 +326,9 @@ function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, on
                   {KIND_ICON[a.kind] || "!"}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div style={s.itemTitle}>{a.title}</div>
+                  <div style={s.itemTitle}>{$said(a.title)}</div>
                   <div style={s.itemDetail}>
-                    {a.detail}
+                    {$said(a.detail)}
                     {a.at && <span style={{ color: "var(--havn-text-dim)" }}> · {timeAgo(a.at)}</span>}
                   </div>
                 </div>
@@ -356,7 +357,7 @@ function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, on
                   )}
                   {a.kind === "answer" && <a style={{ ...s.btnSm, textDecoration: "none" }} href={`/simple/a/${encodeURIComponent(a.subject)}`}>Open the answer</a>}
                   {a.key && can("write") && (
-                    <button style={s.btnSm} onClick={() => onDismiss(a, true)} aria-label={`Dismiss: ${a.title}`}
+                    <button style={s.btnSm} onClick={() => onDismiss(a, true)} aria-label={`Dismiss: ${$said(a.title)}`}
                       title="Put this away until it goes wrong again">Dismiss</button>
                   )}
                   {a.path && <button style={bad ? s.btnSmPrimary : s.btnSm} onClick={() => (a.line ? onOpenFile(a.path, a.line) : onOpenFile(a.path))}>Open</button>}
@@ -383,10 +384,10 @@ function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, on
               {dismissed.map((a) => (
                 <li key={a.key} style={{ ...s.item, gridTemplateColumns: "minmax(0, 1fr) auto" }}>
                   <div>
-                    <div style={{ ...s.itemTitle, fontWeight: 400 }}>{a.title}</div>
-                    <div style={s.itemDetail}>{a.detail}{a.dismissed_by && ` · dismissed by ${a.dismissed_by}`}</div>
+                    <div style={{ ...s.itemTitle, fontWeight: 400 }}>{$said(a.title)}</div>
+                    <div style={s.itemDetail}>{$said(a.detail)}{a.dismissed_by && ` · dismissed by ${a.dismissed_by}`}</div>
                   </div>
-                  {can("write") && <button style={s.btnSm} onClick={() => onDismiss(a, false)} aria-label={`Bring back: ${a.title}`}>Bring back</button>}
+                  {can("write") && <button style={s.btnSm} onClick={() => onDismiss(a, false)} aria-label={`Bring back: ${$said(a.title)}`}>Bring back</button>}
                 </li>
               ))}
             </ul>
@@ -402,7 +403,7 @@ const isExport = (a) => (a.path || "").startsWith("export/");
 
 /** How a run ended, with a mark. */
 function outcomeText(run) {
-  if (run.status === "success") return "✓ success";
+  if (run.status === "success") return `✓ ${$t("success")}`;
   return run.status === "cancelled" ? "– stopped" : `✗ ${run.error_count || ""} failed`.replace("  ", " ");
 }
 

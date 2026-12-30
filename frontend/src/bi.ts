@@ -73,9 +73,10 @@ export function openable<T extends { schema: string; name: string }>(tables: T[]
     .sort((a, b) => layer(a.schema) - layer(b.schema) || a.schema.localeCompare(b.schema) || a.name.localeCompare(b.name));
 }
 
-/** The tables a BI tool can open, with each model's description where it has one. */
-export async function biTables(): Promise<BiTable[]> {
-  return openable((await request<{ tables: BiTable[] }>("/bi/tables")).tables);
+/** The tables a BI tool can open, with each model's description where it has one, and how many hold numbers about people and are left out. */
+export async function biTables(): Promise<{ tables: BiTable[]; kept: number }> {
+  const { tables, kept } = await request<{ tables: BiTable[]; kept?: number }>("/bi/tables");
+  return { tables: openable(tables), kept: kept ?? 0 };
 }
 
 export const powerBiPath = (mode: "DirectQuery" | "Import" = "DirectQuery") => `/bi/powerbi.pbids?mode=${mode}`;

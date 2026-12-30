@@ -1,4 +1,5 @@
 import { many } from "./plural";
+import { $f } from "./words";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
@@ -49,7 +50,7 @@ function kindLabel(m) {
   const parts = [m.materialized];
   if (m.strategy) parts.push(m.strategy);
   if (m.cdc) parts.push("cdc");
-  if (m.live_interval) parts.push(`every ${fmtLag(m.live_interval)}`);
+  if (m.live_interval) parts.push($f("every {0}", [fmtLag(m.live_interval)]));
   return parts.join(" · ");
 }
 

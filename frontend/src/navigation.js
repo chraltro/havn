@@ -3,6 +3,8 @@
  * and the URL for each tab. Kept apart from App.jsx so it can be tested
  * without mounting the app.
  */
+import { $t } from "./words";
+
 
 // Destinations in the nav rail. `slug` is the URL segment; `aliases` keep the
 // pre-rail URLs (/develop, /explore, /configure) working. A section with no
@@ -22,9 +24,32 @@ export const TAB_NEEDS = {
   Orchestration: "execute", Git: "write", Reports: "write", "Data Sources": "execute", Ship: "write", Masking: "write",
 };
 
-// What a tab is called where that is not its id. "Reports" are the meeting reports of the simple view.
-const CALLED = { Reports: "Subscriptions" };
-export const tabName = (tab) => CALLED[tab] || tab;
+// What each tab is called. "Reports" are the meeting reports of the simple view.
+const CALLED = [
+  { id: "Editor", label: "Editor" },
+  { id: "Orchestration", label: "Orchestration" },
+  { id: "Git", label: "Git" },
+  { id: "Query", label: "Query" },
+  { id: "Ask", label: "Ask" },
+  { id: "Tables", label: "Tables" },
+  { id: "DAG", label: "DAG" },
+  { id: "Docs", label: "Docs" },
+  { id: "Dashboards", label: "Dashboards" },
+  { id: "Data Sources", label: "Data Sources" },
+  { id: "Quality", label: "Quality" },
+  { id: "Performance", label: "Performance" },
+  { id: "Live", label: "Live" },
+  { id: "Unit Tests", label: "Unit Tests" },
+  { id: "Schema drift", label: "Schema drift" },
+  { id: "Diff", label: "Diff" },
+  { id: "Runs", label: "Runs" },
+  { id: "Settings", label: "Settings" },
+  { id: "Masking", label: "Masking" },
+  { id: "Governance", label: "Governance" },
+  { id: "Wiki", label: "Wiki" },
+  { id: "Reports", label: "Subscriptions" },
+];
+export const tabName = (tab) => $t(CALLED.find((c) => c.id === tab)?.label ?? SECTIONS.find((s) => s.id === tab)?.label ?? tab);
 
 /** Whether ``can`` allows what the page behind ``tab`` is for. */
 export const tabAllowed = (tab, can) => !TAB_NEEDS[tab] || can(TAB_NEEDS[tab]);

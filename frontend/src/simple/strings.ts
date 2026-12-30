@@ -628,8 +628,8 @@ export const STRINGS = {
   "settings.numbers": { nb: "Tall om personer", en: "Numbers about people" },
   "settings.smallest_group": { nb: "Minste gruppe som vises", en: "The smallest group that is shown" },
   "settings.smallest_group_help": {
-    nb: "Fravær, lønn og annet om personer vises ikke for grupper med færre enn dette. 0 viser alle.",
-    en: "Absence, pay and other numbers about people are not shown for groups with fewer than this. 0 shows all.",
+    nb: "Fravær, lønn og annet om personer vises ikke for grupper med færre enn dette. De som bare har den enkle visningen, får heller ikke slike tabeller i Excel, Power BI og Tableau. 0 viser alle.",
+    en: "Absence, pay and other numbers about people are not shown for groups with fewer than this. People with only the simple view do not get such tables in Excel, Power BI and Tableau either. 0 shows all.",
   },
   "settings.answers": { nb: "Når noen spør", en: "When somebody asks" },
   "settings.plan_first": { nb: "Vis planen", en: "Show the plan" },
@@ -774,6 +774,12 @@ export const STRINGS = {
   "field.optional": { nb: "kan stå tomt", en: "can be left empty" },
   "file.choose": { nb: "Velg fil", en: "Choose a file" },
   "file.change": { nb: "Bytt fil", en: "Change file" },
+  "file.choose_some": { nb: "Velg filer", en: "Choose files" },
+  "file.change_some": { nb: "Bytt filer", en: "Change files" },
+  "file.sending_of": { nb: "Laster opp {name} ({at} av {of})", en: "Uploading {name} ({at} of {of})" },
+  "file.some_failed": { nb: "{name} og filene etter den kom ikke fram. Velg filene på nytt.", en: "{name} and the files after it did not arrive. Choose the files again." },
+  "file.one_too_big": { nb: "{name} er for stor. Grensen er {megabytes} MB per fil.", en: "{name} is too big. The limit is {megabytes} MB for each file." },
+  "file.each_named": { nb: "Hver fil får navn etter filnavnet. Du ser gjennom dem én om gangen.", en: "Each file is named after its file name. You look through them one at a time." },
   "file.none": { nb: "Ingen fil valgt", en: "No file chosen" },
   "file.sending": { nb: "Laster opp {name}", en: "Uploading {name}" },
   "file.failed": { nb: "Filen kom ikke fram. Velg den på nytt.", en: "The file did not arrive. Choose it again." },
@@ -1605,12 +1611,9 @@ export const STRINGS = {
   "report.appendix": { nb: "Vedlegg", en: "Appendix" },
   "report.numbers": { nb: "Tallene bak grafene", en: "The numbers behind the charts" },
   "report.excel": { nb: "Last ned som Excel", en: "Download as Excel" },
-  "report.revised": {
-    nb: "Dette er versjon {number}. Den første ble klargjort {first}.",
-    en: "This is version {number}. The first was prepared {first}.",
-  },
-  "report.moved": { nb: "Endret siden den som ble klargjort {when}", en: "Changed since the one prepared {when}" },
-  "report.not_moved": { nb: "Ingen tall er endret siden den som ble klargjort {when}.", en: "No number has changed since the one prepared {when}." },
+  "report.revised": { nb: "Versjon {number}", en: "Version {number}" },
+  "report.moved": { nb: "Endret siden forrige versjon", en: "Changed since the version before" },
+  "report.not_moved": { nb: "Samme tall som i forrige versjon.", en: "Same numbers as in the version before." },
   "report.moved_now": { nb: "Endret siden du åpnet rapporten", en: "Changed since you opened the report" },
   "report.versions": { nb: "Tidligere versjoner ({count})", en: "Earlier versions ({count})" },
   "report.earlier_shown": { nb: "Dette er en tidligere versjon, slik den var da den ble klargjort.", en: "This is an earlier version, as it was when it was prepared." },
@@ -1659,6 +1662,10 @@ export const STRINGS = {
   "report.built": { nb: "Beregnet {when}.", en: "Calculated {when}." },
   "report.no_access": { nb: "Du har ikke tilgang til disse tallene. En administrator velger hva du kan se.", en: "You do not have access to these numbers. An administrator decides what you can see." },
   "report.limited_you": { nb: "Tallene gjelder bare det du har tilgang til.", en: "The numbers are only of what you have access to." },
+  "report.yours": {
+    nb: "Dette er bare det du har tilgang til, regnet ut nå. Derfor er tallene andre enn i rapporten andre har fått.",
+    en: "This is only what you have access to, worked out now. So the numbers differ from the report others have received.",
+  },
   "report.limited": {
     nb: "Tallet er lest av en bruker med begrenset tilgang til dataene bak svaret. Det kan mangle noe.",
     en: "The figure was read by a user with limited access to the data behind the answer. Something may be missing from it.",
@@ -1806,6 +1813,10 @@ export const STRINGS = {
   "auto.stop_named": { nb: "Stopp automatisk {title}", en: "Stop making {title} automatically" },
 
   "connect.get": { nb: "Se hva du får, {count|tabell|tabeller}", en: "See what you get, {count|table|tables}" },
+  "connect.kept": {
+    nb: "{count|tabell|tabeller} med tall om personer er ikke med. De tallene ser du bare her i havn, der små grupper ikke vises.",
+    en: "{count|table|tables} with numbers about people are left out. You see those numbers only here in havn, where small groups are not shown.",
+  },
   "connect.get_text": {
     nb: "Tallene bak svarene står først. Så kommer det de er regnet ut fra, også hver linje fra kildene.",
     en: "The numbers behind the answers come first. Then what they were worked out from, with every line from the sources.",
@@ -1815,11 +1826,12 @@ export const STRINGS = {
   "connect.link": { nb: "Power\u00a0BI, Excel og Tableau", en: "Power\u00a0BI, Excel and Tableau" },
   "connect.title": { nb: "Bruk tallene i Power\u00a0BI, Excel eller Tableau", en: "Use the numbers in Power\u00a0BI, Excel or Tableau" },
   "connect.text": {
-    nb: "Logg inn med brukernavnet og passordet ditt i havn. Kolonner og rader som er skjult for deg her, er skjult der også. Grupper på få personer er ikke skjult der. Ingenting kan endres derfra.",
-    en: "Sign in with your havn username and password. Columns and rows that are hidden from you here are hidden there too. Groups of few people are not hidden there. Nothing can be changed from there.",
+    nb: "Logg inn med brukernavnet og passordet ditt i havn. Kolonner og rader som er skjult for deg her, er skjult der også. Ingenting kan endres derfra.",
+    en: "Sign in with your havn username and password. Columns and rows that are hidden from you here are hidden there too. Nothing can be changed from there.",
   },
+  "connect.groups": { nb: "Grupper på få personer er ikke skjult der.", en: "Groups of few people are not hidden there." },
   "connect.state_off": {
-    nb: "Power\u00a0BI og Tableau er slått av. Som administrator slår du dem på i ingeniørvisningen, under Settings.",
+    nb: "Power\u00a0BI og Tableau er slått av. Som administrator slår du dem på i ingeniørvisningen, under Innstillinger (Settings).",
     en: "Power\u00a0BI and Tableau are off. As an administrator you turn them on in the engineer view, under Settings.",
   },
   "connect.state_local": {

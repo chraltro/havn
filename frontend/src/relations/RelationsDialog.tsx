@@ -1,10 +1,11 @@
+import { $tag } from "../words";
 import React, { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, type FoundRelation, type RelationFile } from "../api";
 import FocusTrap from "../FocusTrap";
 
 const table = (column: string) => column.slice(0, column.lastIndexOf("."));
 const field = (column: string) => column.slice(column.lastIndexOf(".") + 1);
-const count = (n: number) => n.toLocaleString("en-US");
+const count = (n: number) => n.toLocaleString($tag());
 const WHY: Record<string, string> = {
   join: "Your models join them",
   made: "It is made from that column",

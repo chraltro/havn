@@ -709,6 +709,24 @@ def withheld(conn, project_dir: Path, report: dict, user: dict) -> set[str]:
             and (answers.is_limited(conn, project_dir, s.get("relations") or [], user) or "*" in (s.get("relations") or []) and not own)}
 
 
+def own_part(conn, project_dir: Path, report: dict, slugs: set[str], metrics: dict, user: dict, locale: str) -> dict[str, dict]:
+    """``{slug: section}`` for those of ``slugs`` that ``user`` has a figure of, read now over the rows they may see.
+
+    The words people wrote come from the whole figures, and are left out.
+    """
+    p, out = report_period(report), {}
+    for slug in slugs:
+        try:
+            got = (report_tiles.section(conn, project_dir, slug, user, p, locale) if report_tiles.is_tile(slug)
+                   else section(conn, project_dir, answers.load_answer(project_dir, slug), metrics, user, p, locale))
+        except KeyError:
+            continue
+        got.pop("later", None)
+        if got.get("problem") is None and (got.get("value") is not None or got.get("tile")):
+            out[slug] = {**got, "comment": "", "yours": True, "limited": False}
+    return out
+
+
 def public_section(s: dict, *, hide: bool = False) -> dict:
     """A section as a reader gets it: without the names of the tables behind it and the names in its words."""
     if hide:

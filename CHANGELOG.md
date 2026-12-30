@@ -4,6 +4,23 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Security
+- A source connected in the simple view is closed to people who have limited access to other sources, until an administrator opens it for them. It was open to them, with a warning.
+- People who have only the simple view no longer get tables about persons in Power BI, Tableau and Excel, where groups of few people cannot be left out. The page that connects those programs says how many tables are left out.
+
+### Added
+- The engineer view in Norwegian. It is in English until somebody picks Norwegian under Settings > Colors and fonts, and the choice is shared with the simple view.
+- Several spreadsheets can be uploaded in one go.
+- A reader with limited rows gets the sections of a finished report worked out from their own rows, where those sections were left out.
+
+### Changed
+- The note on a dashboard about tables without a schedule is one line that opens and closes.
+- What a report says about its earlier versions is shorter: "Version 2", "Changed since the version before".
+
+### Fixed
+- Bars in a printed report stand together, and long names are not cut.
+- Names of jobs are not cut on a phone.
+
 ## [0.8.12] - 2026-12-30
 
 ### Security

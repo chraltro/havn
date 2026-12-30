@@ -228,7 +228,13 @@ def build_model(conn: duckdb.DuckDBPyConnection, identity: QueryIdentity,
     a masked number is declared as the text its mask produces. A relation
     governance refuses outright is left out of their feed.
     """
+    from havn.engine.governed_query import _default_project_dir
+    from havn.engine.wizard.small_groups import FEEDS, kept_in
+
     relations = list_relations(conn)
+    if identity.source in FEEDS:
+        kept = kept_in(conn, project_dir or _default_project_dir(), identity.viewer(conn))
+        relations = [r for r in relations if not kept((r[0], r[1]))]
     governed = _governed_relations(conn, identity, project_dir, relations)
     set_names: set[str] = set()
     sets: list[EntitySet] = []

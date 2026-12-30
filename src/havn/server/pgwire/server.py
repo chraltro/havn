@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from havn.engine.governed_query import QueryIdentity
 from havn.server.pgwire import catalog as cat
 from havn.server.pgwire.session import Backend, Session
 from havn.server.pgwire.statements import PgError
@@ -384,18 +385,26 @@ class HavnBackend(Backend):
         with deps._get_read_pool().connection() as conn:
             yield conn
 
-    def catalog(self, database: str) -> cat.Catalog:
+    def catalog(self, database: str, identity: QueryIdentity | None = None) -> cat.Catalog:
+        from havn.engine.wizard.access import is_simple_only
+        from havn.engine.wizard.small_groups import kept_in
+
+        locked = identity is not None and is_simple_only({"attributes": identity.attributes})
+
         def build() -> cat.Catalog:
             try:
                 with self.cursor() as conn:
                     relations = cat.load_relations(conn)
+                    if locked:
+                        kept = kept_in(conn, self.project_dir, identity.viewer(conn))
+                        relations = [r for r in relations if not kept((r.schema, r.name))]
             except Exception:
                 # No warehouse yet: the catalog is empty, and a query says why.
                 logger.debug("No warehouse to list for the PostgreSQL catalog", exc_info=True)
                 relations = []
             return cat.Catalog(relations, database=database, username="havn")
 
-        return self._catalogs.get((database,), build)
+        return self._catalogs.get((database, locked), build)
 
     def login(self, username: str, password: str, client: str, *, shared_address: bool = False) -> dict | None:
         from fastapi import HTTPException

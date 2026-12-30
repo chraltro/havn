@@ -163,8 +163,9 @@ def create_session(body: CreateRequest, request: Request):
 
 
 @router.post("/api/wizard/sessions/{session_id}/upload")
-async def upload_file(session_id: str, request: Request, name: str = Query(default="", max_length=400)):
+async def upload_file(session_id: str, request: Request, name: str = Query(default="", max_length=400), more: bool = Query(default=False)):
     """The file for a spreadsheet source, as the raw body. ``name`` is what it is called on the user's computer.
+    With ``more`` it comes after those sent before it, and is no replacement for them.
 
     Who may send one is settled before the body is read, and reading stops at the size limit.
     """
@@ -207,7 +208,9 @@ async def upload_file(session_id: str, request: Request, name: str = Query(defau
                 f.write(chunk)
         if not size:
             raise HTTPException(400, t("upload.missing", _locale(None)))
-        return await run_in_threadpool(spreadsheet.attach, rt, session_id, user, Path(part), name)
+        return await run_in_threadpool(lambda: spreadsheet.attach(rt, session_id, user, Path(part), name, more=more))
+    except spreadsheet.TooManyFiles:
+        raise HTTPException(400, t("upload.too_many", _locale(None), most=spreadsheet.MOST_FILES))
     except refusals as e:
         return refuse(e)
     finally:

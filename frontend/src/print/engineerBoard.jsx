@@ -1,3 +1,4 @@
+import { $locale } from "../words";
 import DashboardWidget from "../DashboardWidget";
 import { hasQuery } from "../widgetSource";
 import { spanText } from "../charts/format";
@@ -12,8 +13,8 @@ export function engineerBoard({ dashboard, standing, pages, open, widgetData, fi
   return {
     title: dashboard.name,
     said: [
-      dated && spanText("en", dated.from, dated.to),
-      ...choicesText("en", {
+      dated && spanText($locale(), dated.from, dated.to),
+      ...choicesText($locale(), {
         filters: dashboard.filters,
         parameters: dashboard.settings?.parameters,
         values: filters,

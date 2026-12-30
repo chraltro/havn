@@ -1,3 +1,4 @@
+import { $t } from "./words";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import FocusTrap from "./FocusTrap";
 import { useCan } from "./AuthContext";
@@ -124,17 +125,17 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
 
     // Commands
     const commands = [
-      { name: "Home", secondary: "Pipeline health and what needs attention", icon: "\u2302", action: () => { onNavigate("Overview"); onClose(); } },
-      tabAllowed("Ship", can) && { name: "Ship", secondary: "Review and merge changes", icon: "\u21E1", action: () => { onNavigate("Ship"); onClose(); } },
-      can("execute") && { name: "Run transform", secondary: "Build all SQL models", icon: "\u25B6", action: () => { onNavigate("Editor"); onClose(); } },
-      { name: "Run diff", secondary: "Preview transform changes", icon: "\u0394", action: () => { onNavigate("Diff"); onClose(); } },
-      { name: "Query table", secondary: "Open SQL query runner", icon: "Q", action: () => { onNavigate("Query"); onClose(); } },
-      { name: "Rewind", secondary: "Put tables back to an earlier run", words: "restore undo roll back time travel", icon: "\u21BA", action: () => { onNavigate("DAG:Rewind"); onClose(); } },
-      { name: "View DAG", secondary: "Model dependency graph", icon: "D", action: () => { onNavigate("DAG"); onClose(); } },
-      { name: "Settings", secondary: "Configuration and preferences", icon: "\u2699", action: () => { onNavigate("Settings"); onClose(); } },
-      { name: "View runs", secondary: "Pipeline run history", icon: "H", action: () => { onNavigate("Runs"); onClose(); } },
-      { name: "Data quality", secondary: "Contracts, assertions, freshness", icon: "\u2713", action: () => { onNavigate("Quality"); onClose(); } },
-      tabAllowed("Git", can) && { name: "Git", secondary: "Commit, push, branch", icon: "G", action: () => { onNavigate("Git"); onClose(); } },
+      { name: $t("Home"), secondary: "Pipeline health and what needs attention", icon: "\u2302", action: () => { onNavigate("Overview"); onClose(); } },
+      tabAllowed("Ship", can) && { name: $t("Ship"), secondary: "Review and merge changes", icon: "\u21E1", action: () => { onNavigate("Ship"); onClose(); } },
+      can("execute") && { name: $t("Run transform"), secondary: "Build all SQL models", icon: "\u25B6", action: () => { onNavigate("Editor"); onClose(); } },
+      { name: $t("Run diff"), secondary: "Preview transform changes", icon: "\u0394", action: () => { onNavigate("Diff"); onClose(); } },
+      { name: $t("Query table"), secondary: "Open SQL query runner", icon: "Q", action: () => { onNavigate("Query"); onClose(); } },
+      { name: $t("Rewind"), secondary: "Put tables back to an earlier run", words: "restore undo roll back time travel", icon: "\u21BA", action: () => { onNavigate("DAG:Rewind"); onClose(); } },
+      { name: $t("View DAG"), secondary: "Model dependency graph", icon: "D", action: () => { onNavigate("DAG"); onClose(); } },
+      { name: $t("Settings"), secondary: "Configuration and preferences", icon: "\u2699", action: () => { onNavigate("Settings"); onClose(); } },
+      { name: $t("View runs"), secondary: "Pipeline run history", icon: "H", action: () => { onNavigate("Runs"); onClose(); } },
+      { name: $t("Data quality"), secondary: "Contracts, assertions, freshness", icon: "\u2713", action: () => { onNavigate("Quality"); onClose(); } },
+      tabAllowed("Git", can) && { name: $t("Git"), secondary: "Commit, push, branch", icon: "G", action: () => { onNavigate("Git"); onClose(); } },
     ].filter(Boolean);
     for (const cmd of commands) {
       items.push({ id: `cmd:${cmd.name}`, category: "Commands", ...cmd });
@@ -145,7 +146,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
       items.push({
         id: `stream:${name}`,
         name: `Run stream: ${name}`,
-        secondary: streams[name]?.description || "pipeline stream",
+        secondary: streams[name]?.description || "Pipeline job",
         category: "Commands",
         icon: "\u25B6",
         action: () => { onRunStream(name); onClose(); },
@@ -274,7 +275,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
                 // Visual grouping only; each option names its category itself.
                 return (
                   <div key={`h-${gi}`} style={cpStyles.categoryHeader} aria-hidden="true">
-                    {entry.category}
+                    {$t(entry.category)}
                   </div>
                 );
               }
@@ -294,7 +295,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
                   <span style={isSelected ? { ...cpStyles.resultIcon, ...cpStyles.onActive } : cpStyles.resultIcon} aria-hidden="true">{item.icon}</span>
                   <span style={cpStyles.resultName}><Name>{item.name}</Name></span>
                   {item.secondary && <span style={isSelected ? { ...cpStyles.resultSecondary, color: "inherit" } : cpStyles.resultSecondary}>{item.secondary}</span>}
-                  <span style={cpStyles.srOnly}>, {item.category}</span>
+                  <span style={cpStyles.srOnly}>, {$t(item.category)}</span>
                 </div>
               );
             })}

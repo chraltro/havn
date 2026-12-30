@@ -127,7 +127,7 @@ class FileBackend(Backend):
         finally:
             cur.close()
 
-    def catalog(self, database):
+    def catalog(self, database, identity=None):
         def build():
             with self.cursor() as cur:
                 return cat.Catalog(cat.load_relations(cur), database=database, username="havn")

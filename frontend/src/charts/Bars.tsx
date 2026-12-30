@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import Card from "./Card";
 import { isMenuKey, useHeld } from "./marks";
 import { numberIn, withoutOrder } from "./columns";
@@ -108,7 +108,7 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
     <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(scale)} aria-label={name}>
       {measure && <p className="hv-measure">{measure}</p>}
       {caption && <p className={heads ? "hv-sr" : "hv-bars-of"}>{caption}</p>}
-      <ol ref={list} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
+      <ol ref={list} style={{ "--hv-rows": rows.length + (heads ? 1 : 0) } as CSSProperties} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
         {heads && (
           <li className="hv-bars-heads" aria-hidden="true">
             <span className="hv-bar-value">{heads[0]}</span>

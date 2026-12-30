@@ -245,7 +245,7 @@ export default function Report({ id, version }: { id: string; version?: number }
           )}
           {moved && beside?.prepared_at && (
             <NumbersMoved
-              label={t(Object.keys(moved).length ? "report.moved" : "report.not_moved", { when: moment(locale, beside.prepared_at) })}
+              label={t(Object.keys(moved).length ? "report.moved" : "report.not_moved")}
               said={Object.values(moved).flat()}
             />
           )}

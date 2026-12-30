@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import { copyText } from "./clipboard";
 import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, TYPE_TEXT } from "./table/columnTypes";
@@ -140,7 +141,7 @@ export default function SortableTable({
     return write ? { ...style, write } : style;
   }), [columns, rows, colTypes, report, columnFormats, currency]);
   const look = useMemo(() => tableLook(asked, columns, rows), [asked, columns, rows]);
-  const notes = columns.map((c, i) => headingNote(columnFormats?.[c], labels[i], "en"));
+  const notes = columns.map((c, i) => headingNote(columnFormats?.[c], labels[i], $locale()));
   const said = labels.map((l, i) => (notes[i] ? `${l} (${notes[i]})` : l));
   const saidAll = said.join("\n");
 
@@ -885,7 +886,7 @@ export default function SortableTable({
         showSelectCol={showSelectCol} lead={toolbarLead} tail={toolbarTail} report={report}
       />
       {useVirtual ? renderVirtualBody() : renderRegularBody()}
-      {apart?.length > 0 && <div style={S.apart}>{withoutText(apart, "en", (c) => labels[columns.indexOf(c)], (c, v) => formatCell(v, colTypes[columns.indexOf(c)], styles[columns.indexOf(c)]))}</div>}
+      {apart?.length > 0 && <div style={S.apart}>{withoutText(apart, $locale(), (c) => labels[columns.indexOf(c)], (c, v) => formatCell(v, colTypes[columns.indexOf(c)], styles[columns.indexOf(c)]))}</div>}
       {countBelow && <RowsBelow box={scroller}>{sortedRows.length}</RowsBelow>}
       {renderContextMenu()}
     </div>

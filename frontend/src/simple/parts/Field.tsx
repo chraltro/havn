@@ -15,6 +15,9 @@ export interface FieldSpec {
   /** For a file: the endings the browser offers, and the size the server takes. */
   accept?: string;
   max_bytes?: number;
+  /** Whether several can be chosen at once, and the names of those the server has after the first. */
+  multiple?: boolean;
+  more?: string[];
   /** What a password manager is to do with a secret. */
   autocomplete?: string;
   /** The file field whose name this one starts out with. */

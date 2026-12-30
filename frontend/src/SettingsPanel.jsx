@@ -3,6 +3,8 @@ import LoadError from "./LoadError";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { useTheme } from "./ThemeProvider";
+import { chooseLanguage, LANGUAGES } from "./simple/language";
+import { $locale, $t } from "./words";
 import { COLOR_THEMES, FONT_THEMES, getColorThemeIds, getFontThemeIds } from "./themes";
 import { useHintSettings } from "./HintSystem";
 import BackupsSection from "./BackupsSection";
@@ -20,6 +22,33 @@ import { NobodyIsTold, channelNames } from "./orchestration/JobFormFields";
 import { accountProblem } from "./LoginPage";
 import { clockText } from "./timeAgo";
 import LooksPanel from "./looks/LooksPanel";
+
+/** One choice for both views. The page is loaded again, as its texts are read when it loads. */
+function LanguageSection() {
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <h3 style={sec.heading}>Language</h3>
+      <p style={{ margin: "0 0 10px", fontSize: 12, color: "var(--havn-text-secondary)" }}>For you, on this device, here and in the simple view. SQL, commands and the names in your project stay as they are.</p>
+      <div style={{ display: "flex", gap: 8 }}>
+        {LANGUAGES.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            lang={id}
+            aria-pressed={$locale() === id}
+            style={{ ...sec.themeCard, flex: "none", width: "auto", padding: "8px 16px", color: "var(--havn-text)", background: "var(--havn-bg)", border: $locale() === id ? "2px solid var(--havn-accent)" : "1px solid var(--havn-border)" }}
+            onClick={() => {
+              chooseLanguage(id);
+              if ($locale() !== id) window.location.reload();
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function ThemeSection() {
   const { colorThemeId, fontThemeId, setColorThemeId, setFontThemeId } = useTheme();
@@ -65,7 +94,7 @@ function ThemeSection() {
                 </div>
               </div>
               <div style={{ color: theme.vars["--havn-text"], fontSize: "12px", fontWeight: 600, marginBottom: "2px" }}>{theme.name}</div>
-              <div style={{ color: theme.vars["--havn-text-secondary"], fontSize: "10px", lineHeight: "1.3" }}>{theme.description}</div>
+              <div style={{ color: theme.vars["--havn-text-secondary"], fontSize: "10px", lineHeight: "1.3" }}>{$t(theme.description)}</div>
               {active && <div style={{ marginTop: "6px", fontSize: "9px", color: theme.vars["--havn-accent"], fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase" }}>Active</div>}
             </button>
           );
@@ -99,7 +128,7 @@ function ThemeSection() {
                 </div>
               </div>
               <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--havn-text)", marginBottom: "1px" }}>{font.name}</div>
-              <div style={{ fontSize: "10px", color: "var(--havn-text-secondary)", lineHeight: "1.3" }}>{font.description}</div>
+              <div style={{ fontSize: "10px", color: "var(--havn-text-secondary)", lineHeight: "1.3" }}>{$t(font.description)}</div>
               {active && <div style={{ marginTop: "4px", fontSize: "9px", color: "var(--havn-accent)", fontWeight: 700, letterSpacing: "0.5px", textTransform: "uppercase" }}>Active</div>}
             </button>
           );
@@ -107,7 +136,7 @@ function ThemeSection() {
       </div>
 
       <h3 style={{ ...sec.heading, marginTop: "24px" }}>Dashboards and reports</h3>
-      <LooksPanel />
+      <LooksPanel locale={$locale()} />
     </div>
   );
 }
@@ -881,7 +910,7 @@ const PARTS = {
   resources: () => <ResourcesSection />,
   currency: () => <CurrencySection />,
   bi: () => <BiSection sec={sec} />,
-  look: () => <ThemeSection />,
+  look: () => <><LanguageSection /><ThemeSection /></>,
   tips: ({ onShowGuide }) => <>{onShowGuide && <GuideSection onShowGuide={onShowGuide} />}<HintsSection /></>,
 };
 

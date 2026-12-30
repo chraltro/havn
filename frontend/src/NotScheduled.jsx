@@ -3,11 +3,7 @@ import { api } from "./api";
 import { safeGetItem, safeSetItem } from "./safeStorage";
 import { useCan } from "./AuthContext";
 
-/** "gold.a, gold.b and 3 more", and a load by the script that would have to run. */
-export function namesOf(tables, most = 3) {
-  const said = tables.map((t) => (t.script ? `${t.name} (loaded by ${t.script})` : t.name));
-  return said.length <= most ? said.join(", ") : `${said.slice(0, most).join(", ")} and ${said.length - most} more`;
-}
+const said = (t) => (t.script ? `${t.name}, loaded by ${t.script}` : t.name);
 
 /**
  * One line when a dashboard has numbers that no schedule refreshes. `version`
@@ -25,6 +21,7 @@ export default function NotScheduled({ dashboardId, version, style }) {
 
   const can = useCan();
   const [hidden, setHidden] = useState(false);
+  const [open, setOpen] = useState(false);
 
   // Whoever only reads the dashboard can do nothing about it.
   if (!found || hidden || !can("write")) return null;
@@ -34,21 +31,31 @@ export default function NotScheduled({ dashboardId, version, style }) {
   const about = tables.map((t) => t.name).sort().join(",") || "scheduler";
   const key = `havn_not_scheduled_${dashboardId}`;
   if (safeGetItem(key) === about) return null;
-  const all = tables.map((t) => (t.script ? `${t.name}, loaded by ${t.script}` : t.name)).join("\n");
+  const one = tables.length === 1;
   return (
-    <p role="note" style={{ ...line, ...style }} title={all || undefined}>
-      <span style={{ flex: 1, minWidth: 0 }}>
-      {tables.length > 0
-        ? <>Not scheduled: {namesOf(tables)}. These numbers change only when somebody runs it. Add it to a job under Build, Orchestration.</>
-        : <>No scheduler is running, so these numbers change only when somebody runs a job.</>}
-      </span>
-      <button type="button" style={away} onClick={() => { safeSetItem(key, about); setHidden(true); }} title="Home still has it, under Needs attention">Hide</button>
-    </p>
+    <div role="note" style={{ ...line, ...style }}>
+      <p style={row}>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          {tables.length === 0 ? "No scheduler is running." : one ? `${tables[0].name} is not on a schedule.` : `${tables.length} tables here are not on a schedule.`}
+        </span>
+        <button type="button" style={away} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Less" : "More"}</button>
+        <button type="button" style={away} onClick={() => { safeSetItem(key, about); setHidden(true); }} title="Home still has it, under Needs attention">Hide</button>
+      </p>
+      {open && (
+        <div style={{ marginTop: 4 }}>
+          {!one && tables.map((t) => <div key={t.name}>{said(t)}</div>)}
+          {tables.length === 0
+            ? "These numbers change only when somebody runs a job."
+            : `The numbers change only when somebody runs ${one ? tables[0].script || "it" : "them"}. Add ${one ? "it" : "them"} to a job under Build, Orchestration.`}
+        </div>
+      )}
+    </div>
   );
 }
 
 const away = { flexShrink: 0, padding: 0, border: "none", background: "none", color: "inherit", font: "inherit", textDecoration: "underline", cursor: "pointer" };
+const row = { display: "flex", alignItems: "baseline", gap: 12, margin: 0 };
 const line = {
-  display: "flex", alignItems: "baseline", gap: 12, margin: 0, padding: "6px 16px", fontSize: 12, color: "var(--havn-text-secondary)", overflowWrap: "anywhere",
+  padding: "6px 16px", fontSize: 12, color: "var(--havn-text-secondary)", overflowWrap: "anywhere",
   borderLeft: "3px solid var(--havn-yellow)", background: "color-mix(in srgb, var(--havn-yellow) 6%, transparent)",
 };

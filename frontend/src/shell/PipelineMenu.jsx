@@ -1,3 +1,4 @@
+import { $t } from "../words";
 import React, { useState, useRef } from "react";
 import { useDismiss, inWindow } from "../a11y";
 import { runLabel, runSays } from "../runSteps";
@@ -66,7 +67,7 @@ export function PipelineMenu({ running, steps = null, onRunPipeline, onLint, onC
               return (
                 <label key={step} style={pmStyles.step}>
                   <input type="checkbox" checked={active} onChange={() => toggleStep(step)} style={{ margin: 0 }} />
-                  {step.charAt(0).toUpperCase() + step.slice(1)}
+                  {{ ingest: $t("Ingest"), transform: $t("Transform"), export: $t("Export") }[step]}
                   {steps && <span style={{ color: "var(--havn-text-dim)" }}>{steps[step]}</span>}
                 </label>
               );

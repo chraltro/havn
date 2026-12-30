@@ -1,3 +1,5 @@
+import { $tag } from "../words";
+
 const NO_VALUE = "–";
 export const MID_DOT = "\u00B7";
 
@@ -25,9 +27,9 @@ export function onItsClock(iso, zone) {
   if (!iso) return null;
   const look = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
   try {
-    return new Date(iso).toLocaleString("en-GB", zone && !zone.startsWith("server") ? { ...look, timeZone: zone } : look);
+    return new Date(iso).toLocaleString($tag(), zone && !zone.startsWith("server") ? { ...look, timeZone: zone } : look);
   } catch {
-    return new Date(iso).toLocaleString("en-GB", look);
+    return new Date(iso).toLocaleString($tag(), look);
   }
 }
 

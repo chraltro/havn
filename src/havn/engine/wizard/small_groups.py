@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +56,59 @@ def guard(conn, project_dir: Path | None, answer: dict, user: dict) -> dict:
         # Who moved a number is told by name, and the names of a comparison are not counted one by one.
         out["comparison"] = {k: v for k, v in out["comparison"].items() if k != "by"}
     return out
+
+
+#: The ways in for other programs. What is asked for there is put together by the program, so no group can be counted.
+FEEDS = ("odata", "postgres")
+REFUSED = ("This table holds numbers about people. They are kept to havn's own pages for you, "
+           "where groups of few people are not shown. An administrator can give you access.")
+
+
+def kept_in(conn, project_dir: Path | None, viewer: dict | Any) -> Callable[[tuple[str, str]], bool]:
+    """Whether a relation, as ``(schema, table)``, is left out of the feeds for ``viewer``: one that rests on a table about people.
+
+    That is so for somebody who has the simple view only. Whoever has the engineer view reads the rows there.
+    """
+    from havn.engine.governance.viewer import viewer_from_user
+    from havn.engine.wizard import house
+    from havn.engine.wizard.access import is_simple_only
+    from havn.engine.wizard.hidden import page_snapshot
+
+    if project_dir is None or not is_simple_only({"attributes": viewer_from_user(viewer).attributes}) or house.load(project_dir)["smallest_group"] < 2:
+        return lambda key: False
+    snapshot = page_snapshot(conn, project_dir)
+    known: dict[tuple[str, str], bool] = {}
+
+    def kept(key: tuple[str, str]) -> bool:
+        key = (key[0].lower(), key[1].lower())
+        if key not in known:
+            known[key] = bool(snapshot.about_people and snapshot.behind(key) & snapshot.about_people)
+        return known[key]
+
+    return kept
+
+
+def refused_in_feed(conn, project_dir: Path | None, viewer: dict | Any, sql: str) -> bool:
+    """Whether ``sql``, sent by another program, reads a table :func:`kept_in` leaves out."""
+    import sqlglot
+
+    from havn.engine.governance.catalog import called_functions
+    from havn.engine.governance.rewrite import split_explain
+    from havn.engine.wizard.hidden import page_snapshot
+
+    kept = kept_in(conn, project_dir, viewer)
+    if project_dir is None or not (about := page_snapshot(conn, project_dir).about_people) or not kept(next(iter(about))):
+        return False
+    catalog = page_snapshot(conn, project_dir).catalog
+    try:
+        tree = sqlglot.parse_one(split_explain(sql)[1], read="duckdb")
+        catalog.canonicalize(tree)
+    except Exception:  # noqa: BLE001 - what cannot be read may name one of them
+        return True
+    read = set(catalog.reference_counts(tree))
+    for name in called_functions(tree):
+        read |= set(catalog.macro_closure(name))
+    return any(kept(key) for key in read)
 
 
 def _counted(conn, rule: dict, query: str, params: dict | None = None) -> list[tuple]:

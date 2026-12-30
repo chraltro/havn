@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useDismiss, inWindow } from "./a11y";
 import { flushSync } from "react-dom";
@@ -175,7 +176,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   const pageColour = dashboard?.theme?.background ?? THEMES[dashboard?.theme?.name]?.background ?? dashboard?.theme?.base?.background;
   const flowing = dashboard?.arranged === false;
   const allWidgets = useStanding(dashboard, pages);
-  const [paper, print] = usePaper("en", () => dashboard && allWidgets.length > 0 && engineerBoard({ dashboard, standing: allWidgets, pages, open: currentPageId, widgetData, filters: globalFilters, parameters, clicks: crossFilters }));
+  const [paper, print] = usePaper($locale(), () => dashboard && allWidgets.length > 0 && engineerBoard({ dashboard, standing: allWidgets, pages, open: currentPageId, widgetData, filters: globalFilters, parameters, clicks: crossFilters }));
   const astray = (dashboard?.widgets || []).filter((w) => dashboard.on_no_page?.includes(w.id));
   // Filter widgets to only show those on the active page
   const widgets = allWidgets.filter(w => {
@@ -873,7 +874,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 placeholder="What does this dashboard show?" />
 
               <span style={st.settingsLabel}>Look</span>
-              <LocaleContext.Provider value="en">
+              <LocaleContext.Provider value={$locale()}>
                 <ThemePanel
                   full
                   theme={dashboard?.theme ?? null}

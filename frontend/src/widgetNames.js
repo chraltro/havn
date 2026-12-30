@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import { pivotByColor, splitBy } from "./charts/columns";
 import { counts, fold } from "./charts/fold";
 import { coloured, standing } from "./charts/settings";
@@ -6,7 +7,7 @@ import { coloured, standing } from "./charts/settings";
  * How many names there are to choose a number of in the widget editor, and what becomes of those not shown.
  * `{ total, along, rest }`, or null for a widget that has nothing to choose.
  */
-export function namesShown({ widgetType, chartType, config, data, locale = "en" }) {
+export function namesShown({ widgetType, chartType, config, data, locale = $locale() }) {
   if (!data?.columns?.length) return null;
   if (data.tile) {
     const { counts: there, adds, rest } = data.tile;
@@ -33,7 +34,7 @@ export function drawnNames({ chartType, config, data }) {
   if (data.tile) return coloured(chartType, columns, rows).filter((n) => n !== data.tile.rest).slice(0, 8);
   if (standing(chartType, columns, rows, config.columnEncoding, readAs)) return [];
   const split = pivotByColor(columns, rows, splitBy(chartType, columns, rows, config.columnEncoding, readAs));
-  const now = fold(chartType, (split ?? data).columns, (split ?? data).rows, !!split, { ...config, readAs }, "en");
+  const now = fold(chartType, (split ?? data).columns, (split ?? data).rows, !!split, { ...config, readAs }, $locale());
   return (split ? now.columns.slice(1) : coloured(chartType, now.columns, now.rows, config.columnEncoding, readAs)).filter((n) => n !== now.rest).slice(0, 8);
 }
 

@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import { periodText, spanText } from "./charts/format";
 import { safeGetItem, safeSetItem } from "./safeStorage";
 
@@ -31,8 +32,8 @@ const ROLLING: Record<string, string> = {
 export function datesOf(id: string): string {
   if (ROLLING[id]) return ROLLING[id];
   const [from, to] = id.split("_");
-  if (to) return spanText("en", from, new Date(Date.parse(to) + 86_400_000).toISOString().slice(0, 10));
+  if (to) return spanText($locale(), from, new Date(Date.parse(to) + 86_400_000).toISOString().slice(0, 10));
   const quarter = /^(\d{4})-Q([1-4])$/.exec(id);
   if (quarter) return `Q${quarter[2]} ${quarter[1]}`;
-  return /^\d{4}-\d{2}$/.test(id) ? periodText("en", `${id}-01`, "month") : id;
+  return /^\d{4}-\d{2}$/.test(id) ? periodText($locale(), `${id}-01`, "month") : id;
 }

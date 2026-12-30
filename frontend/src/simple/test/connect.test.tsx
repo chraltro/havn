@@ -181,7 +181,7 @@ describe("the way into Power BI, Excel and Tableau", () => {
     cleanup();
     who.mockReturnValue({ username: "ola", role: "admin" });
     show(<Connect />);
-    expect(await screen.findByText(/Som administrator slår du dem på i ingeniørvisningen, under Settings/)).toBeInTheDocument();
+    expect(await screen.findByText(/Som administrator slår du dem på i ingeniørvisningen, under Innstillinger \(Settings\)/)).toBeInTheDocument();
   });
 
   it("says on a phone that it is done on a computer, and where the numbers are in the meantime", async () => {

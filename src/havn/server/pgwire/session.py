@@ -205,7 +205,7 @@ class Backend:
         raise NotImplementedError
         yield  # pragma: no cover
 
-    def catalog(self, database: str) -> cat.Catalog:
+    def catalog(self, database: str, identity: QueryIdentity | None = None) -> cat.Catalog:
         raise NotImplementedError
 
     def audit(self, user: str, action: str, resource: str, detail: str | None, client: str | None) -> None:
@@ -968,7 +968,7 @@ class Session:
 
     def _ask_catalog(self, sql: str, params: list[Any], room: int = CATALOG_MAX_BYTES) -> tuple[list, list, int]:
         """``(description, rows)`` of a query on the catalog database, under its limits."""
-        catalog = self._backend.catalog(self.info.database)
+        catalog = self._backend.catalog(self.info.database, self._identity)
         limit = None
         try:
             with catalog.slot(username=self.info.username):

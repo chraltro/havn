@@ -69,7 +69,7 @@ const DETAILS = ["server", "port", "database", "username"] as const;
 export default function Connect() {
   const { locale, t } = useCopy();
   const { data, failure, reload } = useLoad<BiConnection>(biConnection, [], () => pageKey("connect", locale));
-  const tables = useLoad<BiTable[]>(biTables, [], () => pageKey("connect_tables", locale));
+  const tables = useLoad(biTables, [], () => pageKey("connect_tables", locale));
   const admin = useMe()?.role === "admin";
   const [touch] = useState(onTouch);
   const [busy, setBusy] = useState(false);
@@ -100,7 +100,7 @@ export default function Connect() {
   };
   const said = (key: string, label: StringId) => t(copied === key ? "settings.copied" : refused === key ? "settings.copy_refused" : label);
 
-  const all = tables.data ?? [];
+  const all = tables.data?.tables ?? [];
   const finished = all.filter((x) => x.schema.toLowerCase() === "gold");
   const first = all.length > SHOWN_WHOLE && finished.length ? finished : all;
   const rest = all.filter((x) => !first.includes(x));
@@ -189,6 +189,7 @@ export default function Connect() {
     <div className="sv-page sv-connect">
       <Heading name={t(works ? "connect.title" : "connect.title_excel")} />
       <p className="sv-lead">{t("connect.text")}</p>
+      {tables.data && !tables.data.kept && <p className="sv-small">{t("connect.groups")}</p>}
       {touch && <p className="sv-lead">{t("connect.touch")}</p>}
       {/* What is closed is told to those who can open it. */}
       {state !== "ready" && (works || admin) && (
@@ -209,6 +210,7 @@ export default function Connect() {
           </ul>
         </Disclosure>
       )}
+      {!!tables.data?.kept && <p className="sv-small">{t("connect.kept", { count: tables.data.kept })}</p>}
       {touch ? <Disclosure label={t("connect.touch_steps")}>{ways}</Disclosure> : ways}
       <ActionBar note={problem ?? undefined}>
         <ButtonLink href="/simple">

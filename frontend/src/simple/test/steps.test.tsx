@@ -336,6 +336,21 @@ describe("a spreadsheet", () => {
     expect(send).toHaveBeenCalledWith("continue", { fields: { file: "Salgsbudsjett_2026.csv", name: "Salgsbudsjett 2026" } }, null);
   });
 
+  it("can be several, each named after its file", async () => {
+    const calls = serve((at) => ({ body: { name: new URLSearchParams(at.split("?")[1]).get("name"), size: 3 } }));
+    const several = form();
+    several.id = "several";
+    several.props.fields[0].multiple = true;
+    const { user, send } = open(several);
+    expect(screen.getByText("Velg filer")).toBeInTheDocument();
+    await user.upload(screen.getByLabelText(/^Fil/), [new File(["a"], "timer.csv"), new File(["b"], "kunder.csv")]);
+    expect(await screen.findByText("timer.csv, kunder.csv")).toBeInTheDocument();
+    expect(calls.map((c) => c.at.split("?")[1])).toEqual(["name=timer.csv", "name=kunder.csv&more=true"]);
+    expect(screen.queryByLabelText("Navn")).toBeNull();
+    await user.click(button("Fortsett"));
+    expect(send).toHaveBeenCalledWith("continue", { fields: { file: "timer.csv", name: "Timer" } }, null);
+  });
+
   it("that is too big or gets lost is said beside the field", async () => {
     const calls = serve(() => ({ status: 409, body: {} }));
     const { user } = open(form());

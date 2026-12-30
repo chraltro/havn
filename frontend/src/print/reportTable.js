@@ -1,3 +1,4 @@
+import { $locale } from "../words";
 import { cellWriter, headingNote } from "../charts/cellFormat";
 import { ruleStyle } from "../charts/rules";
 import { tableLook } from "../charts/tableLook";
@@ -37,7 +38,7 @@ export function writtenReport({ columns, labels, rows, columnTypes, columnFormat
   const sumsOf = totals || own?.totals;
   return {
     head: labels.map((l, i) => {
-      const note = headingNote(columnFormats?.[columns[i]], l, "en");
+      const note = headingNote(columnFormats?.[columns[i]], l, $locale());
       return note ? `${l} (${note})` : l;
     }),
     numeric,

@@ -271,6 +271,12 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
     else:
         shown = report["content"]
         hidden = meeting.withheld(conn, project_dir, report, user)
+        if own := meeting.own_part(conn, project_dir, report, hidden, metrics, user, shown["locale"]) if hidden else {}:
+            choices = {**(report["choices"] or {}), "sections": {
+                slug: {k: v for k, v in s.items() if k not in ("about", "notes")} for slug, s in ((report["choices"] or {}).get("sections") or {}).items()}}
+            laid = report_layout.laid_out({**shown, "sections": list(own.values())}, choices, draft=False)["sections"]
+            own = {s["slug"]: s for s in laid}
+            shown = {**shown, "sections": [own.get(s["slug"], s) for s in shown["sections"]]}
     texts = meeting_text.shown(conn, project_dir, report, shown, metrics, user) if draft else {}
     figures = meeting_text.digests(shown) if draft else {}
     digest = meeting.digest(shown) if draft else None
@@ -284,8 +290,8 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         **({"summary": ""} if hidden & set(shown.get("summary_from") or []) else {}),
         "id": report["id"],
         "state": store.DRAFT if draft else store.READY,
-        "sections": [{**meeting.public_section(report_layout.numbered(s, shown["locale"]), hide=s["slug"] in hidden), **texts.get(s["slug"], {}),
-                      "drill": None if s["slug"] in hidden else _opens(s, report, metrics)}
+        "sections": [{**meeting.public_section(report_layout.numbered(s, shown["locale"]), hide=s["slug"] in hidden and not s.get("yours")), **texts.get(s["slug"], {}),
+                      "drill": None if s["slug"] in hidden and not s.get("yours") else _opens(s, report, metrics)}
                      for s in shown["sections"]],
         "summary_text": texts.get(meeting_text.SUMMARY),
         "figures": figures,
@@ -337,7 +343,7 @@ def report_drill(report_id: str, slug: str, request: Request, conn: DbConnReadOn
 
     report, project_dir = _report_or_404(conn, report_id), _get_project_dir()
     answer = _answer(slug) if slug in report["answers"] else None
-    if answer is None or (report["content"] is not None and slug in meeting.withheld(conn, project_dir, report, user)):
+    if answer is None:
         raise HTTPException(404, "Not in this report")
     p = meeting.report_period(report)
     if of_the_period := meeting.over_the_period(answer, _metrics(), p, _locale(request)):

@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
@@ -2783,7 +2784,7 @@ function PreviewArea({ previewing, previewError, previewData, widgetType, chartT
   }
 
   const { columns, rows } = previewData;
-  const units = widgetType === "table" ? null : unitsNote(withUnits({ ...widgetConfig, ...previewData.written }), title);
+  const units = widgetType === "table" ? null : unitsNote(withUnits({ ...widgetConfig, ...previewData.written }), title, $locale());
   const shownRows = previewData.row_count ?? rows?.length ?? 0;
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", opacity: previewing ? 0.6 : 1, transition: "opacity 0.15s" }} aria-busy={previewing}>

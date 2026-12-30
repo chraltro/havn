@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
+import { $t } from "./words";
 import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";
 import { clickable } from "./a11y";
 import { timeAgoSeconds } from "./timeAgo";
@@ -177,7 +178,7 @@ export default function ReviewsPanel({ onNavigate }) {
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Pull request status">
           {LIST_SUB_TABS.map((t) => (
             <button
-              key={t}
+              key={$t(t)}
               type="button"
               role="tab"
               aria-selected={tab === t}

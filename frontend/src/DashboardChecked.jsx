@@ -1,7 +1,8 @@
+import { $tag } from "./words";
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
 
-const day = (at) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const day = (at) => new Date(at).toLocaleDateString($tag(), { day: "numeric", month: "short", year: "numeric" });
 
 /**
  * Who has checked the numbers on the dashboard, in its menu, and a press to put one's own name there or take it away.

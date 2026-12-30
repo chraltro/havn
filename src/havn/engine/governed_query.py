@@ -198,6 +198,7 @@ def prepare_governed_sql(
     from havn.engine.masking_rewriter import MaskedColumnAccessError
     from havn.engine.other_dialects import with_hint
     from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
+    from havn.engine.wizard import small_groups
 
     sql = spell_out_tables(sql)
     try:
@@ -213,6 +214,9 @@ def prepare_governed_sql(
         )
     except MaskedColumnAccessError as e:  # GovernanceError included
         raise GovernedQueryError(403, str(e)) from e
+
+    if identity.source in small_groups.FEEDS and small_groups.refused_in_feed(conn, project_dir or _default_project_dir(), identity.viewer(conn), sql):
+        raise GovernedQueryError(403, small_groups.REFUSED)
 
     final_sql = governed.sql
     if final_sql != sql:

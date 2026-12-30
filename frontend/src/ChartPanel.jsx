@@ -1,3 +1,4 @@
+import { $locale } from "./words";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDismiss, inWindow } from "./a11y";
 import Chart from "./charts/Chart";
@@ -86,7 +87,7 @@ export default function ChartPanel({ columns, rows, forcedType, compact, wide, o
     <div style={st.container}>
       {!compact && <Toolbar columns={columns} rows={rows} type={type} x={x} y={y} choose={(more) => setChosen({ ...chosen, ...more })} onExport={(format) => exportChart(svg.current, format)} />}
       <div style={compact ? st.area : { ...st.area, padding: "12px 16px" }}>
-        <Chart type={type} columns={split?.columns ?? columns} rows={split?.rows ?? rows} x={split ? 0 : pick ? x : undefined} y={split ? split.columns.slice(1).map((_, i) => i + 1) : pick && y.length ? y : undefined} config={config} onPick={onDataClick} height={80} fill svg={svg} />
+        <Chart type={type} columns={split?.columns ?? columns} rows={split?.rows ?? rows} x={split ? 0 : pick ? x : undefined} y={split ? split.columns.slice(1).map((_, i) => i + 1) : pick && y.length ? y : undefined} config={config} onPick={onDataClick} height={80} fill svg={svg} locale={$locale()} />
       </div>
     </div>
   );

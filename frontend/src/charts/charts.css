@@ -234,10 +234,10 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 .hv-bars { container-type: inline-size; }
 @container (min-width: 520px) {
   /* One grid for all the rows: tracks of different length could not be compared. */
-  .hv-bars ol { display: grid; grid-template-columns: minmax(210px, max-content) 1fr auto; column-gap: 16px; }
-  .hv-bars-two ol { grid-template-columns: minmax(210px, max-content) 1fr auto auto; }
-  /* A long name takes the room there is, and no more than a third of the width. */
-  .hv-bar-name { max-width: max(210px, 34cqw); }
+  .hv-bars ol { display: grid; grid-template-columns: minmax(96px, max-content) 1fr auto; column-gap: 16px; }
+  .hv-bars-two ol { grid-template-columns: minmax(96px, max-content) 1fr auto auto; }
+  /* A long name takes the room it needs, and leaves more than half to the bars and numbers. */
+  .hv-bar-name { max-width: 45cqw; }
   .hv-bars li { grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: calc(30px * var(--hv-scale, 1)); padding: 0; }
   .hv-bars .hv-bar-track { grid-column: 2; grid-row: 1; height: calc(var(--hv-bar, 6px) * 2 * var(--hv-scale, 1)); }
   .hv-bars .hv-bar-value { grid-column: 3; text-align: right; }

@@ -208,6 +208,8 @@ table `landing.sheet_<name>`, a view `bronze.sheet_<name>` and its own ingest
 script. With several sheets, each table has the name of its sheet at the end. Column names are made safe for SQL (`Beløp eks. mva` is
 `belop_eks_mva`), and the original header is kept as the column's description.
 
+Several files can be chosen at once. Each becomes a spreadsheet of its own, named after its file.
+
 "Last opp ny fil" / "Upload a new file" on the sources page replaces the rows of
 one spreadsheet and builds what reads it again. Columns are matched by header,
 so they may move. A file that lacks a column something is built on is refused.
@@ -836,10 +838,20 @@ sees the lifts in Stavanger sees the jobs on them. The choice is kept as row pol
 [governance](governance.md)), so it also holds in the engineer view, in what Claude is given when that person asks, and
 in Power BI, Excel and Tableau. It takes effect at once.
 
+A source connected later is closed to everybody who has limited access to another one. The last step of connecting it
+names them, and an administrator opens it on their pages.
+
 The person is told beside the number that it is only of what they have access to. A finished report keeps the numbers it
-was made with, and leaves out the sections that hold more than the reader may see. A public link is made by an
+was made with. A section that holds more than the reader may see is worked out again from their rows, and says so. A public link is made by an
 administrator, and shows everything on its page. An administrator sees everything, and an editor who writes code can read every row through Python: the page
 says so, and offers to keep that person in the simple view.
+
+### Language
+
+Each person picks Norwegian or English in the menu under their name, or in the engineer view under **Settings > Colors
+and fonts**. It is one choice for both views, kept in the browser. Until somebody has chosen, the simple view uses
+`simple_view.locale` and the engineer view is in English. SQL, commands, names in the project, most messages from the
+server and these pages stay as they are.
 
 ### Put a figure together yourself
 
@@ -1735,8 +1747,14 @@ the total would still tell it, the next smallest group is left out too. It holds
 on answers, dashboards, reports and in the files made from them, and the rows
 behind such a number are not opened. A control of such an answer says whether the
 two sides agree, without the figures. It holds for a number put together by hand as
-well. It does not hold for Power BI, Excel, Tableau and SQL, nor for an export, which
+well. It does not hold for SQL in the engineer view, nor for an export, which
 get the rows with the hidden columns masked.
+
+Power BI, Excel and Tableau put the groups together themselves, so havn cannot
+leave out the small ones there. Someone who has only the simple view does not
+get the tables that rest on a table about persons in those programs, and
+the page that connects them says how many are left out. People who also have the
+engineer view get them, with the hidden columns masked.
 
 havn counts the persons in the tables about them, by the hidden column that says
 who somebody is, and follows the SQL of the models from there to the answer. A

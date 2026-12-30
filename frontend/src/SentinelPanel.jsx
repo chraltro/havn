@@ -151,7 +151,7 @@ export default function SentinelPanel() {
                 color: view === t ? "var(--havn-text)" : "var(--havn-text-secondary)",
               }}
             >
-              {t.charAt(0).toUpperCase() + t.slice(1)}
+              {t === "check" ? "Check" : t === "diffs" ? "Diffs" : "History"}
             </button>
           ))}
         </div>

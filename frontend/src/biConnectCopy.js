@@ -15,9 +15,9 @@ export const NB = {
   "Loading the connection details": "Henter tilkoblingen",
   "Try again": "Prøv igjen",
   "Power BI and Tableau are not turned on for this server. An administrator turns them on in Settings. Excel already works.":
-    "Power BI og Tableau er ikke slått på for denne serveren. En administrator slår dem på under Settings i ingeniørvisningen. Excel virker allerede.",
+    "Power BI og Tableau er ikke slått på for denne serveren. En administrator slår dem på under Innstillinger (Settings) i ingeniørvisningen. Excel virker allerede.",
   "Only programs on the machine havn runs on can connect. An administrator lets other machines in with a certificate, in Settings.":
-    "Bare programmer på maskinen havn kjører på kan koble til. En administrator slipper inn andre maskiner med et sertifikat, under Settings.",
+    "Bare programmer på maskinen havn kjører på kan koble til. En administrator slipper inn andre maskiner med et sertifikat, under Innstillinger (Settings).",
   "The PostgreSQL endpoint is not encrypted. Use it only on a network you trust.":
     "PostgreSQL-endepunktet er ikke kryptert. Bruk det bare på et nett du stoler på.",
   "Mode": "Modus",

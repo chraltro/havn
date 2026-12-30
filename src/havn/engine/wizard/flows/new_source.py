@@ -1220,7 +1220,7 @@ def _to_decide(ctx: Ctx, loaded: list[dict]) -> list[dict]:
 
 def _column_review_step(ctx: Ctx) -> dict:
     return make_step(
-        "column_review", "column_review", ctx.t("column_review.title"),
+        "column_review", "column_review", spreadsheet.in_turn(ctx, ctx.t("column_review.title")),
         body=ctx.t("column_review.body", model=ctx.t("model.claude" if model_name(ctx.rt.config()) else "model.other")),
         props={"tables": ctx.data["review"], "labels": {"visible": ctx.t("visibility.visible"),
                                                         "hidden": ctx.t("visibility.hidden")}},
@@ -1280,11 +1280,18 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     change, tried = _change(ctx), ctx.data.get("tried") or {}
     handle.task("place", "running")
 
+    known = {t.lower() for c in connections(rt.project_dir).values() for t in c.get("tables") or []}
+
     def build() -> None:
+        _close(ctx, [t for t in change.tables if t.lower() not in known], username)
         _build(ctx, handle, change, tried, username)
         _save_decisions(ctx, src, username)
 
-    placing.place(ctx, handle, change, build=build, commit=lambda: _record(ctx, handle, src, before))
+    try:
+        placing.place(ctx, handle, change, build=build, commit=lambda: _record(ctx, handle, src, before))
+    except BaseException:
+        _open_again(ctx)
+        raise
 
     # From here on the source is in place. What is left is tidying, and it is done even if the session is cancelled.
     if change.replaces:
@@ -1311,6 +1318,11 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         mine = name if ctx.data["source"] == spreadsheet.CONNECTOR else None
         ctx.data["matches"] = spreadsheet.matches(ctx, cur, mine) if mine or (src and src.provides) else []
     handle.task("finish", "done")
+    if batch := ctx.data.get("batch"):
+        batch["done"].append({"label": ctx.data["label"], "rows": sum(t["row_count"] for t in ctx.data["loaded"]), "connection": name,
+                              "matches": ctx.data["matches"], "closed_to": ctx.data.get("closed_to") or []})
+        if spreadsheet.next_file(ctx):
+            return "reading"
     return "source_done"
 
 
@@ -1452,18 +1464,48 @@ def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _open_to(ctx: Ctx, tables: list[str]) -> str | None:
-    """Told to an administrator: the people who see only a part of the other sources see all of a new one."""
+def _close(ctx: Ctx, tables: list[str], username: str) -> None:
+    """Before anything is made from the new tables, they are closed to the people who are limited elsewhere."""
+    from havn.engine.row_policies import load_row_policies
     from havn.engine.wizard import who_sees
 
-    if ctx.user.get("role") != "admin":
-        return None
-    with ctx.rt.read_cursor() as cur:
-        names = [u["display_name"] or u["username"] for u in who_sees.limited(cur, tables)] if cur is not None else []
+    _open_again(ctx)
+    with ctx.rt.write_cursor() as cur:
+        had = {p["id"] for p in load_row_policies(cur)}
+        people = who_sees.close(cur, [f"landing.{t}" for t in tables], username)
+        ctx.data["closed"] = [p["id"] for p in load_row_policies(cur) if p["id"] not in had]
+    ctx.data["closed_to"] = [u["display_name"] or u["username"] for u in people]
+
+
+def _open_again(ctx: Ctx) -> None:
+    """Takes back what :func:`_close` wrote, for tables that were not put in place after all."""
+    from havn.engine.row_policies import delete_row_policy
+
+    if made := ctx.data.pop("closed", None):
+        with ctx.rt.write_cursor() as cur:
+            for policy in made:
+                delete_row_policy(cur, policy)
+
+
+def _closed_to(ctx: Ctx) -> str | None:
+    """Told on the last step: who does not see the new source, with their names to an administrator."""
+    names = ctx.data.get("closed_to")
     if not names:
         return None
+    if ctx.user.get("role") != "admin":
+        return ctx.t("source_done.closed")
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {ctx.t('names.and')} {names[-1]}"
-    return ctx.t("source_done.open_to", names=listed)
+    return ctx.t("source_done.closed_to", names=listed)
+
+
+def _files_done(ctx: Ctx, batch: dict) -> str:
+    """What the last step says after several files."""
+    done = batch["done"]
+    ctx.data["matches"] = [m for d in done for m in d["matches"] or []]
+    ctx.data["closed_to"] = list(dict.fromkeys(n for d in done for n in d["closed_to"]))
+    files = [ctx.t("source_done.sheets_one", label=d["label"], rows=num(d["rows"], ctx.locale)) for d in done]
+    text = ctx.t("source_done.sheets", files=files[0] if len(files) == 1 else f"{', '.join(files[:-1])} {ctx.t('names.and')} {files[-1]}")
+    return text + (" " + ctx.t("source_done.sheets_skipped", files=", ".join(batch["skipped"])) if batch["skipped"] else "")
 
 
 def _source_done_step(ctx: Ctx) -> dict:
@@ -1473,6 +1515,8 @@ def _source_done_step(ctx: Ctx) -> dict:
     loaded = ctx.data.get("loaded") or []
     text = ctx.t("source_done.sheet" if ctx.data["source"] == spreadsheet.CONNECTOR else "source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),
                  tables=len(loaded), source=_source_label(ctx))
+    if batch := ctx.data.get("batch"):
+        text = _files_done(ctx, batch)
     company = company_text(ctx.data.get("company"), ctx.locale)
     if company:
         text = ctx.t("source_done.company", company=company) + " " + text
@@ -1484,8 +1528,8 @@ def _source_done_step(ctx: Ctx) -> dict:
         text += " " + ctx.t("source_done.empty", tables=", ".join(ctx.data["empty"]))
     if ctx.data.get("partial"):
         text += " " + ctx.t("source_done.partial", rows=num(ctx.data["partial"]["rows"], ctx.locale))
-    if open_to := _open_to(ctx, [f"{t['schema']}.{t['name']}" for t in loaded]):
-        text += " " + open_to
+    if closed_to := _closed_to(ctx):
+        text += " " + closed_to
     props: dict = {"tone": "success", "text": text}
     if (loading_times.of_sources(ctx.rt.project_dir).get(str(ctx.data.get("connection"))) or {}).get("selected") == "daily":
         with ctx.rt.read_cursor() as cur:
@@ -1495,7 +1539,7 @@ def _source_done_step(ctx: Ctx) -> dict:
     actions = [action("ask", ctx.t("source_done.ask_more" if asked else "source_done.ask"), "primary"),
                action("another", ctx.t("source_done.another"), "secondary"),
                action("home", ctx.t("action.home"), "quiet", href="/simple")]
-    return make_step("source_done", "message", ctx.t("source_done.title"), props=props, actions=actions)
+    return make_step("source_done", "message", ctx.t("source_done.sheets_title" if batch else "source_done.title"), props=props, actions=actions)
 
 
 def _source_done_handle(ctx: Ctx, answer: Answer) -> Go:

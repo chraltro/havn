@@ -122,6 +122,21 @@ def limited(conn, besides: Collection[str] = ()) -> list[dict]:
     return [u for u in list_users(conn) if (tables := on(u)) and not tables & {b.lower() for b in besides}]
 
 
+def close(conn, tables: Collection[str], by: str) -> list[dict]:
+    """Keep the new ``tables`` from the people who are limited elsewhere, until an administrator opens them.
+
+    Whoever loads them sees them, and somebody with a limit on one of them already keeps it. Returns the people.
+    """
+    from havn.engine.row_policies import create_row_policy
+
+    people = [u for u in limited(conn, tables) if u["username"] != by] if tables else []
+    for u in people:
+        for table in tables:
+            schema, name = table.lower().split(".", 1)
+            create_row_policy(conn, schema_name=schema, table_name=name, filter_sql="false", applies_to_users=[u["username"]], created_by=by)
+    return people
+
+
 # ---------------------------------------------------------------------------
 # The tables
 # ---------------------------------------------------------------------------
