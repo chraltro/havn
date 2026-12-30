@@ -8,7 +8,7 @@ complex expressions.
 
 from __future__ import annotations
 
-from .column_refs import ColumnRef, extract_column_references, relation_aliases
+from .column_refs import ColumnRef, extract_column_references, relation_aliases, relation_of
 from .directives import (
     ASSERT_PATTERN,
     BATCH_SIZES,
@@ -131,5 +131,6 @@ __all__ = [
     "parse_sql",
     "parse_sql_with_error",
     "relation_aliases",
+    "relation_of",
     "strip_config_comments",
 ]

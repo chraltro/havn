@@ -194,7 +194,7 @@ def _slot_holder(project_dir: Path, src: library.SourceDef | None) -> dict | Non
         return {"connection": holder["connection"]}
     for f in src.pack_files:
         path = project_dir / f["path"]
-        if not path.is_file():
+        if not path.is_file() or not library.is_view(f["path"]):
             continue
         text = path.read_text(encoding="utf-8")
         if library.same_content(text, f["content"]) or library.may_replace(f, text):
@@ -1133,7 +1133,7 @@ def _after_columns(ctx: Ctx) -> str:
     change = _change(ctx)
     if change.gone or change.other_books:
         built, reads = placing.behind(ctx, change)
-        if reads or built - {f"bronze.{Path(p).stem}" for p in change.files}:
+        if reads or built - {placing.made_by(p) for p in change.files}:
             return "trying"
     return "preparing"
 
@@ -1145,16 +1145,21 @@ def _change(ctx: Ctx) -> placing.Change:
     entry, going = recorded.get(name) or {}, [n for n in ctx.data.get("replaces") or [] if n in recorded]
     tables = [t["name"] for t in ctx.data["loaded"]]
     files = spreadsheet.view_files(ctx) if ctx.data["source"] == spreadsheet.CONNECTOR else src.files_for(tables) if src else []
-    out: dict[str, str | None] = {f["path"]: f["content"] for f in files}
+    made = wizard_texts(project_dir)
+
+    def is_theirs(path: str) -> bool:
+        file = project_dir / path
+        return file.is_file() and digest(file.read_text(encoding="utf-8")) not in made.get(path, ())
+
+    # Everything reads the views. A model beside them is kept as somebody has made it.
+    out: dict[str, str | None] = {f["path"]: f["content"] for f in files if library.is_view(f["path"]) or not is_theirs(f["path"])}
 
     # A view whose tables are not loaded any more goes, unless somebody has made it theirs.
-    made = wizard_texts(project_dir)
     before = [f"transform/bronze/{str(v).split('.')[1]}.sql" for v in entry.get("views") or []]
     for other in [ctx.data["source"], *(str(recorded[n].get("connector")) for n in going[:1])]:
         before += [f["path"] for f in library.source(other).pack_files] if library.source(other) else []
     for path in before:
-        file = project_dir / path
-        if path not in out and file.is_file() and digest(file.read_text(encoding="utf-8")) in made.get(path, ()):
+        if path not in out and (project_dir / path).is_file() and not is_theirs(path):
             out[path] = None
 
     lost = [str(t) for t in entry.get("tables") or [] if str(t).lower() not in {x.lower() for x in tables}]
@@ -1397,7 +1402,7 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         disconnect.remove_quietly(ctx, other)
     own = [t for t in before.get("tables") or [] if t in change.gone]
     if own:
-        views = [f"bronze.{Path(p).stem}" for p, text in change.files.items() if text is None]
+        views = [placing.made_by(p) for p, text in change.files.items() if text is None]
         with rt.write_cursor() as cur:
             for relation in [*views, *(f"landing.{t}" for t in own)]:
                 warehouse.drop_relation(cur, *relation.split(".", 1))

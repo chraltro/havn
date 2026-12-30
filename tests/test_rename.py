@@ -1231,3 +1231,18 @@ def test_rename_in_a_file_with_a_bom(tmp_path):
     raw = (tmp_path / "transform/silver/customers.sql").read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf")
     assert b"customer_id AS cust_id" in raw
+
+
+def test_an_alias_used_again_for_another_table_is_left_alone(project):
+    write(
+        project, "gold", "mixed",
+        "@config materialized=table\n\n"
+        "WITH a AS (SELECT c.customer_id FROM bronze.customers AS c),\n"
+        "b AS (SELECT c.customer_id AS seller FROM landing.sellers AS c)\n"
+        "SELECT a.customer_id, b.seller FROM a CROSS JOIN b\n",
+    )
+    found = discover_models(project / "transform")
+    report = find_column_references(found, "bronze.customers", "customer_id", project_dir=project,
+                                    schemas=schemas_from_models(found))
+    lines = {site.line for site in report.sites if site.path.endswith("mixed.sql")}
+    assert lines == {3, 5}

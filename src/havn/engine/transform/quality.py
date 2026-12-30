@@ -519,7 +519,8 @@ def failing_rows_sql(
 
     Mirrors the branches of ``evaluate_assertion`` so "show failing rows" in
     the UI lists exactly the rows the assertion counted. Returns None for
-    table-level checks (``row_count``) that have no offending rows to show.
+    table-level checks (``row_count``) that have no offending rows to show,
+    apart from ``row_count = 0``, where every row is one.
     A generic expression that turns out to be an aggregate is still returned;
     it fails when run, the same way the evaluator's counting form does.
 
@@ -540,6 +541,9 @@ def failing_rows_sql(
 def _failing_rows(table: str, expr: str) -> str | None:
     expr = expr.strip()
 
+    # The table should be empty, so every row in it is one to look at.
+    if re.fullmatch(r"row_count\s*(=|==|<=)\s*0", expr):
+        return f"SELECT * FROM {table}"
     if re.search(r"\brow_count\b", expr):
         return None
 

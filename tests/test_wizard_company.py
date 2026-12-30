@@ -164,3 +164,20 @@ def test_back_needs_nothing_filled_in(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         step_to(c, credentials(c), "back", expect="choose_source")
         assert not [s for s in sessions.all_sessions(project) if s.finished]
+
+
+def test_the_odd_postings_come_with_the_books_and_stay_as_edited(project, provider, fake):  # noqa: F811
+    model = project / "transform/gold/odd_postings.sql"
+    with client_for(project) as c:
+        connect_tripletex(c, credentials(c))
+        first = query("SELECT flag_id FROM gold.odd_postings ORDER BY 1")
+        edited = model.read_text().replace("20000 AS smallest_jump", "5 AS smallest_jump")
+        assert edited != model.read_text()
+        model.write_text(edited)
+        # The same login once more: the limit somebody has set is neither in the way nor undone.
+        connect_tripletex(c, credentials(c))
+        assert model.read_text() == edited
+        assert {f for f, in first} <= {f for f, in query("SELECT flag_id FROM gold.odd_postings")}
+        # Disconnecting takes the views havn wrote, not a model somebody has changed.
+        body = step_to(c, start(c, "remove_source", source="tripletex"), "remove", expect="removed")
+    assert body and model.is_file() and not (project / "transform/bronze/acc_ledger_posting.sql").exists()

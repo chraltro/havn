@@ -271,6 +271,11 @@ def same_content(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
+def is_view(path: str) -> bool:
+    """Whether a pack file is one of the views every source of its shape has, and not a model beside them."""
+    return path.startswith("transform/bronze/")
+
+
 def may_replace(entry: dict, on_disk: str) -> bool:
     """Whether a pack file may take the place of ``on_disk``: an earlier version of havn wrote it, unedited."""
     text = on_disk.replace("\r\n", "\n").replace("\r", "\n")

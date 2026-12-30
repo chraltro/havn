@@ -9,7 +9,7 @@ import duckdb
 from sqlglot import exp
 
 from havn.engine.contracts import check_contract_schema, classify_type_change, discover_contracts
-from havn.engine.sql_analysis import SKIP_SCHEMAS, commented_directives, fetch_column_catalog
+from havn.engine.sql_analysis import SKIP_SCHEMAS, commented_directives, fetch_column_catalog, relation_of
 
 from .bind import as_validation_message, bind_models
 from .columns import load_model_columns
@@ -147,6 +147,11 @@ def validate_models(
                 c.lower() for c in cols
             )
 
+    # A model's table has the columns of its last build. The file may give more by now.
+    for model in models:
+        if model.full_name in column_catalog and isinstance(model.ast, exp.Query):
+            column_catalog[model.full_name].update(name.lower() for name in model.ast.named_selects)
+
     for model in models:
         if model.is_python:
             # What discovery read off the file: syntax, @model keys, the
@@ -226,27 +231,6 @@ def validate_models(
         # 3. Check column references
         # Column names already reported ambiguous for this model.
         ambiguous_reported: set[str] = set()
-        # Build alias map for this model (excluding CTE references)
-        alias_map: dict[str, str] = {}
-        # Aliases that point to CTEs: e.g. `FROM flows f` -> {"f": "flows"}.
-        cte_alias_map: dict[str, str] = {}
-        for table in parsed.find_all(exp.Table):
-            if _is_cte_ref(table):
-                cte_name = (table.name or "").lower()
-                cte_alias_map[cte_name] = cte_name
-                alias = (table.alias or "").lower()
-                if alias:
-                    cte_alias_map[alias] = cte_name
-                continue
-            db_name = table.db or ""
-            table_name = table.name or ""
-            alias = table.alias or ""
-            if db_name and table_name:
-                fqn = f"{db_name}.{table_name}".lower()
-                if alias:
-                    alias_map[alias.lower()] = fqn
-                alias_map[fqn] = fqn
-
         for col in parsed.find_all(exp.Column):
             col_name = col.name.lower() if col.name else ""
             table_ref = col.table.lower() if col.table else ""
@@ -256,29 +240,21 @@ def validate_models(
                 continue
 
             if table_ref and col_name:
-                # CTE-qualified (or aliased CTE-qualified) column.
-                cte_target = cte_alias_map.get(table_ref)
-                if cte_target:
-                    cte_cols = cte_columns.get(cte_target, set())
-                    # Only error if we have any CTE outputs recorded and the
-                    # column genuinely isn't there. If we couldn't infer the
-                    # CTE's columns (e.g. SELECT * inside the CTE), skip.
-                    if cte_cols and col_name not in cte_cols:
+                read = relation_of(col, {})
+                if read in cte_names:
+                    # Empty when the CTE's columns cannot be known from the text (SELECT *).
+                    if cte_columns[read] and col_name not in cte_columns[read]:
                         errors.append(ValidationError(
                             model=model.full_name,
                             severity="error",
-                            message=f"Column '{col_name}' not found in CTE '{cte_target}'",
+                            message=f"Column '{col_name}' not found in CTE '{read}'",
                         ))
-                    continue
-
-                resolved_table = alias_map.get(table_ref, table_ref)
-                if resolved_table in column_catalog:
-                    if col_name not in column_catalog[resolved_table]:
-                        errors.append(ValidationError(
-                            model=model.full_name,
-                            severity="error",
-                            message=f"Column '{col_name}' not found in table '{resolved_table}'",
-                        ))
+                elif read in column_catalog and col_name not in column_catalog[read]:
+                    errors.append(ValidationError(
+                        model=model.full_name,
+                        severity="error",
+                        message=f"Column '{col_name}' not found in table '{read}'",
+                    ))
             elif col_name and not table_ref:
                 # Unqualified column — ambiguous only against the tables
                 # readable where it is written, not against every upstream the

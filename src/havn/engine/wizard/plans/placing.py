@@ -422,8 +422,13 @@ def scrubbed_error(error: Any) -> str:
     return scrub_text(str(error or ""), [])
 
 
+def made_by(path: str) -> str:
+    """The relation a source's model file builds."""
+    return f"{Path(path).parent.name}.{Path(path).stem}"
+
+
 def _views(change: Change) -> list[str]:
-    return [f"bronze.{Path(p).stem}" for p in change.files if p.startswith("transform/bronze/")]
+    return [made_by(p) for p in change.files]
 
 
 def _touched(change: Change) -> list[str]:

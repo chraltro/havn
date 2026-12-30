@@ -15,6 +15,7 @@ from havn.engine.sql_analysis import (
     CONFIG_SPACE,
     LEGACY_CONFIG_PATTERN,
     relation_aliases,
+    relation_of,
 )
 from havn.textio import read_project_text
 
@@ -214,9 +215,8 @@ def _source_projections(
         if unquote(inner.name).lower() != column:
             continue
         if relations:
-            qualifier = unquote(inner.table or "").lower()
-            if qualifier:
-                if aliases.get(qualifier, qualifier) not in relations:
+            if inner.table:
+                if relation_of(inner, aliases) not in relations:
                     continue
             else:
                 scope = own_relations or set()

@@ -165,6 +165,144 @@ pack:
             CAST(amount AS DECIMAL(18, 2)) AS amount,
             CAST(description AS VARCHAR) AS description
         FROM landing.tripletex_ledger_posting
+    - path: transform/gold/odd_postings.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Postings in Tripletex that look odd, one row for each
+        @col flag_id: The same every time these books are loaded
+        @col kind: same_bill, cost_missing, far_above_normal or payment_as_sale
+        @col day: The date of the voucher, or the first day of the month
+        @col about: The vouchers or the account to look at
+        @col amount: How much money it is about
+        @assert unique(flag_id)
+        @assert row_count = 0, severity=warn
+
+        WITH limits AS (
+            SELECT
+                60 AS same_bill_days,
+                5 AS months_before_judging,
+                1.6 AS times_the_highest,
+                20000 AS smallest_jump
+        ),
+        posting AS (
+            SELECT
+                p.voucher_id,
+                p.voucher_number || '-' || p.voucher_year AS voucher,
+                CAST(p.date AS DATE) AS day,
+                DATE_TRUNC('month', CAST(p.date AS DATE)) AS month,
+                p.account_number AS account,
+                p.account_number || ' ' || COALESCE(a.name, '') AS account_name,
+                CAST(p.amount AS DECIMAL(18, 2)) AS amount,
+                p.description
+            FROM landing.tripletex_ledger_posting AS p
+            LEFT JOIN landing.tripletex_ledger_account AS a ON p.account_number = a.number
+        ),
+        -- What is owed to suppliers (account 2400), and the bill before with the same text and amount.
+        bill AS (
+            SELECT voucher_id, voucher, day, LOWER(TRIM(description)) AS text, -SUM(amount) AS amount
+            FROM posting
+            WHERE account = 2400
+            GROUP BY ALL
+            HAVING SUM(amount) < 0
+        ),
+        bill_before AS (
+            SELECT
+                *,
+                LAG(voucher_id) OVER earlier AS before_id,
+                LAG(voucher) OVER earlier AS before_voucher,
+                day - LAG(day) OVER earlier AS days_since
+            FROM bill
+            WINDOW earlier AS (PARTITION BY text, amount ORDER BY day, voucher_id)
+        ),
+        -- A bill that comes every month is not odd until it comes much too early.
+        bill_rhythm AS (
+            SELECT
+                *,
+                COUNT(days_since) OVER same AS times_before,
+                MEDIAN(days_since) OVER same AS usual_days
+            FROM bill_before
+            WINDOW same AS (PARTITION BY text, amount)
+        ),
+        same_bill AS (
+            SELECT
+                'same_bill:' || voucher_id || '-' || before_id AS flag_id,
+                'same_bill' AS kind,
+                day,
+                'Vouchers ' || before_voucher || ' and ' || voucher || ': ' || COALESCE(text, '') AS about,
+                amount
+            FROM bill_rhythm, limits
+            WHERE days_since <= same_bill_days AND (times_before < 3 OR days_since < usual_days / 2)
+        ),
+        -- Every cost account in every month since it was first used, up to the last whole month.
+        month_list AS (
+            SELECT UNNEST(GENERATE_SERIES(MIN(month), MAX(month) - INTERVAL 1 MONTH, INTERVAL 1 MONTH)) AS month
+            FROM posting
+        ),
+        cost_month AS (
+            SELECT u.account, u.account_name, l.month, COALESCE(SUM(p.amount), 0) AS amount
+            FROM (
+                SELECT account, ANY_VALUE(account_name) AS account_name, MIN(month) AS first_month
+                FROM posting
+                WHERE account >= 4000
+                GROUP BY account
+            ) AS u
+            INNER JOIN month_list AS l ON u.first_month <= l.month
+            LEFT JOIN posting AS p ON u.account = p.account AND l.month = p.month
+            GROUP BY ALL
+        ),
+        cost_history AS (
+            SELECT
+                *,
+                COUNT(*) OVER year_before AS months,
+                COUNT(*) FILTER (amount <> 0) OVER year_before AS months_used,
+                COALESCE(MAX(ABS(amount)) OVER year_before, 0) AS highest
+            FROM cost_month
+            WINDOW year_before AS (PARTITION BY account ORDER BY month ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING)
+        ),
+        cost_missing AS (
+            SELECT
+                'cost_missing:' || account || '-' || STRFTIME(month, '%Y-%m') AS flag_id,
+                'cost_missing' AS kind,
+                CAST(month AS DATE) AS day,
+                account_name AS about,
+                highest AS amount
+            FROM cost_history, limits
+            WHERE amount = 0 AND months >= months_before_judging AND months_used >= 0.8 * months
+        ),
+        -- Also the first large amount on an account that was not in use before.
+        far_above_normal AS (
+            SELECT
+                'far_above_normal:' || account || '-' || STRFTIME(month, '%Y-%m') AS flag_id,
+                'far_above_normal' AS kind,
+                CAST(month AS DATE) AS day,
+                account_name AS about,
+                amount
+            FROM cost_history, limits
+            WHERE
+                ABS(amount) > smallest_jump
+                AND ABS(amount) > times_the_highest * highest
+                AND month >= (SELECT MIN(month) FROM posting) + TO_MONTHS(months_before_judging)
+        ),
+        -- Money into the bank and straight to sales, with no invoice in between.
+        payment_as_sale AS (
+            SELECT
+                'payment_as_sale:' || voucher_id AS flag_id,
+                'payment_as_sale' AS kind,
+                MIN(day) AS day,
+                'Voucher ' || ANY_VALUE(voucher) || ': ' || COALESCE(ANY_VALUE(description), '') AS about,
+                SUM(amount) FILTER (account BETWEEN 1900 AND 1999) AS amount
+            FROM posting
+            GROUP BY voucher_id
+            HAVING BOOL_OR(account BETWEEN 1900 AND 1999) AND BOOL_OR(account BETWEEN 3000 AND 3999)
+        )
+
+        SELECT * FROM same_bill
+        UNION ALL
+        SELECT * FROM cost_missing
+        UNION ALL
+        SELECT * FROM far_above_normal
+        UNION ALL
+        SELECT * FROM payment_as_sale
   visibility:
     bronze.acc_customer:
       customer_id: [landing.tripletex_customer.id]
@@ -198,3 +336,9 @@ pack:
       customer_id: [landing.tripletex_ledger_posting.customer_id]
       amount: [landing.tripletex_ledger_posting.amount]
       description: [landing.tripletex_ledger_posting.description]
+    gold.odd_postings:
+      flag_id: [landing.tripletex_ledger_posting.voucher_id, landing.tripletex_ledger_posting.account_number]
+      kind: [landing.tripletex_ledger_posting.voucher_id]
+      day: [landing.tripletex_ledger_posting.date]
+      about: [landing.tripletex_ledger_posting.voucher_number, landing.tripletex_ledger_posting.description, landing.tripletex_ledger_account.name]
+      amount: [landing.tripletex_ledger_posting.amount]

@@ -6,6 +6,7 @@ All notable changes to havn are documented in this file.
 
 ### Added
 - The database connectors take a `key_column`. A row that changed in the source then replaces the one you have, a row that was saved late is found, and rows deleted in the source go when the whole table is fetched, every seventh day unless `compare_days` says otherwise.
+- With Tripletex comes a model that lists what looks odd in the books after each load: the same bill twice, a month without a cost that always comes, a cost far above normal, and a payment entered as a sale. Home shows them as a warning.
 
 ### Changed
 - havn needs Python 3.11 and DuckDB 2. A warehouse file made with DuckDB 1.5 is opened as it is.
@@ -16,6 +17,9 @@ All notable changes to havn are documented in this file.
 - The next page of an API is found where `pagination_key` says, also in a `Link` header, inside another field or as a relative address. The key is only sent to the API's own host.
 - A poll that is broken off saves nothing. It could save the rows and lose its place, and the next poll saved the same rows again.
 - An assertion with a macro that adds up rows works inside a live refresh.
+- A table alias that is used again in another CTE or subquery is checked, listed and renamed as the table it stands for there. `havn validate` could refuse a correct model.
+- A column added to a model and used in another before either is built is no longer called missing.
+- "Show rows" works for a check that a table should be empty.
 - A sample saved while its run is open in the DAG shows up without closing the panel.
 
 ## [0.9.0] - 2026-12-30

@@ -165,6 +165,28 @@ nor with an accounting office's.
 
 ### Demonstrate without an account
 
+### Postings that look odd
+
+With the ledger and the chart of accounts comes a model, `gold.odd_postings`. It
+is built after every load and has one row for each thing worth a look:
+
+| `kind` | What it means |
+|---|---|
+| `same_bill` | A bill to a supplier with the same text and amount as one up to 60 days before. A bill that comes every month is left out, unless it comes much too early |
+| `cost_missing` | A month without a cost that comes nearly every month |
+| `far_above_normal` | A month where a cost account is far above the highest of the twelve months before |
+| `payment_as_sale` | Money into the bank posted straight to sales, with no invoice in between |
+
+When there are any, the engineer view's Home shows them under "Needs attention", with the rows
+behind. They never stop a build. The limits are at the top of
+`transform/gold/odd_postings.sql`: 60 days, five months of history, 1.6 times and
+20,000. A file you have changed is not replaced when the connection is changed.
+A bill that was entered twice and then reversed is still listed, because the
+loaded tables do not say which voucher reversed which. No language model is used.
+
+A project that had Tripletex before 0.9.1 gets the model the next time the
+connection is changed on the sources page.
+
 Whoever runs havn can set `HAVN_TRIPLETEX_URL` in the environment of
 `havn serve` to the address of a server that stands in for Tripletex, for
 example `http://tripletex-mock:8080/v2`. Every request then goes there, token

@@ -95,6 +95,31 @@ def _select_sources(parsed: exp.Expression, cte_names: set[str]) -> dict[int, li
     return sources
 
 
+def relation_of(column: exp.Column, elsewhere: dict[str, str]) -> str:
+    """What the ``p`` in ``p.amount`` stands for where the column is written, or "" without one.
+
+    The same alias may mean one table in one CTE and another in the next, so
+    the SELECT the column sits in is asked first, then the ones around it.
+    Gives ``schema.table``, a CTE's name or a subquery's alias. An alias that
+    none of them has is looked up in ``elsewhere``.
+    """
+    qualifier = (column.table or "").lower()
+    if not qualifier:
+        return ""
+    select = column.find_ancestor(exp.Select)
+    while select is not None:
+        first = select.args.get("from_")
+        for source in (first, *(select.args.get("joins") or []), *(select.args.get("laterals") or [])):
+            read = source.this if isinstance(source, (exp.From, exp.Join)) else source
+            if read is None or read.alias_or_name.lower() != qualifier:
+                continue
+            if isinstance(read, exp.Table):
+                return table_fqn(read).lower() or read.name.lower()
+            return qualifier
+        select = select.find_ancestor(exp.Select)
+    return elsewhere.get(qualifier, qualifier)
+
+
 def relation_aliases(
     parsed: exp.Expression,
 ) -> tuple[dict[str, str], dict[str, str], set[str]]:
@@ -182,9 +207,8 @@ def extract_column_references(
         if not name or name == "*":
             continue
 
-        qualifier = (column.table or "").lower()
-        if qualifier:
-            table = cte_alias_map.get(qualifier) or alias_map.get(qualifier, qualifier)
+        if column.table:
+            table = relation_of(column, {**alias_map, **cte_alias_map})
         else:
             table = _attribute_unqualified(
                 column, name, select_sources, columns_by_table, depends_on

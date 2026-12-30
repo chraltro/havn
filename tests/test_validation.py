@@ -5,6 +5,7 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
+import duckdb
 import pytest
 
 from havn.engine.transform import (
@@ -622,3 +623,42 @@ class TestAmbiguousColumnScope:
         ]
         assert len(ambiguous) == 1
         assert "silver.a, silver.b" in ambiguous[0].message
+
+
+class TestTheSameAliasTwice:
+    """``p`` may be one table in one CTE and another in the next."""
+
+    SQL = (
+        "@config materialized=table\n\n"
+        "WITH paid AS (SELECT p.id, p.amount AS total FROM landing.payment AS p),\n"
+        "late AS (SELECT p.id, p.{late} FROM paid AS p)\n"
+        "SELECT p.id, p.total, s.n FROM late AS p\n"
+        "INNER JOIN (SELECT p.id, COUNT(*) AS n FROM landing.payment AS p GROUP BY ALL) AS s ON p.id = s.id\n"
+    )
+
+    def _errors(self, tmp_path, late, conn):
+        folder = tmp_path / "transform" / "gold"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "late.sql").write_text(self.SQL.format(late=late))
+        return [e.message for e in validate_models(conn, discover_models(tmp_path / "transform"))]
+
+    def test_each_is_checked_against_its_own(self, tmp_path):
+        conn = duckdb.connect()
+        conn.execute("CREATE SCHEMA landing; CREATE TABLE landing.payment (id INTEGER, amount INTEGER)")
+        assert self._errors(tmp_path, "total", conn) == []
+        # In ``paid`` but not in the payments, and the other way round.
+        assert "Column 'amount' not found in CTE 'paid'" in self._errors(tmp_path, "amount", conn)
+
+
+def test_a_column_added_upstream_in_the_same_edit_is_not_missing(tmp_path):
+    folder = tmp_path / "transform" / "silver"
+    folder.mkdir(parents=True)
+    (folder / "up.sql").write_text("@config materialized=table\n\nSELECT 1 AS a, 2 AS b\n")
+    down = folder / "down.sql"
+    conn = duckdb.connect()
+    conn.execute("CREATE SCHEMA silver; CREATE TABLE silver.up AS SELECT 1 AS a")
+    down.write_text("@config materialized=table\n\nSELECT u.a, u.b FROM silver.up AS u\n")
+    assert validate_models(conn, discover_models(tmp_path / "transform")) == []
+    down.write_text("@config materialized=table\n\nSELECT u.a, u.c FROM silver.up AS u\n")
+    assert [e.message for e in validate_models(conn, discover_models(tmp_path / "transform"))] == [
+        "Column 'c' not found in table 'silver.up'"]
