@@ -270,7 +270,7 @@ def finish_operation():
     mid-transaction. One that did not (lint) is not. DuckDB refuses the
     checkpoint while anything else runs, and the periodic one (app.py) does
     it later. FORCE CHECKPOINT would wait for the longest query of anybody,
-    and nothing else could start meanwhile (measured on DuckDB 1.5 and 2.0).
+    and nothing else could start meanwhile (measured).
     """
     with _pipeline_cond:
         held = pipeline_state.get("gate_ticket") is not None

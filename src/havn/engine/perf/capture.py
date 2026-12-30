@@ -27,7 +27,7 @@ from typing import Any, Iterator
 
 import duckdb
 
-from havn.engine.profile_json import PER_QUERY_PEAKS, normalize_profile
+from havn.engine.profile_json import normalize_profile
 
 logger = logging.getLogger("havn.perf")
 
@@ -59,47 +59,21 @@ class BuildCapture:
     full_refresh: bool | None = None
     extra: dict = field(default_factory=dict)
 
-    def absorb(self, profile: dict, previous_marks: tuple[int, int] | None = None) -> None:
+    def absorb(self, profile: dict) -> None:
         """Fold one statement's profile into the build's totals.
 
-        DuckDB 2.0 reports this statement's own peak buffer memory and the
-        bytes it spilled (the profile carries ``PER_QUERY_PEAKS``); both are
-        used as they are.
-
-        DuckDB 1.x's ``system_peak_buffer_memory`` and
-        ``system_peak_temp_dir_size`` are high-water marks for the connection
-        that never go down, not per-query figures. They only describe this
-        statement when it raised them (``previous_marks`` are the marks seen
-        before it; None when this connection has not been profiled yet).
-        Otherwise memory falls back to the statement's own
-        ``total_memory_allocated`` and spill to zero.
+        The peak of buffer memory and the bytes spilled are the statement's own.
         """
         self.statements += 1
         latency = _num(profile.get("latency"))
         self.latency_s += latency
         self.cpu_time_s += _num(profile.get("cpu_time"))
         self.rows_scanned += int(_num(profile.get("cumulative_rows_scanned")))
-        system_peak = int(_num(profile.get("system_peak_buffer_memory")))
-        if profile.get(PER_QUERY_PEAKS):
-            # total_memory_allocated counts every allocation over the query
-            # (1.2 GB for a 200 MB peak), so it is only a fallback.
-            peak = system_peak or int(_num(profile.get("total_memory_allocated")))
-            self.peak_memory_bytes = max(self.peak_memory_bytes, peak)
-            self.spill_bytes += int(_num(profile.get("total_bytes_spilled")))
-        else:
-            prev_mem, prev_spill = previous_marks or (-1, 0)
-            # Memory peaks do not add up, so a raised mark is the best figure
-            # there is (an upper bound when an earlier statement got close).
-            peak = int(_num(profile.get("total_memory_allocated")))
-            if system_peak > prev_mem:
-                peak = max(peak, system_peak)
-            self.peak_memory_bytes = max(self.peak_memory_bytes, peak)
-            # Spill is charged as the growth of the temp-directory mark: a
-            # lower bound, and zero when this statement spilled less than an
-            # earlier one on the same connection did.
-            spill = int(_num(profile.get("system_peak_temp_dir_size")))
-            if spill > prev_spill:
-                self.spill_bytes += spill - max(prev_spill, 0)
+        # total_memory_allocated counts every allocation over the query (1.2 GB
+        # for a 200 MB peak), so it is only a fallback.
+        peak = _num(profile.get("system_peak_buffer_memory")) or _num(profile.get("total_memory_allocated"))
+        self.peak_memory_bytes = max(self.peak_memory_bytes, int(peak))
+        self.spill_bytes += int(_num(profile.get("total_bytes_spilled")))
         self.bytes_read += int(_num(profile.get("total_bytes_read")))
         self.bytes_written += int(_num(profile.get("total_bytes_written")))
         plan = compact_plan(profile)
@@ -171,10 +145,7 @@ def run_build_statement(
                 # Something outside the build may still use the connection
                 # between the two calls; a profile of another query is dropped.
                 if profile and _same_query(profile.get("query_name"), sql):
-                    key = id(conn)
-                    capture.absorb(profile, _marks.get(key))
-                    if not profile.get(PER_QUERY_PEAKS):
-                        _remember_marks(key, profile)
+                    capture.absorb(profile)
             except Exception as e:  # a profile is a bonus, never a build failure
                 logger.debug("Could not read the profile for %s: %s", capture.model, e)
             return result
@@ -184,11 +155,6 @@ def run_build_statement(
 
 _registry_lock = threading.Lock()
 _conn_locks: dict[int, threading.RLock] = {}
-
-# High-water marks last seen per connection, keyed by id(), for DuckDB 1.x
-# profiles only (2.0's peaks are per query). A recycled id carries over a
-# higher mark, which only makes the next reading conservative.
-_marks: dict[int, tuple[int, int]] = {}
 
 
 def _lock_for(conn: duckdb.DuckDBPyConnection) -> threading.RLock:
@@ -202,16 +168,6 @@ def _lock_for(conn: duckdb.DuckDBPyConnection) -> threading.RLock:
                 _conn_locks.clear()
             lock = _conn_locks[key] = threading.RLock()
         return lock
-
-
-def _remember_marks(key: int, profile: dict) -> None:
-    with _registry_lock:
-        if len(_marks) > 512 and key not in _marks:
-            _marks.pop(next(iter(_marks)))
-        _marks[key] = (
-            int(_num(profile.get("system_peak_buffer_memory"))),
-            int(_num(profile.get("system_peak_temp_dir_size"))),
-        )
 
 
 def _profiling_setting(conn: duckdb.DuckDBPyConnection) -> str | None:
@@ -235,7 +191,7 @@ def _restore_profiling(conn: duckdb.DuckDBPyConnection, previous: str | None) ->
 
 def _same_query(profiled: Any, sql: str) -> bool:
     if not isinstance(profiled, str):
-        return True  # older DuckDB without query_name: trust it
+        return True  # a profile without the text of its query
     return profiled.strip()[:200] == sql.strip()[:200]
 
 

@@ -690,7 +690,7 @@ _MULTI = _multi_statement_type()
 # WITH is not a read by itself on DuckDB 2.0 (a CTE body can be a DELETE);
 # _check_parse_tree refuses any write verb in a MULTI statement's text, since
 # its parse tree cannot be inspected. DESCRIBE / SUMMARIZE / SHOW of a dynamic
-# PIVOT are MULTI on 2.0 and SELECT-typed on 1.x; both are reads.
+# PIVOT are MULTI too, and reads.
 _READ_LEAD_KEYWORDS = frozenset({
     "select", "with", "from", "pivot", "unpivot", "values", "table", "(",
     "describe", "summarize", "show",
@@ -811,8 +811,7 @@ def _check_with_duckdb_parser(sql: str, *, admin: bool = False, conn=None, _dept
         elif _MULTI is not None and stmt.type == _MULTI:
             # DuckDB 2.0 reports a statement that expands into several (a
             # dynamic PIVOT, wherever it sits) as one MULTI statement carrying
-            # the user's text; 1.x listed the expansion with empty text. The
-            # expansion is hidden, so judge the text: CREATE TABLE AS PIVOT
+            # the user's text. The expansion is hidden, so judge the text: CREATE TABLE AS PIVOT
             # and INSERT ... PIVOT are MULTI as well, and must not pass.
             if _first_keyword(stmt.query or sql) not in _READ_LEAD_KEYWORDS:
                 raise ReadOnlyQueryError(
@@ -931,7 +930,7 @@ def _check_parse_tree(query: str, *, admin: bool = False, conn=None) -> None:
                 raise ReadOnlyQueryError(_refused_function_message(fname))
             if not node.get("is_operator") and cls in ("FUNCTION", "AGGREGATE", None):
                 functions.add(fname.lower())
-        # Type names: DuckDB 2.0 has TYPE nodes, 1.x UNBOUND type infos.
+        # Type names, as an expression and as the type of a cast.
         if cls == "TYPE" and isinstance(node.get("type_name"), str):
             types.add(node["type_name"].lower())
         if node.get("type") == "UNBOUND_TYPE_INFO" and isinstance(node.get("name"), str):
@@ -965,7 +964,7 @@ _INTERNAL_SCHEMA = "_havn"
 
 
 def _function_args(fn: dict) -> list:
-    """A function node's argument expressions (1.x ``children``, 2.0 ``arguments``)."""
+    """A function node's argument expressions, under whichever name the node has them."""
     out = []
     for arg in (fn.get("children") or []) + (fn.get("arguments") or []):
         if isinstance(arg, dict) and isinstance(arg.get("expression"), dict) and "class" not in arg:

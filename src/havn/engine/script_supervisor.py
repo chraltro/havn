@@ -185,10 +185,7 @@ class _BusyProbe:
     or blocked on a socket, burns next to none. Busy means at least
     ``CPU_BUSY_FRACTION`` of a core over a window of ``CPU_WINDOW_SECONDS``.
 
-    This replaces a ``duckdb_queries()`` probe, which DuckDB 1.5 does not
-    have: it failed on every poll, the failure counted as activity, and the
-    idle timeout never fired. ``conn.query_progress()`` was tried as well but
-    is not usable: it stays at 0 for a result the script fetched only partly
+    ``conn.query_progress()`` was tried but is not usable: it stays at 0 for a result the script fetched only partly
     (a script that ran ``.fetchone()`` and then hung looked busy forever) and
     was seen at -1 for the whole of a running query.
 

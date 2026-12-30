@@ -20,11 +20,9 @@ import havn.engine.sql_safety as sql_safety
 from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
 from tests.people import forget
 
-DUCK2 = int(duckdb.__version__.split(".")[0]) >= 2
-duck2_only = pytest.mark.skipif(not DUCK2, reason="DuckDB 1.x cannot parse a writing CTE")
 
 # Writing CTEs, in every position and spelling found so far. On DuckDB 2.0 each
-# of these parses (test_writing_ctes_really_parse_on_duckdb2 keeps the list honest).
+# of these parses (test_writing_ctes_really_parse keeps the list honest).
 WRITING_CTES = [
     "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d LIMIT 1",
     "WITH d AS (UPDATE _havn.users SET role='admin' WHERE username='v' "
@@ -162,16 +160,14 @@ def test_refused_by_hand_lexer_alone(sql, hand_lexer_only):
         validate_read_only_query(sql)
 
 
-@duck2_only
 @pytest.mark.parametrize("sql", WRITING_CTES)
 def test_refused_by_duckdb_parse_tree_alone(sql, parser_only):
     with pytest.raises(ReadOnlyQueryError):
         validate_read_only_query(sql)
 
 
-@duck2_only
 @pytest.mark.parametrize("sql", WRITING_CTES)
-def test_writing_ctes_really_parse_on_duckdb2(sql):
+def test_writing_ctes_really_parse(sql):
     # Guard against the list drifting into parse errors that test nothing.
     stmts = duckdb.connect().extract_statements(sql)
     assert len(stmts) == 1
@@ -205,7 +201,6 @@ def test_find_nested_write_ignores_the_top_level_verb():
     assert find_nested_write("INSERT INTO t WITH d AS (DELETE FROM u RETURNING *) SELECT * FROM d") == "delete"
 
 
-@duck2_only
 def test_writing_cte_actually_writes_without_the_check(tmp_path):
     """What the check stands between: DuckDB 2.0 runs these."""
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
@@ -263,9 +258,7 @@ def test_viewer_cannot_become_admin_through_a_writing_cte(tmp_path):
             f"WITH d AS (COPY landing.people TO '{(tmp_path / 'leak.csv').as_posix()}') SELECT 1 LIMIT 1",
         ):
             r = viewer.post("/api/query", json={"sql": sql})
-            assert r.status_code in (400, 403), (sql, r.status_code, r.text)
-            if DUCK2:
-                assert r.status_code == 403
+            assert r.status_code == 403, (sql, r.status_code, r.text)
 
         users = {u["username"]: u["role"] for u in admin.get("/api/users").json()}
         assert users["viewer"] == "viewer"

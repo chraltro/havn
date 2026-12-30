@@ -104,8 +104,8 @@ def test_legit_queries_pass_hand_lexer(sql, hand_lexer_only):
     ],
 )
 def test_writes_wrapping_a_pivot_are_rejected(sql):
-    # DuckDB 2.0 reports these as one MULTI statement with the user's text,
-    # the same type a plain PIVOT gets; 1.x listed the hidden expansion.
+    # DuckDB reports these as one MULTI statement with the user's text, the
+    # same type a plain PIVOT gets.
     with pytest.raises(ReadOnlyQueryError):
         validate_read_only_query(sql)
 

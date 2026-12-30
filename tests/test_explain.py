@@ -222,15 +222,16 @@ class TestParseJsonPlan:
 
     def test_parse_analyze_json(self):
         raw = json.dumps({
-            "children": [{
-                "operator_name": "EXPLAIN_ANALYZE",
-                "operator_cardinality": 0,
-                "operator_timing": 0.0001,
+            "query": {"sql": "SELECT * FROM test"},
+            "operator": [{
+                "name": "EXPLAIN_ANALYZE",
+                "intermediate_rows": 0,
+                "timing": 0.0001,
                 "extra_info": {},
                 "children": [{
-                    "operator_name": "SEQ_SCAN",
-                    "operator_cardinality": 50,
-                    "operator_timing": 0.005,
+                    "name": "SEQ_SCAN",
+                    "intermediate_rows": 50,
+                    "timing": 0.005,
                     "extra_info": {"Table": "test", "Estimated Cardinality": "100"},
                     "children": [],
                 }],

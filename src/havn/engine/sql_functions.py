@@ -16,10 +16,10 @@
   scalar past the list, every scalar whose name or description matches
   :data:`SCALAR_REVIEW_HEURISTIC` must be classified here, refused or in
   :data:`REVIEWED_SAFE_SCALAR_FUNCTIONS`; ``tests/test_sql_safety_functions.py``
-  fails on an unclassified one, on DuckDB 1.5 and 2.x alike.
+  fails on an unclassified one.
 
-Every built-in table function, table macro and pragma of both supported
-DuckDB versions is classified below; the same test fails on one that is not.
+Every built-in table function, table macro and pragma is classified below;
+the same test fails on one that is not.
 Pragmas are only reachable through the ``PRAGMA`` / ``CALL`` statements, both
 of which the read-only check refuses outright.
 """

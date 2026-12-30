@@ -4,7 +4,7 @@ This guide walks you through installing havn, creating your first project, runni
 
 ## Prerequisites
 
-- Python 3.10 or later, with pip
+- Python 3.11 or later, with pip
 - Node.js 20 or later, only if you install from source
 
 ## Installation

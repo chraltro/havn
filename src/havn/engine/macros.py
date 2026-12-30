@@ -540,10 +540,9 @@ def _force_reload_macro_modules(macros_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 # Per-connection reload counter
 # ---------------------------------------------------------------------------
-# DuckDB 1.x does not support replacing a Python UDF registered via
-# create_function even after remove_function (a write-write catalog conflict
-# is raised on the same connection).  The workaround is to give every
-# registered Python callable a versioned internal name
+# A Python UDF is seen by every cursor of the warehouse, and only the one that
+# registered it can remove it. So a reload cannot replace the callables by
+# name: each gets a versioned internal name
 # (e.g. _udf_mask_email_3) and redirect the public name via a SQL
 # CREATE OR REPLACE MACRO alias.  The counter advances on each call to
 # register_macros, ensuring each reload gets a fresh internal name that

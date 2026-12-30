@@ -313,7 +313,7 @@ def test_open_warehouse_rejects_bad_type():
 @pytest.mark.parametrize("filename", ["warehouse.duckdb", "w.duckdb"])
 def test_ducklake_check_leaves_an_open_transaction_usable(tmp_path, filename):
     """Probing ducklake_snapshots() on a plain warehouse raised, and inside an
-    open transaction DuckDB 1.5 then aborted the whole transaction: every live
+    open transaction that aborts the whole transaction: every live
     model advance failed with "Current transaction is aborted"."""
     from havn.engine.database import is_ducklake_connection
 

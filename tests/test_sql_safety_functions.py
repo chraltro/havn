@@ -20,7 +20,6 @@ import pytest
 from havn.engine import sql_functions as sf
 from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
 
-DUCK2 = int(duckdb.__version__.split(".")[0]) >= 2
 
 
 def _functions(types: tuple[str, ...]) -> set[str]:
@@ -206,9 +205,8 @@ def test_what_the_check_stands_between(warehouse):
     conn.execute(f"SELECT * FROM enable_logging(storage='file', storage_path='{d}/logs')").fetchall()
     conn.execute("SELECT * FROM disable_logging()").fetchall()
     assert (root / "logs").exists()
-    if DUCK2:
-        rows = conn.execute(f"SELECT * FROM read_single_csv_file('{d}/secret.csv')").fetchall()
-        assert "hunter2" in str(rows)
+    rows = conn.execute(f"SELECT * FROM read_single_csv_file('{d}/secret.csv')").fetchall()
+    assert "hunter2" in str(rows)
 
 
 # ---------------------------------------------------------------------------

@@ -118,7 +118,7 @@ source mapping against a written-out expectation. See
 | Defer status in the web UI | Supported | The header shows the active environment's defer target with a green dot when the target can be attached read-only right now and amber when it cannot. The tooltip carries the path, why the probe failed, and the `--defer-snapshot` way out. It describes the instant it was fetched, since the lock can be taken a moment later. |
 | Scheduler | Supported | Cron schedules of jobs, streams and dashboard reports, run by `havn schedule start` or `havn serve --schedule`, plus `havn watch` for rebuild on file change. |
 | Parallel execution | Supported | Independent models run concurrently by default; `--sequential` turns it off. |
-| DuckDB version | Partial | havn runs on DuckDB 1.5 or 2.0. DuckDB 2.0 needs Python 3.11 or later, so an install on Python 3.10 stays on 1.5. |
+| DuckDB version | Partial | havn runs on DuckDB 2, which needs Python 3.11 or later. A warehouse file made with DuckDB 1.5 is opened as it is. |
 
 ## Editor (web UI)
 

@@ -249,7 +249,7 @@ def _unwrap_error_context(message: str, wrapped: str, original: str) -> str:
         if m and m.group(2).startswith(_WRAP_PREFIX):
             out.append(m.group(1) + m.group(2)[len(_WRAP_PREFIX):])
             nxt = lines[i + 1] if i + 1 < len(lines) else None
-            # One caret (DuckDB 1.x) or one per character of the token (2.0).
+            # One caret for each character of the token.
             marker = nxt.strip() if nxt is not None else ""
             if marker and set(marker) == {"^"}:
                 indent = len(nxt) - len(nxt.lstrip(" "))
@@ -510,7 +510,7 @@ def run_governed_query(
             raise GovernedQueryError(err.status_code, str(err)) from err
         if isinstance(err, GovernedQueryError):
             raise err
-        if _broken_off(err):
+        if isinstance(err, duckdb.InterruptException):
             by = task.stopped_by if task is not None else None
             raise GovernedQueryError(STOPPED, "The query was stopped" + (f" by {by}" if by else "")) from err
         raise GovernedQueryError(
@@ -537,12 +537,6 @@ def run_governed_query(
         "duration_ms": duration_ms,
         **({"masked": hidden} if (hidden := prepared.governed.hidden(columns, conn) if prepared.governed else {}) else {}),
     }
-
-
-def _broken_off(e: Exception) -> bool:
-    """Whether ``e`` says the query was interrupted. DuckDB 1.5 says it in another error when the rows are being fetched."""
-    return isinstance(e, duckdb.InterruptException) or (
-        isinstance(e, duckdb.InvalidInputException) and str(e).rstrip().endswith("INTERRUPT Error: Interrupted!"))
 
 
 class GovernedCursor:
@@ -598,7 +592,7 @@ class GovernedCursor:
         try:
             return call()
         except duckdb.Error as e:
-            if _broken_off(e):
+            if isinstance(e, duckdb.InterruptException):
                 raise (self._too_long() if self._timed_out else GovernedQueryError(STOPPED, "Query was cancelled")) from e
             raise GovernedQueryError(400, _own_words(str(e), self._prepared)) from e
         finally:

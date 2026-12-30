@@ -799,7 +799,7 @@ def make_ref(
                 "list it in @model(depends_on=[...])."
             )
         # ref() shares the connection the function got as ``db``. After the
-        # natural watermark pattern, db.execute(...).fetchone(), DuckDB 2.0
+        # natural watermark pattern, db.execute(...).fetchone(), DuckDB
         # still holds that result open and refuses conn.sql().
         from havn.engine.database import finish_pending_result
 
@@ -868,16 +868,15 @@ def _stage_result(conn: duckdb.DuckDBPyConnection, model: SQLModel, result: Any,
 
     source = f"{staged}_src"
     # The model function may have left a half-read execute() result behind
-    # (db.execute(...).fetchone()); on DuckDB 2.0 that blocks register().
+    # (db.execute(...).fetchone()); that blocks register().
     from havn.engine.database import finish_pending_result
 
     finish_pending_result(conn)
     try:
         conn.register(source, obj)
     except duckdb.InvalidInputException:
-        # A relation from another connection: DuckDB 1.x says "another
-        # Connection", 2.0 "not suitable for replacement scan". Either way
-        # it can only come across as data.
+        # A relation from another connection ("not suitable for replacement
+        # scan") can only come across as data.
         if isinstance(obj, duckdb.DuckDBPyRelation):
             obj = obj.to_arrow_table()
             conn.register(source, obj)
@@ -1085,7 +1084,7 @@ def _invoke(
 
     if is_incremental is None:
         is_incremental = model.materialized == "incremental" and _target_exists(conn, model)
-    # Hand the function an idle connection: on DuckDB 2.0 a half-read result
+    # Hand the function an idle connection: a half-read result
     # left by havn (or the caller) makes its first db.sql() / ref() raise.
     from havn.engine.database import finish_pending_result
 

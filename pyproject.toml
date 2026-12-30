@@ -8,7 +8,7 @@ version = "0.9.0"
 description = "Self-hosted data platform. A Nordic alternative to Databricks/Snowflake. DuckDB + SQL transforms + Python ingest/export. Data in safe waters."
 readme = "README.md"
 license = {text = "BUSL-1.1"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["data-platform", "duckdb", "etl", "sql", "analytics", "data-engineering", "self-hosted"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -16,18 +16,17 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "License :: Other/Proprietary License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: SQL",
     "Topic :: Database",
     "Topic :: Scientific/Engineering",
 ]
 dependencies = [
-    # DuckLake 1.0 requires DuckDB 1.5.2+. Tested on 1.5 and 2.0. DuckDB 2.0
-    # needs Python 3.11+, so Python 3.10 installs stay on 1.5. Capped below 3:
-    # each DuckDB major has changed the Python API havn is built on.
-    "duckdb>=1.5.2,<3",
+    # Capped below 3: each DuckDB major has changed the Python API havn is
+    # built on. DuckDB 2 needs Python 3.11, and so does havn.
+    "duckdb>=2.0,<3",
     # Upper bounds sit on the next major version of what havn is tested on.
     # 0.x packages are capped below 1.0.
     "numpy>=1.24,<3",

@@ -28,7 +28,6 @@ from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
 from tests.people import forget
 from tests.sql_acceptance_corpus import ANALYST_QUERIES, UI_QUERIES
 
-DUCK2 = int(duckdb.__version__.split(".")[0]) >= 2
 VIEWER = QueryIdentity("v", "viewer")
 ADMIN = QueryIdentity("a", "admin")
 
@@ -121,12 +120,10 @@ SHOW_SETTINGS = [
 
 @pytest.mark.parametrize("sql", SHOW_SETTINGS)
 def test_show_of_a_setting_is_refused_for_viewers(sql, warehouse):
-    # DuckDB 2.0 resolves SHOW <name> as a setting when no table has the name;
-    # 1.x only ever looks for a table, so there the query just fails.
+    # DuckDB resolves SHOW <name> as a setting when no table has the name.
     conn, _root = warehouse
-    if DUCK2:
-        with pytest.raises(ReadOnlyQueryError):
-            validate_read_only_query(sql)
+    with pytest.raises(ReadOnlyQueryError):
+        validate_read_only_query(sql)
     _refused(conn, sql)
 
 
@@ -138,7 +135,6 @@ def test_show_and_describe_of_tables_still_work(sql, warehouse):
     assert run_governed_query(conn, sql, VIEWER)["row_count"] >= 1
 
 
-@pytest.mark.skipif(not DUCK2, reason="SHOW <setting> only resolves settings on DuckDB 2")
 def test_admin_may_show_settings(warehouse):
     conn, _root = warehouse
     assert run_governed_query(conn, "SHOW temp_directory", ADMIN)["row_count"] == 1
@@ -250,8 +246,7 @@ def test_histogram_table_macro_is_still_refused():
 
 
 # Queries in the corpora that fail at run time for reasons unrelated to the
-# gate on one DuckDB version (overlay() missing on 1.5, the arrow lambda
-# deprecated on 2.0, an unbound parameter).
+# gate (the arrow lambda is deprecated, a parameter is unbound).
 _RUNTIME_ONLY = {"overlay_position", "list_lambda", "params_named"}
 
 

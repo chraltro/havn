@@ -35,9 +35,7 @@ EDITOR = g.QueryIdentity("eva", "editor")
 AGENT = g.QueryIdentity("kari", "admin", agent=True)
 
 
-DUCKDB = int(duckdb.__version__.split(".")[0])
-#: DuckDB 1.5 does not take the name of a table before a dot and a function.
-WHOLE_ROW = "p.to_json()" if DUCKDB >= 2 else "to_json(p)"
+WHOLE_ROW = "p.to_json()"
 
 
 def warehouse(path):
@@ -323,8 +321,7 @@ def test_no_list_the_database_keeps_of_itself_names_havns_own_tables(masked, sti
 @pytest.mark.parametrize("sql", [
     "SHOW ALL TABLES", "show all tables ;", "DESCRIBE", "desc", "SHOW",
     "SELECT * FROM (SHOW ALL TABLES)", "FROM (DESCRIBE) SELECT *",
-    # DuckDB 1.5 takes a SELECT only there.
-    *(["WITH listed AS (SHOW ALL TABLES) SELECT * FROM listed"] if DUCKDB >= 2 else []),
+    "WITH listed AS (SHOW ALL TABLES) SELECT * FROM listed",
     # What a driver or a person adds: a comment after it, before it or in the middle.
     "SHOW ALL TABLES -- from a tool", "/* a */ SHOW ALL TABLES", "SELECT * FROM (SHOW /* */ ALL TABLES)",
     "FROM (DESCRIBE -- x\n)", "SELECT * FROM ((desc))",

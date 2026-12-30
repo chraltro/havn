@@ -95,17 +95,10 @@ def _metadata(conn: duckdb.DuckDBPyConnection, database: str | None) -> set[str]
 
 
 def advance_audit_sequence(conn: duckdb.DuckDBPyConnection) -> None:
-    """Move ``_havn.audit_log_seq`` past the highest copied id.
-
-    DuckDB 1.x has neither ``setval`` nor ``ALTER SEQUENCE ... RESTART``, and a
-    sequence a column default uses cannot be replaced, so values are drawn
-    until it is past the maximum (about 30 ms per million).
-    """
+    """Move ``_havn.audit_log_seq`` past the highest copied id. It only ever goes up."""
     top = conn.execute('SELECT max(id) FROM "_havn"."audit_log"').fetchall()[0][0]
     if top is None:
         return
     current = conn.execute("SELECT nextval('_havn.audit_log_seq')").fetchall()[0][0]
     if current < top:
-        conn.execute(
-            f"SELECT max(nextval('_havn.audit_log_seq')) FROM range({int(top) - int(current)})"
-        ).fetchall()
+        conn.execute(f"SELECT setval('_havn.audit_log_seq', {int(top)})").fetchall()

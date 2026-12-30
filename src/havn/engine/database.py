@@ -56,7 +56,7 @@ def meta_column_exists(conn, table: str, column: str | None = None, schema: str 
 def finish_pending_result(conn) -> None:
     """Run any open ``execute()`` result on ``conn`` to its end.
 
-    DuckDB 2.0 streams ``execute()`` results: ``conn.execute(q).fetchone()``
+    DuckDB streams ``execute()`` results: ``conn.execute(q).fetchone()``
     leaves the result open until a fetch returns no rows, and while it is
     open ``create_function``, ``register``, ``sql()`` and friends raise
     ``ResourceInUseException``. A following ``execute()`` silently replaces
@@ -64,9 +64,8 @@ def finish_pending_result(conn) -> None:
     any non-``execute`` call on a connection whose last ``execute()`` might
     not have been read to the end.
 
-    DuckDB 1.x materialises every result, so the method does not exist and
-    this is a no-op. Safe to call on an idle connection, a cursor, or any
-    object that is not a DuckDB connection at all.
+    Safe to call on an idle connection, a cursor, or any object that is not a
+    DuckDB connection at all.
     """
     complete = getattr(conn, "complete", None)
     if complete is None:
@@ -88,18 +87,13 @@ def finish_pending_result(conn) -> None:
 def result_to_arrow(cur):
     """The rest of ``cur``'s ``execute()`` result as a pyarrow Table.
 
-    ``to_arrow_table()`` on both 1.5 (where ``fetch_arrow_table()`` is the
-    deprecated spelling) and 2.0. On 2.0 it copies the rows and warns that
-    ``con.sql(query)`` would not; the statement has already run (it may have
-    been a write), so the copy is the only way and the warning is silenced.
+    It copies the rows and warns that ``con.sql(query)`` would not. The
+    statement has already run (it may have been a write), so the copy is the
+    only way and the warning is silenced.
     """
-    to_arrow = getattr(cur, "to_arrow_table", None)
-    if to_arrow is None:
-        return cur.fetch_arrow_table()
-
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Arrow output on a DB-API result")
-        return to_arrow()
+        return cur.to_arrow_table()
 
 
 #: Set while the server runs a command for the command line: ``(database config, project) -> connection``,
@@ -289,10 +283,9 @@ def is_ducklake_connection(conn: duckdb.DuckDBPyConnection) -> bool:
     """True if this connection has a DuckLake catalog attached.
 
     Answered from the catalog first. Calling ``ducklake_snapshots()`` on a
-    plain DuckDB connection raises, and inside an open transaction DuckDB 1.5
-    aborts the caller's whole transaction on that error, so every statement
-    after the check failed ("Current transaction is aborted"). That broke
-    every live-model advance on a plain warehouse.
+    plain DuckDB connection raises, and inside an open transaction that
+    error ends the caller's whole transaction ("Current transaction is
+    aborted"), such as the advance of a live model.
     """
     try:
         row = conn.execute(

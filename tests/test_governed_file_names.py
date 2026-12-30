@@ -10,7 +10,6 @@ from havn.engine.governance.rewrite import GovernanceError, spell_out_listings
 from havn.engine.governance.statements import GovernedSession
 from havn.engine.sql_safety import duckdb_tokens
 
-DUCKDB = int(duckdb.__version__.split(".")[0])
 
 
 @pytest.fixture
@@ -89,8 +88,7 @@ def test_a_name_given_as_a_parameter_is_looked_at_too(session, sql, params):
     "SELECT * FROM query('SELECT content FROM read_text(''{p}/.env'')')",
     "COPY gold.t FROM ('{p}/.' || 'env') (FORMAT csv)",
     "COPY (SELECT 1) TO ('{p}/.' || 'env')",
-    # DuckDB 1.5 takes a plain name only there.
-    *(["ATTACH '{p}/w.d' || 'uckdb' AS other (TYPE sqlite)"] if DUCKDB >= 2 else []),
+    "ATTACH '{p}/w.d' || 'uckdb' AS other (TYPE sqlite)",
     "CREATE VIEW gold.v AS SELECT content FROM read_text('{p}/.' || 'env')",
 ])
 def test_other_statements_that_open_a_file(session, sql):
@@ -118,7 +116,7 @@ def test_ordinary_reading_goes_on_as_before(session, sql, params, rows):
 
 def test_positions_are_counted_in_letters():
     sql = "SELECT 'æøå' AS a, \"b\" FROM t -- 😀\nWHERE x = 'ø'"
-    # DuckDB 1.5 leaves the comment out.
+    # The two dashes of the comment are no part of what is counted.
     assert [c for at, _ in duckdb_tokens(sql) if (c := sql[at]) != "-"] == ["S", "'", "A", "a", ",", '"', "F", "t", "W", "x", "=", "'"]
 
 

@@ -1,27 +1,18 @@
-"""One shape for DuckDB's JSON query profile, whichever DuckDB wrote it.
+"""DuckDB's JSON query profile, as havn reads it.
 
-DuckDB 1.x writes a flat root (``latency``, ``cpu_time``,
-``cumulative_rows_scanned``, ``system_peak_buffer_memory``, ``query_name``,
-...) with the operator tree under ``children``, each operator carrying
-``operator_name``, ``operator_type``, ``operator_cardinality``,
-``operator_rows_scanned`` and ``operator_timing``.
-
-DuckDB 2.0 groups the root into ``query``, ``system`` and ``io`` sections,
-puts the operator tree under ``operator``, names operator fields ``name``,
-``type``, ``intermediate_rows``, ``rows_scanned`` and ``timing``, and wraps
-a SELECT's plan in a ``RESULT_COLLECTOR`` operator.
-
-:func:`normalize_profile` turns either into the 1.x shape, which is what
-EXPLAIN ANALYZE parsing (:mod:`havn.engine.explain`) and build capture
-(:mod:`havn.engine.perf.capture`) read. It detects the shape from the
-document, not from the installed version.
+DuckDB groups the root into ``query``, ``system`` and ``io`` sections, puts the
+operator tree under ``operator`` and wraps a SELECT's plan in a
+``RESULT_COLLECTOR`` operator. :func:`normalize_profile` makes one flat root of
+it, with the operators under ``children``. EXPLAIN ANALYZE parsing
+(:mod:`havn.engine.explain`) and build capture (:mod:`havn.engine.perf.capture`)
+read that, and plans kept in the warehouse have the same names.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-# 2.0 section -> {2.0 key: 1.x root key}
+# DuckDB's section -> {DuckDB's key: the name here}
 _ROOT_FIELDS: dict[str, dict[str, str]] = {
     "query": {
         "sql": "query_name",
@@ -42,10 +33,6 @@ _ROOT_FIELDS: dict[str, dict[str, str]] = {
     },
 }
 
-# Set on a normalised profile whose peak memory / temp-dir figures describe
-# that one query (DuckDB 2.0), rather than the connection's high-water mark.
-PER_QUERY_PEAKS = "per_query_peaks"
-
 _NODE_FIELDS = {
     "name": "operator_name",
     "type": "operator_type",
@@ -55,35 +42,23 @@ _NODE_FIELDS = {
 }
 
 
-def is_sectioned(profile: Any) -> bool:
-    """True for a DuckDB 2.0-style profile (operator tree under ``operator``)."""
-    return isinstance(profile, dict) and isinstance(profile.get("operator"), list)
-
-
 def normalize_profile(profile: dict) -> dict:
-    """Return ``profile`` in the DuckDB 1.x shape (unchanged if it already is)."""
-    if not is_sectioned(profile):
-        return profile
+    """``profile`` with one flat root and the operators under ``children``."""
     out: dict = {}
     for section, mapping in _ROOT_FIELDS.items():
         values = profile.get(section)
         if not isinstance(values, dict):
             continue
-        for new_key, old_key in mapping.items():
-            if new_key in values:
-                out[old_key] = values[new_key]
-    # 1.x's system_peak_* were high-water marks for the connection that never
-    # went down; 2.0's peaks are this query's own, and it reports what the
-    # query spilled as total_bytes_spilled. Readers that compensated for the
-    # 1.x marks (perf capture) check this flag.
-    out[PER_QUERY_PEAKS] = True
+        for key, name in mapping.items():
+            if key in values:
+                out[name] = values[key]
     out["extra_info"] = {}
-    out["children"] = [_normalize_node(n) for n in _unwrap(profile["operator"])]
+    out["children"] = [_normalize_node(n) for n in _unwrap(profile.get("operator") or [])]
     return out
 
 
 def _unwrap(nodes: list) -> list:
-    """Drop RESULT_COLLECTOR wrappers, which 1.x profiles never showed."""
+    """Drop RESULT_COLLECTOR wrappers, which are no step of the query."""
     flat: list = []
     for node in nodes:
         if isinstance(node, dict) and node.get("type") == "RESULT_COLLECTOR":

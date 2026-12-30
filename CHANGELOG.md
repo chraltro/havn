@@ -8,6 +8,7 @@ All notable changes to havn are documented in this file.
 - The database connectors take a `key_column`. A row that changed in the source then replaces the one you have, a row that was saved late is found, and rows deleted in the source go when the whole table is fetched, every seventh day unless `compare_days` says otherwise.
 
 ### Changed
+- havn needs Python 3.11 and DuckDB 2. A warehouse file made with DuckDB 1.5 is opened as it is.
 - A model whose check fails keeps the rows of the last build that passed. Until now the rejected rows replaced them, and dashboards and exports read them. The editor says when a table is from an earlier build, and "Show rows" reads the rejected rows from the model's query. Microbatch models still commit window by window.
 
 ### Fixed

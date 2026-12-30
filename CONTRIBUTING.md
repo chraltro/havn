@@ -62,7 +62,7 @@ Tests use temporary in-memory DuckDB databases. No external services needed.
 
 ## Code Style
 
-- Python 3.10+, type hints throughout
+- Python 3.11+, type hints throughout
 - `from __future__ import annotations` in all modules
 - Imports: stdlib, then third-party, then local
 - Rich library for terminal output

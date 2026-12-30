@@ -397,9 +397,7 @@ def _conn(tmp_path):
 
 
 def test_idle_timeout_fires_for_silent_script(tmp_path, fast_timeouts):
-    """No query and no output means stuck. The old duckdb_queries() probe
-    failed on DuckDB 1.5, counted as activity, and the idle timeout never
-    fired."""
+    """No query and no output means stuck."""
     conn = _conn(tmp_path)
     script = tmp_path / "silent.py"
     script.write_text("import time\nfor _ in range(1000):\n    time.sleep(0.01)\n")

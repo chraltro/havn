@@ -1,4 +1,4 @@
-"""Helpers that keep havn working on DuckDB 1.5 and 2.x alike."""
+"""Helpers around what DuckDB does with results and profiles."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from havn.engine.profile_json import normalize_profile
 
 
 def test_finish_pending_result_frees_the_connection_after_fetchone():
-    # DuckDB 2.0 keeps a half-read result open, and create_function refuses
-    # to run until it is finished. On 1.x the helper is a no-op.
+    # DuckDB keeps a half-read result open, and create_function refuses to
+    # run until it is finished.
     conn = duckdb.connect()
     conn.execute("SELECT * FROM range(10)").fetchone()
     finish_pending_result(conn)
@@ -35,10 +35,7 @@ def test_finish_pending_result_swallows_a_late_error():
     conn = duckdb.connect()
     conn.execute("CREATE TABLE t AS SELECT range::VARCHAR AS v FROM range(200000)")
     conn.execute("INSERT INTO t VALUES ('x')")
-    try:
-        conn.execute("SELECT v::INTEGER FROM t").fetchone()
-    except duckdb.Error:
-        pass  # DuckDB 1.x materialises the result and raises here
+    conn.execute("SELECT v::INTEGER FROM t").fetchone()
     finish_pending_result(conn)
     assert conn.execute("SELECT 1").fetchall() == [(1,)]
 
@@ -80,7 +77,7 @@ def test_normalize_profile_maps_the_sectioned_layout():
     assert flat["system_peak_temp_dir_size"] == 8
     assert flat["total_memory_allocated"] == 1024
     assert flat["total_bytes_read"] == 10 and flat["total_bytes_written"] == 20
-    # RESULT_COLLECTOR, which 1.x never showed, is dropped.
+    # RESULT_COLLECTOR, which is no step of the query, is dropped.
     (scan,) = flat["children"]
     assert scan["operator_name"] == "SEQ_SCAN"
     assert scan["operator_type"] == "TABLE_SCAN"
@@ -89,11 +86,6 @@ def test_normalize_profile_maps_the_sectioned_layout():
     assert scan["operator_timing"] == 0.002
     assert scan["extra_info"]["Table"] == "memory.main.t"
     assert scan["children"] == []
-
-
-def test_normalize_profile_leaves_the_flat_layout_alone():
-    flat = {"latency": 1.0, "children": [{"operator_name": "SEQ_SCAN", "children": []}]}
-    assert normalize_profile(flat) is flat
 
 
 @pytest.mark.parametrize("sql", ["SELECT count(*) FROM range(1000)"])
@@ -121,16 +113,7 @@ def _sectioned(peak: int, spilled: int, temp_dir: int, allocated: int = 0) -> di
     return normalize_profile(p)
 
 
-def test_sectioned_profile_is_marked_per_query():
-    from havn.engine.profile_json import PER_QUERY_PEAKS
-
-    flat = normalize_profile(json.loads(json.dumps(_SECTIONED)))
-    assert flat[PER_QUERY_PEAKS] is True
-
-
-def test_capture_uses_per_query_peak_and_spill_on_duckdb2_profiles():
-    # DuckDB 2.0's peaks are per query: a build after a bigger one used to be
-    # read as "did not raise the connection's high-water mark" and record 0.
+def test_capture_uses_the_peak_and_spill_of_each_query():
     from havn.engine.perf.capture import BuildCapture
 
     big = BuildCapture(model="a")
@@ -138,25 +121,11 @@ def test_capture_uses_per_query_peak_and_spill_on_duckdb2_profiles():
     small = BuildCapture(model="b")
     small.absorb(
         _sectioned(peak=85_000_000, spilled=0, temp_dir=69_000_000),
-        previous_marks=(200_000_000, 77_000_000),
     )
     assert big.peak_memory_bytes == 200_000_000  # not the 1.2 GB of allocations
     assert big.spill_bytes == 75_000_000
     assert small.peak_memory_bytes == 85_000_000
     assert small.spill_bytes == 0  # leftover temp files are not this query's spill
-
-
-def test_capture_keeps_high_water_logic_for_duckdb1_profiles():
-    from havn.engine.perf.capture import BuildCapture
-
-    flat = {"latency": 0.1, "system_peak_buffer_memory": 100, "system_peak_temp_dir_size": 10,
-            "total_memory_allocated": 40, "children": []}
-    cap = BuildCapture(model="m")
-    cap.absorb(flat, previous_marks=(100, 10))  # did not raise the marks
-    assert cap.peak_memory_bytes == 40 and cap.spill_bytes == 0
-    cap2 = BuildCapture(model="m")
-    cap2.absorb(flat, previous_marks=(50, 4))
-    assert cap2.peak_memory_bytes == 100 and cap2.spill_bytes == 6
 
 
 def test_build_after_a_bigger_build_records_its_own_peak():
@@ -174,5 +143,4 @@ def test_build_after_a_bigger_build_records_its_own_peak():
             run_build_statement(conn, sql)
         caps.append(cap)
     assert caps[0].statements == caps[1].statements == 1
-    if int(duckdb.__version__.split(".")[0]) >= 2:
-        assert caps[1].peak_memory_bytes > 0
+    assert caps[1].peak_memory_bytes > 0
