@@ -149,7 +149,7 @@ REDTEAM = [
 @pytest.fixture
 def warehouse(tmp_path):
     from havn.engine.database import ensure_meta_table
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     d = tmp_path.as_posix()
     (tmp_path / "secret.csv").write_text("k,v\nAPI_KEY,hunter2\n")

@@ -133,7 +133,3 @@ def test_the_number_over_a_chart_is_the_one_in_the_simple_view(board, c, shop): 
     for slug in ("by-customer", "margin"):
         figure = ask()[slug]["tile"]["figure"]
         assert figure["value"] == there[ids[slug]]["value"] and figure.get("of") == there[ids[slug]].get("of"), slug
-    # A public link shows the chart, as it did, and no total that is not on it.
-    token = ok(c.post(f"/api/dashboards/{d}/shares", json={"mode": "public", "view_as_role": "viewer"}))["token"]
-    shown = ok(c.post(f"/api/published/{token}/query", json={}))["results"][ids["by-customer"]]
-    assert shown["tile"]["figure"] is None

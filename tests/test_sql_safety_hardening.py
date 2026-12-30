@@ -25,7 +25,7 @@ import pytest
 from havn.engine import sql_functions as sf
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
 from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
-from havn.together import sign_in
+from tests.people import forget
 from tests.sql_acceptance_corpus import ANALYST_QUERIES, UI_QUERIES
 
 DUCK2 = int(duckdb.__version__.split(".")[0]) >= 2
@@ -40,7 +40,7 @@ def _offline(conn) -> None:
 @pytest.fixture
 def warehouse(tmp_path):
     from havn.engine.database import ensure_meta_table
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
     _offline(conn)
@@ -290,9 +290,7 @@ def server(tmp_path, monkeypatch):
     c.close()
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
-    with sign_in._login_attempts_lock:
-        sign_in._login_attempts.clear()
+    forget()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = True

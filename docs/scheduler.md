@@ -136,7 +136,7 @@ havn schedule --env prod --history
 havn serve --schedule
 ```
 
-runs the same scheduler inside the server process. It resolves the warehouse the way the server does: the server's `--env`, the environment switched to in the web UI, and (without `--auth`, when `branches.enabled`) the checked-out branch's warehouse. So with `havn serve --env prod --schedule`, scheduled runs build the same warehouse the UI shows. The scheduler re-resolves on every tick, so switching the environment in the UI moves scheduled runs with it.
+runs the same scheduler inside the server process. It resolves the warehouse the way the server does: the server's `--env`, the environment switched to in the web UI, and (when `branches.enabled`) the checked-out branch's warehouse. So with `havn serve --env prod --schedule`, scheduled runs build the same warehouse the UI shows. The scheduler re-resolves on every tick, so switching the environment in the UI moves scheduled runs with it.
 
 ### One scheduler per warehouse
 
@@ -365,7 +365,7 @@ After=network.target
 [Service]
 User=havn
 WorkingDirectory=/srv/havn/my-project
-ExecStart=/srv/havn/venv/bin/havn serve --auth --schedule --env prod
+ExecStart=/srv/havn/venv/bin/havn serve --schedule --env prod
 Restart=on-failure
 
 [Install]

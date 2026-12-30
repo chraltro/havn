@@ -67,6 +67,7 @@ class TestAlerts:
     def test_slack_webhook_format(self):
         """Test that Slack payload is correctly formatted (without actually sending)."""
         from unittest.mock import patch
+
         from havn.engine.alerts import Alert, AlertConfig, _send_slack
 
         config = AlertConfig(slack_webhook_url="https://hooks.slack.com/test")
@@ -87,6 +88,7 @@ class TestAlerts:
 
     def _sent(self, alert):
         from unittest.mock import patch
+
         from havn.engine.alerts import AlertConfig, _send_slack
 
         with patch("havn.engine.alerts.urlopen") as opened:

@@ -518,7 +518,7 @@ def test_a_locked_user_may_upload_and_so_may_an_editor(project):  # noqa: F811
 def test_an_editor_adds_her_own_file_and_asks_for_the_rest(project, monkeypatch):  # noqa: F811
     import havn.server.app as server_app
     from havn.server.deps import get_shared_conn
-    from havn.together.auth import authenticate, create_user
+    from tests.people import authenticate, create_user
 
     with client_for(project) as c:
         cur = get_shared_conn().cursor()
@@ -628,7 +628,7 @@ def test_the_ledger_says_its_vouchers_and_its_debit_and_credit():
 def test_several_files_in_one_go(project):  # noqa: F811
     from havn.engine.row_policies import create_row_policy, load_row_policies
     from havn.server.deps import get_shared_conn
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     with client_for(project) as c:
         cur = get_shared_conn().cursor()

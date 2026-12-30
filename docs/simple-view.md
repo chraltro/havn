@@ -24,17 +24,11 @@ simple_view:
 ```
 
 ```bash
-havn serve --auth --schedule
+havn serve --schedule
 ```
 
 `--schedule` matters: without it, the refresh a user picks is saved as a job but
 never runs on its own. Schedules follow the workspace's timezone.
-
-The first person to open the page creates the admin account. If others can reach
-the address, start the server with a setup code
-([Authentication](auth.md#servers-others-can-reach)). When `default_view` is `simple`
-and `locale` is `nb`, the pages for signing in and creating that account are in
-Norwegian, and the new admin lands in the simple view.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -447,14 +441,6 @@ the page itself, without a language model. So can the chart: "Show as" above it
 offers the forms the numbers can take, such as bars, a pie or a table. A tile
 that shows the answer in a form of its own keeps that form.
 
-### When two people change the same thing
-
-When somebody saves what another person has changed since the page was opened, nothing is saved yet. Both
-versions are shown with the name of the other person, and the one who saves last
-chooses which to keep. Changes to different things on one dashboard are both kept.
-This goes for answers, dashboards, reports, metrics, rules and files, in both views. An open
-dashboard shows what others save while nobody is changing it.
-
 ### Put a number together yourself
 
 "Put a number together yourself" under "More in havn" on the front page, and in the
@@ -483,18 +469,17 @@ it. A schedule concerns every number from the source.
 The simple view is light or dark as the device is. "Dark" and "Light" in the menu
 under your name change that for this browser, and do not touch the theme of the
 engineer view. The link to the engineer view is in the same menu, and under "More
-in havn" on the front page. A shared report is always light.
+in havn" on the front page. A report is always light.
 
 ### The company's colours and font
 
 "Colours and font" in the settings, beside the logo, holds the looks of the company:
 up to eight colours, a background, a colour for the text and one for lines and links, a
 font by its name with one that takes its place, and how amounts are written on
-dashboards: whole kroner, with øre, in thousands or in millions. Whoever may change
-things can save a look; an administrator says which one the whole company uses. The same
+dashboards: whole kroner, with øre, in thousands or in millions. One of them is the look everything uses. The same
 is in the engineer view under Settings, "Colors and fonts".
 
-- Dashboards, answers, meeting reports, links and published pages use the company's
+- Dashboards, answers and meeting reports use the company's
   look. Under "Look" on a dashboard, or in its settings in the engineer view, another
   saved look, a theme, colours of its own or none can be chosen.
 - With fewer than eight colours, lighter and darker ones of them are made for a chart
@@ -795,38 +780,7 @@ A widget with SQL of its own that uses a parameter is shown with the value chose
 the page, or the parameter's default. Without a period
 column it does not follow the period chosen here, and the tile says so.
 
-## Who can do what
-
-| Action | Permissions |
-|--------|-------------|
-| See the front page, an answer, and the rows behind a number | `read` |
-| Open a dashboard | `read` |
-| Put an answer or a dashboard on your own front page | `read` |
-| Make and change dashboards | `write` |
-| Change a dashboard in your own words | `write`, `execute` |
-| Refresh an answer or the numbers on a dashboard now | `execute` |
-| Ask a new question | `write`, `execute` |
-| Read a prepared meeting report | `read` |
-| Write, prepare, share or delete a meeting report | `write` |
-| Have a meeting report drafted on a schedule | `write`, `execute` |
-| See the exports and when they last ran | `read` |
-| Preview or run an export | `execute` |
-| Look at or download the files of the last run | `execute`, and no mask or row policy applies to you |
-| Make, change, schedule or remove an export | `write`, `execute` |
-| Upload a spreadsheet, and replace or disconnect one you uploaded | `write`, `execute` |
-| Connect or disconnect any other source | `write`, `execute`, `manage_secrets`, `manage_users` |
-| Change what the language model may see | `manage_users` |
-
-Answers and the rows behind them are read as the signed-in user, so masking and
-row policies apply here as they do everywhere else. The checks add up every
-row, so someone a policy limits on a table behind the answer sees which checks
-there are and how they went, without the figures.
-
-Someone who may ask questions but not connect sources sees "Noe annet" /
-"Something else" beside the spreadsheet. What they write there is a request,
-kept in `.havn/wizard/asked.json` and shown to administrators on the front page
-until one of them removes it. The connection of a spreadsheet keeps who uploaded
-it, in `added_by`.
+## Settings and your data
 
 ### What happens to the data
 
@@ -835,47 +789,17 @@ says where the data is, who sees it, which language model is used and what it
 gets, and how the data is deleted. The same text can be opened under the file
 before it is uploaded, and under the choice of columns.
 
-### Settings, and inviting people
+### Settings
 
-"Innstillinger" / "Settings", in the menu under your name and under "More in
-havn" on the front page, has the language, which follows the browser and not the workspace,
-light or dark, the size of the text and a form to change your own password.
-"Sign out" is in the menu. For an admin the page also has:
-
-- the people who can log in, and a form to invite one: see answers, also ask
-  questions, or also connect sources, and whether the engineer view is closed to
-  them. These are the roles viewer, editor and admin and the attribute
-  `simple_only`. havn makes the password and shows it once. "Gi nytt passord" /
-  "Give a new password" beside a person makes a link for somebody who has
-  forgotten theirs. It works once, for 24 hours.
-- the company's logo, a PNG or a JPEG of at most 1 MB. It is kept as
-  `simple/logo.png` or `simple/logo.jpg` and shown on dashboards, reports, PDFs
-  and shared links.
-- which language model is used, and its tokens this month against
-  `monthly_token_cap`.
-
-On a server without `--auth` there is nobody to invite, and the page says so.
-A press on a person changes what they may do and see. Removing one is done in the engineer view.
-
-### Which rows a person sees
-
-An administrator opens a person's name under Settings and picks, for each source, all rows, none, or those with chosen
-values in one column, such as Department: Stavanger. Rows in other tables that belong to those follow along: whoever
-sees the lifts in Stavanger sees the jobs on them. The choice is kept as row policies (see
-[governance](governance.md)), so it also holds in the engineer view, in what Claude is given when that person asks, and
-in Power BI, Excel and Tableau. It takes effect at once.
-
-A source connected later is closed to everybody who has limited access to another one. The last step of connecting it
-names them, and an administrator opens it on their pages.
-
-The person is told beside the number that it is only of what they have access to. A finished report keeps the numbers it
-was made with. A section that holds more than the reader may see is worked out again from their rows, and says so. A public link is made by an
-administrator, and shows everything on its page. An administrator sees everything, and an editor who writes code can read every row through Python: the page
-says so, and offers to keep that person in the simple view.
+"Innstillinger" / "Settings", under "More in havn" on the front page, has the language,
+which follows the browser and not the workspace, light or dark, the size of the text,
+which language model is used with its tokens this month against `monthly_token_cap`, and
+the company's logo: a PNG or a JPEG of at most 1 MB. It is kept as `simple/logo.png` or
+`simple/logo.jpg` and shown on dashboards, reports and PDFs.
 
 ### Language
 
-Each person picks Norwegian or English in the menu under their name, or in the engineer view under **Settings > Colors
+Pick Norwegian or English under Settings, or in the engineer view under **Settings > Colors
 and fonts**. It is one choice for both views, kept in the browser. Until somebody has chosen, the simple view uses
 `simple_view.locale` and the engineer view is in English. SQL, commands, names in the project, most messages from the
 server and these pages stay as they are.
@@ -928,44 +852,6 @@ files the answer wrote, in the name of whoever saved it. A file under `simple/` 
 "For whoever maintains havn" on the same page turns it off (`commit_answers: false`
 in `simple/settings.yml`). Files that go away when an answer is replaced are not
 committed.
-
-### Keep a user in the simple view
-
-Connecting a source needs an admin, and an admin can also open the engineer
-view, where scripts run as code on the server. To let someone connect sources
-without that, tick "Bare den enkle visningen" / "Simple view only" when inviting
-them, or give them the attribute `simple_only`: under Settings, Users,
-Attributes, add `simple_only` with the value `true`, or
-
-```bash
-curl -X PUT http://localhost:3000/api/users/kari/attributes \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"attributes": {"simple_only": true}}'
-```
-
-The request replaces all of the user's attributes, so include the ones to keep.
-
-On the server, `havn users create kari --password-stdin --attribute simple_only=true`
-creates the account with the attribute in place.
-
-Such a user sees the dashboards made in the simple view and those with a saved
-answer on them. A dashboard an engineer built from SQL alone is shown to them
-when "Show to people who only have the simple view" is on in its settings in the
-engineer view (the cog, in edit mode). It sets `show_in_simple` to true in the
-dashboard's settings. Everyone else sees every dashboard in both views already.
-
-The server then answers that user on the simple view and its API, and on the
-doors for [Power BI, Tableau and Excel](bi-tools.md), where havn's own tables
-stay closed to them. It refuses every other request with 403, the connections
-for the assistant and for shared editing sessions included. A public
-link to a dashboard opens for them as it does for anyone; a dashboard link that
-needs an account does not. They cannot
-remove the attribute themselves. The change applies to sessions already signed
-in. Things to know:
-
-- The lock needs `havn serve --auth`. Without it there are no users to lock.
-- It covers the web server. Flight SQL, if you turn it on, is a separate port
-  that still accepts the user's token for reading.
 
 ## How an answer is checked
 
@@ -1183,7 +1069,7 @@ asked for, each with the number that was asked for, and one line for the rest. A
 question of how much is answered by the number. The language model says which of
 the two a question is when it plans the answer. An answer from before that opens
 with names when it is a list of a number of them, and else with the number. The front page, the answer's own
-page, a link, a dashboard, a report and a download show the same names and words.
+page, a dashboard, a report and a download show the same names and words.
 
 A question that names no time is about this year so far, or the last twelve
 months until March is over. The time is the end of the title, "Lifts with the most stops this year", where it can be
@@ -1218,8 +1104,7 @@ questions and figures you have put together yourself do not have it.
 "What you have asked before" is a closed line under the figures on the front page.
 It has the last questions with their answers, whether they were saved or not. The same question again on the same day opens the answer that
 is there. While one is being worked out the front page says so. "Undo" stands for a while after a question is stopped and after an
-answer is deleted. A deleted answer is kept for 30 days in `.havn`. Its links stop
-at once, and whoever opens one is told which company took it back.
+answer is deleted. A deleted answer is kept for 30 days in `.havn`.
 
 ### Every morning
 
@@ -1341,7 +1226,7 @@ report. An answer with a budget is compared with it.
 
 **Look behind it.** Press a figure, or an amount in a table, to see the rows it is
 made of, as they were at the end of the period. Press a heading to sort the table
-while you read. Neither changes the report. Someone with a link cannot do it.
+while you read. Neither changes the report.
 
 **Write on it.** There is a summary at the top and a comment for each answer.
 Both are plain text and are saved as you type.
@@ -1352,7 +1237,7 @@ that was described, or made by a schedule, comes with drafts. The figures
 themselves are always calculated without a model.
 
 - A draft stands in the ordinary box, marked with who wrote it and when. It is
-  not in the report, on paper or behind a link until you use it or change it.
+  not in the report or on paper until you use it or change it.
   **Prepare** asks what to do with the drafts that are left.
 - It never replaces what you wrote. In a box with your own words, a suggestion
   comes under them, and you choose which to keep.
@@ -1372,21 +1257,14 @@ themselves are always calculated without a model.
 **Prepare it.** A draft reads the figures again each time it is opened.
 **Prepare** freezes the figures and the text. After that the report does not
 change when data is refreshed. **Prepare again** opens it as a draft with
-today's figures; readers and links keep the prepared one until the new one is
+today's figures; the prepared one is kept until the new one is
 ready. Figures are read as the person who prepares the report. If a masking or
 row policy limits that person, the report says that something may be missing.
-A signed-in reader a policy limits does not see the sections it concerns in a
-report someone else prepared, nor a summary drafted from them, and cannot share
-that report.
-
-**Share it.** "Lag en lenke" / "Make a link" opens the page described under
-[Links](#links-for-people-without-a-login). A link opens the prepared report
-without a login, for 7, 30 or 90 days, and the report lists the links that work.
 
 **Download as Excel** gives a sheet with the overview and one for each part.
 **Earlier versions** at the bottom opens the report as it was each time it was
 prepared. A report that was prepared again says which version it is and when the
-first one was prepared, also behind a link. In a draft, "Endret siden den som ble
+first one was prepared. In a draft, "Endret siden den som ble
 klargjort" / "Changed since the one prepared" lists the figures that moved, from what to
 what.
 
@@ -1405,56 +1283,16 @@ all of them at the end, up to 500.
 time. havn then loads the sources, builds the models and puts a draft for the
 last closed period on the front page as "Ready for review", with texts drafted
 by the language model when there is one. They are written from the figures as
-the person who made the schedule sees them. Nothing is prepared or shared by
+the person who made the schedule sees them. Nothing is prepared by
 itself. If the load fails, the draft still comes, and says that
 new data was not loaded and which date its data has. Such a draft has no texts
 until you ask for them. This is a job in
 `orchestration/` named `simple-report-...`, and it needs `havn serve
 --schedule`. There is no e-mail.
 
-Reports, comments and link hashes are in the warehouse (`_havn.meeting_reports`,
-`_havn.meeting_report_links`, `_havn.meeting_schedules`), not in project files,
+Reports and comments are in the warehouse (`_havn.meeting_reports`,
+`_havn.meeting_schedules`), not in project files,
 because they hold the company's figures. They are in `havn backup`.
-
-## Links for people without a login
-
-"Vis til noen" / "Show somebody" stands under an answer and on the page after it
-is saved. One press makes a link that lasts 30 days and opens the phone's own way
-to send it, or copies it where there is none. The browser that made it remembers
-it, so a second press gives the same link. When a name would be hidden, or when
-somebody else has to make the link, the page below opens instead.
-
-"Lag en lenke med egne valg" / "Make a link with choices of your own" in the menu of
-an answer, and "Del" / "Share" beside a dashboard and a prepared report, open that
-page. It shows first what the reader will get. Names that the language model may not see
-stand as stars there, and the sender can choose to show them. A column that is
-hidden from people is stars in every link. What a person has written is never
-changed: when it holds a hidden name, the sender is told before the link is made.
-
-"Hvem er den til?" / "Who is it for?" gives the link a name in your own list. It is
-not shown to the reader. "Behold tallene som de er nå" / "Keep the numbers as they are
-now" stores the page as it is that day, with the same names left out, and it is deleted
-when the link is withdrawn. When the numbers have changed since, the reader is told above them, and is
-asked to get a new link from the sender. Otherwise the numbers follow.
-
-The link comes with a QR code and, on a phone, the phone's own way to send it.
-It lasts 30 days, or 7 or 90. Only a hash of the key is stored, so it is shown
-once. "Lenker som er sendt" / "Links that are out" under Settings lists every
-link that works, with who it is for, how many times it was opened and when last, and a
-button to withdraw it. What the sender opens is not counted. An administrator also sees who
-made each link, and, under "What happens to the data?", who has opened which answers,
-dashboards and reports in the last seven days.
-
-Links to answers and dashboards need `manage_users`, like other public links.
-Those who may change the dashboard but not make a link can ask for one, and the
-administrators get the request on the front page. Links to reports need `write`.
-`sharing.public_links: false` in `project.yml` turns all of them off, and
-`sharing.max_public_link_days` caps how long they last. A link to a report shows
-the prepared report; one to an answer or a dashboard follows the numbers. Links
-to reports made before this change mask names in what is written too.
-
-"Mer" / "More" has "Skriv ut eller lagre som PDF" / "Print or save as PDF". A
-dashboard is printed as described under [On paper](#on-paper).
 
 ## Exports
 
@@ -1495,24 +1333,6 @@ It never runs inside the server: every preview and every run of such a script
 happens in a separate process without the server's own secrets, and it is
 previewed, with no network and nothing saved, before it can be stored. The
 script is written to `export/` with an entry in the audit log.
-
-## Power BI, Excel and Tableau
-
-**Power BI, Excel og Tableau** / **Power BI, Excel and Tableau** under "More in
-havn" on the front page opens a page with one button for Power BI, one for each table in
-Tableau, and the address Excel needs. Each tool asks for the person's havn user
-name and password and shows what that person may see: a column or a row hidden from
-them here is hidden there too, and nothing can be changed from the tool. Groups of
-few people are not held back there, since a tool can group the rows as it likes. To
-keep them from somebody, turn off the columns or keep the table away with a
-[row policy](governance.md). The finished
-models stand first, by the names of the answers that show them, else with the
-description the model has. "Se hva du får" / "See what you get" lists all of it
-before anybody connects.
-
-Power BI and Tableau need the PostgreSQL endpoint, which the administrator
-turns on. While it is off the page and the link to it are about Excel alone,
-which works without it. On a phone the page says that this is done on a computer. [Power BI, Tableau and Excel](bi-tools.md) has the details.
 
 ## The language model
 
@@ -1763,8 +1583,7 @@ Turning a column off hides it from the language model. The column page also says
 of each hidden column whether people see it in the simple view:
 
 - **Not shown to anyone.** On answers, the rows behind them, dashboards, reports
-  and exports its text stands as stars and its numbers as nothing, for
-  administrators too, and in links whoever they are read as. Different values get
+  and exports its text stands as stars and its numbers as nothing. Different values get
   different stars, `*** 3f9a1c2e`, so a count of people and a sum per person stay
   right without naming anybody. The stars change when havn restarts.
 - **People see it.** Only the language model does not.
@@ -1776,12 +1595,10 @@ employees, pay, absence, health or birth numbers. So is a column a person hides
 without a suggestion. Choices from before this follow the same rule.
 
 - The plan of a question that uses columns nobody sees says so first, and names them.
-- On an answer with such columns an administrator can press **Show hidden
-  values**. It lasts until they leave the page, is never in the file they
-  download, and is written in the audit log as `hidden_values_shown`.
+- On an answer with such columns you can press **Show hidden values**. It lasts
+  until you leave the page, and is never in the file you download.
 - The language model is told that nobody will see the column, and plans around it.
 - When every number of an answer is hidden, its page and its tile say who hid them.
-- An administrator still sees everything in the engineer view.
 
 ### Groups of too few people
 
@@ -1805,12 +1622,6 @@ The same rule covers the other ways to one person's number:
 Pay and absence are among the columns havn suggests hiding, in any list that names
 people or what they are paid.
 
-Power BI, Excel and Tableau put the groups together themselves, so havn cannot
-leave out the small ones there. Someone who has only the simple view does not
-get the tables that rest on a table about persons in those programs, and
-the page that connects them says how many are left out. People who also have the
-engineer view get them, with the hidden columns masked.
-
 havn counts the persons in the tables about them, by the hidden column that says
 who somebody is, and follows the SQL of the models from there to the answer. A
 table with one row per department is counted by the persons it is made of. When a
@@ -1828,13 +1639,9 @@ Turning a column off also makes a [masking policy](masking.md) for it. It is on
 the **Masking** page like any other, where it says "Set in the simple view", and
 it follows the column into the models made from it.
 
-- Outside the simple view the column is masked for people as havn does by default:
-  administrators see it and others do not. That goes for queries, the table
-  browser, dashboards, links, exports, the API and links to meeting reports.
-  Change the roles or the method on the Masking page. On a server without
-  accounts, where everyone is an administrator, it is masked for everyone.
-- The assistant in the sidebar and [MCP](mcp.md) read it masked whoever is
-  signed in, because no role is exempt when an agent asks.
+- Outside the simple view the column is masked as well: in queries, the table
+  browser, dashboards, exports and the API. Change the method on the Masking page.
+- The assistant in the sidebar and [MCP](mcp.md) read it masked too.
 - Text is replaced by `***`. Numbers and dates become empty.
 - Turning the column on again removes that policy. A policy an engineer made is
   never changed or removed from the simple view, and applies there too.

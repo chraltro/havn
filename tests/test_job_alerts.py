@@ -86,9 +86,9 @@ def test_a_job_that_tells_nobody_sends_nothing(project):
 
 @pytest.fixture
 def client(project):
-    import havn.server.app as server_app
     from fastapi.testclient import TestClient
 
+    import havn.server.app as server_app
     from havn.server.deps import reset_shared_conn
 
     duckdb.connect(str(project / "warehouse.duckdb")).close()

@@ -2,12 +2,12 @@
 
 
 from havn.engine.secrets import (
+    _mask,
     delete_secret,
     list_secrets,
     load_env,
     mask_output,
     set_secret,
-    _mask,
 )
 
 

@@ -10,7 +10,6 @@ from havn.engine.selectors import UNLIMITED, _parse_atom, select_models
 from havn.engine.transform.analysis import validate_models
 from havn.engine.transform.discovery import build_dag, discover_models
 
-
 # ---------------------------------------------------------------------------
 # A small synthetic DAG, shared by the grammar tests
 # ---------------------------------------------------------------------------

@@ -127,15 +127,6 @@ def test_a_live_model_is_not_refreshed_while_its_test_fails(project):
     assert set(runner._denied) == {"silver.pay"}
 
 
-def test_a_change_with_a_failing_test_is_not_called_checked(project):
-    from havn.together.pr.build import failing_tests
-
-    assert failing_tests(project, None) == [
-        "Unit test 'a twelfth a month' of silver.pay failed: 1 expected row(s) missing, 1 unexpected row(s)"]
-    (project / "tests/unit/other.yml").write_text(": : :\n- [")
-    assert len(failing_tests(project, None)) == 2
-
-
 def test_the_choice_of_a_job_is_kept_in_its_file(project):
     save_job(project, {"name": "night", "targets": ["gold.total"], "unit_tests": False})
     save_job(project, {"name": "day", "targets": ["gold.total"], "unit_tests": None})

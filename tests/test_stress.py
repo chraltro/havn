@@ -9,6 +9,7 @@ import pytest
 pytestmark = pytest.mark.slow
 
 from havn.engine.database import ensure_meta_table
+from havn.engine.runner import run_script, run_scripts_in_dir
 from havn.engine.transform import (
     build_dag,
     build_dag_tiers,
@@ -16,8 +17,6 @@ from havn.engine.transform import (
     run_transform,
 )
 from havn.engine.transform.discovery import CircularDependencyError
-from havn.engine.runner import run_script, run_scripts_in_dir
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

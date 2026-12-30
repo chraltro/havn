@@ -366,27 +366,3 @@ def test_cli_has_the_running_server_take_the_backup(project, serve):
     assert out.returncode == 0, out.stdout + out.stderr
     assert _rows(target) == 3
     assert verify_backup(target, project_dir=project)["rows_match"] is True
-
-
-def test_cli_backup_of_a_server_with_auth_needs_its_key_or_a_token(project, serve):
-    base = serve("--auth")
-    token = _post(base, "/api/auth/setup", {"username": "admin", "password": "long-enough-1"})["token"]
-    _add_row_through_server(project, base, token)
-
-    # The user who started the server.
-    assert _cli_backup(project).returncode == 0
-    assert len(list_backups(project)) == 1
-
-    # Somebody who cannot read the key.
-    (project / ".havn" / "serve.key").unlink()
-    out = _cli_backup(project)
-    assert out.returncode == 1
-    assert "HAVN_TOKEN" in out.stdout
-    assert len(list_backups(project)) == 1
-
-    out = _cli_backup(project, HAVN_TOKEN="wrong")
-    assert out.returncode == 1
-
-    out = _cli_backup(project, HAVN_TOKEN=token)
-    assert out.returncode == 0, out.stdout + out.stderr
-    assert [_rows(entry["path"]) for entry in list_backups(project)] == [3, 3]

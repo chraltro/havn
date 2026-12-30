@@ -171,7 +171,7 @@ def project(tmp_path, smtp, slack, monkeypatch):
     )
     from havn.engine.database import ensure_meta_table
     from havn.engine.masking import create_policy
-    from havn.together.auth import authenticate, create_user
+    from tests.people import authenticate, create_user
 
     tokens = {}
     for name, role in (("ada", "admin"), ("eve", "editor"), ("ed2", "editor"), ("vic", "viewer")):
@@ -189,10 +189,10 @@ def project(tmp_path, smtp, slack, monkeypatch):
 def client(project):
     import havn.server.app as server_app
     from havn.server.deps import clear_config_cache, reset_shared_conn
-    from havn.together.sign_in import invalidate_token_cache
+    from tests.people import forget
 
     reset_shared_conn()
-    invalidate_token_cache()
+    forget()
     clear_config_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = True

@@ -7,7 +7,7 @@ import duckdb
 import pytest
 
 from havn.config import load_project
-from havn.engine.orchestration import execute_job, resolve_execution_plan, save_job, discover_jobs
+from havn.engine.orchestration import discover_jobs, execute_job, resolve_execution_plan, save_job
 from havn.engine.scheduler import SchedulerThread, collect_schedules
 from havn.engine.starts import everything_that_starts
 

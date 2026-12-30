@@ -10,7 +10,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from havn.engine.agents.base import AgentAdapter
-from havn.together import sign_in
+from tests.people import forget
 
 # ---------------------------------------------------------------------------
 # Mock adapter for testing (doesn't require any CLI installed)
@@ -725,7 +725,7 @@ def auth_server(agent_project):
 
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
+    forget()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = agent_project
     server_app.AUTH_ENABLED = True
@@ -741,7 +741,7 @@ def auth_server(agent_project):
     yield SimpleNamespace(client=c, admin_headers=h, ed=ed.json()["token"])
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
+    forget()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth
 
 

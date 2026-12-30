@@ -82,7 +82,7 @@ havn version restore --id v1-20260115-060000
 havn version cleanup --keep 10
 ```
 
-havn also makes one before it restores a version, before it merges a [pull request](pull-requests.md), and, for the models it will build, before a [deploy](environments.md).
+havn also makes one before it restores a version and, for the models it will build, before a [deploy](environments.md).
 
 A restore replaces every table in the version. Tables that were created later stay. There is no way to restore only some of the tables; use Rewind for one model. The columns come back with the types they had. In a version made with havn 0.5.0 or earlier, very large whole numbers (type `HUGEINT`, which is what `SUM` of whole numbers gives) are rounded to 15 or so digits, because Parquet has no type for them.
 
@@ -181,28 +181,8 @@ An administrator can go back to a backup under **Settings > Backups** while the 
 
 `havn backup-restore` is for when the server does not start. It puts the whole file back, people and masks as well.
 
-### Every night
-
-`havn serve` takes a backup every night at 03:30 and keeps the last seven. It needs no scheduler. A night the server was off is made up for ten minutes after it starts. Backups you take yourself are never removed by it. An administrator changes this under **Settings > Backups**, or in `project.yml`:
-
-```yaml
-backup:
-  nightly: true
-  at: "03:30"      # in scheduler.timezone, else the server's time
-  keep: 7
-```
-
-Before it copies, havn checks that the disk has room for the copy and as much again (at least 500 MB). If not, it skips the night, removes nothing, says so on **Home** and in Settings, and tries again every half hour.
-
-Copy the files to another machine as well: a backup on the same disk goes when the disk goes.
-
-Before a new version of havn changes its own tables in a warehouse, it copies the warehouse to `_backups` and keeps the two newest of these copies. When there is no room for a copy, or it cannot be made, the upgrade goes on and the log says so. A warehouse in DuckLake, or one outside a project, is not copied.
-
-The endpoints are `GET /api/backups`, `GET` and `PUT /api/backup/nightly`, `POST /api/backup`, `POST /api/backup/verify`, `POST /api/backup/restore`, `GET /api/backup/restored` and `POST /api/backup/cleanup`.
-
 ## Related Pages
 
 - [Transforms](transforms.md): building models, and snapshot models
-- [Pull Requests](pull-requests.md): a data diff as part of a review
 - [Branches](branches.md): a warehouse for each git branch
 - [Environments](environments.md): deploying, and rolling back a deploy

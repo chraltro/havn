@@ -5,7 +5,8 @@ builds the website. A wheel carries a copy (hatch_build.py puts docs/ at
 havn/wiki/pages and mkdocs.yml next to it); a source checkout or an editable
 install reads docs/ itself.
 
-The order and the categories of the wiki are the ``nav`` of mkdocs.yml.
+The order and the categories of the wiki are the ``nav`` of mkdocs.yml. The
+pages of a part (:mod:`havn.parts`) come after them.
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
+
+from havn import parts
 
 _HERE = Path(__file__).resolve().parent
 _REPO = _HERE.parent.parent.parent
@@ -51,9 +54,15 @@ def _nav_entries() -> list[tuple[str, str]]:
     return entries
 
 
+def _files() -> dict[str, Path]:
+    """Every page there is, by its slug."""
+    folders = [PAGES_DIR, *parts.brought("wiki")]
+    return {f.stem: f for folder in folders for f in sorted(folder.glob("*.md"))}
+
+
 def list_pages() -> list[dict[str, str]]:
     """Slug, title and category of every page: nav order, then the rest by name."""
-    files = {f.stem: f for f in sorted(PAGES_DIR.glob("*.md"))}
+    files = _files()
     entries = [(slug, category) for slug, category in _nav_entries() if slug in files]
     listed = {slug for slug, _ in entries}
     entries += [(slug, "Other") for slug in files if slug not in listed]
@@ -69,5 +78,5 @@ def list_pages() -> list[dict[str, str]]:
 
 def read_page(slug: str) -> str | None:
     """The markdown of one page, or None when there is no such page."""
-    path = PAGES_DIR / f"{slug}.md"
-    return path.read_text(encoding="utf-8") if path.is_file() else None
+    path = _files().get(slug)
+    return path.read_text(encoding="utf-8") if path else None

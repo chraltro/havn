@@ -128,7 +128,7 @@ def test_an_export_says_that_it_holds_only_a_part(conn, known, tmp_path):
 
 
 def test_a_new_source_is_closed_to_those_who_are_limited_elsewhere(conn, known):
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     for name, role in (("kari", "admin"), ("per", "viewer"), ("lise", "editor"), ("ola", "viewer")):
         create_user(conn, name, "long-enough", role, name.title())

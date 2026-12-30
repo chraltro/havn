@@ -16,10 +16,12 @@ vi.mock("./api", () => ({
       method: "redact", method_config: {}, exempted_roles: ["admin"], origin: "simple_view", people_see: true,
     }]),
     updateMaskingPolicy: vi.fn(() => Promise.resolve({})),
-    listUsers: () => Promise.resolve([{ username: "astrid", role: "admin" }, { username: "ingrid", role: "editor" }]),
     listTables: () => Promise.resolve([{ schema: "landing", name: "people" }]),
     describeTable: () => Promise.resolve({ columns: [{ name: "salary", type: "DOUBLE" }, { name: "city", type: "VARCHAR" }] }),
   },
+}));
+vi.mock("./parts", () => ({
+  together: { listUsers: () => Promise.resolve([{ username: "astrid", role: "admin" }, { username: "ingrid", role: "editor" }]) },
 }));
 vi.mock("./AuthContext", () => ({ useAuth: () => auth }));
 

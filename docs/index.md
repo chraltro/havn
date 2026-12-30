@@ -15,11 +15,10 @@ havn serve
 Or with Docker, in an empty folder:
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
-  serve --host 0.0.0.0 --auth
+docker run --network host -v "$(pwd)":/project ghcr.io/chraltro/havn
 ```
 
-Then open `http://localhost:3000`. With Docker as above, you create the first account there. [Getting Started](getting-started.md) goes through it step by step.
+Then open `http://localhost:3000`. [Getting Started](getting-started.md) goes through it step by step.
 
 ## How the Data Flows
 
@@ -45,7 +44,7 @@ Ingest scripts (.py / .dpnb)
 
 A model is one SQL file. havn finds the tables it reads in the `FROM` and `JOIN` clauses, so the order of the build comes from the SQL. Only models that changed, or read something that changed, are built again.
 
-havn keeps its own records (what was built, run history, users) in the schema `_havn` in the same file.
+havn keeps its own records (what was built, run history) in the schema `_havn` in the same file.
 
 ## The Web UI
 
@@ -58,7 +57,7 @@ havn keeps its own records (what was built, run history, users) in the schema `_
 | **Data** | Query, Ask, Tables, DAG, Dashboards, Subscriptions, Data Sources |
 | **Observe** | Quality, Performance, Live, Unit Tests, Schema drift, Diff, Runs |
 | **Ship** | Review a change, merge it, deploy it |
-| **Settings** | Settings (theme, scheduler, secrets, users, alerts, lint), Masking, Governance, Wiki, Docs |
+| **Settings** | Settings (theme, scheduler, secrets, alerts, lint), Masking, Wiki, Docs |
 
 **Wiki** shows this documentation. **Docs** shows documentation made from your own models.
 
@@ -110,11 +109,10 @@ An assistant sidebar can answer questions about the project and change files. `h
 - [Semantic Layer](semantic-layer.md): define a metric once
 - [Ask](ask.md): questions in plain language, and checked changes from agents
 - [Simple View](simple-view.md): a second front end for people who do not write SQL
-- [Dashboards and Sharing](dashboards-sharing.md): shared dashboards and scheduled reports
+- [Dashboards and Sharing](dashboards-sharing.md): dashboards and scheduled reports
 
 ### Security
 
-- [Authentication](auth.md): users, roles, tokens and the audit log
 - [Masking](masking.md): hide the values of a column
 - [Governance](governance.md): row policies, personal data, Python for limited users
 
@@ -122,7 +120,6 @@ An assistant sidebar can answer questions about the project and change files. `h
 
 - [Environments](environments.md): dev, staging and prod
 - [Branches](branches.md): a warehouse for each git branch
-- [Pull Requests](pull-requests.md): review a change together with its data
 - [Versioning](versioning.md): snapshots, versions and rewind
 
 ### Operations
@@ -136,6 +133,4 @@ An assistant sidebar can answer questions about the project and change files. `h
 - [CLI Reference](cli-reference.md): every command
 - [API Reference](api-reference.md): every endpoint
 - [SQL API](sql-api.md): run SQL over HTTP
-- [Power BI, Tableau and Excel](bi-tools.md): connect outside tools to the warehouse
-- [Flight SQL](flight-sql.md): fetch many rows as Arrow
 - [MCP Server](mcp.md): tools for AI agents

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-
 from havn.engine.connector import (
     BaseConnector,
     ParamSpec,
     validate_connector_config,
     validate_param,
 )
-
 
 # ---------------------------------------------------------------------------
 # validate_param tests

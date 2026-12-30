@@ -25,7 +25,6 @@ import pytest
 from havn.engine.sql_analysis import extract_column_lineage, fetch_column_catalog
 from havn.engine.transform import SQLModel, impact_analysis
 
-
 # --- Fixtures ---------------------------------------------------------------
 
 

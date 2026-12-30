@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from havn.engine import file_history
-from havn.together import sign_in
 
 MODEL = "transform/gold/margin.sql"
 
@@ -27,12 +26,9 @@ def people(tmp_path):
     with duckdb.connect(str(tmp_path / "w.duckdb")) as c:
         ensure_meta_table(c)
 
-    def forget():
+    def start_over():
         deps.reset_shared_conn()
         deps.clear_config_cache()
-        sign_in.invalidate_token_cache()
-
-    forget()
     old = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, True
     anon = TestClient(server_app.app)
@@ -48,7 +44,7 @@ def people(tmp_path):
     for name, role in (("jonas", "editor"), ("ida", "viewer")):
         admin.post("/api/users", json={"username": name, "password": name + "pass123", "role": role})
     yield {"admin": admin, "jonas": client_of("jonas"), "ida": client_of("ida"), "root": tmp_path}
-    forget()
+    start_over()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old
 
 

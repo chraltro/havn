@@ -1,5 +1,4 @@
-import { request, signedFetch } from "./request";
-import type { PRComment, PrStateStatus, PullRequest } from "./types/pullRequests";
+import { request } from "./request";
 
 export const changes = {
   // Diff
@@ -68,82 +67,6 @@ export const changes = {
     request("/branch/build", { method: "POST", body: JSON.stringify(opts) }),
   diffBranch: (opts: { models?: string[]; full?: boolean } = {}) =>
     request("/branch/diff", { method: "POST", body: JSON.stringify(opts) }),
-
-  // Pull requests
-  listPrs: (status?: string) =>
-    request<PullRequest[]>(`/prs${status ? `?status=${encodeURIComponent(status)}` : ""}`),
-  createPr: (data: {
-    title: string;
-    description?: string;
-    base_ref: string;
-    head_ref: string;
-    author?: string;
-    require_approval?: boolean;
-  }) => request<PullRequest>("/prs", { method: "POST", body: JSON.stringify(data) }),
-  updatePr: (
-    id: string,
-    data: { title?: string; description?: string; require_approval?: boolean },
-  ) =>
-    request<PullRequest>(`/prs/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    }),
-  closePr: (id: string, user: string = "local") =>
-    request<PullRequest>(`/prs/${encodeURIComponent(id)}/close`, {
-      method: "POST",
-      body: JSON.stringify({ user }),
-    }),
-  addPrComment: (
-    id: string,
-    data: {
-      body: string;
-      author?: string;
-      comment_type?: string;
-      file?: string;
-      line?: number;
-    },
-  ) =>
-    request<PRComment>(`/prs/${encodeURIComponent(id)}/comments`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-  approvePr: (id: string, reviewer: string = "local") =>
-    request<PullRequest>(`/prs/${encodeURIComponent(id)}/approve`, {
-      method: "POST",
-      body: JSON.stringify({ reviewer }),
-    }),
-  requestPrChanges: (id: string, reviewer: string = "local", reason: string = "") =>
-    request<PullRequest>(`/prs/${encodeURIComponent(id)}/request-changes`, {
-      method: "POST",
-      body: JSON.stringify({ reviewer, reason }),
-    }),
-  buildPr: (id: string) =>
-    request<{ status: string; pr_id: string }>(`/prs/${encodeURIComponent(id)}/build`, {
-      method: "POST",
-    }),
-  mergePr: (id: string, user: string = "local") =>
-    request<{ success: boolean; merge_commit?: string; base_ref?: string; head_ref?: string }>(
-      `/prs/${encodeURIComponent(id)}/merge`,
-      { method: "POST", body: JSON.stringify({ user }) },
-    ),
-  undoMerge: (id: string, user: string = "local") =>
-    request<{ commit: string; base_ref: string }>(`/prs/${encodeURIComponent(id)}/undo`, { method: "POST", body: JSON.stringify({ user }) }),
-  keepAiReview: (id: string, text: string, author: string) =>
-    request<PRComment[]>(`/prs/${encodeURIComponent(id)}/ai-review`, { method: "POST", body: JSON.stringify({ text, author }) }),
-  getPrReviewPrompt: async (id: string): Promise<string> => {
-    // Plain-text endpoint — bypass the JSON wrapper
-    const res = await signedFetch(`/prs/${encodeURIComponent(id)}/review-prompt`);
-    if (!res.ok) throw new Error(`Failed to load review prompt: ${res.status}`);
-    return await res.text();
-  },
-  getPrDiff: (id: string) =>
-    request<{ files: string[]; changes: any[]; base_ref: string; head_ref: string }>(
-      `/prs/${encodeURIComponent(id)}/diff`,
-    ),
-
-  // Ship page: the change, its impact graph, build, and merge gate in one call.
-  getPrReview: (id: string) => request<any>(`/prs/${encodeURIComponent(id)}/review`),
-  getPrStateStatus: () => request<PrStateStatus>("/prs/state-status"),
 
   // Deploy a git ref to an environment (with rollback on failure)
   getDeployTargets: () => request<any>("/deploy/targets"),

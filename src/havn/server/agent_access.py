@@ -13,7 +13,9 @@ from __future__ import annotations
 import re
 import secrets
 import threading
+from functools import cache
 
+from havn import parts
 from havn.engine import people
 from havn.engine.people import LOCAL_ADMIN, has_permission
 from havn.engine.wizard.access import is_simple_only
@@ -48,19 +50,26 @@ _READABLE = (
     "/api/perf/summary", "/api/perf/slowest", "/api/perf/trend", "/api/perf/regressions", "/api/perf/advice",
     "/api/perf/runs/{id}/critical-path",
     "/api/dashboards", "/api/dashboards/{d}",
-    "/api/governance",
     "/api/wiki", "/api/wiki/{slug}", "/api/wiki/search/{q}",
 )
 #: Questions that need a body: read-only SQL and metrics, both governed.
 _ASKABLE = ("/api/query", "/api/query/explain", "/api/semantic/query")
 
-_readable = re.compile("|".join(re.sub(r"\{\w+\}", "[^/]+", re.escape(p).replace(r"\{", "{").replace(r"\}", "}"))
-                                for p in _READABLE))
+
+def readable() -> tuple[str, ...]:
+    """The addresses the agent may read, with those of the parts that are installed."""
+    return _READABLE + tuple(address for part in parts.every() for address in part.agent_reads)
+
+
+@cache
+def _is_readable() -> re.Pattern[str]:
+    return re.compile("|".join(re.sub(r"\{\w+\}", "[^/]+", re.escape(p).replace(r"\{", "{").replace(r"\}", "}"))
+                               for p in readable()))
 
 
 def may_open(method: str, path: str) -> bool:
     if method in ("GET", "HEAD"):
-        return _readable.fullmatch(path) is not None
+        return _is_readable().fullmatch(path) is not None
     return method == "POST" and path in _ASKABLE
 
 

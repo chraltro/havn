@@ -12,7 +12,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from havn.engine.database import ensure_meta_table
-from havn.together.auth import create_user
+from tests.people import create_user
 
 
 @pytest.fixture

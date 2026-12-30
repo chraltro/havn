@@ -253,33 +253,6 @@ def test_a_group_is_as_small_as_it_is_for_whoever_reads(db, tmp_path):
     assert table(db, tmp_path)["Lager"] == 21.0
 
 
-def test_other_programs_do_not_get_the_tables_to_add_up_themselves(db, tmp_path):
-    from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
-    from havn.together import odata
-
-    db.execute("CREATE MACRO main.all_hours() AS TABLE SELECT * FROM landing.shift")
-
-    def who(source: str, locked: bool = True) -> QueryIdentity:
-        return QueryIdentity(username="per", role="viewer", source=source, attributes={"simple_only": True} if locked else {})
-
-    def sets(identity: QueryIdentity) -> set[str]:
-        return {s.name for s in odata.build_model(db, identity, tmp_path).sets}
-
-    assert sets(who("odata")) == {"gold_owed", "landing_invoice"}
-    assert sets(who("odata", locked=False)) >= {"gold_overtime", "landing_shift"}, "the engineer view has the rows"
-    for source in ("odata", "postgres"):
-        assert run_governed_query(db, "SELECT sum(owed) FROM gold.owed", who(source), project_dir=tmp_path)["rows"] == [[100.0]]
-        for sql in ("SELECT * FROM gold.overtime", 'SELECT count(*) FROM "Gold"."Overtime" AS x', "SELECT 1 FROM gold.owed WHERE EXISTS (SELECT 1 FROM landing.shift)",
-                    "WITH a AS (SELECT * FROM landing.shift) SELECT sum(hours) FROM a", "FROM all_hours()", "SELECT * FROM shift",
-                    "SELECT * FROM gold.owed UNION ALL SELECT department, overtime FROM gold.overtime"):
-            with pytest.raises(GovernedQueryError) as closed:
-                run_governed_query(db, sql, who(source), project_dir=tmp_path)
-            assert closed.value.status_code in (400, 403), sql
-    assert run_governed_query(db, "SELECT sum(overtime) FROM gold.overtime", who("postgres", locked=False), project_dir=tmp_path)["rows"] == [[45.0]]
-    house.save(tmp_path, {"smallest_group": 0})
-    assert "gold_overtime" in sets(who("odata")), "a workspace that shows every group shows them there too"
-
-
 PAY = [("Jonny", "Rørlegger", 612000, 11), ("Siv", "Rørlegger", 587000, 3), ("Ole", "Lærling", 318000, 24),
        ("Mia", "Kontor", 541000, 0), ("Per", "Rørlegger", 633000, 7), ("Eva", "Prosjektleder", 702000, 2)]
 DAYS = {"days": MetricDef(name="days", model="landing.pay", measure="SUM(sykedager)", dimensions=["stilling", "navn"]),

@@ -4,16 +4,25 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+havn is for the one person at the computer from this version. What several people need is no longer in it.
+
+### Removed
+- Accounts and sign-in, with `havn users`, `havn serve --auth` and `--host`. `havn serve` answers on the computer it runs on and nowhere else.
+- What only means something where others are: links to dashboards, answers and reports, choosing which rows a person sees (`havn rls`), the log of who did what, and pull requests inside havn (`havn pr`). `havn ci` and the data diff on a pull request in GitHub are as before.
+- The doors for Power BI, Tableau, Excel and Arrow Flight.
+- The backup taken every night. `havn backup`, and the backups under Settings, are as before.
+
+A warehouse with accounts is not opened by this version, because everybody would be its administrator. Stay on 0.8.13 if several people use it.
+
 ### Security
 - The rule about groups of too few people covers the total, the rows behind it and the filter together. The rows behind a hidden number could be opened, and leaving one group out of a total showed what that group was.
 - Columns about absence are suggested hidden from everybody.
-- An administrator sees who opened which answers, dashboards and reports in the last seven days, and who made each link.
 
 ### Added
 - Every list Tripletex, Stripe, Shopify and HubSpot have in their APIs can be loaded, and every sheet of a Google spreadsheet. A list the key does not open is skipped and named in the log.
 - The database connectors list the tables of every schema or dataset the login may read, not only the one of the connection.
 - Columns can be left out when a source is connected, or with `leave_out` in `project.yml`. They are never written to the warehouse.
-- When two people change the same thing, the one who saves last sees both versions and chooses. This covers answers, dashboards, reports, metrics, rules and files, in both views. Until now the last save won, and nobody was told.
+- When the same thing is changed in two places, the one who saves last sees both versions and chooses. This covers answers, dashboards, reports, metrics, rules and files, in both views. Until now the last save won, and nobody was told.
 - Dashboards that are open follow what others save.
 - How a customer pays: overdue now, days late on average, and the last payment. Tripletex invoices get the date they were paid from the ledger.
 - Names that look alike, such as a customer entered twice, are pointed out under an answer, with a way to count them together.
@@ -21,13 +30,13 @@ All notable changes to havn are documented in this file.
 - A source connected with `havn connect` or in the engineer view can have its tables chosen in the simple view, and gets the names, checks and questions of its kind.
 
 ### Changed
-- An answer, a tile and a report say when newer data has been loaded than they are made of. A link with kept numbers says above the number that it has changed since.
+- An answer, a tile and a report say when newer data has been loaded than they are made of.
 - Charts with several amounts say once what they are counted in.
 - An answer or a tile where every number is hidden says who hid them.
 - The engineer view writes a length of time, a size and a large count the same way on every page.
 
 ### Fixed
-- The top line of the simple view stays in place on a phone and keeps clear of the clock. It slid up behind the clock and was gone. The engineer view, the login page and shared pages keep clear of it too.
+- The top line of the simple view stays in place on a phone and keeps clear of the clock. It slid up behind the clock and was gone. The engineer view keeps clear of it too.
 - Home in the engineer view fits the width of a phone.
 - The front page says that the last run was stopped. It said success.
 - Somebody who may not run Python can upload a file.

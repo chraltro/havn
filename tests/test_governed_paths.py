@@ -51,7 +51,7 @@ def test_report_and_share_identity_reads_stored_attributes(conn):
     # Reports and "view as user" links build the identity from a username and
     # role only; the user's attributes come from _havn.users.
     from havn.engine.database import ensure_meta_table
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     ensure_meta_table(conn)
     create_user(conn, "sam", "pw-123456789", role="viewer")

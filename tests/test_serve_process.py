@@ -17,6 +17,8 @@ import duckdb
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src"
+#: With what this run was given, where a part of havn may be.
+PATHS = os.pathsep.join(filter(None, (str(SRC), os.environ.get("PYTHONPATH"))))
 
 
 def _free_port() -> int:
@@ -26,7 +28,7 @@ def _free_port() -> int:
 
 
 class Server:
-    def __init__(self, project: Path, *flags: str, host: str = "127.0.0.1", **env: str):
+    def __init__(self, project: Path, *flags: str, **env: str):
         self.project = project
         self.port = _free_port()
         self.log = project / "serve.log"
@@ -34,8 +36,8 @@ class Server:
         with open(self.log, "w") as out:
             self.proc = subprocess.Popen(
                 [sys.executable, "-c", "from havn.cli import app; app()", "serve",
-                 "--host", host, "--port", str(self.port), "-p", str(project), *flags],
-                env={**clean, "PYTHONPATH": str(SRC), "COLUMNS": "200", "PYTHONUNBUFFERED": "1", **env},
+                 "--port", str(self.port), "-p", str(project), *flags],
+                env={**clean, "PYTHONPATH": PATHS, "COLUMNS": "200", "PYTHONUNBUFFERED": "1", **env},
                 stdout=out, stderr=subprocess.STDOUT, cwd=project,
             )
 
@@ -89,64 +91,6 @@ def serve(project):
     yield start
     for server in started:
         server.stop()
-
-
-# --- behind a reverse proxy ---------------------------------------------------
-
-
-def _logins(server: Server) -> list[int]:
-    """Six failed sign-ins, each saying it comes from another address (the limit is five from one)."""
-    return [
-        server.request("/api/auth/login", {"username": f"u{i}", "password": "wrong"},
-                       **{"X-Forwarded-For": f"203.0.113.{i}"})[0]
-        for i in range(6)
-    ]
-
-
-ONE_ADDRESS = [401] * 5 + [429]
-OWN_ADDRESSES = [401] * 6
-
-
-@pytest.mark.parametrize("flags, yml, expected", [
-    ([], "", OWN_ADDRESSES),  # uvicorn believes a proxy on this machine
-    (["--trusted-proxy", "127.0.0.0/8"], "", OWN_ADDRESSES),
-    (["--trusted-proxy", "10.1.2.3"], "", ONE_ADDRESS),   # this caller is not that proxy
-    (["--trusted-proxy", "none"], "", ONE_ADDRESS),
-    ([], "server:\n  trusted_proxies: [10.1.2.3]\n", ONE_ADDRESS),
-    (["--trusted-proxy", "127.0.0.1"], "server:\n  trusted_proxies: [10.1.2.3]\n", OWN_ADDRESSES),
-], ids=["default", "network", "another address", "none", "config", "flag wins"])
-def test_only_a_trusted_proxy_says_who_a_request_is_from(serve, project, flags, yml, expected):
-    with open(project / "project.yml", "a") as f:
-        f.write(yml)
-    server = serve("--auth", *flags)
-    assert _logins(server) == expected
-    server.stop()
-    conn = duckdb.connect(str(project / "warehouse.duckdb"))
-    seen = {r[0] for r in conn.execute("SELECT DISTINCT ip_address FROM _havn.audit_log").fetchall()}
-    conn.close()
-    assert seen == ({"127.0.0.1"} if expected is ONE_ADDRESS else {f"203.0.113.{i}" for i in range(6)})
-
-
-def test_a_proxy_that_is_not_the_callers_cannot_be_smuggled_in(serve):
-    """The caller writes a first entry of its own; the address the proxy saw is the last one."""
-    server = serve("--auth", "--trusted-proxy", "127.0.0.1")
-    codes = [
-        server.request("/api/auth/login", {"username": f"u{i}", "password": "wrong"},
-                       **{"X-Forwarded-For": f"198.51.100.{i}, 203.0.113.7"})[0]
-        for i in range(6)
-    ]
-    assert codes == ONE_ADDRESS
-
-
-@pytest.mark.parametrize("value", ["proxy.internal", "*", "0.0.0.0/0", "::/0", "none,10.0.0.1", "10.0.0.300"])
-def test_a_trusted_proxy_that_is_no_address_is_refused(project, value):
-    from typer.testing import CliRunner
-
-    from havn.cli import app
-
-    ran = CliRunner().invoke(app, ["serve", "-p", str(project), "--trusted-proxy", value])
-    assert ran.exit_code == 1
-    assert "trusted proxy" in ran.output
 
 
 # --- stopping -----------------------------------------------------------------
@@ -220,82 +164,6 @@ def test_a_second_sigterm_ends_the_wait(serve, slow_job):
     assert not (slow_job / "finished").exists()
 
 
-# --- who can reach it ---------------------------------------------------------
-
-
-OPEN = "can run scripts on this machine"
-
-
-@pytest.mark.parametrize("host, flags, env, warned", [
-    ("0.0.0.0", [], {}, True),
-    ("127.0.0.1", [], {}, False),
-    ("0.0.0.0", ["--auth"], {}, False),
-    ("0.0.0.0", [], {"HAVN_AUTH": "1", "HAVN_SCHEDULE": "1"}, False),
-    ("0.0.0.0", [], {"HAVN_AUTH": "0"}, True),
-], ids=["open", "this machine", "--auth", "HAVN_AUTH=1", "HAVN_AUTH=0"])
-def test_an_open_server_says_so(serve, host, flags, env, warned):
-    server = serve(*flags, host=host, **env)
-    assert (OPEN in server.output()) is warned
-    signed_out = server.request("/api/files")[0]
-    assert signed_out == (200 if warned or host == "127.0.0.1" else 401)
-    assert ("Scheduler enabled" in server.output()) is ("HAVN_SCHEDULE" in env)
-
-
-def test_a_misspelt_setting_does_not_start_an_open_server(serve):
-    server = serve(host="0.0.0.0", up=False, HAVN_AUTH="ture")
-    assert server.proc.wait(timeout=30) != 0
-    assert "HAVN_AUTH" in server.output()
-
-
-@pytest.mark.parametrize("host, loopback", [
-    ("127.0.0.1", True), ("127.1.2.3", True), ("localhost", True), ("::1", True),
-    ("0.0.0.0", False), ("::", False), ("192.168.1.4", False), ("havn.internal", False), ("", False),
-])
-def test_loopback(host, loopback):
-    from havn.together.cli.serve import _is_loopback
-
-    assert _is_loopback(host) is loopback
-
-
-# --- the PostgreSQL endpoint --------------------------------------------------
-
-
-def test_the_postgresql_endpoint_starts_and_stops_with_the_server(serve, project):
-    from tests.pgwire_client import PgClient
-
-    conn = duckdb.connect(str(project / "warehouse.duckdb"))
-    conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.orders AS SELECT 1 AS id, 12.5 AS amount")
-    conn.close()
-    port = _free_port()
-    server = serve(HAVN_PG_PORT=str(port))
-    assert f"PostgreSQL endpoint at 127.0.0.1:{port}" in server.output()
-    with PgClient(port, "anyone", None) as client:
-        assert client.rows("select id, amount from gold.orders") == [["1", "12.5"]]
-        assert client.rows("select table_name from information_schema.tables where table_schema = 'gold'") == [
-            ["orders"]]
-    assert server.request("/api/bi/connection")[1]["postgres"]["port"] == port
-    server.stop()
-    with pytest.raises(OSError):
-        socket.create_connection(("127.0.0.1", port), timeout=2).close()
-
-
-def test_the_postgresql_endpoint_is_off_by_default(serve):
-    server = serve()
-    assert "PostgreSQL endpoint" not in server.output()
-    assert server.request("/api/bi/connection")[1]["postgres"] == {"enabled": False}
-
-
-def test_an_open_server_does_not_offer_the_endpoint_to_other_machines(serve):
-    server = serve("--pg-port", str(_free_port()), "--pg-host", "0.0.0.0", up=False)
-    assert server.proc.wait(timeout=30) != 0
-    assert "sign-in" in server.output()
-
-
-def test_an_endpoint_without_encryption_says_so(serve):
-    server = serve("--auth", "--pg-port", str(_free_port()), "--pg-tls", "off", host="0.0.0.0")
-    assert "not encrypted" in server.output()
-
-
 # --- one server, and what other commands say meanwhile ------------------------
 
 
@@ -303,14 +171,14 @@ def _havn(project: Path, *args: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith("HAVN_")}
     return subprocess.run(
         [sys.executable, "-c", "from havn.cli import app; app()", *args, "-p", str(project)],
-        env={**env, "PYTHONPATH": str(SRC), "COLUMNS": "200"}, cwd=project, capture_output=True, text=True, timeout=60,
+        env={**env, "PYTHONPATH": PATHS, "COLUMNS": "200"}, cwd=project, capture_output=True, text=True, timeout=60,
     )
 
 
 def test_a_command_that_needs_the_warehouse_says_who_has_it(serve, project):
     server = serve()
     server.request("/api/tables")
-    done = _havn(project, "users", "delete", "kari")
+    done = _havn(project, "migrate", "--to", "ducklake")
     out = done.stdout + done.stderr
     assert done.returncode == 1 and "Traceback" not in out, out
     assert f"havn serve (PID {server.proc.pid}) has the warehouse" in out

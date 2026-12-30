@@ -161,20 +161,6 @@ def test_a_token_counts_only_in_the_authorization_header(locked):
             assert r.status_code == 401, header
 
 
-def test_a_published_page_for_signed_in_people_is_closed_to_a_locked_admin(locked):
-    with serve(locked["project"]) as c:
-        admin = h(locked, "admin")
-        made = c.post("/api/dashboards", json={"name": "Salg"}, headers=admin)
-        assert made.status_code == 200, made.text
-        share = c.post(f"/api/dashboards/{made.json()['id']}/shares", json={"mode": "signed_in"}, headers=admin)
-        assert share.status_code == 200, share.text
-        url = "/api/published/" + share.json()["path"].rsplit("/", 1)[1]
-        assert c.get(url, headers=admin).status_code == 200
-        assert c.get(url, headers=h(locked, "kari")).status_code == 403
-        assert c.get(url, params={"token": locked["tokens"]["kari"]}).status_code == 401
-        assert c.post(url + "/query", json={}, params={"token": locked["tokens"]["kari"]}).status_code == 401
-
-
 def test_the_lock_needs_auth(locked):
     with serve(locked["project"], auth=False) as c:
         assert c.get("/api/files", headers=h(locked, "kari")).status_code == 200

@@ -285,7 +285,7 @@ def test_old_release_warehouse_upgrades_with_data_intact(tmp_path):
     # The writers in the code base work against the upgraded tables.
     from havn.engine.audit import log_audit
     from havn.engine.database import log_run
-    from havn.together.log import query_audit_log
+    from tests.people import query_audit_log
 
     log_audit(conn, "bob", "query", "SELECT 2")
     ids = [r["id"] for r in query_audit_log(conn, limit=10)]

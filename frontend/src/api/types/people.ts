@@ -12,12 +12,6 @@ export interface UserInfo {
   attributes?: Record<string, unknown>;
 }
 
-export interface LoginResult {
-  token: string;
-  username: string;
-  role: string;
-}
-
 export interface SecretEntry {
   key: string;
   is_set: boolean;
@@ -25,13 +19,4 @@ export interface SecretEntry {
   /** Null for one written straight into the file. */
   changed_by?: string | null;
   changed_at?: string | null;
-}
-
-export interface UserEntry {
-  username: string;
-  role: string;
-  display_name?: string;
-  created_at?: string;
-  last_login?: string;
-  attributes?: Record<string, unknown>;
 }

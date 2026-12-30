@@ -57,7 +57,7 @@ The `Accept` header chooses the format of `/result`:
 
 ## Who May See What
 
-Sign-in works as for the rest of the API; see [Authentication](auth.md). You see the statements you ran yourself, and an admin sees all of them. Masking and row policies apply to the user who runs the statement.
+Masking and row policies apply to whoever runs the statement.
 
 The statement runs on the server's own connection and may write: `CREATE`, `INSERT` and `DROP` work for a user with execute permission. They return a single column, `Count` or `Success`. Use `/api/query` for a read-only query.
 
@@ -69,6 +69,4 @@ The statement runs on the server's own connection and may write: `CREATE`, `INSE
 
 ## Related Pages
 
-- [Power BI, Tableau and Excel](bi-tools.md): the PostgreSQL endpoint and the OData feed
-- [Arrow Flight SQL](flight-sql.md): Arrow over gRPC
 - [API Reference](api-reference.md): every other endpoint

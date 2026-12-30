@@ -3,6 +3,7 @@ import { api } from "./api";
 import { dashboardPath } from "./navigation";
 import { settingsFor } from "./settingsSections";
 import { useCan, useSignInOn } from "./AuthContext";
+import { together } from "./parts";
 
 /** Goes to an address inside the engineer view without loading the page again. */
 function go(path) {
@@ -31,7 +32,7 @@ export default function useNamedThings(isOpen, onNavigate) {
     list(() => api.getQueryHistory().then((h) => h.saved)).then(keep("queries"));
     if (can("write")) list(api.listReports).then(keep("reports"));
     if (can("execute")) list(() => api.listJobs()).then(keep("jobs"));
-    if (can("manage_users")) list(api.listUsers).then(keep("users"));
+    if (together.listUsers && can("manage_users")) list(together.listUsers).then(keep("users"));
     return () => { here = false; };
   }, [isOpen, can]);
 

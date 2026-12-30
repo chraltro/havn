@@ -34,20 +34,8 @@ before the query runs:
 `{user.username}`, `{user.role}` and `{user.<attribute>}` are accepted as
 shorthand, quoted or not.
 
-```bash
-havn rls add -t silver.customers -f "region = havn_attr('region')" --roles viewer,editor
-havn rls list
-havn rls remove --id <id>
-```
-
-API (admin only, `manage_users`, audit logged):
-
-- `GET/POST /api/governance/row-policies`, `PUT/DELETE /api/governance/row-policies/{id}`
-- `PUT /api/users/{username}/attributes` with `{"attributes": {"region": "north"}}`
-- `POST /api/governance/preview` with `{"username", "sql"}`: the rows that user would see
-- `GET /api/governance`: classifications, inherited policies, declassifications
-
-Policies live in `_havn.row_policies`; attributes in `_havn.users.attributes`.
+Row policies matter where several people use one warehouse, and are managed there. They
+can be kept in a file with the masks; see [Masking](masking.md#in-a-file).
 
 What is not read through a query is kept from those a mask or a row policy
 applies to: the sample of a Pipeline Rewind snapshot of such a model, and,
@@ -260,7 +248,7 @@ can run Python.
 - Python files in `macros/` run inside the server process. An editor who can
   write them can run code as the server.
 - Model authors (editors) are trusted with what their models compute:
-  declassification (not by one who [cannot run Python](auth.md#roles) and sees
+  declassification (not by one who cannot run Python and sees
   the column masked), and SQL that hides a dependency from lineage (a model
   whose lineage cannot be traced is refused to governed readers when it reads
   masked columns, but row inheritance relies on its recorded reads).

@@ -8,8 +8,8 @@ import duckdb
 import pytest
 
 from havn.engine.streaming.webhook import (
-    FlushWorker,
     STAGING_TABLE,
+    FlushWorker,
     WebhookFlushError,
     WebhookStaging,
     append_event,

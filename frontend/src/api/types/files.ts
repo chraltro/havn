@@ -71,13 +71,3 @@ export interface WentBack {
   backup: string | null;
   taken: string | null;
 }
-
-export interface NightlyBackup {
-  supported: boolean;
-  nightly: boolean;
-  at: string;
-  keep: number;
-  running: boolean;
-  next: string | null;
-  problem: string | null;
-}

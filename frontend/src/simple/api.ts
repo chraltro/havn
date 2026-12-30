@@ -20,19 +20,12 @@ import type {
   Locale,
   Locked,
   Made,
-  May,
   NumberChoice,
   NumberPreview,
   Payload,
   Report,
   ReportChoices,
-  ReportLink,
   ReportLook,
-  SeesColumn,
-  SeesPage,
-  OpenedPage,
-  SentLink,
-  ShareCopy,
   ReportList,
   ReportText,
   ReviewTable,
@@ -44,14 +37,13 @@ import type {
 } from "./types";
 
 /** A page that may not be read says so. Without this it would ask the reader to look at their network. */
-const request: typeof asked = (path, options = {}) => asked(path, options.method || options.accept ? options : { ...options, accept: [403] });
+export const request: typeof asked = (path, options = {}) => asked(path, options.method || options.accept ? options : { ...options, accept: [403] });
 
 export { StatusError };
 
-const body = (data: unknown) => ({ method: "POST", body: JSON.stringify(data) });
+export const body = (data: unknown) => ({ method: "POST", body: JSON.stringify(data) });
 const at = (id: string) => `/wizard/sessions/${encodeURIComponent(id)}`;
 const answerAt = (slug: string) => `/simple/answers/${encodeURIComponent(slug)}`;
-const shareAt = (kind: string, about: string) => `/simple/share/${kind}/${encodeURIComponent(about)}`;
 const reportAt = (id: string) => `/simple/reports/${encodeURIComponent(id)}`;
 const exportAt = (name: string) => `/simple/exports/${encodeURIComponent(name)}`;
 
@@ -68,9 +60,9 @@ async function fetched(path: string): Promise<Blob> {
   }
   return res.blob();
 }
-const lang = (locale: Locale) => `locale=${locale}`;
+export const lang = (locale: Locale) => `locale=${locale}`;
 /** The stretch of time a reader has picked, when it is not the answer's own. */
-const timed = (time?: string | null) => (time ? `&time=${time}` : "");
+export const timed = (time?: string | null) => (time ? `&time=${time}` : "");
 /** A query string has no null: `null=customer_name` says the row's own cell is empty. */
 const drillQuery = (params: DrillParams, locale: Locale, skip = 0, of?: string) =>
   new URLSearchParams([
@@ -204,25 +196,10 @@ export const simple = {
     request<Pick<Rules, "words" | "groups">>(`/simple/rules?${lang(locale)}`, { ...body({ ...rules, was }), method: "PUT", accept: [400] }),
   lockMonths: (month: string | null, locale: Locale) =>
     request<Locked>(`/simple/settings/locked?${lang(locale)}`, { ...body({ month }), method: "PUT", accept: [400] }),
-  changePassword: (passwords: { current: string; new: string }, locale: Locale) =>
-    request<{ status: string }>(`/simple/password?${lang(locale)}`, { ...body(passwords), method: "PUT", accept: [400] }),
-  passwordLink: (username: string) => request<{ path: string; hours: number }>(`/simple/people/${encodeURIComponent(username)}/password-link`, { method: "POST" }),
-  invite: (person: { username: string; name: string; may: May; simple_only: boolean }, locale: Locale) =>
-    request<{ username: string; password: string }>(`/simple/people?${lang(locale)}`, { ...body(person), accept: [400, 403] }),
 
   /** `news`: only what moved since the last time this was asked. */
   moved: (answers: string[], news: boolean, locale: Locale) =>
     request<{ moved: MovedAnswer[] }>(`/simple/moved?${lang(locale)}&${answers.map((a) => `answer=${encodeURIComponent(a)}`).join("&")}${news ? "&new=true" : ""}`),
-  changeMay: (username: string, may: May) =>
-    request<{ status: string }>(`/simple/people/${encodeURIComponent(username)}`, { ...body({ may }), method: "PUT" }),
-  onlySimple: (username: string) => request<{ status: string }>(`/simple/people/${encodeURIComponent(username)}`, { ...body({ simple_only: true }), method: "PUT" }),
-  /** Which rows of each source a person sees. */
-  sees: (username: string, locale: Locale) => request<SeesPage>(`/simple/people/${encodeURIComponent(username)}/sees?${lang(locale)}`),
-  seesChoices: (username: string, table: string, locale: Locale) =>
-    request<{ columns: SeesColumn[] }>(`/simple/people/${encodeURIComponent(username)}/sees/choices?table=${encodeURIComponent(table)}&${lang(locale)}`),
-  setSees: (username: string, rule: { table: string; rows: "all" | "some" | "none"; column?: string; values?: string[] }, locale: Locale) =>
-    request<SeesPage>(`/simple/people/${encodeURIComponent(username)}/sees?${lang(locale)}`, { ...body(rule), method: "PUT" }),
-  removePerson: (username: string) => request<{ status: string }>(`/simple/people/${encodeURIComponent(username)}`, { method: "DELETE" }),
 
   reports: () => request<ReportList>("/simple/reports"),
   reportChoices: (locale: Locale, from?: { board: string | null; period: string | null }) =>
@@ -248,17 +225,9 @@ export const simple = {
   restoreReport: (id: string, locale: Locale) =>
     request<Report>(`${reportAt(id)}/restore?${lang(locale)}`, { method: "POST" }),
   deleteReport: (id: string) => request(reportAt(id), { method: "DELETE" }),
-  /** What the reader of a link gets, before there is one. */
-  shareCopy: (kind: SentLink["kind"], about: string, names: boolean, locale: Locale, time?: string | null) =>
-    request<ShareCopy>(`${shareAt(kind, about)}?names=${names}&${lang(locale)}${timed(time)}`),
-  share: (kind: SentLink["kind"], about: string, days: number, names: boolean, time?: string | null, own: { sent_to?: string; frozen?: boolean } = {}) =>
-    request<{ path: string; url: string | null; id?: string; link?: ReportLink }>(shareAt(kind, about), { ...body({ days, names, ...own, ...(time ? { time } : {}) }), accept: [403] }),
   /** Saves the number as an answer, from the same place. */
   followFirstNumber: (locale: Locale) => request<{ slug: string }>(`/simple/first-number?${lang(locale)}`, { ...body({}), accept: [400, 403, 404, 409] }),
   takeAwayFirstNumber: () => request("/simple/first-number", { method: "DELETE" }),
-  askToShare: (kind: SentLink["kind"], about: string, locale: Locale) => request(`${shareAt(kind, about)}/ask?${lang(locale)}`, body({})),
-  links: (locale: Locale) => request<{ links: SentLink[]; opened?: OpenedPage[] | null }>(`/simple/links?${lang(locale)}`),
-  takeBackLink: (kind: SentLink["kind"], id: string) => request(`/simple/links/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   scheduleReport: (id: string, day: number, hour: number) => request(`${reportAt(id)}/schedule`, body({ day, hour })),
   exports: () => request<ExportList>("/simple/exports"),
   exportPage: (name: string) => request<ExportPage>(exportAt(name), { accept: [404] }),

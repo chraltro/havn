@@ -49,8 +49,7 @@ branches:
 
 First match wins:
 
-1. `havn deploy`, and `havn serve --auth`: never a branch warehouse (see
-   below).
+1. `havn deploy`: never a branch warehouse.
 2. `--name <branch>` on a `havn branch` command, or the `HAVN_BRANCH`
    environment variable: that branch's warehouse, whatever is checked out.
 3. `--env <name>` or `.havn-env` (from `havn env use`): that environment.
@@ -228,11 +227,6 @@ if no branch were checked out.
   built are read from the base during builds, not by ad-hoc queries, because
   masking policies live in each warehouse and a read-through would show base
   data without the base's policies. Query the base with `--env prod`.
-- **`havn serve --auth` does not follow branches.** Users, tokens and masking
-  policies live in the warehouse, and a new branch warehouse has none:
-  following a checkout would sign everyone out and offer first-run admin
-  setup to the next visitor. On such a server the page says that work on a
-  branch reaches the database everybody reads; run it from the main branch.
 - **The base must be readable.** DuckDB refuses a read-only attach while
   another process writes the file; `havn branch build --defer-snapshot`
   reads a consistent copy instead.
@@ -243,5 +237,4 @@ if no branch were checked out.
 ## Related Pages
 
 - [Environments](environments.md)
-- [Pull Requests](pull-requests.md)
 - [CLI Reference](cli-reference.md)

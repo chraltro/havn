@@ -69,26 +69,6 @@ def test_a_renamed_file_has_its_new_name(project):
     assert git.git_status_detailed(project) == [{"path": "transform/gold/b.sql", "status": "R", "staged": True}]
 
 
-def test_a_pull_request_builds_the_project_in_the_branch(project):
-    from havn.together.pr import build_pr, create_pr
-
-    conn = duckdb.connect(str(project / "w.duckdb"))
-    ensure_meta_table(conn)
-    conn.execute("CREATE SCHEMA gold")
-    conn.execute("CREATE TABLE gold.a AS SELECT 1 AS n")
-    _branch_changes(project)
-    _git(project, "checkout", "main")
-    pr = create_pr(project, title="t", description="", base_ref="main", head_ref="feat", author="me")
-    record = build_pr(project, pr.id, conn)
-    conn.close()
-    assert record["status"] == "success", record["error"]
-    # Views are compared too, and a table that has become a view is not a table that is gone.
-    diff = record["data_diff"]
-    assert diff["gold.new"]["status"] == "added" and diff["gold.a"]["status"] == "modified"
-    assert {"gold.a", "gold.new"} <= set(record["lineage_impact"]["changed"])
-    assert not (project / ".havn/pr-build" / pr.id).exists()
-
-
 def test_only_the_named_files_are_committed(project):
     (project / "transform/gold/a.sql").write_text("SELECT 9 AS n\n")
     (project / "transform/gold/other.sql").write_text("SELECT 9 AS n\n")

@@ -512,8 +512,8 @@ def test_alert_delivery_failure_does_not_fail_the_stream(tmp_path):
 
 
 def test_failing_job_logs_a_failure_alert(tmp_path):
-    from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.config import load_project
+    from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.orchestration import discover_jobs, execute_job, resolve_execution_plan
     from havn.engine.transform.discovery import build_dag, discover_all_models
 

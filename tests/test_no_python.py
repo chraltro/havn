@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from havn.engine import no_python
 from havn.engine.database import ensure_meta_table
 from havn.engine.masking import create_policy
-from havn.together import sign_in
 
 
 @pytest.fixture
@@ -20,12 +19,9 @@ def api(tmp_path):
     from havn.engine.governance.catalog import clear_cache
     from havn.server import deps
 
-    def forget():
+    def start_over():
         deps.reset_shared_conn()
         deps.clear_config_cache()
-        sign_in.invalidate_token_cache()
-        with sign_in._login_attempts_lock:
-            sign_in._login_attempts.clear()
 
     clear_cache()
     (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
@@ -35,7 +31,7 @@ def api(tmp_path):
         c.execute("CREATE SCHEMA landing; CREATE TABLE landing.hr AS SELECT 'Ada' AS name, 'it' AS dept, 990000 AS salary")
         ensure_meta_table(c)
         create_policy(c, schema_name="landing", table_name="hr", column_name="salary", method="redact")
-    forget()
+    start_over()
     old = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, True
     anon = TestClient(server_app.app)
@@ -53,7 +49,7 @@ def api(tmp_path):
         clients[name] = client(anon.post("/api/auth/login", json={"username": name, "password": name + "pass123"}).json()["token"])
     clients["root"] = tmp_path
     yield clients
-    forget()
+    start_over()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old
 
 
@@ -180,15 +176,3 @@ def test_who_it_is_about():
     assert not no_python.is_no_python({"role": "admin", "attributes": {"no_python": True}})
     assert not no_python.is_no_python({"role": "editor", "attributes": {}})
     assert not no_python.is_no_python(None)
-
-
-def test_an_administrator_turns_it_on_and_off(api):
-    admin = api["admin"]
-    assert admin.put("/api/users/python/attributes", json={"attributes": {"region": "north"}}).status_code == 200
-    for kept in (True, False):
-        assert admin.put("/api/users/python", json={"no_python": kept}).status_code == 200
-        has = next(u for u in admin.get("/api/users").json() if u["username"] == "python")["attributes"]
-        assert has == {"region": "north", **({"no_python": True} if kept else {})}
-        answer = api["python"].put("/api/files/ingest/p.py", json={"content": "x = 1"})
-        assert answer.status_code == (403 if kept else 200)
-    assert api["sql"].put("/api/users/sql", json={"no_python": False}).status_code == 403

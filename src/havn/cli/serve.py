@@ -62,15 +62,13 @@ def run(serving: Serving) -> None:
     _refuse_a_second(serving)
 
     import havn.server.app as server_app
-    from havn.server import setup_guard
+    from havn.engine import people
     from havn.server.trusted_proxy import forwarding_options
 
-    # Before anything that could run a script: this takes the setup code out
-    # of the environment.
     try:
-        setup_guard.configure(serving.project_dir)
+        people.before_start(serving.project_dir)
         forwarding = forwarding_options(serving.proxies)
-    except (setup_guard.SetupGuardError, ValueError) as e:
+    except ValueError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         raise typer.Exit(1)
 

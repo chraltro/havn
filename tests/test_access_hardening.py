@@ -11,7 +11,7 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-from havn.together import sign_in
+from tests.people import forget
 
 SSN = "123-45-6789"
 
@@ -40,9 +40,7 @@ def env(tmp_path):
 
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
-    with sign_in._login_attempts_lock:
-        sign_in._login_attempts.clear()
+    forget()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = True
@@ -394,13 +392,6 @@ def test_upload_of_csv_still_works(env):
     r = env["editor"].post("/api/upload", files={"file": ("ok.csv", b"a\n1\n", "text/csv")})
     assert r.status_code == 200
     assert (env["dir"] / "data" / "ok.csv").read_bytes() == b"a\n1\n"
-
-
-def test_the_only_administrator_cannot_step_down_or_be_removed(env):
-    admin = env["admin"]
-    for answer in (admin.put("/api/users/admin", json={"role": "viewer"}), admin.delete("/api/users/admin")):
-        assert answer.status_code == 409 and "the only administrator" in answer.json()["detail"]
-    assert admin.get("/api/users").status_code == 200
 
 
 def test_only_an_administrator_sets_where_alerts_go_and_nobody_reads_the_address(env):

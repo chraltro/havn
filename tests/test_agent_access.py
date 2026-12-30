@@ -102,7 +102,7 @@ def _shape(path: str) -> str:
 
 def test_every_listed_address_exists():
     real = {_shape(p) for m, p in _routes() if m == "GET"}
-    assert [p for p in agent_access._READABLE if _shape(p) not in real] == []
+    assert [p for p in agent_access.readable() if _shape(p) not in real] == []
     assert set(agent_access._ASKABLE) <= {p for m, p in _routes() if m == "POST"}
 
 
@@ -111,7 +111,7 @@ def test_it_opens_nothing_else(served):
     c = served.client
     refused = 0
     for method, path in _routes():
-        if not path.startswith(("/api/", "/v1/")) or (method == "GET" and _shape(path) in map(_shape, agent_access._READABLE)):
+        if not path.startswith(("/api/", "/v1/")) or (method == "GET" and _shape(path) in map(_shape, agent_access.readable())):
             continue
         if method == "POST" and path in agent_access._ASKABLE:
             continue
@@ -147,7 +147,7 @@ def test_no_listed_address_shows_a_masked_value_to_an_administrators_agent(serve
     _, h = as_agent(served)
     fill = {"{s}": "gold", "{t}": "people", "{m}": "gold.people", "{slug}": "index", "{q}": "mask"}
     answered = 0
-    for template in agent_access._READABLE:
+    for template in agent_access.readable():
         url = template
         for name, value in fill.items():
             url = url.replace(name, value)

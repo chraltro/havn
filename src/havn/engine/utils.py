@@ -7,7 +7,6 @@ import sys
 import unicodedata
 from typing import Any, Iterable
 
-
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 

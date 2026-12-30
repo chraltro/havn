@@ -8,9 +8,11 @@ const names = {
   getQueryHistory: vi.fn(() => Promise.resolve({ saved: [{ name: "Late invoices", sql: "SELECT 1" }] })),
   listReports: vi.fn(() => Promise.resolve([{ id: "r1", name: "Monday mail" }])),
   listJobs: vi.fn(() => Promise.resolve([{ id: "j1", name: "hr-nightly" }])),
-  listUsers: vi.fn(() => Promise.resolve([{ username: "ola", display_name: "Ola Berg", role: "viewer" }])),
 };
 vi.mock("./api", () => ({ api: names }));
+vi.mock("./parts", () => ({
+  together: { listUsers: () => Promise.resolve([{ username: "ola", display_name: "Ola Berg", role: "viewer" }]) },
+}));
 
 const { default: CommandPalette } = await import("./CommandPalette");
 

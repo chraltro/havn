@@ -1,34 +1,25 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
+import { together } from "./parts";
 import { size } from "./units";
 import { clockText } from "./timeAgo";
 import { WENT_BACK_EVENT } from "./useWentBack";
 import WideTable from "./WideTable";
 
-/** The nightly backup, a button for one now, and the backups there are, each to go back to. */
+/** A button for a backup now, and the backups there are, each to go back to. */
 export default function BackupsSection({ sec, showConfirm }) {
   const can = useCan();
   const admin = can("manage_users");
-  const [state, setState] = useState(null);
   const [backups, setBackups] = useState([]);
-  const [nightly, setNightly] = useState(true);
-  const [at, setAt] = useState("");
-  const [keep, setKeep] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
 
-  const take = (s) => {
-    setState(s);
-    setNightly(s.nightly);
-    setAt(s.at);
-    setKeep(String(s.keep));
-  };
   const list = () => api.listBackups().then((all) =>
     setBackups(all.filter((b) => b.exists).sort((a, b) => b.timestamp.localeCompare(a.timestamp))));
   useEffect(() => {
-    Promise.all([api.getNightlyBackup().then(take), list()]).catch((e) => setError(e.message || "Could not load the backups"));
+    list().catch((e) => setError(e.message || "Could not load the backups"));
   }, []);
 
   const work = (promise, what) => {
@@ -36,7 +27,6 @@ export default function BackupsSection({ sec, showConfirm }) {
     setError("");
     promise.catch((e) => setError(e.message || what)).finally(() => setBusy(false));
   };
-  const save = () => work(api.setNightlyBackup({ nightly, at, keep: Number(keep) }).then(take), "Could not save");
   const backUp = () => work(api.takeBackup().then(list), "The backup failed");
 
   const goBack = async (b) => {
@@ -55,34 +45,13 @@ export default function BackupsSection({ sec, showConfirm }) {
     }), "Going back failed, and nothing was changed");
   };
 
-  if (state && !state.supported) return null;
-  const good = /^([01]\d|2[0-3]):[0-5]\d$/.test(at) && Number.isInteger(Number(keep)) && Number(keep) >= 1 && Number(keep) <= 365;
-  const changed = state && (nightly !== state.nightly || at !== state.at || keep !== String(state.keep));
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Backups</h3>
       <p style={sec.desc}>
         A backup is a checked copy of the warehouse in the folder <code style={sec.code}>_backups</code>. Copy it to another machine as well: a backup on the same disk goes when the disk goes.
       </p>
-      {state?.problem && <p role="alert" style={{ ...sec.desc, color: "var(--havn-yellow)" }}>The nightly backup was skipped. {state.problem}</p>}
-      {state && !admin && <p style={sec.desc}>{state.nightly ? `Taken every night at ${state.at}. The last ${state.keep} are kept.` : "The nightly backup is off."}</p>}
-      {state && admin && (
-        <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 12 }}>
-          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, paddingBottom: 8 }}>
-            <input type="checkbox" checked={nightly} onChange={(e) => setNightly(e.target.checked)} />
-            Every night
-          </label>
-          <div>
-            <label htmlFor="settings-backup-at" style={sec.label}>At</label>
-            <input id="settings-backup-at" type="time" style={{ ...sec.input, flex: "none", width: 110 }} value={at} onChange={(e) => setAt(e.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="settings-backup-keep" style={sec.label}>Nightly ones to keep</label>
-            <input id="settings-backup-keep" inputMode="numeric" style={{ ...sec.input, flex: "none", width: 80 }} value={keep} onChange={(e) => setKeep(e.target.value)} />
-          </div>
-          <button type="button" style={{ ...sec.addBtn, opacity: changed && good ? 1 : 0.5 }} disabled={busy || !changed || !good} onClick={save}>Save</button>
-        </div>
-      )}
+      {together.NightlyBackup && <together.NightlyBackup sec={sec} admin={admin} />}
       {backups.length > 0 && (
         <WideTable style={sec.table}>
           <thead>
@@ -105,7 +74,7 @@ export default function BackupsSection({ sec, showConfirm }) {
           </tbody>
         </WideTable>
       )}
-      {can("write") && <button type="button" style={sec.addBtn} disabled={busy || !state} onClick={backUp}>{busy ? "Working…" : "Back up now"}</button>}
+      {can("write") && <button type="button" style={sec.addBtn} disabled={busy} onClick={backUp}>{busy ? "Working…" : "Back up now"}</button>}
       {backups.length > 0 && (
         <p style={{ ...sec.desc, margin: "8px 0 0" }}>
           {admin ? "If the server does not start, go back" : "An administrator can go back to one here. With the server stopped, it is done"} with <code style={sec.code}>havn backup-restore _backups/FILE</code>, which puts the whole file back: people, masks and dashboards as well.

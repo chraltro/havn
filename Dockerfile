@@ -27,7 +27,7 @@ RUN useradd -m -s /bin/bash havn && chown havn:havn /app
 USER havn
 
 WORKDIR /project
-EXPOSE 3000
 
+# havn answers on the computer it runs on and nowhere else: run with --network host.
 ENTRYPOINT ["havn"]
-CMD ["serve", "--host", "0.0.0.0"]
+CMD ["serve"]

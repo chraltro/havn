@@ -198,19 +198,6 @@ def deploy(project):
     return
 
 
-def pull_request(project):
-    from havn.together.pr import build_pr, create_pr
-
-    def body(conn):
-        pr = create_pr(project, "T", "", "main", "feature", "ada")
-        record = build_pr(project, pr.id, conn)
-        assert record["status"] == "error"
-        assert "gold.leak (policy_denied)" in record["error"]
-
-    _with_conn(project, body)
-    return
-
-
 def change_set(project):
     """The models of a change set are built in a scratch database, thrown away after."""
     from havn.engine.changesets import create_change_set
@@ -314,7 +301,7 @@ def simple_view(project):
 
 @pytest.mark.parametrize("build", [
     engine, engine_parallel, cli_transform, stream, job, file_watcher, mcp, rewind_cascade,
-    branch_build, deploy, pull_request, change_set, live,
+    branch_build, deploy, change_set, live,
     api_transform, api_transform_start, api_stream_start, simple_view,
 ], ids=lambda f: f.__name__)
 def test_a_denied_column_stops_the_build(project, build):

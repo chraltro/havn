@@ -82,7 +82,6 @@ def customer_scores(db, ref):
 Row policies filter rows per role or user, using `havn_user()`, `havn_role()` and `havn_attr('key')`. Masking follows lineage: a column derived from a masked column is masked the same way, and `@pii` tags propagate downstream until `@declassify`. Python scripts started by a governed user run in a separate process whose `db` sends SQL to the server. Queries, dashboards, published links, reports and `havn ask` all go through the same governed read path. See [Governance](docs/governance.md).
 
 ```bash
-havn rls add -t silver.customers -f "region = havn_attr('region')" --roles viewer
 havn pii                           # classifications, including inherited ones
 ```
 
@@ -94,8 +93,8 @@ havn branch build                  # build only what this branch changed
 havn branch diff                   # schema and row diff against the base
 ```
 
-### Dashboards, Sharing and Reports
-Publish a dashboard as a read-only page at `/p/<key>` that works on a phone. Signed-in links run as the viewer; public links (admins only) run as a chosen user or role, can expire and be revoked. Scheduled reports send a dashboard or one widget by email and Slack on a cron schedule, with PDF, PNG and CSV attachments. See [Dashboards and sharing](docs/dashboards-sharing.md).
+### Dashboards and Reports
+A dashboard is made of tiles from queries, metrics and saved answers. Scheduled reports send a dashboard or one widget by email and Slack on a cron schedule, with PDF, PNG and CSV attachments. See [Dashboards](docs/dashboards-sharing.md).
 
 ```bash
 havn reports list
@@ -126,11 +125,7 @@ Full-featured browser interface with Monaco code editor, interactive SQL runner,
 
 ```bash
 havn serve          # http://localhost:3000
-havn serve --auth   # with role-based access control
 ```
-
-### Power BI, Tableau and Excel
-`havn serve --pg-port 5432` answers PostgreSQL clients, and `/odata/` is a feed Excel reads. Both go through havn's query layer: each person signs in as their havn user, masked columns stay masked and row policies apply. See [Power BI, Tableau and Excel](docs/bi-tools.md).
 
 ### Data Connectors
 Load data from Postgres, MySQL, BigQuery, Snowflake, Redshift, Databricks, Stripe, HubSpot, Shopify, Tripletex, Google Sheets, Excel and CSV files, S3/GCS, REST APIs and webhooks, from the CLI or the web UI. See [Connectors](docs/connectors.md).
@@ -221,13 +216,11 @@ are only for working on havn itself.
 With Docker, from a project directory:
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
-  serve --host 0.0.0.0 --auth
+docker run --network host -v "$(pwd)":/project ghcr.io/chraltro/havn
 ```
 
-Open http://localhost:3000 and create the first account. Without `--auth`,
-which the image does not turn on by itself, everyone who can reach the port is
-an admin.
+Then open http://localhost:3000. havn is for one person and answers on the computer it
+runs on, so the container shares that computer's network.
 
 From source (for development):
 
@@ -336,7 +329,6 @@ The ones used most. [CLI Reference](docs/cli-reference.md) has them all.
 | `havn context` | Generate project summary for AI assistants |
 | `havn ci generate` | Generate GitHub Actions workflows |
 | `havn branch build/diff/status` | Warehouse per git branch: build what the branch changed, diff against the base |
-| `havn rls list/add/remove` | Manage row-level security policies |
 | `havn pii` | Show PII classifications, including inherited ones |
 | `havn reports list/send/preview` | Scheduled dashboard reports |
 | `havn ask "<question>"` | Answer a question from `metrics/*.yml` |
@@ -345,7 +337,6 @@ The ones used most. [CLI Reference](docs/cli-reference.md) has them all.
 | `havn live status/pause/resume` | Live models: continuous refresh |
 | `havn ci comment` | Post the data diff to a pull request |
 | `havn secrets list/set/delete` | Manage .env secrets |
-| `havn users create/list/delete` | Manage platform users and roles |
 
 ## Comparison
 

@@ -282,7 +282,7 @@ TABLES: tuple[Table, ...] = (
         "last_failure_at DOUBLE",
         "opens_at DOUBLE",
     )),
-    # -- auth (together/auth.py) -----------------------------------------------
+    # -- people ----------------------------------------------------------------
     Table("users", (
         "username VARCHAR PRIMARY KEY",
         "password_hash VARCHAR NOT NULL",

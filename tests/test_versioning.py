@@ -178,6 +178,7 @@ class TestVersioning:
 def api_client(project_with_contracts):
     """Create a FastAPI TestClient."""
     from starlette.testclient import TestClient
+
     import havn.server.app as server_app
     from havn.server.deps import reset_shared_conn
 

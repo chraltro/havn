@@ -43,12 +43,10 @@ class Part:
     nightly_backup: str = ""
     #: More for the simple view's front page to know: each ``(request, user) -> dict``.
     on_front_page: tuple[str, ...] = ()
-    #: The folder with the built pages, in place of havn's own, when the part has pages too: ``() -> Path``.
-    pages: str = ""
-
-
-#: The part that is in this package itself: everything that is for more than one person.
-OWN = ("havn.together:PART",)
+    #: Pages for the wiki, after havn's own: each a folder of Markdown files.
+    wiki: tuple[str, ...] = ()
+    #: Of its own addresses, those the coding agent may read. Written as they are: ``"/api/things/{name}"``.
+    agent_reads: tuple[str, ...] = ()
 
 
 def _read(where: str) -> Any:
@@ -64,7 +62,7 @@ def every() -> tuple[Part, ...]:
     sign in, everybody who reaches the server would be its administrator.
     """
     beside = sorted(m.name for m in pkgutil.iter_modules() if m.ispkg and m.name.startswith(PREFIX))
-    return tuple(_read(where) for where in (*OWN, *(f"{name}:PART" for name in beside)))
+    return tuple(_read(where) for where in (f"{name}:PART" for name in beside))
 
 
 @cache

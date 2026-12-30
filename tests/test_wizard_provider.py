@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from havn.engine.ai import providers
-from havn.engine.wizard import llm
 from havn.engine.ai.config import parse_ai_config
+from havn.engine.wizard import llm
 from havn.engine.wizard.config import WizardConfigError, provider_for, provider_name
 from havn.engine.wizard.flows import WizardProblem
 

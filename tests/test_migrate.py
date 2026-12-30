@@ -200,7 +200,7 @@ def _assert_metadata_works(conn, fresh: tuple[set, set], *, lake: bool = False) 
     from havn.engine import masking
     from havn.engine.audit import log_audit
     from havn.engine.migrations import MIGRATIONS, migration_status
-    from havn.together import auth
+    from tests.people import authenticate, create_user
 
     assert _metadata_shape(conn) == fresh
     assert migration_status(conn).up_to_date
@@ -213,8 +213,8 @@ def _assert_metadata_works(conn, fresh: tuple[set, set], *, lake: bool = False) 
         ("bronze.customers",)
     ]
     # The writers work against the copied tables.
-    auth.create_user(conn, "bob", "correct horse battery", "editor")
-    assert auth.authenticate(conn, "bob", "correct horse battery")
+    create_user(conn, "bob", "correct horse battery", "editor")
+    assert authenticate(conn, "bob", "correct horse battery")
     before = conn.execute("SELECT count(*) FROM _havn.audit_log").fetchone()[0]
     log_audit(conn, "bob", "query", "SELECT 3")
     ids = [r[0] for r in conn.execute("SELECT id FROM _havn.audit_log").fetchall()]

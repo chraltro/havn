@@ -236,20 +236,6 @@ def test_every_surface_masks_for_whoever_is_not_exempt(served):
     assert [n for n, text in as_agent.items() if SECRET.upper() in text] == []
 
 
-def test_dashboards_and_links_mask_it(served):
-    c, who = served
-    admin = who["admin"]
-    at = f"/api/dashboards/{c.post('/api/dashboards', json={'name': 'People'}, headers=admin).json()['id']}"
-    widget = c.post(f"{at}/widgets", headers=admin, json={
-        "widget_type": "table", "title": "Names", "sql_query": "SELECT name FROM landing.people",
-        "position": {"x": 1, "y": 1, "w": 12, "h": 6}}).json()["id"]
-    link = c.post(f"{at}/shares", json={"mode": "public", "view_as_role": "viewer"}, headers=admin).json()
-    as_editor = c.post(f"{at}/widgets/{widget}/query", json={}, headers=who["ed"])
-    shared = c.post(f"/api/published/{link['token']}/query", json={})
-    for r in (as_editor, shared):
-        assert r.status_code == 200 and "***" in r.text and SECRET not in r.text
-
-
 def test_the_masking_page_lists_it_and_says_where_it_is_from(served):
     c, who = served
     policy = {p["column_name"]: p for p in c.get("/api/masking/policies", headers=who["ed"]).json()}["name"]
@@ -341,32 +327,6 @@ def test_a_load_an_administrator_starts_is_as_free_as_before(db, project, monkey
     assert governed_viewer(db, admin, project) is not None
 
 
-def test_a_page_seen_as_somebody_is_the_page_they_get(served):
-    c, who = served
-    admin = who["admin"]
-    board = c.post("/api/dashboards", json={"name": "People"}, headers=admin).json()["id"]
-    c.post(f"/api/dashboards/{board}/widgets", headers=admin, json={
-        "widget_type": "table", "title": "Names", "sql_query": "SELECT name FROM landing.people",
-        "position": {"x": 1, "y": 1, "w": 12, "h": 6}})
-    c.post("/api/users", json={"username": "vera", "password": PASSWORD, "role": "viewer"}, headers=admin)
-    token = c.post("/api/auth/login", json={"username": "vera", "password": PASSWORD}).json()["token"]
-    vera, as_vera, as_viewer = ({"Authorization": f"Bearer {token}"}, {**admin, "X-Havn-View-As": "user:vera"},
-                                {**admin, "X-Havn-View-As": "role:viewer"})
-    for people_see in (True, False):
-        policy = {p["column_name"]: p for p in c.get("/api/masking/policies", headers=admin).json()}["name"]
-        assert c.put(f"/api/masking/policies/{policy['id']}", json={"people_see": people_see}, headers=admin).status_code == 200
-        said = {p["column_name"]: p for p in c.get("/api/masking/policies", headers=admin).json()}["name"]
-        assert said["people_see"] is people_see
-        for page in ("/api/simple/dashboards", f"/api/simple/dashboards/{board}", f"/api/simple/dashboards/{board}?period=last_year", "/api/simple/home"):
-            own = c.get(page, headers=vera)
-            assert own.status_code == 200, own.text
-            assert c.get(page, headers=as_vera).json() == own.json() == c.get(page, headers=as_viewer).json(), page
-        # What the Masking page says is what the page shows, and never more than that anywhere else.
-        assert (SECRET in c.get(f"/api/simple/dashboards/{board}", headers=vera).text) is people_see
-        assert SECRET not in c.post("/api/query", json={"sql": "SELECT name FROM landing.people"}, headers=vera).text
-        assert [n for n, text in surfaces(c, who["ed"]).items() if SECRET.upper() in text] == []
-
-
 def test_only_a_policy_of_the_simple_view_tells_people_and_the_model_apart(served):
     c, who = served
     made = c.post("/api/masking/policies", headers=who["admin"], json={
@@ -378,3 +338,14 @@ def test_only_a_policy_of_the_simple_view_tells_people_and_the_model_apart(serve
     c.put(f"/api/masking/policies/{policy['id']}", json={"method": "partial", "method_config": {"show_first": 1}}, headers=who["admin"])
     now = {p["column_name"]: p for p in c.get("/api/masking/policies", headers=who["admin"]).json()}["name"]
     assert now["people_see"] is True and now["method_config"]["show_first"] == 1
+
+
+def test_a_dashboard_masks_it(served):
+    c, who = served
+    admin = who["admin"]
+    at = f"/api/dashboards/{c.post('/api/dashboards', json={'name': 'People'}, headers=admin).json()['id']}"
+    widget = c.post(f"{at}/widgets", headers=admin, json={
+        "widget_type": "table", "title": "Names", "sql_query": "SELECT name FROM landing.people",
+        "position": {"x": 1, "y": 1, "w": 12, "h": 6}}).json()["id"]
+    r = c.post(f"{at}/widgets/{widget}/query", json={}, headers=who["ed"])
+    assert r.status_code == 200 and "***" in r.text and SECRET not in r.text

@@ -6,13 +6,13 @@ Most commands take `--project, -p` with the folder of the project (the current o
 
 ## With `havn serve` running
 
-Only one process can have the warehouse open. When the server has it, the server carries the command out and the command prints what it says. The user who started the server needs nothing for this; see [Commands and a running server](auth.md#commands-and-a-running-server). Three things differ:
+Only one process can have the warehouse open. When the server has it, the server carries the command out and the command prints what it says. The user who started the server needs nothing for this; it makes a key each time it starts, in `.havn/serve.key`, which only that user can read. Three things differ:
 
 - A command that writes (`transform`, `run`, `seed`, `stream`, `jobs run`, `deploy` and so on) is refused while another run is in progress, as in the web UI.
 - `havn transform` builds one model at a time.
 - With Ctrl-C you stop watching. The server finishes the command.
 
-These do not go through the server, and need it stopped: `havn users create` and `delete` (use **Settings**), `havn migrate`, `havn backup-restore`, `havn clear`, `havn poll start`, and `havn live` and `havn watch` in the foreground (the server runs live models itself, and watches files with `havn serve --watch`). An environment whose warehouse the server does not have open is opened directly.
+These do not go through the server, and need it stopped: `havn migrate`, `havn backup-restore`, `havn clear`, `havn poll start`, and `havn live` and `havn watch` in the foreground (the server runs live models itself, and watches files with `havn serve --watch`). An environment whose warehouse the server does not have open is opened directly.
 
 ## Project Management
 
@@ -120,7 +120,7 @@ A backup holds the warehouse as of one moment. The command copies the database f
 
 Only the process that has a DuckDB file open can copy it safely, so:
 
-- With `havn serve` running, the server takes the backup and the command reports it. If the server runs with `--auth` and somebody else started it, set `HAVN_TOKEN` to the token of an editor or admin (see [Tokens](auth.md#tokens-for-programs)).
+- With `havn serve` running, the server takes the backup and the command reports it.
 - With another process holding the warehouse, or a write that does not finish within a minute, no backup is made. The command says why and exits with status 1, so a scheduled `havn backup` that failed can be noticed.
 
 ### havn backup-list
@@ -406,8 +406,7 @@ havn api /api/lineage/gold.orders
 The addresses are in the [API reference](api-reference.md).
 
 `havn query`, `havn tables`, `havn history` and `havn api` go to the server when
-one is running for the project. With `HAVN_TOKEN` set to a token (see
-[Tokens](auth.md#tokens-for-programs)) you see what that user may see.
+one is running for the project.
 
 ## Semantic Layer
 
@@ -792,32 +791,6 @@ havn access apply [FILE] [--dry-run] [--remove] [--yes] [--env NAME] [--project 
 
 ## Governance
 
-### havn rls
-
-Manage row-level security policies. Policies are admin-managed and audit logged; see [Governance](governance.md).
-
-```bash
-havn rls ACTION [--table T] [--filter SQL] [--roles R,R] [--users U,U] [--exempt R,R] [--name NAME] [--id ID] [--env NAME] [--project PATH]
-```
-
-| Argument/Flag | Default | Description |
-|---------------|---------|-------------|
-| `ACTION` | required | `list`, `add` or `remove` |
-| `--table, -t` | none | `schema.table` the policy protects |
-| `--filter, -f` | none | SQL boolean filter; can use `havn_user()`, `havn_role()`, `havn_attr('key')` |
-| `--roles` | none | Comma list of roles the policy applies to |
-| `--users` | none | Comma list of users the policy applies to |
-| `--exempt` | `admin` | Roles exempt from the policy |
-| `--name` | none | Policy name |
-| `--id` | none | Policy ID (for `remove`) |
-| `--env, -e` | none | Environment to use |
-
-```bash
-havn rls list
-havn rls add -t silver.customers -f "region = havn_attr('region')" --roles viewer,editor
-havn rls remove --id <policy-id>
-```
-
 ### havn pii
 
 Show PII classifications, including those inherited through lineage. A column is classified by a masking policy, an `@pii` tag in its model, or by being derived from a classified column (unless the model says `@declassify`).
@@ -1013,7 +986,7 @@ havn live advance SOURCE
 | `resume MODEL` | Resume a paused (or failing) live model; it catches up on everything queued |
 | `advance SOURCE` | Stamp rows committed to a landing table (e.g. `landing.orders`) and announce them to live models |
 
-## Secrets and users
+## Secrets
 
 ### havn secrets
 
@@ -1025,56 +998,24 @@ havn secrets set KEY VALUE [--project PATH]
 havn secrets delete KEY [--project PATH]
 ```
 
-### havn users
-
-Manage platform users for `havn serve --auth`. See [Auth](auth.md).
-
-```bash
-havn users list [--json] [--project PATH]
-havn users create USERNAME PASSWORD [--role admin|editor|viewer] [--project PATH]
-havn users create USERNAME --password-stdin [--attribute KEY=VALUE]... [--no-python] [--project PATH]
-havn users delete USERNAME [--project PATH]
-```
-
-The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
-
-- `--password-stdin` reads the password from standard input. A password given as an argument ends up in the shell history and is visible to other users of the machine while the command runs.
-- `--attribute, -a` sets a user attribute and can be repeated: `-a simple_only=true -a region=nord`. The value is stored as text.
-- `havn users list --json` prints one JSON list with `username`, `role`, `display_name`, `created_at`, `last_login` and `attributes` for each user, and `[]` when there are none. A script that creates an account can read it back this way.
-
 ## Server
 
 ### havn serve
 
-Start the web UI server.
+Start havn in the browser, for the person at this computer. It answers on this computer only.
 
 ```bash
-havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--trusted-proxy ADDRESS]...
-           [--pg-port PORT] [--pg-host HOST] [--pg-cert FILE] [--pg-key FILE] [--pg-tls MODE]
-           [--pg-proxy-protocol]
-           [--env NAME] [--project PATH]
+havn serve [--port PORT] [--watch] [--schedule] [--env NAME] [--project PATH]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--port` | 3000 | Server port |
-| `--host` | 127.0.0.1 | Server host |
-| `--auth` | false | Require [sign-in](auth.md). Also `HAVN_AUTH=1` in the environment |
 | `--watch, -w` | false | Rebuild models when their files change |
 | `--schedule, -s` | false | Run [schedules](scheduler.md) in the server. Also `HAVN_SCHEDULE=1` in the environment |
-| `--trusted-proxy` | none | Address or network of a reverse proxy whose `X-Forwarded-For` is believed; repeatable. See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy) |
-| `--pg-port` | off | Port of the [PostgreSQL endpoint](bi-tools.md) for Power BI, Tableau and other PostgreSQL clients. Also `HAVN_PG_PORT` |
-| `--pg-host` | the `--host` | Address the endpoint listens on. Also `HAVN_PG_HOST` |
-| `--pg-cert`, `--pg-key` | none | Certificate and private key (PEM) for encrypted connections. Also `HAVN_PG_CERT`, `HAVN_PG_KEY` |
-| `--pg-tls` | `required` | `required`, `proxy` or `off`: who may connect without encryption. See [Encryption](bi-tools.md#encryption). Also `HAVN_PG_TLS` |
-| `--pg-proxy-protocol` | off | With `--pg-tls proxy`: the proxy opens every connection with a PROXY protocol header that names the client. Also `HAVN_PG_PROXY_PROTOCOL` |
 | `--env, -e` | none | Environment to use |
 
-A server that listens on another address than this machine's own without
-`--auth` prints a warning: everyone who can reach it is an admin.
-
-The `--pg-*` options can also be set under `server.postgres` in
-[`project.yml`](configuration.md#server).
+A warehouse with accounts is not opened: nobody would be asked who they are.
 
 ## Environments and Packages
 
@@ -1262,54 +1203,6 @@ havn sentinel history --source NAME [--limit N]
 ```
 
 All accept `--env, -e` and `--project, -p`. `check` is the default. It exits with 0 also when something has changed.
-
-## Pull Requests
-
-### havn pr
-
-Pull requests inside the project, without GitHub. They need a git repository. See [Pull Requests](pull-requests.md).
-
-```bash
-havn pr [--status open|merged|closed]
-havn pr create [--branch NAME] [--title TEXT] [--description TEXT] [--base BRANCH] [--author NAME] [--no-approval]
-havn pr show ID
-havn pr diff ID [--lines]
-havn pr build ID
-havn pr review ID [--ai]
-havn pr comment ID "TEXT" [--author NAME]
-havn pr approve ID [--reviewer NAME]
-havn pr request-changes ID [--reviewer NAME] [--reason TEXT]
-havn pr merge ID [--user NAME]
-havn pr undo ID [--user NAME]
-havn pr close ID [--user NAME]
-```
-
-| Subcommand | Description |
-|------------|-------------|
-| (none) | List pull requests |
-| `create` | Make one from the current branch, or from `--branch`. `--no-approval` lets it be merged without an approval |
-| `show` | Status, result of the last build, comments |
-| `diff` | The files that differ |
-| `build` | Build the branch in a folder of its own and compare the data |
-| `review` | A text to give to an AI assistant. `--ai` prints only that text, for use in a pipe |
-| `merge`, `close` | Finish it, with or without the changes |
-
-## Arrow Flight SQL
-
-### havn flight
-
-Start an Arrow Flight server, for clients that use `pyarrow.flight`. It cannot
-run at the same time as `havn serve`. See [Flight](flight-sql.md) for what works.
-
-```bash
-havn flight [--host HOST] [--port PORT] [--token TOKEN]
-```
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--host` | `0.0.0.0` | Address to bind |
-| `--port` | `50051` | Port to bind |
-| `--token` | `$HAVN_FLIGHT_TOKEN` | Require this token for Bearer or Basic auth. With no token set, authentication is off |
 
 ## API polling
 

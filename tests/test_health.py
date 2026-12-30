@@ -11,7 +11,7 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-from havn.together import sign_in
+from tests.people import forget
 
 UTC = dt.timezone.utc
 START = dt.datetime(2026, 10, 9, 5, 59, tzinfo=UTC)
@@ -41,7 +41,7 @@ def hook():
 
 @pytest.fixture
 def project(tmp_path, hook):
-    from havn.together.auth import authenticate, create_user
+    from tests.people import authenticate, create_user
 
     (tmp_path / "project.yml").write_text(
         "name: t\ndatabase:\n  path: warehouse.duckdb\n"
@@ -73,7 +73,7 @@ def client(project, monkeypatch):
     def reset():
         deps.reset_shared_conn()
         deps.clear_config_cache()
-        sign_in.invalidate_token_cache()
+        forget()
 
     reset()
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)

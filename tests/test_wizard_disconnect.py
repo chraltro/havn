@@ -277,7 +277,7 @@ def test_it_waits_for_a_run_to_end(project, provider, monkeypatch):  # noqa: F81
 
 def test_disconnecting_needs_what_connecting_needs(project, provider, monkeypatch):  # noqa: F811
     import havn.server.app as server_app
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     with client_for(project) as c:
         connect_sample(c)
@@ -285,7 +285,7 @@ def test_disconnecting_needs_what_connecting_needs(project, provider, monkeypatc
 
         cur = get_shared_conn().cursor()
         tokens = {}
-        from havn.together.auth import authenticate
+        from tests.people import authenticate
 
         for role in ("editor", "viewer"):
             create_user(cur, f"a_{role}", "long-enough-pass-1", role)

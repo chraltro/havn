@@ -567,21 +567,6 @@ export interface SeenTable {
   elsewhere: boolean;
 }
 
-export interface SeesPage {
-  username: string;
-  name: string;
-  /** Why no choice here holds: an administrator, or somebody who runs code. */
-  free: "connect" | "code" | null;
-  tables: SeenTable[];
-  others: { id: string; table: string; label: string }[];
-}
-
-export interface SeesColumn {
-  name: string;
-  label: string;
-  values: { label: string; rows: number }[];
-}
-
 /** A table a question can read. `source` is null when it was loaded outside this view. */
 export interface SourceTable {
   schema: string;
@@ -1036,28 +1021,6 @@ export interface SentLink {
   last_viewed_at?: string | null;
   view_count: number;
   can_revoke: boolean;
-}
-
-/** A page that people with a login have opened in the last week, and who. */
-export interface OpenedPage {
-  kind: SentLink["kind"];
-  about: string;
-  title: string;
-  people: { name: string; at: string }[];
-}
-
-export interface ShareCopy {
-  title: string;
-  sharing: { enabled: boolean; days: number[] };
-  /** Whether the reader may make the link, or has to ask one of the `administrators`. */
-  may: boolean;
-  administrators: string;
-  copy: import("./shared").Shared;
-  /** Names that stand as stars in the copy. */
-  hidden: string[];
-  /** Texts people wrote that hold one of them. */
-  written: { text: string; names: string[] }[];
-  links: SentLink[];
 }
 
 export interface Report extends ReportContent {

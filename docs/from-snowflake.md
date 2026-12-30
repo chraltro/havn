@@ -16,10 +16,10 @@ havn runs **DuckDB**. Most SQL from Snowflake works as it is: `QUALIFY`, `GROUP 
 | Zero-copy `CLONE` | A warehouse for each [git branch](branches.md): `havn branch enable` |
 | Time travel, `AT` and `BEFORE` | Rewind under **Data > DAG**, and `havn version timeline --table gold.orders`. See [Versioning](versioning.md) |
 | `UNDROP` | `havn version restore`. See [Versioning](versioning.md) |
-| `ACCOUNT_USAGE` | The schema `_havn`, for administrators: `_havn.run_log`, `_havn.slow_queries`, `_havn.audit_log` |
+| `ACCOUNT_USAGE` | The schema `_havn`, `_havn.run_log`, `_havn.slow_queries` |
 | Masking and row access policies | [Masking](masking.md) and [Governance](governance.md) |
 | Snowsight dashboards | [Dashboards](dashboards-sharing.md) |
-| The Python connector, ODBC, JDBC | [Power BI, Tableau and Excel](bi-tools.md), [SQL API](sql-api.md), [Flight SQL](flight-sql.md) |
+| The Python connector, ODBC, JDBC | [SQL API](sql-api.md) |
 
 ## Functions with another name
 

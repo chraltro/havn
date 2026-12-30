@@ -18,7 +18,7 @@ import pytest
 
 import havn.engine.sql_safety as sql_safety
 from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
-from havn.together import sign_in
+from tests.people import forget
 
 DUCK2 = int(duckdb.__version__.split(".")[0]) >= 2
 duck2_only = pytest.mark.skipif(not DUCK2, reason="DuckDB 1.x cannot parse a writing CTE")
@@ -226,9 +226,7 @@ def _server(tmp_path):
     c.close()
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
-    with sign_in._login_attempts_lock:
-        sign_in._login_attempts.clear()
+    forget()
     return server_app, deps
 
 
@@ -332,7 +330,7 @@ def session(tmp_path):
     from havn.engine.database import ensure_meta_table
     from havn.engine.governance.statements import GovernedSession
     from havn.engine.governance.viewer import Viewer
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
     ensure_meta_table(conn)

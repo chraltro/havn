@@ -87,10 +87,8 @@ def plant(conn) -> set[str]:
 
 
 def make_what_the_rows_are_about(project) -> None:
-    """A pull request on a branch and a job, so the pages about them answer."""
+    """A branch and a job, so the pages about them answer."""
     import subprocess
-
-    from havn.together.pr.store import PullRequest, save_pr
 
     (project / "orchestration").mkdir()
     (project / "orchestration" / "planted.yml").write_text("name: planted\ntarget: gold.plain\n", encoding="utf-8")
@@ -98,16 +96,17 @@ def make_what_the_rows_are_about(project) -> None:
     for args in (["init", "-q", "-b", "main"], ["add", "transform", "project.yml"], ["commit", "-q", "-m", "one"],
                  ["branch", "change"]):
         subprocess.run([*git, *args], cwd=project, check=True, capture_output=True)
-    save_pr(project, PullRequest(id="planted", title="t", description="", base_ref="main", head_ref="change",
-                                  author="admin"))
 
 
-def test_no_address_tells_a_filtered_reader_what_is_kept_back(env):  # noqa: F811
+def nothing_kept_back_is_told(people, *, answer: tuple[str, ...], noted: tuple[str, ...]) -> None:
+    """Ask every address as a reader.
+
+    ``answer`` opens for them, and most of ``noted`` tell an administrator what was planted.
+    """
     import havn.server.app as server_app
     from havn.server.deps import get_write_queue
 
-    make_what_the_rows_are_about(server_app.PROJECT_DIR)
-    env["admin"].get("/api/overview")
+    people["admin"].get("/api/overview")
     done = plant(get_write_queue().conn)
     assert {"job_runs", "alert_log", "deploys", "pr_builds", "schedule_history", "cdc_state", "live_sources",
             "perf_regressions", "contract_results", "version_history", "run_log"} <= done
@@ -116,12 +115,12 @@ def test_no_address_tells_a_filtered_reader_what_is_kept_back(env):  # noqa: F81
             "model": TABLE, "model_name": TABLE}
     routes = [path for path, ways in server_app.app.openapi()["paths"].items()
               if "get" in ways and path.startswith("/api") and path not in STAY_OPEN]
-    assert len(routes) > 150
+    assert len(routes) > 120
 
     def asked(who, route, other):
         whole = {} if "{schema" in route else {"table_name": TABLE}
         path = re.sub(r"\{([^}:]+)[^}]*\}", lambda m: {**fill, **whole}.get(m.group(1), other), route)
-        return env[who].get(path, follow_redirects=False)
+        return people[who].get(path, follow_redirects=False)
 
     told, answered, seen_by_admin = set(), 0, set()
     for route in routes:
@@ -131,17 +130,28 @@ def test_no_address_tells_a_filtered_reader_what_is_kept_back(env):  # noqa: F81
             answered += got.status_code == 200
             text = got.text.replace(f"{ROWS:,}", str(ROWS))
             told |= {(route, mark) for mark in (SAID, str(ROWS)) if mark in text}
-    assert answered > 100
+    assert answered > 80
     assert told - TOLD == set()
-    for route in ("/api/prs/{pr_id}/review", "/api/prs/{pr_id}/review-prompt", "/api/jobs/{name}", "/api/home"):
+    for route in answer:
         assert asked("viewer", route, "planted").status_code == 200, route
 
     # The same words are there for somebody no rule applies to, or the check above proves nothing.
-    for route in ("/api/job-runs", "/api/schedule/history", "/api/scheduler/history", "/api/prs/{pr_id}/build",
-                  "/api/perf/regressions", "/api/deploys", "/api/contracts/history", "/api/cdc"):
+    for route in noted:
         if SAID in asked("admin", route, "planted").text:
             seen_by_admin.add(route)
-    assert len(seen_by_admin) >= 7, seen_by_admin
+    assert len(seen_by_admin) >= len(noted) - 1, seen_by_admin
+
+
+#: Where what was planted is told to somebody no rule applies to.
+NOTED = ("/api/job-runs", "/api/schedule/history", "/api/scheduler/history", "/api/perf/regressions", "/api/deploys",
+         "/api/contracts/history", "/api/cdc")
+
+
+def test_no_address_tells_a_filtered_reader_what_is_kept_back(env):  # noqa: F811
+    from havn.server.deps import get_project_dir
+
+    make_what_the_rows_are_about(get_project_dir())
+    nothing_kept_back_is_told(env, answer=("/api/jobs/{name}", "/api/home"), noted=NOTED)
 
 
 @pytest.mark.parametrize("who, rows, error", [("viewer", None, False), ("admin", 5, True)])

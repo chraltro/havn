@@ -65,61 +65,12 @@ export interface WidgetQueryResult {
   error?: string;
 }
 
-/** A published-dashboard link (GET/POST /api/dashboards/{id}/shares). */
-export interface DashboardShare {
-  id: string;
-  dashboard_id: string;
-  dashboard_name?: string | null;
-  mode: "signed_in" | "public";
-  label: string;
-  token_hint?: string | null;
-  view_as_user?: string | null;
-  view_as_role?: string | null;
-  expires_at?: string | null;
-  revoked_at?: string | null;
-  created_by: string;
-  created_at?: string | null;
-  last_viewed_at?: string | null;
-  view_count: number;
-  status: "active" | "expired" | "revoked";
-  /** Path of the published page; only known for signed-in links and at public-link creation. */
-  path?: string | null;
-  url?: string;
-  /** Present once, in the response that creates a public link. */
-  token?: string;
-  embed_html?: string;
-}
-
-export interface ShareCreate {
-  mode: "signed_in" | "public";
-  label?: string;
-  expires_in_days?: number;
-  view_as_user?: string;
-  view_as_role?: "viewer" | "editor" | "admin";
-}
-
 export interface Freshness {
   as_of: string | null;
   newest: string | null;
   models: { name: string; last_built_at: string | null }[];
   unknown: string[];
   model_count?: number;
-}
-
-/** The SQL-free definition a published page renders. */
-export interface PublishedDashboard {
-  dashboard: {
-    id: string;
-    name: string;
-    description: string;
-    layout: Record<string, unknown>;
-    filters: { id: string; label: string; type: string; column: string; has_options?: boolean; options?: string[] }[];
-    settings: { parameters: { name: string; label?: string; type?: string; default?: unknown }[] };
-    widgets: { id: string; widget_type: string; chart_type?: string; title: string; config: Record<string, unknown>; position: Record<string, number>; sort_order: number; has_query: boolean }[];
-  };
-  share: { mode: "signed_in" | "public"; label: string; expires_at: string | null };
-  viewer: { username: string | null };
-  freshness: Freshness;
 }
 
 export interface ReportCondition {

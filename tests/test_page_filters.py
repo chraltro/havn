@@ -8,7 +8,7 @@ import json
 import pytest
 
 from havn.engine.dashboards.filter_choices import in_words, starting
-from tests.test_dashboard_sharing import _h, _public, client, dashboard, project  # noqa: F401
+from tests.test_dashboard_filters_sql import _h, _public, client, dashboard, project  # noqa: F401
 
 TODAY = dt.date(2026, 11, 20)
 
@@ -103,33 +103,6 @@ def test_it_starts_with_a_value_until_somebody_empties_it(c, dashboard):  # noqa
     assert total(c, d, picked=json.dumps({"filters": {"revenue": {"min": 100}}})) == sum(range(100, 201, 20))
 
 
-def test_a_link_opens_with_it_and_can_be_emptied(c, client, project, dashboard):  # noqa: F811
-    d = dashboard["id"]
-    put(c, d, start="north")
-    key = _public(client, project, dashboard)["token"]
-    assert ok(c.get(f"/api/published/{key}"))["dashboard"]["starts"] == {"region": "north"}
-
-    def revenue(filters: dict) -> float:
-        return ok(c.post(f"/api/published/{key}/query", json={"filters": filters}))["results"][dashboard["kpi"]]["rows"][0][0]
-
-    assert [revenue({}), revenue({"region": ""}), revenue({"region": "south"})] == [1100, 2100, 1000]
-
-
-def test_a_name_the_reader_may_not_see_is_not_told(c, client, project, dashboard):  # noqa: F811
-    d = dashboard["id"]
-    one = {"id": "f_mail", "label": "Mail", "type": "dropdown", "column": "email", "start": "user2@example.com",
-           "options_sql": "SELECT DISTINCT email FROM landing.customers ORDER BY 1", "place": "page"}
-    ok(c.put(f"/api/dashboards/{d}", json={"filters": [*filters_of(c, d), one]}))
-    mine = ok(c.get(f"/api/simple/dashboards/{d}"))
-    assert mine["starts"] == {"email": "user2@example.com"}
-    theirs = c.get(f"/api/simple/dashboards/{d}", headers=_h(project, "vic"))
-    assert theirs.status_code == 200 and "user2@" not in theirs.text
-    [tile] = [t for t in theirs.json()["tiles"] if t.get("filter")]
-    assert tile["filter"]["unseen"] and tile["filter"]["value"] is None and theirs.json()["starts"] == {"email": None}
-    key = _public(client, project, dashboard)["token"]
-    assert "user2@" not in c.get(f"/api/published/{key}").text
-
-
 def test_the_figures_that_do_not_follow_are_chosen_with_the_filter(c, dashboard):  # noqa: F811
     d, kpi = dashboard["id"], dashboard["kpi"]
     got = put(c, d, start="north", ignored_by=[kpi])
@@ -172,3 +145,16 @@ def test_a_report_can_be_of_everything_when_the_dashboard_starts_with_something(
     made = ok(c.post("/api/reports", json={"name": "All", "dashboard_id": d, "recipients": {"email": ["a@example.com"]}, "filters": {"region": None}}))
     assert made["filters"] == {"region": None}
     assert ok(c.post("/api/reports", json={"name": "As it opens", "dashboard_id": d, "recipients": {"email": ["a@example.com"]}}))["filters"] == {}
+
+
+def test_a_name_the_reader_may_not_see_is_not_told(c, client, project, dashboard):  # noqa: F811
+    d = dashboard["id"]
+    one = {"id": "f_mail", "label": "Mail", "type": "dropdown", "column": "email", "start": "user2@example.com",
+           "options_sql": "SELECT DISTINCT email FROM landing.customers ORDER BY 1", "place": "page"}
+    ok(c.put(f"/api/dashboards/{d}", json={"filters": [*filters_of(c, d), one]}))
+    mine = ok(c.get(f"/api/simple/dashboards/{d}"))
+    assert mine["starts"] == {"email": "user2@example.com"}
+    theirs = c.get(f"/api/simple/dashboards/{d}", headers=_h(project, "vic"))
+    assert theirs.status_code == 200 and "user2@" not in theirs.text
+    [tile] = [t for t in theirs.json()["tiles"] if t.get("filter")]
+    assert tile["filter"]["unseen"] and tile["filter"]["value"] is None and theirs.json()["starts"] == {"email": None}

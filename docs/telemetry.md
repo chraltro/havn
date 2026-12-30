@@ -72,8 +72,7 @@ Set `include_models: false` for projects with thousands of models.
 
 **Who may scrape**, in order: anyone when `allow_unauthenticated: true`; a
 scraper on 127.0.0.1 / ::1 when it is `localhost`; whoever sends
-`Authorization: Bearer <token>`; and, when havn runs with `--auth`, any user
-token with read permission. With auth off and no token configured, `/metrics`
+`Authorization: Bearer <token>`. With no token configured, `/metrics`
 is as open as the rest of the server.
 
 `localhost` trusts the connection's address. Behind a reverse proxy on the

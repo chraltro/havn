@@ -378,8 +378,8 @@ def test_run_script_long_running_does_not_corrupt_cursor(tmp_path, monkeypatch):
 import threading
 import time
 
-
-from havn.engine import runner as runner_mod, script_supervisor
+from havn.engine import runner as runner_mod
+from havn.engine import script_supervisor
 
 
 @pytest.fixture

@@ -16,7 +16,7 @@ from havn.engine.governance.catalog import clear_cache
 from havn.engine.masking import create_policy
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.row_policies import create_row_policy, render_filter
-from havn.together import sign_in
+from tests.people import forget
 
 SSN_SOUTH = "222-22-2222"
 NORTH = Viewer("nora", "editor", {"region": "north"})
@@ -479,9 +479,7 @@ def api(tmp_path):
     c.close()
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
-    with sign_in._login_attempts_lock:
-        sign_in._login_attempts.clear()
+    forget()
     old = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, True
     anon = TestClient(server_app.app)
@@ -498,36 +496,6 @@ def api(tmp_path):
     deps.reset_shared_conn()
     deps.clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old
-
-
-def test_api_row_policies_admin_only_and_enforced(api):
-    body = {"schema_name": "silver", "table_name": "customers",
-            "filter_sql": "region = havn_attr('region')"}
-    assert api["editor"].post("/api/governance/row-policies", json=body).status_code == 403
-    r = api["admin"].post("/api/governance/row-policies", json=body)
-    assert r.status_code == 200, r.text
-    assert api["admin"].put("/api/users/viewer/attributes",
-                            json={"attributes": {"region": "south"}}).status_code == 200
-    assert api["viewer"].put("/api/users/viewer/attributes",
-                             json={"attributes": {"region": "north"}}).status_code == 403
-
-    rows = api["viewer"].post("/api/query", json={"sql": "SELECT * FROM silver.customers"}).json()["rows"]
-    assert [r[1] for r in rows] == ["bob"]
-    sample = api["viewer"].get("/api/tables/silver/customers/sample").json()["rows"]
-    assert [r[1] for r in sample] == ["bob"]
-    profile = api["viewer"].get("/api/tables/silver/customers/profile").json()
-    assert profile["row_count"] == 1
-    # The editor has no region attribute: no rows, and no raw export either.
-    assert api["editor"].post("/api/query", json={"sql": "SELECT * FROM silver.customers"}).json()["rows"] == []
-    assert api["editor"].get("/v1/export/duckdb").status_code == 403
-    # Preview as user (admin only).
-    pv = api["admin"].post("/api/governance/preview",
-                           json={"username": "viewer", "sql": "SELECT name FROM silver.customers"}).json()
-    assert pv["rows"] == [["bob"]]
-    assert api["editor"].post("/api/governance/preview",
-                              json={"username": "viewer", "sql": "SELECT 1"}).status_code == 403
-    # Internal metadata is admin-only through /api/query.
-    assert api["viewer"].post("/api/query", json={"sql": "SELECT * FROM _havn.users"}).status_code == 403
 
 
 def test_api_v1_sql_governed_and_owned(api):
@@ -571,3 +539,27 @@ def test_a_policy_says_how_far_down_it_reaches(conn, tmp_path):
     clear_cache()
     [policy] = list_policies(conn)
     assert mask_reach(get_snapshot(conn, tmp_path), policy) == {"covers": ["gold.first.tax_id", "gold.second.code"], "closed": []}
+
+
+def test_api_row_policies_admin_only_and_enforced(api):
+    body = {"schema_name": "silver", "table_name": "customers",
+            "filter_sql": "region = havn_attr('region')"}
+    assert api["editor"].post("/api/governance/row-policies", json=body).status_code == 403
+    r = api["admin"].post("/api/governance/row-policies", json=body)
+    assert r.status_code == 200, r.text
+    assert api["admin"].put("/api/users/viewer/attributes",
+                            json={"attributes": {"region": "south"}}).status_code == 200
+    assert api["viewer"].put("/api/users/viewer/attributes",
+                             json={"attributes": {"region": "north"}}).status_code == 403
+
+    rows = api["viewer"].post("/api/query", json={"sql": "SELECT * FROM silver.customers"}).json()["rows"]
+    assert [r[1] for r in rows] == ["bob"]
+    sample = api["viewer"].get("/api/tables/silver/customers/sample").json()["rows"]
+    assert [r[1] for r in sample] == ["bob"]
+    profile = api["viewer"].get("/api/tables/silver/customers/profile").json()
+    assert profile["row_count"] == 1
+    # The editor has no region attribute: no rows, and no raw export either.
+    assert api["editor"].post("/api/query", json={"sql": "SELECT * FROM silver.customers"}).json()["rows"] == []
+    assert api["editor"].get("/v1/export/duckdb").status_code == 403
+    # Internal metadata is admin-only through /api/query.
+    assert api["viewer"].post("/api/query", json={"sql": "SELECT * FROM _havn.users"}).status_code == 403

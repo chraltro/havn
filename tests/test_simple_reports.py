@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import json
 import time
 
 import pytest
 
 from havn.engine.masking import create_policy
-from havn.together import sharing
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 
 MONTH = "month:2026-11"
-KEYS_SHARED = {"look", "logo", "title", "company", "period", "summary", "locale", "later", "ore", "revised", "refresh_failed", "sections", "prepared_at", "expires_at", "kind", "starred",
-               "appendix", "author", "wrote", "samples", "newer_data"}
 
 
 @pytest.fixture(scope="module")
@@ -30,10 +26,8 @@ def team(world):  # noqa: F811
 
 @pytest.fixture
 def c(team):
-    sharing.reset_rate_limits()
     with serve(team["project"]) as client:
         yield client
-    sharing.reset_rate_limits()
 
 
 def make(c, who: dict, **body) -> str:
@@ -83,35 +77,6 @@ def test_a_new_report_starts_from_the_last_closed_month(c, team):
     assert body["period"] in [p["id"] for p in body["periods"]]
     assert body["answers"] == [{"slug": SLUG, "title": "Revenue per customer per month", "kind": "period", "split": True,
                                 "failed": False, "selected": True}]
-
-
-def test_a_draft_shows_the_figures_of_the_answer(c, team):
-    ed = h(team, "ed")
-    rid = make(c, ed, title="  November  review ")
-    body = read(c, ed, rid)
-    assert (body["title"], body["company"], body["state"]) == ("November review", "shop", "draft")
-    (s,) = body["sections"]
-    assert s["value"] == pytest.approx(1230111.78)
-    assert {ch["kind"] for ch in s["changes"]} == {"previous", "year_ago"}
-    assert s["table"]["ends"] == [10, 0] and len(s["table"]["rows"]) == s["table"]["row_count"] == 17
-    assert len(s["chart"]["points"]) == 24 and s["checks"] and s["checked_at"]
-    assert "relations" not in s
-    assert body["can"] == {"edit": True, "schedule": True, "draft": False} and body["sharing"] == {"enabled": True, "days": [7, 30, 90]}
-
-
-def test_a_report_says_which_later_months_there_are_figures_for(c, team):
-    ed = h(team, "ed")
-    newest = read(c, ed, make(c, ed))
-    assert newest["later"] is None or newest["later"]["start"] > "2026-11-30"
-    rid = make(c, ed, period="month:2026-08")
-    seen = read(c, ed, rid)
-    assert seen["later"]["start"] == "2026-09-01" and seen["later"]["end"] >= "2026-12-01"
-    assert all("later" not in s for s in seen["sections"])
-    assert seen["sections"][0]["chart"]["points"][-1][0] == "2026-08-01"
-    ready = prepare(c, ed, rid)
-    _, token = share(c, ed, rid)
-    shared = c.get(f"/api/simple/shared/{token}").json()
-    assert ready["later"] == seen["later"] and shared["later"] == seen["later"]
 
 
 def test_what_cannot_be_asked_for(c, team):
@@ -168,20 +133,93 @@ def test_prepare_freezes_what_was_seen(c, team):
     assert back["state"] == "ready" and back["sections"][0]["value"] == value
 
 
+def test_the_shared_page_allows_nothing_from_elsewhere(c, team):
+    r = c.get("/r/some-key")
+    policy = r.headers["content-security-policy"]
+    assert "default-src 'none'" in policy and "script-src 'self';" in policy and "frame-ancestors 'none'" in policy
+    assert "http" not in policy
+    assert r.headers["cache-control"] == "no-store" and r.headers["referrer-policy"] == "no-referrer"
+    assert "noindex" in r.headers["x-robots-tag"]
+    assert "shop" not in r.text
+
+
+def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
+    from havn.engine.orchestration import execute_job, find_job, resolve_execution_plan
+    from havn.engine.transform.discovery import build_dag, discover_all_models
+    from havn.server.deps import get_config, get_shared_conn
+
+    ed = h(team, "ed")
+    project = team["project"]
+    rid = make(c, ed, title="Monthly")
+    assert c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 31, "hour": 6}, headers=ed).status_code == 422
+    r = c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 10, "hour": 6}, headers=ed)
+    assert r.status_code == 200, r.text
+    made = r.json()
+    assert (made["day"], made["hour"], made["period_kind"]) == (10, 6, "month") and made["next_run_at"]
+    assert c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 1, "hour": 6}, headers=ed).status_code == 409
+    job = find_job(project, f"simple-report-{made['id']}")
+    assert job.targets[0].startswith("ingest/") and job.targets[-1] == "gold.revenue_by_customer_month"
+    assert c.get("/api/simple/home", headers=ed).json()["review"] == []
+
+    cur = get_shared_conn().cursor()
+    plan = resolve_execution_plan(job.targets, build_dag(discover_all_models(project, get_config())), project, conn=cur,
+                                  resolve=job.resolve)
+    assert plan.steps[0].type == "ingest"
+    assert execute_job(job, plan, cur, project).status == "success"
+    (card,) = c.get("/api/simple/home", headers=ed).json()["review"]
+    # The draft someone had started for the same month is the one to review.
+    assert card["id"] == rid and card["title"] == "Monthly" and card["review"] and card["refresh_failed"] is False
+    assert c.get("/api/simple/home", headers=h(team, "vi")).json()["review"] == []
+    draft = read(c, ed, card["id"])
+    assert draft["schedule"]["id"] == made["id"] and draft["state"] == "draft"
+    prepare(c, ed, card["id"])
+    assert c.get("/api/simple/home", headers=ed).json()["review"] == []
+
+    assert [s["id"] for s in c.get("/api/simple/reports", headers=ed).json()["schedules"]] == [made["id"]]
+    assert c.delete(f"/api/simple/report-schedules/{made['id']}", headers=ed).status_code == 200
+    assert find_job(project, f"simple-report-{made['id']}") is None
+    assert read(c, ed, card["id"])["state"] == "ready"
+
+
+def test_a_draft_shows_the_figures_of_the_answer(c, team):
+    ed = h(team, "ed")
+    rid = make(c, ed, title="  November  review ")
+    body = read(c, ed, rid)
+    assert (body["title"], body["company"], body["state"]) == ("November review", "shop", "draft")
+    (s,) = body["sections"]
+    assert s["value"] == pytest.approx(1230111.78)
+    assert {ch["kind"] for ch in s["changes"]} == {"previous", "year_ago"}
+    assert s["table"]["ends"] == [10, 0] and len(s["table"]["rows"]) == s["table"]["row_count"] == 17
+    assert len(s["chart"]["points"]) == 24 and s["checks"] and s["checked_at"]
+    assert "relations" not in s
+    assert body["can"] == {"edit": True, "schedule": True, "draft": False}
+
+
+def test_a_report_says_which_later_months_there_are_figures_for(c, team):
+    ed = h(team, "ed")
+    newest = read(c, ed, make(c, ed))
+    assert newest["later"] is None or newest["later"]["start"] > "2026-11-30"
+    rid = make(c, ed, period="month:2026-08")
+    seen = read(c, ed, rid)
+    assert seen["later"]["start"] == "2026-09-01" and seen["later"]["end"] >= "2026-12-01"
+    assert all("later" not in s for s in seen["sections"])
+    assert seen["sections"][0]["chart"]["points"][-1][0] == "2026-08-01"
+    ready = prepare(c, ed, rid)
+    assert ready["later"] == seen["later"]
+
+
 def test_a_reader_opens_prepared_reports_and_changes_nothing(c, team):
     ed, vi = h(team, "ed"), h(team, "vi")
     rid = make(c, ed)
     assert c.get(f"/api/simple/reports/{rid}", headers=vi).status_code == 404
     assert rid not in [r["id"] for r in c.get("/api/simple/reports", headers=vi).json()["reports"]]
     prepare(c, ed, rid)
-    share(c, ed, rid)
     body = read(c, vi, rid)
     assert body["can"] == {"edit": False, "schedule": False, "draft": False} and body["links"] == [] and body["digest"] is None
     assert rid in [r["id"] for r in c.get("/api/simple/reports", headers=vi).json()["reports"]]
     refused = [
         ("GET", "/new", None), ("POST", "", {"period": MONTH, "answers": [SLUG]}), ("PATCH", f"/{rid}", {"summary": "x"}),
         ("POST", f"/{rid}/prepare", {"digest": "x"}), ("POST", f"/{rid}/reopen", None), ("POST", f"/{rid}/restore", None),
-        ("POST", f"/{rid}/links", {"days": 7}), ("DELETE", f"/{rid}/links/x", None),
         ("POST", f"/{rid}/schedule", {"day": 1, "hour": 6}), ("DELETE", f"/{rid}", None),
     ]
     for method, path, body in refused:
@@ -190,56 +228,6 @@ def test_a_reader_opens_prepared_reports_and_changes_nothing(c, team):
     assert c.delete("/api/simple/report-schedules/x", headers=vi).status_code == 403
     assert c.get("/api/simple/reports").status_code == 401
     assert c.get(f"/api/simple/reports/{rid}").status_code == 401
-
-
-def test_a_link_shows_the_frozen_report_without_a_login(c, team):
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 30}, headers=ed).status_code == 409
-    ready = prepare(c, ed, rid)
-    assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 365}, headers=ed).status_code == 400
-    link, key = share(c, ed, rid)
-    r = c.get(f"/api/simple/shared/{key}")
-    assert r.status_code == 200, r.text
-    assert set(r.json()) == KEYS_SHARED
-    (shown,), (own,) = r.json()["sections"], ready["sections"]
-    # The names were turned off for the model, and are masked outside the simple view.
-    changed = ("table", "picture", "look", "numbers")
-    # Whoever has the link has no login to read the rows behind a number with.
-    assert own.pop("drill") and "drill" not in shown
-    assert {k: v for k, v in shown.items() if k not in changed} == {k: v for k, v in own.items() if k not in changed}
-    names = [row[0] for row in own["table"]["rows"]]
-    assert names[0] in json.dumps(own["picture"], ensure_ascii=False), "the chart has the names too"
-    assert not [n for n in names if n in r.text]
-    assert [c["name"] for c in shown["table"]["columns"] if c.get("hidden")] == ["customer_name"]
-    assert [[v for v in row if v != "***"] for row in shown["table"]["rows"]] == [row[1:] for row in own["table"]["rows"]]
-    assert r.headers["cache-control"] == "no-store" and "noindex" in r.headers["x-robots-tag"]
-    for secret in (rid, '"ed"', "gold.", "prepared_by", link["id"]):
-        assert secret not in r.text, secret
-    links = read(c, ed, rid)["links"]
-    assert [(x["status"], x["view_count"], x["token_hint"]) for x in links] == [("active", 1, key[-4:])]
-    assert key not in json.dumps(links)
-
-
-def test_an_ordinary_mask_does_not_lift_the_one_for_links(c, team):
-    """The person who prepares the report is exempt from it, and froze the names in the figures."""
-    from havn.server.deps import get_shared_conn
-
-    ed = h(team, "ed")
-    cur = get_shared_conn().cursor()
-    before = make(c, ed)
-    names = [row[0] for row in prepare(c, ed, before)["sections"][0]["table"]["rows"]]
-    create_policy(cur, schema_name="bronze", table_name="acc_customer", column_name="customer_name", method="redact",
-                  exempted_roles=["admin", "editor"])
-    try:
-        after = make(c, ed)
-        assert prepare(c, ed, after)["sections"][0]["table"]["rows"][0][0] == names[0]
-        for rid in (before, after):
-            _, key = share(c, ed, rid)
-            text = c.get(f"/api/simple/shared/{key}").text
-            assert not [n for n in names if n in text] and "***" in text
-    finally:
-        cur.execute("DELETE FROM _havn.masking_policies WHERE table_name = 'acc_customer' AND origin <> 'simple_view'")
 
 
 def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
@@ -289,17 +277,6 @@ def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
     ready = prepare(c, ed, rid)
     assert ready["summary"] == saved["summary"] and ready["sections"][0]["comment"] == ""
     assert SLUG + " nb" not in json.dumps(ready) and "named" not in ready["sections"][0]
-    _, key = share(c, ed, rid)
-    # The name is masked in the figures. What a person wrote stands, and whoever sends it is told beforehand.
-    assert c.get(f"/api/simple/shared/{key}").json()["summary"] == saved["summary"]
-    before = c.get(f"/api/simple/share/report/{rid}", headers=ed).json()
-    assert before["written"] == [{"text": saved["summary"], "names": [top]}] and top in before["hidden"]
-    assert top not in json.dumps(before["copy"]["sections"], ensure_ascii=False)
-    # A link made before there was a choice goes on masking the words too.
-    cur = get_shared_conn().cursor()
-    cur.execute("UPDATE _havn.meeting_report_links SET names = NULL")
-    assert c.get(f"/api/simple/shared/{key}").json()["summary"] == "*** var størst."
-
     cur = get_shared_conn().cursor()
     create_policy(cur, schema_name="gold", table_name="revenue_by_customer_month", column_name="revenue", method="redact",
                   exempted_roles=["admin", "editor"])
@@ -310,93 +287,8 @@ def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
         cur.execute("DELETE FROM _havn.masking_policies WHERE column_name = 'revenue'")
 
 
-def test_a_link_runs_no_query_on_the_data(c, team):
-    from havn.server.deps import get_shared_conn
-
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    prepare(c, ed, rid)
-    _, key = share(c, ed, rid)
-    cur = get_shared_conn().cursor()
-    cur.execute("ALTER TABLE gold.revenue_by_customer_month RENAME TO away")
-    try:
-        assert c.get(f"/api/simple/shared/{key}").json()["sections"][0]["value"] == pytest.approx(1230111.78)
-    finally:
-        cur.execute("ALTER TABLE gold.away RENAME TO revenue_by_customer_month")
-
-
-def test_links_expire_and_are_revoked(c, team):
-    from havn.server.deps import get_shared_conn
-
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    prepare(c, ed, rid)
-    link, key = share(c, ed, rid, 7)
-    _, other = share(c, ed, rid, 90)
-    assert c.delete(f"/api/simple/reports/m0/links/{link['id']}", headers=ed).status_code == 404
-    r = c.delete(f"/api/simple/reports/{rid}/links/{link['id']}", headers=ed)
-    assert r.json()["link"]["status"] == "revoked"
-    gone = c.get(f"/api/simple/shared/{key}")
-    title = c.get(f"/api/simple/shared/{other}").json()["title"]
-    assert gone.status_code == 410 and title not in gone.text and gone.headers["cache-control"] == "no-store"
-    assert c.get(f"/api/simple/shared/{other}").status_code == 200
-    get_shared_conn().cursor().execute(
-        "UPDATE _havn.meeting_report_links SET expires_at = ? WHERE token_hint = ?",
-        [dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(seconds=1), other[-4:]])
-    assert c.get(f"/api/simple/shared/{other}").status_code == 410
-    missing = c.get("/api/simple/shared/nope")
-    assert missing.status_code == 404 and "shop" not in missing.text
-
-    _, key = share(c, ed, rid)
-    assert c.delete(f"/api/simple/reports/{rid}", headers=ed).status_code == 200
-    assert c.get(f"/api/simple/shared/{key}").status_code == 404
-
-
-def test_an_open_link_keeps_the_prepared_version_while_the_report_is_changed(c, team):
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    c.patch(f"/api/simple/reports/{rid}", json={"summary": "first"}, headers=ed)
-    prepare(c, ed, rid)
-    _, key = share(c, ed, rid)
-    c.post(f"/api/simple/reports/{rid}/reopen", headers=ed)
-    c.patch(f"/api/simple/reports/{rid}", json={"summary": "second"}, headers=ed)
-    assert c.get(f"/api/simple/shared/{key}").json()["summary"] == "first"
-    prepare(c, ed, rid)
-    assert c.get(f"/api/simple/shared/{key}").json()["summary"] == "second"
-
-
-def test_links_are_rate_limited(c, team, monkeypatch):
-    monkeypatch.setattr(sharing, "_RATE_MAX", 3)
-    codes = [c.get(f"/api/simple/shared/nope{i}").status_code for i in range(5)]
-    assert codes == [404, 404, 404, 429, 429]
-
-
-def test_links_follow_the_project_settings(c, team):
-    from havn.server.deps import clear_config_cache
-
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    prepare(c, ed, rid)
-    _, key = share(c, ed, rid)
-    path = team["project"] / "project.yml"
-    was = path.read_text()
-    try:
-        path.write_text(was + "sharing:\n  max_public_link_days: 14\n")
-        clear_config_cache()
-        assert read(c, ed, rid)["sharing"] == {"enabled": True, "days": [7]}
-        assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 30}, headers=ed).status_code == 400
-        path.write_text(was + "sharing:\n  public_links: false\n")
-        clear_config_cache()
-        assert read(c, ed, rid)["sharing"]["enabled"] is False
-        assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 7}, headers=ed).status_code == 403
-        assert c.get(f"/api/simple/shared/{key}").status_code == 403
-    finally:
-        path.write_text(was)
-        clear_config_cache()
-
-
 def test_someone_a_policy_limits(c, team):
-    """They do not read past the policy in a report someone else prepared, and cannot share it."""
+    """They do not read past the policy in a report someone else prepared."""
     from havn.engine.row_policies import create_row_policy, delete_row_policy
     from havn.server.deps import get_shared_conn
 
@@ -417,80 +309,10 @@ def test_someone_a_policy_limits(c, team):
         (s,) = read(c, vi, rid)["sections"]
         assert s["problem"] == "withheld" and "value" not in s and s["comment"] == ""
         delete_row_policy(cur, nothing["id"])
-        assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 7}, headers=ed).status_code == 403
         assert read(c, admin, rid)["sections"][0]["value"] == pytest.approx(1230111.78)
-        # Prepared by someone who is limited: it says so, on the shared page too.
+        # Prepared by someone who is limited: it says so.
         own = make(c, ed)
         (s,) = prepare(c, ed, own)["sections"]
         assert s["limited"] is True and s["value"] < 1230111
-        _, key = share(c, ed, own)
-        assert c.get(f"/api/simple/shared/{key}").json()["sections"][0]["limited"] is True
     finally:
         delete_row_policy(cur, policy["id"])
-
-
-def test_simple_only_users_open_links_and_nothing_more(c, team):
-    admin, kari = h(team, "admin"), h(team, "kari")
-    rid = make(c, kari)
-    prepare(c, kari, rid)
-    _, key = share(c, kari, rid)
-    assert c.get(f"/api/simple/shared/{key}", headers=kari).status_code == 200
-
-    did = c.post("/api/dashboards", json={"name": "Board"}, headers=admin).json()["id"]
-    public = c.post(f"/api/dashboards/{did}/shares", json={"mode": "public", "view_as_role": "viewer"}, headers=admin).json()
-    signed = c.post(f"/api/dashboards/{did}/shares", json={"mode": "signed_in"}, headers=admin).json()
-    token, sid = public["token"], signed.get("id") or signed["share"]["id"]
-    assert c.get(f"/api/published/{token}", headers=kari).status_code == 200
-    assert c.get(f"/api/published/{sid}", headers=admin).status_code == 200
-    r = c.get(f"/api/published/{sid}", headers=kari)
-    assert r.status_code == 403 and "simple view" in r.json()["detail"]
-    for path in ("/api/dashboards", f"/api/dashboards/{did}", "/api/publishedx", "/api/published"):
-        assert c.get(path, headers=kari).status_code == 403, path
-
-
-def test_the_shared_page_allows_nothing_from_elsewhere(c, team):
-    r = c.get("/r/some-key")
-    policy = r.headers["content-security-policy"]
-    assert "default-src 'none'" in policy and "script-src 'self';" in policy and "frame-ancestors 'none'" in policy
-    assert "http" not in policy
-    assert r.headers["cache-control"] == "no-store" and r.headers["referrer-policy"] == "no-referrer"
-    assert "noindex" in r.headers["x-robots-tag"]
-    assert "shop" not in r.text
-
-
-def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
-    from havn.engine.orchestration import execute_job, find_job, resolve_execution_plan
-    from havn.engine.transform.discovery import build_dag, discover_all_models
-    from havn.server.deps import get_config, get_shared_conn
-
-    ed = h(team, "ed")
-    project = team["project"]
-    rid = make(c, ed, title="Monthly")
-    assert c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 31, "hour": 6}, headers=ed).status_code == 422
-    r = c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 10, "hour": 6}, headers=ed)
-    assert r.status_code == 200, r.text
-    made = r.json()
-    assert (made["day"], made["hour"], made["period_kind"]) == (10, 6, "month") and made["next_run_at"]
-    assert c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 1, "hour": 6}, headers=ed).status_code == 409
-    job = find_job(project, f"simple-report-{made['id']}")
-    assert job.targets[0].startswith("ingest/") and job.targets[-1] == "gold.revenue_by_customer_month"
-    assert c.get("/api/simple/home", headers=ed).json()["review"] == []
-
-    cur = get_shared_conn().cursor()
-    plan = resolve_execution_plan(job.targets, build_dag(discover_all_models(project, get_config())), project, conn=cur,
-                                  resolve=job.resolve)
-    assert plan.steps[0].type == "ingest"
-    assert execute_job(job, plan, cur, project).status == "success"
-    (card,) = c.get("/api/simple/home", headers=ed).json()["review"]
-    # The draft someone had started for the same month is the one to review.
-    assert card["id"] == rid and card["title"] == "Monthly" and card["review"] and card["refresh_failed"] is False
-    assert c.get("/api/simple/home", headers=h(team, "vi")).json()["review"] == []
-    draft = read(c, ed, card["id"])
-    assert draft["schedule"]["id"] == made["id"] and draft["state"] == "draft"
-    prepare(c, ed, card["id"])
-    assert c.get("/api/simple/home", headers=ed).json()["review"] == []
-
-    assert [s["id"] for s in c.get("/api/simple/reports", headers=ed).json()["schedules"]] == [made["id"]]
-    assert c.delete(f"/api/simple/report-schedules/{made['id']}", headers=ed).status_code == 200
-    assert find_job(project, f"simple-report-{made['id']}") is None
-    assert read(c, ed, card["id"])["state"] == "ready"

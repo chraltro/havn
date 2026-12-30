@@ -414,13 +414,7 @@ def get_write_queue() -> WriteQueue:
             backend = get_backend()
             project_dir = get_project_dir()
             if _write_queue is None:
-                queue = WriteQueue(backend)
-                try:
-                    people.only_yours(queue.conn)
-                except people.NotForOnePerson:
-                    queue.close()
-                    raise
-                _write_queue = queue
+                _write_queue = WriteQueue(backend)
                 ensure_meta_table(_write_queue.conn)
                 # Register user-defined macros from macros/ directory
                 try:

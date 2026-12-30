@@ -67,7 +67,7 @@ def test_export_duckdb_requires_execute_permission(tmp_path, monkeypatch):
     reset_resource_manager()
 
     from havn.engine.write_queue import cursor_for
-    from havn.together.auth import authenticate, create_user
+    from tests.people import authenticate, create_user
 
     cur = cursor_for(get_shared_conn())
     try:

@@ -25,6 +25,10 @@ frontend/dist/
 /.mcp.json
 /.github/copilot-instructions.md
 
+# Pages and tests of a package that adds to havn (havn.parts)
+/frontend/src/together/
+/tests/together/
+
 # Internal working files (not distributed)
 docs/internal/
 test_screenshots/

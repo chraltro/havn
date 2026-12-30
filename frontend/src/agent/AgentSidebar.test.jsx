@@ -37,6 +37,9 @@ class MockWebSocket {
   }
 }
 
+const keepReview = vi.hoisted(() => vi.fn(() => Promise.resolve([{ id: "c1" }])));
+vi.mock("../parts", () => ({ together: { keepReview } }));
+
 // Mock fetch for /api/agents
 const mockAgents = [
   { id: "claude", name: "Claude Code", available: true },
@@ -162,11 +165,9 @@ describe("AgentSidebar", () => {
     expect(screen.queryByRole("button", { name: /Post as comments/ })).toBeNull();
     act(() => ws._receive({ type: "done" }));
 
-    global.fetch.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([{ id: "c1" }]) });
     fireEvent.click(screen.getByRole("button", { name: "Post as comments on the pull request" }));
     expect(await screen.findByText("Posted on the pull request, 1 comment")).toBeInTheDocument();
-    const call = global.fetch.mock.calls.find(([url]) => url.endsWith("/prs/pr-1/ai-review"));
-    expect(JSON.parse(call[1].body)).toEqual({ text: "a.sql:1: No name", author: "Claude Code" });
+    expect(keepReview).toHaveBeenCalledWith("pr-1", "a.sql:1: No name", "Claude Code");
     expect(screen.queryByRole("button", { name: /Post as comments/ })).toBeNull();
   });
 

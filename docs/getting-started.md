@@ -31,22 +31,12 @@ cd frontend && npm install && npm run build
 ### Docker
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
-  serve --host 0.0.0.0 --auth
+docker run --network host -v "$(pwd)":/project ghcr.io/chraltro/havn
 ```
 
-Open http://localhost:3000 and create the first account. If others can reach
-the port, set `HAVN_SETUP_CODE` first, so that nobody creates it before you: see
-[Servers others can reach](auth.md#servers-others-can-reach).
-
-The image runs `havn serve --host 0.0.0.0` when you give no command. That has
-no sign-in: everyone who can reach the port is an admin and can run scripts.
-Two environment variables turn sign-in and the scheduler on without a command:
-
-```bash
-docker run -e HAVN_AUTH=1 -e HAVN_SCHEDULE=1 \
-  -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
-```
+Open http://localhost:3000. havn answers on the computer it runs on and nowhere else, so
+the container shares that computer's network. Docker Desktop on Mac and Windows has this
+under **Settings > Resources > Network > Enable host networking**.
 
 ## Create a New Project
 
@@ -164,14 +154,6 @@ havn serve
 
 This starts the web server on `http://localhost:3000`.
 
-### With Authentication
-
-```bash
-havn serve --auth
-```
-
-On first launch with `--auth`, the web UI asks you to create an admin user. See [Auth](auth.md) for details.
-
 ## A Tour of the Web UI
 
 Five sections sit in the rail down the left edge (a bottom bar on a phone), with Agent and Settings below them. `Alt+1` to `Alt+6` jump between them. The search box in the top bar (`Ctrl+K`, or `Cmd+K` on a Mac) finds any model, table, file or command. The pill beside it shows the active [environment](environments.md) and turns red for production.
@@ -209,12 +191,12 @@ Home shows whether your data is OK, and where to click if it is not:
 
 ### Ship
 
-Ship is where a change is reviewed before it is merged. It shows the models a branch changes and everything downstream of them, and can build the branch in a separate copy of the warehouse to compare the data. After the merge, **Deploy** builds the base branch in an environment. See [Pull Requests](pull-requests.md) and [Environments](environments.md#deploying-to-an-environment).
+Ship shows what the branch that is checked out does to the data: the models it changes and everything downstream of them. **Deploy** builds the base branch in an environment. See [Branches](branches.md) and [Environments](environments.md#deploying-to-an-environment).
 
 ### Settings
 
-- **Settings**: theme and fonts, scheduler, secrets, users, alerts, lint rules, and memory and threads for DuckDB.
-- **Masking** and **Governance**: who sees what. See [Masking](masking.md) and [Governance](governance.md).
+- **Settings**: theme and fonts, scheduler, secrets, alerts, lint rules, and memory and threads for DuckDB.
+- **Masking**: which columns are hidden, and how. See [Masking](masking.md) and [Governance](governance.md).
 - **Wiki**: this documentation. **Docs**: documentation generated from your own models.
 
 ## Editing SQL

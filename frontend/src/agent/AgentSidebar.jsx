@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { api } from "../api";
+import { together } from "../parts";
 import { AGENTS, timestamp, MODE_NEXT } from "./agents";
 import { reviewToKeep } from "./reviewToKeep";
 import { st } from "./styles";
@@ -100,7 +100,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
 
   const keepReview = async ({ prId, text }) => {
     const name = AGENTS.find((a) => a.id === selectedAgent)?.name || selectedAgent;
-    const kept = await api.keepAiReview(prId, text, name);
+    const kept = await together.keepReview(prId, text, name);
     updateAgent(selectedAgent, (s) => ({
       ...s,
       messages: [

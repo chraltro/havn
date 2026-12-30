@@ -125,27 +125,6 @@ def test_what_the_company_looks_like_is_for_an_administrator(c, world):  # noqa:
     assert wrong.status_code == 400 and "farge" in wrong.json()["detail"].lower()
 
 
-def test_every_dashboard_stands_on_it_in_both_views_and_in_a_link(c, world):  # noqa: F811
-    admin = h(world, "admin")
-    made = c.post("/api/simple/dashboards", json={"title": "Sales"}, headers=admin).json()["id"]
-    assert c.post(f"/api/simple/dashboards/{made}/tiles", json={"answer": SLUG}, headers=admin).status_code == 200
-    at = [f"/api/simple/dashboards/{made}", f"/api/dashboards/{made}"]
-    assert not any((c.get(a, headers=admin).json().get("theme") or {}).get("base") for a in at)
-    c.put("/api/simple/looks", json={"look": BRAND, "company": True}, headers=admin)
-    for a in at:
-        assert c.get(a, headers=admin).json()["theme"]["base"]["colors"][0] == "#12355b"
-    key = c.post(f"/api/simple/share/dashboard/{made}", json={}, headers=admin).json()["path"][3:]
-    assert c.get(f"/api/simple/shared/{key}").json()["theme"]["base"]["name"] == "Nordlys"
-    key = c.post(f"/api/simple/share/answer/{SLUG}", json={}, headers=admin).json()["path"][3:]
-    assert c.get(f"/api/simple/shared/{key}").json()["look"]["name"] == "Nordlys"
-    # Colours of its own, and then none of the company's.
-    for theme, first in (({"colors": ["#ff0000"]}, "#ff0000"), ({"look": "none"}, None)):
-        r = c.patch(f"/api/simple/dashboards/{made}", json={"theme": theme}, headers=admin)
-        assert r.status_code == 200, r.text
-        shown = [(c.get(a, headers=admin).json()["theme"].get("base") or {}).get("colors", [None])[0] for a in at]
-        assert shown == [first, first]
-
-
 def test_a_tile_writes_its_amounts_that_way_until_it_is_told_otherwise(c, world):  # noqa: F811
     admin = h(world, "admin")
     made = c.post("/api/simple/dashboards", json={"title": "Sales"}, headers=admin).json()["id"]
@@ -163,3 +142,20 @@ def test_a_tile_writes_its_amounts_that_way_until_it_is_told_otherwise(c, world)
     assert r.status_code == 200, r.text
     own = tile()
     assert own["look"]["amounts"] == "whole" and own["chosen"]["amounts"] == "whole" and own["usual_amounts"] == "thousand"
+
+
+def test_every_dashboard_stands_on_it_in_both_views(c, world):  # noqa: F811
+    admin = h(world, "admin")
+    made = c.post("/api/simple/dashboards", json={"title": "Sales"}, headers=admin).json()["id"]
+    assert c.post(f"/api/simple/dashboards/{made}/tiles", json={"answer": SLUG}, headers=admin).status_code == 200
+    at = [f"/api/simple/dashboards/{made}", f"/api/dashboards/{made}"]
+    assert not any((c.get(a, headers=admin).json().get("theme") or {}).get("base") for a in at)
+    c.put("/api/simple/looks", json={"look": BRAND, "company": True}, headers=admin)
+    for a in at:
+        assert c.get(a, headers=admin).json()["theme"]["base"]["colors"][0] == "#12355b"
+    # Colours of its own, and then none of the company's.
+    for theme, first in (({"colors": ["#ff0000"]}, "#ff0000"), ({"look": "none"}, None)):
+        r = c.patch(f"/api/simple/dashboards/{made}", json={"theme": theme}, headers=admin)
+        assert r.status_code == 200, r.text
+        shown = [(c.get(a, headers=admin).json()["theme"].get("base") or {}).get("colors", [None])[0] for a in at]
+        assert shown == [first, first]

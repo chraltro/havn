@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Waiting from "./Waiting";
 import { api } from './api';
 import { useAuth } from './AuthContext';
+import { together } from './parts';
 import { schemaCompare } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
 import WideTable from './WideTable';
@@ -401,7 +402,7 @@ export default function MaskingPanel({ showConfirm }) {
   const [exempt, setExempt] = useState({ roles: ['admin'], people: [] });
   const [users, setUsers] = useState([]);
   useEffect(() => {
-    if (authEnabled && canManage) api.listUsers?.().then(found => setUsers(found || [])).catch(() => {});
+    if (authEnabled && canManage) together.listUsers?.().then(found => setUsers(found || [])).catch(() => {});
   }, [authEnabled, canManage]);
   const saveExempt = async () => {
     setSaving(true);

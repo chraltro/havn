@@ -27,6 +27,9 @@ tests/            pytest test suite
 
 The [documentation](docs/index.md) covers each part in detail.
 
+havn is for one person. A package that adds to it, such as one that brings accounts, is found by `src/havn/parts.py`
+and is never imported by name. The tests that need somebody else to ask take them from `tests/people.py`.
+
 ## Making Changes
 
 ### Backend (Python)

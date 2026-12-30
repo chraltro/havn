@@ -9,7 +9,7 @@ from havn.engine.database import ensure_meta_table
 from havn.engine.importer import import_file
 from havn.engine.masking import delete_policy, load_policies
 from havn.engine.runner import run_script
-from havn.together.auth import create_user
+from tests.people import create_user
 
 STAFF = "name,email,annual_salary,shop\nOla Hansen,ola@x.no,612000,Moss\nKari Lie,kari@x.no,580000,Oslo\n"
 

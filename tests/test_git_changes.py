@@ -3,12 +3,10 @@
 import subprocess
 from pathlib import Path
 
-import duckdb
 import pytest
 
 from havn.engine import git
 from havn.engine.git_changes import commit_changes, file_change, read_changes, undo_commit
-from havn.together.pr import create_pr, get_pr, keep_review, merge_pr, pr_changed_lines, undo_merge
 
 
 def _git(where: Path, *args: str) -> str:
@@ -117,58 +115,6 @@ def test_nothing_is_changed_when_a_commit_cannot_be_taken_back(project):
     assert (project / "project.yml").read_text() == "name: other\n" and (project / "scratch.txt").exists()
     git.git_stage(project, ["project.yml"])
     assert "staged" in undo_commit(project, before)["error"]
-
-
-def _merged(project):
-    git.git_create_branch(project, "feature")
-    _commit(project, "gold.sql", "SELECT 1\n", "Add gold")
-    (project / ".havn/prs").mkdir(parents=True)
-    _commit(project, ".havn/prs/other.json", "{}", "The record of another change")
-    pr = create_pr(project, "Gold", "", "master", "feature", "kari", require_approval=False)
-    assert git.git_checkout_branch(project, "master")["success"]
-    result = merge_pr(project, pr.id, "ola", duckdb.connect(), author="Ola Nord")
-    assert result["success"], result
-    return pr.id
-
-
-def test_a_merge_is_signed_and_can_be_undone(project):
-    pr_id = _merged(project)
-    assert git.git_log(project, 1)[0]["author"] == "Ola Nord", "the merge had the server's name"
-    assert [f["path"] for f in pr_changed_lines(project, get_pr(project, pr_id)) if ".havn" not in f["path"]] == ["gold.sql"]
-
-    done = undo_merge(project, pr_id, "kari", author="Kari Holm")
-    assert done["success"], done
-    assert not (project / "gold.sql").exists()
-    assert (project / ".havn/prs/other.json").exists(), "a record says what was done, and is no part of it"
-    pr = get_pr(project, pr_id)
-    assert (pr.status, pr.undone_by, pr.undo_commit) == ("merged", "kari", done["commit"]), "the record of it stays"
-    assert git.current_branch(project) == "master"
-    assert "already" in undo_merge(project, pr_id, "kari")["error"]
-
-
-def test_an_open_change_has_nothing_to_undo_and_edits_stand_in_the_way(project):
-    pr_id = _merged(project)
-    (project / "project.yml").write_text("name: other\n")
-    assert "not committed" in undo_merge(project, pr_id, "kari")["error"]
-    assert (project / "gold.sql").exists()
-    git.git_create_branch(project, "next", checkout=False)
-    other = create_pr(project, "Next", "", "master", "next", "kari")
-    assert "not merged" in undo_merge(project, other.id, "ola")["error"]
-
-
-def test_a_review_by_a_model_is_kept_at_the_lines_it_is_about(project):
-    git.git_create_branch(project, "feature")
-    _commit(project, "gold.sql", "SELECT 1\n", "Add gold")
-    pr = create_pr(project, "Gold", "", "master", "feature", "kari")
-    kept = keep_review(project, pr.id, "Claude via kari", (
-        "Good work, with two remarks.\n\n"
-        "- **`gold.sql:1`**: SELECT 1 has no name.\n  Give it one.\n"
-        "2. gold.sql:3: Add an assertion.\n"
-        "## Elsewhere\nother.sql:9: not in the change"))
-    assert [(c.file, c.line) for c in kept] == [(None, None), ("gold.sql", 1), ("gold.sql", 3)]
-    assert kept[1].body == "SELECT 1 has no name.\n  Give it one." and kept[1].commit
-    assert "not in the change" in kept[0].body
-    assert all(c.comment_type == "ai_review" for c in get_pr(project, pr.id).comments)
 
 
 def test_the_branch_suggested_is_one_that_exists(project):

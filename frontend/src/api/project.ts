@@ -1,5 +1,5 @@
 import { request } from "./request";
-import type { BackupEntry, NightlyBackup, WentBack } from "./types/files";
+import type { BackupEntry, WentBack } from "./types/files";
 import type { RunningItem } from "./types/runs";
 
 export const project = {
@@ -16,9 +16,6 @@ export const project = {
   putBack: (path: string) =>
     request<{ taken: string | null; kept: BackupEntry | null; alerted: string[] }>("/backup/restore", { method: "POST", body: JSON.stringify({ backup_path: path }) }),
   getWentBack: () => request<WentBack>("/backup/restored"),
-  getNightlyBackup: () => request<NightlyBackup>("/backup/nightly"),
-  setNightlyBackup: (body: { nightly: boolean; at: string; keep: number }) =>
-    request<NightlyBackup>("/backup/nightly", { method: "PUT", body: JSON.stringify(body) }),
   clearSampleProject: () => request("/project/clear-sample", { method: "POST" }),
 
   // DuckDB limits in project.yml. "" / 0 clear a setting; null leaves it as is.

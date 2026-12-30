@@ -1,5 +1,5 @@
 import { viewAs } from "../viewAs";
-import type { AuthStatus, LoginResult, UserInfo } from "./types/people";
+import type { AuthStatus, UserInfo } from "./types/people";
 
 const BASE = "/api";
 
@@ -447,16 +447,6 @@ export const signIn = {
     session = "none";
   },
   getAuthStatus: () => request<AuthStatus>("/auth/status"),
-  login: (username: string, password: string) =>
-    request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
-  setup: (username: string, password: string, display_name?: string, setup_code?: string) =>
-    request<LoginResult>("/auth/setup", {
-      method: "POST",
-      body: JSON.stringify({ username, password, display_name, setup_code }),
-    }),
-  /** With a link from an administrator. Without a password it only says who the link is for. */
-  newPassword: (key: string, password?: string) =>
-    request<{ username: string; token?: string }>("/auth/new-password", { method: "POST", body: JSON.stringify({ key, password }) }),
   getMe: () => request<UserInfo>("/auth/me"),
 };
 

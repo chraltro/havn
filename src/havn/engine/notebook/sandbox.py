@@ -31,6 +31,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from havn import parts
 from havn.engine import script_waits
 
 logger = logging.getLogger("havn.notebook.sandbox")
@@ -44,11 +45,11 @@ class SandboxViolation(Exception):
     """Raised when code violates sandbox restrictions."""
 
 
-# Only block imports of havn's own server internals — users can import
-# anything else (os, subprocess, requests, etc. are all fine).
+# Only block imports of havn's own server internals, and of what is added to
+# havn (havn.parts). Users can import anything else (os, subprocess, requests,
+# etc. are all fine).
 _FORBIDDEN_MODULES = frozenset({
     "havn.server",
-    "havn.together",
     "havn.engine.secrets",
 })
 
@@ -89,14 +90,13 @@ def _check_imports(node: ast.AST) -> None:
 
 def _reject_module(name: str, lineno: int) -> None:
     """Check if a module name (or any prefix of it) is forbidden."""
-    parts = name.split(".")
-    for i in range(len(parts), 0, -1):
-        prefix = ".".join(parts[:i])
-        if prefix in _FORBIDDEN_MODULES:
-            raise SandboxViolation(
-                f"Line {lineno}: import of '{name}' is not allowed in notebooks. "
-                f"Access to havn server internals is restricted."
-            )
+    steps = name.split(".")
+    inside = {".".join(steps[:i]) for i in range(1, len(steps) + 1)}
+    if inside & _FORBIDDEN_MODULES or name.startswith(parts.PREFIX):
+        raise SandboxViolation(
+            f"Line {lineno}: import of '{name}' is not allowed in notebooks. "
+            f"Access to havn server internals is restricted."
+        )
 
 
 def _check_dunder_access(node: ast.AST) -> None:

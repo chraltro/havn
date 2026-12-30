@@ -8,7 +8,13 @@ import duckdb
 import pytest
 
 from havn.engine.dashboards import placed, totals
-from havn.engine.dashboards.queries import build_widget_sql, months_with_rows, period_column, run_widget_query, widget_table_refs
+from havn.engine.dashboards.queries import (
+    build_widget_sql,
+    months_with_rows,
+    period_column,
+    run_widget_query,
+    widget_table_refs,
+)
 from havn.engine.governed_query import QueryIdentity
 
 ADMIN = QueryIdentity(username="", role="admin", source="test")

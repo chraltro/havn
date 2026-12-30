@@ -13,6 +13,7 @@ import yaml
 
 from havn.engine.wizard import library
 
+
 @pytest.fixture(autouse=True)
 def _end_month(monkeypatch):
     monkeypatch.setenv("HAVN_DEMO_END_MONTH", "2026-11")

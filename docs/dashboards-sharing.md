@@ -1,19 +1,11 @@
-# Published dashboards and scheduled reports
+# Dashboards and scheduled reports
 
-A dashboard can be read by people who never open the editor: as a read-only
-page behind a link, inside another site, or delivered to their inbox or Slack
-channel on a schedule.
-
-Everything a viewer sees runs through the same governed read path as
-`/api/query`: read-only SQL validation, column masking for the identity the
-query runs as, the per-role query timeout and post-query masking. Viewers
-never send SQL. They see the results of the dashboard's saved widget
-queries, filtered by the dashboard's declared filters.
+How a dashboard is put together in the engineer view, and how it is sent to
+somebody's inbox or Slack channel on a schedule.
 
 ## Charts
 
-The dashboard editor, published and embedded pages, the query page, **Ask**
-and the simple view draw charts with one library, `frontend/src/charts`. A
+The dashboard editor, the query page, **Ask** and the simple view draw charts with one library, `frontend/src/charts`. A
 saved chart looks the same in all of them.
 
 * A new widget gets the form that suits its result: a line for dates, columns
@@ -53,7 +45,7 @@ over each bar.
 
 **A column of a table** has its name, side, width and a bar behind its numbers under
 "Format of the columns". The table as a whole can have a colour for its heading and
-for every other row. The simple view, paper and links draw the same.
+for every other row. The simple view and paper draw the same.
 
 **Press a name in the legend** to hide it or show it again. Press it twice to see it
 alone. It is for the one who looks and is not saved.
@@ -96,8 +88,8 @@ a slider for dates and numbers. It has the colours of the dashboard, and the sim
 view and published pages show the same one.
 
 **Starts with** is what the dashboard opens with: a value, or for dates a period that
-moves with the days, such as "This year". A reader can change it or choose everything,
-and a link keeps what they chose. Reports, links and printed pages say what is chosen.
+moves with the days, such as "This year". Whoever looks can change it or choose everything.
+Reports and printed pages say what is chosen.
 
 **Which figures follow** lists the charts. Untick those the filter is to leave alone.
 They say so under the title when something is chosen.
@@ -163,7 +155,7 @@ changed.
 
 **Print or save as PDF** in the **⋯** menu, or Ctrl+P, shows the sheets first: the
 dashboard on one page, or readable over several, with the tables in full at the end.
-It is the same in both views, on published pages and on links. See
+It is the same in both views. See
 [On paper](simple-view.md#on-paper).
 
 ## The address of a dashboard
@@ -238,7 +230,7 @@ whose formula is not in the query are left empty. For each column you can choose
 a sum, an average, nothing, or "Worked out again" with a formula of your own over
 the columns of the table, such as `sum(variance) / sum(budget)`. The line is of
 all the rows, also when the table shows only the first of them. It is the same in
-both views, on paper, on links and in reports.
+both views, on paper and in reports.
 
 The total of a variance, or of another column that says it is the difference of two
 others, is all of the one less all of the other. Sales without a product group have
@@ -248,7 +240,7 @@ any sales, is left out. A line under the table names the rows with only one of t
 numbers and says whether they count. A result, sales less cost, is of the rows that
 have both, since sales with an unknown cost are not all profit. Where havn cannot tell
 which two columns belong together, the total is left empty. A saved answer shows the
-same total on its page, on the front page, on a dashboard, in a report, behind a link
+same total on its page, on the front page, on a dashboard, in a report
 and in Excel.
 
 **A total for each** adds a line under every customer, product group or month in a
@@ -262,110 +254,6 @@ bottom says how many they are, their sum and their average. Percentages have no 
 People whose account is locked to the simple view (`simple_only`) see a
 dashboard built here only when it holds a saved answer, or when **Show to
 people who only have the simple view** is on in the dashboard's settings.
-
-## Share links
-
-Open a dashboard, open the **⋯** menu at the right of its top bar and choose
-**Share**. The same menu holds **Print or save as PDF**, **Refresh now**, how often the dashboard
-refreshes by itself, **Fullscreen** and, while editing, **Filters** and
-**Settings**.
-
-| | Signed-in viewers | Public link |
-|---|---|---|
-| Who can open it | anyone with a havn account and read permission | anyone with the link |
-| Runs as | the person viewing (their own masking) | a "view as" user or role you choose |
-| Who can create it | editors and admins | admins only |
-| URL | `/p/<link id>` | `/p/<secret token>` |
-| Expiry | optional | optional (default 30 days in the dialog) |
-
-Every link can be revoked at once from the same dialog; the record stays for
-the audit trail. Creating, changing and revoking links are written to the
-audit log as `dashboard_publish` and `dashboard_unpublish`.
-
-### Public links
-
-* The token is 256 bits of randomness. Only its SHA-256 is stored, so the
-  link is shown **once**, when it is created. If it is lost, revoke it and
-  make a new one.
-* **View as** decides governance for everyone who has the link:
-    * a **role** (`viewer`, `editor`, `admin`). Admins are exempt from
-      masking by default, so `admin` shows raw values.
-    * a **user**. The user's current role is read on every request: demote
-      the user and the link shows less straight away; delete the user and the
-      link stops working.
-* Public viewers get no error detail (a failing widget says "could not be
-  loaded"), and the freshness line shows when the data was built, not which
-  models it came from.
-* Requests are rate-limited per link and client address.
-* A browser signed in as a `simple_only` user (see [Simple View](simple-view.md)) opens a
-  public link like anyone else. A link for signed-in viewers answers 403.
-* Turn public links off for a project with `sharing.public_links: false`
-  (existing links stop working too), and cap their lifetime with
-  `sharing.max_public_link_days`.
-
-### What a viewer can do
-
-* Use the dashboard's filters and parameters. Values are checked against the
-  filter's type (a date range must be dates, a number range numbers) and are
-  bound as query parameters; only columns declared as dashboard filters are
-  accepted. Dropdown options come from the filter's saved options query, run
-  on the server.
-* Switch pages, expand a widget, refresh. The page reloads its data every five
-  minutes while it is visible.
-* Not edit, not drill down or cross-filter by clicking charts (those build
-  new filters on the fly, so they stay in the editor), not see SQL.
-
-The page shows **Data as of**: the oldest last-build time
-(`_havn.model_state`) among the models the widgets read, because a dashboard
-is as fresh as its stalest input.
-
-On a phone the widgets stack in reading order, with KPI tiles two to a row.
-
-### See it as somebody else first
-
-An administrator opens **View as...** in the menu of a dashboard and chooses a
-person, or anybody with a role. The page opens in a new tab with the rows and
-the values that person gets, as the simple view shows it. A line at the top says
-whom you look as, and **End** makes you yourself again. **Settings, Governance,
-Preview as user** opens the whole simple view the same way.
-
-Nothing can be started or changed on the way, and only the pages of the simple
-view that are read are open. What the person saw last, and the work they have
-begun, are not touched and not shown. The audit log keeps who looked as whom.
-
-A program can do the same with an administrator's token and the header
-`X-Havn-View-As: user:kari` or `role:viewer` on a GET request under
-`/api/simple/`.
-
-## Embedding
-
-Each link in the Share dialog has an **Embed** snippet:
-
-```html
-<iframe src="https://havn.example.com/p/<key>?embed=1" title="Sales" width="100%"
-        height="600" style="border:0" loading="lazy" referrerpolicy="no-referrer"></iframe>
-```
-
-`?embed=1` trims the header and footer. `&theme=havn-light` (any color theme
-id) matches a light host page.
-
-Browsers only allow the frame when the host site is listed in `project.yml`:
-
-```yaml
-sharing:
-  embed:
-    allowed_origins:
-      - https://intranet.example.com
-```
-
-Published pages (`/p/...`) are sent with
-`Content-Security-Policy: frame-ancestors 'self' <allowed origins>`,
-`Referrer-Policy: no-referrer` (the URL is a credential for public links) and
-`X-Robots-Tag: noindex`. Every other page keeps `X-Frame-Options: DENY`.
-Origins that are not a plain `scheme://host[:port]` are ignored.
-
-A signed-in link inside an iframe asks for a sign-in in the frame, because
-browsers keep a third-party frame's storage separate from the havn tab.
 
 ## Scheduled reports
 
@@ -414,7 +302,7 @@ scheduled minute, also across restarts.
 
 ```yaml
 reports:
-  base_url: https://havn.example.com   # links in reports point here
+  base_url: http://127.0.0.1:3000     # the link in a mail points here
   smtp:
     host: smtp.example.com
     port: 587
@@ -434,9 +322,6 @@ password is then kept in `.env`. Alerts by e-mail go through the same server.
 Slack targets on a report are `default` (the URL above, or
 `alerts.slack_webhook_url`), a `${VAR}` from `.env`, or a webhook URL. Stored
 URLs are shown shortened in the UI and API because a webhook URL is a secret.
-
-A link to the dashboard is included when `base_url` is set and the dashboard
-has a signed-in link.
 
 ### Rendering, with and without charts
 
@@ -469,18 +354,12 @@ havn reports preview "Daily sales" -f pdf -o out.pdf    # or png
 ```
 
 When `havn serve` is running for the project, the commands go through its
-API (set `HAVN_TOKEN` if auth is on); otherwise they open the warehouse.
+API; otherwise they open the warehouse.
 
 ## API
 
 | Method | Path | Permission |
 |---|---|---|
-| GET/POST | `/api/dashboards/{id}/shares` | write (public links: admin) |
-| GET | `/api/shares` | write |
-| PATCH/DELETE | `/api/shares/{share_id}` | write (public links: admin) |
-| GET | `/api/published/{key}` | none for public links, read for signed-in |
-| POST | `/api/published/{key}/query` | same |
-| POST | `/api/published/{key}/filters/{filter_id}/options` | same |
 | GET/POST | `/api/reports` | write |
 | GET/PUT/DELETE | `/api/reports/{id}` | write; changes need owner or admin |
 | POST | `/api/reports/{id}/send?force=` | owner or admin |
@@ -488,5 +367,4 @@ API (set `HAVN_TOKEN` if auth is on); otherwise they open the warehouse.
 | GET | `/api/reports/{id}/render?format=pdf\|png\|html` | owner or admin |
 | GET | `/api/reports/capabilities` | write |
 
-Storage: `_havn.dashboard_shares`, `_havn.reports` and
-`_havn.report_deliveries`, created on first use.
+Storage: `_havn.reports` and `_havn.report_deliveries`, created on first use.

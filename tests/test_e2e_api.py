@@ -12,7 +12,6 @@ import textwrap
 import pytest
 from fastapi.testclient import TestClient
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -124,8 +123,8 @@ def seeded_client(project, client):
     """Client with seed data loaded and ingest + transform run."""
     # Run seeds via direct engine call (faster than API for setup)
     from havn.engine.database import connect
-    from havn.engine.seeds import run_seeds
     from havn.engine.runner import run_scripts_in_dir
+    from havn.engine.seeds import run_seeds
     from havn.engine.transform import run_transform
 
     db_path = project / "warehouse.duckdb"
@@ -152,8 +151,8 @@ class TestPipelineViaAPI:
         """POST /api/transform should build all models."""
         # First load data directly (ingest isn't an API endpoint)
         from havn.engine.database import connect
-        from havn.engine.seeds import run_seeds
         from havn.engine.runner import run_scripts_in_dir
+        from havn.engine.seeds import run_seeds
 
         conn = connect(project / "warehouse.duckdb")
         run_seeds(conn, project / "seeds", force=True)

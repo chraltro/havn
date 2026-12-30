@@ -75,7 +75,8 @@ def shape_of(path: Path) -> dict[str, int]:
 
 def shape() -> dict[str, int]:
     python = (ROOT / "src" / "havn").rglob("*.py")
-    client = (p for p in (ROOT / "frontend" / "src").rglob("*") if p.suffix in (".ts", ".tsx", ".js", ".jsx") and ".test." not in p.name)
+    client = (p for p in (ROOT / "frontend" / "src").rglob("*") if p.suffix in (".ts", ".tsx", ".js", ".jsx") and ".test." not in p.name
+              and "together" not in p.parts)
     found = Counter()
     for path in [*python, *client]:
         found.update(shape_of(path))

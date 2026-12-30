@@ -17,7 +17,7 @@ import yaml
 
 from havn.config import load_project
 from havn.engine import branches as B
-from havn.engine.database import ensure_meta_table, open_warehouse
+from havn.engine.database import open_warehouse
 from havn.engine.transform import run_transform
 
 
@@ -699,34 +699,6 @@ def test_deploy_never_targets_a_branch_warehouse(project, base):
     _git(project, "checkout", "-b", "feature/x")
     assert load_project(project).database.path != "warehouse.duckdb"
     assert load_project(project, use_branches=False).database.path == "warehouse.duckdb"
-
-
-def test_change_build_on_a_branch_diffs_against_main_not_the_branch(project, base):
-    """The in-app PR build clones and diffs main's warehouse even when the
-    connection it is handed is a branch warehouse."""
-    from havn.together.pr import build_pr, create_pr
-
-    _on_feature(project)
-    cfg = load_project(project)
-    pr = create_pr(project, "Double totals", "", "main", "feature/x", "ada")
-    conn = open_warehouse(cfg)
-    try:
-        ensure_meta_table(conn)
-        record = build_pr(project, pr.id, conn)
-    finally:
-        conn.close()
-    assert record["status"] == "success", record["error"]
-    totals = record["data_diff"]["silver.totals"]
-    assert totals["status"] == "modified"
-    assert (totals["main_rows"], totals["pr_rows"]) == (5, 3)
-    # landing came from main's warehouse, so it is in both and unchanged.
-    assert record["data_diff"]["landing.orders"]["status"] == "unchanged"
-
-
-def test_merge_ignores_branch_warehouses(project):
-    from havn.together.pr import merge_ignored_paths
-
-    assert ".havn/branches/" in merge_ignored_paths(project)
 
 
 # ---------------------------------------------------------------------------

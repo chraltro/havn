@@ -17,7 +17,6 @@ from havn.engine.runner import run_scripts_in_dir
 from havn.engine.seeds import run_seeds
 from havn.engine.transform import run_transform
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -533,10 +532,11 @@ class TestStreamCLI:
 
     def test_stream_full_refresh(self, project):
         """The full-refresh stream should complete without errors."""
-        from typer.testing import CliRunner
-        from havn.cli import app
-
         import os
+
+        from typer.testing import CliRunner
+
+        from havn.cli import app
         original_cwd = os.getcwd()
         try:
             os.chdir(project)
@@ -549,10 +549,11 @@ class TestStreamCLI:
 
     def test_stream_nonexistent(self, project):
         """Running a nonexistent stream should exit with error."""
-        from typer.testing import CliRunner
-        from havn.cli import app
-
         import os
+
+        from typer.testing import CliRunner
+
+        from havn.cli import app
         original_cwd = os.getcwd()
         try:
             os.chdir(project)
@@ -565,10 +566,11 @@ class TestStreamCLI:
 
     def test_stream_with_force(self, project):
         """--force flag should rebuild all models."""
-        from typer.testing import CliRunner
-        from havn.cli import app
-
         import os
+
+        from typer.testing import CliRunner
+
+        from havn.cli import app
         original_cwd = os.getcwd()
         try:
             os.chdir(project)

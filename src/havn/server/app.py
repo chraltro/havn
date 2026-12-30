@@ -31,7 +31,7 @@ from havn.engine.resource_manager import get_resource_manager
 from havn.engine.run_gate import EXCLUSIVE, gate_for
 from havn.engine.utils import NotThere
 from havn.engine.wizard.access import is_simple_only, simple_only_may_open
-from havn.server import agent_access, disconnect, setup_guard, warm
+from havn.server import agent_access, disconnect, warm
 from havn.server.deps import (
     checkpoint_finished,
     checkpoint_started,
@@ -119,7 +119,7 @@ async def _lifespan(app: FastAPI):
     global _maintenance
 
     disconnect.when_asked_to_stop(asyncio.get_running_loop())
-    setup_guard.configure(PROJECT_DIR)
+    people.before_start(PROJECT_DIR)
     _close_out_interrupted_work()
 
     ensure_ignored(PROJECT_DIR)
@@ -644,8 +644,6 @@ from havn.server.routes.notebooks import resolve_notebook  # noqa: E402, F401
 
 def _find_frontend_dir() -> Path:
     """Resolve the frontend static directory from the installed package."""
-    if (built := parts.the("pages")) is not None:
-        return built()
     # 1. Check inside the installed package (pip install havn)
     pkg_static = Path(__file__).resolve().parent.parent / "static"
     if pkg_static.is_dir():

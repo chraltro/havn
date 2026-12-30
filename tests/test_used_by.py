@@ -89,7 +89,7 @@ def test_the_api_and_the_command_line_tell_the_same(project, monkeypatch):
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
     client = TestClient(server_app.app)
-    from havn.together.auth import create_user
+    from tests.people import create_user
 
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
         tokens = {}

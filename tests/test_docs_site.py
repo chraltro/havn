@@ -80,7 +80,7 @@ def test_lists_render_on_the_website(slug):
 
 def test_wiki_serves_the_docs_pages(client):
     assert wiki.PAGES_DIR == DOCS
-    listed = client.get("/api/wiki").json()
+    listed = [p for p in client.get("/api/wiki").json() if p["slug"] in PAGES]
     assert [p["slug"] for p in listed][:2] == ["index", "getting-started"]
     assert {p["slug"] for p in listed} == set(PAGES)
     assert all(p["title"] and p["category"] != "Other" for p in listed)
@@ -102,14 +102,14 @@ def test_agent_prompt_carries_the_wiki_index(tmp_path):
 
 
 def _commands():
-    """Every command a user can see, as (name, command)."""
+    """Every command of havn's own that a user can see, as (name, command)."""
     import typer
 
     from havn.cli import app
 
     def walk(group, prefix):
         for name, command in group.commands.items():
-            if command.hidden:
+            if command.hidden or not (command.callback is None or command.callback.__module__.startswith("havn.")):
                 continue
             if hasattr(command, "commands"):
                 yield from walk(command, f"{prefix} {name}")
@@ -153,7 +153,8 @@ def test_cli_reference_names_every_option():
 
 
 def _routes():
-    """Every route that is meant for other programs, as (method, path)."""
+    """Every route of havn's own that is meant for other programs, as (method, path)."""
+    from havn import parts
     from havn.server.app import app
 
     # The page is the web app itself; the last two belong to the simple view's own screens.
@@ -163,7 +164,7 @@ def _routes():
         for path, operations in app.openapi()["paths"].items()
         for method in operations
         if path != "/" and not path.startswith(skip)
-    }
+    } - {(method, route.path) for router in parts.brought("routes") for route in router.routes for method in route.methods}
 
 
 def test_api_reference_lists_every_route_and_no_other():

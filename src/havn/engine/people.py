@@ -7,6 +7,7 @@ people (:mod:`havn.parts`) has a class of its own in place of
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from havn import parts
@@ -29,6 +30,9 @@ def has_permission(role: str, permission: str) -> bool:
 
 class OnePerson:
     """havn by itself. Also what others inherit from, so that a question it learns later has an answer there too."""
+
+    def before_start(self, project_dir: Path) -> None:
+        """Read what decides who gets in, before any script of the project can run. ``ValueError`` keeps the server from starting."""
 
     def signs_in(self) -> bool:
         """Whether this server asks people who they are."""
@@ -84,6 +88,10 @@ def only_yours(conn: Any) -> None:
     if parts.the("people") is None and meta_column_exists(conn, "users") \
             and conn.execute("SELECT count(*) FROM _havn.users").fetchall()[0][0]:
         raise NotForOnePerson
+
+
+def before_start(project_dir: Path) -> None:
+    _asked().before_start(project_dir)
 
 
 def signs_in() -> bool:

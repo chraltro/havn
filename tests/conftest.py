@@ -9,11 +9,21 @@ demand via ``pytest tests/ --runslow``.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from havn import parts
 from havn.engine.database import ensure_meta_table
+
+if not parts.every():
+    # Somebody else than the one person havn is for: see tests/people.py.
+    sys.path.append(str(Path(__file__).parent / "stand_in"))
+    parts.every.cache_clear()
+    parts.the.cache_clear()
 
 
 @pytest.fixture
@@ -104,43 +114,18 @@ def _reset_server_singletons():
     warehouse (see the test_version_detail nightly flake). Teardown-only is
     enough: every test then starts with clean singletons, and they re-create
     lazily from the current PROJECT_DIR on the next request.
-
-    The login rate limiter is cleared too: every TestClient signs in from the
-    same address, so a sixth login within a minute, across tests, was refused
-    and failed whichever auth test happened to come sixth.
     """
     yield
     import havn.server.deps as deps
-    from havn.together import sign_in
+    from tests.people import forget
 
-    with sign_in._login_attempts_lock:
-        sign_in._login_attempts.clear()
-        sign_in._login_known.clear()
-
+    forget()
     if (
         deps._backend is not None
         or deps._write_queue is not None
         or deps._read_pool is not None
     ):
         deps.reset_shared_conn()
-
-
-@pytest.fixture(autouse=True)
-def _fast_password_hashing(request, monkeypatch):
-    """Hash passwords with a small PBKDF2 count during tests.
-
-    Production hashes at ``PBKDF2_ITERATIONS`` (600,000, about a third of a
-    second per hash); the suite creates users and signs in hundreds of times.
-    Only this process's module constant is lowered: the source value is
-    untouched, and a test marked ``real_pbkdf2`` keeps it.
-    """
-    if "real_pbkdf2" in request.keywords:
-        yield
-        return
-    import havn.together.auth as auth
-
-    monkeypatch.setattr(auth, "PBKDF2_ITERATIONS", 1_000)
-    yield
 
 
 @pytest.fixture
@@ -170,11 +155,6 @@ def pytest_configure(config):
         "markers",
         "slow: long-running test (stress / soak / cron). Skipped by default; "
         "pass --runslow or run the nightly workflow to include them.",
-    )
-    config.addinivalue_line(
-        "markers",
-        "real_pbkdf2: hash passwords at the production PBKDF2 count instead of "
-        "the fast count tests/conftest.py sets.",
     )
 
 

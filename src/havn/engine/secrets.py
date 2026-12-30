@@ -16,7 +16,7 @@ from havn.textio import read_project_text
 
 #: For the server alone. A project's .env is written through the API, and what is
 #: in os.environ reaches every script, so these are never copied from one to the
-#: other. (server/setup_guard.py reads the setup code from the file itself.)
+#: other.
 OPERATOR_ONLY = frozenset({"HAVN_TRIPLETEX_URL", "HAVN_SETUP_CODE"})
 
 

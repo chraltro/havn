@@ -2,7 +2,7 @@
 
 A masking policy hides the values of a column from the people who should not see them. It names a table, a column, a method, and the roles and people that still see the real values. Everybody else gets the masked value, in every query, table preview, dashboard and export.
 
-Masking needs [sign-in](auth.md) to be useful: havn has to know who is asking. It protects data from viewers, and from an editor who [cannot run Python](auth.md#roles). Any other editor can read everything, masked or not, since Python that a schedule starts runs as the system. An admin manages the policies.
+Where one person uses havn, the masks decide what a language model may see: the simple view, **Ask** and the agent get the masked value whoever asks. Where several people use one warehouse they decide what each of them sees.
 
 ## Adding a Policy
 
@@ -49,7 +49,7 @@ rows:
     roles: [admin]
 ```
 
-The warehouse decides what holds. Nothing reads the file by itself. `havn access apply` lists what it will change and asks first, and then changes all of it or nothing. A mask that is in the warehouse and not in the file is named and left as it is, since the simple view and the loads add masks on their own. `--remove` removes those too. Every entry must say who is exempt: `exempt: {}` is nobody. Each change is written to the [audit log](auth.md).
+The warehouse decides what holds. Nothing reads the file by itself. `havn access apply` lists what it will change and asks first, and then changes all of it or nothing. A mask that is in the warehouse and not in the file is named and left as it is, since the simple view and the loads add masks on their own. `--remove` removes those too. Every entry must say who is exempt: `exempt: {}` is nobody. Each change is written to the audit log.
 
 ### With SQL
 
@@ -89,7 +89,7 @@ curl -X POST http://localhost:3000/api/masking/policies \
 | `PUT /api/masking/policies/{policy_id}` | admin | Change the fields you send |
 | `DELETE /api/masking/policies/{policy_id}` | admin | Delete one |
 
-Adding, changing and deleting through the API or the web UI is written to the [audit log](auth.md).
+Adding, changing and deleting through the API or the web UI is written to the audit log.
 
 ## What a Policy Holds
 
@@ -153,7 +153,7 @@ A person who sees a column masked cannot use it in `WHERE`, `HAVING`, `ORDER BY`
 
 A model saved by somebody who sees a column masked follows the same rule: it may not filter, sort or join on the column, or go through the rows by it in a window such as `row_number() OVER (ORDER BY salary)`, however it is named on the way there, since a model is built on the real values and the rows that are left, or their order, would tell. The same holds for a check (`@assert`, a contract) that asks for the value, and for a change that makes a column masked in a model that filters on it. Somebody who sees the column can save the model.
 
-The order of the rows tells as much as which rows there are. So such a model may not rank, number or split its rows by the column in a window (`row_number() OVER (ORDER BY salary)`), and the same goes for `DISTINCT ON`, `ASOF JOIN` and `LIMIT` after a sort. Sums, averages and counts per another column are saved as before. What a model works out from a masked column, such as `CASE WHEN salary > 900000 THEN 1 END` or `arg_max(name, salary)`, can be saved, and is shown as `***` in every row, the empty ones too. An editor who [cannot run Python](auth.md#roles) has some more limits, since for them the mask is all there is: no `GROUP BY`, `DISTINCT`, `UNION` or `unique_key` on a masked column, no `error()`, and no table in the `_havn` schema. Take the column with `any_value()` and group by an id.
+The order of the rows tells as much as which rows there are. So such a model may not rank, number or split its rows by the column in a window (`row_number() OVER (ORDER BY salary)`), and the same goes for `DISTINCT ON`, `ASOF JOIN` and `LIMIT` after a sort. Sums, averages and counts per another column are saved as before. What a model works out from a masked column, such as `CASE WHEN salary > 900000 THEN 1 END` or `arg_max(name, salary)`, can be saved, and is shown as `***` in every row, the empty ones too. An editor who cannot run Python has some more limits, since for them the mask is all there is: no `GROUP BY`, `DISTINCT`, `UNION` or `unique_key` on a masked column, no `error()`, and no table in the `_havn` schema. Take the column with `any_value()` and group by an id.
 
 One thing is left. A model that fails to build for some values and not for others, a number that is too large for its type for instance, tells one yes or no for each build. The error itself is not shown to the person.
 
@@ -183,7 +183,5 @@ The policies are stored in `_havn.masking_policies` in the warehouse, so each en
 
 ## Related Pages
 
-- [Authentication](auth.md): users, roles and tokens
 - [Governance](governance.md): row policies, classification of personal data, governed Python
-- [Dashboards and Sharing](dashboards-sharing.md): who a shared dashboard shows data as
-- [Power BI, Tableau and Excel](bi-tools.md): masks and row policies hold for outside tools too
+- [Dashboards and Sharing](dashboards-sharing.md)

@@ -12,7 +12,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from havn.engine.wizard import sessions
-from havn.together import sign_in
+from tests.people import forget
 from tests.test_wizard_new_question import connect_sample, start_question, step_to
 from tests.test_wizard_new_source import query
 
@@ -26,7 +26,7 @@ def serve(project: Path, auth: bool = True):
 
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
+    forget()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = auth
     try:
@@ -74,7 +74,7 @@ def world(tmp_path_factory):
         body = step_to(c, body, "build", expect="result")
         step_to(c, body, "confirm", expect="question_done")
     # These logins are not the ones a test makes, also when it is the first to run.
-    sign_in._login_attempts.clear()
+    forget()
     yield {"project": project, "tokens": tokens}
     for k, v in saved.items():
         if v is None:
@@ -323,77 +323,6 @@ def test_what_was_seen_goes_with_the_answer(world):
         run("INSERT INTO _havn.numbers_seen (username, slug, numbers) VALUES ('ed', 'gone', '{}')")
         c.get("/api/simple/moved", params={"answer": [SLUG]}, headers=h(world, "vi"))
         assert SLUG in seen() and "gone" not in seen()
-
-
-def test_an_administrator_sees_a_page_as_its_reader_does(world):
-    """With the reader's rows, and with nothing that can be changed on the way."""
-    from havn.server.deps import get_shared_conn
-    from havn.together import view_as
-
-    def seen_as(who, said):
-        return {**h(world, who), view_as.HEADER: said}
-
-    view_as._logged.clear()
-    page = f"/api/simple/answers/{SLUG}"
-    with serve(world["project"]) as c:
-        rows = lambda headers: c.get(page, headers=headers).json()["table"]["rows"]  # noqa: E731
-        name = rows(h(world, "admin"))[0][1]
-        made = c.post("/api/governance/row-policies", headers=h(world, "admin"), json={
-            "name": "one customer", "schema_name": "gold", "table_name": "revenue_by_customer_month",
-            "filter_sql": "customer_name = '" + name.replace("'", "''") + "'", "applies_to_users": ["vi"]})
-        assert made.status_code == 200, made.text
-        try:
-            as_vi = rows(seen_as("admin", "user:vi"))
-            assert as_vi == rows(h(world, "vi")) and {r[1] for r in as_vi} == {name}
-            assert len(rows(seen_as("admin", "role:viewer"))) == len(rows(h(world, "admin"))) > len(as_vi)
-        finally:
-            c.delete(f"/api/governance/row-policies/{made.json()['id']}", headers=h(world, "admin"))
-
-        me = c.get("/api/auth/me", headers=seen_as("admin", "user:vi")).json()
-        assert (me["username"], me["role"], me["viewed_by"]) == ("vi", "viewer", "admin")
-        home = c.get("/api/simple/home", headers=seen_as("admin", "role%3Aviewer")).json()
-        assert not home["can_ask"] and not home["can_connect"] and home["open_sessions"] == []
-
-        # What a person saw last is theirs, and stays as it was.
-        kept = "SELECT * FROM _havn.numbers_seen WHERE username = 'vi' ORDER BY ALL"
-        before = get_shared_conn().cursor().execute(kept).fetchall()
-        get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue + 7")
-        assert c.get("/api/simple/moved", params={"answer": SLUG}, headers=seen_as("admin", "user:vi")).json() == {"moved": []}
-        get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue - 7")
-        assert get_shared_conn().cursor().execute(kept).fetchall() == before
-
-        logged = c.get("/api/audit", params={"action": "view_as"}, headers=h(world, "admin")).json()
-        entries = logged["entries"] if isinstance(logged, dict) else logged
-        assert sorted(e["resource"] for e in entries) == ["role:viewer", "user:vi"] and {e["user"] for e in entries} == {"admin"}
-
-
-@pytest.mark.parametrize("method,path", [
-    ("DELETE", f"/api/simple/answers/{SLUG}"), ("POST", f"/api/simple/answers/{SLUG}/refresh"), ("POST", "/api/query"),
-    ("PUT", "/api/simple/password"), ("POST", "/api/auth/users"), ("GET", "/api/users"), ("GET", "/api/simple/settings"),
-    ("GET", "/api/secrets"), ("GET", "/api/simple/exports"), ("POST", "/api/wizard/sessions"),
-])
-def test_nothing_else_is_open_while_looking_as_somebody_else(world, method, path):
-    from havn.together import view_as
-
-    with serve(world["project"]) as c:
-        r = c.request(method, path, json={}, headers={**h(world, "admin"), view_as.HEADER: "user:ed"})
-        assert r.status_code == 403 and r.json()["detail"] == view_as.CLOSED
-
-
-def test_only_an_administrator_looks_as_somebody_else(world):
-    """The header can take away and never give."""
-    from havn.engine.governance.viewer import AGENT_HEADER
-    from havn.together import view_as
-
-    page = f"/api/simple/answers/{SLUG}"
-    with serve(world["project"]) as c:
-        for who in ("ed", "vi"):
-            for said in ("user:admin", "role:editor", "user:vi"):
-                assert c.get(page, headers={**h(world, who), view_as.HEADER: said}).status_code == 403
-        assert c.get(page, headers={view_as.HEADER: "user:admin"}).status_code == 401
-        assert c.get(page, headers={**h(world, "admin"), AGENT_HEADER: "1", view_as.HEADER: "user:vi"}).status_code == 403
-        for said in ("role:admin", "user:nobody", "vi", "user:"):
-            assert c.get(page, headers={**h(world, "admin"), view_as.HEADER: said}).status_code == 404
 
 
 def test_answer_says_where_it_is_found_outside_the_simple_view(world):
@@ -684,80 +613,6 @@ def test_usage(world):
         body = c.get("/api/simple/usage", headers=h(world, "admin")).json()
         assert body["cap"] == 1000 and body["tokens"] == body["questions"] == 0 and body["cap_reached"] is False
         assert body["models"] == []
-
-
-def test_settings_and_inviting_a_person(world, caplog):
-    with serve(world["project"]) as c:
-        assert c.get("/api/simple/settings", headers=h(world, "ed")).json() == {"can_manage": False, "logins": True}
-        group = "/api/simple/settings/house?locale=nb"
-        assert c.put(group, json={"smallest_group": 3}, headers=h(world, "ed")).status_code == 403
-        assert c.put(group, json={"smallest_group": 3}, headers=h(world, "admin")).json()["smallest_group"] == 3
-        r = c.put(group, json={"smallest_group": 900}, headers=h(world, "admin"))
-        assert r.status_code == 400 and r.json()["field_errors"] == {"smallest_group": "Skriv et helt tall fra 0 til 100."}
-        assert c.get("/api/simple/rules", headers=h(world, "admin")).json()["house"]["smallest_group"] == 3
-        assert c.post("/api/simple/people", json={"username": "x"}, headers=h(world, "ed")).status_code == 403
-        got = c.get("/api/simple/settings", headers=h(world, "admin")).json()
-        assert got["logins"] and {p["username"]: p["may"] for p in got["people"]} == {"admin": "connect", "ed": "ask", "vi": "see"}
-        code = lambda who: next(p["code"] for p in c.get("/api/simple/settings", headers=h(world, "admin")).json()["people"] if p["username"] == who)  # noqa: E731
-        assert code("ed") is True, "an editor runs code, and so reads what is hidden"
-        for limit in ("no_python", "simple_only"):
-            assert c.put("/api/users/ed/attributes", json={"attributes": {limit: True}}, headers=h(world, "admin")).status_code == 200
-            assert code("ed") is False
-        assert c.put("/api/users/ed/attributes", json={"attributes": {}}, headers=h(world, "admin")).status_code == 200
-        assert got["usage"]["cap"] == 1000 and got["model"]["name"] and "password" not in str(got["people"])
-
-        for bad, word in (("", "Write"), ("kåre", "letters"), ("ED", "taken")):
-            r = c.post("/api/simple/people?locale=en", json={"username": bad}, headers=h(world, "admin"))
-            assert r.status_code == 400 and word in r.json()["field_errors"]["username"]
-        assert c.post("/api/simple/people", json={"username": "y", "may": "root"}, headers=h(world, "admin")).status_code == 422
-
-        r = c.post("/api/simple/people", json={"username": "ola", "name": "Ola", "may": "ask", "simple_only": True}, headers=h(world, "admin"))
-        assert r.status_code == 200, r.text
-        password = r.json()["password"]
-        token = c.post("/api/auth/login", json={"username": "ola", "password": password}).json()["token"]
-        mine = {"Authorization": f"Bearer {token}"}
-        home = c.get("/api/simple/home", headers=mine).json()
-        assert home["can_ask"] is True and home["given_password"] is True
-        assert c.get("/api/tables", headers=mine).status_code == 403, "the engineer view is closed to them"
-        assert password not in c.get("/api/simple/settings", headers=h(world, "admin")).text + caplog.text
-        log = query("SELECT detail FROM _havn.audit_log WHERE action = 'user_create' AND resource = 'ola'")
-        assert log == [("role=editor simple_only=true",)]
-        assert password not in str(query("SELECT * FROM _havn.users")) + str(query("SELECT * FROM _havn.audit_log"))
-
-        # Another administrator changes what a person may do, from the same page, and it applies at once.
-        may = lambda who, what, by: c.put(f"/api/simple/people/{who}", json={"may": what}, headers=h(world, by))  # noqa: E731
-        assert may("ola", "see", "ed").status_code == 403 and may("nobody", "see", "admin").status_code == 404
-        assert may("ola", "see", "admin").status_code == 200
-        assert c.get("/api/simple/home", headers=mine).json()["can_ask"] is False
-        assert c.get("/api/tables", headers=mine).status_code == 403, "still kept to the simple view"
-        assert may("ola", "ask", "admin").status_code == 200 and may("admin", "see", "admin").status_code == 409
-        assert query("SELECT \"user\", detail FROM _havn.audit_log WHERE action = 'user_update' AND resource = 'ola' ORDER BY id") == [
-            ("admin", "role=viewer (was editor)"), ("admin", "role=editor (was viewer)")]
-
-        def change(current, new):
-            return c.put("/api/simple/password?locale=en", json={"current": current, "new": new}, headers=mine)
-
-        other = {"Authorization": f"Bearer {c.post('/api/auth/login', json={'username': 'ola', 'password': password}).json()['token']}"}
-        assert "not the password" in change("guess", "a better password").json()["field_errors"]["current"]
-        assert "at least 8" in change(password, "short").json()["field_errors"]["new"]
-        assert change(password, "a better password").status_code == 200
-        assert "given_password" not in c.get("/api/simple/home", headers=mine).json(), "it is their own now"
-        assert c.get("/api/tables", headers=mine).status_code == 403, "and the limit is as it was"
-        assert c.get("/api/simple/home", headers=other).status_code == 401, "their other sessions end"
-        assert c.post("/api/auth/login", json={"username": "ola", "password": password}).status_code == 401
-        assert c.post("/api/auth/login", json={"username": "ola", "password": "a better password"}).status_code == 200
-        assert "a better password" not in str(query("SELECT * FROM _havn.audit_log")) + caplog.text
-        guesses = [change("guess", "yet another one").status_code for _ in range(30)]
-        assert guesses[0] == 400 and guesses[-1] == 429, "a borrowed session cannot try passwords for ever"
-
-        remove = lambda who, by: c.delete(f"/api/simple/people/{who}", headers=h(world, by)).status_code  # noqa: E731
-        assert (remove("ola", "ed"), remove("nobody", "admin"), remove("admin", "admin"), remove("ola", "admin")) == (403, 404, 409, 200)
-        assert c.get("/api/simple/home", headers=mine).status_code == 401, "a login that is taken away ends at once"
-    # The first login of a server is its administrator's, made at setup.
-    with serve(world["project"], auth=False) as c:
-        assert c.get("/api/simple/settings").json()["logins"] is False
-        assert c.post("/api/simple/people", json={"username": "first"}).status_code == 409
-        assert c.put("/api/simple/password", json={"current": "x", "new": "a better password"}).status_code == 409
 
 
 def test_delete_keeps_the_models(world):

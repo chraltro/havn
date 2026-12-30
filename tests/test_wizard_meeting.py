@@ -15,7 +15,6 @@ from havn.engine.semantic import load_metrics
 from havn.engine.wizard.meetings import meeting, meeting_schedule
 from havn.engine.wizard.numbers import periods
 from havn.engine.wizard.saved import answers
-from havn.together import report_links
 
 ADMIN = {"username": "admin", "role": "admin", "permissions": ["read", "write", "execute"]}
 
@@ -427,39 +426,6 @@ def test_comments_on_different_answers_do_not_overwrite_each_other(shop, report)
     store.update_draft(conn, report["id"], comments={"b": "<b>\"æøå\"</b>\n'); --"})
     store.update_draft(conn, report["id"], comments={"a": ""})
     assert store.get_report(conn, report["id"])["comments"] == {"a": "", "b": "<b>\"æøå\"</b>\n'); --"}
-
-
-def test_links_hold_a_hash_expire_and_can_be_revoked(shop, report):
-    conn = shop[1]
-    store.freeze(conn, report["id"], _shown(shop, report), "admin")
-    link, key = report_links.create_link(conn, report["id"], days=30, created_by="admin")
-    assert len(key) >= 43 and link["token_hint"] == key[-4:] and "token_hash" not in link
-    stored = conn.execute("SELECT * FROM _havn.meeting_report_links").fetchall()
-    assert key not in repr(stored)
-    left = dt.datetime.fromisoformat(link["expires_at"]) - dt.datetime.now(dt.timezone.utc)
-    assert dt.timedelta(days=29, hours=23) < left <= dt.timedelta(days=30)
-    assert report_links.open_link(conn, key)[1]["id"] == report["id"]
-    for wrong in ("", key[:-1], link["id"], "x" * 500):
-        with pytest.raises(report_links.LinkError) as e:
-            report_links.open_link(conn, wrong)
-        assert e.value.status_code == 404
-    conn.execute("UPDATE _havn.meeting_report_links SET expires_at = expires_at - INTERVAL 31 DAY")
-    with pytest.raises(report_links.LinkError) as e:
-        report_links.open_link(conn, key)
-    assert e.value.status_code == 410 and report_links.list_links(conn, report["id"])[0]["status"] == "expired"
-
-    link, key = report_links.create_link(conn, report["id"], days=7, created_by="admin")
-    assert report_links.revoke_link(conn, "another", link["id"], "admin") is None
-    assert report_links.revoke_link(conn, report["id"], link["id"], "admin")["status"] == "revoked"
-    with pytest.raises(report_links.LinkError) as e:
-        report_links.open_link(conn, key)
-    assert e.value.status_code == 410
-
-    _, key = report_links.create_link(conn, report["id"], days=7, created_by="admin")
-    store.delete_report(conn, report["id"])
-    with pytest.raises(report_links.LinkError) as e:
-        report_links.open_link(conn, key)
-    assert e.value.status_code == 404 and report_links.list_links(conn, report["id"]) == []
 
 
 # ---------------------------------------------------------------------------

@@ -9,7 +9,8 @@ import pytest
 
 from havn.engine import secrets
 from havn.engine.connector_script import dsn
-from havn.engine.importer import import_file, import_from_connection, preview_file, test_connection as try_connection
+from havn.engine.importer import import_file, import_from_connection, preview_file
+from havn.engine.importer import test_connection as try_connection
 from havn.engine.migrations import _0008_passwords_in_logs
 from havn.engine.secrets import list_secrets, load_env, redact, set_secret
 

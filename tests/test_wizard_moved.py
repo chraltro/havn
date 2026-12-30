@@ -57,13 +57,3 @@ def test_other_columns_and_long_answers_compare_the_total_alone(conn):
     assert moved_since.look(conn, "ingrid", "masked", _now([["***", 1], ["***", 9]], 10))["rows"] == [], "nobody knows which is which"
     hidden = {"columns": [{"name": "customer"}, {"name": "overdue", "hidden": True}], "rows": []}
     assert moved_since.numbers({"spec": {"metrics": ["overdue"]}}, hidden, None) is None
-
-
-def test_deleting_somebody_deletes_what_they_saw(conn):
-    from havn.together.auth import create_user, delete_user
-
-    create_user(conn, "kari", "long-enough", "admin")
-    create_user(conn, "ola", "long-enough", "viewer")
-    moved_since.look(conn, "ola", "overdue", _now([["Kari", 1]], 1))
-    delete_user(conn, "ola")
-    assert conn.execute("SELECT count(*) FROM _havn.numbers_seen").fetchone() == (0,)

@@ -20,7 +20,7 @@ from havn.engine.wizard.copy import COPY
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State
 from havn.engine.wizard.runtime import Runtime
 from havn.engine.wizard.steps import MAX_COMPOSE_CHILDREN, StepError, action, check_step, make_step
-from havn.together import sign_in
+from tests.people import forget
 
 SECRET = "tok-very-secret-4471"
 _release = threading.Event()
@@ -554,7 +554,7 @@ def _client(project: Path, auth: bool = False):
 
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
+    forget()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = auth
     try:

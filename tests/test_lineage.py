@@ -7,8 +7,10 @@ from pathlib import Path
 
 from havn.engine.sql_analysis import (
     clear_lineage_cache,
-    extract_column_lineage as extract_column_lineage_sql,
     fetch_column_catalog,
+)
+from havn.engine.sql_analysis import (
+    extract_column_lineage as extract_column_lineage_sql,
 )
 from havn.engine.transform import (
     SQLModel,

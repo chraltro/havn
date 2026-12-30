@@ -22,7 +22,6 @@ Three things that older versions had in `project.yml` have files of their own: j
 | `branches` | A warehouse for each git branch | [Branches](branches.md) |
 | `streams` | Pipelines in the older form | [below](#streams) |
 | `scheduler` | How schedules run | [below](#scheduler) |
-| `server` | Which reverse proxies are trusted | [below](#server) |
 | `packages` | Shared models and macros | [below](#packages) |
 | `models` | The key of a model, for `havn diff` | [below](#models) |
 | `snapshots` | Column names in snapshot models | [Transforms](transforms.md#snapshot-models-scd2) |
@@ -39,7 +38,6 @@ Three things that older versions had in `project.yml` have files of their own: j
 | `live` | Models that refresh by themselves | [Live Models](live-models.md#settings) |
 | `ai` | The language model behind Ask and the simple view | [Ask](ask.md#configuration) |
 | `simple_view` | The front end for people who do not write SQL | [Simple View](simple-view.md) |
-| `sharing` | Published dashboards | [Dashboards and Sharing](dashboards-sharing.md) |
 | `reports` | Mail and Slack for scheduled reports | [Dashboards and Sharing](dashboards-sharing.md#configuration) |
 | `telemetry` | Prometheus, OpenTelemetry, OpenLineage | [Telemetry](telemetry.md) |
 
@@ -145,36 +143,6 @@ scheduler:
 `overlap`, `catchup` and `timezone` are defaults: a stream (above) or a job
 file in `orchestration/` can set its own. `timezone: local` on a stream or
 job means the server's local time even when the project default is a zone.
-
-## Backup
-
-`havn serve` takes a backup of a DuckDB warehouse every night. See [Versioning](versioning.md#every-night).
-
-| Key | Default | Meaning |
-|---|---|---|
-| `backup.nightly` | `true` | Whether to take one |
-| `backup.at` | `"03:30"` | When, in `scheduler.timezone` or else the server's time |
-| `backup.keep` | `7` | Nightly backups to keep. Those you took yourself are not counted |
-
-## Server
-
-```yaml
-server:
-  trusted_proxies: [172.18.0.0/16]   # whose X-Forwarded-For is believed
-  postgres:                          # the endpoint for Power BI, Tableau and other PostgreSQL clients
-    port: 5432                       # off when not given
-    host: 0.0.0.0                    # default: the web server's host
-    cert: certs/fullchain.pem        # relative to the project folder
-    key: certs/privkey.pem
-    tls: required                    # required, proxy or off
-    proxy_protocol: false            # with proxy: the proxy sends a PROXY protocol header
-    public_host: data.example.com    # the address people connect to, when it differs
-    public_port: 5432
-```
-
-See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy). `havn serve --trusted-proxy` replaces the list.
-
-`postgres` is described in [Power BI, Tableau and Excel](bi-tools.md). The `--pg-*` options of `havn serve` and the `HAVN_PG_*` environment variables come before these values.
 
 ## Packages
 
@@ -294,7 +262,7 @@ havn secrets set DB_PASSWORD value
 havn secrets delete DB_PASSWORD
 ```
 
-In the web UI, use the section **Secrets (.env)** under **Settings > Settings**. That and the API need an administrator when sign-in is on. The file is plain text: protect it with the permissions of the operating system.
+In the web UI, use the section **Secrets (.env)** under **Settings > Settings**. The file is plain text: protect it with the permissions of the operating system.
 
 ## Environment Variables
 
@@ -302,14 +270,11 @@ havn also reads a few variables from the environment itself:
 
 | Variable | Meaning |
 |----------|---------|
-| `HAVN_TOKEN` | [Token](auth.md#tokens-for-programs) for commands that go through a server somebody else started |
-| `HAVN_AUTH`, `HAVN_SCHEDULE` | `1` does the same as `havn serve --auth` and `--schedule` |
-| `HAVN_SETUP_CODE`, `HAVN_SETUP` | Protect the creation of the first account; see [Servers others can reach](auth.md#servers-others-can-reach) |
+| `HAVN_SCHEDULE` | `1` does the same as `havn serve --schedule` |
 | `HAVN_PAGE_CACHE` | `0` turns off the pages the simple view keeps; see [How fast the numbers come](simple-view.md#how-fast-the-numbers-come) |
 | `HAVN_LOG_FORMAT` | `json` for one JSON object per log line; see [Observability](observability.md#logs) |
 | `HAVN_BRANCH` | Name of the git branch, where git cannot tell; see [Branches](branches.md) |
 | `HAVN_METRICS_TOKEN` | Turns `/metrics` on with this token; see [Telemetry](telemetry.md) |
-| `HAVN_FLIGHT_TOKEN` | Token for [Flight](flight-sql.md) |
 | `HAVN_MCP_ROLE` | Role that an agent has through [MCP](mcp.md) |
 | `HAVN_WEBHOOK_SECRET`, `HAVN_WEBHOOK_OPEN` | Protection of the older [webhook](streaming.md) address |
 | `HAVN_REGISTRY_DIR` | Where the [simple view](simple-view.md) keeps questions it has learned |

@@ -183,11 +183,11 @@ FastAPI does this by default.
 
 | Feature | Status | Notes |
 |---|---|---|
+| More than one person | Not supported | havn is for the person at the computer: no accounts, and `havn serve` answers on that computer only. A warehouse with accounts, from havn 0.8 or from a server where people sign in, is not opened. |
 | Governed Python (OS-level isolation) | Partial | Scripts, notebooks and jobs started by a governed user run in a separate process whose `db` sends SQL to the server. On Windows the server holds the warehouse file and WAL with an exclusive lock, so the child cannot open them. On Linux and macOS the child runs as the same OS user and could read the file with native code; `governance.isolation: strict` refuses governed Python there. See [Governance](governance.md#residual-risk-read-this). |
 | Governed Python and native code | Partial | Native code in already-loaded extensions (for example `pyarrow.parquet.read_table` on a rewind snapshot or backup file) is not seen by the audit hook on any OS. |
 | Scheduled jobs and `macros/` | Partial | Scheduled jobs run as the system, and Python files in `macros/` run inside the server process, so anyone who can edit them can run unrestricted code. |
 | Branch warehouses on DuckLake | Not supported | A DuckLake project never resolves to a branch warehouse: DuckLake has no writable fork of a catalog and defer cannot attach a DuckLake base. See [Branches](branches.md#limits). |
-| Branch following under `havn serve --auth` | Not supported | Users, tokens and masking policies live in the warehouse and a new branch warehouse has none, so the server does not follow checkouts when auth is on. |
 | Ad-hoc queries on a branch | Partial | Queries in the web UI and `havn query` see only what the branch warehouse holds. Unbuilt models are read from the base during builds, not by ad-hoc queries. Query the base with `--env prod`. |
 | Python models as `view`, `ephemeral` or `microbatch` | Not supported | A `.py` model builds as a table, incremental (not microbatch) or snapshot. View and ephemeral are stored SQL that something reads, and microbatch substitutes `{start}` and `{end}` into SQL text. |
 | Column lineage through a Python model | Not supported | Lineage is not traced through a function. Impact analysis lists a Python consumer as possibly affected and `havn rename-column` reports it as a blocker to edit by hand. See [Python models](python-models.md#everything-else). |
@@ -196,4 +196,3 @@ FastAPI does this by default.
 | Live models: hard deletes downstream | Partial | With the default `cdc_deletes=hard` a deleted key's row is removed, so a live model downstream never sees the delete. Use `cdc_deletes=soft` and filter `WHERE NOT _havn_deleted` there. |
 | Live models: writes from other processes | Partial | The in-process event bus wakes the runner instantly; writes from another process are seen at the next `poll_interval`. |
 | Live models: full-refresh sources | Not supported | A table replaced wholesale has no ordering a watermark could follow. |
-

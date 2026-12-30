@@ -13,7 +13,6 @@ from havn.config import load_project
 from havn.engine.branches import built_unlike, choose, numbers_from, shared_sentence
 from havn.engine.database import ensure_meta_table
 from havn.engine.transform import run_transform
-from havn.together.pr import build_pr, create_pr
 
 MODEL = "@config materialized=table, schema=gold\n\n{sql}\n"
 
@@ -104,57 +103,6 @@ def test_a_macro_counts_as_code(project):
     conn.execute((root / "macros" / "m.sql").read_text())
     build(root, conn)
     assert not any(built_unlike(conn, root, "main").values())
-
-
-def test_a_change_built_into_the_shared_warehouse_is_still_compared_with_the_base_branch(project):
-    root, conn = project
-    branch(root, conn)
-    pr = create_pr(root, title="x", head_ref="feature/x", base_ref="main", author="a", description="")
-    record = build_pr(root, pr.id, conn, root / "warehouse.duckdb")
-    assert record["status"] == "success", record["error"]
-    diff = record["data_diff"]
-    assert diff["gold.fresh"]["status"] == "added"
-    assert (diff["gold.sales"]["main_rows"], diff["gold.sales"]["pr_rows"]) == (5, 2)
-    assert diff["gold.total"]["status"] == "modified"
-    assert record["lineage_impact"]["compared_with"]["rebuilt"] is True
-    assert not list((root / ".havn" / "pr-build").iterdir())
-
-
-def test_a_warehouse_the_base_branch_built_is_compared_as_it_is(project):
-    root, conn = project
-    branch(root, conn, build_it=False)
-    pr = create_pr(root, title="x", head_ref="feature/x", base_ref="main", author="a", description="")
-    record = build_pr(root, pr.id, conn, root / "warehouse.duckdb")
-    assert record["lineage_impact"]["compared_with"]["rebuilt"] is False
-    assert record["data_diff"]["gold.fresh"]["status"] == "added"
-
-
-def test_a_base_branch_that_cannot_be_built_is_said_so(project):
-    root, conn = project
-    model(root, "total", "SELECT nothing FROM gold.sales")
-    git(root, "add", "-A")
-    git(root, "commit", "-m", "broken")
-    git(root, "checkout", "-b", "feature/x")
-    model(root, "total", "SELECT 7 AS amount")
-    git(root, "add", "-A")
-    git(root, "commit", "-m", "mended")
-    build(root, conn)
-    pr = create_pr(root, title="x", head_ref="feature/x", base_ref="main", author="a", description="")
-    record = build_pr(root, pr.id, conn, root / "warehouse.duckdb")
-    assert record["status"] == "success"
-    assert record["data_diff"] is None
-    assert "gold.total" in record["lineage_impact"]["compared_with"]["error"]
-
-
-def test_a_removed_model_is_shown_as_removed(project):
-    root, conn = project
-    git(root, "checkout", "-b", "feature/x")
-    (root / "transform" / "gold" / "total.sql").unlink()
-    git(root, "add", "-A")
-    git(root, "commit", "-m", "gone")
-    pr = create_pr(root, title="x", head_ref="feature/x", base_ref="main", author="a", description="")
-    record = build_pr(root, pr.id, conn, root / "warehouse.duckdb")
-    assert record["data_diff"]["gold.total"]["status"] == "removed"
 
 
 @pytest.mark.parametrize("block", ["", "branches:\n  main: main\n"])

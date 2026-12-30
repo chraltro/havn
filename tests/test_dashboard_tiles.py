@@ -1278,18 +1278,6 @@ def test_the_number_stands_first_and_its_change_beside_it():
     assert measure_first({"value": 20.0, "also": [{**costs, "label": "Budget last year"}, now]}, "Result", "kr") == {}
 
 
-def test_a_link_without_names_has_the_number_of_the_dashboard():
-    from havn.together.link_pages import same_figures
-
-    of = {"kind": "listed", "count": 2, "value": 50.0, "of": 3}
-    full = {"tiles": [{"id": "a", "value": 60.0, "of": of, "bars": [["Al", 30.0], ["Bo", 20.0]], "from": "2026-01-01"}]}
-    page = {"tiles": [{"id": "a", "value": 60.0, "of": None, "bars": [["***", 60.0]], "from": "2026-01-01"}]}
-    assert same_figures(page, full)["tiles"][0]["of"] == of
-    # Where the reader sees fewer rows, the number of the sender is not theirs.
-    fewer = {"tiles": [{**page["tiles"][0], "value": 40.0}]}
-    assert same_figures(fewer, full) == fewer
-
-
 def test_somebody_puts_their_name_to_the_numbers_until_they_are_worked_out_in_another_way(c, shop):
     d = ok(c.post("/api/dashboards", json={"name": "Signed"}))["id"]
     w = widget(c, d, widget_type="kpi", title="Sum", sql_query="SELECT sum(revenue)::DOUBLE AS r FROM gold.sales")
@@ -1436,7 +1424,8 @@ def test_reading_and_changing_need_their_permission(c, shop):
                   c.patch(f"{at}/tiles/{tile}", json={"size": "small"}, headers=me),
                   c.delete(f"{at}/tiles/{tile}", headers=me)):
             assert r.status_code == 403
-    assert seen(c, d, headers=h(shop, "ed"))["can"] == {"change": True, "ask": True, "refresh": True, "share": True}
+    can = seen(c, d, headers=h(shop, "ed"))["can"]
+    assert can["change"] and can["ask"] and can["refresh"]
     c.headers.pop("Authorization")
     assert c.get(at).status_code == 401 and c.get("/api/simple/dashboards").status_code == 401
 
@@ -1511,72 +1500,6 @@ def policies(c):
     for table in ("masking_policies", "row_policies"):
         cur.execute(f"DELETE FROM _havn.{table}")
     cur.close()
-
-
-def test_row_policies_and_masks_reach_every_view(c, shop, policies):
-    from havn.engine.masking import create_policy
-    from havn.engine.row_policies import create_row_policy
-
-    d = made(c, "revenue", "per-customer")
-    w = {x["source_ref"]: x["id"] for x in ok(c.get(f"/api/dashboards/{d}"))["widgets"]}
-    share = ok(c.post(f"/api/dashboards/{d}/shares", json={"mode": "public", "view_as_role": "viewer"}))
-    cur = policies().cursor()
-    create_row_policy(cur, schema_name="gold", table_name="sales", filter_sql="customer <> 'Cy'", exempted_roles=["admin"])
-    create_policy(cur, schema_name="gold", table_name="sales", column_name="customer", method="redact",
-                  exempted_roles=["admin"])
-    cur.close()
-    some = revenue(11, 22, [1, 2])
-    vi = h(shop, "vi")
-    tiles = seen(c, d, headers=vi)["tiles"]
-    assert tiles[0]["value"] == some and tiles[1]["value"] == some
-    assert {b[0] for b in tiles[1]["bars"]} == {"***"} and sum(b[1] for b in tiles[1]["bars"]) == some
-    # The checks compare totals over every row, so their figures are not for someone who sees fewer.
-    assert all(set(k) <= {"id", "label", "status"} for k in tiles[0]["trust"]["checks"])
-    assert seen(c, d)["tiles"][0]["value"] == revenue(11, 22)
-
-    # A split hides the names it is split by, and a second number is no way round a mask.
-    e = made(c, "split", "both")
-    p = seen(c, e, headers=vi)["tiles"][0]["picture"]
-    assert {s["name"] for s in p["series"]} == {"***"} and sum(sum(r[1:]) for r in p["rows"]) == some
-    cur = policies().cursor()
-    create_policy(cur, schema_name="gold", table_name="sales", column_name="cost", method="redact", exempted_roles=["admin"])
-    cur.close()
-    both = seen(c, e, headers=vi)["tiles"][1]
-    cost = 2.0 * sum(r[1] for r in both["picture"]["rows"]) if both.get("picture") else None
-    shown = json.dumps(both)
-    assert not any(isinstance(a["value"], (int, float)) for a in both.get("also") or []), shown
-    assert cost is None or all(not isinstance(v, (int, float)) for r in both["picture"]["rows"] for v in r[2:]), shown
-
-    batch = ok(c.post(f"/api/dashboards/{d}/query-batch", json={}, headers=vi))["results"]
-    assert sum(r[1] for r in batch[w["revenue"]]["rows"]) == some
-    c.headers.pop("Authorization")
-    public = ok(c.post(f"/api/published/{share['token']}/query", json={}))["results"]
-    assert sum(r[1] for r in public[w["revenue"]]["rows"]) == some
-    rows = public[w["per-customer"]]["rows"]
-    assert {r[0] for r in rows} == {"***"} and sum(r[1] for r in rows) == some
-
-
-def test_a_visitor_gets_the_figure_and_no_way_behind_it(c, shop):
-    d = made(c, "revenue", "broken")
-    share = ok(c.post(f"/api/dashboards/{d}/shares", json={"mode": "public", "view_as_role": "viewer"}))
-    c.headers.pop("Authorization")
-    page = ok(c.get(f"/api/published/{share['token']}"))
-    assert all(w["has_query"] and "source_ref" not in w and "sql_query" not in w for w in page["dashboard"]["widgets"])
-    got = ok(c.post(f"/api/published/{share['token']}/query", json={"period": "all"}))
-    first, second = got["results"].values()
-    # The visitor sees the period the dashboard was published in, whatever is asked for.
-    assert len(first["rows"]) == 12 and first["tile"]["checked"] == "source"
-    assert second["error"] == "This widget could not be loaded."
-    text = str(page) + str(got["results"])
-    assert "gold." not in text and "ledger" not in text.lower() and "SELECT" not in text
-    assert c.get("/api/simple/answers/revenue").status_code == 401
-
-
-def test_an_editor_does_not_change_what_runs_as_an_admin(c, shop):
-    d = made(c, "revenue")
-    ok(c.post(f"/api/dashboards/{d}/shares", json={"mode": "public", "view_as_role": "admin"}))
-    r = c.post(f"/api/simple/dashboards/{d}/tiles", json={"answer": "owed"}, headers=h(shop, "ed"))
-    assert r.status_code == 403 and "privileged" in r.json()["detail"]
 
 
 def test_a_report_holds_the_answers(c):
@@ -1745,16 +1668,6 @@ def test_the_editor_sees_a_draft_and_saves_nothing(c):
     assert [r[0] for r in got["rows"]] == ["Cy", got["tile"]["rest"]] and got["tile"]["counts"]["names"] == 3
     assert len(ok(c.post(at, json={}))["rows"]) == 3
     assert not ok(c.get(f"/api/dashboards/{d}"))["widgets"][0]["config"].get("rows")
-
-
-def test_a_published_page_does_not_say_what_the_others_are_made_of(c):
-    d = made(c, "by-customer")
-    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{seen(c, d)['tiles'][0]['id']}", json={"form": "pie", "rows": 1}))
-    share = ok(c.post(f"/api/dashboards/{d}/shares", json={"mode": "public", "view_as_role": "viewer"}))
-    inside = json.dumps(ok(c.post(f"/api/dashboards/{d}/query-batch", json={}))["results"])
-    c.headers.pop("Authorization")
-    public = json.dumps(ok(c.post(f"/api/published/{share['token']}/query", json={}))["results"])
-    assert "Bo" in inside and "Cy" in public and "Bo" not in public and "Al" not in public
 
 
 @pytest.mark.parametrize("sql,adds", [
@@ -2006,3 +1919,40 @@ def test_the_rows_say_how_the_number_comes_from_them(drill, rows, value, how):
 
     got = {"columns": ["who", "Amount", "n"][:len(rows[0]) if rows else 2], "rows": rows, "value": value, "row_count": len(rows)}
     assert (_how_made(drill, got) or {}).get("how") == how
+
+
+def test_row_policies_and_masks_reach_every_view(c, shop, policies):
+    from havn.engine.masking import create_policy
+    from havn.engine.row_policies import create_row_policy
+
+    d = made(c, "revenue", "per-customer")
+    w = {x["source_ref"]: x["id"] for x in ok(c.get(f"/api/dashboards/{d}"))["widgets"]}
+    cur = policies().cursor()
+    create_row_policy(cur, schema_name="gold", table_name="sales", filter_sql="customer <> 'Cy'", exempted_roles=["admin"])
+    create_policy(cur, schema_name="gold", table_name="sales", column_name="customer", method="redact",
+                  exempted_roles=["admin"])
+    cur.close()
+    some = revenue(11, 22, [1, 2])
+    vi = h(shop, "vi")
+    tiles = seen(c, d, headers=vi)["tiles"]
+    assert tiles[0]["value"] == some and tiles[1]["value"] == some
+    assert {b[0] for b in tiles[1]["bars"]} == {"***"} and sum(b[1] for b in tiles[1]["bars"]) == some
+    # The checks compare totals over every row, so their figures are not for someone who sees fewer.
+    assert all(set(k) <= {"id", "label", "status"} for k in tiles[0]["trust"]["checks"])
+    assert seen(c, d)["tiles"][0]["value"] == revenue(11, 22)
+
+    # A split hides the names it is split by, and a second number is no way round a mask.
+    e = made(c, "split", "both")
+    p = seen(c, e, headers=vi)["tiles"][0]["picture"]
+    assert {s["name"] for s in p["series"]} == {"***"} and sum(sum(r[1:]) for r in p["rows"]) == some
+    cur = policies().cursor()
+    create_policy(cur, schema_name="gold", table_name="sales", column_name="cost", method="redact", exempted_roles=["admin"])
+    cur.close()
+    both = seen(c, e, headers=vi)["tiles"][1]
+    cost = 2.0 * sum(r[1] for r in both["picture"]["rows"]) if both.get("picture") else None
+    shown = json.dumps(both)
+    assert not any(isinstance(a["value"], (int, float)) for a in both.get("also") or []), shown
+    assert cost is None or all(not isinstance(v, (int, float)) for r in both["picture"]["rows"] for v in r[2:]), shown
+
+    batch = ok(c.post(f"/api/dashboards/{d}/query-batch", json={}, headers=vi))["results"]
+    assert sum(r[1] for r in batch[w["revenue"]]["rows"]) == some

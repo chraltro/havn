@@ -59,13 +59,11 @@ nav:
       - simple-view.md
       - dashboards-sharing.md
   - Security:
-      - auth.md
       - masking.md
       - governance.md
   - Versions and Branches:
       - environments.md
       - branches.md
-      - pull-requests.md
       - versioning.md
   - Operations:
       - resources.md
@@ -75,8 +73,6 @@ nav:
       - cli-reference.md
       - api-reference.md
       - sql-api.md
-      - bi-tools.md
-      - flight-sql.md
       - mcp.md
 
 markdown_extensions:

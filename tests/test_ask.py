@@ -30,7 +30,7 @@ from havn.engine.ai.providers import (
 )
 from havn.engine.ai.spec import QuerySpec, SpecError, compile_spec, validate_spec
 from havn.engine.semantic import SemanticError, compile_metric, get_metric, load_metrics
-from havn.together import sign_in
+from tests.people import forget
 
 METRICS_YML = """metrics:
   - name: revenue
@@ -738,7 +738,7 @@ class TestAPI:
 
         deps.reset_shared_conn()
         deps.clear_config_cache()
-        sign_in.invalidate_token_cache()
+        forget()
         server_app.PROJECT_DIR = project
         server_app.AUTH_ENABLED = True
         try:

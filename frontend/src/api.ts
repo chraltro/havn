@@ -40,7 +40,6 @@ export type * from "./api/types/jobs";
 export type * from "./api/types/live";
 export type * from "./api/types/models";
 export type * from "./api/types/people";
-export type * from "./api/types/pullRequests";
 export type * from "./api/types/runs";
 export * from "./api/macros";
 export * from "./api/request";

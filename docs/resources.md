@@ -7,7 +7,7 @@ havn sorts heavy work into four categories. Each has a limit on how many tasks r
 | Category | Covers | Memory | Threads | At once |
 |----------|--------|--------|---------|---------|
 | `transform` | Building models | 4 GB | 4 | 2 |
-| `query` | Queries, dashboards, reports, notebooks, the [SQL API](sql-api.md) and [Flight](flight-sql.md) | 2 GB | 2 | 8 |
+| `query` | Queries, dashboards, reports, notebooks and the [SQL API](sql-api.md) | 2 GB | 2 | 8 |
 | `streaming` | Ingest scripts, webhook batches, changes from Postgres | 1 GB | 2 | 4 |
 | `system` | Export scripts, DuckLake maintenance, export to a DuckDB file | 1 GB | 2 | 2 |
 

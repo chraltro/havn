@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from havn.engine import resource_manager as rm
 from havn.engine.database import connect, ensure_meta_table, log_run
 from havn.engine.run_origin import CATCHUP, Origin, origins, started
-from havn.together import sign_in
+from tests.people import forget
 
 HEAVY = "SELECT count(*) FROM range(600000) a, range(4000000) b WHERE a.range * b.range % 7 = 3"
 JOB = "name: night\ntargets: [ingest/slow.py, gold.a]\nschedules: ['0 6 * * *']\n"
@@ -43,7 +43,7 @@ def people(tmp_path, monkeypatch):
     monkeypatch.setattr(server_app, "ACTIVE_ENV", None)
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
+    forget()
     rm.reset_resource_manager()
     duckdb.connect(str(tmp_path / "warehouse.duckdb")).close()
 

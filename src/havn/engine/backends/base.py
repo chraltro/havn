@@ -13,6 +13,8 @@ from typing import Protocol, TypedDict, runtime_checkable
 
 import duckdb
 
+from havn.engine import people
+
 
 class BackendStatus(TypedDict, total=False):
     backend: str                 # "duckdb" | "ducklake"
@@ -55,12 +57,14 @@ class WarehouseBackend(Protocol):
 def migrate_or_close(conn: duckdb.DuckDBPyConnection) -> None:
     """Bring a writable warehouse connection's ``_havn`` schema up to date.
 
-    The connection is closed when a migration fails, so a caller that gets
-    the MigrationError does not also leak a file lock.
+    The warehouse of several people is refused first, and is left as it was
+    (:func:`havn.engine.people.only_yours`). The connection is closed when
+    this fails, so a caller that gets the error does not also leak a file lock.
     """
     from havn.engine.migrations import on_writable_connect
 
     try:
+        people.only_yours(conn)
         on_writable_connect(conn)
     except BaseException:
         conn.close()

@@ -124,21 +124,6 @@ def test_a_copy_gives_the_same(client, way):
     assert by_title(d["widgets"], got) == by_title(SAVED["export"]["widgets"], seen["results"])
 
 
-@pytest.mark.parametrize("mode", ["public", "signed_in"])
-def test_it_publishes_the_same(client, mode):
-    share = ok(client.post(f"/api/dashboards/{DASHBOARD}/shares", json={
-        "mode": mode, **({"view_as_role": "viewer"} if mode == "public" else {})}))
-    key = share.get("token") or share["id"]
-    was = SAVED["published"]
-    page = ok(client.get(f"/api/published/{key}"))["dashboard"]
-    assert (page["arranged"], page["theme"], page["starts"]) == (True, None, {})
-    assert without(page, "widgets", "arranged", "starts", "theme") == without(was["dashboard"], "widgets")
-    assert [{k: w[k] for k in v} for w, v in zip(page["widgets"], was["dashboard"]["widgets"], strict=True)] == \
-        was["dashboard"]["widgets"]
-    got = ok(client.post(f"/api/published/{key}/query", json=was["body"]))["results"]
-    assert by_title(page["widgets"], got) == by_title(page["widgets"], was["results"])
-
-
 def test_the_report_reads_the_same(client, monkeypatch):
     from havn.engine import report_render, reports
     from havn.engine.governed_query import QueryIdentity

@@ -233,13 +233,9 @@ What havn cannot close:
 - **Other programs on the machine** that start work for whoever asks, such as
   Docker, when the server's user may use them.
 - **Data you keep in the project as plain files**, such as a CSV file in `seeds/`.
-- **A server without sign-in** answers everyone on the machine as an
-  administrator, the agent's shell included. The agent's own commands are masked
-  there too, but nothing forces it to use them.
-
-For these reasons the sidebar is still refused to people whom a masking or row
-policy applies to, apart from an administrator covered only by a mask made in
-the simple view.
+- **havn's own address.** The server answers everyone on the machine, the
+  agent's shell included. The agent's own commands are masked, but nothing
+  forces it to use them.
 
 In Auto, a new file placed directly in the project folder, outside the usual
 folders such as `transform/` and `metrics/`, is refused on Linux.

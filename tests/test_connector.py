@@ -5,12 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import duckdb
+import pytest
 import yaml
 
 # Register all connectors
 import havn.connectors  # noqa: F401
-import pytest
-
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -24,7 +23,6 @@ from havn.engine.connector import (
     setup_connector,
     validate_identifier,
 )
-
 
 # ---------------------------------------------------------------------------
 # Identifier validation tests

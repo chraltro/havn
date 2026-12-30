@@ -34,6 +34,7 @@ from havn.engine.transform import (
 )
 from havn.engine.transform.discovery import DuplicateModelError
 
+
 @pytest.fixture(autouse=True)
 def _allow_local_git_remotes(monkeypatch):
     """Let these tests clone from bare repositories in ``tmp_path``.
@@ -387,8 +388,8 @@ def test_unknown_rev_is_reported_not_raised(tmp_path):
 
 
 def test_invalid_rev_is_rejected_before_git_runs(tmp_path):
-    from havn.engine.packages import _install_one
     from havn.config import PackageConfig
+    from havn.engine.packages import _install_one
 
     project = _make_project(tmp_path)
     pkg = PackageConfig(name="crm", git="https://x/y.git", rev="v1")

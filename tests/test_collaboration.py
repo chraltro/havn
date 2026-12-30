@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from havn.together import sign_in
+from tests.people import forget
 
 
 class TestCollaboration:
@@ -213,7 +213,7 @@ def test_open_session_socket_closes_once_its_user_is_revoked(project_with_contra
 
     deps.reset_shared_conn()
     deps.clear_config_cache()
-    sign_in.invalidate_token_cache()
+    forget()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = project_with_contracts
     server_app.AUTH_ENABLED = True
@@ -247,5 +247,5 @@ def test_open_session_socket_closes_once_its_user_is_revoked(project_with_contra
     finally:
         deps.reset_shared_conn()
         deps.clear_config_cache()
-        sign_in.invalidate_token_cache()
+        forget()
         server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth

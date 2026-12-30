@@ -15,7 +15,6 @@ from havn.cli.project import (
     _resolve_template_url,
 )
 
-
 # ---------- URL resolution ----------
 
 

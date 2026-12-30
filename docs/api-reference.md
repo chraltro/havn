@@ -2,13 +2,7 @@
 
 Everything the web UI does goes through this API, and so can your own programs. `havn serve` answers on `http://localhost:3000`. The running server has the same list with every field at `http://localhost:3000/docs`, and as an OpenAPI file at `http://localhost:3000/openapi.json`. The page `/docs` loads its scripts from the internet; the file does not.
 
-With `havn serve --auth`, send a token with each request:
-
-```bash
-curl http://localhost:3000/api/tables -H "Authorization: Bearer $HAVN_TOKEN"
-```
-
-[Authentication](auth.md#tokens) tells how to get one. **Permission** in the tables is what the user's role must have: a viewer has `read`; an editor has `read`, `write` and `execute`; an admin has those and `admin`, which covers users, secrets and policies. `none` needs no token. Without `--auth`, everything is open.
+**Permission** in the tables is what a request needs where several people use havn. By itself havn is for one person, who may do everything.
 
 Bodies are JSON, and a field with `?` may be left out. Errors come as `{"detail": "..."}` with a status such as 400 (something wrong in the request), 403 (not allowed), 404 (not found) or 409 (something else is running, or has changed). Results are limited by [masking](masking.md) and [row policies](governance.md) in the same way as in the web UI.
 
@@ -57,23 +51,6 @@ For results from other systems, and for queries that take long, see [SQL API](sq
 | GET | `/v1/sql/{statement_id}/result` | read | Its rows |
 | DELETE | `/v1/sql/{statement_id}` | execute | Cancel it |
 | GET | `/v1/export/duckdb` | execute | A copy of the warehouse as a DuckDB file |
-
-## Outside Tools
-
-The data itself goes over the [PostgreSQL endpoint and the OData feed](bi-tools.md). These tell a signed-in person where they are.
-
-| Method | Path | Permission | What it does |
-|---|---|---|---|
-| GET | `/api/bi/connection` | read | `{username, postgres: {enabled, host, port, database, encrypted, tls, local_only}, odata: {url}}`. With the endpoint off, `postgres` is `{enabled: false}` |
-| GET | `/api/bi/endpoint` | manage_users | `{on, port, cert, key, fixed_by, postgres}`: the PostgreSQL endpoint as Settings shows it. `fixed_by` says why it cannot be switched here |
-| PUT | `/api/bi/endpoint` | manage_users | `{on, port, cert, key}` opens or closes the port at once and saves it in `project.yml` |
-| GET | `/api/bi/tables` | read | `{tables: [{schema, name, description}]}`: the tables and views an outside tool can open, each model with its description. `_havn` is left out |
-| GET | `/api/bi/powerbi.pbids` | read | A Power BI data source file for the endpoint. `?mode=DirectQuery` or `Import`. 409 when the endpoint is off |
-| GET | `/api/bi/tableau.tds` | read | A Tableau data source file for one table. `?schema=gold&table=orders`. 404 for a table that does not exist, 409 when the endpoint is off |
-| GET | `/odata/` | read | The [OData feed](bi-tools.md#the-odata-feed): the tables and views the person may read |
-| GET | `/odata/$metadata` | read | Their columns and types, as CSDL |
-| GET | `/odata/{name}` | read | The rows of one, `name` being `schema_table`. `$select`, `$filter`, `$orderby`, `$top`, `$skip`, `$count=true` |
-| GET | `/odata/{name}/$count` | read | The number of rows, as plain text |
 
 ## Models
 
@@ -404,14 +381,6 @@ A shared dashboard is a page at `/p/<key>`, where the key is the id of a link fo
 
 | Method | Path | Permission | What it does |
 |---|---|---|---|
-| GET | `/api/dashboards/{dashboard_id}/shares` | write | The links to a dashboard |
-| POST | `/api/dashboards/{dashboard_id}/shares` | write; admin for a public link | Make a link. Body: `mode`, `label?`, `expires_at?`, `expires_in_days?`, `view_as_user?`, `view_as_role?` |
-| GET | `/api/shares` | write | All links |
-| PATCH | `/api/shares/{share_id}` | write; admin for a public link | Change when it ends. Body: `expires_at?`, `expires_in_days?`, `clear_expiry?` |
-| DELETE | `/api/shares/{share_id}` | write; admin for a public link | Stop it |
-| GET | `/api/published/{key}` | none for a public link, else read | The dashboard, without its SQL |
-| POST | `/api/published/{key}/query` | as above | The numbers. Body: `filters?`, `parameters?`, `widget_ids?` |
-| POST | `/api/published/{key}/filters/{filter_id}/options` | as above | The choices in a filter |
 
 ### Reports
 
@@ -468,8 +437,6 @@ See [Versioning](versioning.md). Snapshots (`havn snapshot`) are only on the com
 | POST | `/api/rewind/release` | execute | Let builds write a restored table again. Body: `model_name` |
 | POST | `/api/rewind/gc` | execute | Delete what is too old |
 | GET | `/api/backups` | read | All backups |
-| GET | `/api/backup/nightly` | read | `{supported, nightly, at, keep, running, next, problem}`. `problem` says why the last night was skipped |
-| PUT | `/api/backup/nightly` | manage_users | `{nightly, at, keep}`, saved in `project.yml` |
 | POST | `/api/backup` | write | Make one. Body: `note?`, `verify?`, `db_path?` |
 | POST | `/api/backup/verify` | read | Check one. `?path=` |
 | POST | `/api/backup/restore` | manage_users | Go back to one while the server runs. Body: `backup_path`. The tables become what they were; people, masks, dashboards and the list of runs stay. Answers with `kept`, the backup taken of the warehouse as it was a moment before. 409 while something runs |
@@ -502,32 +469,6 @@ See [Versioning](versioning.md). Snapshots (`havn snapshot`) are only on the com
 | POST | `/api/git/stash` | write | Put changes aside. Body: `message?` |
 | POST | `/api/git/stash/pop` | write | Take them back |
 | POST | `/api/git/discard` | write | Throw changes away. Body: `files` |
-
-The [pull requests](pull-requests.md) inside havn:
-
-| Method | Path | Permission | What it does |
-|---|---|---|---|
-| GET | `/api/prs` | read | All of them. `?status=open`, `merged` or `closed` |
-| POST | `/api/prs` | write; admin without approval | Make one. Body: `title`, `base_ref`, `head_ref`, `description?`, `author?`, `require_approval?` |
-| GET | `/api/prs/state-status` | read | Whether there are changes to them in git that are not committed or pushed |
-| GET | `/api/prs/{pr_id}` | read | One of them |
-| PATCH | `/api/prs/{pr_id}` | write; admin to change the approval rule | Change `title`, `description` or `require_approval` |
-| GET | `/api/prs/{pr_id}/review` | read | Everything the **Ship** page shows |
-| GET | `/api/prs/{pr_id}/diff` | read | The files that differ, and in `changes` their lines, as in `/api/git/diff` |
-| GET | `/api/prs/{pr_id}/lineage-impact` | read | The models the change touches |
-| GET | `/api/prs/{pr_id}/review-prompt` | read | A text for an AI assistant |
-| GET | `/api/prs/{pr_id}/build` | read | The last build |
-| POST | `/api/prs/{pr_id}/build` | execute | Build the branch and compare the data |
-| GET | `/api/prs/{pr_id}/comments` | read | Comments |
-| POST | `/api/prs/{pr_id}/comments` | write | Add one. Body: `body`, `author?`, `comment_type?`, `file?`, `line?` |
-| POST | `/api/prs/{pr_id}/ai-review` | write | Keep an AI review. Body: `text`, `author?`. A row that starts with `path:line:` becomes a comment on that line |
-| POST | `/api/prs/{pr_id}/approve` | write | Approve. Body: `reviewer?`, `reason?` |
-| POST | `/api/prs/{pr_id}/request-changes` | write | Ask for changes. Same body |
-| POST | `/api/prs/{pr_id}/merge` | execute | Merge. Body: `user?` |
-| POST | `/api/prs/{pr_id}/undo` | execute | Take a merged change out of the base branch, with a new commit. Body: `user?` |
-| POST | `/api/prs/{pr_id}/close` | write | Close without merging. Body: `user?` |
-
-With sign-in on, the name of the author or reviewer is always the user who signed in.
 
 [Branch warehouses](branches.md) need `branches.enabled` in `project.yml`:
 
@@ -582,36 +523,16 @@ Changes proposed by an agent, tested before they are used. See [Ask](ask.md).
 | POST | `/api/changesets/{cs_id}/apply` | write | Write the files into the project, all or none |
 | POST | `/api/changesets/{cs_id}/discard` | write | Throw it away |
 
-## Users and Sign-in
-
-See [Authentication](auth.md).
+## Who Is Asking and Secrets
 
 | Method | Path | Permission | What it does |
 |---|---|---|---|
-| POST | `/api/auth/login` | none | Sign in: `username`, `password`. Answers `{token, username}` |
-| POST | `/api/auth/new-password` | the key in the link | Choose a new password with a link from an administrator. Body: `key`, `password`. Without `password`, the answer is only who the link is for |
-| PUT | `/api/auth/password` | signed in | Change your own password. Body: `password` (the one you have), `new`. Your other sessions and tokens end |
-| GET | `/api/auth/tokens` | signed in | Your own [tokens for programs](auth.md#tokens-for-programs) |
-| POST | `/api/auth/tokens` | signed in | Make one. Body: `name`, `days`, `password` |
-| DELETE | `/api/auth/tokens/{token_id}` | signed in | Withdraw one of your tokens |
-| POST | `/api/command-line` | the key in `.havn/serve.key` | Used by [commands on the same machine](auth.md#commands-and-a-running-server) |
+| POST | `/api/command-line` | the key in `.havn/serve.key` | Used by [commands on the same machine](cli-reference.md#with-havn-serve-running) |
 | GET | `/api/auth/me` | any user | Who the token belongs to |
 | GET | `/api/auth/status` | none | `{auth_enabled, needs_setup}` |
-| POST | `/api/auth/setup` | none | Make the first user. Body: `username`, `password`, `role?`, `display_name?`, `setup_code?` |
-| POST | `/api/auth/new-password` | the key in the link | Choose a new password with a link from an administrator. Body: `key`, `password`. Without `password`, the answer is only who the link is for |
-| GET | `/api/users` | admin | All users, without passwords |
-| POST | `/api/users` | admin | Add one. Body: `username`, `password?`, `role?`, `display_name?`, `no_python?`, `simple_only?`. Without `password` the answer has `link` (`path`, `hours`) where the person chooses one. When the simple view is off, a `password` is made instead, and is in this one answer |
-| PUT | `/api/users/{username}` | admin | Change `role`, `password` or `display_name` |
-| PUT | `/api/users/{username}/attributes` | admin | Replace the attributes. Body: `attributes` |
-| DELETE | `/api/users/{username}` | admin | Delete the user and the user's tokens |
 | GET | `/api/secrets` | admin | The names in `.env`, with masked values |
 | POST | `/api/secrets` | admin | Save one. Body: `key`, `value` |
 | DELETE | `/api/secrets/{key}` | admin | Delete one |
-| GET | `/api/audit` | manage_users | Who did what. `?limit=100&user=&action=&resource=`. `access=true`: only who gave or took away access |
-
-While setup is needed on a server started with `HAVN_SETUP_CODE`, the answer from `/api/auth/status` also has `"setup_code_required": true`. With `HAVN_SETUP=off`, `needs_setup` is always `false`.
-
-`/api/auth/setup` only works when there are no users. With `HAVN_SETUP_CODE` set on the server, add `"setup_code"`; without the right code the answer is 403. With `HAVN_SETUP=off` it is always 403. See [Servers others can reach](auth.md#servers-others-can-reach).
 
 ## Masking and Governance
 
@@ -625,12 +546,6 @@ See [Masking](masking.md) and [Governance](governance.md).
 | GET | `/api/masking/policies/{policy_id}` | write | One of them |
 | PUT | `/api/masking/policies/{policy_id}` | admin | Change it. The fields you leave out stay |
 | DELETE | `/api/masking/policies/{policy_id}` | admin | Delete it |
-| GET | `/api/governance` | read | Classified columns, row policies, and personal data that reaches gold |
-| GET | `/api/governance/row-policies` | admin | All row policies |
-| POST | `/api/governance/row-policies` | admin | Add one. Body: `schema_name`, `table_name`, `filter_sql`, `name?`, `applies_to_roles?`, `applies_to_users?`, `exempted_roles?`, `exempted_users?`, `follow_lineage?`, `enabled?`, `description?` |
-| PUT | `/api/governance/row-policies/{policy_id}` | admin | Change it |
-| DELETE | `/api/governance/row-policies/{policy_id}` | admin | Delete it |
-| POST | `/api/governance/preview` | admin | Run a query as another user would see it. Body: `username`, `sql`, `limit?` |
 
 A body for a masking policy:
 
@@ -775,5 +690,4 @@ The [simple view](simple-view.md) has endpoints of its own under `/api/simple/` 
 ## Related Pages
 
 - [SQL API](sql-api.md): queries from other programs
-- [Authentication](auth.md): tokens, roles and the audit log
 - [CLI Reference](cli-reference.md): the same work from a terminal

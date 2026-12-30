@@ -71,19 +71,6 @@ def test_a_choice_does_not_make_the_words_out_of_date(c, team):  # noqa: F811
     assert (after["digest"], after["figures"]) == (before["digest"], before["figures"])
 
 
-def test_a_comment_stands_beside_its_line_and_is_frozen_with_it(c, team):  # noqa: F811
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    s = section_with(c, ed, rid, lines=True)
-    assert len(s["keys"]) == len(s["table"]["rows"]) == len(s["notes"])
-    s = section_with(c, ed, rid, notes={s["keys"][1]: "Paid\u0000 late"})
-    assert s["notes"][:3] == ["", "Paid late", ""]
-    ready = prepare(c, ed, rid)["sections"][0]
-    assert ready["notes"][1] == "Paid late" and "keys" not in ready and "choices" not in ready and "can" not in ready
-    _, key = share(c, ed, rid)
-    assert c.get(f"/api/simple/shared/{key}").json()["sections"][0]["notes"][1] == "Paid late"
-
-
 def test_every_part_can_be_left_out(c, team):  # noqa: F811
     ed = h(team, "ed")
     rid = make(c, ed)
@@ -115,20 +102,6 @@ def test_the_whole_report_can_have_every_amount_in_full(c, team):  # noqa: F811
     assert prepare(c, ed, rid)["ore"] is True
 
 
-def test_names_hidden_from_a_link_are_not_in_a_chart_whose_table_was_turned_off(c, team):  # noqa: F811
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    names = [row[0] for row in read(c, ed, rid)["sections"][0]["table"]["rows"]]
-    s = section_with(c, ed, rid, table=False)
-    assert "table" not in s and names[0] in json.dumps(s["picture"], ensure_ascii=False)
-    prepare(c, ed, rid)
-    _, key = share(c, ed, rid)
-    r = c.get(f"/api/simple/shared/{key}")
-    assert not [n for n in names if n in r.text] and "table" not in r.json()["sections"][0]
-    book = c.get(f"/api/simple/shared/{key}/excel")
-    assert book.status_code == 200 and not [n for n in names if n in _text(book.content)]
-
-
 def test_every_time_it_was_prepared_can_be_read_again(c, team):  # noqa: F811
     ed = h(team, "ed")
     url = f"/api/simple/reports/{make(c, ed)}"
@@ -157,19 +130,9 @@ def test_every_time_it_was_prepared_can_be_read_again(c, team):  # noqa: F811
     assert store.list_versions(get_shared_conn().cursor(), rid) == []
 
 
-def test_whose_name_stands_on_it(c, team):  # noqa: F811
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    assert read(c, ed, rid)["author"] is None, "a user name is no name"
-    assert choose(c, ed, rid, author="Ingrid Berg")["author"] == "Ingrid Berg"
-    assert prepare(c, ed, rid)["author"] == "Ingrid Berg"
-    _, key = share(c, ed, rid)
-    assert c.get(f"/api/simple/shared/{key}").json()["author"] == "Ingrid Berg"
-
-
 def test_a_draft_is_by_whoever_made_it_and_not_by_whoever_reads_it(c, team):  # noqa: F811
     from havn.server.deps import get_shared_conn
-    from havn.together.auth import update_user
+    from tests.people import update_user
 
     cur = get_shared_conn().cursor()
     update_user(cur, "ed", display_name="Edel Dahl")
@@ -332,28 +295,6 @@ def board(c, team):  # noqa: F811
     dashboards.delete(cur, did)
 
 
-def test_a_report_can_start_from_a_dashboard(c, team, board):  # noqa: F811
-    ed = h(team, "ed")
-    first = c.get(f"/api/simple/reports/new?board={board}", headers=ed).json()
-    assert (first["title"], first["period"]) == ("Board pack", "month:2026-10")
-    assert {"id": board, "title": "Board pack"} in first["boards"]
-    chosen = [a for a in first["answers"] if a["selected"]]
-    assert [a["title"] for a in chosen] == ["My own chart", "Customers", "Names"] and chosen[1]["slug"] == SLUG
-    assert c.get(f"/api/simple/reports/new?board={board}&period=2026-09", headers=ed).json()["period"] == "month:2026-09"
-    rid = make(c, ed, period=first["period"], answers=[a["slug"] for a in chosen], choices={"sections": {SLUG: {"title": "Customers"}}})
-    own, answered, names = read(c, ed, rid)["sections"]
-    assert (own["title"], own["kind"], own["checks"], own["tile"]["form"]) == ("My own chart", "tile", [], "chart")
-    assert own["tile"]["result"]["rows"] and own["numbers"]["rows"] == own["tile"]["result"]["rows"]
-    assert answered["title"] == "Customers" and "relations" not in own and "columns_read" not in own
-    ready = prepare(c, ed, rid)
-    assert ready["sections"][0]["tile"] == own["tile"]
-    # The names are hidden from links, and what a query does with them cannot be told: that part is left out.
-    _, key = share(c, ed, rid)
-    page = c.get(f"/api/simple/shared/{key}").json()
-    assert [s.get("problem") for s in page["sections"]] == [None, None, "withheld"]
-    assert names["tile"]["result"]["rows"][0][0] not in json.dumps(page, ensure_ascii=False)
-
-
 def test_a_part_that_is_on_no_dashboard_the_person_may_open_is_refused(c, team, board):  # noqa: F811
     ed = h(team, "ed")
     for ref in ("@tile:x/y", f"@tile:{board}/x", "@tile:", f"@tile:{board}"):
@@ -398,26 +339,6 @@ def test_a_long_table_from_a_dashboard_shows_as_many_lines_as_the_others():
     assert shown(12) == (12, None, False)
 
 
-def test_a_number_in_a_report_opens_its_rows_for_who_may_read_it(c, team):  # noqa: F811
-    ed = h(team, "ed")
-    rid = make(c, ed)
-    section = read(c, ed, rid)["sections"][0]
-    params = section["drill"]["params"]
-    assert section["metric"] in section["drill"]["opens"] and params
-    columns = [x["name"] for x in section["table"]["columns"]]
-    row = next(r for r in section["table"]["rows"] if r[columns.index(section["metric"])])
-    asked = {p: section["drill"]["period"] if p == "period" else row[columns.index(p)] for p in params}
-    got = c.get(f"/api/simple/reports/{rid}/drill/{SLUG}", params=asked, headers=ed)
-    assert got.status_code == 200, got.text
-    assert got.json()["aggregate_value"] == pytest.approx(row[columns.index(section["metric"])]) and got.json()["row_count"] > 0
-    assert c.get(f"/api/simple/reports/{rid}/drill/not-in-it", params=asked, headers=ed).status_code == 404
-    assert c.get(f"/api/simple/reports/{rid}/drill/{SLUG}", params=asked).status_code in (401, 403)
-    # Who has the link has the report and not the books behind it.
-    prepare(c, ed, rid)
-    shared = share(c, ed, rid)
-    assert "drill" not in json.dumps(shared if isinstance(shared, dict) else {})
-
-
 def test_a_column_with_an_earlier_period_opens_that_one():
     section = {"slug": "a", "kind": "period", "problem": None, "period": None,
                "changes": [{"kind": "previous", "period": {"start": "2026-10-01", "end": "2026-11-01"}}, {"kind": "year_ago", "period": {"start": "2025-11-01", "end": "2025-12-01"}}]}
@@ -457,3 +378,55 @@ def test_the_numbers_behind_a_chart_are_written_as_the_chart_writes_them():
     # The bars of a waterfall lead to its last one.
     s = _of_board({"form": "chart", "chart_type": "waterfall", "config": {}, "result": result})
     assert not any(col.get("adds") for col in s["numbers"]["columns"])
+
+
+def test_a_comment_stands_beside_its_line_and_is_frozen_with_it(c, team):  # noqa: F811
+    ed = h(team, "ed")
+    rid = make(c, ed)
+    s = section_with(c, ed, rid, lines=True)
+    assert len(s["keys"]) == len(s["table"]["rows"]) == len(s["notes"])
+    s = section_with(c, ed, rid, notes={s["keys"][1]: "Paid\u0000 late"})
+    assert s["notes"][:3] == ["", "Paid late", ""]
+    ready = prepare(c, ed, rid)["sections"][0]
+    assert ready["notes"][1] == "Paid late" and "keys" not in ready and "choices" not in ready and "can" not in ready
+
+
+def test_whose_name_stands_on_it(c, team):  # noqa: F811
+    ed = h(team, "ed")
+    rid = make(c, ed)
+    assert read(c, ed, rid)["author"] is None, "a user name is no name"
+    assert choose(c, ed, rid, author="Ingrid Berg")["author"] == "Ingrid Berg"
+    assert prepare(c, ed, rid)["author"] == "Ingrid Berg"
+
+
+def test_a_report_can_start_from_a_dashboard(c, team, board):  # noqa: F811
+    ed = h(team, "ed")
+    first = c.get(f"/api/simple/reports/new?board={board}", headers=ed).json()
+    assert (first["title"], first["period"]) == ("Board pack", "month:2026-10")
+    assert {"id": board, "title": "Board pack"} in first["boards"]
+    chosen = [a for a in first["answers"] if a["selected"]]
+    assert [a["title"] for a in chosen] == ["My own chart", "Customers", "Names"] and chosen[1]["slug"] == SLUG
+    assert c.get(f"/api/simple/reports/new?board={board}&period=2026-09", headers=ed).json()["period"] == "month:2026-09"
+    rid = make(c, ed, period=first["period"], answers=[a["slug"] for a in chosen], choices={"sections": {SLUG: {"title": "Customers"}}})
+    own, answered, _ = read(c, ed, rid)["sections"]
+    assert (own["title"], own["kind"], own["checks"], own["tile"]["form"]) == ("My own chart", "tile", [], "chart")
+    assert own["tile"]["result"]["rows"] and own["numbers"]["rows"] == own["tile"]["result"]["rows"]
+    assert answered["title"] == "Customers" and "relations" not in own and "columns_read" not in own
+    ready = prepare(c, ed, rid)
+    assert ready["sections"][0]["tile"] == own["tile"]
+
+
+def test_a_number_in_a_report_opens_its_rows_for_who_may_read_it(c, team):  # noqa: F811
+    ed = h(team, "ed")
+    rid = make(c, ed)
+    section = read(c, ed, rid)["sections"][0]
+    params = section["drill"]["params"]
+    assert section["metric"] in section["drill"]["opens"] and params
+    columns = [x["name"] for x in section["table"]["columns"]]
+    row = next(r for r in section["table"]["rows"] if r[columns.index(section["metric"])])
+    asked = {p: section["drill"]["period"] if p == "period" else row[columns.index(p)] for p in params}
+    got = c.get(f"/api/simple/reports/{rid}/drill/{SLUG}", params=asked, headers=ed)
+    assert got.status_code == 200, got.text
+    assert got.json()["aggregate_value"] == pytest.approx(row[columns.index(section["metric"])]) and got.json()["row_count"] > 0
+    assert c.get(f"/api/simple/reports/{rid}/drill/not-in-it", params=asked, headers=ed).status_code == 404
+    assert c.get(f"/api/simple/reports/{rid}/drill/{SLUG}", params=asked).status_code in (401, 403)

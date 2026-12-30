@@ -248,25 +248,20 @@ def test_rollback_restores_microbatch_progress_and_blocks(tmp_path):
 def test_startup_closes_out_work_a_previous_server_left_running(tmp_path):
     """A restart kills the build/deploy thread; its row must not say running forever."""
     from havn.engine.deploy import mark_interrupted_deploys
-    from havn.together.pr import mark_interrupted_builds
 
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
     ensure_meta_table(conn)
-    conn.execute("INSERT INTO _havn.pr_builds (id, pr_id, status) VALUES ('b1', 'pr-1', 'running'), ('b2', 'pr-1', 'success')")
     conn.execute("INSERT INTO _havn.deploys (id, env, ref, status) VALUES ('d1', 'prod', 'main', 'running'), ('d2', 'prod', 'main', 'success')")
 
-    assert mark_interrupted_builds(conn) == 1
     assert mark_interrupted_deploys(conn) == 1
 
-    builds = dict(conn.execute("SELECT id, status FROM _havn.pr_builds").fetchall())
     deploys = dict(conn.execute("SELECT id, status FROM _havn.deploys").fetchall())
-    assert builds == {"b1": "error", "b2": "success"}
     assert deploys == {"d1": "error", "d2": "success"}
     assert "Interrupted" in conn.execute("SELECT error FROM _havn.deploys WHERE id = 'd1'").fetchone()[0]
 
-    # A warehouse that never ran either is fine.
+    # A warehouse that never ran one is fine.
     fresh = duckdb.connect()
-    assert mark_interrupted_builds(fresh) == 0 and mark_interrupted_deploys(fresh) == 0
+    assert mark_interrupted_deploys(fresh) == 0
     fresh.close()
     conn.close()
 

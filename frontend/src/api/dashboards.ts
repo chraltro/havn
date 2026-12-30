@@ -1,5 +1,5 @@
 import type { Choices } from "../filters/words";
-import type { Dashboard, DashboardExport, DashboardFull, DashboardShare, DashboardSteps, Freshness, Pressed, PublishedDashboard, Report, ReportCapabilities, ReportDelivery, ReportPreview, ShareCreate, WidgetQueryResult } from "./types/dashboards";
+import type { Dashboard, DashboardExport, DashboardFull, DashboardSteps, Pressed, Report, ReportCapabilities, ReportDelivery, ReportPreview, WidgetQueryResult } from "./types/dashboards";
 import { request, signedFetch } from "./request";
 import type { FoundRelation, MetricFigure, RelationFile } from "./types/data";
 
@@ -87,30 +87,6 @@ export const dashboards = {
     request<{ results: Record<string, WidgetQueryResult> }>(`/dashboards/${dashboardId}/query-batch`, {
       method: "POST",
       body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(widgets ? { widgets } : {}), ...(fresh ? { fresh } : {}), ...(click ? { click } : {}) }),
-    }),
-
-  // Published dashboards: share links (management needs an account)
-  listDashboardShares: (dashboardId: string) =>
-    request<DashboardShare[]>(`/dashboards/${dashboardId}/shares`),
-  createDashboardShare: (dashboardId: string, body: ShareCreate) =>
-    request<DashboardShare>(`/dashboards/${dashboardId}/shares`, { method: "POST", body: JSON.stringify(body) }),
-  updateDashboardShare: (shareId: string, body: { expires_in_days?: number; expires_at?: string; clear_expiry?: boolean }) =>
-    request<DashboardShare>(`/shares/${encodeURIComponent(shareId)}`, { method: "PATCH", body: JSON.stringify(body) }),
-  revokeDashboardShare: (shareId: string) =>
-    request<DashboardShare>(`/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" }),
-
-  // Published dashboards: the read-only API behind /p/<key>
-  getPublished: (key: string) => request<PublishedDashboard>(`/published/${encodeURIComponent(key)}`),
-  queryPublished: (key: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, widgetIds?: string[]) =>
-    request<{ results: Record<string, WidgetQueryResult>; freshness: Freshness }>(`/published/${encodeURIComponent(key)}/query`, {
-      method: "POST",
-      body: JSON.stringify({ filters, parameters, ...(widgetIds ? { widget_ids: widgetIds } : {}) }),
-      retryable: true,
-    }),
-  publishedFilterOptions: (key: string, filterId: string) =>
-    request<Choices>(`/published/${encodeURIComponent(key)}/filters/${encodeURIComponent(filterId)}/options`, {
-      method: "POST",
-      retryable: true,
     }),
 
   // Scheduled reports

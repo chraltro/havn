@@ -74,7 +74,6 @@ def test_a_folder_is_not_a_backup(project):
 
 
 def test_words_that_are_no_choice(project):
-    assert havn(project, "pr", "--status", "opne")[0] == 1
     assert havn(project, "diff", "--format", "jsn")[0] == 1
     assert havn(project, "cdc", "reset", "--connector", "nope")[0] == 1
 
