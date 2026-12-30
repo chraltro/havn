@@ -3663,7 +3663,12 @@ written with a space instead of a comma.</p>
 <span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="ss">"total_amount &gt;= 0"</span>
 <span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="n">no_nulls</span><span class="p">(</span><span class="n">email</span><span class="p">),</span><span class="w"> </span><span class="n">severity</span><span class="o">=</span><span class="n">warn</span>
 </code></pre></div>
-<p>An assertion fails the build by default. Add <code>, severity=warn</code> to log a failure without blocking downstream models.</p>
+<p>An assertion fails the build by default. The build is then taken back: the table keeps the rows of the last build that passed, and a model that has never passed has no table. Downstream models wait, and the next run builds and checks the model again. Add <code>, severity=warn</code> to log a failure and let the build through.</p>
+<p>Nobody reads the new rows before the checks are done, because the build and its checks are one transaction. This holds for one model at a time, with two exceptions:</p>
+<ul>
+<li>A microbatch model commits each window as it goes, so rows a check rejects stay in the table.</li>
+<li>A view reads its inputs live. When its check fails you keep the previous definition, over the rows the inputs hold now.</li>
+</ul>
 <p>See <a href="../quality/">Quality</a> for the full assertion reference.</p>
 <h4 id="grain"><code>@grain</code><a class="headerlink" href="#grain" title="Permanent link">&para;</a></h4>
 <p>Names the columns that identify one row. After the build, havn asserts that the combination is unique, as if you had written <code>@assert unique(...)</code>:</p>
@@ -3694,7 +3699,7 @@ written with a space instead of a comma.</p>
 <p>On each <code>havn transform</code> run a model is <strong>rebuilt</strong> when any of these holds, and <strong>skipped</strong> otherwise:</p>
 <ul>
 <li>its SQL, or the SQL of anything upstream of it, changed;</li>
-<li>its last build was rejected by an error-severity <code>@assert</code> (it stays blocked until a build passes);</li>
+<li>its last build was taken back because an error-severity <code>@assert</code> failed (it stays blocked until a build passes);</li>
 <li>it is a snapshot, or an incremental that is safe to re-run (<code>merge</code>, <code>delete+insert</code>, <code>microbatch</code>, or <code>append</code> with an <code>incremental_filter</code>);</li>
 <li>a parent was rebuilt earlier in the same run;</li>
 <li>it is a <code>table</code> whose inputs hold newer data than its last build: an input model was built after it (say, by <code>havn transform silver.x</code> on its own), or it reads a raw source such as <code>landing.*</code> and a successful ingest, import, connector sync or seed was logged since.</li>

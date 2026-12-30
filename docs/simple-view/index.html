@@ -1693,6 +1693,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#postings-that-look-odd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Postings that look odd
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3033,6 +3044,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#postings-that-look-odd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Postings that look odd
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3884,6 +3906,43 @@ developer pages. It has loaded an invented company in Tripletex's test environme
 and has not yet been run against a real company, neither with the company's own token
 nor with an accounting office's.</p>
 <h3 id="demonstrate-without-an-account">Demonstrate without an account<a class="headerlink" href="#demonstrate-without-an-account" title="Permanent link">&para;</a></h3>
+<h3 id="postings-that-look-odd">Postings that look odd<a class="headerlink" href="#postings-that-look-odd" title="Permanent link">&para;</a></h3>
+<p>With the ledger and the chart of accounts comes a model, <code>gold.odd_postings</code>. It
+is built after every load and has one row for each thing worth a look:</p>
+<table>
+<thead>
+<tr>
+<th><code>kind</code></th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>same_bill</code></td>
+<td>A bill to a supplier with the same text and amount as one up to 60 days before. A bill that comes every month is left out, unless it comes much too early</td>
+</tr>
+<tr>
+<td><code>cost_missing</code></td>
+<td>A month without a cost that comes nearly every month</td>
+</tr>
+<tr>
+<td><code>far_above_normal</code></td>
+<td>A month where a cost account is far above the highest of the twelve months before</td>
+</tr>
+<tr>
+<td><code>payment_as_sale</code></td>
+<td>Money into the bank posted straight to sales, with no invoice in between</td>
+</tr>
+</tbody>
+</table>
+<p>When there are any, the engineer view's Home shows them under "Needs attention", with the rows
+behind. They never stop a build. The limits are at the top of
+<code>transform/gold/odd_postings.sql</code>: 60 days, five months of history, 1.6 times and
+20,000. A file you have changed is not replaced when the connection is changed.
+A bill that was entered twice and then reversed is still listed, because the
+loaded tables do not say which voucher reversed which. No language model is used.</p>
+<p>A project that had Tripletex before 0.9.1 gets the model the next time the
+connection is changed on the sources page.</p>
 <p>Whoever runs havn can set <code>HAVN_TRIPLETEX_URL</code> in the environment of
 <code>havn serve</code> to the address of a server that stands in for Tripletex, for
 example <code>http://tripletex-mock:8080/v2</code>. Every request then goes there, token

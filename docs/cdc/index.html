@@ -1189,6 +1189,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#tables-where-rows-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tables Where Rows Change
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rest-apis" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2351,6 +2362,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#tables-where-rows-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tables Where Rows Change
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rest-apis" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2445,7 +2467,37 @@
 <span class="k">FROM</span><span class="w"> </span><span class="n">landing</span><span class="p">.</span><span class="n">customers</span>
 <span class="n">QUALIFY</span><span class="w"> </span><span class="n">row_number</span><span class="p">()</span><span class="w"> </span><span class="n">OVER</span><span class="w"> </span><span class="p">(</span><span class="n">PARTITION</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">customer_id</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">updated_at</span><span class="w"> </span><span class="k">DESC</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
 </code></pre></div>
-<p>Rows deleted in the source are not noticed. Load the table in full now and then if that matters, by resetting the watermark.</p>
+<p>Rows deleted in the source are not noticed, and neither are rows that arrive with an older value than the watermark. For a table where rows change, name its key as well.</p>
+<h2 id="tables-where-rows-change">Tables Where Rows Change<a class="headerlink" href="#tables-where-rows-change" title="Permanent link">&para;</a></h2>
+<p>With a <code>key_column</code> the table here follows the one in the source: one row for each key, as it is now.</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connect<span class="w"> </span>postgres<span class="w"> </span>--name<span class="w"> </span>crm<span class="w"> </span>--host<span class="w"> </span>db.example.com<span class="w"> </span>--database<span class="w"> </span>crm<span class="w"> </span>--user<span class="w"> </span>ro<span class="w"> </span>--password<span class="w"> </span>secret<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--tables<span class="w"> </span>customers,orders<span class="w"> </span>--set<span class="w"> </span><span class="nv">cdc_column</span><span class="o">=</span>updated_at<span class="w"> </span>--set<span class="w"> </span><span class="nv">key_column</span><span class="o">=</span>id
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key_column</code></td>
+<td>The column that tells the rows apart. Write several with a comma between, such as <code>order_id,line_no</code>.</td>
+</tr>
+<tr>
+<td><code>compare_days</code></td>
+<td>Days between the loads that fetch the whole table. The default is 7, and 0 is never.</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li>A row that changed takes the place of the one you have.</li>
+<li>A load begins one day before the last one ended, when the column holds a time or a date. A row that was committed late in the source is found then. Rows without a value in the column are fetched every time.</li>
+<li>Every <code>compare_days</code> days the whole table is fetched and replaces yours. That is when rows deleted in the source go. In between they are still here.</li>
+</ol>
+<p>A load is refused, and the table left as it was, if two rows have the same key or a row has none. The rows and the watermark are saved together, so a load that is broken off is done again from the same place.</p>
+<p>Leave <code>key_column</code> out for a log or a list of events, where rows are only ever added. For a table you connected without it, edit the connection under <strong>Data Sources</strong>. The next load then fetches everything once.</p>
 <p>If the source gets a new column, the table gets it too, and older rows have no value in it. If one table fails, the others are still loaded and the run fails at the end.</p>
 <p>Without a <code>cdc_column</code> the script replaces the whole table on every run. That is the simplest choice for small tables.</p>
 <h2 id="rest-apis">REST APIs<a class="headerlink" href="#rest-apis" title="Permanent link">&para;</a></h2>
@@ -2500,14 +2552,13 @@ havn<span class="w"> </span>cdc<span class="w"> </span>reset<span class="w"> </s
 </tr>
 </tbody>
 </table>
-<p>The state is stored in <code>_havn.cdc_state</code>: <code>connector_name</code>, <code>table_name</code>, <code>cdc_mode</code>, <code>watermark_value</code>, <code>file_mtime</code>, <code>last_sync_at</code> and <code>rows_synced</code>.</p>
+<p>The state is stored in <code>_havn.cdc_state</code>: <code>connector_name</code>, <code>table_name</code>, <code>cdc_mode</code>, <code>watermark_value</code>, <code>file_mtime</code>, <code>last_sync_at</code>, <code>rows_synced</code> and <code>compared_at</code>, which is when the whole table was last fetched.</p>
 <p><code>cdc_mode</code> records how a table was fetched: <code>high_watermark</code>, <code>file_tracking</code> or <code>full_refresh</code>. It is not a setting. havn reads no <code>cdc_mode</code> or <code>cdc_column</code> for single tables from <code>project.yml</code>; what a sync does is decided by its script in <code>ingest/</code>.</p>
 <h2 id="good-to-know">Good to Know<a class="headerlink" href="#good-to-know" title="Permanent link">&para;</a></h2>
 <ul>
 <li>The source should have an index on the watermark column, or every sync reads the whole table there.</li>
-<li>A row that is saved with an older value than the watermark is never fetched. This happens when a long transaction in the source commits late.</li>
+<li>Without a <code>key_column</code>, a row that is saved with an older value than the watermark is never fetched. This happens when a long transaction in the source commits late. With one, it is fetched if it is less than a day late, and otherwise the next time the whole table is.</li>
 <li>A connector sync does not wake a <a href="../live-models/">live model</a>. Add <code>advance_source</code> to the script if one reads the table; see <a href="../live-models/#sources-sequences-and-watermarks">Sources, sequences and watermarks</a>.</li>
-<li>Reset the watermark when the source table gets a new column. Adding rows to a table with other columns fails.</li>
 </ul>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>

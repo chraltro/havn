@@ -2522,6 +2522,7 @@ havn<span class="w"> </span>poll<span class="w"> </span>status
 havn<span class="w"> </span>poll<span class="w"> </span>stop<span class="w"> </span>--connector<span class="w"> </span>tickets
 </code></pre></div>
 <p>Rows land in <code>landing.tickets</code>. With a <code>watermark_field</code>, havn remembers the highest value it has seen and asks only for newer rows. Without one it fetches everything each time. Fetched rows are always added to the table, so remove duplicates in the bronze model.</p>
+<p>The rows of a poll and the highest value are saved together. A poll that is interrupted saves neither, and the next one fetches the same rows again.</p>
 <table>
 <thead>
 <tr>
@@ -2574,12 +2575,12 @@ havn<span class="w"> </span>poll<span class="w"> </span>stop<span class="w"> </s
 <tr>
 <td><code>pagination_key</code></td>
 <td></td>
-<td>The field with the address of the next page</td>
+<td>The field with the address of the next page. <code>links.next.href</code> for a nested one, <code>header:Link</code> for the <code>Link</code> header</td>
 </tr>
 <tr>
 <td><code>max_pages_per_poll</code></td>
 <td>10</td>
-<td>Pages to fetch in one poll</td>
+<td>The most pages one poll may fetch. When there are more, the poll fails and saves nothing, so no rows are skipped</td>
 </tr>
 <tr>
 <td><code>poll_interval_seconds</code></td>
