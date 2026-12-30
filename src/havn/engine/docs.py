@@ -263,7 +263,7 @@ def generate_structured_docs(
     try:
         counts = dict(conn.execute(
             "SELECT model_path, row_count FROM _havn.model_state WHERE row_count IS NOT NULL").fetchall())
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not get cached row counts: %s", e)
         counts = {}
 

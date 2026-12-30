@@ -9,7 +9,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.clock import said, took
 from havn.console import plain
 
@@ -26,8 +26,8 @@ def query(
     """Run an ad-hoc SQL query against the warehouse."""
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     if csv and json_output:
         raise typer.BadParameter("--csv and --json cannot be used together; pick one.")
@@ -45,7 +45,7 @@ def query(
                              instead=lambda said: not env and _in_the_branch(config, project_dir, said, sql, csv, json_output, limit)):
         return
 
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 
@@ -78,9 +78,9 @@ def query(
 
         err_msg = with_hint(str(e), sql)
         if "read-only mode" in err_msg:
-            _err_console().print("[red]Query error:[/red] havn query is read-only. Use [bold]havn run[/bold] for write operations.")
+            err_console().print("[red]Query error:[/red] havn query is read-only. Use [bold]havn run[/bold] for write operations.")
         else:
-            _err_console().print(f"[red]Query error:[/red] {escape(err_msg)}")
+            err_console().print(f"[red]Query error:[/red] {escape(err_msg)}")
         raise typer.Exit(1)
     finally:
         conn.close()
@@ -100,7 +100,7 @@ def _in_the_branch(config, project_dir: Path, said: str, sql: str, csv: bool, js
         return False
     try:
         own = on_its_own(config, unless_said=True)
-        if not own.branch.active or not _warehouse_exists(own, project_dir):
+        if not own.branch.active or not warehouse_exists(own, project_dir):
             return False
         conn = open_warehouse(own, project_dir, read_only=True)
         try:
@@ -112,11 +112,12 @@ def _in_the_branch(config, project_dir: Path, said: str, sql: str, csv: bool, js
     except Exception:  # noqa: BLE001 - what the server said stands
         return False
     _print_rows(columns, rows, csv, json_output)
-    _err_console().print(f"Read from the tables of branch {own.branch.git_branch}: the shared ones have none such.", style="dim", markup=False)
+    err_console().print(f"Read from the tables of branch {own.branch.git_branch}: the shared ones have none such.",
+                        style="dim", markup=False)
     return True
 
 
-def _err_console():
+def err_console():
     """Errors and warnings go to stderr, so they never land in piped CSV/JSON."""
     from havn.console import HavnConsole
 
@@ -135,9 +136,9 @@ def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, via: st
 
     if csv:
         import csv as _csv
-        import io as _io
+        import io
 
-        buf = _io.StringIO()
+        buf = io.StringIO()
         writer = _csv.writer(buf, lineterminator="\n")
         writer.writerow(columns)
         for row in rows:
@@ -179,7 +180,7 @@ def _json_safe(v):
     return v
 
 
-def _pid_alive(pid: int) -> bool:
+def pid_alive(pid: int) -> bool:
     """Return True if the given PID names a live process, False otherwise.
 
     Used to detect stale ``.havn/serve.json`` lockfiles when a `havn serve`
@@ -188,7 +189,7 @@ def _pid_alive(pid: int) -> bool:
     """
     if pid <= 0:
         return False
-    import os, sys
+    import os
     if sys.platform == "win32":
         # On Windows, os.kill(pid, 0) raises OSError with errno EINVAL for
         # signal 0; use the OpenProcess + GetExitCodeProcess Win32 dance via
@@ -225,13 +226,13 @@ def _pid_alive(pid: int) -> bool:
             return False
 
 
-def _is_held(config, project_dir: Path) -> bool:
+def is_held(config, project_dir: Path) -> bool:
     """Whether another process has this configuration's warehouse open."""
     import duckdb
 
     from havn.engine.database import open_warehouse
 
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         return False
     try:
         open_warehouse(config, project_dir, read_only=True).close()
@@ -271,7 +272,7 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
     def no_server() -> None:
         if server_client.agent_server():
             # The warehouse is that server's, and this may be a copy of the project.
-            _err_console().print(f"[red]{escape(what)}:[/red] the havn server did not answer")
+            err_console().print(f"[red]{escape(what)}:[/red] the havn server did not answer")
             raise typer.Exit(1)
         info_path.unlink(missing_ok=True)
 
@@ -279,7 +280,7 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
         if info_path.exists():
             no_server()
         return None
-    if config is not None and not server_client.agent_server() and not _is_held(config, project_dir):
+    if config is not None and not server_client.agent_server() and not is_held(config, project_dir):
         return None
     req = urllib.request.Request(
         base + path, data=_json.dumps(body).encode("utf-8") if body is not None else None,
@@ -301,14 +302,14 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
         said = server_client.error_message(err_body, e.code)
         if instead is not None and instead(said):
             raise typer.Exit(0)
-        _err_console().print(f"[red]{escape(what)}:[/red] {escape(said)}")
+        err_console().print(f"[red]{escape(what)}:[/red] {escape(said)}")
         raise typer.Exit(1)
     except (urllib.error.URLError, ConnectionError, OSError):
         no_server()
         return None
 
 
-def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=None, instead=None) -> tuple[list, list, str, bool] | None:
+def fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=None, instead=None) -> tuple[list, list, str, bool] | None:
     """Run ``sql`` on a running ``havn serve``: ``(columns, rows, server_label, truncated)``, or None without one."""
     # Typed by a person, and so worth finding again on the query page.
     payload: dict = {"sql": sql, "remember": sys.stdout.isatty()}
@@ -325,7 +326,7 @@ def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=Non
 
 def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: bool, limit: int, *, config=None, instead=None) -> bool:
     """Backwards-compat wrapper for the original `havn query` call site."""
-    fetched = _fetch_via_server(project_dir, sql, limit, config=config, instead=instead)
+    fetched = fetch_via_server(project_dir, sql, limit, config=config, instead=instead)
     if fetched is None:
         return False
     columns, rows, server_label, truncated = fetched
@@ -336,7 +337,7 @@ def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: b
     # Cut short by the server's own cap, not by the -n the user asked for.
     if truncated and not (limit > 0 and server_returned >= limit):
         # Always to stderr — must not contaminate CSV/JSON output piped to a file.
-        _err_console().print(
+        err_console().print(
             f"[yellow]warning:[/yellow] result truncated by server at "
             f"{server_returned:,} rows. Re-run with the project's warehouse "
             f"file directly (stop [bold]havn serve[/bold]) for full results."
@@ -353,8 +354,8 @@ def tables(
     """List tables and views in the warehouse."""
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     # ``table_catalog = current_database()`` filters out the DuckLake
     # ``__ducklake_metadata_warehouse`` internal catalog, which would
@@ -388,7 +389,7 @@ def tables(
 
     # Prefer routing through `havn serve` if it's running, so the warehouse
     # lock doesn't bounce us out.
-    fetched = _fetch_via_server(project_dir, sql, config=config if env else None)
+    fetched = fetch_via_server(project_dir, sql, config=config if env else None)
     if fetched is not None:
         _columns, rows, server_label, _truncated = fetched
         if not rows:
@@ -405,7 +406,7 @@ def tables(
         console.print(f"[dim](via server at {server_label})[/dim]")
         return
 
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         return
 
@@ -446,7 +447,7 @@ def history(
     from havn.config import load_project
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
 
     # Inline limit (server route doesn't accept parameters via /api/query).
@@ -474,7 +475,7 @@ def history(
         rows = [[said(r[c]) if c == "started_at" and r.get(c) else r.get(c) for c in ("run_type", "target", "status", "started_at", "duration_ms", "rows_affected",
                                     "error")] for r in runs]
     else:
-        if not _warehouse_exists(config, project_dir):
+        if not warehouse_exists(config, project_dir):
             console.print("[yellow]No warehouse database found.[/yellow]")
             return
         conn = open_warehouse(config, project_dir, read_only=True)
@@ -549,12 +550,12 @@ def api_read(
     """
     import json as json_mod
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     if not path.startswith("/"):
         # Never a full address: the token goes with the request.
         raise typer.BadParameter("give an address on the server that starts with /, for example /api/dag")
     answer = _ask_server(project_dir, "GET", path, what=path)
     if answer is None:
-        _err_console().print("[yellow]No havn server is running for this project. Start one with havn serve.[/yellow]")
+        err_console().print("[yellow]No havn server is running for this project. Start one with havn serve.[/yellow]")
         raise typer.Exit(1)
     plain(json_mod.dumps(answer[0], indent=1, ensure_ascii=False))

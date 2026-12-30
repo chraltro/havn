@@ -181,12 +181,12 @@ def test_the_check_endpoint_reports_a_violation(tmp_path, monkeypatch):
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     try:
         body = TestClient(server_app.app).post("/api/check").json()
     finally:
         deps.reset_shared_conn()
-        deps._clear_config_cache()
+        deps.clear_config_cache()
     [error] = [e for e in body["errors"] if "Policy violation" in e["message"]]
     assert error["model"] == "gold.people" and error["severity"] == "error"
     assert "stays in silver" in error["message"] and body["passed"] is False

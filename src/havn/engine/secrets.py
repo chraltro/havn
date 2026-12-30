@@ -6,14 +6,13 @@ via environment variables. Masks secret values in logs and API responses.
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import json
 import os
 import re
 from pathlib import Path
 from typing import Any
 
+from havn.textio import read_project_text
 
 #: For the server alone. A project's .env is written through the API, and what is
 #: in os.environ reaches every script, so these are never copied from one to the

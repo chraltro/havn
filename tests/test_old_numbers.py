@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from havn.engine.wizard.meeting import same_figures
+from havn.engine.wizard.meetings.meeting import same_figures
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 from tests.test_simple_reports import make, prepare, read
 from tests.test_simple_reports import share as share_report
@@ -17,9 +17,9 @@ def c(world):  # noqa: F811
 
 
 def query(sql: str, *params):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     try:
         return cur.execute(sql, list(params)).fetchall()
     finally:

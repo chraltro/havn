@@ -18,6 +18,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from havn.engine.git import file_at, file_log
 from havn.engine.secrets import redact
 
 logger = logging.getLogger("havn.file_history")
@@ -163,8 +164,6 @@ def moved(project_dir: Path, source: str, destination: str) -> None:
 
 def versions(project_dir: Path, path: str) -> list[dict]:
     """The versions of ``path``, the newest first: what was saved here, and the commits that changed it."""
-    from havn.engine.git import file_log
-
     file = Path(project_dir) / path
     now = _hash(_text_of(file) or "") if file.is_file() else None
     kept = [{**{k: v.get(k) for k in ("id", "at", "by", "how", "lines")}, "withheld": bool(v.get("withheld")),
@@ -184,8 +183,6 @@ def versions(project_dir: Path, path: str) -> list[dict]:
 
 def content(project_dir: Path, path: str, version: str) -> str | None:
     """The text of one version, or None when it is not there."""
-    from havn.engine.git import file_at
-
     if not _ID.match(version):
         return None
     home = _home(project_dir, path)

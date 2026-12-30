@@ -8,6 +8,7 @@ nothing here can carry customer data into a prompt by accident.
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections import Counter
 from contextlib import contextmanager
@@ -17,7 +18,9 @@ from typing import Any
 
 import duckdb
 
-from havn.engine.utils import quote_identifier
+from havn.engine.database import ensure_meta_table
+from havn.engine.sql_safety import parser_conn
+from havn.engine.utils import quote_identifier, validate_identifier
 
 
 def tables_in(conn, schema: str) -> list[str]:
@@ -174,8 +177,6 @@ def relation_kind(conn, schema: str, table: str) -> str | None:
 
 def drop_relation(conn, schema: str, table: str) -> bool:
     """Drop one table or view the wizard created. Names are validated first."""
-    from havn.engine.utils import validate_identifier
-
     validate_identifier(schema, "schema")
     validate_identifier(table, "table")
     kind = relation_kind(conn, schema, table)
@@ -263,12 +264,8 @@ def parser_reads(sql: str) -> Reads | None:
     sqlglot can read a statement differently from the engine that runs it, so
     what it finds is compared with this. Nothing is run and no warehouse is opened.
     """
-    import json
-
-    from havn.engine.sql_safety import _parser_conn
-
     try:
-        tree = json.loads(_parser_conn().execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0][0])
+        tree = json.loads(parser_conn().execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0][0])
     except Exception:  # noqa: BLE001 - a serializer that gives up on the statement
         return None
     if tree.get("error") or len(tree.get("statements") or []) != 1:
@@ -375,10 +372,9 @@ def month_start(now: datetime | None = None) -> datetime:
 
 def month_tokens(conn) -> int:
     """Input plus output tokens of wizard calls this calendar month (UTC)."""
-    from havn.engine.ai.gate import ensure_ai_tables
     from havn.engine.ai.metering import NOT_ASK_SQL
 
-    ensure_ai_tables(conn)
+    ensure_meta_table(conn)
     rows = conn.execute(
         "SELECT coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) "
         f"FROM _havn.ai_calls WHERE called_at >= ? AND {NOT_ASK_SQL}",
@@ -388,9 +384,7 @@ def month_tokens(conn) -> int:
 
 
 def record_call(conn, row: dict) -> str:
-    from havn.engine.ai.gate import ensure_ai_tables
-
-    ensure_ai_tables(conn)
+    ensure_meta_table(conn)
     call_id = row.get("id") or uuid.uuid4().hex
     conn.execute(
         "INSERT INTO _havn.ai_calls (id, called_at, username, session_id, purpose, provider, model, "
@@ -408,9 +402,7 @@ def record_call(conn, row: dict) -> str:
 
 def month_questions(conn) -> int:
     """How many questions the wizard has had an answer planned for this calendar month (UTC)."""
-    from havn.engine.ai.gate import ensure_ai_tables
-
-    ensure_ai_tables(conn)
+    ensure_meta_table(conn)
     return int(conn.execute(
         "SELECT count(DISTINCT session_id) FROM _havn.ai_calls WHERE called_at >= ? AND purpose IN ('route_question', 'build_plan')",
         [month_start()]).fetchone()[0])
@@ -443,9 +435,7 @@ def usage_sql(month: str | None = None, *, by_day: bool = False) -> str:
 
 def usage_by(conn, month: str | None = None, *, by_day: bool = False) -> list[dict]:
     """The rows of :func:`usage_sql` as dicts."""
-    from havn.engine.ai.gate import ensure_ai_tables
-
-    ensure_ai_tables(conn)
+    ensure_meta_table(conn)
     return usage_rows(conn.execute(usage_sql(month, by_day=by_day)).fetchall(), by_day=by_day)
 
 
@@ -473,7 +463,7 @@ def aside(table: str, columns: list[dict]):
         db.close()
 
 
-# --- Which numbers of an answer each person has seen (moved.py) -------------
+# --- Which numbers of an answer each person has seen (saved/moved_since.py) -------------
 
 
 def seen_numbers(conn, username: str, slug: str) -> tuple | None:

@@ -1,6 +1,6 @@
 """Durable state of live sources and live models, in the ``_havn`` schema.
 
-Four tables, all created lazily by :func:`ensure_live_tables`:
+Four tables, all created lazily by :func:`ensure_meta_table`:
 
 ``live_sources``
     One row per thing a live model can read incrementally: a landing table
@@ -40,23 +40,14 @@ from typing import Iterable
 
 import duckdb
 
+from havn.engine.database import ensure_meta_table
+
 logger = logging.getLogger("havn.live")
 
 
 def utcnow() -> datetime:
     """Naive UTC now, the form every live timestamp is stored in."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def ensure_live_tables(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the tables are defined in :mod:`havn.engine.migrations`.
-
-    The migrations run when a writable connection opens, so this is a cheap
-    set lookup and never a failing statement inside the caller's transaction.
-    """
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 def _havn_tables_present(conn: duckdb.DuckDBPyConnection, names: tuple[str, ...]) -> bool:
@@ -304,7 +295,7 @@ def load_states(conn: duckdb.DuckDBPyConnection) -> dict[str, ModelLiveState]:
 
 
 def save_state(conn: duckdb.DuckDBPyConnection, state: ModelLiveState) -> None:
-    ensure_live_tables(conn)
+    ensure_meta_table(conn)
     state.updated_at = utcnow()
     values = [getattr(state, c) for c in _STATE_COLUMNS]
     conn.execute("DELETE FROM _havn.live_state WHERE model = ?", [state.model])
@@ -317,7 +308,7 @@ def save_state(conn: duckdb.DuckDBPyConnection, state: ModelLiveState) -> None:
 
 def set_paused(conn: duckdb.DuckDBPyConnection, model: str, paused: bool) -> ModelLiveState:
     """Pause or resume one live model in the warehouse (works with no runner)."""
-    ensure_live_tables(conn)
+    ensure_meta_table(conn)
     state = load_states(conn).get(model) or ModelLiveState(model=model)
     state.paused = paused
     if paused:

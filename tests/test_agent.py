@@ -10,7 +10,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from havn.engine.agents.base import AgentAdapter
-
+from havn.together import sign_in
 
 # ---------------------------------------------------------------------------
 # Mock adapter for testing (doesn't require any CLI installed)
@@ -349,6 +349,7 @@ class TestCodexAdapter:
     def test_resumes_thread_on_second_message(self, monkeypatch, tmp_path):
         """Follow-up sends should use `codex exec resume <id>` to keep history."""
         import asyncio
+
         from havn.engine.agents import codex_adapter as mod
 
         captured_cmds: list[list[str]] = []
@@ -723,8 +724,8 @@ def auth_server(agent_project):
     from havn.server import deps
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = agent_project
     server_app.AUTH_ENABLED = True
@@ -739,8 +740,8 @@ def auth_server(agent_project):
     assert ed.status_code == 200, ed.text
     yield SimpleNamespace(client=c, admin_headers=h, ed=ed.json()["token"])
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth
 
 

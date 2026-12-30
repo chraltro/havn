@@ -12,6 +12,8 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from havn.engine.governance.viewer import AGENT_ENV
+
 if TYPE_CHECKING:
     from havn.engine.agents.launch import Launch
 
@@ -81,8 +83,6 @@ async def spawn_cli(
     `launch` says what environment the command gets and which files it may
     open (see launch.py); without one it only knows that it is an agent.
     """
-    from havn.engine.governance.viewer import AGENT_ENV
-
     env = launch.env if launch is not None else {**os.environ, AGENT_ENV: "1"}
     if shutil.which(cmd[0], path=env.get("PATH")) is None:
         raise FileNotFoundError(cmd[0])

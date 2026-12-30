@@ -16,7 +16,6 @@ from havn.engine.diff import (
     parse_primary_key_from_sql,
 )
 
-
 # ---- Helpers ----
 
 
@@ -705,6 +704,7 @@ def test_ci_diff_comment_snapshot_format():
 def test_ci_diff_comment_missing_token(tmp_path):
     """havn ci diff-comment handles missing GITHUB_TOKEN gracefully."""
     import os
+
     from havn.engine.ci import post_diff_comment
 
     # Ensure no token
@@ -720,6 +720,7 @@ def test_ci_diff_comment_missing_token(tmp_path):
 def test_ci_diff_comment_missing_file():
     """havn ci diff-comment handles missing file gracefully."""
     import os
+
     from havn.engine.ci import post_diff_comment
 
     os.environ["GITHUB_TOKEN"] = "test-token"
@@ -735,13 +736,13 @@ def test_ci_diff_comment_missing_file():
 
 def test_row_hash_separator_in_values_does_not_collide():
     """('x|V:y', 'z') and ('x', 'y|V:z') used to join to the same string."""
-    from havn.engine.diff import _row_hash_expr
+    from havn.engine.diff import row_hash_expr
 
     conn = duckdb.connect()
     conn.execute("CREATE TABLE t (a VARCHAR, b VARCHAR)")
     rows = [("x|V:y", "z"), ("x", "y|V:z"), ("a\\", "|b"), ("a\\|", "b"), ("a", "\\|b")]
     conn.executemany("INSERT INTO t VALUES (?, ?)", rows)
-    hashes = conn.execute(f"SELECT {_row_hash_expr(['a', 'b'])} FROM t").fetchall()
+    hashes = conn.execute(f"SELECT {row_hash_expr(['a', 'b'])} FROM t").fetchall()
     assert len(set(hashes)) == len(rows)
 
 
@@ -751,11 +752,11 @@ def test_row_hash_unchanged_for_plain_values():
     Snapshot (SCD2) tables persist this hash; a different one for every row
     would close and reopen every row's history on the first run after upgrade.
     """
-    from havn.engine.diff import _row_hash_expr
+    from havn.engine.diff import row_hash_expr
 
     conn = duckdb.connect()
     got = conn.execute(
-        f"SELECT {_row_hash_expr(['a', 'b'])} FROM (SELECT 'plain' AS a, NULL AS b)"
+        f"SELECT {row_hash_expr(['a', 'b'])} FROM (SELECT 'plain' AS a, NULL AS b)"
     ).fetchone()[0]
     legacy = conn.execute("SELECT MD5(CONCAT_WS('|', 'V:plain', 'N'))").fetchone()[0]
     assert got == legacy

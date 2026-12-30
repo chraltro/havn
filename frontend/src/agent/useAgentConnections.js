@@ -73,7 +73,7 @@ export function useAgentConnections({ isOpen, onFileChanged }) {
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     // WebSockets can't carry an Authorization header, so the server reads the
-    // token from a query parameter (deps.py _authenticate_websocket). Without
+    // token from a query parameter (deps.py authenticate_websocket). Without
     // it, `havn serve --auth` closes the socket with 4001 and onclose retries
     // every 3s forever, leaving the sidebar stuck on "Connecting...".
     const wsToken = api.getToken();

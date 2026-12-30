@@ -18,9 +18,9 @@ from havn.engine.transform.discovery import (
     build_dag,
     build_dag_tiers,
 )
-from havn.engine.transform.execution import _execute_incremental
+from havn.engine.transform.execution import execute_incremental
 from havn.engine.transform.models import SQLModel
-from havn.engine.transform.quality import _evaluate_assertion
+from havn.engine.transform.quality import evaluate_assertion
 
 
 def _model(**kw) -> SQLModel:
@@ -156,44 +156,44 @@ def test_row_level_assertion_checks_every_row(conn):
     """The old implementation evaluated the expression against one arbitrary
     row (`... FROM t LIMIT 1`) and reported "pass" for violating data."""
     conn.execute("CREATE TABLE silver.m AS SELECT * FROM (VALUES (5), (-7)) v(amt)")
-    result = _evaluate_assertion(conn, _model(), "amt > 0")
+    result = evaluate_assertion(conn, _model(), "amt > 0")
     assert result.passed is False
     assert "1 of 2" in result.detail
 
 
 def test_row_level_assertion_passes_when_all_rows_hold(conn):
     conn.execute("CREATE TABLE silver.m AS SELECT * FROM (VALUES (5), (7)) v(amt)")
-    assert _evaluate_assertion(conn, _model(), "amt > 0").passed is True
+    assert evaluate_assertion(conn, _model(), "amt > 0").passed is True
 
 
 def test_aggregate_assertion_still_works(conn):
     """Aggregates aren't valid in a WHERE clause, so they take the fallback."""
     conn.execute("CREATE TABLE silver.m AS SELECT * FROM (VALUES (5), (-7)) v(amt)")
-    assert _evaluate_assertion(conn, _model(), "sum(amt) > 0").passed is False
-    assert _evaluate_assertion(conn, _model(), "sum(amt) > -100").passed is True
+    assert evaluate_assertion(conn, _model(), "sum(amt) > 0").passed is False
+    assert evaluate_assertion(conn, _model(), "sum(amt) > -100").passed is True
 
 
 def test_compound_assertion_is_not_truncated_to_its_first_conjunct(conn):
     """`re.match` was unanchored, so `row_count > 0 AND ...` matched the
     row_count builtin and the second conjunct was silently discarded."""
     conn.execute("CREATE TABLE silver.m AS SELECT * FROM (VALUES (1), (2)) v(amt)")
-    result = _evaluate_assertion(conn, _model(), "row_count > 0 AND row_count > 99999")
+    result = evaluate_assertion(conn, _model(), "row_count > 0 AND row_count > 99999")
     assert result.passed is False
 
 
 def test_row_count_pseudo_column_works_inside_a_compound_expression(conn):
     conn.execute("CREATE TABLE silver.m AS SELECT * FROM (VALUES (1), (2)) v(amt)")
-    assert _evaluate_assertion(conn, _model(), "row_count = 2 AND amt > 0").passed is True
-    assert _evaluate_assertion(conn, _model(), "row_count = 3 AND amt > 0").passed is False
+    assert evaluate_assertion(conn, _model(), "row_count = 2 AND amt > 0").passed is True
+    assert evaluate_assertion(conn, _model(), "row_count = 3 AND amt > 0").passed is False
 
 
 def test_builtin_assertions_still_work(conn):
     conn.execute(
         "CREATE TABLE silver.m AS SELECT * FROM (VALUES (1), (1), (NULL)) v(amt)"
     )
-    assert _evaluate_assertion(conn, _model(), "row_count > 0").passed is True
-    assert _evaluate_assertion(conn, _model(), "no_nulls(amt)").passed is False
-    assert _evaluate_assertion(conn, _model(), "unique(amt)").passed is False
+    assert evaluate_assertion(conn, _model(), "row_count > 0").passed is True
+    assert evaluate_assertion(conn, _model(), "no_nulls(amt)").passed is False
+    assert evaluate_assertion(conn, _model(), "unique(amt)").passed is False
 
 
 def test_accepted_values_escapes_quotes(conn):
@@ -202,8 +202,8 @@ def test_accepted_values_escapes_quotes(conn):
     conn.execute(
         "CREATE TABLE silver.m AS SELECT * FROM (VALUES ('O''Brien'), ('Smith')) v(amt)"
     )
-    assert _evaluate_assertion(conn, _model(), "accepted_values(amt, [O'Brien, Smith])").passed
-    bad = _evaluate_assertion(conn, _model(), "accepted_values(amt, [O'Brien])")
+    assert evaluate_assertion(conn, _model(), "accepted_values(amt, [O'Brien, Smith])").passed
+    bad = evaluate_assertion(conn, _model(), "accepted_values(amt, [O'Brien])")
     assert bad.passed is False
     assert "Smith" in bad.detail
 
@@ -221,7 +221,7 @@ def _incremental(conn, query: str, unique_key: str, strategy: str, runs: int = 3
         incremental_strategy=strategy,
     )
     for _ in range(runs):
-        _execute_incremental(conn, model)
+        execute_incremental(conn, model)
     return conn.execute("SELECT * FROM silver.m ORDER BY 1 NULLS FIRST, 2").fetchall()
 
 
@@ -258,8 +258,8 @@ def test_switching_a_view_to_incremental_does_not_wedge(conn):
         materialized="incremental",
         unique_key="id",
     )
-    _execute_incremental(conn, model)
-    _execute_incremental(conn, model)
+    execute_incremental(conn, model)
+    execute_incremental(conn, model)
     kind = conn.execute(
         "SELECT table_type FROM information_schema.tables "
         "WHERE table_schema = 'silver' AND table_name = 'm'"

@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from test_dashboard_tiles import c, h, ok, shop  # noqa: F401 - the fixtures
 
-from havn.engine import password_links
+from havn.together import password_links
 
 
 def _in(c, password, user="vi"):  # noqa: F811

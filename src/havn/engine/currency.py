@@ -13,12 +13,14 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from havn.engine.semantic import load_metrics
+from havn.engine.wizard import library
+
 CODE = re.compile(r"[A-Z]{3}")
 
 
 def project_currency(project_dir: Path, config=None) -> str | None:
     from havn.config import load_project
-    from havn.engine.wizard import library
     from havn.engine.wizard.flows.new_source import connections
 
     try:
@@ -47,8 +49,7 @@ def _in_kroner(project_dir: Path) -> bool:
 @lru_cache(maxsize=16)
 def _named_in_kroner(project_dir: str, stamp: tuple) -> bool:
     """``stamp`` is the state of the metric files, so that a changed one is read again."""
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import money
+    from havn.engine.wizard.numbers import money
 
     return any(money.says_kroner(m.measure) for m in load_metrics(Path(project_dir))[0].values())
 

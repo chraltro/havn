@@ -8,11 +8,12 @@ const read = (at) => readFileSync(join(SERVER, at), "utf8");
 
 /** Every sentence a page can be refused with, as the server writes it, with something in place of what varies. */
 function refusals() {
-  const routes = readdirSync(join(SERVER, "server/routes")).filter((f) => /^(simple.*|wizard)\.py$/.test(f));
+  const pages = readdirSync(join(SERVER, "server/routes/simple")).filter((f) => f.endsWith(".py"));
+  const routes = ["wizard.py", ...pages.map((f) => `simple/${f}`)];
   const found = [];
   for (const f of routes)
     for (const m of read(`server/routes/${f}`).matchAll(/HTTPException\(\d+,\s*(f?)"((?:[^"\\]|\\.)*)"/g)) found.push(m[2]);
-  for (const f of ["engine/dashboards/store.py", "engine/wizard/by_hand.py"])
+  for (const f of ["engine/dashboards/store.py", "engine/wizard/plans/by_hand.py"])
     for (const m of read(f).matchAll(/raise (?:DashboardError|ValueError)\(\s*(f?)"((?:[^"\\]|\\.)*)"/g)) found.push(m[2]);
   return found.map((s) => s.replace(/\{[^{}]*\}/g, "7"));
 }

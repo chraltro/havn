@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 
+from havn.engine.mail import is_set_up
+
 logger = logging.getLogger("havn.alerts")
 
 
@@ -49,7 +51,6 @@ def who_is_told(alerts) -> list[str]:
     """The channels a failure reaches. Empty when nobody is told."""
     if not alerts_configured(alerts) or not alerts.on_failure:
         return []
-    from havn.engine.mail import is_set_up
 
     address = {"slack": alerts.slack_webhook_url, "webhook": alerts.webhook_url, "log": True,
                "email": alerts.email_to and is_set_up(alerts.smtp)}

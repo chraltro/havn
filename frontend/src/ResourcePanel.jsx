@@ -1,3 +1,4 @@
+import { duration } from "./units";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import WideTable from "./WideTable";
@@ -8,14 +9,6 @@ const CATEGORY_COLORS = {
   streaming: "#059669",
   system: "#9333ea",
 };
-
-function formatDuration(ms) {
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-  const mins = Math.floor(ms / 60000);
-  const secs = Math.floor((ms % 60000) / 1000);
-  return `${mins}m ${secs}s`;
-}
 
 function CapacityBar({ categories }) {
   const totalMemory = categories.reduce((a, c) => a + c.memory_gb, 0) || 1;
@@ -184,7 +177,7 @@ function TaskTable({ tasks, onCancel, showCancel }) {
             <td>{t.label}</td>
             <td>{t.by || ""}</td>
             <td>{t.status}</td>
-            <td>{formatDuration(t.duration_ms)}</td>
+            <td>{duration(t.duration_ms)}</td>
             <td>{t.rows_processed || 0}</td>
             {showCancel && (
               <td>

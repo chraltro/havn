@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
+from havn.engine.dashboards.widget import config_of
 from havn.engine.rounding import places, rounded
 
 # The light half of the colours in frontend/src/charts/charts.css, in the order they are given out.
@@ -332,7 +333,7 @@ def kpi_of(w: dict, locale: str = "en") -> dict | None:
     columns, rows = [str(c) for c in w.get("columns") or []], w.get("rows") or []
     if not columns or not rows:
         return None
-    cfg, row, tile = w.get("config") or {}, rows[0], w.get("tile") or {}
+    cfg, row, tile = config_of(w), rows[0], w.get("tile") or {}
     answer = "form" in tile
     asked = cfg.get("value_column")
     # Left alone, a card is about the first number there is, and not the date before it, also when the number is missing.
@@ -842,7 +843,7 @@ def read(w: dict, locale: str = "en") -> Input | None:
     columns, rows = [str(c) for c in w.get("columns") or []], [list(r) for r in w.get("rows") or []]
     if not columns or not rows:
         return None
-    cfg = dict(w.get("config") or {})
+    cfg = dict(config_of(w))
     tile = w.get("tile") or {}
     # Said in the box at a mark, and not drawn. Paper has no such box.
     tips = {str(c) for c in cfg.get("tipColumns") or []}
@@ -906,7 +907,7 @@ _TITLED = {"bar", "grouped", "line", "area", "stacked", "stacked100", "stacked_a
 
 def measure_of(c: Input, w: dict) -> str | None:
     """What the numbers of a chart are, where neither its title nor an axis says it. Of several, the key says it."""
-    from havn.engine.dashboards.pictures import said_in
+    from havn.engine.dashboards.naming import said_in
 
     tile, cfg = w.get("tile") or {}, c.cfg
     lying = c.kind in ("hbar", "waterfall")

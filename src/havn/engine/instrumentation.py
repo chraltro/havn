@@ -1,7 +1,7 @@
 """One hook around every model build and every run: perf, traces, lineage.
 
 ``build_one_model`` (sequential runs, single-model tiers, job steps) and the
-parallel worker ``_execute_single_model`` both wrap ``execute_model`` in
+parallel worker ``execute_single_model`` both wrap ``execute_model`` in
 :func:`instrument_build`; ``run_transform`` and ``execute_job`` wrap the
 whole run in :func:`instrument_run`. Between them they:
 
@@ -31,6 +31,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
+
+import duckdb
+
+from havn.engine.run_origin import note_run, note_time, within
+from havn.engine.telemetry.openlineage import (
+    column_lineage_facet,
+    dataset,
+    get_emitter,
+    make_facet,
+    run_event,
+    schema_facet,
+)
+from havn.engine.telemetry.otel import end_span, get_tracer, start_span
 
 logger = logging.getLogger("havn.perf")
 
@@ -169,7 +182,6 @@ def instrument_run(
     if not pipeline_run_id or active_run(pipeline_run_id) is not None:
         yield active_run(pipeline_run_id)
         return
-    from havn.engine.run_origin import note_run, note_time, within
 
     note_run(conn, pipeline_run_id, kind, name, trigger)
     began = time.perf_counter()
@@ -188,7 +200,6 @@ def _instrumented(
     try:
         settings = project_settings(project_dir)
         state = RunState(pipeline_run_id, kind, name or kind, settings)
-        from havn.engine.telemetry.otel import get_tracer, start_span
 
         tracer = get_tracer(settings.telemetry.opentelemetry)
         state.span = start_span(tracer, f"havn {kind}" + (f" {name}" if name else ""), attributes={
@@ -209,9 +220,9 @@ def _instrumented(
         # worker exists: workers racing CREATE TABLE IF NOT EXISTS on a
         # fresh warehouse hit DuckDB's catalog write-write conflict.
         try:
-            from havn.engine.perf import ensure_perf_tables
+            from havn.engine.database import ensure_meta_table
 
-            ensure_perf_tables(conn)
+            ensure_meta_table(conn)
         except Exception as e:
             logger.debug("Could not create perf tables: %s", e)
     error: str | None = None
@@ -289,7 +300,6 @@ def instrument_step(
     if state is None or state.span is None:
         yield outcome
         return
-    from havn.engine.telemetry.otel import end_span, get_tracer, start_span
 
     tracer = get_tracer(state.settings.telemetry.opentelemetry)
     span = start_span(tracer, f"step {name}", parent=state.span, attributes={
@@ -372,7 +382,7 @@ def _rows_before_and_in(conn: Any, model: Any) -> tuple[int | None, int | None]:
             "SELECT row_count FROM _havn.model_state WHERE model_path = ?", [model.full_name]
         ).fetchone()
         before = int(row[0]) if row and row[0] is not None else None
-    except Exception:
+    except duckdb.Error:
         pass
     deps = [d.lower() for d in model.depends_on]
     if not deps:
@@ -427,8 +437,6 @@ class _Build:
     def __init__(self, conn: Any, model: Any, project_dir: Any, pipeline_run_id: str | None) -> None:
         from havn.engine.perf.capture import BuildCapture
         from havn.engine.perf.store import local_now
-        from havn.engine.telemetry.openlineage import get_emitter
-        from havn.engine.telemetry.otel import get_tracer, start_span
 
         self.model = model
         self.pipeline_run_id = pipeline_run_id
@@ -495,12 +503,6 @@ class _Build:
         return job_ns, f"duckdb://{wh}"
 
     def _emit_lineage(self, event_type: str, conn: Any, error: str | None) -> None:
-        from havn.engine.telemetry.openlineage import (
-            column_lineage_facet,
-            dataset,
-            run_event,
-            schema_facet,
-        )
         import duckdb
 
         ol = self.settings.telemetry.openlineage
@@ -518,9 +520,7 @@ class _Build:
                 if facet:
                     out_facets["columnLineage"] = facet
             if self.probe.row_count is not None and model.materialized != "view":
-                from havn.engine.telemetry.openlineage import _facet
-
-                output_facets["outputStatistics"] = _facet("outputStatistics", {"rowCount": self.probe.row_count})
+                output_facets["outputStatistics"] = make_facet("outputStatistics", {"rowCount": self.probe.row_count})
         outputs = [dataset(ds_ns, model.full_name, out_facets or None, output_facets or None)]
         parent = None
         if _is_uuid(self.pipeline_run_id):
@@ -570,8 +570,6 @@ class _Build:
             except Exception:
                 pass
         if self.span is not None:
-            from havn.engine.telemetry.otel import end_span
-
             attrs: dict = {"havn.duration_ms": duration, "havn.status": status}
             if self.probe.row_count is not None:
                 attrs["havn.rows"] = self.probe.row_count
@@ -639,7 +637,7 @@ def _columns_of(conn: Any, full_name: str) -> list[tuple[str, str]]:
                 parts,
             ).fetchall()
         ]
-    except Exception:
+    except duckdb.Error:
         return []
 
 

@@ -10,14 +10,10 @@ import pytest
 import yaml
 
 from havn.engine.ai.providers import LLMProvider
-from havn.engine.wizard import library, prompts, text_check
-from havn.engine.wizard.dashboard_sets import (
-    MAX_PROPOSED,
-    SETS,
-    clean_proposal,
-    offered_sets,
-)
+from havn.engine.wizard import library, prompts
+from havn.engine.wizard.dashboards.dashboard_sets import MAX_PROPOSED, SETS, clean_proposal, offered_sets
 from havn.engine.wizard.prompts import MAX_NEW_TILES
+from havn.engine.wizard.texts import text_check
 from tests.test_wizard_new_question import TestWhatIsThere as Engineered
 from tests.test_wizard_new_question import built_plan, connect_sample, set_often, settle, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
@@ -156,13 +152,14 @@ def test_a_set_keeps_the_schedule_someone_chose(project, provider):
 def test_what_was_put_right_for_one_number_is_not_said_of_the_next(monkeypatch):
     from types import SimpleNamespace
 
-    from havn.engine.wizard.flows import new_dashboard, new_question
+    from havn.engine.wizard.flows import new_dashboard
+    from havn.engine.wizard.flows.question import asking, building, shared
 
     ctx = SimpleNamespace(data={"goal": "Costs per account?", "put_right": [{"label": "x"}], "feedback": ["per month"], "clarifications": [{"a": 1}]})
-    monkeypatch.setattr(new_question, "_workspace", lambda ctx: {})
-    monkeypatch.setattr(new_question, "_remember_names", lambda *a: None)
-    monkeypatch.setattr(new_question, "ready_plan", lambda *a: ({}, "playbook"))
-    monkeypatch.setattr(new_question, "_attempt", lambda *a: {"ok": True, "checks": []})
+    monkeypatch.setattr(shared, "columns_by_relation", lambda ctx: {})
+    monkeypatch.setattr(shared, "remember_names", lambda *a: None)
+    monkeypatch.setattr(asking, "ready_plan", lambda *a: ({}, "playbook"))
+    monkeypatch.setattr(building, "attempt_plan", lambda *a: {"ok": True, "checks": []})
     monkeypatch.setattr(new_dashboard, "_save", lambda ctx: "overdue")
     assert new_dashboard._build_one(ctx, None, {"id": f"{new_dashboard.READY}overdue_per_customer"}) == "overdue"
     assert (ctx.data["goal"], ctx.data["put_right"], ctx.data["feedback"], ctx.data["clarifications"]) == ("", None, [], [])
@@ -170,9 +167,9 @@ def test_what_was_put_right_for_one_number_is_not_said_of_the_next(monkeypatch):
 
 def fail_once(monkeypatch, playbook: str) -> None:
     """The first build of ``playbook`` does not pass its checks."""
-    from havn.engine.wizard.flows import new_question
+    from havn.engine.wizard.flows.question import building
 
-    build, failed = new_question._attempt, []
+    build, failed = building.attempt_plan, []
 
     def attempt(ctx, handle, plan):
         if ctx.data.get("playbook_id") == playbook and not failed:
@@ -180,7 +177,7 @@ def fail_once(monkeypatch, playbook: str) -> None:
             return {"ok": False, "checks": [], "failures": [{"check": "x", "summary": "It does not add up"}]}
         return build(ctx, handle, plan)
 
-    monkeypatch.setattr(new_question, "_attempt", attempt)
+    monkeypatch.setattr(building, "attempt_plan", attempt)
 
 
 def test_names_that_are_taken_do_not_stop_a_ready_set(project, provider):
@@ -204,10 +201,10 @@ def test_names_that_are_taken_do_not_stop_a_ready_set(project, provider):
 
 
 def test_a_ready_question_that_cannot_be_used_here_is_planned_from_its_words(project, provider, monkeypatch):
-    from havn.engine.wizard import plan as plans
+    from havn.engine.wizard.plans import plan_check
 
-    check = plans.check_plan
-    monkeypatch.setattr(plans, "check_plan", lambda plan, pctx: [{"check": "x", "summary": "no"}] if pctx.playbook else check(plan, pctx))
+    check = plan_check.check_plan
+    monkeypatch.setattr(plan_check, "check_plan", lambda plan, pctx: [{"check": "x", "summary": "no"}] if pctx.playbook else check(plan, pctx))
     fake = provider["p"] = Planner(None, plans={"Outstanding per customer. " + OWED_SUMMARY: built_plan()})
     with client_for(project) as c:
         connect_sample(c)

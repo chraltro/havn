@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError
-import urllib.request
 
 from havn.connectors.loading import columns_of, json_rows, quoted, write_rows
 from havn.connectors.web import retry_after

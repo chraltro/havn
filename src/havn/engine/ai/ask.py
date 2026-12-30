@@ -41,7 +41,8 @@ from havn.engine.ai.catalog import (
 from havn.engine.ai.config import AIConfig
 from havn.engine.ai.providers import LLMProvider, ProviderError
 from havn.engine.ai.spec import QuerySpec, SpecError, compile_spec, validate_spec
-from havn.engine.semantic import MetricDef, SemanticError, load_metrics
+from havn.engine.read_path import MaskedColumnAccessError, QueryTimeoutError, ReadOnlyQueryError, run_read_query
+from havn.engine.semantic import MetricDef, SemanticError, load_metrics, parse_metric
 
 logger = logging.getLogger("havn.ai")
 
@@ -294,8 +295,6 @@ def _check_suggestion(
     project_dir: Path,
 ) -> dict | None:
     """Validate a suggested metric definition and render it as YAML."""
-    from havn.engine.semantic import _parse_metric
-
     if not isinstance(raw, dict) or not raw.get("name") or not raw.get("model"):
         return None
     definition = {
@@ -312,7 +311,7 @@ def _check_suggestion(
 
     problems: list[str] = []
     try:
-        _parse_metric(definition, source_path="suggestion")
+        parse_metric(definition, source_path="suggestion")
     except SemanticError as e:
         problems.append(str(e))
     if definition["name"] in metrics:
@@ -366,8 +365,6 @@ class AskContext:
 
     def read(self, sql: str, limit: int | None = None):
         """Run SQL through the governed read path as the asking user."""
-        from havn.engine.read_path import run_read_query
-
         if self.conn is None:
             raise RuntimeError("No warehouse database found. Run a pipeline first.")
         return run_read_query(self.conn, sql, user=self.user, limit=limit, task_label="ask")
@@ -590,12 +587,6 @@ def _answer_from_spec(
     ctx: AskContext,
     column_types: dict,
 ) -> None:
-    from havn.engine.read_path import (
-        MaskedColumnAccessError,
-        QueryTimeoutError,
-        ReadOnlyQueryError,
-    )
-
     sql = compile_spec(spec, metrics)
     out["spec"] = spec.to_dict()
     out["sql"] = sql

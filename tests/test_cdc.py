@@ -12,10 +12,10 @@ class TestCDC:
     """Test the CDC (Change Data Capture) engine."""
 
     def test_ensure_cdc_table(self, tmp_path: Path):
-        from havn.engine.cdc import ensure_cdc_table
+        from havn.engine.database import ensure_meta_table
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
-        ensure_cdc_table(conn)
+        ensure_meta_table(conn)
 
         # Table should exist
         result = conn.execute(
@@ -26,10 +26,11 @@ class TestCDC:
         conn.close()
 
     def test_watermark_lifecycle(self, tmp_path: Path):
-        from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
+        from havn.engine.cdc import get_watermark, update_watermark
+        from havn.engine.database import ensure_meta_table
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
-        ensure_cdc_table(conn)
+        ensure_meta_table(conn)
 
         # Initially None
         assert get_watermark(conn, "my_conn", "users") is None
@@ -49,10 +50,12 @@ class TestCDC:
 
     def test_file_tracking(self, tmp_path: Path):
         import time
-        from havn.engine.cdc import ensure_cdc_table, should_sync_file, update_watermark
+
+        from havn.engine.cdc import should_sync_file, update_watermark
+        from havn.engine.database import ensure_meta_table
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
-        ensure_cdc_table(conn)
+        ensure_meta_table(conn)
 
         # Create a file
         csv_file = tmp_path / "data.csv"
@@ -77,12 +80,11 @@ class TestCDC:
         conn.close()
 
     def test_sync_file_csv(self, tmp_path: Path):
-        from havn.engine.cdc import CDCTableConfig, ensure_cdc_table, sync_table_file
+        from havn.engine.cdc import CDCTableConfig, sync_table_file
         from havn.engine.database import ensure_meta_table
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
         ensure_meta_table(conn)
-        ensure_cdc_table(conn)
 
         csv_file = tmp_path / "customers.csv"
         csv_file.write_text("id,name,email\n1,Alice,alice@test.com\n2,Bob,bob@test.com\n")
@@ -105,10 +107,11 @@ class TestCDC:
         conn.close()
 
     def test_cdc_status(self, tmp_path: Path):
-        from havn.engine.cdc import ensure_cdc_table, get_cdc_status, update_watermark
+        from havn.engine.cdc import get_cdc_status, update_watermark
+        from havn.engine.database import ensure_meta_table
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
-        ensure_cdc_table(conn)
+        ensure_meta_table(conn)
 
         update_watermark(conn, "pg_prod", "users", "high_watermark", "2024-01-15")
         update_watermark(conn, "pg_prod", "orders", "high_watermark", "2024-01-14")
@@ -125,10 +128,11 @@ class TestCDC:
         conn.close()
 
     def test_reset_watermark(self, tmp_path: Path):
-        from havn.engine.cdc import ensure_cdc_table, get_cdc_status, reset_watermark, update_watermark
+        from havn.engine.cdc import get_cdc_status, reset_watermark, update_watermark
+        from havn.engine.database import ensure_meta_table
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
-        ensure_cdc_table(conn)
+        ensure_meta_table(conn)
 
         update_watermark(conn, "pg_prod", "users", "high_watermark", "2024-01-15")
         update_watermark(conn, "pg_prod", "orders", "high_watermark", "2024-01-14")
@@ -185,6 +189,7 @@ class TestCDC:
 def api_client(project_with_contracts):
     """Create a FastAPI TestClient."""
     from starlette.testclient import TestClient
+
     import havn.server.app as server_app
     server_app.PROJECT_DIR = project_with_contracts
     server_app.AUTH_ENABLED = False

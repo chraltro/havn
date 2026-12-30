@@ -17,7 +17,10 @@ from typing import Any
 
 import duckdb
 
-from havn.engine.git import _run_git
+from havn.clock import stamp
+from havn.engine.git import run_git
+from havn.engine.packages import package_roots
+from havn.engine.run_origin import origins
 
 logger = logging.getLogger("havn.branches")
 
@@ -28,7 +31,7 @@ _CODE = ("transform", "macros")
 
 
 def commit_of(project_dir: Path, ref: str) -> str | None:
-    found = _run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    found = run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
     return found.stdout.strip() or None if found.returncode == 0 else None
 
 
@@ -38,7 +41,7 @@ def models_at(project_dir: Path, ref: str) -> dict[str, str]:
     Raises:
         ValueError: ``ref`` is unknown, or its models cannot be read.
     """
-    from havn.engine.transform.discovery import _apply_macro_hashes, discover_models
+    from havn.engine.transform.discovery import apply_macro_hashes, discover_models
 
     commit = commit_of(project_dir, ref)
     if commit is None:
@@ -49,16 +52,17 @@ def models_at(project_dir: Path, ref: str) -> dict[str, str]:
         return _at_commit[key]
     with tempfile.TemporaryDirectory(prefix="havn-ref-") as folder:
         root = Path(folder)
-        names = [d for d in _CODE if _run_git(project_dir, "ls-tree", commit, "--", d).stdout.strip()]
+        names = [d for d in _CODE if run_git(project_dir, "ls-tree", commit, "--", d).stdout.strip()]
         if names:
             packed = root / "code.zip"
-            made = _run_git(project_dir, "archive", "--format=zip", f"--output={packed}", commit, "--", *names, timeout=60)
+            made = run_git(project_dir, "archive", "--format=zip", f"--output={packed}", commit, "--", *names,
+                           timeout=60)
             if made.returncode != 0:
                 raise ValueError(made.stderr.strip() or f"git could not read '{ref}'")
             with zipfile.ZipFile(io.BytesIO(packed.read_bytes())) as z:
                 z.extractall(root)
         models = discover_models(root / "transform")
-        _apply_macro_hashes(models, [root / "macros"])
+        apply_macro_hashes(models, [root / "macros"])
         found = {m.full_name.lower(): m.content_hash for m in models}
     _at_commit[key] = found
     while len(_at_commit) > _KEEP_COMMITS:
@@ -95,12 +99,11 @@ def built_unlike(conn: duckdb.DuckDBPyConnection, project_dir: Path, ref: str) -
 
 def _package_models(project_dir: Path) -> set[str]:
     """Models of installed packages: never in the project's git, so no commit can be compared with them."""
-    from havn.engine.packages import package_roots
-    from havn.engine.transform.discovery import _add_package_models
+    from havn.engine.transform.discovery import add_package_models
 
     try:
         roots = package_roots(project_dir)
-        return {m.full_name.lower() for m in _add_package_models(None, [], roots)} if roots else set()
+        return {m.full_name.lower() for m in add_package_models(None, [], roots)} if roots else set()
     except Exception:
         logger.debug("package models could not be read", exc_info=True)
         return set()
@@ -132,10 +135,11 @@ def numbers_from(config: Any, conn: duckdb.DuckDBPyConnection | None = None) -> 
     }
     if not main:
         return out
-    count = _run_git(project_dir, "rev-list", "--left-right", "--count", f"{main}...HEAD")
+    count = run_git(project_dir, "rev-list", "--left-right", "--count", f"{main}...HEAD")
     if count.returncode == 0 and len(count.stdout.split()) == 2:
         out["behind"], out["ahead"] = (int(n) for n in count.stdout.split())
-    changed = _run_git(project_dir, "status", "--porcelain", "--untracked-files=all", "--", "transform", "macros", "ingest", "orchestration", here=True)
+    changed = run_git(project_dir, "status", "--porcelain", "--untracked-files=all", "--", "transform", "macros",
+                      "ingest", "orchestration", here=True)
     out["uncommitted"] = len(changed.stdout.splitlines()) if changed.returncode == 0 else None
     if conn is not None and not state.active:
         try:
@@ -152,9 +156,6 @@ def who_built(conn: duckdb.DuckDBPyConnection, project_dir: Path, ref: str, name
 
     ``known`` says that ``ref`` has a model of that name, built from other code.
     """
-    from havn.clock import stamp
-    from havn.engine.run_origin import origins
-
     wanted = models_at(project_dir, ref)
     last = {name.lower(): (run, at) for name, run, at in conn.execute(
         "SELECT target, arg_max(pipeline_run_id, started_at), max(started_at) FROM _havn.run_log "

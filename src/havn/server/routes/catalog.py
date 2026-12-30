@@ -7,23 +7,41 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.config import ProjectConfigError, check_memory_limit
 from havn.clock import stamp
+from havn.config import ProjectConfigError, check_memory_limit
+from havn.engine import people
+from havn.engine.currency import project_currency
 from havn.engine.database import ensure_meta_table
+from havn.engine.defer import defer_target_path, target_lockable
+from havn.engine.sample import clear_sample
+from havn.engine.seeds import discover_seeds, run_seeds
+from havn.engine.versioning import (
+    create_version,
+    diff_versions,
+    get_version,
+    list_versions,
+    restore_version,
+    table_timeline,
+)
 from havn.server.deps import (
+    DETAILS_KEPT_BACK,
     DbConn,
     DbConnReadOnly,
     DbConnReadOnlyOptional,
-    DETAILS_KEPT_BACK,
-    _counts_withheld,
-    _details_withheld,
-    _get_config,
-    _get_project_dir,
-    _holds_accounts,
-    _require_permission,
-    _set_active_env,
+    clear_config_cache,
+    counts_withheld_from,
+    details_withheld_from,
+    get_backend,
+    get_config,
+    get_project_dir,
+    get_read_pool,
     invalidate_config_cache,
+    require_permission,
+    reset_shared_conn,
+    set_active_env,
 )
+from havn.server.routes.branch import branch_payload
+from havn.server.routes.pipeline import exclusive_run
 from havn.templates import files_beside_the_sample, name_a_few
 
 router = APIRouter()
@@ -47,17 +65,16 @@ class SeedRequest(BaseModel):
 @router.get("/api/seeds")
 def list_seeds_endpoint(request: Request) -> list[dict]:
     """List all seed CSV files."""
-    _require_permission(request, "read")
-    from havn.engine.seeds import discover_seeds
+    require_permission(request, "read")
 
-    seeds_dir = _get_project_dir() / "seeds"
+    seeds_dir = get_project_dir() / "seeds"
     seeds = discover_seeds(seeds_dir)
     return [
         {
             "name": s["name"],
             "full_name": s["full_name"],
             "schema": s["schema"],
-            "path": s["path"].relative_to(_get_project_dir()).as_posix(),
+            "path": s["path"].relative_to(get_project_dir()).as_posix(),
         }
         for s in seeds
     ]
@@ -66,13 +83,11 @@ def list_seeds_endpoint(request: Request) -> list[dict]:
 @router.post("/api/seeds")
 def run_seeds_endpoint(request: Request, req: SeedRequest, conn: DbConn) -> dict:
     """Load all seeds."""
-    _require_permission(request, "execute")
-    from havn.engine.seeds import run_seeds
-    from havn.server.routes.pipeline import exclusive_run
+    require_permission(request, "execute")
 
     with exclusive_run("seeds"):
         results = run_seeds(
-            conn, _get_project_dir() / "seeds", schema=req.schema_name, force=req.force
+            conn, get_project_dir() / "seeds", schema=req.schema_name, force=req.force
         )
     return {"results": results}
 
@@ -83,8 +98,8 @@ def run_seeds_endpoint(request: Request, req: SeedRequest, conn: DbConn) -> dict
 @router.get("/api/sources")
 def list_sources_endpoint(request: Request) -> list[dict]:
     """List declared sources from sources.yml."""
-    _require_permission(request, "read")
-    config = _get_config()
+    require_permission(request, "read")
+    config = get_config()
     return [
         {
             "name": s.name,
@@ -114,8 +129,8 @@ def check_sources_freshness(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """Check source freshness against declared SLAs."""
-    _require_permission(request, "read")
-    config = _get_config()
+    require_permission(request, "read")
+    config = get_config()
 
     results = []
     ensure_meta_table(conn)
@@ -180,8 +195,8 @@ def check_sources_freshness(
 @router.get("/api/exposures")
 def list_exposures_endpoint(request: Request) -> list[dict]:
     """List declared exposures from exposures.yml."""
-    _require_permission(request, "read")
-    config = _get_config()
+    require_permission(request, "read")
+    config = get_config()
     return [
         {
             "name": e.name,
@@ -204,8 +219,8 @@ def list_exposures_endpoint(request: Request) -> list[dict]:
 @router.get("/api/config/database")
 def get_database_config(request: Request) -> dict:
     """Get database resource settings."""
-    _require_permission(request, "read")
-    config = _get_config()
+    require_permission(request, "read")
+    config = get_config()
     return {
         "memory_limit": config.database.memory_limit or "",
         "threads": config.database.threads,
@@ -220,10 +235,10 @@ class DatabaseConfigUpdate(BaseModel):
 @router.put("/api/config/database")
 def update_database_config(request: Request, body: DatabaseConfigUpdate) -> dict:
     """Update database resource settings in project.yml."""
-    _require_permission(request, "write")
+    require_permission(request, "write")
     from havn import yamlio
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     yml_path = project_dir / "project.yml"
     if not yml_path.exists():
         raise HTTPException(404, "project.yml not found")
@@ -254,9 +269,8 @@ def update_database_config(request: Request, body: DatabaseConfigUpdate) -> dict
         raise HTTPException(400, str(e))
 
     # Reset shared connection so new settings take effect
-    from havn.server.deps import reset_shared_conn, _clear_config_cache
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
 
     return {"status": "ok", "memory_limit": body.memory_limit, "threads": body.threads}
 
@@ -264,11 +278,10 @@ def update_database_config(request: Request, body: DatabaseConfigUpdate) -> dict
 @router.get("/api/config/currency")
 def get_currency(request: Request) -> dict:
     """The currency amounts are shown in: ``set`` in project.yml, and ``used``, which is it or that of the accounts."""
-    _require_permission(request, "read")
-    from havn.engine.currency import project_currency
+    require_permission(request, "read")
 
-    config = _get_config()
-    return {"set": config.currency, "used": project_currency(_get_project_dir(), config)}
+    config = get_config()
+    return {"set": config.currency, "used": project_currency(get_project_dir(), config)}
 
 
 class CurrencyUpdate(BaseModel):
@@ -279,11 +292,10 @@ class CurrencyUpdate(BaseModel):
 @router.put("/api/config/currency")
 def update_currency(request: Request, body: CurrencyUpdate) -> dict:
     """Write ``currency`` in project.yml."""
-    _require_permission(request, "write")
+    require_permission(request, "write")
     from havn import yamlio
-    from havn.server.deps import _clear_config_cache
 
-    path = _get_project_dir() / "project.yml"
+    path = get_project_dir() / "project.yml"
     if not path.exists():
         raise HTTPException(404, "project.yml not found")
     code = body.currency.strip().upper()
@@ -295,15 +307,15 @@ def update_currency(request: Request, body: CurrencyUpdate) -> dict:
                 yamlio.delete_key(raw, "currency")
     except yamlio.YamlLoadError as e:
         raise HTTPException(400, str(e)) from e
-    _clear_config_cache()
+    clear_config_cache()
     return get_currency(request)
 
 
 @router.get("/api/environment")
 def get_environment(request: Request) -> dict:
     """Get current environment and available environments."""
-    _require_permission(request, "read")
-    config = _get_config()
+    require_permission(request, "read")
+    config = get_config()
     return {
         "active": config.active_environment,
         "available": list(config.environments.keys()),
@@ -315,8 +327,6 @@ def get_environment(request: Request) -> dict:
 
 def _branch_status(config) -> dict:
     """The branch warehouse resolution, so the switcher can show it."""
-    from havn.server.routes.branch import branch_payload
-
     return branch_payload(config)
 
 
@@ -328,8 +338,6 @@ def _defer_status(config) -> dict | None:
     for writing. It is probed by opening and closing the file, so it
     describes this instant and not the one after it.
     """
-    from havn.engine.defer import defer_target_path, target_lockable
-
     if config.branch.active:
         # A branch warehouse defers to its base, not to an environment's
         # `defer:` (it has no active environment at all).
@@ -364,22 +372,21 @@ def _defer_status(config) -> dict | None:
 @router.put("/api/environment/{env_name}")
 def switch_environment(request: Request, env_name: str) -> dict:
     """Switch the active environment."""
-    _require_permission(request, "write")
-    config = _get_config()
+    require_permission(request, "write")
+    config = get_config()
     if env_name not in config.environments:
         raise HTTPException(404, f"Environment '{env_name}' not found")
-    _set_active_env(env_name)
+    set_active_env(env_name)
     invalidate_config_cache()
     try:
-        new_config = _get_config()
+        new_config = get_config()
     except ProjectConfigError as e:
         # Staying on an environment that cannot be read would answer every
         # request with an error, the one that switches back included.
-        _set_active_env(config.active_environment)
+        set_active_env(config.active_environment)
         invalidate_config_cache()
         raise HTTPException(400, str(e)) from e
     # Reset DB connection so it reconnects to the new environment's database
-    from havn.server.deps import reset_shared_conn
     reset_shared_conn()
     return {
         "active": new_config.active_environment,
@@ -393,9 +400,9 @@ def switch_environment(request: Request, env_name: str) -> dict:
 @router.get("/api/overview")
 def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
     """Get an overview of the platform: pipeline health, warehouse stats, recent activity."""
-    user = _require_permission(request, "read")
-    withheld = _counts_withheld(user, conn) if conn is not None else (lambda _name=None: False)
-    noted = _details_withheld(user, conn) if conn is not None else (lambda _name=None: False)
+    user = require_permission(request, "read")
+    withheld = counts_withheld_from(user, conn) if conn is not None else (lambda _name=None: False)
+    noted = details_withheld_from(user, conn) if conn is not None else (lambda _name=None: False)
 
     result: dict[str, Any] = {
         "recent_runs": [],
@@ -407,10 +414,10 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
         "streams": {},
     }
 
-    config = _get_config()
+    config = get_config()
     result["project_name"] = config.name
-    result["is_sample"] = config.sample and not files_beside_the_sample(_get_project_dir())
-    result["can_start_fresh"] = result["is_sample"] and not _holds_accounts(conn)
+    result["is_sample"] = config.sample and not files_beside_the_sample(get_project_dir())
+    result["can_start_fresh"] = result["is_sample"] and not people.any_in(conn)
     result["streams"] = {
         name: {"description": s.description, "schedule": s.schedule}
         for name, s in config.streams.items()
@@ -420,7 +427,7 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
         import havn.connectors  # noqa: F401
         from havn.engine.connector import list_configured_connectors
 
-        result["connectors"] = len(list_configured_connectors(_get_project_dir()))
+        result["connectors"] = len(list_configured_connectors(get_project_dir()))
     except Exception:
         pass
 
@@ -537,13 +544,11 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
 @router.post("/api/project/clear-sample")
 def clear_sample_project(request: Request) -> dict:
     """Clear sample project files and reset to an empty project."""
-    _require_permission(request, "write")
+    require_permission(request, "write")
 
-    config = _get_config()
+    config = get_config()
     if not config.sample:
         raise HTTPException(400, "This is not a sample project")
-
-    from havn.server.routes.pipeline import exclusive_run
 
     # Not while something is running: the wipe takes the warehouse from under it.
     with exclusive_run("Start fresh"):
@@ -551,12 +556,10 @@ def clear_sample_project(request: Request) -> dict:
 
 
 def _clear_sample(config) -> dict:
-    from havn.server.deps import _get_backend, _get_read_pool, invalidate_config_cache, reset_shared_conn
-
-    project_dir = _get_project_dir()
-    if _get_backend().exists():
-        with _get_read_pool().connection() as conn:
-            if _holds_accounts(conn):
+    project_dir = get_project_dir()
+    if get_backend().exists():
+        with get_read_pool().connection() as conn:
+            if people.any_in(conn):
                 raise HTTPException(
                     409,
                     "The accounts people sign in with are kept in this warehouse, and starting fresh would delete "
@@ -574,8 +577,6 @@ def _clear_sample(config) -> dict:
     # Before the file goes.
     reset_shared_conn()
 
-    from havn.engine.sample import clear_sample
-
     clear_sample(project_dir, config)
 
     # Invalidate caches
@@ -592,11 +593,10 @@ def list_versions_endpoint(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """List all warehouse versions."""
-    user = _require_permission(request, "read")
-    from havn.engine.versioning import list_versions
+    user = require_permission(request, "read")
 
     versions = list_versions(conn)
-    if _counts_withheld(user, conn)():
+    if counts_withheld_from(user, conn)():
         for version in versions:
             version["total_rows"] = None
     return versions
@@ -605,10 +605,9 @@ def list_versions_endpoint(
 @router.post("/api/versions")
 def create_version_endpoint(request: Request, conn: DbConn) -> dict:
     """Create a new version snapshot."""
-    _require_permission(request, "write")
-    from havn.engine.versioning import create_version
+    require_permission(request, "write")
 
-    return create_version(conn, _get_project_dir())
+    return create_version(conn, get_project_dir())
 
 
 @router.get("/api/versions/{version_id}")
@@ -616,13 +615,12 @@ def get_version_endpoint(
     request: Request, version_id: str, conn: DbConnReadOnly
 ) -> dict:
     """Get details of a specific version."""
-    user = _require_permission(request, "read")
-    from havn.engine.versioning import get_version
+    user = require_permission(request, "read")
 
     result = get_version(conn, version_id)
     if not result:
         raise HTTPException(404, f"Version '{version_id}' not found")
-    withheld = _counts_withheld(user, conn)
+    withheld = counts_withheld_from(user, conn)
     for name, table in result["tables"].items():
         if isinstance(table, dict) and "row_count" in table and withheld(name):
             table["row_count"] = None
@@ -637,13 +635,12 @@ def diff_versions_endpoint(
     conn: DbConnReadOnlyOptional = None,
 ) -> dict:
     """Diff two versions or a version against current state."""
-    user = _require_permission(request, "read")
-    from havn.engine.versioning import diff_versions
+    user = require_permission(request, "read")
 
     if not conn:
         return {"error": "Database not found"}
-    result = diff_versions(conn, _get_project_dir(), from_version, to_version)
-    withheld = _counts_withheld(user, conn)
+    result = diff_versions(conn, get_project_dir(), from_version, to_version)
+    withheld = counts_withheld_from(user, conn)
     for change in result.get("changes") or []:
         if withheld(change.get("table")):
             change.update({k: None for k in ("rows", "rows_before", "rows_after", "row_diff") if k in change})
@@ -655,10 +652,9 @@ def restore_version_endpoint(
     request: Request, version_id: str, conn: DbConn
 ) -> dict:
     """Restore tables from a version snapshot."""
-    _require_permission(request, "write")
-    from havn.engine.versioning import restore_version
+    require_permission(request, "write")
 
-    return restore_version(conn, _get_project_dir(), version_id)
+    return restore_version(conn, get_project_dir(), version_id)
 
 
 @router.get("/api/versions/timeline/{table_name}")
@@ -666,11 +662,10 @@ def get_table_timeline(
     request: Request, table_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get the version history timeline for a specific table."""
-    user = _require_permission(request, "read")
-    from havn.engine.versioning import table_timeline
+    user = require_permission(request, "read")
 
     versions = table_timeline(conn, table_name)
-    if _counts_withheld(user, conn)(table_name):
+    if counts_withheld_from(user, conn)(table_name):
         for version in versions:
             version["row_count"] = None
     return versions

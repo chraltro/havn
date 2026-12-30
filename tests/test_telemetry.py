@@ -60,10 +60,10 @@ def _build(project: Path) -> dict:
 
 def _client(project: Path, auth: bool = False) -> TestClient:
     import havn.server.app as server_app
-    from havn.server.deps import _clear_config_cache, reset_shared_conn
+    from havn.server.deps import clear_config_cache, reset_shared_conn
 
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = auth
     return TestClient(server_app.app)

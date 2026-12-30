@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from havn.engine.semantic import MetricDef
-from havn.engine.utils import quote_relation
+from havn.engine.utils import quote_relation, validate_identifier
 
 logger = logging.getLogger("havn.ai")
 
@@ -86,8 +86,6 @@ def fetch_column_types(
     object with ``rows``. information_schema is metadata, but going through
     the same path keeps a single way in.
     """
-    from havn.engine.utils import validate_identifier
-
     pairs = []
     for t in tables:
         sp = _split(t)

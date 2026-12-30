@@ -148,8 +148,8 @@ REDTEAM = [
 
 @pytest.fixture
 def warehouse(tmp_path):
-    from havn.engine.auth import create_user
     from havn.engine.database import ensure_meta_table
+    from havn.together.auth import create_user
 
     d = tmp_path.as_posix()
     (tmp_path / "secret.csv").write_text("k,v\nAPI_KEY,hunter2\n")
@@ -326,7 +326,7 @@ def test_explain_analyze_endpoint_as_viewer(tmp_path):
     c.execute("CREATE TABLE landing.t AS SELECT 1 AS i")
     c.close()
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = False

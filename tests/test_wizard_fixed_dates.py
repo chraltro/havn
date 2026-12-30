@@ -8,7 +8,9 @@ from datetime import date
 import pytest
 import yaml
 
-from havn.engine.wizard import answers, compare, fixed_dates
+from havn.engine.wizard.numbers import compare
+from havn.engine.wizard.plans import fixed_dates
+from havn.engine.wizard.saved import answers
 from tests.test_wizard_new_question import ROUTE_BUILD, Scripted, ask_typed, built_plan, connect_sample
 from tests.test_wizard_new_source import client_for, project, provider  # noqa: F401 - fixtures
 from tests.wizard_plans import WHY_OCTOBER
@@ -208,7 +210,7 @@ def test_the_one_time_a_question_names():
     ("Kreditnotaer fra 2025 er ikke med.", "Kreditnotaer fra 2025 er ikke med."),
 ])
 def test_a_note_does_not_say_which_period_a_number_was_of_when_it_was_made(said, left):
-    from havn.engine.wizard import plan
+    from havn.engine.wizard.plans import plan
 
     assert (plan.caveat({"caveat": {"nb": said}}, "nb") or "") == left
     assert plan.caveat({"caveat": {"nb": said}}, "nb", as_planned=True) == said

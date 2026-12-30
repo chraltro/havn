@@ -10,12 +10,13 @@ from typing import Callable
 
 import duckdb
 
+from havn.engine.diff import row_hash_expr
 from havn.engine.perf.capture import run_build_statement
 from havn.engine.utils import quote_list, validate_identifier
 
-from .build_helpers import _begin_transaction, _drop_conflicting, resolve_query
+from .build_helpers import begin_unless_open, drop_conflicting, resolve_query
 from .models import SQLModel
-from .schema_change import _apply_schema_plan, _plan_schema_change
+from .schema_change import apply_schema_plan, plan_schema_change
 
 logger = logging.getLogger("havn.transform")
 
@@ -152,7 +153,7 @@ def _snapshot_hash_columns(
     return non_key or list(source_cols)
 
 
-def _execute_snapshot(
+def execute_snapshot(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     actions: list[str] | None = None,
@@ -178,8 +179,6 @@ def _execute_snapshot(
     never drops the table, because forcing a rebuild must not be a way to
     lose history by accident. Dropping the table is the reset.
     """
-    from havn.engine.diff import _row_hash_expr
-
     st = settings or SnapshotSettings()
     conn.execute(f"CREATE SCHEMA IF NOT EXISTS {model.schema}")
     start = time.perf_counter()
@@ -217,7 +216,7 @@ def _execute_snapshot(
     staging = f"_havn_snapshot_{model.name}"
     deleted_tmp = f"_havn_snapshot_deleted_{model.name}"
 
-    _drop_conflicting(conn, model.schema, model.name, "snapshot")
+    drop_conflicting(conn, model.schema, model.name, "snapshot")
     exists = conn.execute(
         "SELECT COUNT(*) FROM information_schema.tables "
         "WHERE table_catalog = current_database() "
@@ -263,7 +262,7 @@ def _execute_snapshot(
     hash_cols = _snapshot_hash_columns(model, source_cols, keys)
     conn.execute(
         f"CREATE OR REPLACE TEMP TABLE {staging}_h AS "
-        f'SELECT *, {_row_hash_expr(hash_cols)} AS "{st.row_hash}" FROM {staging}'
+        f'SELECT *, {row_hash_expr(hash_cols)} AS "{st.row_hash}" FROM {staging}'
     )
     staged = f"{staging}_h"
 
@@ -345,7 +344,7 @@ def _execute_snapshot(
     # Otherwise switching hard_deletes away from new_record left is_deleted
     # looking like a user column the query had dropped, and the policy
     # refused the write for good.
-    from dataclasses import replace as _replace
+    from dataclasses import replace
 
     target_cols = [
         (str(r[0]), str(r[1]))
@@ -364,8 +363,8 @@ def _execute_snapshot(
     # evolution plan above never sees a meta column, so without this the
     # tombstone INSERT failed to bind on every run from then on.
     add_is_deleted = track_deleted and st.is_deleted.lower() not in target_lower
-    plan = _plan_schema_change(
-        _replace(model, on_schema_change="append_new_columns"),
+    plan = plan_schema_change(
+        replace(model, on_schema_change="append_new_columns"),
         user_target_cols,
         [(str(n), str(t)) for n, t in staging_cols],
         keys,
@@ -388,9 +387,9 @@ def _execute_snapshot(
     else:
         live_current = f'h."{st.is_current}"'
 
-    owns_tx = _begin_transaction(conn)
+    owns_tx = begin_unless_open(conn)
     try:
-        _apply_schema_plan(conn, model, plan)
+        apply_schema_plan(conn, model, plan)
         if actions is not None:
             actions.extend(plan.describe())
 
@@ -479,7 +478,7 @@ def _execute_snapshot(
         if owns_tx:
             try:
                 conn.execute("ROLLBACK")
-            except Exception as rb_err:
+            except duckdb.Error as rb_err:
                 logger.debug("Rollback after failed snapshot merge failed: %s", rb_err)
         raise
 

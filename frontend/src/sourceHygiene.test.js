@@ -35,6 +35,14 @@ describe("source hygiene", () => {
     expect(unnamed).toEqual([]);
   });
 
+  it("imports nothing from the pages for several people outside their own folder", () => {
+    // havn is built without the folder too: parts.js and simple/brought.ts look whether it is there.
+    const importing = files
+      .filter((f) => /\.[jt]sx?$/.test(f) && !f.startsWith(`together${path.sep}`))
+      .filter((f) => /(from|import|import\(|mock\()\s*["'][^"']*\/together\//.test(fs.readFileSync(path.join(SRC, f), "utf8")));
+    expect(importing).toEqual([]);
+  });
+
   it("does not reference Google Fonts", () => {
     // havn promises that nothing leaves the machine: fonts come from the
     // build (src/fonts.css), never from Google. The built index.html is

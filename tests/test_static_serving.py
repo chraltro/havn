@@ -679,12 +679,12 @@ def test_checkpoint_not_due_does_nothing(client, monkeypatch):
 def test_checkpoint_when_idle_on_real_warehouse(client):
     """The real checkpoint runs on a cursor, leaves the shared connection
     usable and does not leave the in-flight counter raised."""
+    from contextlib import contextmanager
+
     import havn.server.app as server_app
     from havn.server import deps
 
-    from contextlib import contextmanager
-
-    deps._get_shared_conn()  # the checkpoint only uses a connection that exists
+    deps.get_shared_conn()  # the checkpoint only uses a connection that exists
     calls = []
     real = deps.background_write_cursor
 
@@ -700,7 +700,7 @@ def test_checkpoint_when_idle_on_real_warehouse(client):
     finally:
         deps.background_write_cursor = real
     assert calls and calls[0] is not None
-    assert deps._get_shared_conn().execute("SELECT 1").fetchone() == (1,)
+    assert deps.get_shared_conn().execute("SELECT 1").fetchone() == (1,)
     assert deps._inflight["count"] == 0
 
 
@@ -737,7 +737,7 @@ def test_running_checkpoint_counts_as_in_flight(client, monkeypatch):
                 break
             threading.Event().wait(0.02)
         assert deps._inflight["count"] == 1
-        assert deps._switch_blocker(0) is not None
+        assert deps.switch_blocker(0) is not None
     finally:
         release.set()
     for _ in range(100):
@@ -745,7 +745,7 @@ def test_running_checkpoint_counts_as_in_flight(client, monkeypatch):
             break
         threading.Event().wait(0.05)
     assert deps._inflight["count"] == 0
-    assert deps._switch_blocker(0) is None
+    assert deps.switch_blocker(0) is None
 
 
 def test_failed_thread_start_releases_the_in_flight_count(client, monkeypatch):
@@ -771,7 +771,7 @@ def test_reset_waits_for_a_running_checkpoint_and_interrupts_it(client):
     cursor is in use; it interrupts the checkpoint and waits for it."""
     from havn.server import deps
 
-    deps._get_shared_conn()
+    deps.get_shared_conn()
     inside = threading.Event()
     leave = threading.Event()
     interrupted = []
@@ -848,7 +848,7 @@ def test_reset_closes_the_connection_under_a_write_still_running(client):
     callers (backup restore, environment switch) need the file released."""
     from havn.server import deps
 
-    wq = deps._get_write_queue()
+    wq = deps.get_write_queue()
     inside = threading.Event()
     leave = threading.Event()
 
@@ -874,7 +874,7 @@ def test_shutdown_keeps_the_queue_whose_worker_did_not_stop(client):
     connection, and the module still records the open queue and backend."""
     from havn.server import deps
 
-    wq = deps._get_write_queue()
+    wq = deps.get_write_queue()
     backend = deps._backend
     inside = threading.Event()
     leave = threading.Event()
@@ -979,9 +979,9 @@ def test_shutdown_leaves_the_connection_open_under_a_running_statement(client, m
     from havn.engine.resource_manager import get_resource_manager
     from havn.engine.write_queue import cursor_for
     from havn.server import deps
-    from havn.server.routes.pipeline import _pipeline_state
+    from havn.server.routes.pipeline import pipeline_state
 
-    wq = deps._get_write_queue()
+    wq = deps.get_write_queue()
     started = threading.Event()
     result: dict = {}
 
@@ -999,8 +999,8 @@ def test_shutdown_leaves_the_connection_open_under_a_running_statement(client, m
         if user == "pipeline":
             # A run started from the UI: its worker thread holds no lock the
             # connection knows about, only the pipeline state.
-            monkeypatch.setitem(_pipeline_state, "running", True)
-            monkeypatch.setitem(_pipeline_state, "operation_label", "transform")
+            monkeypatch.setitem(pipeline_state, "running", True)
+            monkeypatch.setitem(pipeline_state, "operation_label", "transform")
 
         def run():
             if user == "resource_task":

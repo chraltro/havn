@@ -14,11 +14,11 @@ from pathlib import Path
 from typing import Any
 
 from havn.clock import stamp
+from havn.engine.schedule_history import from_utc_naive
+from havn.engine.schedule_time import as_instant, local_zone_name
 
 
 def zone_text(timezone: str | None) -> str:
-    from havn.engine.schedule_time import local_zone_name
-
     if timezone and timezone.lower() != "local":
         return timezone
     name = local_zone_name()
@@ -42,9 +42,6 @@ def job_next_run(spec, last_run: datetime.datetime | None = None) -> datetime.da
 def _last_runs(conn) -> dict[str, dict[str, Any]]:
     """The newest run of every stream, job and report, whoever started it."""
     import duckdb
-
-    from havn.engine.schedule_history import from_utc_naive
-    from havn.engine.schedule_time import as_instant
 
     found: dict[str, dict[str, Any]] = {}
 
@@ -71,7 +68,7 @@ def _last_runs(conn) -> dict[str, dict[str, Any]]:
 
 def scheduler_seen(conn) -> bool:
     """Whether a scheduler has been heard from in the last minutes."""
-    from havn.engine.wizard.meeting_schedule import scheduler_runs
+    from havn.engine.wizard.meetings.meeting_schedule import scheduler_runs
 
     return conn is not None and scheduler_runs(conn)
 

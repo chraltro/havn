@@ -9,15 +9,19 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from havn.engine.collaboration import session_manager
 from havn.server.deps import (
+    WS_SESSION_ENDED,
     DbConnReadOnly,
     DbConnReadOnlyOptional,
-    WS_SESSION_ENDED,
-    _authenticate_websocket,
-    _require_permission,
-    _revalidate_websocket,
-    _serialize,
+    applies_rules_to,
+    authenticate_websocket,
+    govern,
+    require_permission,
+    revalidate_websocket,
+    serialize_cell,
 )
+from havn.server.routes.query import validate_query_sql
 
 router = APIRouter()
 
@@ -40,8 +44,7 @@ class SessionQueryRequest(BaseModel):
 @router.get("/api/sessions")
 def list_sessions(request: Request) -> list[dict]:
     """List all active collaboration sessions."""
-    _require_permission(request, "read")
-    from havn.engine.collaboration import session_manager
+    require_permission(request, "read")
 
     return session_manager.list_sessions()
 
@@ -49,8 +52,7 @@ def list_sessions(request: Request) -> list[dict]:
 @router.post("/api/sessions")
 def create_session(request: Request, req: CreateSessionRequest) -> dict:
     """Create a new collaboration session."""
-    _require_permission(request, "write")
-    from havn.engine.collaboration import session_manager
+    require_permission(request, "write")
 
     session = session_manager.create_session(req.name)
     return {
@@ -70,8 +72,7 @@ def get_session_detail(
     masking or row policies apply to gets other people's rows withheld (the
     SQL is still shown, to re-run under their own policies).
     """
-    user = _require_permission(request, "read")
-    from havn.engine.collaboration import session_manager
+    user = require_permission(request, "read")
 
     session = session_manager.get_session(session_id)
     if not session:
@@ -79,9 +80,7 @@ def get_session_detail(
     history = session.query_history[-20:]
     me = user.get("username", "anonymous")
     if conn is not None and any(e.get("user_id") != me for e in history):
-        from havn.server.deps import _is_governed
-
-        if _is_governed(user, conn):
+        if applies_rules_to(user, conn):
             history = [
                 e if e.get("user_id") == me
                 else {**e, "rows": [], "rows_withheld": True}
@@ -100,8 +99,7 @@ def get_session_detail(
 @router.delete("/api/sessions/{session_id}")
 def delete_session_endpoint(request: Request, session_id: str) -> dict:
     """Delete a collaboration session."""
-    _require_permission(request, "write")
-    from havn.engine.collaboration import session_manager
+    require_permission(request, "write")
 
     if not session_manager.delete_session(session_id):
         raise HTTPException(404, "Session not found")
@@ -116,20 +114,16 @@ def session_query(
     conn: DbConnReadOnly,
 ) -> dict:
     """Execute a query within a collaboration session and record in history."""
-    user = _require_permission(request, "read")
-    from havn.engine.collaboration import session_manager
-    from havn.server.routes.query import _validate_query_sql
+    user = require_permission(request, "read")
 
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(404, "Session not found")
 
     # Validate SQL is safe read-only query
-    _validate_query_sql(req.sql, conn, user)
+    validate_query_sql(req.sql, conn, user)
 
-    from havn.server.deps import _govern
-
-    governed = _govern(req.sql, user, conn)
+    governed = govern(req.sql, user, conn)
     sess_sql = governed.sql
 
     from havn.engine.query_governor import TOO_LONG, QueryTimeoutError, execute_governed, get_timeout_for_role
@@ -144,7 +138,7 @@ def session_query(
         columns = (
             [desc[0] for desc in result.description] if result.description else []
         )
-        rows = [[_serialize(v) for v in row] for row in result.fetchall()]
+        rows = [[serialize_cell(v) for v in row] for row in result.fetchall()]
         rows = governed.post_mask(columns, rows, conn)
         duration_ms = int((time.time() - start) * 1000)
 
@@ -199,7 +193,7 @@ def register_websocket(app) -> None:
             )
 
             # Authenticate before accepting the connection
-            ws_user = _authenticate_websocket(websocket)
+            ws_user = authenticate_websocket(websocket)
             if ws_user is None:
                 await websocket.close(code=4001, reason="Authentication required")
                 return
@@ -245,7 +239,7 @@ def register_websocket(app) -> None:
                     # Checked at connect, and again per message: a password
                     # change, user deletion or the simple_only lock ends
                     # this socket too.
-                    current = _revalidate_websocket(websocket, ws_user)
+                    current = revalidate_websocket(websocket, ws_user)
                     if current is None or is_simple_only(current):
                         await websocket.close(code=WS_SESSION_ENDED, reason="Session ended")
                         return

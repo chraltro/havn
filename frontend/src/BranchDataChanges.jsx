@@ -1,3 +1,4 @@
+import { whole } from "./units";
 import { many, noun } from "./plural";
 import { copyText } from "./clipboard";
 import { useState, useEffect, useCallback } from "react";
@@ -26,10 +27,6 @@ const STATUS_STYLE = {
 };
 const STATUS_LABEL = { not_built: "not built", added: "new" };
 const ORDER = { error: 0, changed: 1, added: 2, removed: 3, not_built: 4, unchanged: 5 };
-
-function n(v) {
-  return v == null ? "–" : Number(v).toLocaleString();
-}
 
 export default function BranchDataChanges({ addOutput }) {
   const [status, setStatus] = useState(null);
@@ -196,10 +193,10 @@ function DiffRow({ e }) {
         <span style={st.mono}>{e.model}</span>
         <span style={{ ...st.badge, color: tone.color, borderColor: tone.color }}>{STATUS_LABEL[e.status] || e.status}</span>
         <span style={st.nums}>
-          <span>{n(e.before)} → {n(e.after)} {noun(e.after, "row")}</span>
-          {e.added ? <span style={st.ok}> +{n(e.added)}</span> : null}
-          {e.removed ? <span style={st.bad}> −{n(e.removed)}</span> : null}
-          {e.modified ? <span style={st.warn}> ~{n(e.modified)}</span> : null}
+          <span>{whole(e.before)} → {whole(e.after)} {noun(e.after, "row")}</span>
+          {e.added ? <span style={st.ok}> +{whole(e.added)}</span> : null}
+          {e.removed ? <span style={st.bad}> −{whole(e.removed)}</span> : null}
+          {e.modified ? <span style={st.warn}> ~{whole(e.modified)}</span> : null}
         </span>
       </div>
       {e.error && <div style={{ ...st.bad, fontSize: 12, marginTop: 4 }}>{e.error}</div>}
@@ -239,7 +236,7 @@ export function SampleRows({ e }) {
       )}
       {open && samples.map(([label, rows, total]) => (
         <div key={label} style={{ marginTop: 8 }}>
-          <div style={st.sampleLabel}>{label} · {n(total)} row{total === 1 ? "" : "s"}{rows.length < total ? `, showing ${rows.length}` : ""}</div>
+          <div style={st.sampleLabel}>{label} · {whole(total)} row{total === 1 ? "" : "s"}{rows.length < total ? `, showing ${rows.length}` : ""}</div>
           <SampleTable rows={rows.slice(0, 20)} />
         </div>
       ))}

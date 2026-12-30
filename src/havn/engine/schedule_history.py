@@ -33,6 +33,8 @@ import threading
 import uuid
 from collections import deque
 
+from havn.engine.database import ensure_meta_table
+
 logger = logging.getLogger("havn.scheduler")
 
 UTC = datetime.timezone.utc
@@ -57,18 +59,6 @@ NOT_RUN = (STATUS_QUEUED, STATUS_SKIPPED, STATUS_MISSED, STATUS_INTERRUPTED, STA
 # concurrent appends, but schema creation and the retention DELETE are
 # simpler to reason about one at a time.
 _write_lock = threading.Lock()
-
-
-def ensure_schedule_tables(conn) -> None:
-    """Make sure the scheduler's metadata tables exist.
-
-    ``_havn.schedule_history`` and ``_havn.scheduler_state`` are defined in
-    :mod:`havn.engine.migrations` (baseline), with every other ``_havn``
-    table.
-    """
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 def utc_naive(instant: datetime.datetime | None) -> datetime.datetime | None:
@@ -231,7 +221,7 @@ class HistoryStore:
             try:
                 cur = self._lease.cursor()
                 if not self._ready:
-                    ensure_schedule_tables(cur)
+                    ensure_meta_table(cur)
                     self._ready = True
                 if not self._flush(cur):
                     # Earlier writes still fail: this one waits behind them.

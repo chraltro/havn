@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
 import duckdb
-
+import pytest
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -32,9 +31,9 @@ def conn(tmp_path):
         (2, 'Bob', 'bob@example.com', '+1-555-0002', 'inactive'),
         (3, 'Charlie', 'charlie@example.com', '+1-555-0003', 'active')
     """)
-    from havn.engine.masking import ensure_masking_table
+    from havn.engine.database import ensure_meta_table
 
-    ensure_masking_table(db)
+    ensure_meta_table(db)
     yield db
     db.close()
 
@@ -457,7 +456,7 @@ class TestMaskedColumnAccessDenial:
 
     def test_where_on_masked_column_denied(self, conn):
         _create_policy(conn)
-        from havn.engine.masking_rewriter import rewrite_query_with_masking, MaskedColumnAccessError
+        from havn.engine.masking_rewriter import MaskedColumnAccessError, rewrite_query_with_masking
 
         sql = "SELECT id, name FROM gold.customers WHERE email = 'alice@example.com'"
         with pytest.raises(MaskedColumnAccessError, match="email.*masked"):
@@ -465,7 +464,7 @@ class TestMaskedColumnAccessDenial:
 
     def test_where_on_masked_column_with_table_alias(self, conn):
         _create_policy(conn)
-        from havn.engine.masking_rewriter import rewrite_query_with_masking, MaskedColumnAccessError
+        from havn.engine.masking_rewriter import MaskedColumnAccessError, rewrite_query_with_masking
 
         sql = "SELECT c.id FROM gold.customers c WHERE c.email LIKE '%@example.com'"
         with pytest.raises(MaskedColumnAccessError, match="email.*masked"):
@@ -473,7 +472,7 @@ class TestMaskedColumnAccessDenial:
 
     def test_order_by_masked_column_denied(self, conn):
         _create_policy(conn)
-        from havn.engine.masking_rewriter import rewrite_query_with_masking, MaskedColumnAccessError
+        from havn.engine.masking_rewriter import MaskedColumnAccessError, rewrite_query_with_masking
 
         sql = "SELECT id, name FROM gold.customers ORDER BY email"
         with pytest.raises(MaskedColumnAccessError, match="email.*masked"):
@@ -481,7 +480,7 @@ class TestMaskedColumnAccessDenial:
 
     def test_having_on_masked_column_denied(self, conn):
         _create_policy(conn)
-        from havn.engine.masking_rewriter import rewrite_query_with_masking, MaskedColumnAccessError
+        from havn.engine.masking_rewriter import MaskedColumnAccessError, rewrite_query_with_masking
 
         sql = "SELECT email, COUNT(*) FROM gold.customers GROUP BY email HAVING email = 'x'"
         with pytest.raises(MaskedColumnAccessError, match="email.*masked"):

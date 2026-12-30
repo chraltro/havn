@@ -24,7 +24,7 @@ import os
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from havn.engine.observability import render_prometheus
+from havn.engine.observability import WAREHOUSE_SIZE, render_prometheus
 
 logger = logging.getLogger("havn.server")
 
@@ -34,10 +34,10 @@ _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def _prometheus_config():
-    from havn.server.deps import _get_config
+    from havn.server.deps import get_config
 
     try:
-        return _get_config().telemetry.prometheus
+        return get_config().telemetry.prometheus
     except Exception as e:
         logger.debug("No telemetry config, metrics use defaults: %s", e)
         from havn.config import PrometheusConfig
@@ -73,12 +73,12 @@ def _authorize(request: Request, cfg, metrics_token: str | None) -> None:
     provided = _bearer(request)
     if metrics_token and provided and hmac.compare_digest(provided, metrics_token):
         return
-    from havn.server.deps import _get_auth_enabled
+    from havn.server.deps import get_auth_enabled
 
-    if _get_auth_enabled():
-        from havn.server.deps import _require_permission
+    if get_auth_enabled():
+        from havn.server.deps import require_permission
 
-        _require_permission(request, "read")  # 401 / 403 on a bad user token
+        require_permission(request, "read")  # 401 / 403 on a bad user token
         return
     if metrics_token:
         raise HTTPException(401, "Invalid or missing metrics token")
@@ -112,15 +112,14 @@ def _set_warehouse_size() -> None:
     A DuckDB warehouse is its file. A DuckLake one is the Parquet files the
     catalog lists, which only the catalog knows.
     """
-    from havn.engine.observability import WAREHOUSE_SIZE
-    from havn.server.deps import _get_backend, _get_read_pool
+    from havn.server.deps import get_backend, get_read_pool
 
     try:
-        backend = _get_backend()
+        backend = get_backend()
         if not backend.exists():
             size = 0
         elif backend.name == "ducklake":
-            with _get_read_pool().connection() as cur:
+            with get_read_pool().connection() as cur:
                 size = cur.execute(
                     "SELECT coalesce(sum(file_size_bytes + delete_file_size_bytes), 0) "
                     "FROM ducklake_table_info('warehouse')"
@@ -133,14 +132,14 @@ def _set_warehouse_size() -> None:
 
 
 def _warehouse_block(cfg) -> bytes:
-    from havn.server.deps import _get_backend, _get_read_pool
+    from havn.server.deps import get_backend, get_read_pool
 
     try:
-        if not _get_backend().exists():
+        if not get_backend().exists():
             return b""
         from havn.engine.telemetry.prometheus import render_warehouse_metrics
 
-        with _get_read_pool().connection() as cur:
+        with get_read_pool().connection() as cur:
             return render_warehouse_metrics(cur, include_models=cfg.include_models, extra=_server_gauges())
     except Exception as e:
         logger.debug("Warehouse metrics unavailable: %s", e)

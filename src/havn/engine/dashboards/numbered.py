@@ -11,7 +11,12 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
 from havn.engine import account_names
+from havn.engine.ai.spec import spec_of
+from havn.engine.wizard.plans.plan import sql_body
 
 _NUMBERED = re.compile(r"(\d{1,2})[.:)]?[ \u00a0]+(?=[^\d\s])(.+)", re.DOTALL)
 
@@ -76,12 +81,7 @@ def from_the_first_day(got: dict, order_by: list, week_starts: int) -> list[list
 
 def in_plan(plan: dict) -> list[str]:
     """The dimensions of a plan's answer that its own SQL writes with a number in front, as ``'1 Top 3'``."""
-    import sqlglot
-    from sqlglot import exp
-
-    from havn.engine.wizard.plan import sql_body
-
-    dims = {str(d).lower(): str(d) for d in ((plan.get("answer") or {}).get("spec") or {}).get("dimensions") or []}
+    dims = {str(d).lower(): str(d) for d in spec_of(plan.get("answer")).dimensions}
     out: set[str] = set()
     for f in (plan.get("files") or []) if dims else []:
         if not str(f.get("path") or "").endswith(".sql"):

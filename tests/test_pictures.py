@@ -7,9 +7,11 @@ import datetime as dt
 import duckdb
 import pytest
 
-from havn.engine.dashboards import forms, numbered, pictures, tiles
+from havn.engine.dashboards import forms, numbered, pictures, split
+from havn.engine.dashboards.reader import Reader
 from havn.engine.semantic import load_metrics
-from havn.engine.wizard import answers, parts
+from havn.engine.wizard.plans import parts
+from havn.engine.wizard.saved import answers
 
 D = dt.date
 USER = {"username": "x", "role": "admin"}
@@ -117,8 +119,8 @@ def test_the_threads_of_a_stack_are_one_part_until_somebody_asks_for_them(shop):
     assert len(lines["series"]) == 6, "a small line is seen as well as a large one"
     conn, defined = shop
     answer = {"slug": "a", "spec": {"metrics": ["spent"], "dimensions": ["account"], "grain": "month"}, "chart": chart}
-    reader = tiles.Reader(conn, answer, defined, USER)
-    assert len(pictures.split(reader, "stacked", None, "month", 6)["series"]) == 6, "somebody chose how many"
+    reader = Reader(conn, answer, defined, USER)
+    assert len(split.split(reader, "stacked", None, "month", 6)["series"]) == 6, "somebody chose how many"
 
 
 def test_the_rest_of_a_share_is_left_out_not_added_up(shop):
@@ -191,7 +193,7 @@ def test_a_month_without_rows_is_a_gap(shop):
     from dataclasses import replace
 
     metric["income"] = replace(defined["income"], model="gold.gappy")
-    reader = tiles.Reader(conn, {"spec": {"metrics": ["income"], "dimensions": ["area"], "grain": "month"}}, metric, USER)
+    reader = Reader(conn, {"spec": {"metrics": ["income"], "dimensions": ["area"], "grain": "month"}}, metric, USER)
     assert pictures.picture(reader, "stacked")["rows"][2] == [D(2024, 3, 1), None, None]
 
 

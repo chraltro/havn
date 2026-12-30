@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import re
 
+from havn.engine.cron import CronError, is_valid_cron, parse_cron
 
 # ---------------------------------------------------------------------------
 # Interval schedules (alongside standard cron)
@@ -97,7 +98,6 @@ def is_valid_schedule(expr: str) -> bool:
         return True
     if is_interval_schedule(expr):
         return parse_interval(expr) is not None
-    from havn.engine.cron import is_valid_cron
 
     # Parse every field: "99 * * * *" or "a b c d e" used to pass because
     # only the token count was checked, then never fired.
@@ -106,8 +106,6 @@ def is_valid_schedule(expr: str) -> bool:
 
 def schedule_problem(expr: str) -> str | None:
     """What is wrong with ``expr``, naming the field, or None when it is a schedule."""
-    from havn.engine.cron import CronError, parse_cron
-
     if is_valid_schedule(expr):
         return None
     if re.match(r"\s*every\b", expr or "", re.IGNORECASE):

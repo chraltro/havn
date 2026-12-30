@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from havn.engine.wizard import plan as plans
+from havn.engine.wizard.plans import plan as plans
 from havn.templates import SQLFLUFF_TEMPLATE
 from tests.wizard_plans import margin_plan
 

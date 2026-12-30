@@ -13,7 +13,8 @@ import pytest
 import yaml
 
 from havn.engine.orchestration import discover_jobs
-from havn.engine.wizard import loading_times, mailing, morning
+from havn.engine.wizard.meetings import mail_account, morning_mail
+from havn.engine.wizard.sources import loading_times
 from tests.test_wizard_disconnect import ready_answer
 from tests.test_wizard_new_question import connect_sample
 from tests.test_wizard_new_source import client_for, project, provider  # noqa: F401 - fixtures
@@ -82,11 +83,11 @@ def test_nobody_is_offered_mail_where_no_server_is_set(project, provider, sent):
 
 
 def test_the_answer_comes_once_a_day_after_the_load(project, provider, sent, monkeypatch):  # noqa: F811
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     with_mail(project)
-    monkeypatch.setattr(morning, "FROM_HOUR", 0)
-    monkeypatch.setattr(morning, "_aside", lambda work, *args: work(*args))
+    monkeypatch.setattr(morning_mail, "FROM_HOUR", 0)
+    monkeypatch.setattr(morning_mail, "_aside", lambda work, *args: work(*args))
     with client_for(project) as c:
         connect_sample(c)
         slug = ready_answer(c)
@@ -96,16 +97,16 @@ def test_the_answer_comes_once_a_day_after_the_load(project, provider, sent, mon
         to, mail = sent[0]
         assert to == ["roar@example.com"] and "kr" in mail.subject and f"https://havn.example.com/simple/a/{slug}" in mail.text
 
-        conn = _get_shared_conn().cursor()
+        conn = get_shared_conn().cursor()
         (theirs,) = discover_jobs(project)
         ended = SimpleNamespace(status="success")
         for trigger in ("manual", "scheduled", "scheduled"):
-            morning.after_job(theirs, trigger, ended, conn, project)
+            morning_mail.after_job(theirs, trigger, ended, conn, project)
         assert len(sent) == 2 and "ikke hentet" not in sent[1][1].text
         assert c.get("/api/simple/morning").json()["mail"][0]["sent"] == _today().isoformat()
 
-        morning._keep(project, lambda all_: [{**w, "sent": None} for w in all_])
-        morning.after_job(theirs, "scheduled", SimpleNamespace(status="failure"), conn, project)
+        morning_mail._keep(project, lambda all_: [{**w, "sent": None} for w in all_])
+        morning_mail.after_job(theirs, "scheduled", SimpleNamespace(status="failure"), conn, project)
         assert "Tallene ble ikke hentet i dag" in sent[2][1].text
         c.delete(f"/api/simple/answers/{slug}/morning")
         assert c.get("/api/simple/morning").json() == {"set_up": True, "yesterday": False, "mail": []}
@@ -121,32 +122,32 @@ def test_a_mail_that_is_not_taken_is_told_and_nothing_is_kept(project, provider,
         connect_sample(c)
         slug = ready_answer(c)
         assert c.put(f"/api/simple/answers/{slug}/morning", json={"to": "roar@example.com"}).status_code == 502
-        assert morning.wanted(project) == []
+        assert morning_mail.wanted(project) == []
 
 
 def test_yesterdays_sales_come_by_themselves_without_an_answer(project, provider, sent, monkeypatch):  # noqa: F811
-    from havn.engine.wizard import first_number
-    from havn.server.deps import _get_shared_conn
+    from havn.engine.wizard.numbers import first_number
+    from havn.server.deps import get_shared_conn
 
     day = _today() - dt.timedelta(days=1)
     got = {"from": "shop", "start": day.isoformat(), "end": _today().isoformat(), "value": 48_665.0, "unit": "kr", "yesterday": True,
            "left": "Igjen etter innkjøp og frakt: 17 960 kr", "than_usual": None}
     with_mail(project)
-    monkeypatch.setattr(morning, "FROM_HOUR", 0)
-    monkeypatch.setattr(morning, "_aside", lambda work, *args: work(*args))
+    monkeypatch.setattr(morning_mail, "FROM_HOUR", 0)
+    monkeypatch.setattr(morning_mail, "_aside", lambda work, *args: work(*args))
     with client_for(project) as c:
         connect_sample(c)
-        at = f"/api/simple/answers/{morning.YESTERDAY}/morning"
+        at = f"/api/simple/answers/{morning_mail.YESTERDAY}/morning"
         assert c.get(at).status_code == 404, "only a shop has sales the morning after"
-        monkeypatch.setattr(morning, "sells_by_the_day", lambda project_dir: True)
+        monkeypatch.setattr(morning_mail, "sells_by_the_day", lambda project_dir: True)
         monkeypatch.setattr(first_number, "shown", lambda *args, **kw: got)
-        assert c.post(f"{at}/now?locale=nb", json={"to": "roar@example.com"}).status_code == 200 and morning.wanted(project) == []
+        assert c.post(f"{at}/now?locale=nb", json={"to": "roar@example.com"}).status_code == 200 and morning_mail.wanted(project) == []
         subject = sent[0][1].subject.replace("\u00a0", " ")
         assert subject == "I går: 48 665 kr" and "17 960 kr" in sent[0][1].text and "https://havn.example.com/simple" in sent[0][1].text
         c.put(f"{at}?locale=nb", json={"to": "roar@example.com"})
         (load,) = discover_jobs(project)
         for _ in range(2):
-            morning.after_job(load, "scheduled", SimpleNamespace(status="success"), _get_shared_conn().cursor(), project)
+            morning_mail.after_job(load, "scheduled", SimpleNamespace(status="success"), get_shared_conn().cursor(), project)
         assert len(sent) == 3 and sent[2][1].subject == sent[0][1].subject
         assert c.get("/api/simple/morning?locale=nb").json()["mail"][0]["title"] == "Salget i går"
 
@@ -188,7 +189,7 @@ def test_a_trial_that_fails_says_why_and_keeps_nothing(project, provider, monkey
 
 def test_a_server_of_ones_own_is_reached_with_a_lock_unless_it_is_on_this_machine():
     def of(host, port=None):
-        return mailing.account("other", "a@example.com", "x", host, port)
+        return mail_account.account("other", "a@example.com", "x", host, port)
 
     assert (of("smtp.example.com").port, of("smtp.example.com").starttls, of("smtp.example.com", 465).ssl) == (587, True, True)
     assert of("127.0.0.1", 2525).starttls is False and of("smtp.example.com", 25).starttls is True

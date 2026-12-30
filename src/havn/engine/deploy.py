@@ -36,14 +36,20 @@ from typing import Any
 import duckdb
 
 from havn.engine import run_origin
+from havn.engine.database import ensure_meta_table
+from havn.engine.git import is_git_repo, project_prefix, run_git, validate_branch_name
+from havn.engine.macros import register_macros
 from havn.engine.parquet_copy import select_copy
+from havn.engine.selectors import select_models
+from havn.engine.snapshots import rewind_run
 from havn.engine.utils import quote_identifier
+from havn.engine.versioning import create_version, get_version
 
 logger = logging.getLogger("havn.deploy")
 
 DEPLOY_ROOT = (".havn", "deploy")
 # Statuses run_transform reports for a model that is in place afterwards.
-_OK_STATUSES = {"built", "skipped", "inlined"}
+OK_STATUSES = {"built", "skipped", "inlined"}
 
 # Per-model bookkeeping a rollback must put back along with the tables.
 # batch_state matters most: a failed deploy that processed new microbatch
@@ -55,7 +61,7 @@ _OK_STATUSES = {"built", "skipped", "inlined"}
 _ROLLBACK_META_TABLES = ("model_state", "model_columns", "batch_state", "model_blocked")
 
 
-_deploy_lock = threading.Lock()
+deploy_lock = threading.Lock()
 
 
 class DeployError(RuntimeError):
@@ -69,13 +75,6 @@ def _now() -> str:
 # ---------------------------------------------------------------------------
 # Records
 # ---------------------------------------------------------------------------
-
-
-def ensure_deploys_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 def mark_interrupted_deploys(conn: duckdb.DuckDBPyConnection) -> int:
@@ -125,10 +124,10 @@ def _detail(raw: Any) -> dict:
 _RECORD_KEYS = ("models", "results", "failed", "version_id", "restored")
 
 
-def _save(conn: duckdb.DuckDBPyConnection, rec: dict) -> None:
+def save_record(conn: duckdb.DuckDBPyConnection, rec: dict) -> None:
     """Insert or update in one statement, so a reader polling the record while
     a deploy runs never catches it missing (a delete-then-insert would)."""
-    ensure_deploys_table(conn)
+    ensure_meta_table(conn)
     detail = {k: rec.get(k) for k in _RECORD_KEYS}
     if rec.get("rollback"):
         # What a restore needs while the deploy is in flight; dropped once it
@@ -222,8 +221,6 @@ class _Checkout:
     """The ref checked out into ``.havn/deploy/<id>``, removed on exit."""
 
     def __init__(self, project_dir: Path, ref: str, name: str):
-        from havn.engine.git import project_prefix
-
         self.project_dir = project_dir
         self.ref = ref
         self.root = project_dir.joinpath(*DEPLOY_ROOT, name)
@@ -232,17 +229,15 @@ class _Checkout:
         self.sha: str | None = None
 
     def __enter__(self) -> _Checkout:
-        from havn.engine.git import _run_git, _validate_branch_name, is_git_repo
-
         if not is_git_repo(self.project_dir):
             raise DeployError("Deploying needs the project to be a git repository")
-        if not _validate_branch_name(self.ref):
+        if not validate_branch_name(self.ref):
             raise DeployError(f"Invalid ref: {self.ref!r}")
-        res = _run_git(self.project_dir, "rev-parse", "--verify", f"{self.ref}^{{commit}}")
+        res = run_git(self.project_dir, "rev-parse", "--verify", f"{self.ref}^{{commit}}")
         if res.returncode != 0:
             # A freshly initialised repository has no commits, so even the
             # default branch does not resolve yet: say what to do about it.
-            head = _run_git(self.project_dir, "rev-parse", "--verify", "HEAD")
+            head = run_git(self.project_dir, "rev-parse", "--verify", "HEAD")
             if head.returncode != 0:
                 raise DeployError(
                     "Nothing is committed yet. Commit the project (Build → Git) "
@@ -251,7 +246,7 @@ class _Checkout:
             raise DeployError(f"Unknown ref {self.ref!r}: {res.stderr.strip()}")
         self.sha = res.stdout.strip()
         self.root.parent.mkdir(parents=True, exist_ok=True)
-        add = _run_git(
+        add = run_git(
             self.project_dir, "worktree", "add", "--detach", "--force",
             str(self.root), self.sha, timeout=60,
         )
@@ -263,9 +258,9 @@ class _Checkout:
         return self
 
     def __exit__(self, *exc) -> None:
-        from havn.engine.pr import _worktree_cleanup
+        from havn.engine.git import worktree_cleanup
 
-        _worktree_cleanup(self.project_dir, self.root)
+        worktree_cleanup(self.project_dir, self.root)
 
 
 # ---------------------------------------------------------------------------
@@ -278,8 +273,6 @@ def _plan(conn: duckdb.DuckDBPyConnection | None, checkout_dir: Path) -> list[st
 
     ``conn`` None means the target warehouse does not exist yet: everything.
     """
-    from havn.engine.database import ensure_meta_table
-    from havn.engine.selectors import select_models
     from havn.engine.transform.discovery import build_dag, discover_all_models
 
     models = discover_all_models(checkout_dir)
@@ -291,7 +284,7 @@ def _plan(conn: duckdb.DuckDBPyConnection | None, checkout_dir: Path) -> list[st
     except duckdb.Error:
         pass  # read-only plan against a warehouse that has never been built
     # A model whose last build an error assertion rejected is not "modified",
-    # but the deploy's transform will rebuild it (see _needs_build), so the
+    # but the deploy's transform will rebuild it (see needs_build), so the
     # plan has to list it and everything below it too.
     try:
         blocked = [r[0] for r in conn.execute("SELECT model_path FROM _havn.model_blocked").fetchall()]
@@ -334,8 +327,6 @@ def _meta_rows(conn, table: str, names: list[str]) -> tuple[list[str], list[tupl
 
 
 def _snapshot(conn, project_dir: Path, names: list[str], label: str) -> dict:
-    from havn.engine.versioning import create_version, get_version
-
     objects: dict[str, dict] = {}
     base_tables: list[str] = []
     for full in names:
@@ -499,7 +490,7 @@ def restore_interrupted_deploy(
         row = None
     if row is None:
         raise DeployError(f"Deploy '{deploy_id}' not found")
-    if not _deploy_lock.acquire(blocking=False):
+    if not deploy_lock.acquire(blocking=False):
         raise DeployError("Another deploy is running; try again when it has finished")
     try:
         # Decided under the lock, so a deploy finishing in between is seen.
@@ -548,10 +539,10 @@ def restore_interrupted_deploy(
             error=(error or "").rstrip()
             + f" Restored to the pre-deploy snapshot{f' by {restored_by}' if restored_by else ''}.",
         )
-        _save(record_conn, record)  # no "rollback" key: the snapshot is spent
+        save_record(record_conn, record)  # no "rollback" key: the snapshot is spent
         return list_deploys(record_conn, limit=1, deploy_id=deploy_id)[0]
     finally:
-        _deploy_lock.release()
+        deploy_lock.release()
 
 
 # ---------------------------------------------------------------------------
@@ -588,7 +579,6 @@ def _close_quietly(conn: duckdb.DuckDBPyConnection, deploy_id: str) -> None:
 def _keep_in_rewind(conn, project_dir: Path, db_path: str | None, record: dict) -> None:
     """Show a deploy to the project's own warehouse in Rewind. Rewind knows no other warehouse."""
     from havn.config import load_project
-    from havn.engine.snapshots import rewind_run
 
     try:
         config = load_project(project_dir)
@@ -624,23 +614,21 @@ def run_deploy(
     Windows that fails if the file is still open, so the release has to
     happen first, not after the record already says done.
     """
-    from havn.engine.database import ensure_meta_table
-    from havn.engine.macros import register_macros
     from havn.engine.transform import run_transform
 
     if close_target and (record_conn is None or record_conn is conn):
         raise ValueError("close_target needs a separate record_conn to save the result on")
     record_conn = record_conn or conn
     start = time.perf_counter()
-    if not _deploy_lock.acquire(blocking=False):
+    if not deploy_lock.acquire(blocking=False):
         if close_target:
             _close_quietly(conn, record["id"])
         record.update(status="error", error="Another deploy is running", finished_at=_now())
-        _save(record_conn, record)
+        save_record(record_conn, record)
         return record
     snap = None
     try:
-        _save(record_conn, record)
+        save_record(record_conn, record)
         with _Checkout(project_dir, record["ref"], record["id"]) as co:
             record["commit"] = co.sha
             ensure_meta_table(conn)
@@ -662,7 +650,7 @@ def run_deploy(
             # dies mid-build, this is what lets the deploy be undone later.
             taken_at = str(conn.execute("SELECT CAST(current_timestamp AS TIMESTAMP)").fetchone()[0])
             record["rollback"] = _rollback_payload(snap, db_path, taken_at)
-            _save(record_conn, record)
+            save_record(record_conn, record)
 
             with run_origin.started(_as_deploy(record)):
                 results = run_transform(
@@ -671,7 +659,7 @@ def run_deploy(
                     assertion_alerts=False,
                 ) or {}
             record["results"] = {n: results.get(n) for n in planned}
-            not_built = {n: s for n, s in record["results"].items() if s not in _OK_STATUSES}
+            not_built = {n: s for n, s in record["results"].items() if s not in OK_STATUSES}
             if not not_built:
                 record["status"] = "success"
                 _keep_in_rewind(conn, project_dir, db_path, record)
@@ -719,7 +707,7 @@ def run_deploy(
         record["finished_at"] = _now()
         record["duration_ms"] = int((time.perf_counter() - start) * 1000)
         try:
-            _save(record_conn, record)
+            save_record(record_conn, record)
         except Exception as e:
             logger.error("deploy %s: could not save record: %s", record["id"], e)
-        _deploy_lock.release()
+        deploy_lock.release()

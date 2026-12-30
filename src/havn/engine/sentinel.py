@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from havn.clock import stamp
-from havn.engine.utils import _IDENTIFIER_RE
-from havn.textio import read_project_text
-
 import hashlib
 import json
 import logging
@@ -15,6 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import duckdb
+
+from havn.clock import stamp
+from havn.engine.utils import IDENTIFIER_RE
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.sentinel")
 
@@ -200,7 +200,7 @@ def capture_source_schema(
             """,
             [schema, name],
         ).fetchall()
-    except Exception:
+    except duckdb.Error:
         return []
 
     return [
@@ -219,7 +219,7 @@ def capture_source_schema(
 # ---------------------------------------------------------------------------
 
 # Type compatibility groups for rename inference and type widening/narrowing
-_TYPE_GROUPS = {
+TYPE_GROUPS = {
     "INTEGER": "numeric", "BIGINT": "numeric", "SMALLINT": "numeric", "TINYINT": "numeric",
     "HUGEINT": "numeric", "INT": "numeric",
     "FLOAT": "float", "DOUBLE": "float", "REAL": "float", "DECIMAL": "float",
@@ -230,7 +230,7 @@ _TYPE_GROUPS = {
     "BLOB": "binary", "BYTEA": "binary",
 }
 
-_TYPE_WIDTH = {
+TYPE_WIDTH = {
     "TINYINT": 1, "SMALLINT": 2, "INTEGER": 3, "INT": 3, "BIGINT": 4, "HUGEINT": 5,
     "FLOAT": 10, "REAL": 10, "DOUBLE": 11, "DECIMAL": 12,
     "CHAR": 20, "VARCHAR": 21, "TEXT": 22, "STRING": 22,
@@ -239,15 +239,15 @@ _TYPE_WIDTH = {
 
 def _type_compatible(t1: str, t2: str) -> bool:
     """Check if two types are in the same compatibility group."""
-    g1 = _TYPE_GROUPS.get(t1.upper(), t1.upper())
-    g2 = _TYPE_GROUPS.get(t2.upper(), t2.upper())
+    g1 = TYPE_GROUPS.get(t1.upper(), t1.upper())
+    g2 = TYPE_GROUPS.get(t2.upper(), t2.upper())
     return g1 == g2
 
 
 def _classify_type_change(old_type: str, new_type: str) -> str:
     """Classify a type change as widened, narrowed, or just changed."""
-    old_w = _TYPE_WIDTH.get(old_type.upper())
-    new_w = _TYPE_WIDTH.get(new_type.upper())
+    old_w = TYPE_WIDTH.get(old_type.upper())
+    new_w = TYPE_WIDTH.get(new_type.upper())
     if old_w is not None and new_w is not None:
         if _type_compatible(old_type, new_type):
             if new_w > old_w:
@@ -938,7 +938,7 @@ def resolve_impact(
             [diff_id, model_name],
         )
         return True
-    except Exception:
+    except duckdb.Error:
         return False
     finally:
         _close_db(meta_conn)
@@ -960,7 +960,7 @@ def apply_rename_fix(
     if not full_path.is_file():
         return {"status": "error", "message": f"File not found: {model_path}"}
     # What is written into the model is a column name and nothing else.
-    if not _IDENTIFIER_RE.fullmatch(new_name):
+    if not IDENTIFIER_RE.fullmatch(new_name):
         return {"status": "error", "message": f"Not a column name: {new_name}"}
 
     content = read_project_text(full_path)

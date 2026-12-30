@@ -9,9 +9,9 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.masking_methods import MASKING_METHOD_NAMES
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
+from havn.masking_methods import MASKING_METHOD_NAMES
 
 
 def _the_ones(policies: list[dict], asked: str) -> list[dict]:
@@ -62,23 +62,21 @@ def mask(
         SIMPLE_VIEW,
         create_policy,
         delete_policy,
-        ensure_masking_table,
         list_policies,
         missing_target,
         split_exempt,
         update_policy,
     )
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
-    if not _warehouse_exists(config, project_dir):
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found.[/yellow]")
         raise typer.Exit(1)
 
     conn = open_warehouse(config, project_dir)
     try:
         ensure_meta_table(conn)
-        ensure_masking_table(conn)
 
         if action == "list":
             policies = list_policies(conn)

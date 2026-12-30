@@ -25,6 +25,8 @@ from typing import Any, Iterable
 import duckdb
 from sqlglot import exp
 
+from havn.engine.database import ensure_meta_table
+
 logger = logging.getLogger("havn.governance")
 
 # record = {"columns": {out: {"sources": [[table, col], ...], "passthrough": [t, c] | None}},
@@ -54,7 +56,7 @@ def trace_columns(
     functions in it that are not DuckDB's own as far as sqlglot knows, and
     ``rows`` the columns that decided how many rows one row became.
     """
-    from havn.engine.sql_analysis import SKIP_SCHEMAS, _disambiguate, _table_fqn, parse_sql
+    from havn.engine.sql_analysis import SKIP_SCHEMAS, disambiguate, parse_sql, table_fqn
 
     from .trace import Tracer, fully_read, function_name, resolve, spell_out
 
@@ -63,7 +65,7 @@ def trace_columns(
         return None
     parsed = spell_out(parsed.copy())
     tables = sorted({
-        _table_fqn(t) for t in parsed.find_all(exp.Table)
+        table_fqn(t) for t in parsed.find_all(exp.Table)
         if t.db and isinstance(t.this, exp.Identifier)
         and (t.db or "").lower() not in SKIP_SCHEMAS
     })
@@ -93,7 +95,7 @@ def trace_columns(
             if not origin.known:
                 entry["unresolved"] = True
                 record["traced"] = False
-            record["columns"][_disambiguate(name, record["columns"])] = entry
+            record["columns"][disambiguate(name, record["columns"])] = entry
         rows = tracer.row_making()
         record["rows"] = sorted(map(list, rows.sources))
     except Exception as e:  # noqa: BLE001 - not followed is an answer here
@@ -105,13 +107,6 @@ def trace_columns(
 # ---------------------------------------------------------------------------
 # Persistence
 # ---------------------------------------------------------------------------
-
-
-def ensure_lineage_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 def save_model_lineage(conn: duckdb.DuckDBPyConnection, model: Any) -> None:
@@ -127,7 +122,7 @@ def save_model_lineage(conn: duckdb.DuckDBPyConnection, model: Any) -> None:
         # (it also has @depends_on and refs sqlglot found outside projections).
         record["reads"] = sorted(set(record.get("reads", [])) | {d.lower() for d in model.depends_on or []}
                                  | named_in_code(model, columns))
-        ensure_lineage_table(conn)
+        ensure_meta_table(conn)
         conn.execute("DELETE FROM _havn.model_lineage WHERE model_path = ?", [model.full_name])
         conn.execute(
             "INSERT INTO _havn.model_lineage (model_path, content_hash, materialized, lineage, built_at) "

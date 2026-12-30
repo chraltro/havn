@@ -1,6 +1,9 @@
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 import GitPanel from "./GitPanel";
-import ReviewsPanel from "./ReviewsPanel";
+import { together } from "./parts";
+import Waiting from "./Waiting";
+
+const { Reviews } = together;
 
 /**
  * Build -> Git tab wrapper that exposes two sub-tabs:
@@ -24,7 +27,7 @@ export default function GitReviewsPanel({ showConfirm, onNavigate }) {
   }, []);
   return (
     <div style={styles.container}>
-      <div className="havn-tabs" style={styles.tabBar}>
+      {Reviews && <div className="havn-tabs" style={styles.tabBar}>
         {[
           { id: "status", label: "Status" },
           { id: "reviews", label: "Reviews" },
@@ -39,10 +42,10 @@ export default function GitReviewsPanel({ showConfirm, onNavigate }) {
             {t.label}
           </button>
         ))}
-      </div>
+      </div>}
       <div style={styles.content}>
         {sub === "status" && <GitPanel showConfirm={showConfirm} />}
-        {sub === "reviews" && <ReviewsPanel onNavigate={onNavigate} />}
+        {sub === "reviews" && <Suspense fallback={<Waiting label="Loading" />}><Reviews onNavigate={onNavigate} /></Suspense>}
       </div>
     </div>
   );

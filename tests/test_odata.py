@@ -15,11 +15,11 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-from havn.engine import odata
 from havn.engine.governance.catalog import clear_cache
 from havn.engine.governed_query import QueryIdentity
 from havn.engine.masking import create_policy
 from havn.engine.row_policies import create_row_policy
+from havn.together import odata
 
 # ---------------------------------------------------------------------------
 # Engine: names and types
@@ -421,11 +421,11 @@ def _basic(username: str, password: str = PASSWORD) -> dict:
 def served(tmp_path, monkeypatch):
     """A server with sign-in on: an admin, two viewers (north, no region), a masked column and a row policy."""
     import havn.server.app as server_app
-    from havn.engine.auth import create_user, set_user_attributes
     from havn.engine.resource_manager import reset_resource_manager
     from havn.engine.write_queue import cursor_for
     from havn.server import deps
-    from havn.server.routes import odata as route
+    from havn.together.auth import create_user, set_user_attributes
+    from havn.together.routes import odata as route
 
     monkeypatch.setattr(server_app, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
@@ -448,7 +448,7 @@ def served(tmp_path, monkeypatch):
     seed.execute("CREATE TABLE silver.big AS SELECT i AS n, 'row ' || i AS label FROM range(5500) r(i)")
     seed.close()
 
-    cur = cursor_for(deps._get_shared_conn())
+    cur = cursor_for(deps.get_shared_conn())
     try:
         create_row_policy(cur, schema_name="silver", table_name="customers", filter_sql="region = havn_attr('region')")
         create_policy(cur, schema_name="silver", table_name="customers", column_name="ssn", method="redact")
@@ -687,7 +687,7 @@ def test_an_account_for_the_simple_view_only_reads_the_feed(served):
 
 
 def test_a_right_password_is_hashed_once_and_a_changed_one_ends_at_once(served, monkeypatch):
-    import havn.engine.auth as auth
+    import havn.together.auth as auth
     from havn.engine.write_queue import cursor_for
     from havn.server import deps
 
@@ -700,7 +700,7 @@ def test_a_right_password_is_hashed_once_and_a_changed_one_ends_at_once(served, 
     assert served.get("/odata/", headers=_basic("ola", "not-the-password")).status_code == 401
     assert checked == ["ola", "ola"]
 
-    cur = cursor_for(deps._get_shared_conn())
+    cur = cursor_for(deps.get_shared_conn())
     try:
         auth.update_user(cur, "ola", password="another-long-password")
     finally:
@@ -710,12 +710,12 @@ def test_a_right_password_is_hashed_once_and_a_changed_one_ends_at_once(served, 
 
 
 def test_role_and_attributes_are_read_on_every_request(served):
-    from havn.engine.auth import delete_user, set_user_attributes, update_user
     from havn.engine.write_queue import cursor_for
     from havn.server import deps
+    from havn.together.auth import delete_user, set_user_attributes, update_user
 
     assert [v["name"] for v in _rows(served, "ola", "silver_customers")] == ["alice", "carol"]
-    cur = cursor_for(deps._get_shared_conn())
+    cur = cursor_for(deps.get_shared_conn())
     try:
         set_user_attributes(cur, "ola", {"region": "south"})
         assert [v["name"] for v in _rows(served, "ola", "silver_customers")] == ["bob", "dave"]
@@ -742,7 +742,7 @@ def test_data_requests_are_written_to_the_audit_log(served):
     served.get("/odata/silver_customers?$filter=id eq 1&$top=5", headers=_basic("ola"))
     served.get("/odata/silver_customers/$count", headers=_basic("ola"))
     served.get("/odata/", headers=_basic("ola", "not-the-password"))
-    cur = cursor_for(deps._get_shared_conn())
+    cur = cursor_for(deps.get_shared_conn())
     try:
         log = cur.execute('SELECT "user", action, resource FROM _havn.audit_log').fetchall()
     finally:
@@ -754,7 +754,7 @@ def test_data_requests_are_written_to_the_audit_log(served):
 
 
 def test_one_reader_cannot_take_every_place_for_a_table(served, monkeypatch):
-    from havn.server.routes import odata as route
+    from havn.together.routes import odata as route
 
     monkeypatch.setattr(route, "_FEED_WAIT_SECONDS", 0.1)
     route._feeds.taken.clear()
@@ -771,7 +771,7 @@ def test_one_reader_cannot_take_every_place_for_a_table(served, monkeypatch):
 
 
 def test_a_table_that_takes_too_long_to_send_ends_without_its_closing_brackets(served, monkeypatch):
-    from havn.server.routes import odata as route
+    from havn.together.routes import odata as route
 
     monkeypatch.setattr(route, "_FEED_SECONDS", -1.0)
     # Not compressed: a client that unpacks it may refuse the torn body before it is read as JSON.

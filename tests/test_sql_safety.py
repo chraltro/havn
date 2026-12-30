@@ -13,7 +13,7 @@ import pytest
 
 import havn.engine.sql_safety as sql_safety
 from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
-
+from havn.together import sign_in
 
 BYPASSES = [
     # E'' escape strings: \' does not end the literal in DuckDB.
@@ -137,10 +137,10 @@ def test_api_viewer_cannot_smuggle_writes(tmp_path):
     c.execute("CREATE TABLE landing.people AS SELECT 1 AS id")
     c.close()
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
-    with deps._login_attempts_lock:
-        deps._login_attempts.clear()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
+    with sign_in._login_attempts_lock:
+        sign_in._login_attempts.clear()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = True

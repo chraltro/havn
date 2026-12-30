@@ -6,18 +6,22 @@ import logging
 import os
 import time
 
+import duckdb
 from fastapi import APIRouter, Request
 
 from havn.clock import stamp
+from havn.engine.health import inspect_workspace, last_failure, summary
+from havn.engine.people import has_permission
+from havn.engine.transform.presence import tables_in
 from havn.server.deps import (
     DbConnReadOnly,
     DbConnReadOnlyOptional,
-    _counts_withheld,
-    _get_config,
-    _get_db_path,
-    _get_project_dir,
-    _require_permission,
+    counts_withheld_from,
     ensure_meta_table,
+    get_config,
+    get_db_path,
+    get_project_dir,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server")
@@ -38,14 +42,12 @@ _workspace_state: dict = {"at": 0.0, "key": None, "summary": None}
 
 
 def _health_summary(conn) -> dict:
-    from havn.engine.health import inspect_workspace, summary
-
-    project_dir, db_path = _get_project_dir(), _get_db_path()
+    project_dir, db_path = get_project_dir(), get_db_path()
     key = (str(project_dir), str(db_path), conn is not None)
     now = time.monotonic()
     if _workspace_state["key"] == key and now - _workspace_state["at"] < _WORKSPACE_STATE_TTL:
         return _workspace_state["summary"]
-    got = summary(inspect_workspace(conn, project_dir, _get_config(), db_path))
+    got = summary(inspect_workspace(conn, project_dir, get_config(), db_path))
     _workspace_state.update(at=now, key=key, summary=got)
     return got
 
@@ -64,7 +66,7 @@ def health_check(conn: DbConnReadOnlyOptional) -> dict:
         try:
             conn.execute("SELECT 1").fetchone()
             db_ok = True
-        except Exception:
+        except duckdb.Error:
             pass
     out = {"status": "ok", "database": db_ok, "boot": _SERVER_BOOT}
     try:
@@ -81,11 +83,9 @@ def health_details(request: Request, conn: DbConnReadOnlyOptional) -> dict:
 
     Reports are listed for those who may see them (write permission).
     """
-    user = _require_permission(request, "read")
-    from havn.engine.auth import has_permission
-    from havn.engine.health import inspect_workspace, last_failure
+    user = require_permission(request, "read")
 
-    state = inspect_workspace(conn, _get_project_dir(), _get_config(), _get_db_path())
+    state = inspect_workspace(conn, get_project_dir(), get_config(), get_db_path())
     if state["schedules"] is not None and not has_permission(user["role"], "write"):
         state["schedules"] = [s for s in state["schedules"] if s["kind"] != "report"]
         state["last_failure"] = last_failure(state["schedules"])
@@ -98,7 +98,7 @@ def health_details(request: Request, conn: DbConnReadOnlyOptional) -> dict:
 @router.get("/api/metrics")
 def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
     """Return aggregate metrics for the platform."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
 
     # --- Model counts by status from last run ---
@@ -117,7 +117,7 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
         for r in rows:
             status_counts[r[0]] = r[1]
             total_models += r[1]
-    except Exception:
+    except duckdb.Error:
         pass
 
     # --- Average build time from model_state ---
@@ -136,10 +136,8 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
     total_rows = 0
     there: set[str] = set()
     try:
-        from havn.engine.transform.presence import tables_in
-
         there = tables_in(conn)
-        withheld = _counts_withheld(user, conn)
+        withheld = counts_withheld_from(user, conn)
         total_rows = sum(
             int(count) for model, count in conn.execute(
                 "SELECT model_path, row_count FROM _havn.model_state WHERE row_count IS NOT NULL"
@@ -151,7 +149,7 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
     # --- Database file size ---
     db_size_bytes: int | None = None
     try:
-        db_path = _get_db_path()
+        db_path = get_db_path()
         if db_path.exists():
             db_size_bytes = os.path.getsize(db_path)
     except Exception:
@@ -218,7 +216,7 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
 @router.get("/api/metrics/models")
 def get_model_metrics(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """Return per-model stats from _havn.model_state."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
 
     rows = conn.execute(
@@ -226,8 +224,7 @@ def get_model_metrics(request: Request, conn: DbConnReadOnly) -> list[dict]:
         "row_count, content_hash "
         "FROM _havn.model_state ORDER BY model_path"
     ).fetchall()
-    withheld = _counts_withheld(user, conn)
-    from havn.engine.transform.presence import tables_in
+    withheld = counts_withheld_from(user, conn)
 
     there = tables_in(conn)
     rows = [r for r in rows if r[0].lower() in there or r[1] == "ephemeral"]

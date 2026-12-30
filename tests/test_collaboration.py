@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from havn.together import sign_in
+
 
 class TestCollaboration:
     """Test the collaboration session manager."""
@@ -113,6 +115,7 @@ class TestCollaboration:
 def api_client(project_with_contracts):
     """Create a FastAPI TestClient."""
     from starlette.testclient import TestClient
+
     import havn.server.app as server_app
     server_app.PROJECT_DIR = project_with_contracts
     server_app.AUTH_ENABLED = False
@@ -209,8 +212,8 @@ def test_open_session_socket_closes_once_its_user_is_revoked(project_with_contra
     from havn.server import deps
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = project_with_contracts
     server_app.AUTH_ENABLED = True
@@ -243,6 +246,6 @@ def test_open_session_socket_closes_once_its_user_is_revoked(project_with_contra
             assert closed.value.code == deps.WS_SESSION_ENDED
     finally:
         deps.reset_shared_conn()
-        deps._clear_config_cache()
-        deps.invalidate_token_cache()
+        deps.clear_config_cache()
+        sign_in.invalidate_token_cache()
         server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth

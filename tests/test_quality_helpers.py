@@ -5,7 +5,7 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from havn.engine.transform.quality import _evaluate_assertion, failing_rows_sql
+from havn.engine.transform.quality import evaluate_assertion, failing_rows_sql
 
 
 class _Model:
@@ -35,7 +35,7 @@ def test_multi_column_helper_explains_itself(conn, expr, expected_hint):
     It is a real mistake to catch -- composite uniqueness is spelled
     ``@grain`` -- but the message has to name the fix.
     """
-    result = _evaluate_assertion(conn, _Model(), expr)
+    result = evaluate_assertion(conn, _Model(), expr)
 
     assert not result.passed
     assert "single column" in result.detail
@@ -50,9 +50,9 @@ def test_multi_column_helper_offers_no_failing_rows(expr):
 
 
 def test_single_column_unique_still_works(conn):
-    result = _evaluate_assertion(conn, _Model(), "unique(id)")
+    result = evaluate_assertion(conn, _Model(), "unique(id)")
     assert not result.passed
     assert "duplicate" in result.detail
 
-    result = _evaluate_assertion(conn, _Model(), "unique(cat)")
+    result = evaluate_assertion(conn, _Model(), "unique(cat)")
     assert result.passed

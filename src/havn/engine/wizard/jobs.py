@@ -15,6 +15,7 @@ from typing import Callable
 
 from havn.engine.client_gone import current_reads
 from havn.engine.wizard import sessions
+from havn.engine.wizard.runtime import GateBusyError
 
 #: How long a job waits for a busy run gate before giving up, and how often it retries.
 GATE_WAIT_S = 300.0
@@ -84,8 +85,6 @@ class JobHandle:
         While busy the task shows as waiting; after :data:`GATE_WAIT_S` the
         job fails with :class:`havn.engine.wizard.runtime.GateBusyError`.
         """
-        from havn.engine.wizard.runtime import GateBusyError
-
         deadline = time.monotonic() + GATE_WAIT_S
         shown = False
         while True:

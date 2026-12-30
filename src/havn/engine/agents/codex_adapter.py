@@ -9,7 +9,6 @@ from collections.abc import AsyncGenerator
 
 from havn.engine.agents.base import AgentAdapter, spawn_cli
 
-
 # Codex 0.125 prints these at ERROR level on stderr but they are non-fatal
 # session/rollout bookkeeping warnings. The model reply is unaffected, so
 # we filter them so they do not surface as user-visible errors.

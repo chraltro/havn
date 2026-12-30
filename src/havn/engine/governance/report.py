@@ -10,7 +10,8 @@ import duckdb
 
 from havn.textio import read_project_text
 
-from .catalog import Key, get_snapshot
+from .catalog import describe, get_snapshot
+from .relations import Key
 
 _REF_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b")
 
@@ -112,8 +113,6 @@ def governance_warnings(
 
 def pii_report(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) -> dict:
     """Everything ``havn pii`` and the UI show: classifications, policies, notes."""
-    from .catalog import describe
-
     snapshot = get_snapshot(conn, project_dir)
     report = describe(snapshot)
     report["declassified"] = [

@@ -19,8 +19,8 @@ logger = logging.getLogger("havn.sql_analysis")
 # Two sub-patterns per directive:
 # 1. Parenthesised: @config(...)  — content is inside parens
 # 2. Space/colon:   @config ...   — content follows directly
-_CONFIG_PAREN = re.compile(r"^@config\s*\(\s*(.+?)\s*\)$", re.MULTILINE)
-_CONFIG_SPACE = re.compile(r"^@config\s*:?\s+(.+)$", re.MULTILINE)
+CONFIG_PAREN = re.compile(r"^@config\s*\(\s*(.+?)\s*\)$", re.MULTILINE)
+CONFIG_SPACE = re.compile(r"^@config\s*:?\s+(.+)$", re.MULTILINE)
 _DEPENDS_PAREN = re.compile(r"^@depends_on\s*\(\s*(.+?)\s*\)$", re.MULTILINE)
 _DEPENDS_SPACE = re.compile(r"^@depends_on\s*:?\s+(.+)$", re.MULTILINE)
 _DESCRIPTION_PAREN = re.compile(r"^@description\s*\(\s*(.+?)\s*\)$", re.MULTILINE)
@@ -41,7 +41,7 @@ _DECLASSIFY_PAREN = re.compile(r"^@declassify\s*\(\s*(.+?)\s*\)$", re.MULTILINE)
 _DECLASSIFY_SPACE = re.compile(r"^@declassify\s*:?\s+(.+)$", re.MULTILINE)
 
 # Combined for use in parse functions (try paren first, then space)
-CONFIG_PATTERN = (_CONFIG_PAREN, _CONFIG_SPACE)
+CONFIG_PATTERN = (CONFIG_PAREN, CONFIG_SPACE)
 DEPENDS_PATTERN = (_DEPENDS_PAREN, _DEPENDS_SPACE)
 DESCRIPTION_PATTERN = (_DESCRIPTION_PAREN, _DESCRIPTION_SPACE)
 COL_PATTERN = (_COL_PAREN, _COL_SPACE)
@@ -53,13 +53,13 @@ PII_PATTERN = (_PII_PAREN, _PII_SPACE)
 DECLASSIFY_PATTERN = (_DECLASSIFY_PAREN, _DECLASSIFY_SPACE)
 
 # Legacy "-- config:" syntax (still supported for backward compatibility)
-_LEGACY_CONFIG_PATTERN = re.compile(r"^--\s*config:\s*(.+)$", re.MULTILINE)
+LEGACY_CONFIG_PATTERN = re.compile(r"^--\s*config:\s*(.+)$", re.MULTILINE)
 _LEGACY_DEPENDS_PATTERN = re.compile(r"^--\s*depends_on:\s*(.+)$", re.MULTILINE)
 _LEGACY_DESCRIPTION_PATTERN = re.compile(r"^--\s*description:\s*(.+)$", re.MULTILINE)
 _LEGACY_COL_PATTERN = re.compile(r"^--\s*col:\s*(\w+):\s*(.+)$", re.MULTILINE)
 _LEGACY_ASSERT_PATTERN = re.compile(r"^--\s*assert:\s*(.+)$", re.MULTILINE)
 
-_META_PREFIXES = (
+META_PREFIXES = (
     "@config",
     "@depends_on",
     "@description",
@@ -79,7 +79,8 @@ _META_PREFIXES = (
 )
 
 
-_COMMENTED = re.compile(r"^--[ \t]*(@(?:" + "|".join(p[1:] for p in _META_PREFIXES if p.startswith("@")) + r"))\b", re.MULTILINE)
+_COMMENTED = re.compile(r"^--[ \t]*(@(?:" + "|".join(p[1:] for p in META_PREFIXES if p.startswith("@")) + r"))\b",
+                        re.MULTILINE)
 
 
 def commented_directives(sql: str) -> list[str]:
@@ -182,7 +183,7 @@ def parse_config(sql: str) -> dict[str, str]:
 
         -- config: materialized=table, schema=silver
     """
-    match = _search_patterns(CONFIG_PATTERN, sql) or _LEGACY_CONFIG_PATTERN.search(sql)
+    match = _search_patterns(CONFIG_PATTERN, sql) or LEGACY_CONFIG_PATTERN.search(sql)
     if not match:
         return {}
     return _split_config_pairs(match.group(1))
@@ -279,7 +280,7 @@ def parse_assertion_specs(sql: str) -> list[tuple[str, str]]:
                 # Unknown severity literal — warn but accept the
                 # assertion at the default severity. Strip the qualifier
                 # from the expression so it doesn't end up parsed as
-                # SQL by ``_evaluate_assertion``.
+                # SQL by ``evaluate_assertion``.
                 logger.warning(
                     "Unrecognized severity %r on assertion %r; "
                     "defaulting to 'error'. Use severity=warn|error.",
@@ -401,7 +402,7 @@ def parse_source_freshness(sql: str) -> list[dict]:
                 continue
             key, value = (s.strip() for s in kv.split("=", 1))
             if key == "max_age":
-                spec["max_age_seconds"] = _parse_duration(value)
+                spec["max_age_seconds"] = parse_duration(value)
             elif key == "on":
                 spec["on"] = value
             elif key == "severity":
@@ -411,7 +412,7 @@ def parse_source_freshness(sql: str) -> list[dict]:
     return specs
 
 
-def _parse_duration(s: str) -> int:
+def parse_duration(s: str) -> int:
     """Parse a duration string like ``24h``, ``7d``, ``30m``, ``45s`` into seconds.
 
     Bare integers are interpreted as seconds. Malformed inputs fall back
@@ -493,7 +494,7 @@ def strip_config_comments(sql: str) -> str:
     query_lines = []
     for line in sql.split("\n"):
         stripped = line.strip()
-        if any(stripped.startswith(prefix) for prefix in _META_PREFIXES):
+        if any(stripped.startswith(prefix) for prefix in META_PREFIXES):
             query_lines.append("")
             continue
         query_lines.append(line)

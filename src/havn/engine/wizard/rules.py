@@ -2,7 +2,7 @@
 
 Whoever may change answers writes them, and the language model gets them with each
 question (:func:`for_model`). A ready question that counts something a rule is
-about is planned anew, so that the rule holds there too (:func:`about`).
+about is planned anew, so that the rule holds there too (:func:`.row_details`).
 Answers that are saved already are not changed.
 """
 
@@ -17,7 +17,11 @@ from typing import Any
 
 import yaml
 
-from havn.engine.wizard import as_it_stood, house
+from havn.engine.semantic import week_in
+from havn.engine.wizard import house
+from havn.engine.wizard.copy import pick
+from havn.engine.wizard.numbers import past_balances
+from havn.engine.wizard.saved import answers
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MAX_WORDS, MAX_GROUPS = 40, 60
@@ -176,7 +180,7 @@ def for_model(project_dir: Path | None) -> str:
 
 def on_overdue(project_dir: Path | None, tables: Iterable[str]) -> str:
     """How what is overdue is counted, for a plan where ``tables`` has the invoices. The ready answers follow it by themselves."""
-    if as_it_stood.INVOICES not in tables:
+    if past_balances.INVOICES not in tables:
         return ""
     against = "the customer's oldest invoice first" if house.load(project_dir)["payments"] == "oldest" else "the invoice they were posted on"
     return ("Unless the company has said otherwise, an invoice is overdue from the day after its due date: one that is due on the day itself "
@@ -186,10 +190,6 @@ def on_overdue(project_dir: Path | None, tables: Iterable[str]) -> str:
 
 def other_weeks(project_dir: Path, locale: str) -> list[dict[str, str]]:
     """The saved answers whose own calculation begins a week on another day than the company does now."""
-    from havn.engine.semantic import week_in
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.copy import pick
-
     starts, out = house.load(project_dir)["week_starts"], []
     for a in answers.list_answers(project_dir):
         for model in a.get("models") or []:
@@ -211,8 +211,6 @@ def about(project_dir: Path | None, *texts: str | None) -> bool:
 
 def accounts(conn, project_dir: Path, user: dict) -> list[dict]:
     """The chart of accounts the books have, ``[{"number", "name"}]``, as ``user`` may read it. Empty without books."""
-    from havn.engine.wizard import answers
-
     try:
         got = answers.read_rows(conn, "SELECT account_number, any_value(account_name) FROM bronze.acc_ledger_account "
                                       "WHERE account_number IS NOT NULL GROUP BY 1 ORDER BY 1", user)

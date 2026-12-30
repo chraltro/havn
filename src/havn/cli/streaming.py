@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from havn.clock import said, took
-from havn.textio import read_project_text
-
 import logging
 import os
 import signal
@@ -15,8 +12,10 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
+from havn.clock import said, took
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.cli.streaming")
 
@@ -44,7 +43,7 @@ def _load_connector_config(project_dir: Path, connector: str, env: str | None) -
     dict directly so the consumer receives the same flat structure the rest of
     the connector framework expects.
     """
-    config = _load_config(project_dir, env)
+    config = load_config(project_dir, env)
     connections = config.connections or {}
     if connector not in connections:
         console.print(
@@ -76,7 +75,7 @@ def poll_once(
     """
     from havn.engine.streaming.api_poll import APIPollConsumer
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     connector_cfg = _load_connector_config(project_dir, connector, env)
 
     consumer = APIPollConsumer(connector, connector_cfg, project_dir)
@@ -117,7 +116,7 @@ def poll_start(
     """
     from havn.engine.streaming.api_poll import APIPollConsumer
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     connector_cfg = _load_connector_config(project_dir, connector, env)
 
     # Respect poll_interval_seconds from connector config when not explicitly set
@@ -203,7 +202,7 @@ def poll_stop(
     ] = None,
 ) -> None:
     """Stop a background poll process by its pidfile."""
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     pidfile = _pidfile_path(project_dir, connector)
     pid = _read_pid(pidfile)
 
@@ -233,10 +232,10 @@ def poll_status(
     from havn.engine.cdc import get_cdc_status
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
 
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found.[/yellow]")
         return
 

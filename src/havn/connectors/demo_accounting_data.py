@@ -17,7 +17,7 @@ revenue as they were. A given end month always gives the same rows.
 from __future__ import annotations
 
 import datetime as _dt
-import os as _os
+import os
 import random as _random
 from decimal import ROUND_HALF_UP, ROUND_UP, Decimal
 
@@ -115,7 +115,7 @@ CAMPAIGN_DISCOUNT = Decimal("0.30")
 
 def end_month(today: _dt.date | None = None) -> _dt.date:
     """The first day of the last month in the data."""
-    raw = _os.environ.get("HAVN_DEMO_END_MONTH", "").strip()
+    raw = os.environ.get("HAVN_DEMO_END_MONTH", "").strip()
     if raw:
         year, month = raw.split("-")
         return _dt.date(int(year), int(month), 1)

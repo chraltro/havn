@@ -1,6 +1,7 @@
 import { SECTION_DEFAULT, pathToTab } from "../navigation";
 import { lazyWithPreload, preloadAll } from "../lazyLoad";
 import { readAhead } from "../api";
+import { together } from "../parts";
 
 /* ------------------------------------------------------------------ */
 /* Code-split pages                                                    */
@@ -24,10 +25,10 @@ export const SentinelPanel = lazyWithPreload(() => import("../SentinelPanel"));
 export const DiffPanel = lazyWithPreload(() => import("../DiffPanel"));
 export const DocsPanel = lazyWithPreload(() => import("../DocsPanel"));
 export const DataSourcesPanel = lazyWithPreload(() => import("../datasources/DataSourcesPanel"));
-export const ShipPanel = lazyWithPreload(() => import("../ShipPanel"));
+export const ShipPanel = together.tabs?.Ship ?? lazyWithPreload(() => import("../OwnShip"));
 export const SettingsPanel = lazyWithPreload(() => import("../SettingsPanel"));
 export const MaskingPanel = lazyWithPreload(() => import("../MaskingPanel"));
-export const GovernancePanel = lazyWithPreload(() => import("../GovernancePanel"));
+export const GovernancePanel = together.tabs?.Governance;
 export const QualityPanel = lazyWithPreload(() => import("../QualityPanel"));
 export const UnitTestsPanel = lazyWithPreload(() => import("../UnitTestsPanel"));
 export const PerformancePanel = lazyWithPreload(() => import("../PerformancePanel"));
@@ -58,14 +59,14 @@ const TAB_CHUNKS = {
   Ship: [ShipPanel],
   Settings: [SettingsPanel],
   Masking: [MaskingPanel],
-  Governance: [GovernancePanel],
+  ...(GovernancePanel && { Governance: [GovernancePanel] }),
   Quality: [QualityPanel],
   "Unit Tests": [UnitTestsPanel],
   Performance: [PerformancePanel],
   Live: [LivePanel],
   Ask: [AskPanel],
   Wiki: [WikiPanel],
-  Git: [GitReviewsPanel],
+  Git: [GitReviewsPanel, ...(together.Reviews ? [together.Reviews] : [])],
   Orchestration: [OrchestrationPanel],
   Resources: [ResourcePanel],
   Reports: [ReportsPanel],
@@ -83,7 +84,7 @@ const TAB_READS = {
   DAG: ["/dag"],
   Docs: ["/docs/structured"],
   "Data Sources": ["/connectors/available", "/connectors", "/connectors/health"],
-  Ship: ["/prs", "/branch"],
+  Ship: together.tabs?.Ship ? ["/prs", "/branch"] : ["/branch"],
   Settings: ["/lint/config", "/scheduler/starts", "/config/database"],
   Masking: ["/masking/methods", "/masking/policies"],
   Governance: ["/governance/row-policies", "/governance", "/tables"],

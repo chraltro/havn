@@ -8,7 +8,8 @@ import duckdb
 import pytest
 
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import answers, behind
+from havn.engine.wizard.numbers import rows_behind
+from havn.engine.wizard.saved import answers
 
 SQL = ("SELECT posting_date, voucher, amount FROM gold.bank WHERE posting_date < CAST($period AS DATE) + INTERVAL 1 MONTH "
        "ORDER BY posting_date, voucher")
@@ -35,7 +36,7 @@ def read(conn, a, params=None, skip=0, locale="nb"):
     def rows(sql, **kw):
         return answers.read_rows(conn, sql, ADMIN, **kw)
 
-    return behind.read(rows, a, {"period": "2027-03-01"} if params is None else params, locale, skip=skip)
+    return rows_behind.read(rows, a, {"period": "2027-03-01"} if params is None else params, locale, skip=skip)
 
 
 def test_the_newest_come_first_and_every_row_is_counted_and_added_up(db):
@@ -103,7 +104,7 @@ def aged(conn, customer, locale="nb", **drill):
     def rows(sql, **kw):
         return answers.read_rows(conn, sql, ADMIN, **kw)
 
-    return behind.read(rows, a, {"customer": customer}, locale, today=lambda: date(2026, 10, 31))["ages"]
+    return rows_behind.read(rows, a, {"customer": customer}, locale, today=lambda: date(2026, 10, 31))["ages"]
 
 
 def test_how_old_the_unpaid_bills_are(owed):
@@ -125,15 +126,15 @@ def test_the_age_is_counted_over_every_row_and_not_the_first_page(owed):
 
 def test_a_number_has_the_rows_that_add_to_it():
     sql = "SELECT day, voucher, october, september FROM gold.costs WHERE account = $account ORDER BY day DESC, voucher"
-    own = behind.its_own({"sql": sql, "measure_column": "september", "aggregate": "sum", "params": ["account"]})
+    own = rows_behind.its_own({"sql": sql, "measure_column": "september", "aggregate": "sum", "params": ["account"]})
     conn = duckdb.connect()
     conn.execute("CREATE SCHEMA gold")
     conn.execute("CREATE TABLE gold.costs AS SELECT * FROM (VALUES (1, DATE '2026-09-02', 7, 0, 5), (1, DATE '2026-10-02', 8, 9, 0), "
                  "(1, DATE '2026-09-20', 9, 0, 2)) t(account, day, voucher, october, september)")
     assert [r[1] for r in conn.execute(own["sql"], {"account": 1}).fetchall()] == [9, 7]
     # An average counts its zeros, and an order by something that is not shown cannot be kept.
-    assert behind.its_own({"sql": sql, "measure_column": "september", "aggregate": "avg"}) is None
-    assert behind.its_own({"sql": sql.replace("SELECT day, ", "SELECT "), "measure_column": "september", "aggregate": "sum"}) is None
+    assert rows_behind.its_own({"sql": sql, "measure_column": "september", "aggregate": "avg"}) is None
+    assert rows_behind.its_own({"sql": sql.replace("SELECT day, ", "SELECT "), "measure_column": "september", "aggregate": "sum"}) is None
 
 
 def test_every_number_with_rows_behind_it_opens_its_own():
@@ -169,13 +170,13 @@ def test_a_number_without_a_date_is_of_the_days_of_the_rows_behind_it(sql, more,
     (50, 100, 50.0), (-100, 100, -100.0), (100, 100, 100.0), (900, 100, None), (1000, 100, None), (5, 0, None), (5, -10, None), (-150, 100, None),
 ])
 def test_percent_is_left_out_where_it_says_nothing(moved, before, percent):
-    from havn.engine.wizard.figures import percent_of
+    from havn.engine.wizard.numbers.figures import percent_of
 
     assert percent_of(moved, before) == percent
 
 
 def test_a_report_says_a_large_percent_too():
-    from havn.engine.wizard.figures import percent_of
+    from havn.engine.wizard.numbers.figures import percent_of
 
     assert percent_of(900, 100, 999) == 900.0 and percent_of(1000, 100, 999) is None
 
@@ -191,7 +192,7 @@ def test_the_parts_come_from_the_table_of_the_number(db):
     asked = {"spec": {"metrics": ["result"], "dimensions": ["product"]}, "drill": {"params": ["product"]}}
 
     def beside(value, **params):
-        return behind.beside(lambda sql: answers.read_rows(db, sql, ADMIN), asked, metrics, "result", params, value)
+        return rows_behind.beside(lambda sql: answers.read_rows(db, sql, ADMIN), asked, metrics, "result", params, value)
 
     got = beside(-250, product="Drill")
     assert got["parts"] == [{"name": "sales", "value": 3500.0}, {"name": "cost", "value": -2700.0}, {"name": "shared_costs", "value": -1050.0}]
@@ -233,7 +234,7 @@ def test_a_number_of_the_whole_group_is_told_from_one_made_of_its_rows(db, measu
         def rows(sql, **kw):
             return answers.read_rows(db, sql, ADMIN, **kw)
 
-        return behind.of_the_group(rows, a, metrics, {**behind.read(rows, a, {"city": city}, "en"), **more})
+        return rows_behind.of_the_group(rows, a, metrics, {**rows_behind.read(rows, a, {"city": city}, "en"), **more})
 
     assert told("Hamar") is belongs
     # One row says nothing by itself. The other groups do.

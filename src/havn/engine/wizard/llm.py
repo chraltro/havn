@@ -17,7 +17,7 @@ import logging
 from typing import Any, Callable, Iterable
 
 from havn.engine.ai.metering import billed_tokens
-from havn.engine.ai.providers import EFFORTS, LLMProvider
+from havn.engine.ai.providers import EFFORTS, AgentMissing, AgentNotSignedIn, LLMProvider
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.flows import WizardProblem
@@ -118,8 +118,6 @@ def columns_sent(payload: Any) -> list[str]:
 
 def _setup_problem(e: Exception, locale: str) -> str | None:
     """What to say when the model cannot be reached because the server is not set up for it."""
-    from havn.engine.ai.providers import AgentMissing, AgentNotSignedIn
-
     if isinstance(e, AgentMissing):
         return t("model_not_installed", locale)
     if isinstance(e, AgentNotSignedIn):

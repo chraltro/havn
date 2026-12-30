@@ -3,30 +3,43 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import re
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from havn.engine.governance.raw_files import SOURCE_SUFFIXES
+from havn.config import ProjectConfigError, check_project_text
+from havn.engine import file_history, no_python
+from havn.engine.backup import BACKUPS_DIR
+from havn.engine.governance import GovernanceError, viewer_policies
+from havn.engine.governance.authoring import check_models
+from havn.engine.governance.raw_files import CODE_SUFFIXES, SOURCE_SUFFIXES, raw_files
 from havn.engine.packages import PACKAGES_DIRNAME
+from havn.engine.rename import RenameError, write_files_atomically
+from havn.engine.utils import validate_identifier
 from havn.server.deps import (
     DbConnReadOnlyOptional,
-    _detect_language,
-    _get_project_dir,
-    _require_permission,
+    applies_rules_to,
+    detect_language,
+    get_backend,
+    get_config,
+    get_db_path,
+    get_project_dir,
+    get_read_pool,
+    require_permission,
 )
-
-import logging
 
 logger = logging.getLogger("havn.server")
 
 
-def _audit_file_action(request: Request, user: dict, action: str, resource: str, detail: str | None = None) -> None:
+def audit_file_action(request: Request, user: dict, action: str, resource: str, detail: str | None = None) -> None:
     """Helper to log a file audit entry without failing the main operation."""
     try:
         from havn.server.deps import log_audit_shared
@@ -93,12 +106,12 @@ _SKIP_DIRS = {
 }
 
 
-def _file_hash(content: str) -> str:
+def hash_of_file(content: str) -> str:
     """Return a short SHA256 hash (16 hex chars) of file content."""
     return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
 
 
-def _safe_project_path(project_dir: Path, rel_path: str) -> Path:
+def safe_project_path(project_dir: Path, rel_path: str) -> Path:
     """Resolve rel_path under project_dir and reject any traversal.
 
     Uses Path.is_relative_to (Python 3.9+) which compares path parts, avoiding
@@ -122,8 +135,6 @@ def _safe_project_path(project_dir: Path, rel_path: str) -> Path:
 
 def _refuse_broken_project_file(project_dir: Path, full_path: Path, content: str) -> None:
     """400 for a project.yml havn could not start with, saying what is wrong in it."""
-    from havn.config import ProjectConfigError, check_project_text
-
     if full_path != project_dir.resolve() / "project.yml":
         return
     try:
@@ -142,11 +153,9 @@ _DUCKDB_MAGIC = b"DUCK"
 
 def _configured_database_paths(project_dir: Path) -> set[Path]:
     """The warehouse path of the active config and of every environment."""
-    from havn.server.deps import _get_config
-
     paths: set[Path] = set()
     try:
-        config = _get_config()
+        config = get_config()
     except Exception:
         return paths
     raw = [config.database.path]
@@ -164,15 +173,13 @@ def _configured_database_paths(project_dir: Path) -> set[Path]:
     return paths
 
 
-def _is_database_file(project_dir: Path, full_path: Path) -> bool:
+def is_database_file(project_dir: Path, full_path: Path) -> bool:
     """Whether ``full_path`` is a warehouse, backup or WAL file.
 
     The file API serves raw bytes. A database file holds every table unmasked,
     so serving one to a reader would bypass masking and the table-level checks
     that guard /api/query. Backups are the same data.
     """
-    from havn.engine.backup import BACKUPS_DIR
-
     if _DATABASE_NAME_RE.search(full_path.name):
         return True
     try:
@@ -241,8 +248,8 @@ def _scan_dir(base: Path, rel: Path | None = None) -> list[FileInfo]:
 @router.get("/api/files")
 def list_files(request: Request) -> list[FileInfo]:
     """List project files."""
-    _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    require_permission(request, "read")
+    project_dir = get_project_dir()
     return _scan_dir(project_dir)
 
 
@@ -256,25 +263,20 @@ def _holds_data(project_dir: Path, path: Path) -> bool:
 
 
 @contextmanager
-def _reading() -> Iterator[Any]:
+def reading_file() -> Iterator[Any]:
     """A read cursor on the warehouse, None when there is none yet."""
-    from havn.server.deps import _get_backend, _get_read_pool
-
-    if not _get_backend().exists():
+    if not get_backend().exists():
         yield None
         return
-    with _get_read_pool().connection() as conn:
+    with get_read_pool().connection() as conn:
         yield conn
 
 
 def _refuse_raw_file(user: dict, project_dir: Path, path: Path) -> None:
     """A file a masked table was loaded from stays where it is: the scripts that name it say what it is."""
-    from havn.engine.governance import viewer_policies
-    from havn.engine.governance.raw_files import CODE_SUFFIXES, raw_files
-
     if user.get("role") == "admin" or path.suffix.lower() in CODE_SUFFIXES:
         return
-    with _reading() as conn:
+    with reading_file() as conn:
         if conn is not None and path.resolve() in raw_files(viewer_policies(conn, user, project_dir), project_dir):
             raise HTTPException(403, "A table with a column masked for you was loaded from this file, and the file "
                                      "holds the real values. Ask an administrator.")
@@ -282,43 +284,35 @@ def _refuse_raw_file(user: dict, project_dir: Path, path: Path) -> None:
 
 def kept_from(user: dict, project_dir: Path) -> Callable[[Path], bool] | None:
     """Which files ``user`` may not read the lines of, also when it is Git that shows them; None when there are none."""
-    from havn.engine.governance import viewer_policies
-    from havn.engine.governance.raw_files import CODE_SUFFIXES, raw_files
-
     if user.get("role") == "admin":
         return None
-    with _reading() as conn:
+    with reading_file() as conn:
         raw = set(raw_files(viewer_policies(conn, user, project_dir), project_dir)) if conn is not None else set()
     return (lambda path: path.suffix.lower() not in CODE_SUFFIXES and path.resolve() in raw) if raw else None
 
 
 def check_files_open(user: dict, files: Iterable[Path]) -> None:
     """Refuse somebody who may not run Python the files that are Python, or that say what the server runs."""
-    from havn.engine import no_python
-
     if not no_python.is_no_python(user):
         return
-    root = _get_project_dir().resolve()
+    root = get_project_dir().resolve()
     if not all(f.is_relative_to(root) and no_python.may_write_file(f.relative_to(root).as_posix()) for f in files):
         raise HTTPException(403, no_python.REFUSED)
 
 
 def check_authoring(user: dict, changes: dict[Path, str | None]) -> None:
     """Refuse a model that would tell its author of a column masked for them (governance.authoring)."""
-    from havn.engine.governance import GovernanceError
-    from havn.engine.governance.authoring import check_models
-
     # An administrator decides what is masked, also for himself.
     if user.get("role") == "admin":
         return
     check_files_open(user, changes)
     if not any(f.suffix in (".sql", ".yml", ".yaml") for f in changes):
         return
-    with _reading() as conn:
+    with reading_file() as conn:
         if conn is None:
             return
         try:
-            check_models(conn, user, _get_project_dir(), changes)
+            check_models(conn, user, get_project_dir(), changes)
         except GovernanceError as e:
             raise HTTPException(403, str(e))
 
@@ -326,9 +320,7 @@ def check_authoring(user: dict, changes: dict[Path, str | None]) -> None:
 @contextmanager
 def keeping_versions(user: dict, files: Iterable[Path], *, how: str = "saved") -> Iterator[None]:
     """Keep the text of ``files`` from before and after what is done to them inside (engine/file_history.py)."""
-    from havn.engine import file_history
-
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     root = project_dir.resolve()
     paths = [f.resolve().relative_to(root).as_posix() for f in files if f.resolve().is_relative_to(root)]
     was = {p: file_history.before(project_dir, p) for p in paths if Path(p).suffix in WRITABLE_SUFFIXES}
@@ -354,7 +346,7 @@ def check_write_conflicts(
     resolved: list[Path] = []
     conflicts: dict[str, str] = {}
     for item in items:
-        full = _safe_project_path(project_dir, item.path)
+        full = safe_project_path(project_dir, item.path)
         if full.suffix not in WRITABLE_SUFFIXES:
             raise HTTPException(400, f"Unsupported file type: {full.suffix}")
         resolved.append(full)
@@ -364,7 +356,7 @@ def check_write_conflicts(
             current = full.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             current = full.read_text(encoding="latin-1")
-        current_hash = _file_hash(current)
+        current_hash = hash_of_file(current)
         if current_hash != item.expected_hash:
             conflicts[item.path] = current_hash
     return resolved, conflicts
@@ -379,8 +371,8 @@ def save_files(request: Request, req: BatchSaveRequest) -> dict:
     first, then written through a temporary neighbour, and anything already
     written is put back if a later write fails.
     """
-    user = _require_permission(request, "write")
-    project_dir = _get_project_dir()
+    user = require_permission(request, "write")
+    project_dir = get_project_dir()
     if not req.files:
         return {"status": "saved", "files": []}
 
@@ -390,7 +382,7 @@ def save_files(request: Request, req: BatchSaveRequest) -> dict:
     # against content the other write had already replaced.
     seen: dict[Path, str] = {}
     for item in req.files:
-        resolved = _safe_project_path(project_dir, item.path)
+        resolved = safe_project_path(project_dir, item.path)
         first = seen.get(resolved)
         if first is not None:
             detail = f"Duplicate path in batch: {item.path}"
@@ -416,8 +408,6 @@ def save_files(request: Request, req: BatchSaveRequest) -> dict:
 
     check_authoring(user, {f: next(i.content for i in req.files if i.path == path) for f, path in seen.items()})
 
-    from havn.engine.rename import RenameError, write_files_atomically
-
     contents = {item.path: item.content for item in req.files}
     try:
         with keeping_versions(user, seen):
@@ -427,21 +417,19 @@ def save_files(request: Request, req: BatchSaveRequest) -> dict:
 
     written = []
     for item in req.files:
-        _audit_file_action(request, user, "file_edit", item.path)
-        written.append({"path": item.path, "file_hash": _file_hash(item.content)})
+        audit_file_action(request, user, "file_edit", item.path)
+        written.append({"path": item.path, "file_hash": hash_of_file(item.content)})
     return {"status": "saved", "files": written}
 
 
 def _open_to(user: dict, project_dir: Path, file_path: str) -> None:
     """Refuse an earlier version of a file ``user`` may not read as it is now, or whose saved outputs were left out."""
-    full = _safe_project_path(project_dir, file_path)
+    full = safe_project_path(project_dir, file_path)
     if full.suffix not in WRITABLE_SUFFIXES:
         raise HTTPException(400, f"Unsupported file type: {full.suffix}")
     if _holds_data(project_dir, full) or full.suffix == ".dpnb":
-        from havn.server.deps import _is_governed
-
-        with _reading() as conn:
-            if conn is not None and _is_governed(user, conn):
+        with reading_file() as conn:
+            if conn is not None and applies_rules_to(user, conn):
                 raise HTTPException(403, "Masking or row policies apply to you, and earlier versions of this file can hold "
                                          "values as they were written.")
     _refuse_raw_file(user, project_dir, full)
@@ -450,10 +438,8 @@ def _open_to(user: dict, project_dir: Path, file_path: str) -> None:
 @router.get("/api/file-versions")
 def list_file_versions(request: Request, path: str = Query(max_length=1000)) -> dict:
     """Earlier versions of a file: each save from the page, and the commits that changed it."""
-    from havn.engine import file_history
-
-    user = _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    user = require_permission(request, "read")
+    project_dir = get_project_dir()
     _open_to(user, project_dir, path)
     return {"path": path, "versions": file_history.versions(project_dir, path), "keeps": file_history.KEEP}
 
@@ -461,15 +447,13 @@ def list_file_versions(request: Request, path: str = Query(max_length=1000)) -> 
 @router.get("/api/file-versions/{version}")
 def read_file_version(request: Request, version: str, path: str = Query(max_length=1000)) -> dict:
     """The text of one earlier version. It is put back by saving it, which keeps the text of today as well."""
-    from havn.engine import file_history
-
-    user = _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    user = require_permission(request, "read")
+    project_dir = get_project_dir()
     _open_to(user, project_dir, path)
     text = file_history.content(project_dir, path, version)
     if text is None:
         raise HTTPException(404, "That version is not kept")
-    return {"path": path, "id": version, "content": text, "language": _detect_language(Path(path))}
+    return {"path": path, "id": version, "content": text, "language": detect_language(Path(path))}
 
 
 @router.get("/api/files/{file_path:path}")
@@ -480,23 +464,21 @@ def read_file(request: Request, file_path: str, conn: DbConnReadOnlyOptional = N
     so a user that masking or row policies apply to gets the notebook
     without them (the hash stays the file's own, so a save still works).
     """
-    user = _require_permission(request, "read")
-    project_dir = _get_project_dir()
-    full_path = _safe_project_path(project_dir, file_path)
+    user = require_permission(request, "read")
+    project_dir = get_project_dir()
+    full_path = safe_project_path(project_dir, file_path)
     if not full_path.exists():
         raise HTTPException(404, f"File not found: {file_path}")
     if not full_path.is_file():
         raise HTTPException(400, "Not a file")
-    if _is_database_file(project_dir, full_path):
+    if is_database_file(project_dir, full_path):
         raise HTTPException(
             403,
             "Database and backup files cannot be read through the file API; "
             "query the warehouse instead.",
         )
     if _holds_data(project_dir, full_path):
-        from havn.server.deps import _is_governed
-
-        if _is_governed(user, conn):
+        if applies_rules_to(user, conn):
             raise HTTPException(
                 403,
                 "Masking or row policies apply to you, and this file holds values as they were "
@@ -514,24 +496,20 @@ def read_file(request: Request, file_path: str, conn: DbConnReadOnlyOptional = N
     except OSError as e:
         # Typically a file another process holds an exclusive lock on (Windows).
         raise HTTPException(409, f"Cannot read file: {e.strerror or e}")
-    fh = _file_hash(content)
+    fh = hash_of_file(content)
     if full_path.suffix == ".dpnb" and conn is not None:
-        from havn.server.deps import _is_governed
-
-        if _is_governed(user, conn):
-            import json as _json
-
+        if applies_rules_to(user, conn):
             from havn.server.routes.notebooks import strip_notebook_outputs
 
             try:
-                content = _json.dumps(strip_notebook_outputs(_json.loads(content)), indent=2)
+                content = json.dumps(strip_notebook_outputs(json.loads(content)), indent=2)
             except (ValueError, TypeError, AttributeError):
                 content = "{}"
     return JSONResponse(
         content={
             "path": file_path,
             "content": content,
-            "language": _detect_language(full_path),
+            "language": detect_language(full_path),
             "file_hash": fh,
         },
         headers={"ETag": f'"{fh}"'},
@@ -541,9 +519,9 @@ def read_file(request: Request, file_path: str, conn: DbConnReadOnlyOptional = N
 @router.put("/api/files/{file_path:path}")
 def save_file(request: Request, file_path: str, req: SaveFileRequest) -> dict:
     """Save a file (creates it if it doesn't exist)."""
-    user = _require_permission(request, "write")
-    project_dir = _get_project_dir()
-    full_path = _safe_project_path(project_dir, file_path)
+    user = require_permission(request, "write")
+    project_dir = get_project_dir()
+    full_path = safe_project_path(project_dir, file_path)
     if full_path.suffix not in (".sql", ".py", ".yml", ".yaml", ".dpnb", ".sqlfluff", ".csv", ".md"):
         raise HTTPException(400, f"Unsupported file type: {full_path.suffix}")
     if req.create_only and full_path.exists():
@@ -554,7 +532,7 @@ def save_file(request: Request, file_path: str, req: SaveFileRequest) -> dict:
             current_content = full_path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             current_content = full_path.read_text(encoding="latin-1")
-        current_hash = _file_hash(current_content)
+        current_hash = hash_of_file(current_content)
         if current_hash != req.expected_hash:
             return JSONResponse(
                 status_code=409,
@@ -569,8 +547,8 @@ def save_file(request: Request, file_path: str, req: SaveFileRequest) -> dict:
     with keeping_versions(user, [full_path]):
         full_path.parent.mkdir(parents=True, exist_ok=True)
         full_path.write_text(req.content, encoding="utf-8")
-    _audit_file_action(request, user, "file_edit", file_path)
-    new_hash = _file_hash(req.content)
+    audit_file_action(request, user, "file_edit", file_path)
+    new_hash = hash_of_file(req.content)
     return JSONResponse(
         content={"path": file_path, "status": "saved", "file_hash": new_hash},
         headers={"ETag": f'"{new_hash}"'},
@@ -580,10 +558,10 @@ def save_file(request: Request, file_path: str, req: SaveFileRequest) -> dict:
 @router.post("/api/files/{file_path:path}/move")
 def move_file(request: Request, file_path: str, req: MoveFileRequest) -> dict:
     """Move/rename a file within the project."""
-    user = _require_permission(request, "write")
-    project_dir = _get_project_dir()
-    src = _safe_project_path(project_dir, file_path)
-    dst = _safe_project_path(project_dir, req.destination)
+    user = require_permission(request, "write")
+    project_dir = get_project_dir()
+    src = safe_project_path(project_dir, file_path)
+    dst = safe_project_path(project_dir, req.destination)
     if not src.exists():
         raise HTTPException(404, f"File not found: {file_path}")
     if not src.is_file():
@@ -594,22 +572,20 @@ def move_file(request: Request, file_path: str, req: MoveFileRequest) -> dict:
         raise HTTPException(409, f"Destination already exists: {req.destination}")
     # Moving the warehouse or a backup away loses data as surely as deleting
     # it, and moving a file onto a database path would shadow one.
-    if _is_database_file(project_dir, src) or _is_database_file(project_dir, dst):
+    if is_database_file(project_dir, src) or is_database_file(project_dir, dst):
         raise HTTPException(403, "Database and backup files cannot be moved through the file API.")
     _refuse_raw_file(user, project_dir, src)
     if _holds_data(project_dir, src) and not _holds_data(project_dir, dst):
         # Under its new name the file could be read as if it held code.
-        from havn.server.deps import _is_governed
 
-        with _reading() as conn:
-            if conn is not None and _is_governed(user, conn):
+        with reading_file() as conn:
+            if conn is not None and applies_rules_to(user, conn):
                 raise HTTPException(403, "Masking or row policies apply to you, and this file holds values as they "
                                          "were written. It can only be moved as the kind of file it is.")
     # A text becomes a model, or a check, by where it is.
     check_authoring(user, {src: None, dst: src.read_text(encoding="utf-8", errors="replace")})
     dst.parent.mkdir(parents=True, exist_ok=True)
     src.rename(dst)
-    from havn.engine import file_history
 
     root = project_dir.resolve()
     file_history.moved(project_dir, src.relative_to(root).as_posix(), dst.relative_to(root).as_posix())
@@ -628,9 +604,9 @@ def delete_file(
     drop_object: bool = Query(False),
 ) -> dict:
     """Delete a file, optionally dropping the corresponding database object."""
-    user = _require_permission(request, "write")
-    project_dir = _get_project_dir()
-    full_path = _safe_project_path(project_dir, file_path)
+    user = require_permission(request, "write")
+    project_dir = get_project_dir()
+    full_path = safe_project_path(project_dir, file_path)
     if not full_path.exists():
         raise HTTPException(404, f"File not found: {file_path}")
     if not full_path.is_file():
@@ -638,7 +614,7 @@ def delete_file(
     # Prevent deleting critical files
     if full_path.name in ("project.yml", ".env", ".gitignore"):
         raise HTTPException(400, f"Cannot delete {full_path.name}")
-    if _is_database_file(project_dir, full_path):
+    if is_database_file(project_dir, full_path):
         raise HTTPException(403, "Database and backup files cannot be deleted through the file API.")
 
     dropped = None
@@ -656,7 +632,7 @@ def delete_file(
     ):
         parent.rmdir()
         parent = parent.parent
-    _audit_file_action(request, user, "file_delete", file_path)
+    audit_file_action(request, user, "file_delete", file_path)
     result: dict = {"path": file_path, "status": "deleted"}
     if dropped:
         result["dropped"] = dropped
@@ -666,8 +642,6 @@ def delete_file(
 def _drop_db_object(full_path: Path, file_path: str) -> str | None:
     """Drop the DuckDB object corresponding to a transform SQL or seed CSV file."""
     from havn.engine.database import connect
-    from havn.engine.utils import validate_identifier
-    from havn.server.deps import _get_db_path
 
     normalized = file_path.replace("\\", "/")
 
@@ -713,7 +687,7 @@ def _drop_db_object(full_path: Path, file_path: str) -> str | None:
     except ValueError:
         return None
 
-    db_path = _get_db_path()
+    db_path = get_db_path()
     if not db_path.exists():
         return None
 
@@ -741,7 +715,7 @@ def _drop_db_object(full_path: Path, file_path: str) -> str | None:
                 "DELETE FROM _havn.model_state WHERE model_path = ?",
                 [f"{schema}.{name}"],
             )
-        except Exception:
+        except duckdb.Error:
             pass  # table may not exist yet (fresh project, never transformed)
 
         return f"{schema}.{name}"

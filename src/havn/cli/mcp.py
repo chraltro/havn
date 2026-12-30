@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _resolve_project, app
+from havn.cli import app, resolve_project
 
 
 @app.command()
@@ -31,7 +31,7 @@ def mcp(
     # stdout carries JSON-RPC frames; all logging must go to stderr.
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
 
     from havn.mcp.server import MCPServer
 

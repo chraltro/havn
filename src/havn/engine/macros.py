@@ -14,9 +14,12 @@ This avoids any dependency on pyarrow.
 from __future__ import annotations
 
 import datetime
+import importlib
 import importlib.util
 import json
 import logging
+import pkgutil
+import shutil
 import sys
 import threading
 import types
@@ -27,6 +30,8 @@ from typing import Any, Callable, get_type_hints
 from weakref import WeakKeyDictionary, WeakSet
 
 import duckdb
+
+from havn.engine.database import finish_pending_result, is_ducklake_connection
 
 logger = logging.getLogger("havn.macros")
 
@@ -211,7 +216,7 @@ def table_macro(
 # ---------------------------------------------------------------------------
 
 
-def _discover_all_python_macros(
+def discover_all_python_macros(
     macros_dir: Path,
     *,
     package: str | None = None,
@@ -259,7 +264,7 @@ def _discover_all_python_macros(
 
 def _discover_python_macros(macros_dir: Path) -> list[MacroInfo]:
     """Import all ``.py`` files in *macros_dir* and collect @macro functions."""
-    scalars, _ = _discover_all_python_macros(macros_dir)
+    scalars, _ = discover_all_python_macros(macros_dir)
     return scalars
 
 
@@ -272,9 +277,6 @@ def _discover_stdlib_macros() -> tuple[list[MacroInfo], list[TableMacroInfo]]:
     but never abort registration — a broken stdlib module shouldn't
     prevent user macros from loading.
     """
-    import importlib
-    import pkgutil
-
     scalars: list[MacroInfo] = []
     tables: list[TableMacroInfo] = []
 
@@ -331,7 +333,7 @@ def _discover_package_macros(
     for root in roots:
         if not root.macros_dir.is_dir():
             continue
-        pkg_scalars, pkg_tables = _discover_all_python_macros(
+        pkg_scalars, pkg_tables = discover_all_python_macros(
             root.macros_dir, package=root.name
         )
         for info in pkg_scalars:
@@ -340,7 +342,7 @@ def _discover_package_macros(
             info.package = root.name
         scalars.extend(pkg_scalars)
         tables.extend(pkg_tables)
-        for entry in _discover_sql_macros(root.macros_dir):
+        for entry in discover_sql_macros(root.macros_dir):
             sql_entries.append({**entry, "package": root.name})
     return scalars, tables, sql_entries
 
@@ -385,7 +387,7 @@ def _load_module(path: Path, *, package: str | None = None) -> types.ModuleType:
     return mod
 
 
-def _discover_sql_macros(macros_dir: Path) -> list[dict[str, str]]:
+def discover_sql_macros(macros_dir: Path) -> list[dict[str, str]]:
     """Collect ``.sql`` files containing ``CREATE MACRO`` statements."""
     results: list[dict[str, str]] = []
     if not macros_dir.is_dir():
@@ -520,9 +522,6 @@ def _force_reload_macro_modules(macros_dir: Path) -> None:
        so the bytecode cache is never invalidated.  Removing ``__pycache__``
        forces a fresh compile on the next import.
     """
-    import importlib
-    import shutil
-
     prefix = "havn_macros."
     stale = [k for k in sys.modules if k.startswith(prefix)]
     for key in stale:
@@ -599,6 +598,7 @@ _sql_macro_lock = threading.Lock()
 from collections import deque
 
 from havn.engine.utils import quote_identifier
+
 _pinned_udfs: deque[Callable[..., Any]] = deque(maxlen=10_000)
 
 
@@ -630,16 +630,16 @@ def _is_read_only_connection(conn: duckdb.DuckDBPyConnection) -> bool:
         ).fetchone()
         if row is not None:
             return bool(row[0])
-    except Exception:
+    except duckdb.Error:
         pass
     try:
         conn.execute("CREATE OR REPLACE TEMP MACRO __havn_ro_probe() AS 0")
         try:
             conn.execute("DROP MACRO IF EXISTS __havn_ro_probe")
-        except Exception:
+        except duckdb.Error:
             pass
         return False
-    except Exception as exc:
+    except duckdb.Error as exc:
         return "read-only" in str(exc).lower()
 
 
@@ -721,8 +721,7 @@ def register_macros(
     if force_reload:
         _force_reload_macro_modules(macros_dir)
 
-    from havn.engine.database import _is_ducklake_connection, finish_pending_result
-    is_lake = _is_ducklake_connection(conn)
+    is_lake = is_ducklake_connection(conn)
 
     # Read-only connections (ad-hoc ``havn query``) can't
     # run ``CREATE MACRO`` to alias internal UDFs. ``create_function`` still
@@ -738,7 +737,7 @@ def register_macros(
     count = 0
 
     user_scalars, user_tables = (
-        _discover_all_python_macros(macros_dir) if has_user_macros else ([], [])
+        discover_all_python_macros(macros_dir) if has_user_macros else ([], [])
     )
 
     # Concatenate stdlib first, then packages, then user. If a name appears
@@ -906,7 +905,7 @@ def register_macros(
     else:
         # Packages first, project last: CREATE OR REPLACE means the last
         # definition of a name is the one that survives.
-        sql_macro_iter = pkg_sql_macros + _discover_sql_macros(macros_dir)
+        sql_macro_iter = pkg_sql_macros + discover_sql_macros(macros_dir)
 
     for entry in sql_macro_iter:
         try:
@@ -966,7 +965,7 @@ def list_macros(project_dir: Path) -> list[dict[str, Any]]:
     macros_dir = project_dir / "macros"
     results: list[dict[str, Any]] = []
 
-    user_scalar_macros, user_table_macros = _discover_all_python_macros(macros_dir)
+    user_scalar_macros, user_table_macros = discover_all_python_macros(macros_dir)
     stdlib_scalar_macros, stdlib_table_macros = _discover_stdlib_macros()
     pkg_scalar_macros, pkg_table_macros, pkg_sql_macros = _discover_package_macros(
         project_dir
@@ -1058,7 +1057,7 @@ def list_macros(project_dir: Path) -> list[dict[str, Any]]:
     # SQL macros — parse names from CREATE MACRO statements
     import re
 
-    for entry in pkg_sql_macros + _discover_sql_macros(macros_dir):
+    for entry in pkg_sql_macros + discover_sql_macros(macros_dir):
         sql = entry["sql"]
         names = re.findall(r"CREATE\s+(?:OR\s+REPLACE\s+)?MACRO\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w.]+)\s*\(",
                            re.sub(r"--[^\n]*", "", sql), re.IGNORECASE)

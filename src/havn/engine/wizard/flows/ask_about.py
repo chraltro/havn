@@ -8,9 +8,13 @@ change. The answer and its figures are not touched here.
 
 from __future__ import annotations
 
-from havn.engine.wizard import answers, jobs, telling, within
+from havn.engine.semantic import load_metrics
+from havn.engine.wizard import jobs
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow
+from havn.engine.wizard.numbers import shown_period, small_groups
+from havn.engine.wizard.saved import answers
 from havn.engine.wizard.steps import action, make_step
+from havn.engine.wizard.texts import replies
 
 
 def _begin(ctx: Ctx, slug: str) -> str:
@@ -27,7 +31,7 @@ def _asking_handle(ctx: Ctx, answer: Answer) -> Go:
     if not (said := " ".join(str(answer.text or "").split())):
         return Go("asking", error=ctx.t("result.needs_text"))
     time = answer.values.get("time")
-    ctx.data.update(said=said, time=time if time in within.WINDOWS else None)
+    ctx.data.update(said=said, time=time if time in shown_period.WINDOWS else None)
     return Go("telling")
 
 
@@ -38,20 +42,19 @@ def _telling_step(ctx: Ctx) -> dict:
 def _over(ctx: Ctx, conn) -> tuple[dict, dict]:
     """The answer over the time the page shows it for, and the metrics."""
     from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import small_groups
 
     metrics, _ = load_metrics(ctx.rt.project_dir)
     answer = small_groups.guard(conn, ctx.rt.project_dir, answers.load_answer(ctx.rt.project_dir, ctx.data["slug"]), ctx.user)
-    return within.put_on(conn, answer, metrics, ctx.user, ctx.locale, today=workspace_today(ctx.rt.config()), chosen=ctx.data.get("time")), metrics
+    return shown_period.put_on(conn, answer, metrics, ctx.user, ctx.locale, today=workspace_today(ctx.rt.config()),
+                               chosen=ctx.data.get("time")), metrics
 
 
 def _telling_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     handle.task("tell", "running")
     with ctx.rt.read_cursor() as cur:
         answer, metrics = _over(ctx, cur)
-    ctx.data["change"] = telling.wants_a_change(ctx, handle, answer, ctx.data["said"])
-    ctx.data["told"] = None if ctx.data["change"] else telling.words(ctx, handle, answer, metrics, ctx.data["said"])
+    ctx.data["change"] = replies.wants_a_change(ctx, handle, answer, ctx.data["said"])
+    ctx.data["told"] = None if ctx.data["change"] else replies.words(ctx, handle, answer, metrics, ctx.data["said"])
     handle.task("tell", "done")
     return "told"
 
@@ -63,7 +66,7 @@ def _told_step(ctx: Ctx) -> dict:
     with ctx.rt.read_cursor() as cur:
         answer, metrics = _over(ctx, cur)
         rows = answers.read_answer(cur, answer, metrics, ctx.user, ctx.locale)["rows"]
-    reply = telling.for_reader(ctx.data["told"], [v for r in rows for v in r if isinstance(v, str)], ctx.locale)
+    reply = replies.for_reader(ctx.data["told"], [v for r in rows for v in r if isinstance(v, str)], ctx.locale)
     return make_step("told", "message", ctx.t("telling.title"), props={"tone": "info", "text": " ".join(reply["lines"]), "reply": reply, "change": False}, actions=home)
 
 

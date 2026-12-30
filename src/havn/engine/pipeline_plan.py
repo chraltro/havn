@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from havn.engine.selectors import select_models, unknown_names
+
 logger = logging.getLogger("havn.pipeline")
 
 
@@ -100,7 +102,7 @@ def stream_spec(
 
 
 @dataclass
-class _Node:
+class PlanNode:
     id: str
     kind: str                           # "seed", "ingest", "transform", "export"
     name: str
@@ -114,11 +116,11 @@ class _Node:
 
 
 @dataclass
-class _Phase:
+class Phase:
     index: int
     action: str | None                  # the step's action (None: a merged DAG)
     targets: list[str]
-    nodes: dict[str, _Node]
+    nodes: dict[str, PlanNode]
     deps: dict[str, set[str]]
     models: list                        # the selected models, in DAG order
     model_map: dict                     # the whole project, upstream hashes set
@@ -158,7 +160,6 @@ def _seeds(project_dir: Path, targets: list[str] | None) -> list[dict]:
 def _select(selectors: list[str], all_models: list, conn: Any, project_dir: Path) -> set[str]:
     if not selectors or "all" in selectors:
         return {m.full_name for m in all_models}
-    from havn.engine.selectors import select_models
 
     selection = select_models(selectors, all_models, conn=conn, project_dir=project_dir)
     for warning in selection.warnings:
@@ -182,8 +183,6 @@ def unknown_targets(step: Step, project_dir: Path, models: list) -> list[str]:
         found = {s.stem for s in _scripts(project_dir / step.action, targets)}
         return [t for t in targets if t.removesuffix(".py").removesuffix(".dpnb") not in found]
     if step.action == "transform":
-        from havn.engine.selectors import select_models, unknown_names
-
         # Only names are looked at here; what state: matches needs no answer.
         return unknown_names(select_models(targets, models, conn=None, project_dir=project_dir))
     return []
@@ -219,18 +218,18 @@ def _plan_phase(
     discovered: dict,
     *,
     ordered: bool,
-) -> _Phase:
+) -> Phase:
     """One DAG over the nodes ``kinds`` selects (``{"ingest": ["all"], ...}``)."""
-    from havn.engine.transform.orchestration import _hash_full_dag
+    from havn.engine.transform.orchestration import hash_full_dag
 
     prefix = f"{index}:"
-    nodes: dict[str, _Node] = {}
+    nodes: dict[str, PlanNode] = {}
     deps: dict[str, set[str]] = {}
 
     seed_ids: set[str] = set()
     for seed in _seeds(project_dir, kinds.get("seed")):
         nid = f"{prefix}seed:{seed['full_name']}"
-        nodes[nid] = _Node(nid, "seed", seed["full_name"], path=seed["path"])
+        nodes[nid] = PlanNode(nid, "seed", seed["full_name"], path=seed["path"])
         deps[nid] = set()
         seed_ids.add(nid)
 
@@ -238,7 +237,7 @@ def _plan_phase(
     landing_to_ingest: dict[str, str] = {}
     for script in _scripts(project_dir / "ingest", kinds.get("ingest")):
         nid = f"{prefix}ingest:{script.name}"
-        nodes[nid] = _Node(nid, "ingest", script.name, path=script)
+        nodes[nid] = PlanNode(nid, "ingest", script.name, path=script)
         # In a stream step a failed ingest script stops the ones after it,
         # as `havn stream` always did.
         deps[nid] = {ingest_ids[-1]} if (ordered and ingest_ids) else set()
@@ -256,7 +255,7 @@ def _plan_phase(
         all_models = discovered["models"]
         if all_models:
             chosen = _select(kinds["transform"], all_models, conn, project_dir)
-            models, model_map = _hash_full_dag(
+            models, model_map = hash_full_dag(
                 [m for m in all_models if m.full_name in chosen], all_models,
             )
 
@@ -265,7 +264,7 @@ def _plan_phase(
     seed_by_name = {nodes[n].name: n for n in seed_ids}
     for model in models:
         nid = f"{prefix}transform:{model.full_name}"
-        nodes[nid] = _Node(nid, "transform", model.full_name, model=model)
+        nodes[nid] = PlanNode(nid, "transform", model.full_name, model=model)
         wait: set[str] = set()
         for dep in model.depends_on:
             if dep in selected:
@@ -292,11 +291,11 @@ def _plan_phase(
     export_wait = transform_ids | set(ingest_ids) | seed_ids
     for script in _scripts(project_dir / "export", kinds.get("export")):
         nid = f"{prefix}export:{script.name}"
-        nodes[nid] = _Node(nid, "export", script.name, path=script)
+        nodes[nid] = PlanNode(nid, "export", script.name, path=script)
         deps[nid] = set(export_wait)
 
     targets = [t for ts in kinds.values() for t in ts]
-    return _Phase(
+    return Phase(
         index, action, targets, nodes, deps, models, model_map,
         # Scripts and seeds of one stream step take turns: two of them
         # replacing landing tables at once conflict in DuckDB.
@@ -304,7 +303,7 @@ def _plan_phase(
     )
 
 
-def _plan_run(spec: RunSpec, project_dir: Path, config: Any, conn: Any) -> list[_Phase]:
+def plan_run(spec: RunSpec, project_dir: Path, config: Any, conn: Any) -> list[Phase]:
     for step in spec.steps:
         if step.action not in STEP_ACTIONS:
             raise RunSpecError(

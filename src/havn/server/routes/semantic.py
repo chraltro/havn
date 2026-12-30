@@ -18,8 +18,8 @@ from havn.engine.semantic import (
 from havn.engine.sql_safety import ReadOnlyQueryError
 from havn.server.deps import (
     DbConnReadOnly,
-    _get_project_dir,
-    _require_permission,
+    get_project_dir,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server")
@@ -41,8 +41,8 @@ class MetricQueryRequest(BaseModel):
 @router.get("/api/semantic/metrics")
 def list_metrics_endpoint(request: Request) -> dict:
     """List all declared metrics plus any definition-load errors."""
-    _require_permission(request, "read")
-    metrics, errors = load_metrics(_get_project_dir())
+    require_permission(request, "read")
+    metrics, errors = load_metrics(get_project_dir())
     return {
         "metrics": [m.to_dict() for m in metrics.values()],
         "errors": errors,
@@ -52,7 +52,7 @@ def list_metrics_endpoint(request: Request) -> dict:
 @router.post("/api/semantic/compile")
 def compile_metric_endpoint(request: Request, req: MetricQueryRequest) -> dict:
     """Compile a metric query to SQL without executing it."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     sql = _compile_or_400(req)
     return {"metric": req.metric, "sql": sql}
 
@@ -60,7 +60,7 @@ def compile_metric_endpoint(request: Request, req: MetricQueryRequest) -> dict:
 @router.post("/api/semantic/query")
 def query_metric_endpoint(request: Request, req: MetricQueryRequest, conn: DbConnReadOnly) -> dict:
     """Compile and execute a metric query, honoring masking policies."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     sql = _compile_or_400(req)
 
     # The compiler only emits SELECTs, but the measure and filter expressions
@@ -96,7 +96,7 @@ def query_metric_endpoint(request: Request, req: MetricQueryRequest, conn: DbCon
 
 def _compile_or_400(req: MetricQueryRequest) -> str:
     try:
-        metric = get_metric(_get_project_dir(), req.metric)
+        metric = get_metric(get_project_dir(), req.metric)
         return compile_metric(
             metric,
             dimensions=req.dimensions,

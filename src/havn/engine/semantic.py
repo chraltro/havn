@@ -28,15 +28,15 @@ as defense in depth (the API and MCP surfaces do).
 from __future__ import annotations
 
 import re
-
-from havn.textio import read_project_text
-
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
+from havn.engine import differences
 from havn.engine.utils import quote_identifier, validate_identifier
+from havn.engine.wizard import house
+from havn.textio import read_project_text
 
 TIME_GRAINS = ("hour", "day", "week", "month", "quarter", "year")
 
@@ -108,8 +108,6 @@ def week_in(sql: str) -> int | None:
 
 def _follow_the_week(project_dir: Path, metrics: dict[str, MetricDef]) -> None:
     """Give each metric the day the workspace's week begins on, or the one its model has rows for."""
-    from havn.engine.wizard import house
-
     if not (starts := house.load(project_dir)["week_starts"]):
         return
     for metric in metrics.values():
@@ -123,9 +121,8 @@ def _find_apart(project_dir: Path, metrics: dict[str, MetricDef]) -> None:
     (:mod:`havn.engine.differences`)."""
     from sqlglot import exp
 
-    from havn.engine import differences
-    from havn.engine.wizard.parts import expression
-    from havn.engine.wizard.plan import sql_body
+    from havn.engine.wizard.plans.parts import expression
+    from havn.engine.wizard.plans.plan import sql_body
 
     held: dict[tuple, dict[str, list[MetricDef]]] = {}
     for m in metrics.values():
@@ -177,7 +174,7 @@ def _check_model(model: str) -> str:
     return model
 
 
-def _parse_metric(raw: dict, source_path: str) -> MetricDef:
+def parse_metric(raw: dict, source_path: str) -> MetricDef:
     if not isinstance(raw, dict):
         raise SemanticError(f"metric entry must be a mapping, got {type(raw).__name__}")
     name = str(raw.get("name", "")).strip()
@@ -256,7 +253,7 @@ def load_metrics(project_dir: Path) -> tuple[dict[str, MetricDef], list[str]]:
             continue
         for entry in raw.get("metrics", []) or []:
             try:
-                metric = _parse_metric(entry, source_path=rel)
+                metric = parse_metric(entry, source_path=rel)
             except SemanticError as e:
                 errors.append(f"{rel}: {e}")
                 continue
@@ -445,8 +442,6 @@ def compile_metric(
     table = f"({metric.from_sql}) AS x" if metric.from_sql else ".".join(q(part) for part in metric.model.split("."))
     where_sql = "WHERE " + "\n  AND ".join(where_parts) if where_parts else ""
     if metric.apart:
-        from havn.engine import differences
-
         select_parts[-1], table = differences.source(metric.measure, metric.apart, table, where_sql, metric.time_dimension, dimensions, q)
         select_parts[-1] += f" AS {q(metric.name)}"
         where_sql = ""

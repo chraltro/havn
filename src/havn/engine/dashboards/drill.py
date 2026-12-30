@@ -11,9 +11,12 @@ import re
 from typing import Any
 
 import duckdb
+import sqlglot
+from sqlglot import exp
 
 from havn.engine.dashboards import placed
-from havn.engine.dashboards.queries import _IDENT_RE, _PARAM_RE, _quote_column, build_widget_sql
+from havn.engine.dashboards.queries import IDENT_RE, PARAM_RE, build_widget_sql, quote_column
+from havn.engine.dashboards.widget import config_of
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query
 
 GRAINS = ("year", "quarter", "month", "week", "day")
@@ -29,7 +32,7 @@ class NoDrill(ValueError):
 
 def steps_of(widget: dict) -> list[dict]:
     """The steps a widget's maker chose, without what is not one."""
-    chosen = ((widget.get("config") or {}).get("drill_down") or {}).get("by")
+    chosen = (config_of(widget).get("drill_down") or {}).get("by")
     out = []
     for step in chosen if isinstance(chosen, list) else []:
         if not isinstance(step, dict):
@@ -38,17 +41,14 @@ def steps_of(widget: dict) -> list[dict]:
             out.append({"rows": True})
             break
         column = step.get("column")
-        if isinstance(column, str) and _IDENT_RE.match(column):
+        if isinstance(column, str) and IDENT_RE.match(column):
             out.append({"column": column, **({"grain": step["grain"]} if step.get("grain") in GRAINS else {})})
     return out[:MAX_STEPS]
 
 
 def _select(sql: str):
     """The query as one plain SELECT over something, or :class:`NoDrill`."""
-    import sqlglot
-    from sqlglot import exp
-
-    held = _PARAM_RE.sub(lambda m: f"${_HELD}{m.group(1)}", placed.marked(sql).strip().rstrip(";"))
+    held = PARAM_RE.sub(lambda m: f"${_HELD}{m.group(1)}", placed.marked(sql).strip().rstrip(";"))
     try:
         tree = sqlglot.parse_one(held, read="duckdb")
     except sqlglot.errors.SqlglotError:
@@ -66,14 +66,12 @@ def _text(tree) -> str:
 
 
 def _is_measure(expression) -> bool:
-    from sqlglot import exp
-
     return expression.find(exp.AggFunc, exp.Window) is not None
 
 
 def _step(step: dict) -> tuple[str, str]:
     """``(expression, name in the result)``. The widget editor names a date shown per month ``<column>_month``."""
-    column, grain = _quote_column(step["column"]), step.get("grain")
+    column, grain = quote_column(step["column"]), step.get("grain")
     name = step["column"].rpartition(".")[2]
     return (f"DATE_TRUNC('{grain}', {column})", f"{name}_{grain}") if grain else (column, name)
 
@@ -84,8 +82,6 @@ def drilled(widget: dict, path: list[dict]) -> tuple[dict, dict, dict]:
     The widget has the SQL of that step with a ``${name}`` for each pressed value, and ``values`` fills them in.
     ``about`` says which column gave way to which.
     """
-    from sqlglot import exp
-
     steps = steps_of(widget)
     if not path or len(path) > len(steps):
         raise NoDrill("Nothing comes after this")
@@ -142,8 +138,6 @@ def _with(widget: dict, tree) -> dict:
 
 def choices(conn: duckdb.DuckDBPyConnection, sql: str, identity: QueryIdentity, parameters: dict | None = None) -> list[dict]:
     """The columns a chart with this query can be opened by: ``[{column, type, timed}]``, as ``identity`` may read them."""
-    from sqlglot import exp
-
     tree = _select(sql)
     if not any(not _is_measure(e) for e in tree.expressions):
         raise NoDrill("This query is not divided by anything")
@@ -152,7 +146,7 @@ def choices(conn: duckdb.DuckDBPyConnection, sql: str, identity: QueryIdentity, 
     for table in tables:
         source = table.this
         name = source.alias_or_name
-        if not name or not _IDENT_RE.match(name):
+        if not name or not IDENT_RE.match(name):
             continue
         one = tree.copy()
         for part in ("group", "having", "qualify", "order", "limit", "offset"):
@@ -170,6 +164,6 @@ def choices(conn: duckdb.DuckDBPyConnection, sql: str, identity: QueryIdentity, 
     out = []
     for name, column, kind in found:
         full = column if column.lower() in once else f"{name}.{column}"
-        if _IDENT_RE.match(full):
+        if IDENT_RE.match(full):
             out.append({"column": full, "type": kind, "timed": bool(_TEMPORAL.match(kind))})
     return out

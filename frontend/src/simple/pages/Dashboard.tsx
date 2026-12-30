@@ -48,7 +48,7 @@ import Link from "../parts/Link";
 import Logo from "../parts/Logo";
 import LoadState from "../parts/LoadState";
 import More from "../parts/More";
-import ShowSomebody from "../parts/ShowSomebody";
+import { brought } from "../brought";
 import MarkSheet, { type MarkAt } from "../parts/MarkSheet";
 import Moved from "../parts/Moved";
 import OneName from "../parts/OneName";
@@ -136,6 +136,7 @@ function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string
 }
 
 export default function Dashboard({ id }: { id: string }) {
+  const { ShowSomebody } = brought();
   const { locale, t, why } = useCopy();
   const engineer = useEngineerLink();
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -582,7 +583,7 @@ export default function Dashboard({ id }: { id: string }) {
         )}
         <div className="sv-dash-tools">
           {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={pick} />}
-          {data.can.share && !empty && !edit && (
+          {ShowSomebody && data.can.share && !empty && !edit && (
             <ShowSomebody as="link" kind="dashboard" about={id} title={data.title} say={setNote} />
           )}
           {more}

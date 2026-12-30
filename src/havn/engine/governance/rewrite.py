@@ -41,19 +41,17 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
-from havn.engine.masking_rewriter import MaskedColumnAccessError
+from havn.engine.masking import apply_masking
+from havn.engine.masking_rewriter import MaskedColumnAccessError, rewrite_query_with_masking
+from havn.engine.row_policies import render_filter
 from havn.engine.sign_in_tables import SignInTableError, without_secrets
+from havn.engine.sql_analysis import fetch_column_catalog
+from havn.engine.sql_safety import duckdb_tokens, parse_tree, strip_sql_comments_and_strings
 from havn.engine.utils import quote_text
 
-from .catalog import (
-    INTERNAL_SCHEMA,
-    CatalogInfo,
-    Key,
-    ViewerPolicies,
-    called_functions,
-    get_snapshot,
-    is_cte_reference,
-)
+from .catalog import INTERNAL_SCHEMA, ViewerPolicies, get_snapshot
+from .lineage import load_model_lineage, trace_columns, with_inlined
+from .relations import CatalogInfo, Key, called_functions, is_cte_reference
 from .source import read_through, shorten_columns, write_targets
 from .trace import function_name, spell_out
 from .viewer import Viewer, viewer_from_user
@@ -118,9 +116,6 @@ _EXPLAIN_RE = re.compile(
 
 def made_from(sql: str, columns: list[str], masks, conn) -> dict[str, str]:
     """``{result column: method}`` of the ``columns`` of ``sql`` that are made from a column in ``masks``."""
-    from .lineage import load_model_lineage, trace_columns, with_inlined
-    from havn.engine.sql_analysis import fetch_column_catalog
-
     by_column = {(f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower()): p["method"] for p in masks}
     by_name = {column: method for (_, column), method in by_column.items()}
     try:
@@ -166,7 +161,6 @@ class GovernedQuery:
         """Mask result rows by column name for policies the rewrite did not handle."""
         if not self.masks or not rows:
             return rows
-        from havn.engine.masking import apply_masking
 
         return apply_masking(
             columns, rows, self.viewer.role, conn,
@@ -213,8 +207,6 @@ def split_explain(sql: str) -> tuple[str, str]:
 
 
 def _mentions(sql: str, names: set[str]) -> bool:
-    from havn.engine.sql_safety import strip_sql_comments_and_strings
-
     cleaned = strip_sql_comments_and_strings(sql)
     for ident in re.findall(r'"([^"]*)"|([A-Za-z_][A-Za-z0-9_$]*)', cleaned):
         word = (ident[0] or ident[1]).lower()
@@ -228,7 +220,7 @@ def _mentions(sql: str, names: set[str]) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _check_references(
+def check_references(
     tree: exp.Expression,
     vp: ViewerPolicies,
     catalog: CatalogInfo,
@@ -317,8 +309,6 @@ def _reaches(tree: exp.Expression, vp: ViewerPolicies, catalog: CatalogInfo, gov
 
 
 def _filter_condition(policies: list[dict], viewer: Viewer) -> exp.Expression:
-    from havn.engine.row_policies import render_filter
-
     parts: list[exp.Expression] = []
     for p in policies:
         if p.get("deny"):
@@ -434,8 +424,6 @@ def spell_out_listings(body: str) -> str:
     word as the database reads it, so that a text or a name with such words in it is left alone
     and a comment between them changes nothing.
     """
-    from havn.engine.sql_safety import duckdb_tokens
-
     try:
         tokens = duckdb_tokens(body)
     except Exception:
@@ -674,8 +662,6 @@ def allowed_scans(tree: exp.Expression, catalog: CatalogInfo, skip: frozenset[st
 
 def _tables_seen(sql: str) -> Counter | None:
     """``(catalog, schema, name)`` of every table reference DuckDB's parser finds in ``sql``, or None."""
-    from havn.engine.sql_safety import parse_tree
-
     tree = parse_tree(sql)
     if tree is None:
         return None
@@ -814,7 +800,7 @@ def govern_query(
         tree = spell_out(tree)  # so that the checks below know name.trim() for a use of the column
     catalog.canonicalize(tree, skip=registered)
     targets = write_targets(tree)
-    _check_references(tree, vp, catalog, targets)
+    check_references(tree, vp, catalog, targets)
     _restrict_dml_target(tree, vp, catalog)
 
     canonical = tree.sql(dialect="duckdb")
@@ -832,8 +818,6 @@ def govern_query(
         reach |= set(catalog.macro_closure(name))
     masks = [p for p in vp.masks if (p["schema_name"].lower(), p["table_name"].lower()) in reach]
     if masks:
-        from havn.engine.masking_rewriter import rewrite_query_with_masking
-
         masked_sql, _, _ = rewrite_query_with_masking(canonical, v.role, conn, policies=masks)
 
     final_tree = sqlglot.parse_one(masked_sql, read="duckdb")

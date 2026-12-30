@@ -13,16 +13,27 @@ first rows, and what it printed.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import logging
+import os
 import re
+import secrets
 import shutil
+import subprocess
 import tempfile
 import threading
+import time
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+
+import duckdb
+
+from havn.connectors.spreadsheet_reader import read_sheets
+from havn.engine.secrets import mask_output
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.exports")
 
@@ -84,7 +95,6 @@ def script_path(project_dir: Path, name: str) -> Path:
 
 def save_script(conn, project_dir: Path, name: str, source: str, *, user: str, detail: str | None = None) -> Path:
     """Write ``export/<name>.py`` and record who did. The file is put in place whole, never half written."""
-    import os
 
     from havn.engine.audit import log_audit
 
@@ -100,7 +110,6 @@ def save_script(conn, project_dir: Path, name: str, source: str, *, user: str, d
 
 def remove(conn, project_dir: Path, name: str, *, user: str) -> None:
     """Remove the script and the files its runs made."""
-    import shutil
 
     from havn.engine.audit import log_audit
 
@@ -121,9 +130,7 @@ def preview(conn, path: Path, source: str | None = None, *, run_as=None, project
     fails still returns the files it had written by then.
     """
     from havn.engine.governance.python_host import GovernedPythonError, run_governed_script
-    from havn.textio import read_project_text
     from havn.engine.runner import apart_viewer, governed_viewer
-    from havn.engine.secrets import mask_output
 
     source = read_project_text(path) if source is None else source
     check_script(source)
@@ -171,9 +178,6 @@ def _kept_dir(project_dir: Path) -> Path:
 
 def _keep(project_dir: Path, scratch: Path, found: list[Path], files: list[dict], owner: str) -> None:
     """Copy the files that are looked at out of the scratch folder, for the person who made the preview."""
-    import secrets
-    import time
-
     root = _kept_dir(project_dir)
     if root.is_dir():
         for old in root.iterdir():
@@ -196,8 +200,6 @@ def _keep(project_dir: Path, scratch: Path, found: list[Path], files: list[dict]
 
 def _pdf_pages(pdf: Path) -> list[str]:
     """Pictures of the first pages, where the machine can draw them. A phone shows a picture; many show no PDF in a page."""
-    import subprocess
-
     tool = shutil.which("pdftoppm")
     if not tool:
         return []
@@ -214,8 +216,6 @@ _DRAWING = threading.Lock()
 
 def pdf_pages(project_dir: Path, pdf: Path) -> list[Path]:
     """Pictures of the first pages of a PDF in the project, drawn once per version of the file. Empty where none can be drawn."""
-    import hashlib
-
     if pdf.suffix.lower() != ".pdf" or pdf.stat().st_size > MAX_VIEW_BYTES:
         return []
     stat = pdf.stat()
@@ -261,8 +261,6 @@ def describe(path: Path, name: str | None = None) -> dict:
 
 
 def _table(path: Path) -> dict:
-    from havn.connectors.spreadsheet_reader import read_sheets
-
     sheets = read_sheets(path)
     first = sheets[0]
     above, rows = _over(first)
@@ -368,7 +366,7 @@ def last_runs(conn, names: list[str]) -> dict[str, dict]:
             "SELECT target, status, started_at, duration_ms, error FROM _havn.run_log "
             "WHERE run_type = 'export' QUALIFY row_number() OVER (PARTITION BY target ORDER BY started_at DESC) = 1"
         ).fetchall()
-    except Exception:  # noqa: BLE001 - a project that has not run anything has no log
+    except duckdb.Error:  # noqa: BLE001 - a project that has not run anything has no log
         return {}
     wanted = set(names)
     return {r[0]: {"status": r[1], "at": _moment(r[2]), "duration_ms": r[3], "error": r[4]} for r in rows if r[0] in wanted}
@@ -383,8 +381,6 @@ def _moment(value) -> str:
 
 def list_exports(project_dir: Path, conn=None) -> list[dict]:
     """Every script in ``export/``, whoever made it and wherever."""
-    from havn.textio import read_project_text
-
     folder = Path(project_dir) / "export"
     scripts = sorted(p for p in folder.glob("*.py") if not p.name.startswith("_")) if folder.is_dir() else []
     runs = last_runs(conn, [p.name for p in scripts])

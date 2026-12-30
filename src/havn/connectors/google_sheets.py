@@ -6,6 +6,7 @@ import logging
 import re
 import zipfile
 from typing import Any
+from urllib.parse import quote
 
 from havn.engine.connector import (
     BaseConnector,
@@ -46,7 +47,6 @@ def sheet_in(table: str) -> str:
 
 def _sheets(spreadsheet_id: str) -> list[str]:
     """The names of the sheets, or none when Google does not give the whole file away."""
-    from urllib.parse import quote
     from urllib.request import urlopen
 
     from havn.connectors.spreadsheet_reader import MAX_BYTES, SheetError, sheet_names
@@ -76,7 +76,6 @@ class GoogleSheetsConnector(BaseConnector):
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
-        from urllib.parse import quote
         from urllib.request import urlopen
 
         spreadsheet_id, by, sheet = _address(config)

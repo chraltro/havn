@@ -34,6 +34,8 @@ from typing import Any
 
 import yaml
 
+from havn.engine.ai.providers import ProviderError
+from havn.engine.semantic import load_metrics
 from havn.textio import read_project_text
 
 SPEC_KEYS = ("metrics", "dimensions", "grain", "filters", "start", "end", "order_by", "limit")
@@ -175,8 +177,6 @@ def compare(case: EvalCase, kind: str, spec: dict | None) -> list[str]:
 def run_eval(cases: list[EvalCase], ctx) -> dict:
     """Plan every case with ``ctx`` and score it. Returns a report dict."""
     from havn.engine.ai.ask import AskTurn, plan, prepare_catalog
-    from havn.engine.ai.providers import ProviderError
-    from havn.engine.semantic import load_metrics
 
     started = time.perf_counter()
     metrics, load_errors = load_metrics(ctx.project_dir)

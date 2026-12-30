@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import copy
 import functools
+import hashlib
+import importlib.util
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -17,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from havn.engine.wizard.copy import pick
 
 #: The shared accounting shape: every provider's pack builds these views with
 #: exactly these columns and DuckDB types.
@@ -115,8 +119,6 @@ class SourceDef:
 
     def missing_package(self) -> str | None:
         """The package to install before this source works, or None."""
-        import importlib.util
-
         if not self.requires:
             return None
         try:
@@ -271,8 +273,6 @@ def same_content(a: str, b: str) -> bool:
 
 def may_replace(entry: dict, on_disk: str) -> bool:
     """Whether a pack file may take the place of ``on_disk``: an earlier version of havn wrote it, unedited."""
-    import hashlib
-
     text = on_disk.replace("\r\n", "\n").replace("\r", "\n")
     return hashlib.sha256(text.encode("utf-8")).hexdigest() in (entry.get("replaces") or [])
 
@@ -314,8 +314,6 @@ def clear_cache() -> None:
 
 def describe_for_router(pbs: list[Playbook], locale: str) -> list[dict[str, Any]]:
     """What ``route_question`` sees of each playbook: id, title, example phrasings."""
-    from havn.engine.wizard.copy import pick
-
     out = []
     for pb in pbs:
         examples = pb.examples.get(locale) or pb.examples.get("en") or []

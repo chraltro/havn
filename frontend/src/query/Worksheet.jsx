@@ -18,7 +18,7 @@ import { HistoryMenu } from "./HistoryMenu";
 import { SavedMenu } from "./SavedMenu";
 import { ResultsTable } from "./ResultsTable";
 import Elapsed from "../Elapsed";
-import { formatElapsed } from "./format";
+import { duration } from "../units";
 
 export const EDITOR_MIN_HEIGHT = 80;
 const STOPPED = 409; // the server's answer about a query somebody stopped
@@ -242,7 +242,7 @@ export default forwardRef(function Worksheet({
           // The rows of the query before belong to another text than the one in the box.
           sheet.results = null;
           sheet.error = null;
-          sheet.stopped = `${said} after ${formatElapsed(elapsed)}.`;
+          sheet.stopped = `${said} after ${duration(elapsed)}.`;
           addOutput("info", sheet.stopped);
           addToHistory({ ...ran, status: "stopped", duration_ms: elapsed, error: said });
         } else {

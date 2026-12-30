@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _say_where_it_builds, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, say_where_it_builds, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import said, took
 
@@ -40,7 +40,7 @@ def _find_job_or_exit(project_dir: Path, name: str):
                 f"(orchestration/{escape(file.name)}: {escape(reason)})[/red]"
             )
             raise typer.Exit(1)
-    if name in _load_config(project_dir).streams:
+    if name in load_config(project_dir).streams:
         console.print(f"[red]'{escape(name)}' is a stream in project.yml, not a job.[/red] Run it with `havn stream {escape(name)}`.")
         raise typer.Exit(1)
     console.print(f"[red]Job '{escape(name)}' not found.[/red]")
@@ -70,11 +70,11 @@ def list_command(
 
 
 def _show_jobs(project_dir: Path | None) -> None:
-    from havn.cli.pipeline import _next_text, _starts
+    from havn.cli.pipeline import next_text, what_starts_itself
     from havn.engine.orchestration import discover_jobs
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir)
     problems: list = []
     jobs = discover_jobs(project_dir, problems)
     for file, reason in problems:
@@ -85,7 +85,7 @@ def _show_jobs(project_dir: Path | None) -> None:
         console.print("[dim]No orchestration jobs found. Create YAML files in orchestration/[/dim]")
         return
 
-    found = _starts(project_dir, config)
+    found = what_starts_itself(project_dir, config)
     planned = {(e["kind"], e["name"]): e for e in found["starts"]}
     table = Table(title="Jobs and streams")
     wide = console.room >= 110
@@ -100,7 +100,7 @@ def _show_jobs(project_dir: Path | None) -> None:
         table.add_row(
             name, kind, ", ".join(entry["when"]) if entry else "-",
             "[green]on[/green]" if enabled else "[dim]off[/dim]", f"[{color}]{status}[/{color}]",
-            f"{_next_text(entry)} {entry['timezone'] or ''}".strip() if entry and entry["next_run"] else "-",
+            f"{next_text(entry)} {entry['timezone'] or ''}".strip() if entry and entry["next_run"] else "-",
             *((what,) if wide else ()),
         )
 
@@ -127,14 +127,14 @@ def preview(
     from havn.engine.orchestration import preview_plan
     from havn.engine.transform.discovery import build_dag, discover_all_models
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir)
     job = _find_job_or_exit(project_dir, name)
 
     models = discover_all_models(project_dir, config)
     dag = build_dag(models)
     conn = None
-    if _warehouse_exists(config, project_dir):
+    if warehouse_exists(config, project_dir):
         conn = open_warehouse(config, project_dir)
         ensure_meta_table(conn)
     try:
@@ -180,21 +180,16 @@ def run(
     in which case unchanged ones are skipped (--force rebuilds them anyway).
     """
     from havn.engine.database import ensure_meta_table, open_warehouse
-    from havn.engine.orchestration import (
-        ensure_job_runs_table,
-        execute_job,
-        resolve_execution_plan,
-    )
+    from havn.engine.orchestration import execute_job, resolve_execution_plan
     from havn.engine.transform.discovery import build_dag, discover_all_models
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     job = _find_job_or_exit(project_dir, name)
-    _say_where_it_builds(config)
+    say_where_it_builds(config)
 
     conn = open_warehouse(config, project_dir)
     ensure_meta_table(conn)
-    ensure_job_runs_table(conn)
     try:
         models = discover_all_models(project_dir, config)
         dag = build_dag(models)
@@ -232,17 +227,15 @@ def history(
 ) -> None:
     """Show recent job runs."""
     from havn.engine.database import ensure_meta_table, open_warehouse
-    from havn.engine.orchestration import ensure_job_runs_table
     from havn.engine.run_origin import origins
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir)
-    if not _warehouse_exists(config, project_dir):
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir)
+    if not warehouse_exists(config, project_dir):
         console.print("[dim]No database found[/dim]")
         return
     conn = open_warehouse(config, project_dir)
     ensure_meta_table(conn)
-    ensure_job_runs_table(conn)
     try:
         query = (
             "SELECT job_name, status, steps_completed, steps_total, duration_ms, "
@@ -310,7 +303,7 @@ def disable(
 def _toggle_enabled(name: str, enabled: bool, project_dir: Path | None) -> None:
     from havn import yamlio
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     job = _find_job_or_exit(project_dir, name)
     # Edited in place: the job file's comments and formatting survive.
     try:

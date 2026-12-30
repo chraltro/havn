@@ -4,7 +4,6 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -15,10 +14,10 @@ def conn(tmp_path):
     """Provide a fresh DuckDB connection with audit tables."""
     db_path = tmp_path / "test.duckdb"
     c = duckdb.connect(str(db_path))
-    from havn.engine.audit import _ensure_sequence, ensure_audit_table
+    from havn.engine.database import ensure_meta_table
 
-    _ensure_sequence(c)
-    ensure_audit_table(c)
+    ensure_meta_table(c)
+    ensure_meta_table(c)
     yield c
     c.close()
 
@@ -129,7 +128,8 @@ class TestNewActionTypes:
     @pytest.mark.parametrize("action", NEW_ACTIONS)
     def test_log_new_action(self, conn, action):
         """Each new action type should be loggable without warnings."""
-        from havn.engine.audit import VALID_ACTIONS, log_audit
+        from havn.engine.audit import log_audit
+        from havn.together.log import VALID_ACTIONS
 
         assert action in VALID_ACTIONS
 
@@ -151,7 +151,8 @@ class TestNewActionTypes:
 
     def test_query_by_new_action(self, conn):
         """The query_audit_log function works with new action types."""
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(conn, user="alice", action="auth_failed", resource="login")
         log_audit(conn, user="bob", action="permission_denied", resource="/api/users")
@@ -461,7 +462,8 @@ class TestSnapshotRestoreAudit:
 
     def test_snapshot_restore_action_loggable(self, conn):
         """The snapshot_restore action can be logged and queried."""
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(
             conn,
@@ -487,7 +489,8 @@ class TestConnectorAudit:
 
     def test_connector_setup_action_loggable(self, conn):
         """The connector_setup action can be logged and queried."""
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(
             conn,
@@ -503,7 +506,8 @@ class TestConnectorAudit:
 
     def test_connector_sync_action_loggable(self, conn):
         """The connector_sync action can be logged and queried."""
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(
             conn,

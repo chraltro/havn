@@ -10,7 +10,8 @@ import pytest
 
 from havn.engine import meeting_store as store
 from havn.engine.dashboards import store as dashboards
-from havn.engine.wizard import meeting, meeting_text, periods, report_layout, report_tiles
+from havn.engine.wizard.meetings import meeting, meeting_text, report_layout, report_tiles
+from havn.engine.wizard.numbers import periods
 from tests.test_simple_api import SLUG, h, world  # noqa: F401 - fixture
 from tests.test_simple_reports import c, make, prepare, read, share, team  # noqa: F401 - fixtures
 from tests.test_wizard_meeting import METRICS, answer, one, shop  # noqa: F401 - fixture
@@ -151,9 +152,9 @@ def test_every_time_it_was_prepared_can_be_read_again(c, team):  # noqa: F811
     c.post(f"{url}/reopen", headers=ed)
     assert read(c, ed, rid)["sections"][0]["title"] == "Renamed"
     c.delete(url, headers=ed)
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    assert store.list_versions(_get_shared_conn().cursor(), rid) == []
+    assert store.list_versions(get_shared_conn().cursor(), rid) == []
 
 
 def test_whose_name_stands_on_it(c, team):  # noqa: F811
@@ -167,10 +168,10 @@ def test_whose_name_stands_on_it(c, team):  # noqa: F811
 
 
 def test_a_draft_is_by_whoever_made_it_and_not_by_whoever_reads_it(c, team):  # noqa: F811
-    from havn.engine.auth import update_user
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
+    from havn.together.auth import update_user
 
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     update_user(cur, "ed", display_name="Edel Dahl")
     try:
         rid = make(c, h(team, "ed"))
@@ -282,7 +283,7 @@ def test_a_deviation_is_not_held_against_the_budget_once_more(shop, apart):  # n
                                "budget_label": "Budget", "deviates": True}
     # The page of the answer has the same amounts, and neither holds one month's deviation against another's.
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     metrics, saved = load_metrics(project)[0], answers.load_answer(project, "gap")
     user = {"username": "a", "role": "admin"}
@@ -314,9 +315,9 @@ def test_what_was_prepared_before_versions_were_kept_is_the_first(shop):  # noqa
 @pytest.fixture
 def board(c, team):  # noqa: F811
     """A dashboard with a chart of its own, an answer with a name of its own, and the same answer again."""
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     place = {"w": 6, "h": 5}
     sql = "SELECT date_trunc('month', invoice_date) AS month, sum(amount_ex_vat) AS revenue FROM bronze.acc_invoice GROUP BY 1 ORDER BY 1"
     named = "SELECT customer_name, count(*) AS n FROM bronze.acc_customer GROUP BY 1 ORDER BY 1"

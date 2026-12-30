@@ -12,7 +12,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _say_where_it_builds, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, say_where_it_builds, warehouse_exists
 from havn.cli.through_server import in_server, through_server
 from havn.clock import said, took
 from havn.console import plain
@@ -35,8 +35,8 @@ def run(
     from havn.engine.database import open_warehouse
     from havn.engine.runner import run_script
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     script_path = project_dir / script
 
     if not script_path.exists():
@@ -73,7 +73,7 @@ def run(
         script_type = "export"
     else:
         script_type = "script"
-    _say_where_it_builds(config)
+    say_where_it_builds(config)
     console.print(f"[bold]Running {script_type}:[/bold]")
 
     conn = open_warehouse(config, project_dir)
@@ -119,8 +119,8 @@ def ingest(
     from havn.engine.database import open_warehouse
     from havn.engine.runner import run_scripts_in_dir
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     ingest_dir = project_dir / "ingest"
 
     if not ingest_dir.exists():
@@ -128,7 +128,7 @@ def ingest(
         raise typer.Exit(1)
 
     _require_scripts(ingest_dir, "ingest", targets)
-    _say_where_it_builds(config)
+    say_where_it_builds(config)
     console.print("[bold]Ingest:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:
@@ -154,8 +154,8 @@ def export(
     from havn.engine.database import open_warehouse
     from havn.engine.runner import run_scripts_in_dir
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     export_dir = project_dir / "export"
 
     if not export_dir.exists():
@@ -163,7 +163,7 @@ def export(
         raise typer.Exit(1)
 
     _require_scripts(export_dir, "export", targets)
-    _say_where_it_builds(config)
+    say_where_it_builds(config)
     console.print("[bold]Export:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:
@@ -193,8 +193,8 @@ def seed(
     from havn.engine.database import open_warehouse
     from havn.engine.seeds import run_seeds
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     seeds_dir = project_dir / "seeds"
 
     if not seeds_dir.exists():
@@ -203,7 +203,7 @@ def seed(
         return
 
     env_label = f" [dim](env={config.active_environment})[/dim]" if config.active_environment else ""
-    _say_where_it_builds(config)
+    say_where_it_builds(config)
     console.print(f"[bold]Loading seeds{env_label}:[/bold]")
 
     conn = open_warehouse(config, project_dir)
@@ -304,8 +304,8 @@ def ls(
     from havn.engine.selectors import select_models
     from havn.engine.transform import discover_all_models
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     selectors = list(targets or []) + list(select or [])
     exclusions = list(exclude or [])
@@ -317,7 +317,7 @@ def ls(
     # make `havn ls` fail in a project that has never been built.
     conn = None
     if any("state:" in s for s in selectors + exclusions):
-        if _warehouse_exists(config, project_dir):
+        if warehouse_exists(config, project_dir):
             conn = open_warehouse(config, project_dir)
         else:
             # Nothing has ever been built, so every model is modified. That is
@@ -476,18 +476,18 @@ def transform(
             "Use havn check to check first.[/yellow]"
         )
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     transform_dir = project_dir / "transform"
 
     if in_server() and not shared and not env:
         # Others read the tables of a server with sign-in, and this branch is not reviewed.
         from havn.engine.branches import on_its_own
-        from havn.server.deps import _get_auth_enabled
+        from havn.server.deps import get_auth_enabled
 
-        if _get_auth_enabled():
+        if get_auth_enabled():
             config = on_its_own(config, unless_said=True)
-    _say_where_it_builds(config)
+    say_where_it_builds(config)
 
     from havn.engine.defer import DeferError, resolve_defer
 
@@ -551,6 +551,8 @@ def transform(
         try:
             from havn.engine.sentinel import (
                 SentinelConfig as _SC,
+            )
+            from havn.engine.sentinel import (
                 get_source_names_from_models,
                 run_sentinel_check,
             )
@@ -712,8 +714,8 @@ def stream(
     """Run a full stream: ingest -> transform -> export as defined in project.yml."""
     from havn.engine.stream_runner import run_stream
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     if name not in config.streams:
         console.print(f"[red]Stream '{name}' not found in project.yml[/red]")
@@ -722,7 +724,7 @@ def stream(
         raise typer.Exit(1)
 
     stream_config = config.streams[name]
-    _say_where_it_builds(config)
+    say_where_it_builds(config)
     console.print(f"[bold]Stream: {name}[/bold]")
     if stream_config.description:
         console.print(f"  {stream_config.description}")
@@ -806,11 +808,10 @@ def lint(
     settings apply to both.
     """
     from havn.config import load_project
-    from havn.lint.linter import LintRefused
+    from havn.lint.linter import LintRefused, print_violations
     from havn.lint.linter import lint as run_lint
-    from havn.lint.linter import print_violations
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
     transform_dir = project_dir / "transform"
 
@@ -862,7 +863,7 @@ def watch(
     """
     from havn.engine.scheduler import FileWatcher
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     console.print("[bold]Watching for changes...[/bold] (Ctrl+C to stop)")
     console.print("  transform/  -> auto-rebuild SQL models")
     if route:
@@ -899,7 +900,7 @@ def schedule(
     With --history, one row for each time something was due, with how late
     it started and how it ended.
     """
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     if action not in (None, "start"):
         console.print(f"[red]Unknown word '{escape(action)}'.[/red] Use `havn schedule` to look, or `havn schedule start`.")
         raise typer.Exit(2)
@@ -921,13 +922,12 @@ def schedule(
         _print_schedule(project_dir=project_dir, env=env)
 
 
-def _starts(project_dir: Path, config) -> dict:
+def what_starts_itself(project_dir: Path, config) -> dict:
     """What starts by itself, from the server when it is the one running this command."""
-    from havn.cli.through_server import in_server
     from havn.engine.database import open_warehouse
     from havn.engine.starts import everything_that_starts
 
-    conn = open_warehouse(config, project_dir, read_only=True) if _warehouse_exists(config, project_dir) else None
+    conn = open_warehouse(config, project_dir, read_only=True) if warehouse_exists(config, project_dir) else None
     try:
         if in_server():
             from havn.server.routes.pipeline import all_starts
@@ -939,7 +939,7 @@ def _starts(project_dir: Path, config) -> dict:
             conn.close()
 
 
-def _next_text(entry: dict) -> str:
+def next_text(entry: dict) -> str:
     """When something is next due, on the clock of its schedule."""
     import datetime as _dt
 
@@ -970,16 +970,16 @@ def _started_by_a_service() -> bool:
 def _scheduler_or_server_runs(project_dir: Path, env: str | None) -> bool:
     from havn.cli.through_server import served_by
 
-    return served_by(project_dir, env) is not None or bool(_starts(project_dir, _load_config(project_dir, env))["scheduler_runs"])
+    return served_by(project_dir, env) is not None or bool(what_starts_itself(project_dir, load_config(project_dir, env))["scheduler_runs"])
 
 
 def _print_schedule(*, project_dir: Path, env: str | None) -> None:
     """`havn schedule`: what starts by itself, and nothing started."""
     from havn.engine.scheduler import collect_schedules
 
-    config = _load_config(project_dir, env)
+    config = load_config(project_dir, env)
     _, errors, _ = collect_schedules(project_dir, config)
-    found = _starts(project_dir, config)
+    found = what_starts_itself(project_dir, config)
     entries = found["starts"]
     if entries:
         zones = {e["timezone"] for e in entries if e["timezone"]}
@@ -990,7 +990,8 @@ def _print_schedule(*, project_dir: Path, env: str | None) -> None:
             table.add_column(heading, style="bold" if heading == "Name" else "")
         for e in entries:
             last = str(e["last_run"] or "")[5:16].replace("T", " ")
-            table.add_row(e["name"], e["kind"], ", ".join(e["when"]), *(() if one_zone else (e["timezone"] or "-",)), _next_text(e),
+            table.add_row(e["name"], e["kind"], ", ".join(e["when"]), *(() if one_zone else (e["timezone"] or "-",)),
+                          next_text(e),
                           *(((e["overlap"] or "-") + (", catchup" if e["catchup"] else ""),) if rules else ()), f"{last} {e['last_status'] or ''}".strip() or "-")
         console.print(table)
         for e in entries:
@@ -1020,7 +1021,7 @@ def _start_scheduler(project_dir: Path, env: str | None) -> None:
     from havn.engine import heartbeat
     from havn.engine.scheduler import SchedulerConfigError, SchedulerThread, collect_schedules, report_schedules
 
-    config = _load_config(project_dir, env)
+    config = load_config(project_dir, env)
     if served_by(project_dir, env) is not None:
         console.print("[red]havn serve has this project open, and only one process can write to the warehouse.[/red]")
         console.print("Its own scheduler starts with `havn serve --schedule`. `havn schedule` shows whether one is running.")
@@ -1033,7 +1034,7 @@ def _start_scheduler(project_dir: Path, env: str | None) -> None:
         for e in errors:
             console.print(f"  [red]-[/red] {escape(e)}")
         raise typer.Exit(1)
-    if not specs and _warehouse_exists(config, project_dir):
+    if not specs and warehouse_exists(config, project_dir):
         from havn.engine.database import open_warehouse
 
         conn = open_warehouse(config, project_dir, read_only=True)
@@ -1053,14 +1054,14 @@ def _start_scheduler(project_dir: Path, env: str | None) -> None:
     )
     # Re-read on every tick with the same environment, as `havn stream
     # --env` resolves it.
-    scheduler = SchedulerThread(project_dir, config_loader=lambda: _load_config(project_dir, env))
+    scheduler = SchedulerThread(project_dir, config_loader=lambda: load_config(project_dir, env))
     try:
         scheduler.start()
     except SchedulerConfigError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
 
-    heartbeat.start(lambda: _load_config(project_dir, env),
+    heartbeat.start(lambda: load_config(project_dir, env),
                     lambda: None if scheduler.is_alive() else "the scheduler has stopped")
     try:
         scheduler.join()
@@ -1088,8 +1089,8 @@ def _print_schedule_history(*, project_dir: Path, env: str | None, name: str | N
     from havn.engine.schedule_history import read_history
     from havn.engine.scheduler import format_in_zone
 
-    config = _load_config(project_dir, env)
-    if not _warehouse_exists(config, project_dir):
+    config = load_config(project_dir, env)
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Nothing has been scheduled yet.[/yellow]")
         return
     conn = open_warehouse(config, project_dir, read_only=True)
@@ -1166,9 +1167,9 @@ def cdc(
     from havn.engine.cdc import get_cdc_status, reset_watermark
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 

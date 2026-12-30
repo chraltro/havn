@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
+import ast
 import hashlib
 import logging
 import re
@@ -15,6 +14,10 @@ from typing import TYPE_CHECKING
 
 import duckdb
 
+from havn.engine.database import is_ducklake_connection, meta_column_exists
+from havn.engine.governance.lineage import save_model_lineage
+from havn.engine.live.settings import parse_duration, parse_live_flag
+from havn.engine.packages import package_roots
 from havn.engine.sql_analysis import (
     extract_table_refs,
     parse_assertion_specs,
@@ -31,11 +34,13 @@ from havn.engine.sql_analysis import (
     parse_sql,
     strip_config_comments,
 )
-from havn.engine.live.settings import parse_duration, parse_live_flag
+from havn.engine.sql_rewrite import SQLRewriteError, find_table_refs, rewrite_table_refs
 from havn.engine.utils import validate_identifier
+from havn.textio import read_project_text
 
 from .columns import save_model_columns
 from .models import SQLModel
+from .python_models import build_python_model
 
 if TYPE_CHECKING:
     from havn.config import ProjectConfig
@@ -88,8 +93,6 @@ def discover_models(transform_dir: Path) -> list[SQLModel]:
     files = sorted([*transform_dir.rglob("*.sql"), *_python_model_files(transform_dir)])
     for sql_file in files:
         if sql_file.suffix == ".py":
-            from .python_models import build_python_model
-
             py_model = build_python_model(sql_file, read_project_text(sql_file), transform_dir)
             if py_model is None:
                 continue  # a helper module, not a model
@@ -97,7 +100,7 @@ def discover_models(transform_dir: Path) -> list[SQLModel]:
             models.append(py_model)
             continue
 
-        model = _sql_model(sql_file, read_project_text(sql_file), transform_dir)
+        model = sql_model(sql_file, read_project_text(sql_file), transform_dir)
         claim(model.full_name, sql_file)
         models.append(model)
 
@@ -110,7 +113,7 @@ _read_before: dict[Path, tuple[Path, str, SQLModel]] = {}
 _MOST_READ = 5000
 
 
-def _sql_model(sql_file: Path, sql: str, transform_dir: Path) -> SQLModel:
+def sql_model(sql_file: Path, sql: str, transform_dir: Path) -> SQLModel:
     """The model ``sql_file`` defines. The same text again gives the same model without parsing it again."""
     before = _read_before.get(sql_file)
     if before is None or before[:2] != (transform_dir, sql):
@@ -295,8 +298,6 @@ def discover_package_models(root: PackageRoot) -> list[SQLModel]:
     References to anything else -- ``landing.*``, a table the package expects
     the host project to provide -- are left exactly as written.
     """
-    from havn.engine.sql_rewrite import SQLRewriteError, find_table_refs, rewrite_table_refs
-
     raw = discover_models(root.transform_dir)
     if not raw:
         return []
@@ -373,7 +374,7 @@ def discover_all_models(
     Packages come from ``havn_packages.lock``, so a project without one pays
     a single ``stat`` and gets the output of ``discover_models``, except that
     models calling a macro from ``macros/`` carry its fingerprint in their
-    content hash (see :func:`_apply_macro_hashes`).
+    content hash (see :func:`apply_macro_hashes`).
 
     Raises:
         DuplicateModelError: a package model lands on a name the project (or
@@ -382,14 +383,12 @@ def discover_all_models(
             and it is the same error a project would get from two of its own
             files claiming one name.
     """
-    from havn.engine.packages import package_roots
-
     project_dir = Path(project_dir)
     models = discover_models(project_dir / "transform")
 
     roots = package_roots(project_dir)
-    models = _add_package_models(config, models, roots)
-    _apply_macro_hashes(models, [project_dir / "macros", *(r.macros_dir for r in roots)])
+    models = add_package_models(config, models, roots)
+    apply_macro_hashes(models, [project_dir / "macros", *(r.macros_dir for r in roots)])
     return models
 
 
@@ -429,8 +428,6 @@ def _python_macro_fingerprints(text: str) -> dict[str, str] | None:
     not parse. Each function covers itself (decorators included), the
     top-level helpers, constants and imports it references, transitively, and
     any loose top-level code; editing one macro leaves the others' alone."""
-    import ast
-
     try:
         tree = ast.parse(text)
     except SyntaxError:
@@ -524,7 +521,7 @@ def _macro_definitions(macro_dirs: list[Path]) -> dict[str, list[str]]:
     return defs
 
 
-def _apply_macro_hashes(models: list[SQLModel], macro_dirs: list[Path]) -> None:
+def apply_macro_hashes(models: list[SQLModel], macro_dirs: list[Path]) -> None:
     """Fold the macros each model calls into its content hash.
 
     A macro edit changes what a model computes without touching its SQL, so
@@ -549,7 +546,7 @@ def _apply_macro_hashes(models: list[SQLModel], macro_dirs: list[Path]) -> None:
         model.refresh_content_hash()
 
 
-def _add_package_models(
+def add_package_models(
     config: ProjectConfig | None,
     models: list[SQLModel],
     roots: list[PackageRoot],
@@ -712,7 +709,7 @@ def build_dag_tiers(
     return tiers
 
 
-def _compute_upstream_hash(model: SQLModel, model_map: dict[str, SQLModel]) -> str:
+def compute_upstream_hash(model: SQLModel, model_map: dict[str, SQLModel]) -> str:
     """Compute a combined hash of all upstream model content and upstream hashes.
 
     Includes both content_hash and upstream_hash of each dependency so that
@@ -739,7 +736,7 @@ def _compute_upstream_hash(model: SQLModel, model_map: dict[str, SQLModel]) -> s
     return hashlib.sha256("".join(upstream_hashes).encode()).hexdigest()[:16]
 
 
-def _has_changed(
+def has_changed(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
 ) -> bool:
@@ -754,13 +751,13 @@ def _has_changed(
     return old_content_hash != model.content_hash or old_upstream_hash != model.upstream_hash
 
 
-def _needs_build(
+def needs_build(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
 ) -> bool:
     """Whether a transform run should build ``model`` rather than skip it.
 
-    Wider than ``_has_changed``, which only says whether the definition
+    Wider than ``has_changed``, which only says whether the definition
     moved and backs "edited since build" in the UI and the
     ``state:modified`` selector. A model whose last build an error
     assertion rejected has an unchanged definition but must still be
@@ -775,7 +772,7 @@ def _needs_build(
         return True
     if model.materialized == "incremental" and _rerun_safe(model):
         return True
-    return (_has_changed(conn, model) or _is_gone(conn, model) or _is_blocked(conn, model)
+    return (has_changed(conn, model) or _is_gone(conn, model) or is_blocked(conn, model)
             or _inputs_newer(conn, model))
 
 
@@ -790,7 +787,7 @@ def _is_gone(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
 
 
 # Run types that load raw data into the warehouse outside the model DAG.
-_SOURCE_LOAD_RUN_TYPES = ("ingest", "import", "connector_sync", "seed")
+SOURCE_LOAD_RUN_TYPES = ("ingest", "import", "connector_sync", "seed")
 
 
 def _inputs_newer(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
@@ -819,7 +816,6 @@ def _inputs_newer(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
     """
     if model.materialized != "table" or not model.depends_on:
         return False
-    from havn.engine.database import meta_column_exists
 
     if not (meta_column_exists(conn, "model_state") and meta_column_exists(conn, "run_log")):
         return False
@@ -830,7 +826,7 @@ def _inputs_newer(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
             [model.full_name],
         ).fetchone()
         if row is None or row[0] is None:
-            return False  # never built: _has_changed already builds it
+            return False  # never built: has_changed already builds it
         built_at = row[0]
         placeholders = ", ".join("?" for _ in deps)
         # Views and ephemerals hold no data of their own: a view reads its
@@ -848,7 +844,7 @@ def _inputs_newer(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
             return True
         if len(dep_rows) == len(deps):
             return False  # every input is a built model, and none is newer
-        types = ", ".join("?" for _ in _SOURCE_LOAD_RUN_TYPES)
+        types = ", ".join("?" for _ in SOURCE_LOAD_RUN_TYPES)
         hit = conn.execute(
             f"""
             SELECT 1 FROM _havn.run_log
@@ -856,7 +852,7 @@ def _inputs_newer(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
               AND started_at + to_milliseconds(CAST(COALESCE(duration_ms, 0) AS BIGINT)) > ?
             LIMIT 1
             """,
-            [*_SOURCE_LOAD_RUN_TYPES, built_at],
+            [*SOURCE_LOAD_RUN_TYPES, built_at],
         ).fetchone()
     except duckdb.CatalogException:
         return False
@@ -880,24 +876,24 @@ def _rerun_safe(model: SQLModel) -> bool:
     return True
 
 
-def _invalidate_state(
+def invalidate_state(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
 ) -> None:
     """Make the next run rebuild ``model`` and check its assertions again.
 
-    ``_update_state`` runs as soon as the build succeeds, before assertions
+    ``update_state`` runs as soon as the build succeeds, before assertions
     are evaluated, so a model whose severity=error assertion then fails is
     left recorded as up to date. The next run would skip it as unchanged,
     nothing would block its descendants any more, and they would build on
     the data the assertion had just rejected. Marking it blocked makes
-    ``_has_changed`` rebuild it; a clean build clears the mark.
+    ``has_changed`` rebuild it; a clean build clears the mark.
     """
     conn.execute("DELETE FROM _havn.model_blocked WHERE model_path = ?", [model.full_name])
     conn.execute("INSERT INTO _havn.model_blocked (model_path) VALUES (?)", [model.full_name])
 
 
-def _clear_block(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> None:
+def clear_block(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> None:
     """Accept ``model``'s current build: its checks ran and passed.
 
     Only a passing check clears a block. Building alone does not: the job
@@ -906,7 +902,6 @@ def _clear_block(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> None:
     """
     # Checked rather than caught: this runs inside the live runner's
     # transaction, which a failed statement would abort.
-    from havn.engine.database import meta_column_exists
 
     if meta_column_exists(conn, "model_blocked"):
         conn.execute("DELETE FROM _havn.model_blocked WHERE model_path = ?", [model.full_name])
@@ -914,16 +909,12 @@ def _clear_block(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> None:
 
 def blocked_models(conn: duckdb.DuckDBPyConnection) -> set[str]:
     """Every model whose last build an error assertion rejected."""
-    from havn.engine.database import meta_column_exists
-
     if not meta_column_exists(conn, "model_blocked"):
         return set()
     return {r[0] for r in conn.execute("SELECT model_path FROM _havn.model_blocked").fetchall()}
 
 
-def _is_blocked(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
-    from havn.engine.database import meta_column_exists
-
+def is_blocked(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
     if not meta_column_exists(conn, "model_blocked"):
         # A warehouse bootstrapped before the table existed has nothing blocked.
         return False
@@ -934,7 +925,7 @@ def _is_blocked(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
     return bool(row)
 
 
-def _update_state(
+def update_state(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     duration_ms: int,
@@ -946,8 +937,6 @@ def _update_state(
     DuckLake strips the PK at table creation so we fall back to
     DELETE-then-INSERT inside an explicit transaction.
     """
-    from havn.engine.database import _is_ducklake_connection
-
     params = [
         model.full_name,
         model.content_hash,
@@ -956,7 +945,7 @@ def _update_state(
         duration_ms,
         row_count,
     ]
-    if _is_ducklake_connection(conn):
+    if is_ducklake_connection(conn):
         # A live refresh builds inside one outer transaction (data, consumed
         # watermarks and state commit together), so join it when one is
         # open instead of failing on a nested BEGIN.
@@ -978,7 +967,7 @@ def _update_state(
             )
             if owns_tx:
                 conn.execute("COMMIT")
-        except Exception:
+        except duckdb.Error:
             if owns_tx:
                 conn.execute("ROLLBACK")
             raise
@@ -992,6 +981,5 @@ def _update_state(
             params,
         )
     save_model_columns(conn, model)
-    from havn.engine.governance.lineage import save_model_lineage
 
     save_model_lineage(conn, model)

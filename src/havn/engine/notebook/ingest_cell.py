@@ -11,8 +11,7 @@ import duckdb
 
 from havn.engine.csv_reader import load_csv
 from havn.engine.secrets import redact
-from havn.engine.utils import quote_identifier, serialize_value, validate_identifier as _validate_identifier
-
+from havn.engine.utils import quote_identifier, serialize_value, validate_identifier
 
 logger = logging.getLogger("havn.notebook")
 
@@ -60,8 +59,8 @@ def execute_ingest_cell(
 
     # Validate identifiers to prevent SQL injection
     try:
-        _validate_identifier(target_schema, "target_schema")
-        _validate_identifier(target_table, "target_table")
+        validate_identifier(target_schema, "target_schema")
+        validate_identifier(target_table, "target_table")
     except ValueError as e:
         return _ingest_error(str(e), start)
 
@@ -73,15 +72,15 @@ def execute_ingest_cell(
             return v.replace("'", "''")
 
         if source_type == "csv":
-            load_csv(conn, _resolve_path(source_path, project_dir), full_table)
+            load_csv(conn, resolve_path(source_path, project_dir), full_table)
         elif source_type == "parquet":
-            resolved = _esc(_resolve_path(source_path, project_dir))
+            resolved = _esc(resolve_path(source_path, project_dir))
             conn.execute(
                 f"CREATE OR REPLACE TABLE {full_table} AS "
                 f"SELECT * FROM read_parquet('{resolved}')"
             )
         elif source_type == "json":
-            resolved = _esc(_resolve_path(source_path, project_dir))
+            resolved = _esc(resolve_path(source_path, project_dir))
             conn.execute(
                 f"CREATE OR REPLACE TABLE {full_table} AS "
                 f"SELECT * FROM read_json_auto('{resolved}')"
@@ -163,7 +162,7 @@ def _ingest_error(msg: str, start: float) -> dict:
     }
 
 
-def _resolve_path(source_path: str, project_dir: Path | None) -> str:
+def resolve_path(source_path: str, project_dir: Path | None) -> str:
     """Resolve a relative path against the project directory.
 
     Uses Path.is_relative_to so a sibling directory whose name shares a

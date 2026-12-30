@@ -10,8 +10,9 @@ import duckdb
 import pytest
 
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import answers, by_period
-from havn.engine.wizard.reconcile import _same, reconcile
+from havn.engine.wizard.plans import by_period
+from havn.engine.wizard.plans.reconcile import reconcile, same_amount
+from havn.engine.wizard.saved import answers
 
 METRICS = {"costs": MetricDef(name="costs", model="gold.costs", measure="SUM(amount)", time_dimension="month", dimensions=["account"])}
 
@@ -79,18 +80,18 @@ def test_the_date_can_stand_on_the_order_and_not_on_its_lines(db):
     db.execute("INSERT INTO bronze.orders SELECT row_number() OVER (), posting_date FROM bronze.posting ORDER BY posting_date")
     db.execute("INSERT INTO bronze.line SELECT o.id, p.amount FROM bronze.orders o JOIN bronze.posting p ON p.posting_date = o.placed")
     sql = "SELECT SUM(amount) AS value FROM bronze.line WHERE order_id IN (SELECT id FROM bronze.orders WHERE placed > DATE '2020-01-01')"
-    by = by_period.of_control(db, sql, METRICS["costs"], "month", _same)
+    by = by_period.of_control(db, sql, METRICS["costs"], "month", same_amount)
     assert by["differs"] == {} and Decimal(by["values"]["2026-05-01"]) == 510
 
 
 def test_dates_about_something_else_are_no_reason_to_warn(db):
     # Last year's numbers stand under this year's months.
     db.execute("UPDATE bronze.posting SET posting_date = posting_date - INTERVAL 1 YEAR, due_date = due_date - INTERVAL 1 YEAR")
-    assert by_period.of_control(db, "SELECT SUM(amount) AS value FROM bronze.posting", METRICS["costs"], "month", _same) is None
+    assert by_period.of_control(db, "SELECT SUM(amount) AS value FROM bronze.posting", METRICS["costs"], "month", same_amount) is None
 
 
 def test_how_many_numbers_were_worked_out_again_is_said(db, monkeypatch):
-    from havn.engine.wizard import reconcile as r
+    from havn.engine.wizard.plans import reconcile as r
 
     def rows():
         return next(c for c in r.reconcile(db, plan(), METRICS, seed="x", locale="nb") if c["id"] == "drill_sums_match")["detail"]

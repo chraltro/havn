@@ -14,14 +14,14 @@ import duckdb
 
 from havn.engine.secrets import redact_result
 
-from .formatting import _format_result
+from .formatting import format_result
 from .sandbox import (
     CELL_TIMEOUT_SECONDS,
     SQL_GUARD_NAME,
     SandboxViolation,
-    _guarded_open,
     execute_with_timeout,
     guard_sql_calls,
+    guarded_open,
     sql_guard,
     validate_ast,
 )
@@ -81,13 +81,13 @@ def execute_cell(
     if sandboxed:
         # Overlay the guarded open onto builtins for this namespace
         if isinstance(namespace["__builtins__"], dict):
-            namespace["__builtins__"] = {**namespace["__builtins__"], "open": _guarded_open}
+            namespace["__builtins__"] = {**namespace["__builtins__"], "open": guarded_open}
         else:
             # __builtins__ is a module in the main module, dict elsewhere
             import builtins as _b
             ns_builtins = {k: getattr(_b, k) for k in dir(_b) if not k.startswith("_")}
             ns_builtins.update({k: getattr(_b, k) for k in dir(_b) if k.startswith("_")})
-            ns_builtins["open"] = _guarded_open
+            ns_builtins["open"] = guarded_open
             namespace["__builtins__"] = ns_builtins
 
     # Try importing pandas for convenience
@@ -125,7 +125,7 @@ def execute_cell(
                 exec(compile(tree, "<cell>", "exec"), namespace)
 
             if last_expr_value is not None:
-                outputs.append(_format_result(last_expr_value))
+                outputs.append(format_result(last_expr_value))
 
     try:
         # --- Timeout ---

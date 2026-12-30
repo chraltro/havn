@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 
 import duckdb
 
+from havn.engine.sentinel import TYPE_GROUPS, TYPE_WIDTH
+
 from .models import SQLModel
 
 logger = logging.getLogger("havn.transform")
@@ -51,9 +53,7 @@ class _SchemaPlan:
 # that module pulls in nothing but the standard library and duckdb, so the
 # import is free of side effects.
 def _type_family_tables() -> tuple[dict[str, str], dict[str, int]]:
-    from havn.engine.sentinel import _TYPE_GROUPS, _TYPE_WIDTH
-
-    return _TYPE_GROUPS, _TYPE_WIDTH
+    return TYPE_GROUPS, TYPE_WIDTH
 
 
 def _base_type(sql_type: str) -> str:
@@ -86,7 +86,7 @@ def _is_lossless_cast(from_type: str, to_type: str) -> bool:
     return dst_w >= src_w
 
 
-def _plan_schema_change(
+def plan_schema_change(
     model: SQLModel,
     target_cols: list[tuple[str, str]],
     staging_cols: list[tuple[str, str]],
@@ -208,7 +208,7 @@ def _plan_schema_change(
     return plan
 
 
-def _apply_schema_plan(
+def apply_schema_plan(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     plan: _SchemaPlan,
@@ -221,7 +221,7 @@ def _apply_schema_plan(
             conn.execute(
                 f'ALTER TABLE {model.full_name} ALTER COLUMN "{name}" TYPE {new_type}'
             )
-        except Exception as e:
+        except duckdb.Error as e:
             raise SchemaChangeError(
                 f"Model {model.full_name}: could not change column '{name}' from "
                 f"{old_type} to {new_type}. DuckDB refuses to alter a column that "
@@ -231,7 +231,7 @@ def _apply_schema_plan(
     for name in plan.drop:
         try:
             conn.execute(f'ALTER TABLE {model.full_name} DROP COLUMN "{name}"')
-        except Exception as e:
+        except duckdb.Error as e:
             raise SchemaChangeError(
                 f"Model {model.full_name}: could not drop column '{name}'. DuckDB "
                 f"refuses to drop a column that a constraint or an index depends "

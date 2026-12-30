@@ -28,10 +28,22 @@ import re
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine.sql_analysis import strip_config_comments
+from havn.engine.transform import validate_models
+from havn.engine.transform.bind import (
+    ancestor_closure,
+    as_validation_message,
+    bind_models,
+    model_from_buffer,
+    read_only_rejection,
+)
+from havn.engine.transform.columns import describe_object, load_model_columns
+from havn.engine.transform.ctes import CteParseError, enumerate_ctes
 from havn.server.deps import (
-    _discover_models_cached,
-    _get_project_dir,
-    _require_permission,
+    discover_models_cached,
+    get_project_dir,
+    get_read_pool,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server")
@@ -63,9 +75,7 @@ def _bind_connection():
     persisted column fallbacks. The bind pass itself runs in its own in-memory
     database.
     """
-    from havn.server.deps import _get_read_pool
-
-    return _get_read_pool().connection()
+    return get_read_pool().connection()
 
 
 def _known_tables(project_models) -> set[str]:
@@ -79,14 +89,14 @@ def _known_tables(project_models) -> set[str]:
     try:
         from havn.engine.seeds import discover_seeds
 
-        for seed in discover_seeds(_get_project_dir() / "seeds"):
+        for seed in discover_seeds(get_project_dir() / "seeds"):
             names.add(seed["full_name"])
     except Exception:
         logger.debug("Could not list seeds for the bind request")
     try:
-        from havn.server.deps import _get_config
+        from havn.server.deps import get_config
 
-        for source in _get_config().sources:
+        for source in get_config().sources:
             for table in source.tables:
                 names.add(f"{source.schema}.{table.name}")
     except Exception:
@@ -137,18 +147,9 @@ def _errors_payload(items) -> list[dict]:
 @router.post("/api/bind")
 def bind_endpoint(request: Request, req: BindRequest) -> dict:
     """Shadow-bind an unsaved buffer and report diagnostics plus schemas."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
 
-    from havn.engine.transform.bind import (
-        ancestor_closure,
-        as_validation_message,
-        bind_models,
-        model_from_buffer,
-        read_only_rejection,
-    )
-    from havn.engine.transform.columns import describe_object, load_model_columns
-
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
 
     if req.path:
@@ -188,7 +189,7 @@ def bind_endpoint(request: Request, req: BindRequest) -> dict:
     # Name-level validation of the buffer alone, so a typo'd table name is
     # reported even when the bind pass is unavailable.
     project_models = [
-        m for m in _discover_models_cached(transform_dir)
+        m for m in discover_models_cached(transform_dir)
         if m.full_name != buffer_model.full_name
     ]
     chain = ancestor_closure(
@@ -196,8 +197,6 @@ def bind_endpoint(request: Request, req: BindRequest) -> dict:
     )
 
     with _bind_connection() as cur:
-        from havn.engine.transform import validate_models
-
         try:
             name_errors = validate_models(
                 cur, [buffer_model], known_tables=_known_tables(project_models)
@@ -278,11 +277,9 @@ def bind_endpoint(request: Request, req: BindRequest) -> dict:
 @router.get("/api/models/{model_name:path}/columns")
 def model_columns_endpoint(request: Request, model_name: str) -> dict:
     """Columns and types recorded for a model at its last successful build."""
-    _require_permission(request, "read")
-    from havn.engine.transform.columns import load_model_columns
-    from havn.server.deps import _get_read_pool
+    require_permission(request, "read")
 
-    with _get_read_pool().connection() as conn:
+    with get_read_pool().connection() as conn:
         columns = load_model_columns(conn, model_name)
     return {"model": model_name, "columns": columns}
 
@@ -293,9 +290,7 @@ def model_columns_endpoint(request: Request, model_name: str) -> dict:
 @router.post("/api/sql/ctes")
 def list_ctes_endpoint(request: Request, req: CteRequest) -> dict:
     """Enumerate the CTEs in a buffer and build a preview query for each."""
-    _require_permission(request, "read")
-    from havn.engine.sql_analysis import strip_config_comments
-    from havn.engine.transform.ctes import CteParseError, enumerate_ctes
+    require_permission(request, "read")
 
     # Directive lines are blanked in place, so line numbers still match the
     # buffer the editor is showing. Character offsets do not (a blanked line

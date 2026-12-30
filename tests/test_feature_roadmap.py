@@ -173,7 +173,7 @@ class TestParserHardening:
 
         assert len(specs) == 1
         # The qualifier was stripped — not left in the expression where it
-        # would otherwise crash _evaluate_assertion as bad SQL.
+        # would otherwise crash evaluate_assertion as bad SQL.
         assert specs[0][0] == "row_count > 0"
         assert specs[0][1] == "error"  # default
 
@@ -185,16 +185,16 @@ class TestParserHardening:
         assert specs[0][1] == "error"
 
     def test_duration_units(self):
-        from havn.engine.sql_analysis import _parse_duration
+        from havn.engine.sql_analysis import parse_duration
 
-        assert _parse_duration("30s") == 30
-        assert _parse_duration("5m") == 300
-        assert _parse_duration("2h") == 7200
-        assert _parse_duration("3d") == 259200
-        assert _parse_duration("60") == 60  # bare integer = seconds
+        assert parse_duration("30s") == 30
+        assert parse_duration("5m") == 300
+        assert parse_duration("2h") == 7200
+        assert parse_duration("3d") == 259200
+        assert parse_duration("60") == 60  # bare integer = seconds
         # Unknown unit falls back, doesn't crash
-        assert _parse_duration("5x") == 86400
-        assert _parse_duration("") == 86400
+        assert parse_duration("5x") == 86400
+        assert parse_duration("") == 86400
 
 
 class TestShellStatementParser:
@@ -231,8 +231,8 @@ class TestDirectives:
 
     def test_grain_synthesises_assertion(self, fresh_warehouse: Path):
         """A model with @grain id should auto-add a uniqueness assertion."""
-        from havn.engine.database import open_warehouse
         from havn.config import load_project
+        from havn.engine.database import open_warehouse
 
         conn = open_warehouse(load_project(fresh_warehouse), fresh_warehouse)
         try:
@@ -680,8 +680,9 @@ class TestCLI:
     """Smoke tests for the new CLI commands using Typer's CliRunner."""
 
     def test_explain_command_renders_plan(self, fresh_warehouse: Path):
-        from havn.cli import app
         from typer.testing import CliRunner
+
+        from havn.cli import app
 
         runner = CliRunner()
         result = runner.invoke(app, [
@@ -696,8 +697,9 @@ class TestCLI:
 
     def test_diff_exit_nonzero_on_change(self, fresh_warehouse: Path):
         """After mutating a bronze model, diff --exit-nonzero-on-change should exit 2."""
-        from havn.cli import app
         from typer.testing import CliRunner
+
+        from havn.cli import app
 
         # First, no changes — exit 0.
         runner = CliRunner()
@@ -731,8 +733,9 @@ class TestCLI:
         assert bronze_diff["removed"] == 1 or bronze_diff["modified"] >= 1
 
     def test_freshness_sources_flag(self, fresh_warehouse: Path):
-        from havn.cli import app
         from typer.testing import CliRunner
+
+        from havn.cli import app
 
         runner = CliRunner()
         result = runner.invoke(app, [
@@ -744,8 +747,9 @@ class TestCLI:
         assert "Sources" in result.output
 
     def test_init_seeds_sqlfluff(self, tmp_path: Path):
-        from havn.cli import app
         from typer.testing import CliRunner
+
+        from havn.cli import app
 
         runner = CliRunner()
         result = runner.invoke(app, [
@@ -832,8 +836,9 @@ class TestAPI:
 
 class TestSnapshotRegression:
     def test_snapshot_create_and_diff(self, fresh_warehouse: Path):
-        from havn.cli import app
         from typer.testing import CliRunner
+
+        from havn.cli import app
 
         runner = CliRunner()
 

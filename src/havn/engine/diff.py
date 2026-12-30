@@ -135,7 +135,7 @@ def _get_column_info(
             [catalog, schema, table],
         ).fetchall()
         return {row[0]: row[1] for row in rows}
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not get column types: %s", e)
         return {}
 
@@ -147,7 +147,7 @@ def _get_temp_column_info(conn: duckdb.DuckDBPyConnection, temp_table: str) -> d
             f"SELECT column_name, column_type FROM (DESCRIBE {temp_table})"
         ).fetchall()
         return {row[0]: row[1] for row in rows}
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not get primary key: %s", e)
         return {}
 
@@ -178,7 +178,7 @@ def _compute_schema_changes(
     return changes
 
 
-def _rows_to_dicts(
+def rows_to_dicts(
     conn: duckdb.DuckDBPyConnection, sql: str, limit: int = 20
 ) -> list[dict]:
     """Execute SQL and return results as list of dicts, capped at limit."""
@@ -211,7 +211,7 @@ def _table_exists(
             [catalog, schema, table],
         ).fetchone()
         return result[0] > 0 if result else False
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not check table existence: %s", e)
         return False
 
@@ -221,7 +221,7 @@ def _quote_columns(columns: list[str]) -> str:
     return quote_list(columns)
 
 
-def _row_hash_expr(columns: list[str]) -> str:
+def row_hash_expr(columns: list[str]) -> str:
     """Build a deterministic per-row hash expression.
 
     Casting every column to VARCHAR before hashing avoids the type-comparison
@@ -283,7 +283,7 @@ def diff_model(
     new = keep_as or "_havn_diff_new"
     try:
         conn.execute(f"CREATE OR REPLACE TEMP TABLE {new} AS\n{model_sql}")
-    except Exception as e:
+    except duckdb.Error as e:
         return DiffResult(model=model_name, error=f"Model SQL failed: {e}")
 
     # Step 2: Get new table info
@@ -298,7 +298,7 @@ def diff_model(
 
     if not target_exists:
         # Everything is new
-        sample_added = _rows_to_dicts(conn, f"SELECT * FROM {new}", sample_limit)
+        sample_added = rows_to_dicts(conn, f"SELECT * FROM {new}", sample_limit)
         if not keep_as:
             conn.execute(f"DROP TABLE IF EXISTS {new}")
         return DiffResult(
@@ -335,7 +335,7 @@ def diff_model(
         )
 
     quoted_common = _quote_columns(common_cols)
-    row_hash = _row_hash_expr(common_cols)
+    row_hash = row_hash_expr(common_cols)
 
     # Compare via content hash rather than direct EXCEPT. EXCEPT depends on
     # row type compatibility — when the temp-table column types don't exactly
@@ -351,7 +351,7 @@ def diff_model(
         f"WHERE _new._havn_h NOT IN (SELECT _havn_h FROM ({old_hashes_sql}) AS _old)"
     )
     added_count = conn.execute(f"SELECT COUNT(*) FROM ({added_sql}) AS _a").fetchone()[0]
-    sample_added = _rows_to_dicts(conn, added_sql, sample_limit)
+    sample_added = rows_to_dicts(conn, added_sql, sample_limit)
 
     # Removed rows: hash present in old, absent from new.
     removed_sql = (
@@ -359,7 +359,7 @@ def diff_model(
         f"WHERE _old._havn_h NOT IN (SELECT _havn_h FROM ({new_hashes_sql}) AS _new)"
     )
     removed_count = conn.execute(f"SELECT COUNT(*) FROM ({removed_sql}) AS _r").fetchone()[0]
-    sample_removed = _rows_to_dicts(conn, removed_sql, sample_limit)
+    sample_removed = rows_to_dicts(conn, removed_sql, sample_limit)
 
     # Changed rows: found by the key, when there is one that tells the rows apart.
     modified_count = 0
@@ -394,8 +394,8 @@ def diff_model(
             removed_count = max(0, removed_count - modified_count)
             keys = _quote_columns(key)
             changed_keys = "SELECT " + ", ".join(f'_new."{c}"' for c in key) + f" FROM {joined} WHERE {any_of}"
-            sample_added = _rows_to_dicts(conn, f"SELECT * FROM ({added_sql}) AS _a WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
-            sample_removed = _rows_to_dicts(conn, f"SELECT * FROM ({removed_sql}) AS _r WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
+            sample_added = rows_to_dicts(conn, f"SELECT * FROM ({added_sql}) AS _a WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
+            sample_removed = rows_to_dicts(conn, f"SELECT * FROM ({removed_sql}) AS _r WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
 
     # Cleanup
     if not keep_as:

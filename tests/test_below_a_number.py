@@ -8,7 +8,7 @@ from functools import partial
 import duckdb
 import pytest
 
-from havn.engine.wizard import below, behind, repeated
+from havn.engine.wizard.numbers import drill_down, repeated_lines, rows_behind
 
 MODELS = {
     "silver/lines": "SELECT o.order_number, o.order_date, l.product, l.product_group, l.quantity, l.line_amount FROM bronze.shop_order_line AS l "
@@ -51,7 +51,7 @@ def _read(conn, sql, *, limit=1000, params=None):
 
 def _under(shop, **drill):
     conn, root = shop
-    return behind.under(conn, root, {"drill": {**DRILL, **drill}}, partial(_read, conn), {"product_group": "Safety"}, "en")
+    return rows_behind.under(conn, root, {"drill": {**DRILL, **drill}}, partial(_read, conn), {"product_group": "Safety"}, "en")
 
 
 def test_a_number_in_a_saved_table_opens_the_order_lines(shop):
@@ -81,16 +81,16 @@ def test_rows_that_do_not_add_up_to_the_number_are_not_used(shop):
 def test_a_query_that_has_the_rows_already_is_left_alone(shop):
     conn, root = shop
     raw = {**DRILL, "sql": "SELECT order_number, product, line_amount AS sales FROM silver.lines WHERE product_group = $product_group"}
-    assert below.rows(conn, root, raw) == (None, False)
+    assert drill_down.rows(conn, root, raw) == (None, False)
     # One that shows nothing to tell its rows apart by gets the order's number.
-    bare, saved = below.rows(conn, root, {**DRILL, "sql": "SELECT CASE WHEN quantity > 1 THEN line_amount ELSE 0 END AS sales FROM silver.lines WHERE product_group = $product_group"})
+    bare, saved = drill_down.rows(conn, root, {**DRILL, "sql": "SELECT CASE WHEN quantity > 1 THEN line_amount ELSE 0 END AS sales FROM silver.lines WHERE product_group = $product_group"})
     assert not saved and "order_number" in _read(conn, bare, params={"product_group": "Safety"})["columns"]
-    assert below.rows(conn, root, {**DRILL, "sql": "no sql at all ("}) == (None, False)
-    assert below.rows(conn, root, {**DRILL, "aggregate": "max"}) == (None, False)
+    assert drill_down.rows(conn, root, {**DRILL, "sql": "no sql at all ("}) == (None, False)
+    assert drill_down.rows(conn, root, {**DRILL, "aggregate": "max"}) == (None, False)
 
 
 def test_the_same_line_twice_is_said_and_not_corrected(shop, monkeypatch):
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     conn, root = shop
     monkeypatch.setattr(answers, "read_rows", lambda c, sql, user, **kw: _read(c, sql))
@@ -98,7 +98,7 @@ def test_the_same_line_twice_is_said_and_not_corrected(shop, monkeypatch):
     answer = {"slug": "a", "models": ["gold.plan"], "spec": {"metrics": ["sales"]}}
 
     def said(start, end, locale="en"):
-        return repeated.said(conn, root, answer, {}, locale, start, end)
+        return repeated_lines.said(conn, root, answer, {}, locale, start, end)
 
     october = (dt.date(2026, 10, 1), dt.date(2026, 11, 1))
     assert said(*october) == "Order N2 has the same line twice. Look at it."
@@ -107,8 +107,8 @@ def test_the_same_line_twice_is_said_and_not_corrected(shop, monkeypatch):
     assert float(conn.execute("SELECT SUM(sales) FROM gold.plan WHERE product_group = 'Safety' AND sales_month = DATE '2026-10-01'").fetchone()[0]) == pytest.approx(550.3)
     columns = ["order_number", "product", "quantity", "sales"]
     rows = [["N1", "Gloves", 2, 1.0], ["N2", "Gloves", 2, 1.0], ["N2", "Gloves", 2, 1.0], ["N3", "Drill", 1, 5.0], ["N3", "Drill", 1, 5.0], ["N3", "Drill", 1, 5.0]]
-    assert repeated.in_rows(columns, rows, "en") == "2 orders have the same line several times: N2 and N3. Look at them."
-    assert repeated.in_rows(columns, rows, "en", masked=["order_number"]) is None
+    assert repeated_lines.in_rows(columns, rows, "en") == "2 orders have the same line several times: N2 and N3. Look at them."
+    assert repeated_lines.in_rows(columns, rows, "en", masked=["order_number"]) is None
     # Two postings alike on one voucher are two people with the same pay.
-    assert repeated.in_rows(["voucher_number", "amount"], [[1, 5.0], [1, 5.0]], "en") is None
-    assert repeated.text([f"N{i}" for i in range(7)], "en") == "7 orders have the same line twice, among them N0, N1, N2. Look at them."
+    assert repeated_lines.in_rows(["voucher_number", "amount"], [[1, 5.0], [1, 5.0]], "en") is None
+    assert repeated_lines.text([f"N{i}" for i in range(7)], "en") == "7 orders have the same line twice, among them N0, N1, N2. Look at them."

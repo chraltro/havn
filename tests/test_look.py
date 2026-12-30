@@ -6,7 +6,7 @@ import pytest
 from jsonschema import validate
 
 from havn.engine.dashboards import look, store
-from havn.engine.dashboards.tiles import Reader
+from havn.engine.dashboards.reader import Reader
 from havn.engine.report_charts import colors_of
 from havn.engine.wizard import registry
 from havn.engine.wizard.copy import COPY

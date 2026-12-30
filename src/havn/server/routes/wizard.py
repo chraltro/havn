@@ -7,14 +7,30 @@ answers with the pending step the client polls.
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
+from havn.engine import exports, no_python
 from havn.engine.governance.viewer import on_page
-from havn.server.deps import DbConnReadOnly, _get_config, _require_user
+from havn.engine.wizard import sessions
+from havn.engine.wizard.config import load_wizard_config
+from havn.engine.wizard.flows import spreadsheet
+from havn.engine.wizard.flows.question.result import result_answer
+from havn.engine.wizard.numbers import yesterday
+from havn.engine.wizard.saved import answers
+from havn.engine.wizard.steps import FieldErrors
+from havn.server.deps import DbConnReadOnly, get_config, require_user
+from havn.server.routes.simple.base import answer_or_404
+from havn.server.routes.simple.dashboards import dashboard_or_404
+from havn.server.routes.simple.reports import check_can_draft
+from havn.server.routes.simple.rows import drill_payload
+from havn.server.wizard_runtime import ServerRuntime
 
 router = APIRouter()
 
@@ -41,9 +57,7 @@ class AnswerRequest(BaseModel):
 
 
 def _wizard_config():
-    from havn.engine.wizard.config import load_wizard_config
-
-    return load_wizard_config(_get_config())
+    return load_wizard_config(get_config())
 
 
 def _require_enabled() -> None:
@@ -52,8 +66,6 @@ def _require_enabled() -> None:
 
 
 def _runtime():
-    from havn.server.wizard_runtime import ServerRuntime
-
     return ServerRuntime()
 
 
@@ -68,7 +80,6 @@ def _locale(requested: str | None) -> str:
 def _session_call(fn):
     """Run ``fn`` and map the flow engine's exceptions onto HTTP answers."""
     from havn.engine.wizard import flows, sessions
-    from havn.engine.wizard.steps import FieldErrors
 
     try:
         return _payload(fn())
@@ -83,8 +94,6 @@ def _session_call(fn):
 
 
 def _check_id(session_id: str) -> None:
-    from havn.engine.wizard import sessions
-
     if not sessions.valid_id(session_id):
         raise HTTPException(404, "Session not found")
 
@@ -92,7 +101,6 @@ def _check_id(session_id: str) -> None:
 def _without_yesterday(rt) -> bool:
     """Whether any source has not been loaded since yesterday ended."""
     from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.wizard import yesterday
 
     with rt.read_cursor() as cur:
         return cur is not None and yesterday.missing(cur, rt.project_dir, workspace_today(rt.config())) is not None
@@ -101,21 +109,18 @@ def _without_yesterday(rt) -> bool:
 @router.post("/api/wizard/sessions")
 def create_session(body: CreateRequest, request: Request):
     _require_enabled()
-    user = _require_user(request)
+    user = require_user(request)
     from havn.engine.wizard import flows
 
     try:
         flow = flows.flow_for(body.kind)
     except KeyError:
         raise HTTPException(400, f"Unknown wizard kind: {body.kind}")
-    from havn.engine import no_python
 
     if no_python.is_no_python(user) and flow.kind not in no_python.WIZARD_KINDS:
         raise HTTPException(403, no_python.REFUSED)
     rt = _runtime()
     if body.answer is not None:
-        from havn.engine.wizard import answers
-
         if flow.kind != "new_question" or not answers.valid_slug(body.answer):
             raise HTTPException(404, "Answer not found")
         try:
@@ -123,17 +128,11 @@ def create_session(body: CreateRequest, request: Request):
         except KeyError:
             raise HTTPException(404, "Answer not found") from None
     if flow.kind in ("explain_answer", "ask_about"):
-        from havn.server.routes.simple import _answer_or_404
-
-        _answer_or_404(body.source or "")
+        answer_or_404(body.source or "")
     elif flow.kind == "draft_report":
-        from havn.server.routes.simple_reports import check_can_draft
-
         check_can_draft(body.source or "")
     elif flow.kind == "new_export":
         if body.source is not None:
-            from havn.engine import exports
-
             try:
                 known = exports.script_path(rt.project_dir, body.source).is_file()
             except KeyError:
@@ -156,10 +155,9 @@ def create_session(body: CreateRequest, request: Request):
     if body.dashboard is not None:
         if flow.kind != "new_dashboard":
             raise HTTPException(404, "Dashboard not found")
-        from havn.server.routes.simple_dashboards import _dashboard
 
         with rt.write_cursor() as cur:
-            _dashboard(cur, body.dashboard, user)
+            dashboard_or_404(cur, body.dashboard, user)
     about = body.dashboard if body.dashboard is not None else "" if body.at_once and flow.kind == "new_dashboard" else body.source
     return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=about))
 
@@ -171,19 +169,14 @@ async def upload_file(session_id: str, request: Request, name: str = Query(defau
 
     Who may send one is settled before the body is read, and reading stops at the size limit.
     """
-    import tempfile
-    from pathlib import Path
-
-    from starlette.concurrency import run_in_threadpool
 
     from havn.connectors.spreadsheet_reader import MAX_BYTES
     from havn.engine.wizard import flows, sessions
     from havn.engine.wizard.copy import t
-    from havn.engine.wizard.flows import spreadsheet
 
     _require_enabled()
     _check_id(session_id)
-    user = _require_user(request)
+    user = require_user(request)
     rt = _runtime()
 
     def refuse(e: Exception):
@@ -222,7 +215,7 @@ async def upload_file(session_id: str, request: Request, name: str = Query(defau
 @router.get("/api/wizard/sessions")
 def list_sessions(request: Request, open: bool = True):
     _require_enabled()
-    user = _require_user(request)
+    user = require_user(request)
     from havn.engine.wizard import flows, sessions
 
     rt = _runtime()
@@ -238,7 +231,7 @@ def list_sessions(request: Request, open: bool = True):
 def get_session(session_id: str, request: Request):
     _require_enabled()
     _check_id(session_id)
-    user = _require_user(request)
+    user = require_user(request)
     from havn.engine.wizard import flows
 
     rt = _runtime()
@@ -251,10 +244,8 @@ def drill_session(session_id: str, request: Request, conn: DbConnReadOnly):
     and has a slug to drill by. Same parameters and response as an answer's drill."""
     _require_enabled()
     _check_id(session_id)
-    user = _require_user(request)
+    user = require_user(request)
     from havn.engine.wizard import flows, sessions
-    from havn.engine.wizard.flows.new_question import result_answer
-    from havn.server.routes.simple import drill_payload
 
     try:
         session = flows.get(_runtime(), session_id, user)
@@ -270,7 +261,7 @@ def drill_session(session_id: str, request: Request, conn: DbConnReadOnly):
 def answer_session(session_id: str, body: AnswerRequest, request: Request):
     _require_enabled()
     _check_id(session_id)
-    user = _require_user(request)
+    user = require_user(request)
     from havn.engine.wizard import flows
 
     rt = _runtime()
@@ -281,7 +272,7 @@ def answer_session(session_id: str, body: AnswerRequest, request: Request):
 def cancel_session(session_id: str, request: Request, unused: bool = False, idle: bool = False):
     _require_enabled()
     _check_id(session_id)
-    user = _require_user(request)
+    user = require_user(request)
     from havn.engine.wizard import flows
 
     rt = _runtime()

@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 
 import duckdb
 
+from havn.engine.profile_json import normalize_profile
+
 logger = logging.getLogger("havn.engine.explain")
 
 
@@ -91,8 +93,6 @@ def _parse_json_plan(raw_json: str, *, is_analyze: bool = False) -> PlanNode:
             return PlanNode(operator="EMPTY")
         return _parse_json_node(data[0], is_analyze=is_analyze)
     if isinstance(data, dict):
-        from havn.engine.profile_json import normalize_profile
-
         data = normalize_profile(data)
         # EXPLAIN ANALYZE with json profiling returns a dict with "children"
         # The root is a query-level wrapper; real plan is in children
@@ -365,7 +365,7 @@ def explain_analyze_query(conn, sql: str, params: dict | None = None, *, guard=N
     # Fallback: text format
     try:
         conn.execute("PRAGMA enable_profiling='query_tree'")
-    except Exception:
+    except duckdb.Error:
         pass
     with run(conn):
         result = conn.execute(f"EXPLAIN ANALYZE {sql}", params)

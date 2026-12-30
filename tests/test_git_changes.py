@@ -8,7 +8,7 @@ import pytest
 
 from havn.engine import git
 from havn.engine.git_changes import commit_changes, file_change, read_changes, undo_commit
-from havn.engine.pr import create_pr, get_pr, keep_review, merge_pr, pr_changed_lines, undo_merge
+from havn.together.pr import create_pr, get_pr, keep_review, merge_pr, pr_changed_lines, undo_merge
 
 
 def _git(where: Path, *args: str) -> str:

@@ -22,6 +22,8 @@ import duckdb
 
 from havn.config import DatabaseConfig
 from havn.engine.backends.base import BackendStatus, migrate_or_close
+from havn.engine.database import progress_bar_enabled, resolve_memory_limit
+from havn.engine.macros import register_macros
 
 logger = logging.getLogger("havn.backends.ducklake")
 
@@ -142,12 +144,10 @@ class DuckLakeBackend:
         conn.execute("USE warehouse")
 
     def _apply_settings(self, conn: duckdb.DuckDBPyConnection) -> None:
-        from havn.engine.database import _progress_bar_enabled, _resolve_memory_limit
-
-        progress = "true" if _progress_bar_enabled() else "false"
+        progress = "true" if progress_bar_enabled() else "false"
         conn.execute(f"SET enable_progress_bar = {progress}")
         if self._config.memory_limit:
-            resolved = _resolve_memory_limit(self._config.memory_limit)
+            resolved = resolve_memory_limit(self._config.memory_limit)
             conn.execute(f"SET memory_limit = '{resolved}'")
         threads = self._config.threads
         cpu = os.cpu_count() or 2
@@ -170,7 +170,6 @@ class DuckLakeBackend:
         if not read_only:
             migrate_or_close(conn)
         if self._project_dir is not None:
-            from havn.engine.macros import register_macros
             register_macros(conn, self._project_dir)
         return conn
 

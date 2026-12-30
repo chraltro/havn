@@ -13,6 +13,11 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from havn.engine.ai.spec import spec_of
+from havn.engine.semantic import load_metrics
+from havn.engine.wizard.copy import pick
+from havn.textio import read_project_text
+
 logger = logging.getLogger("havn.models")
 
 #: In the order they are shown: what a person looks at first.
@@ -40,8 +45,6 @@ def downstream_of(models: Iterable, names: Iterable[str]) -> list[str]:
 
 
 def _named_in(path: Path) -> set[str]:
-    from havn.textio import read_project_text
-
     try:
         return {f"{a}.{b}".lower() for a, b in _NAME.findall(read_project_text(path))}
     except (OSError, UnicodeDecodeError):
@@ -51,9 +54,7 @@ def _named_in(path: Path) -> set[str]:
 def readers(project_dir: Path, config, conn, *, reports: bool = True) -> list[dict[str, Any]]:
     """Everything in the project that reads tables: ``{kind, name, tables, ...}`` with a path, an id or a slug to open it by."""
     from havn.engine.dashboards.tiles import models_behind
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard.answers import list_answers
-    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.saved.answers import list_answers
 
     metrics, _ = load_metrics(project_dir)
     out: list[dict[str, Any]] = [
@@ -61,9 +62,8 @@ def readers(project_dir: Path, config, conn, *, reports: bool = True) -> list[di
         for m in metrics.values()
     ]
     for a in list_answers(project_dir):
-        spec = a.get("spec") if isinstance(a.get("spec"), dict) else {}
         tables = {str(t).lower() for t in a.get("models") or []}
-        tables |= {metrics[m].model.lower() for m in spec.get("metrics") or [] if m in metrics}
+        tables |= {metrics[m].model.lower() for m in spec_of(a).metrics if m in metrics}
         out.append({"kind": "answer", "name": str(pick(a.get("title"), "en") or a["slug"]), "id": a["slug"], "tables": tables})
     if conn is not None:
         out += _boards(project_dir, conn, metrics, models_behind, reports)

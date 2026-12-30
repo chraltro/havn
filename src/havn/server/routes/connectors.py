@@ -2,27 +2,49 @@
 
 from __future__ import annotations
 
-from havn.clock import stamp
-from havn.textio import read_project_text
-
+import hmac
 import json
 import logging
+import os
+import os as _os
 from pathlib import Path
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
+from havn.clock import stamp
+from havn.config import load_project
+from havn.engine.audit import log_audit
+from havn.engine.cdc import get_cdc_status, reset_watermark
+from havn.engine.connector import (
+    discover_connector,
+    edit_connector,
+    list_configured_connectors,
+    list_connectors,
+    preview_connector,
+    regenerate_connector,
+    remove_connector,
+    setup_connector,
+    sync_connector,
+    test_connector,
+)
+from havn.engine.importer import import_file, import_from_connection, preview_file, told
+from havn.engine.secrets import load_env
+from havn.engine.streaming.api_poll import APIPollConsumer
 from havn.server.deps import (
     DbConn,
     DbConnAutoCreate,
     DbConnReadOnly,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
-    _validate_identifier,
-    _without_withheld_counts,
+    get_config,
+    get_project_dir,
+    identifier_or_400,
+    require_permission,
+    without_withheld_counts,
 )
+from havn.server.routes.files import is_database_file
 from havn.server.routes.pipeline import exclusive_run
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.server")
 
@@ -96,7 +118,7 @@ class ConnectorDiscoverRequest(BaseModel):
 def _validate_import_path(file_path: str) -> Path:
     """Validate that an import file path is within the project directory."""
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     # A relative path is from the project's folder; an absolute one has to be inside it.
     resolved = (project_dir / file_path).resolve()
     if not resolved.is_relative_to(project_dir.resolve()):
@@ -106,7 +128,7 @@ def _validate_import_path(file_path: str) -> Path:
 
 def _without_disk(text: str) -> str:
     """``text`` with the files named from the project folder on, not from the server's root."""
-    root = _get_project_dir()
+    root = get_project_dir()
     for start in {str(root), str(root.resolve())}:
         text = text.replace(f"{start}/", "").replace(f"{start}\\", "")
     return text
@@ -115,8 +137,7 @@ def _without_disk(text: str) -> str:
 @router.post("/api/import/preview-file")
 def preview_file_endpoint(request: Request, req: ImportFileRequest) -> dict:
     """Preview data from a file before importing."""
-    _require_permission(request, "execute")
-    from havn.engine.importer import preview_file, told
+    require_permission(request, "execute")
 
     validated_path = _validate_import_path(req.file_path)
     try:
@@ -130,8 +151,7 @@ def import_file_endpoint(
     request: Request, req: ImportFileRequest, conn: DbConnAutoCreate
 ) -> dict:
     """Import a file into the warehouse (creates database if needed)."""
-    _require_permission(request, "execute")
-    from havn.engine.importer import import_file
+    require_permission(request, "execute")
 
     validated_path = _validate_import_path(req.file_path)
     try:
@@ -148,7 +168,7 @@ def test_connection_endpoint(
     request: Request, req: TestConnectionRequest
 ) -> dict:
     """Test a database connection."""
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     from havn.engine.importer import test_connection
 
     return test_connection(req.connection_type, req.params)
@@ -159,8 +179,7 @@ def import_from_connection_endpoint(
     request: Request, req: ImportFromConnectionRequest, conn: DbConnAutoCreate
 ) -> dict:
     """Import from an external database (creates database if needed)."""
-    _require_permission(request, "execute")
-    from havn.engine.importer import import_from_connection
+    require_permission(request, "execute")
 
     try:
         return import_from_connection(
@@ -181,14 +200,14 @@ def import_from_connection_endpoint(
 @router.post("/api/upload")
 async def upload_file(request: Request) -> dict:
     """Upload a file for data import."""
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
 
     form = await request.form()
     file = form.get("file")
     if not file:
         raise HTTPException(400, "No file uploaded")
 
-    data_dir = _get_project_dir() / "data"
+    data_dir = get_project_dir() / "data"
     data_dir.mkdir(exist_ok=True)
     safe_name = Path(file.filename).name
     if not safe_name or safe_name.startswith("."):
@@ -196,18 +215,17 @@ async def upload_file(request: Request) -> dict:
     file_path = data_dir / safe_name
     if not file_path.resolve().is_relative_to(data_dir.resolve()):
         raise HTTPException(400, "Invalid filename")
-    from havn.server.routes.files import _is_database_file
 
     # An environment's warehouse may live under data/; an upload must not be
     # able to replace it (or plant one under a database name).
-    if _is_database_file(_get_project_dir(), file_path.resolve()):
+    if is_database_file(get_project_dir(), file_path.resolve()):
         raise HTTPException(403, "Uploads cannot create or replace database files.")
 
     content = await file.read()
     file_path.write_bytes(content)
 
     # The way to it from the project folder: where the server keeps its files is nobody else's business.
-    return {"path": file_path.relative_to(_get_project_dir()).as_posix(), "name": safe_name, "size": len(content)}
+    return {"path": file_path.relative_to(get_project_dir()).as_posix(), "name": safe_name, "size": len(content)}
 
 
 # --- Connector endpoints ---
@@ -216,9 +234,8 @@ async def upload_file(request: Request) -> dict:
 @router.get("/api/connectors/available")
 def list_available_connectors(request: Request) -> list[dict]:
     """List all available connector types."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import list_connectors
 
     return list_connectors()
 
@@ -226,11 +243,10 @@ def list_available_connectors(request: Request) -> list[dict]:
 @router.get("/api/connectors")
 def list_configured_connectors_endpoint(request: Request) -> list[dict]:
     """List connectors configured in this project."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import list_configured_connectors
 
-    return list_configured_connectors(_get_project_dir())
+    return list_configured_connectors(get_project_dir())
 
 
 @router.post("/api/connectors/test")
@@ -238,12 +254,11 @@ def test_connector_endpoint(
     request: Request, req: ConnectorTestRequest
 ) -> dict:
     """Test a connector without setting it up."""
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import test_connector
 
     try:
-        return test_connector(req.connector_type, req.config, _get_project_dir())
+        return test_connector(req.connector_type, req.config, get_project_dir())
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -253,12 +268,11 @@ def discover_connector_endpoint(
     request: Request, req: ConnectorDiscoverRequest
 ) -> list[dict]:
     """Discover available resources for a connector."""
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import discover_connector
 
     try:
-        return discover_connector(req.connector_type, req.config, _get_project_dir())
+        return discover_connector(req.connector_type, req.config, get_project_dir())
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -270,12 +284,11 @@ class ConnectorPreviewRequest(ConnectorDiscoverRequest):
 @router.post("/api/connectors/preview")
 def preview_connector_endpoint(request: Request, req: ConnectorPreviewRequest) -> dict:
     """The columns, their types and the first rows of a table, before the connection is made."""
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import preview_connector
 
     try:
-        return preview_connector(req.connector_type, req.config, req.table, _get_project_dir())
+        return preview_connector(req.connector_type, req.config, req.table, get_project_dir())
     except ValueError as e:
         raise HTTPException(400, _without_disk(str(e)))
 
@@ -285,13 +298,12 @@ def setup_connector_endpoint(
     request: Request, req: ConnectorSetupRequest, conn: DbConnAutoCreate
 ) -> dict:
     """Set up a new connector: test, generate script, update config."""
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import setup_connector
 
     try:
         result = setup_connector(
-            project_dir=_get_project_dir(),
+            project_dir=get_project_dir(),
             connector_type=req.connector_type,
             connection_name=req.connection_name,
             config=req.config,
@@ -305,8 +317,6 @@ def setup_connector_endpoint(
         if result["status"] == "error":
             raise HTTPException(400, result.get("error", "Setup failed"))
         try:
-            from havn.engine.audit import log_audit
-
             client_ip = request.client.host if request.client else None
             log_audit(
                 conn,
@@ -335,13 +345,11 @@ class ConnectorEditRequest(BaseModel):
 @router.put("/api/connectors/{connection_name}")
 def edit_connector_endpoint(request: Request, connection_name: str, req: ConnectorEditRequest, conn: DbConnAutoCreate) -> dict:
     """Change the settings or the schedule of a connection. ``status`` "edited": the script has edits that would be lost."""
-    user = _require_permission(request, "execute")
-    _validate_identifier(connection_name, "connection name")
+    user = require_permission(request, "execute")
+    identifier_or_400(connection_name, "connection name")
     import havn.connectors  # noqa: F401
-    from havn.engine.audit import log_audit
-    from havn.engine.connector import edit_connector
 
-    result = edit_connector(_get_project_dir(), connection_name, req.config, req.schedule, overwrite=req.overwrite)
+    result = edit_connector(get_project_dir(), connection_name, req.config, req.schedule, overwrite=req.overwrite)
     if result["status"] == "error":
         raise HTTPException(400, result["error"])
     if result["status"] == "success":
@@ -356,12 +364,11 @@ def regenerate_connector_endpoint(
     request: Request, connection_name: str, body: dict | None = None, dry_run: bool = False
 ) -> dict:
     """Regenerate the ingest script for an existing connector. ``dry_run`` only says what would change in it."""
-    _require_permission(request, "execute")
-    _validate_identifier(connection_name, "connection name")
+    require_permission(request, "execute")
+    identifier_or_400(connection_name, "connection name")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import regenerate_connector
 
-    result = regenerate_connector(_get_project_dir(), connection_name, body, dry_run=dry_run)
+    result = regenerate_connector(get_project_dir(), connection_name, body, dry_run=dry_run)
     if result["status"] == "error":
         raise HTTPException(400, result.get("error", "Regeneration failed"))
     return result
@@ -370,13 +377,12 @@ def regenerate_connector_endpoint(
 @router.post("/api/connectors/sync/{connection_name}")
 def sync_connector_endpoint(request: Request, connection_name: str, conn: DbConn) -> dict:
     """Run sync for a configured connector."""
-    user = _require_permission(request, "execute")
-    _validate_identifier(connection_name, "connection name")
+    user = require_permission(request, "execute")
+    identifier_or_400(connection_name, "connection name")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import sync_connector
 
     with exclusive_run(f"connection '{connection_name}'", stoppable=True):
-        result = sync_connector(_get_project_dir(), connection_name)
+        result = sync_connector(get_project_dir(), connection_name)
     if result.get("status") == "error":
         # Include log output so the user can see per-table errors
         error_msg = result.get("error", "Sync failed")
@@ -385,8 +391,6 @@ def sync_connector_endpoint(request: Request, connection_name: str, conn: DbConn
             error_msg = f"{error_msg}\n\n{log_output}"
         raise HTTPException(400, error_msg)
     try:
-        from havn.engine.audit import log_audit
-
         client_ip = request.client.host if request.client else None
         log_audit(
             conn,
@@ -404,12 +408,11 @@ def sync_connector_endpoint(request: Request, connection_name: str, conn: DbConn
 @router.delete("/api/connectors/{connection_name}")
 def remove_connector_endpoint(request: Request, connection_name: str) -> dict:
     """Remove a configured connector."""
-    _require_permission(request, "write")
-    _validate_identifier(connection_name, "connection name")
+    require_permission(request, "write")
+    identifier_or_400(connection_name, "connection name")
     import havn.connectors  # noqa: F401
-    from havn.engine.connector import remove_connector
 
-    result = remove_connector(_get_project_dir(), connection_name)
+    result = remove_connector(get_project_dir(), connection_name)
     if result["status"] == "error":
         # An unreadable project.yml is the client's to fix, not a 404.
         status = 400 if result.get("invalid_config") else 404
@@ -422,7 +425,7 @@ def connector_health_endpoint(
     request: Request, conn: DbConnReadOnly
 ) -> list:
     """Get last sync status for each connector from run_log."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     try:
         rows = conn.execute(
             """
@@ -432,7 +435,7 @@ def connector_health_endpoint(
             ORDER BY started_at DESC
             """
         ).fetchall()
-    except Exception:
+    except duckdb.Error:
         return []
 
     # The log names a script by its file name; the list of connectors names it by its path in the project.
@@ -455,9 +458,7 @@ def connector_health_endpoint(
 
 def _connector_webhook_secret(webhook_name: str) -> str | None:
     """The secret given when the webhook connector of this table was set up."""
-    from havn.engine.secrets import load_env
-
-    for connection in _get_config().connections.values():
+    for connection in get_config().connections.values():
         if connection.type != "webhook":
             continue
         params = connection.params
@@ -466,7 +467,7 @@ def _connector_webhook_secret(webhook_name: str) -> str | None:
         secret = str(params["secret"])
         if secret.startswith("${") and secret.endswith("}"):
             # Read from the file: a reference with nothing behind it must refuse, not match itself.
-            secret = load_env(_get_project_dir()).get(secret[2:-1], "")
+            secret = load_env(get_project_dir()).get(secret[2:-1], "")
             if not secret:
                 raise HTTPException(401, "The secret of this webhook is not set.")
         return secret
@@ -475,9 +476,6 @@ def _connector_webhook_secret(webhook_name: str) -> str | None:
 
 def _verify_webhook_secret(request: Request, webhook_name: str) -> None:
     """Verify webhook secret via header. Fails closed unless explicitly opened."""
-    import hmac
-    import os as _os
-
     secret_env = f"HAVN_WEBHOOK_SECRET_{webhook_name.upper()}"
     own = _os.environ.get(secret_env)
     accepted = [own] if own else [
@@ -511,7 +509,7 @@ async def receive_webhook(
     matching HAVN_WEBHOOK_SECRET_<NAME> or HAVN_WEBHOOK_SECRET env var. Set
     HAVN_WEBHOOK_OPEN=true to disable (development only).
     """
-    _validate_identifier(webhook_name, "webhook name")
+    identifier_or_400(webhook_name, "webhook name")
     _verify_webhook_secret(request, webhook_name)
 
     body = await request.body()
@@ -543,7 +541,7 @@ async def receive_webhook(
 
 def _cdc_shown_to(user: dict, conn, entries: list[dict]) -> list[dict]:
     """Change feed state: a watermark is a value of the table, and what was synced is how large it is."""
-    return _without_withheld_counts(user, conn, entries, name="table", counts=("rows_synced",), details=("watermark",))
+    return without_withheld_counts(user, conn, entries, name="table", counts=("rows_synced",), details=("watermark",))
 
 
 @router.get("/api/cdc")
@@ -551,8 +549,7 @@ def get_cdc_status_endpoint(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get CDC state for all tracked connectors."""
-    user = _require_permission(request, "read")
-    from havn.engine.cdc import get_cdc_status
+    user = require_permission(request, "read")
 
     return _cdc_shown_to(user, conn, get_cdc_status(conn))
 
@@ -562,8 +559,7 @@ def get_cdc_connector_status(
     request: Request, connector_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get CDC state for a specific connector."""
-    user = _require_permission(request, "read")
-    from havn.engine.cdc import get_cdc_status
+    user = require_permission(request, "read")
 
     return _cdc_shown_to(user, conn, get_cdc_status(conn, connector_name))
 
@@ -573,8 +569,7 @@ def reset_cdc_state(
     request: Request, connector_name: str, conn: DbConn
 ) -> dict:
     """Reset CDC watermarks for a connector."""
-    _require_permission(request, "write")
-    from havn.engine.cdc import reset_watermark
+    require_permission(request, "write")
 
     reset_watermark(conn, connector_name)
     return {"status": "reset", "connector": connector_name}
@@ -588,11 +583,10 @@ def list_streaming_pollers(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """List all API poll sources with their current CDC state."""
-    user = _require_permission(request, "read")
-    from havn.engine.cdc import get_cdc_status
+    user = require_permission(request, "read")
 
     entries = _cdc_shown_to(user, conn, get_cdc_status(conn))
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     pidfile_dir = project_dir / ".havn" / "streaming"
 
     result = []
@@ -600,7 +594,6 @@ def list_streaming_pollers(
         connector = entry["connector"]
         pid: int | None = None
         running = False
-        import os
 
         pidfile = pidfile_dir / f"{connector}.pid"
         if pidfile.exists():
@@ -630,12 +623,10 @@ def trigger_poll_once(
     request: Request, connector_name: str, conn: DbConn
 ) -> dict:
     """Trigger a one-shot poll for *connector_name* and return the result."""
-    _require_permission(request, "execute")
-    _validate_identifier(connector_name, "connector name")
+    require_permission(request, "execute")
+    identifier_or_400(connector_name, "connector name")
 
-    project_dir = _get_project_dir()
-    from havn.config import load_project
-    from havn.engine.streaming.api_poll import APIPollConsumer
+    project_dir = get_project_dir()
 
     config = load_project(project_dir)
     connections = config.connections or {}

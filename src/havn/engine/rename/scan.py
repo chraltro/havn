@@ -11,29 +11,28 @@ from sqlglot import exp
 
 from havn.engine.selectors import model_rel_path
 from havn.engine.sql_analysis import (
-    _CONFIG_PAREN,
-    _CONFIG_SPACE,
-    _LEGACY_CONFIG_PATTERN,
+    CONFIG_PAREN,
+    CONFIG_SPACE,
+    LEGACY_CONFIG_PATTERN,
     relation_aliases,
 )
 from havn.textio import read_project_text
 
 from .sites import (
-    Blocker,
     COLUMNS_EXPR,
     CONFIG_EXPRESSION,
     OPAQUE_RELATION,
     PACKAGES_DIR,
     POSITION,
-    RenameSite,
     STAR,
     UNION_BY_NAME,
     UNRESOLVED,
     YAML_MENTION,
+    Blocker,
+    RenameSite,
 )
 
-
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 # Directories whose YAML files name columns in plain text.
 _YAML_DIRS = ("metrics", "contracts")
@@ -90,7 +89,7 @@ def _line_starts(text: str) -> list[int]:
     return starts
 
 
-class _OffsetMap:
+class OffsetMap:
     """Translate an offset in a model's stripped query into a file offset.
 
     Both texts have the same number of lines, and every line that survived
@@ -116,7 +115,7 @@ class _OffsetMap:
 # ---------------------------------------------------------------------------
 
 
-def _output_selects(parsed: exp.Expression) -> list[exp.Select]:
+def output_selects(parsed: exp.Expression) -> list[exp.Select]:
     """The SELECTs whose projections form the query's output columns.
 
     A set operation has one per branch: each branch names the output, so a
@@ -128,13 +127,13 @@ def _output_selects(parsed: exp.Expression) -> list[exp.Select]:
         found: list[exp.Select] = []
         for side in (parsed.this, parsed.expression):
             if side is not None:
-                found.extend(_output_selects(side))
+                found.extend(output_selects(side))
         return found
     select = parsed.find(exp.Select)
     return [select] if select is not None else []
 
 
-def _has_star(select: exp.Select) -> bool:
+def has_star(select: exp.Select) -> bool:
     """True when the projection expands a star, with or without EXCLUDE."""
     for projection in select.expressions:
         if isinstance(projection, exp.Star):
@@ -144,7 +143,7 @@ def _has_star(select: exp.Select) -> bool:
     return False
 
 
-def _identifier_span(node: exp.Expression | None) -> tuple[int, int, int, int] | None:
+def identifier_span(node: exp.Expression | None) -> tuple[int, int, int, int] | None:
     """``(line, col, start, end_exclusive)`` for an identifier node."""
     meta = getattr(node, "meta", None) or {}
     if "start" not in meta or "end" not in meta:
@@ -157,13 +156,13 @@ def _identifier_span(node: exp.Expression | None) -> tuple[int, int, int, int] |
     )
 
 
-def _unquote(text: str) -> str:
+def unquote(text: str) -> str:
     if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
         return text[1:-1]
     return text
 
 
-def _defining_projections(
+def defining_projections(
     select: exp.Select, column: str
 ) -> list[tuple[exp.Expression, bool]]:
     """Projections whose **output** is named ``column``.
@@ -177,14 +176,14 @@ def _defining_projections(
     found: list[tuple[exp.Expression, bool]] = []
     for projection in select.expressions:
         if isinstance(projection, exp.Alias):
-            if _unquote(projection.alias).lower() == column:
+            if unquote(projection.alias).lower() == column:
                 found.append((projection.args.get("alias"), True))
             continue
         if not isinstance(projection, exp.Column) or isinstance(
             projection.this, exp.Star
         ):
             continue
-        if _unquote(projection.name).lower() == column:
+        if unquote(projection.name).lower() == column:
             found.append((projection.this, False))
     return found
 
@@ -212,10 +211,10 @@ def _source_projections(
         inner = projection.this if isinstance(projection, exp.Alias) else projection
         if not isinstance(inner, exp.Column) or isinstance(inner.this, exp.Star):
             continue
-        if _unquote(inner.name).lower() != column:
+        if unquote(inner.name).lower() != column:
             continue
         if relations:
-            qualifier = _unquote(inner.table or "").lower()
+            qualifier = unquote(inner.table or "").lower()
             if qualifier:
                 if aliases.get(qualifier, qualifier) not in relations:
                     continue
@@ -225,14 +224,14 @@ def _source_projections(
                     continue
         if isinstance(projection, exp.Alias):
             found.append(
-                (projection.args.get("alias"), _unquote(projection.alias).lower(), True)
+                (projection.args.get("alias"), unquote(projection.alias).lower(), True)
             )
         else:
             found.append((inner.this, column, False))
     return found
 
 
-def _classify_projections(
+def classify_projections(
     select: exp.Select, column: str, exposed: set[str], aliases: dict[str, str]
 ) -> tuple[bool, list[exp.Expression], list[tuple[exp.Expression, str]]]:
     """Split one SELECT's projections of ``column`` three ways.
@@ -249,7 +248,7 @@ def _classify_projections(
     re_exported = False
     same_name: list[exp.Expression] = []
     renamed: list[tuple[exp.Expression, str]] = []
-    own = _select_relations(select, aliases)
+    own = select_relations(select, aliases)
     for node, out_name, is_alias in _source_projections(
         select, column, exposed, aliases, own
     ):
@@ -263,7 +262,7 @@ def _classify_projections(
     return re_exported, same_name, renamed
 
 
-def _combined_aliases(parsed: exp.Expression) -> dict[str, str]:
+def combined_aliases(parsed: exp.Expression) -> dict[str, str]:
     """Local relation name to the thing it refers to, tables and CTEs alike."""
     tables, ctes, _ = relation_aliases(parsed)
     combined = dict(tables)
@@ -286,10 +285,10 @@ def is_package_path(path: str) -> bool:
     return PACKAGES_DIR in Path(path).parts
 
 
-def _site_from_span(
+def site_from_span(
     model: Any,
     project_dir: Path | None,
-    offsets: _OffsetMap,
+    offsets: OffsetMap,
     span: tuple[int, int, int, int],
     *,
     column: str,
@@ -310,7 +309,7 @@ def _site_from_span(
     start = offsets.to_file(q_start)
     end = offsets.to_file(q_end - 1) + 1
     text = model.sql[start:end]
-    if _unquote(text).lower() != column:
+    if unquote(text).lower() != column:
         return None
     return RenameSite(
         model=model.full_name,
@@ -327,7 +326,7 @@ def _site_from_span(
     )
 
 
-def _select_relations(select: exp.Select, aliases: dict[str, str]) -> set[str]:
+def select_relations(select: exp.Select, aliases: dict[str, str]) -> set[str]:
     """The relations a SELECT reads directly, resolved through its aliases.
 
     Only its own FROM and JOINs: a nested subquery is a scope of its own and
@@ -348,14 +347,14 @@ def _select_relations(select: exp.Select, aliases: dict[str, str]) -> set[str]:
                 found.add(relation.alias.lower())
                 continue
             for table in part.find_all(exp.Table):
-                name = _unquote(table.name or "").lower()
-                db = _unquote(table.db or "").lower()
+                name = unquote(table.name or "").lower()
+                db = unquote(table.db or "").lower()
                 fqn = f"{db}.{name}" if db else name
                 found.add(aliases.get(fqn, aliases.get(name, fqn)))
     return found
 
 
-def _star_blocker(
+def star_blocker(
     model: Any,
     path: str,
     select: exp.Select,
@@ -368,9 +367,9 @@ def _star_blocker(
     A star elsewhere in the model is not this rename's business, so the check
     is scoped to the relations that actually hold the renamed column.
     """
-    if not _has_star(select):
+    if not has_star(select):
         return None
-    if not (_select_relations(select, aliases) & exposed):
+    if not (select_relations(select, aliases) & exposed):
         return None
     return Blocker(
         STAR,
@@ -381,7 +380,7 @@ def _star_blocker(
     )
 
 
-def _scan_blockers(
+def scan_blockers(
     model: Any, project_dir: Path | None, parsed: exp.Expression
 ) -> list[Blocker]:
     """Model-wide constructs a reference index cannot see a column through."""
@@ -422,7 +421,7 @@ def _scan_blockers(
     return found
 
 
-def _yaml_sites(
+def sites_in_yaml(
     project_dir: Path | None, column: str
 ) -> tuple[list[RenameSite], list[Blocker]]:
     """Plain-text mentions of ``column`` in metrics/ and contracts/ YAML.
@@ -488,7 +487,7 @@ def _yaml_sites(
     return sites, blocked
 
 
-def _directive_sites(
+def directive_sites(
     model: Any, root: Path | None, column: str
 ) -> list[RenameSite]:
     """Whole-word mentions of ``column`` on this model's directive lines.
@@ -531,7 +530,7 @@ def _directive_sites(
     return sites
 
 
-def _config_sites(
+def sites_in_config(
     model: Any, root: Path | None, column: str
 ) -> tuple[list[RenameSite], list[Blocker]]:
     """Mentions of ``column`` in this model's ``@config`` column settings.
@@ -552,7 +551,7 @@ def _config_sites(
     sites: list[RenameSite] = []
     blocked: list[Blocker] = []
     seen: set[int] = set()
-    for pattern in (_CONFIG_PAREN, _CONFIG_SPACE, _LEGACY_CONFIG_PATTERN):
+    for pattern in (CONFIG_PAREN, CONFIG_SPACE, LEGACY_CONFIG_PATTERN):
         for header in pattern.finditer(text):
             body_start = header.start(1)
             if body_start in seen:
@@ -598,10 +597,10 @@ def _config_sites(
     return sites, blocked
 
 
-def _alias_clause_sites(
+def alias_clause_sites(
     model: Any,
     root: Path | None,
-    offsets: _OffsetMap,
+    offsets: OffsetMap,
     select: exp.Select,
     column: str,
     schemas: dict[str, list[tuple[str, str]]] | None,
@@ -625,7 +624,7 @@ def _alias_clause_sites(
         if node is None:
             continue
         for col in node.find_all(exp.Column):
-            if col.table or _unquote(col.name).lower() != column:
+            if col.table or unquote(col.name).lower() != column:
                 continue
             # Only this SELECT's scope: a nested subquery binds its own names.
             if col.find_ancestor(exp.Select) is not select:
@@ -638,10 +637,10 @@ def _alias_clause_sites(
     known = schemas or {}
     shadowed = any(
         column in {name.lower() for name, _ in known.get(rel, []) or []}
-        for rel in _select_relations(select, aliases)
+        for rel in select_relations(select, aliases)
     )
     for col, clause in candidates:
-        span = _identifier_span(col.this)
+        span = identifier_span(col.this)
         if span is None:
             continue
         if shadowed:
@@ -656,7 +655,7 @@ def _alias_clause_sites(
                 )
             )
             continue
-        site = _site_from_span(
+        site = site_from_span(
             model, root, offsets, span, column=column, kind="reference", clause=clause
         )
         if site is None:

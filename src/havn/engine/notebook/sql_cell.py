@@ -9,12 +9,14 @@ import duckdb
 from havn.engine.secrets import redact
 from havn.engine.sql_analysis import (
     parse_config as parse_sql_config,
+)
+from havn.engine.sql_analysis import (
     strip_config_comments,
 )
 from havn.engine.utils import serialize_value
 
 
-def _split_sql_statements(sql: str) -> list[str]:
+def split_sql_statements(sql: str) -> list[str]:
     """Split SQL on semicolons, respecting quoted strings.
 
     Handles single-quoted strings (including escaped quotes via '')
@@ -85,7 +87,7 @@ def execute_sql_cell(
 
     try:
         # Split on semicolons (respecting quoted strings) for multi-statement support
-        statements = _split_sql_statements(query)
+        statements = split_sql_statements(query)
 
         for i, stmt in enumerate(statements):
             result = conn.execute(stmt)

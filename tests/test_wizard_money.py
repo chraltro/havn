@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import money
+from havn.engine.wizard.numbers import money
 
 
 def metric(measure: str, name: str = "m") -> MetricDef:

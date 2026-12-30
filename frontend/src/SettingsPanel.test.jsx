@@ -3,14 +3,9 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { clockText } from "./timeAgo";
 
 const setSecret = vi.fn();
-const changePassword = vi.fn();
 const runStream = vi.fn();
-const listUsers = vi.fn();
 const getAlertSettings = vi.fn();
 const saveAlertSettings = vi.fn();
-const createUser = vi.fn(() => Promise.resolve({}));
-const getAccessLog = vi.fn();
-const updateUser = vi.fn(() => Promise.resolve({}));
 
 vi.mock("./api", () => ({
   api: {
@@ -25,12 +20,8 @@ vi.mock("./api", () => ({
     ] }),
     runStream: (...args) => runStream(...args),
     listSecrets: () => Promise.resolve([{ key: "DB_PASSWORD", masked_value: "********", is_set: true, changed_by: "kari", changed_at: "2026-12-28T13:58:59.466935Z" }]),
-    changePassword: (...a) => changePassword(...a),
     setSecret: (...args) => setSecret(...args),
-    listUsers: () => listUsers(),
-    createUser: (...a) => createUser(...a),
-    getAccessLog: (...a) => getAccessLog(...a),
-    updateUser: (...args) => updateUser(...args),
+    listUsers: () => Promise.resolve([]),
     getAlertHistory: () => Promise.resolve([]),
     getAlertSettings: () => getAlertSettings(),
     saveAlertSettings: (...args) => saveAlertSettings(...args),
@@ -41,7 +32,8 @@ vi.mock("./api", () => ({
     getDatabaseConfig: () => Promise.resolve({}),
   },
 }));
-vi.mock("./bi", () => ({ biEndpoint: () => Promise.resolve({ on: false, port: 5433, cert: "", key: "", fixed_by: null, postgres: { enabled: false } }) }));
+// As one person has it: the sections for several are tried where they are.
+vi.mock("./parts", () => ({ together: {} }));
 vi.mock("./AuthContext", async (original) => ({ ...(await original()), useMe: () => ({ username: "kari", role: "admin" }) }));
 vi.mock("./ThemeProvider", () => ({
   useTheme: () => ({ colorThemeId: "havn-dark", fontThemeId: "outfit-jetbrains", setColorThemeId: () => {}, setFontThemeId: () => {} }),
@@ -56,8 +48,6 @@ const { default: SettingsPanel } = await import("./SettingsPanel");
 beforeEach(() => {
   setSecret.mockReset().mockResolvedValue({});
   runStream.mockReset();
-  listUsers.mockReset().mockResolvedValue([]);
-  updateUser.mockReset().mockResolvedValue({});
   saveAlertSettings.mockReset();
   getAlertSettings.mockReset().mockResolvedValue({
     told: [], addresses: { slack: null, webhook: null }, on_success: true, on_failure: true, on_assertion_failure: true });
@@ -124,146 +114,20 @@ describe("SettingsPanel", () => {
     expect(alert.textContent).toContain("nightly");
     expect(alert.textContent).toContain("a pipeline is already running");
   });
-
-  it("does not let the only administrator be changed or deleted", async () => {
-    listUsers.mockResolvedValue([{ username: "kari", role: "admin" }, { username: "ola", role: "viewer" }]);
-    render(<SettingsPanel showConfirm={vi.fn()} />);
-    expect(await screen.findByLabelText("Role of kari")).toBeDisabled();
-    expect(screen.getByLabelText("Role of ola")).toBeEnabled();
-    const remove = screen.getAllByRole("button", { name: "Delete" }).filter((b) => b.closest("tr")?.textContent.includes("kari"));
-    expect(remove[0]).toBeDisabled();
-  });
-
-  it("asks before administrators change their own role", async () => {
-    listUsers.mockResolvedValue([{ username: "kari", role: "admin" }, { username: "ola", role: "admin" }]);
-    const ask = vi.fn().mockResolvedValue(false);
-    render(<SettingsPanel showConfirm={ask} />);
-    fireEvent.change(await screen.findByLabelText("Role of kari"), { target: { value: "viewer" } });
-    await waitFor(() => expect(ask).toHaveBeenCalled());
-    expect(ask.mock.calls[0][1]).toContain("You will be a viewer and lose access");
-    expect(updateUser).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Role of ola"), { target: { value: "viewer" } });
-    await waitFor(() => expect(updateUser).toHaveBeenCalledWith("ola", { role: "viewer" }));
-    expect(ask).toHaveBeenCalledTimes(1);
-  });
-
-  it("says in red that an editor can read everything, until Python is taken away", async () => {
-    listUsers.mockResolvedValue([
-      { username: "ada", role: "editor" }, { username: "lise", role: "editor", attributes: { no_python: true } }, { username: "ola", role: "viewer" },
-    ]);
-    updateUser.mockClear();
-    render(<SettingsPanel showConfirm={vi.fn()} />);
-    const ada = (await screen.findByLabelText("Role of ada")).closest("td");
-    expect(ada.textContent).toContain("can read everything, masked or not");
-    expect(screen.getByLabelText("Role of lise").closest("td").textContent).not.toContain("can read everything");
-    expect(screen.queryByLabelText("ola cannot run Python")).toBeNull();
-    fireEvent.click(screen.getByLabelText("ada cannot run Python"));
-    await waitFor(() => expect(updateUser).toHaveBeenCalledWith("ada", { no_python: true }));
-
-    fireEvent.change(screen.getByLabelText("New user role"), { target: { value: "editor" } });
-    expect(screen.getAllByRole("status").map((e) => e.textContent).join()).toContain("can read everything");
-    fireEvent.click(screen.getByLabelText("The new user cannot run Python"));
-    fireEvent.change(screen.getByLabelText("New username"), { target: { value: "bo" } });
-    fireEvent.change(screen.getByLabelText("New user password"), { target: { value: "long-enough" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add user" }));
-    await waitFor(() => expect(createUser).toHaveBeenCalledWith({ username: "bo", password: "long-enough", role: "editor", display_name: undefined, no_python: true, simple_only: false }));
-  });
-
-  it("says what a change of role did, and shows it in the access log", async () => {
-    listUsers.mockResolvedValue([{ username: "kari", role: "admin" }, { username: "lise", role: "editor", attributes: { simple_only: true } }]);
-    getAccessLog.mockResolvedValue([{ id: 1, user: "kari", action: "user_update", resource: "lise", detail: "role=viewer (was editor)", timestamp: "2026-10-01T10:00:00Z" }]);
-    render(<SettingsPanel showConfirm={vi.fn()} />);
-    expect((await screen.findByLabelText("Role of lise")).closest("td")).toHaveTextContent("Simple view only");
-    fireEvent.change(screen.getByLabelText("Role of lise"), { target: { value: "viewer" } });
-    expect(await screen.findByText("lise is now a viewer.")).toHaveAttribute("role", "status");
-    expect(getAccessLog).not.toHaveBeenCalled();
-    const log = screen.getByText("Access log").closest("details");
-    log.open = true;
-    fireEvent(log, new Event("toggle"));
-    expect((await screen.findByText("role=viewer (was editor)")).closest("tr")).toHaveTextContent("kariChanged the userlise");
-  });
-
-  it("makes an invitation when no password is given", async () => {
-    createUser.mockResolvedValueOnce({ username: "mona", display_name: "Mona Dahl", role: "viewer", password: "abcd-efgh-jkmn-pqrs" });
-    render(<SettingsPanel showConfirm={vi.fn()} />);
-    fireEvent.change(await screen.findByLabelText("Name of the new user"), { target: { value: "Mona Dahl" } });
-    fireEvent.change(screen.getByLabelText("New username"), { target: { value: "mona" } });
-    fireEvent.click(screen.getByLabelText("Simple view only"));
-    fireEvent.click(screen.getByRole("button", { name: "Add user" }));
-    const text = (await screen.findByLabelText("Invitation for mona")).value;
-    expect(text).toContain("Hi Mona Dahl.");
-    expect(text).toContain("/simple\nUsername: mona\nPassword: abcd-efgh-jkmn-pqrs");
-    expect(createUser).toHaveBeenLastCalledWith({ username: "mona", password: undefined, role: "viewer", display_name: "Mona Dahl", no_python: false, simple_only: true });
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.queryByLabelText("Invitation for mona")).toBeNull();
-  });
-});
-
-describe("An invitation", () => {
-  it("carries a link to choose a password with, and no password, when the server makes one", async () => {
-    createUser.mockResolvedValueOnce({ username: "mona", display_name: "Mona Dahl", role: "viewer", link: { path: "/simple/new-password#key", hours: 24 } });
-    render(<SettingsPanel showConfirm={vi.fn()} />);
-    fireEvent.change(await screen.findByLabelText("New username"), { target: { value: "mona" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add user" }));
-    const text = (await screen.findByLabelText("Invitation for mona")).value;
-    expect(text).toContain(`${window.location.origin}/simple/new-password#key\nThe link works once, for 24 hours.`);
-    expect(text).not.toContain("Password:");
-  });
 });
 
 describe("The Settings page", () => {
-  it("has access first and the colours last, with a menu to both", async () => {
+  it("offers nothing about people where there is one", () => {
     render(<SettingsPanel showConfirm={vi.fn()} />);
-    const menu = screen.getByRole("navigation", { name: "Settings" });
-    const names = [...menu.querySelectorAll("button")].map((b) => b.textContent);
-    expect(names[0]).toBe("Users");
-    expect(names.indexOf("Colors and fonts")).toBeGreaterThan(names.indexOf("Backups"));
-    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(headings.indexOf("Users")).toBe(0);
-    expect(headings.indexOf("Colors")).toBeGreaterThan(headings.indexOf("Backups"));
-    fireEvent.click(screen.getByRole("button", { name: "Backups" }));
-    expect(document.activeElement.dataset.section).toBe("backups");
-    fireEvent(window, new CustomEvent("havn-subtab", { detail: { tab: "Settings", subTab: "secrets" } }));
-    expect(document.activeElement.dataset.section).toBe("secrets");
+    const names = [...screen.getByRole("navigation", { name: "Settings" }).querySelectorAll("button")].map((b) => b.textContent);
+    expect(names).toContain("Backups");
+    for (const name of ["Users", "Your password", "Tokens", "Power BI and Tableau"]) expect(names).not.toContain(name);
   });
 
   it("says that a secret is set, by whom and when, and nothing about its value", async () => {
     render(<SettingsPanel showConfirm={vi.fn()} />);
     const row = (await screen.findByText("DB_PASSWORD")).closest("tr");
     expect(row.textContent).toMatch(/^DB_PASSWORDset2026-12-28 \d\d:\d\d by kariDelete$/);
-  });
-
-  it("closes the attributes with Escape and with a cross, and keeps red for what deletes", async () => {
-    listUsers.mockResolvedValue([{ username: "ola", role: "viewer", attributes: { region: "north" } }]);
-    render(<SettingsPanel showConfirm={vi.fn()} />);
-    const open = await screen.findByRole("button", { name: "Edit attributes of ola" });
-    fireEvent.click(open);
-    expect(screen.getByRole("button", { name: "Add attribute" }).style.color).not.toContain("red");
-    fireEvent.keyDown(screen.getByLabelText("Attribute key"), { key: "Escape" });
-    expect(screen.queryByLabelText("Attribute key")).toBeNull();
-    fireEvent.click(open);
-    fireEvent.click(screen.getByRole("button", { name: "Close the attributes" }));
-    expect(screen.queryByLabelText("Attribute key")).toBeNull();
-  });
-});
-
-describe("Your password", () => {
-  it("is changed with the one you have, and both boxes are emptied", async () => {
-    const { default: PasswordSection } = await import("./PasswordSection");
-    changePassword.mockReset().mockRejectedValueOnce(new Error("That is not your password")).mockResolvedValue({});
-    render(<PasswordSection sec={{}} />);
-    const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    fill("Your password now", "old one");
-    fill("Your new password", "short");
-    const save = screen.getByRole("button", { name: "Change password" });
-    expect(save.disabled).toBe(true);
-    fill("Your new password", "a better password");
-    fireEvent.click(save);
-    expect((await screen.findByRole("alert")).textContent).toBe("That is not your password");
-    fireEvent.click(save);
-    expect((await screen.findByRole("status")).textContent).toContain("is changed");
-    expect(changePassword).toHaveBeenLastCalledWith("old one", "a better password");
-    expect(screen.getByLabelText("Your new password").value).toBe("");
   });
 });
 

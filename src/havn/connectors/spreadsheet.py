@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from havn.connectors.spreadsheet_reader import SheetError, find_columns, find_header, identifier, read_sheet
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -22,12 +23,11 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.sql_safety import parser_conn
 
 
 def named(columns: list[dict]) -> list[dict]:
     """``columns`` with the table's name for each: a plain SQL name nobody else in the table has."""
-    from havn.connectors.spreadsheet_reader import identifier
-
     taken: set[str] = set()
     out = []
     for i, c in enumerate(columns, start=1):
@@ -47,10 +47,8 @@ def _reserved(name: str) -> bool:
     """Whether ``name`` has to be quoted in SQL."""
     import duckdb
 
-    from havn.engine.sql_safety import _parser_conn
-
     try:
-        return bool(_parser_conn().execute(
+        return bool(parser_conn().execute(
             "SELECT 1 FROM duckdb_keywords() WHERE keyword_name = ? AND keyword_category <> 'unreserved'", [name]).fetchall())
     except duckdb.Error:
         return False
@@ -75,20 +73,12 @@ class SpreadsheetConnector(BaseConnector):
 
     def _read(self, config: dict[str, Any]) -> tuple[Any, int, list[dict]]:
         """The sheet, its header row, and its columns: the ones in ``config`` or the ones found."""
-        from havn.connectors.spreadsheet_reader import (
-            find_columns,
-            find_header,
-            read_sheet,
-        )
-
         sheet = read_sheet(self._path(config), config.get("sheet") or None)
         header = config.get("header")
         header = find_header(sheet) if header in (None, "") else int(header)
         return sheet, header, named(config.get("columns") or find_columns(sheet, header))
 
     def test_connection(self, config: dict[str, Any]) -> dict:
-        from havn.connectors.spreadsheet_reader import SheetError
-
         try:
             self._read(config)
         except (FileNotFoundError, IsADirectoryError):
@@ -98,8 +88,6 @@ class SpreadsheetConnector(BaseConnector):
         return {"success": True}
 
     def discover(self, config: dict[str, Any]) -> list[DiscoveredResource]:
-        from havn.connectors.spreadsheet_reader import identifier
-
         sheet, _, columns = self._read(config)
         name = identifier(sheet.sheet or self._path(config).stem, "sheet")
         return [DiscoveredResource(name=name, description=f"{len(columns)} columns")]

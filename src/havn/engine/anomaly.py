@@ -21,6 +21,9 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.database import meta_column_exists
+from havn.engine.governance import viewer_policies
+from havn.engine.pipeline_alerts import alerts_configured
 from havn.engine.transform.models import ProfileResult
 
 logger = logging.getLogger("havn.anomaly")
@@ -153,8 +156,6 @@ def _get_profile_history(
     population standard deviation, so with five or fewer runs no spike could
     cross the default threshold of 2.0, and every later z-score was damped.
     """
-    from havn.engine.database import meta_column_exists
-
     try:
         totals = "number_totals" if meta_column_exists(conn, "profile_history", "number_totals") else "NULL"
         rows = conn.execute(
@@ -206,8 +207,6 @@ def back_to_usual(
     number that is built again and again becomes a part of the spread, and
     would settle itself by the spread of today.
     """
-    from havn.engine.database import meta_column_exists
-
     if not found:
         return []
     totals = "number_totals" if meta_column_exists(conn, "profile_history", "number_totals") else "NULL"
@@ -263,8 +262,6 @@ def lost_values(conn: duckdb.DuckDBPyConnection, threshold: float = DEFAULT_THRE
 
     ``{"model", "column", "share"}``; ``share`` is a figure from the whole table.
     """
-    from havn.engine.database import meta_column_exists
-
     if not meta_column_exists(conn, "anomaly_log"):
         return []
     found = conn.execute(
@@ -292,7 +289,7 @@ def detect_anomalies(
         conn: DuckDB connection.
         model_name: Fully qualified model name (e.g. "bronze.customers").
         current_profile: The freshly computed profile. If it has been saved
-            already (``_save_profile`` sets ``history_id``), its own history
+            already (``save_profile`` sets ``history_id``), its own history
             row is excluded from the baseline; an unsaved profile is compared
             with every stored row.
         lookback: Number of historical profiles to consider.
@@ -403,7 +400,7 @@ def log_anomalies(
                     a.message,
                 ],
             )
-        except Exception as e:
+        except duckdb.Error as e:
             logger.warning("Failed to log anomaly for %s: %s", a.model, e)
 
 
@@ -411,8 +408,6 @@ def without_figures(
     conn: duckdb.DuckDBPyConnection, anomalies: list[AnomalyResult], project_dir: Path | None,
 ) -> list[AnomalyResult]:
     """The anomalies as they may be sent and printed: no figures from a table that somebody may only read in part."""
-    from havn.engine.governance import viewer_policies
-
     try:
         vp = viewer_policies(conn, {"username": "", "role": "viewer"}, project_dir)
         base, known = vp.governed_base_tables(), vp.snapshot.catalog
@@ -440,7 +435,6 @@ def alert_anomalies(
         return
 
     from havn.engine.alerts import Alert, delivery, send_alert
-    from havn.engine.pipeline_alerts import alerts_configured
 
     if not alerts_configured(alert_config):
         return

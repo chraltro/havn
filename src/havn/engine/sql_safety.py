@@ -17,7 +17,14 @@ import json
 import re
 import threading
 
-from havn.engine.sql_functions import table_function_allowed
+import duckdb
+
+from havn.engine.sql_functions import (
+    REFUSED_TABLE_FUNCTIONS,
+    scalar_function_refused,
+    table_function_allowed,
+    unknown_catalog_names,
+)
 
 _FORBIDDEN_STATEMENT_KEYWORDS = frozenset({
     "insert", "update", "delete", "drop", "create", "alter", "truncate", "merge",
@@ -479,15 +486,14 @@ def refuse_nested_writes(sql: str) -> None:
     """
     if find_nested_write(sql) is not None:
         raise ReadOnlyQueryError(_NESTED_WRITE_MESSAGE)
-    import json
 
     target = sql
     if _first_keyword(sql) == "explain":
-        target = _explain_target(sql) or ""
+        target = explain_target(sql) or ""
         if leading_statement_keyword(strip_sql_comments_and_strings(target)) in _FORBIDDEN_STATEMENT_KEYWORDS:
             raise ReadOnlyQueryError("Only SELECT queries can be explained.")
     try:
-        raw = _parser_conn().execute("SELECT json_serialize_sql(?)", [target]).fetchall()[0][0]
+        raw = parser_conn().execute("SELECT json_serialize_sql(?)", [target]).fetchall()[0][0]
         tree = json.loads(raw)
     except Exception:
         tree = {"error": True}
@@ -631,8 +637,6 @@ def _called_function_names(cleaned: str) -> list[str]:
 
 def _function_refused(name: str, *, admin: bool = False, schema: str = "") -> bool:
     """Whether calling ``[schema.]name`` (in any position) is refused."""
-    from havn.engine.sql_functions import scalar_function_refused
-
     return name.lower() in _DANGEROUS_FUNCTION_NAMES or scalar_function_refused(
         name, admin=admin, schema=schema
     )
@@ -662,7 +666,7 @@ _EXPLAIN_PREFIX_RE = re.compile(
 _parser_local = threading.local()
 
 
-def _parser_conn():
+def parser_conn():
     """A per-thread in-memory DuckDB used only for parsing (never executes)."""
     conn = getattr(_parser_local, "conn", None)
     if conn is None:
@@ -739,7 +743,7 @@ def _first_keyword(query: str) -> str:
     return ""
 
 
-def _explain_target(query: str) -> str | None:
+def explain_target(query: str) -> str | None:
     """Return the statement text an ``EXPLAIN [ANALYZE] [(opts)]`` wraps."""
 
     tokens = duckdb_tokens(query)
@@ -784,7 +788,7 @@ def _check_with_duckdb_parser(sql: str, *, admin: bool = False, conn=None, _dept
     except ImportError:  # pragma: no cover - duckdb is a hard dependency
         return
     try:
-        statements = _parser_conn().extract_statements(sql)
+        statements = parser_conn().extract_statements(sql)
     except duckdb.ParserException:
         return
     except Exception as e:
@@ -799,7 +803,7 @@ def _check_with_duckdb_parser(sql: str, *, admin: bool = False, conn=None, _dept
             _check_parse_tree(stmt.query if stmt.query.strip() else sql, admin=admin, conn=conn)
         elif stmt.type == st.EXPLAIN:
             reads += 1
-            target = _explain_target(stmt.query)
+            target = explain_target(stmt.query)
             if target is None or _depth > 2:
                 raise ReadOnlyQueryError("Only SELECT queries can be explained.")
             _check_with_duckdb_parser(target, admin=admin, conn=conn, _depth=_depth + 1)
@@ -857,12 +861,10 @@ _INTERNAL_SCHEMA_RE = re.compile(r"_havn\b", re.IGNORECASE)
 
 def parse_tree(query: str) -> dict | None:
     """DuckDB's own parse tree of ``query``, or None for a statement it does not write out."""
-    import json
-
     try:
         # fetchall, not fetchone: on DuckDB 2.0 a half-read result keeps the
         # parser connection busy for extract_statements on the next call.
-        raw = _parser_conn().execute("SELECT json_serialize_sql(?)", [query]).fetchall()[0][0]
+        raw = parser_conn().execute("SELECT json_serialize_sql(?)", [query]).fetchall()[0][0]
         tree = json.loads(raw)
     except RecursionError:
         raise
@@ -937,8 +939,6 @@ def _check_parse_tree(query: str, *, admin: bool = False, conn=None) -> None:
         stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
 
     if conn is not None:
-        from havn.engine.sql_functions import unknown_catalog_names
-
         unknown_fns, unknown_types = unknown_catalog_names(conn, functions, types)
         if unknown_fns or unknown_types:
             names = sorted(unknown_fns | unknown_types)
@@ -951,8 +951,6 @@ def _check_parse_tree(query: str, *, admin: bool = False, conn=None) -> None:
 
 
 def _function_refused_in_tree(name: str, schema: str, *, admin: bool) -> bool:
-    from havn.engine.sql_functions import scalar_function_refused
-
     return name.lower() in _DANGEROUS_FUNCTION_NAMES or scalar_function_refused(
         name, admin=admin, schema=schema
     )
@@ -1050,7 +1048,7 @@ def _is_catalog_relation(conn, name: str) -> bool:
             "UNION ALL SELECT 1 FROM duckdb_views() WHERE lower(view_name) = lower(?) LIMIT 1",
             [name, name],
         ).fetchall()
-    except Exception:
+    except duckdb.Error:
         return False
     return bool(rows)
 
@@ -1110,8 +1108,6 @@ def _check_without_tree(query: str, *, admin: bool) -> None:
     its statement shape anywhere, a table function call in table position
     that is not allowed, and any refused table function named anywhere.
     """
-    from havn.engine.sql_functions import REFUSED_TABLE_FUNCTIONS
-
     if _has_path_like_token(query):
         raise ReadOnlyQueryError("Reading files by path is not allowed through the query interface.")
     cleaned = strip_sql_comments_and_strings(query)
@@ -1159,7 +1155,7 @@ def _scalar_names() -> frozenset[str]:
     global _scalar_names_cache
     if _scalar_names_cache is None:
         try:
-            rows = _parser_conn().execute(
+            rows = parser_conn().execute(
                 "SELECT DISTINCT lower(function_name) FROM duckdb_functions() "
                 "WHERE function_type IN ('scalar', 'aggregate', 'macro', 'window')"
             ).fetchall()

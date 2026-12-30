@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 from havn.engine.wizard import library
-from havn.engine.wizard.copy import pick, t
+from havn.engine.wizard.copy import COPY, pick, t
 
 #: Tried in this order: a refused login on a server that was reached is not "unreachable".
 _KNOWN = [(code, re.compile(pattern, re.IGNORECASE)) for code, pattern in (
@@ -62,6 +62,4 @@ def explain(connector: str, error: str, locale: str, *, source: str, code: str |
 
 
 def _codes() -> set[str]:
-    from havn.engine.wizard.copy import COPY
-
     return {k for k in COPY if k.startswith("source_error.")}

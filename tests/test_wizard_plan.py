@@ -8,21 +8,20 @@ import pytest
 import yaml
 
 from havn.engine.wizard import library
-from havn.engine.wizard import plan as plans
-from havn.engine.wizard.plan import (
+from havn.engine.wizard.plans import plan as plans
+from havn.engine.wizard.plans.plan import (
     PlanContext,
-    check_plan,
     gold_models,
     localise,
+    names_left_out,
+    nothing_strict,
     plain,
     plan_models,
     source_tables_read,
     table_refs,
-    names_left_out,
-    nothing_strict,
     with_links,
-    without_unread_controls,
 )
+from havn.engine.wizard.plans.plan_check import check_plan, without_unread_controls
 from tests.test_wizard_new_question import built_plan
 from tests.wizard_plans import margin_plan, webshop_plan
 
@@ -67,7 +66,7 @@ def test_a_ratio_plan_passes(ctx):
 @pytest.fixture
 def two_sources(tmp_path):
     """The books, and an uploaded file next to them."""
-    from havn.engine.wizard.parts import SourceMap
+    from havn.engine.wizard.plans.parts import SourceMap
 
     columns = {"bronze.acc_invoice": {"invoice_id", "customer_id", "amount_ex_vat"},
                "bronze.acc_customer": {"customer_id", "customer_name"},
@@ -84,7 +83,7 @@ def test_a_plan_over_two_sources_passes(two_sources):
 
 
 def test_what_a_number_is_calculated_from(two_sources):
-    from havn.engine.wizard.parts import combined
+    from havn.engine.wizard.plans.parts import combined
 
     known = two_sources.sources
     assert combined(webshop_plan(), known) == {"landing.nettbutikk_ordre": ["web_revenue"], "books": ["revenue"]}
@@ -161,7 +160,7 @@ def test_the_name_of_anything_with_a_number_is_asked_for(two_sources):
 
 @pytest.mark.parametrize("name", ["Budsjett 2026", "Budget", "Salgsprognose", "Forecast Q4"])
 def test_a_budget_is_never_the_same_money_as_sales(two_sources, name):
-    from havn.engine.wizard.parts import combined
+    from havn.engine.wizard.plans.parts import combined
 
     known = two_sources.sources
     known.names["landing.nettbutikk_ordre"] = {"nb": name, "en": name}
@@ -475,7 +474,7 @@ def test_group_names_are_typed_in_one_model(ctx):
 def test_a_stray_blank_does_not_part_an_order_from_its_invoice():
     import duckdb
 
-    from havn.engine.wizard.plan import sql_body
+    from havn.engine.wizard.plans.plan import sql_body
 
     packs = library.sources()
     content = {f["path"]: f["content"] for c in ("demo_webshop", "tripletex", "demo_accounting") for f in packs[c].pack_files
@@ -515,7 +514,7 @@ def test_helpers():
 def test_the_prompt_the_schema_and_the_checks_agree_on_the_limits(ctx):
     from havn.engine.wizard import prompts
     from havn.engine.wizard.llm import validate_json
-    from havn.engine.wizard.plan import MAX_CONTROLS
+    from havn.engine.wizard.plans.plan import MAX_CONTROLS
 
     plan = built_plan()
     plan["controls"] = [dict(plan["controls"][0], id=f"c{i}") for i in range(MAX_CONTROLS)]
@@ -534,7 +533,7 @@ def test_the_prompt_the_schema_and_the_checks_agree_on_the_limits(ctx):
     ({"min": "x"}, {"max": 5}, {"max": 5}),
 ])
 def test_a_repair_cannot_widen_the_bounds(before, after, kept):
-    from havn.engine.wizard.plan import keep_range
+    from havn.engine.wizard.plans.plan import keep_range
 
     old, new = built_plan(), built_plan()
     old["answer"]["range"], new["answer"]["range"] = before, after
@@ -576,7 +575,7 @@ STACKED = ("SELECT k, kind, SUM(amount) AS amount FROM (SELECT customer_id AS k,
     ("SUM(CASE WHEN kind = 'a' THEN amount ELSE -amount END)", STACKED, "NOK", True),
 ], ids=lambda v: v if isinstance(v, str) and "SELECT" not in v else "")
 def test_only_amounts_that_are_added_can_be_counted_twice(two_sources, measure, gold, unit, asks):
-    from havn.engine.wizard.parts import combined
+    from havn.engine.wizard.plans.parts import combined
 
     found = combined(_joined(measure, gold, unit), two_sources.sources)
     assert set(found) == ({"books", "landing.nettbutikk_ordre"} if asks else set())

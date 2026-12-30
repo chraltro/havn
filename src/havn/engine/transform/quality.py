@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
@@ -10,6 +11,10 @@ from pathlib import Path
 import duckdb
 
 from havn.clock import stamp
+from havn.engine.contracts import discover_contracts, run_contracts
+from havn.engine.database import meta_column_exists
+from havn.engine.diff import model_key
+from havn.engine.holds import held_models
 from havn.engine.utils import quote_identifier, quote_list
 
 from .models import AssertionResult, ProfileResult, SQLModel
@@ -48,7 +53,7 @@ def run_assertions(
 
     for expr, severity in specs:
         try:
-            result = _evaluate_assertion(conn, model, expr)
+            result = evaluate_assertion(conn, model, expr)
             result.severity = severity
             result.owner = model.owner
             results.append(result)
@@ -168,8 +173,6 @@ def tested(
     every row. A join that stops finding its rows makes one, and the check that
     was there to see it says nothing.
     """
-    import json
-
     said = [ar for ar in results if ar.passed and "null" not in ar.expression.lower() and "coalesce" not in ar.expression.lower()]
     if not said:
         return results
@@ -221,7 +224,7 @@ def _row_count_conjuncts(expr: str) -> str | None:
     return " AND ".join(f"({p.sql(dialect='duckdb')})" for p in keep)
 
 
-def _evaluate_assertion(
+def evaluate_assertion(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     expr: str,
@@ -489,7 +492,7 @@ def _evaluate_aggregate(conn: duckdb.DuckDBPyConnection, table: str, expr: str) 
 def failing_rows_sql(model: SQLModel, expr: str) -> str | None:
     """SQL that returns the rows of ``model`` violating assertion ``expr``.
 
-    Mirrors the branches of ``_evaluate_assertion`` so "show failing rows" in
+    Mirrors the branches of ``evaluate_assertion`` so "show failing rows" in
     the UI lists exactly the rows the assertion counted. Returns None for
     table-level checks (``row_count``) that have no offending rows to show.
     A generic expression that turns out to be an aggregate is still returned;
@@ -556,8 +559,6 @@ def summed_columns(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> tuple[li
     The columns that tell the rows apart are not summed, nor one named as a
     key, a code or a part of a date.
     """
-    from havn.engine.diff import model_key
-
     key = {c.lower() for c in model_key(model) or []}
     numbers = [name for name, kind in conn.execute(
         "SELECT column_name, data_type FROM information_schema.columns "
@@ -625,7 +626,7 @@ def profile_model(
     )
 
 
-def _save_profile(
+def save_profile(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     profile: ProfileResult,
@@ -635,7 +636,6 @@ def _save_profile(
     Uses DELETE+INSERT for the primary profile row so it works on both
     DuckDB (PK-enforced) and DuckLake (no PK support).
     """
-    import json
     null_json = json.dumps(profile.null_percentages)
     distinct_json = json.dumps(profile.distinct_counts)
     conn.execute(
@@ -660,8 +660,6 @@ def _save_profile(
     # chosen here and kept on the profile so anomaly detection can leave this
     # build's own row out of its baseline without relying on timestamps.
     import uuid
-
-    from havn.engine.database import meta_column_exists
 
     # Checked rather than caught: the live runner builds inside a transaction,
     # and a failed INSERT would abort it.
@@ -689,14 +687,12 @@ def _save_profile(
         conn.execute("UPDATE _havn.profile_history SET number_totals = ?::JSON WHERE id = ?", [json.dumps(profile.number_totals), history_id])
 
 
-def _save_assertions(
+def save_assertions(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     results: list[AssertionResult],
 ) -> None:
     """Save assertion results to the metadata table."""
-    from havn.engine.database import meta_column_exists
-
     if not results:
         return
     # Older databases may not have severity/owner columns yet (ALTER TABLE
@@ -726,14 +722,12 @@ def _save_assertions(
             )
 
 
-def _save_source_freshness(
+def save_source_freshness(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     results: list[dict],
 ) -> None:
     """Persist source-freshness check results."""
-    from havn.engine.database import meta_column_exists
-
     # Checked rather than caught, so a missing table cannot abort a caller's
     # transaction.
     if not results or not meta_column_exists(conn, "source_freshness", "error"):
@@ -809,9 +803,8 @@ def check_again(conn: duckdb.DuckDBPyConnection, project_dir: Path, tables: list
     The checks written in the model, and the contracts for it. Returns
     ``{table: the ones that fail}``, without the tables that have none.
     """
-    from havn.engine.contracts import discover_contracts, run_contracts
 
-    from .discovery import _clear_block, _invalidate_state, discover_all_models
+    from .discovery import clear_block, discover_all_models, invalidate_state
 
     models = {m.full_name: m for m in discover_all_models(project_dir)}
     contracts = {c.model for c in discover_contracts(project_dir / "contracts")}
@@ -820,11 +813,11 @@ def check_again(conn: duckdb.DuckDBPyConnection, project_dir: Path, tables: list
         model = models.get(name)
         if model is not None:
             results = run_assertions(conn, model) if model.assertions or model.grain else []
-            _save_assertions(conn, model, results)
+            save_assertions(conn, model, results)
             if any(not r.passed and (r.severity or "error") == "error" for r in results):
-                _invalidate_state(conn, model)
+                invalidate_state(conn, model)
             else:
-                _clear_block(conn, model)
+                clear_block(conn, model)
             if results:
                 out[name] = [r.expression for r in results if not r.passed]
         if name in contracts:
@@ -842,8 +835,6 @@ def checks_not_run(
     get as far as the checks: a build that failed, or one that waited for
     something upstream. A check that failed is still a failed check.
     """
-    from havn.engine.holds import held_models
-
     last = {(r[0], r[1]): (r[2], r[5]) for r in current_assertion_results(conn, models)}
     stopped = {
         target: (started_at, "The last build failed" if status in ("error", "failed") else "The last build did not run")

@@ -534,16 +534,17 @@ def test_list_notebooks(client, project):
 
 
 def test_resolve_notebook_rejects_path_traversal(project):
-    """_resolve_notebook rejects paths that escape the project directory."""
+    """resolve_notebook rejects paths that escape the project directory."""
     from fastapi import HTTPException
+
     import havn.server.app as server_app
 
     with pytest.raises(HTTPException) as exc_info:
-        server_app._resolve_notebook(project, "../../../etc/passwd")
+        server_app.resolve_notebook(project, "../../../etc/passwd")
     assert exc_info.value.status_code == 400
 
     with pytest.raises(HTTPException) as exc_info:
-        server_app._resolve_notebook(project, "notebooks/../../../etc/passwd.dpnb")
+        server_app.resolve_notebook(project, "notebooks/../../../etc/passwd.dpnb")
     assert exc_info.value.status_code == 400
 
 
@@ -652,7 +653,7 @@ def viewer(monkeypatch):
 
     monkeypatch.setattr(
         deps,
-        "_get_user",
+        "get_user",
         lambda request: {"username": "v", "role": "viewer", "display_name": "V"},
     )
 
@@ -1020,8 +1021,8 @@ def test_prebuild_gate_runs_after_ingest_and_blocks_the_transform(tmp_path):
     """
     import havn.server.app as server_app
     from havn.server.routes.pipeline import (
-        _pipeline_state,
         _run_selective_pipeline_thread,
+        pipeline_state,
     )
 
     (tmp_path / "project.yml").write_text(
@@ -1042,12 +1043,12 @@ def test_prebuild_gate_runs_after_ingest_and_blocks_the_transform(tmp_path):
         "FROM landing.orders\n"
     )
     server_app.PROJECT_DIR = tmp_path
-    _pipeline_state["events"] = []
+    pipeline_state["events"] = []
 
     _run_selective_pipeline_thread(
         ["ingest", "transform"], False, tmp_path, {"username": "local"}
     )
-    events = list(_pipeline_state["events"])
+    events = list(pipeline_state["events"])
     kinds = [e["event"] for e in events]
 
     # Ingest ran first, so the gate had real landing tables to bind against.

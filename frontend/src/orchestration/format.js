@@ -1,26 +1,6 @@
 import { $tag } from "../words";
 
-const NO_VALUE = "–";
 export const MID_DOT = "\u00B7";
-
-export function formatDuration(ms) {
-  if (ms == null) return NO_VALUE;
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-  const min = Math.floor(ms / 60000);
-  const sec = Math.floor((ms % 60000) / 1000);
-  return `${min}m ${sec}s`;
-}
-
-export function formatAbsolute(dateStr) {
-  if (!dateStr) return "";
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleString(undefined, {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit",
-  });
-}
 
 /** `iso` on the clock of `zone`, so that it reads like the schedule does. */
 export function onItsClock(iso, zone) {

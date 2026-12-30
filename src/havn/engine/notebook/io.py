@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import json
+import secrets
 from pathlib import Path
+
+from havn.textio import read_project_text
 
 
 def create_notebook(title: str = "Untitled") -> dict:
@@ -41,7 +42,6 @@ def save_notebook(path: Path, notebook: dict) -> None:
     path.write_text(json.dumps(notebook, indent=2) + "\n", encoding="utf-8")
 
 
-def _make_cell_id() -> str:
+def make_cell_id() -> str:
     """Generate a unique cell ID."""
-    import secrets
     return f"cell_{secrets.token_hex(6)}"

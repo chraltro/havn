@@ -1,7 +1,7 @@
 """Migration 7: drafts by the language model beside the words of a meeting report.
 
 ``meeting_reports.drafts`` holds, as JSON, the texts nobody has taken over yet
-and the figures each was written from (:mod:`havn.engine.wizard.meeting_text`).
+and the figures each was written from (:mod:`havn.engine.wizard.meetings.meeting_text`).
 A hidden name in one is a stand-in, never the name.
 ``meeting_schedules.locale`` is the language the scheduled ones are written in,
 NULL for a schedule made before this.

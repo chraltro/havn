@@ -19,6 +19,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from havn.connectors.loading import columns_of, left_out, position_store, transaction
 from havn.connectors.tripletex_tables import tables as every_table
 
 BASE_URLS = {
@@ -449,15 +450,8 @@ def load(db, tables: list[str], schema: str, client: Tripletex, start: date, *,
     ``every_column`` is False in scripts from before havn offered them all:
     their tables keep the columns they were made with.
     """
-    from havn.connectors.loading import (
-        _positions,
-        _transaction,
-        columns_of,
-        left_out,
-    )
-
     try:
-        positions = _positions()
+        positions = position_store()
     except PermissionError:
         # Whoever runs this may not see how far the last load came.
         positions = None
@@ -492,7 +486,7 @@ def load(db, tables: list[str], schema: str, client: Tripletex, start: date, *,
         fetched[name] = (spans, rows, last_full)
 
     db.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-    with _transaction(db):
+    with transaction(db):
         for name, (spans, rows, last_full) in fetched.items():
             target, away = f"{schema}.{name}", left_out(db, name) - {"id", DATED.get(name)}
             kept = [i for i, (c, _) in enumerate(shapes[name]) if c.lower() not in away]

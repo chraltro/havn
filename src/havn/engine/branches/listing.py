@@ -8,16 +8,17 @@ import re
 from pathlib import Path
 from typing import Any
 
+from havn.engine.git import is_git_repo, run_git
+
 from .git_head import detect_main_branches, read_git_head
 from .paths import (
     BranchError,
-    _abs,
-    _protected_paths,
-    _read_record,
-    _record_path,
+    absolute,
     branch_slug,
+    protected_paths,
+    read_record,
+    record_path,
 )
-
 
 # ---------------------------------------------------------------------------
 # List / remove / clean
@@ -35,11 +36,9 @@ def _template_regex(template: str) -> re.Pattern:
 
 def _git_branches(project_dir: Path) -> tuple[set[str], set[str], bool]:
     """``(local branches, branches merged into a main branch, ok)``."""
-    from havn.engine.git import _run_git, is_git_repo
-
     if not is_git_repo(project_dir):
         return set(), set(), False
-    res = _run_git(project_dir, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+    res = run_git(project_dir, "for-each-ref", "--format=%(refname:short)", "refs/heads")
     if res.returncode != 0:
         return set(), set(), False
     local = {line.strip() for line in res.stdout.splitlines() if line.strip()}
@@ -48,7 +47,7 @@ def _git_branches(project_dir: Path) -> tuple[set[str], set[str], bool]:
     for main in detect_main_branches(head):
         if main not in local:
             continue
-        m = _run_git(project_dir, "branch", "--merged", main, "--format=%(refname:short)")
+        m = run_git(project_dir, "branch", "--merged", main, "--format=%(refname:short)")
         if m.returncode == 0:
             merged |= {line.strip() for line in m.stdout.splitlines() if line.strip()}
     return local, merged, True
@@ -90,7 +89,7 @@ def list_branch_warehouses(config: Any) -> list[dict]:
         if not match:
             continue
         slug = match.group("slug")
-        record = _read_record(path)
+        record = read_record(path)
         name = record.get("branch") or slug_to_branch.get(slug)
         if slug == current:
             git = "current"
@@ -127,8 +126,8 @@ def remove_branch_warehouse(config: Any, path: Path | str) -> None:
     open ``havn serve`` on Windows).
     """
     project_dir = Path(config.project_dir)
-    target = _abs(project_dir, path).resolve()
-    if target in _protected_paths(config):
+    target = absolute(project_dir, path).resolve()
+    if target in protected_paths(config):
         raise BranchError(f"Refusing to delete {target}: it is not a branch warehouse")
     template = _template(config)
     pattern = _template_regex(template)
@@ -141,7 +140,7 @@ def remove_branch_warehouse(config: Any, path: Path | str) -> None:
     for p in (target, Path(str(target) + ".wal")):
         if p.exists():
             p.unlink()
-    record = _record_path(target)
+    record = record_path(target)
     if record.exists():
         record.unlink()
 

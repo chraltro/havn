@@ -9,12 +9,16 @@ import { SERVER_SAYS } from "./serverSays";
  * and a change of language loads the page again.
  */
 let words = null;
+// Those of the pages for several people, where there are any (parts.js).
+const BROUGHT = import.meta.glob("./together/words.nb.json");
 
 export const engineerLanguage = () => (chosenLanguage() === "nb" ? "nb" : "en");
 
 /** Reads the words of the chosen language. A page that cannot get them is in English. */
 export async function readWords() {
-  words = engineerLanguage() === "nb" ? await import("./words.nb.json").then((m) => m.default, () => null) : null;
+  const files = [() => import("./words.nb.json"), ...Object.values(BROUGHT)];
+  const read = () => Promise.all(files.map((file) => file().then((m) => m.default)));
+  words = engineerLanguage() === "nb" ? await read().then((all) => Object.assign({}, ...all), () => null) : null;
   document.documentElement.lang = $locale();
 }
 

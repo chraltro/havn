@@ -2,7 +2,7 @@
 
 ``last12``, ``last12_now``, a stretch that follows the calendar (:data:`ROLLING`), ``this_year``, ``last_year``, ``all``, a year (``2024``), a quarter
 (``2026-Q3``), a month (``2026-11``) or two dates (``2026-01-15_2026-03-31``,
-both included). Month arithmetic is :mod:`havn.engine.wizard.periods`'.
+both included). Month arithmetic is :mod:`havn.engine.wizard.numbers.periods`'.
 """
 
 from __future__ import annotations
@@ -12,7 +12,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned
+from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
+from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months, aligned
 
 PERIODS = ("last12", "this_year", "last_year", "all")
 DEFAULT_PERIOD = "last12"
@@ -31,11 +32,7 @@ _DATES_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$")
 
 def workspace_today(config) -> _dt.date:
     """Today in the zone the workspace's schedules follow."""
-    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
-    from havn.engine.wizard.flows.new_question import (
-        DEFAULT_TIMEZONE,
-        workspace_timezone,
-    )
+    from havn.engine.wizard.flows.question.schedule import DEFAULT_TIMEZONE, workspace_timezone
 
     try:
         zone = load_zone(workspace_timezone(config) or DEFAULT_TIMEZONE)
@@ -52,7 +49,7 @@ class Range:
     end: _dt.date | None = None
 
 
-def _named(text: Any) -> tuple[str, Range] | None:
+def named_dates(text: Any) -> tuple[str, Range] | None:
     """``(kind, dates)`` of a year, quarter, month or pair of dates; None when ``text`` is none of them."""
     text = str(text or "")
     try:
@@ -73,7 +70,7 @@ def _named(text: Any) -> tuple[str, Range] | None:
 
 
 def valid_period(text: Any) -> bool:
-    return text in PERIODS or text in ROLLING or text == WITH_THIS_MONTH or _named(text) is not None
+    return text in PERIODS or text in ROLLING or text == WITH_THIS_MONTH or named_dates(text) is not None
 
 
 @dataclass(frozen=True)
@@ -93,7 +90,7 @@ class Window:
             return "custom" if self.id in DAYS else "month"
         if self.id in PERIODS or self.id == "custom":
             return self.id
-        named = _named(self.id)
+        named = named_dates(self.id)
         return named[0] if named else "month"
 
 
@@ -136,7 +133,7 @@ def resolve(period_id: str, today: _dt.date, last: _dt.date | None, week_starts:
     if period_id in ROLLING:
         month = add_months(running, -(period_id == "last_month"))
         return _so_far(period_id, Range(month, add_months(month, 1)), 1, whole_to)
-    named = _named(period_id)
+    named = named_dates(period_id)
     if named is None:
         raise ValueError(f"not a period: {period_id!r}")
     kind, r = named

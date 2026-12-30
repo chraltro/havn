@@ -1,3 +1,4 @@
+import { short } from './units';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Waiting from "./Waiting";
 import { api } from './api';
@@ -841,7 +842,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
                               </td>
                               <td style={s.td}>
                                 <span style={{ fontFamily: 'var(--havn-font-mono)', fontSize: 12 }}>
-                                  {_fmtNum(a.current_value)} <span style={{ color: 'var(--havn-text-dim)' }}>vs {_fmtNum(a.mean_value)} +/- {_fmtNum(a.stddev_value)}</span>
+                                  {short(a.current_value)} <span style={{ color: 'var(--havn-text-dim)' }}>vs {short(a.mean_value)} +/- {short(a.stddev_value)}</span>
                                 </span>
                               </td>
                               <td style={s.td}>
@@ -916,15 +917,6 @@ function WatchedNumbers({ watched, filter }) {
       )}
     </section>
   );
-}
-
-// Helper: format number compactly
-function _fmtNum(v) {
-  if (v == null) return '–';
-  if (Math.abs(v) >= 1000000) return (v / 1000000).toFixed(1) + 'M';
-  if (Math.abs(v) >= 1000) return (v / 1000).toFixed(1) + 'K';
-  if (Number.isInteger(v)) return v.toLocaleString();
-  return v.toFixed(1);
 }
 
 // Sparkline component: shows last N profile values as colored dots with the anomaly highlighted
@@ -1010,8 +1002,8 @@ function AnomalySparkline({ data, metric, currentValue, meanValue, stddevValue }
       </svg>
       <div style={{ fontSize: 11, color: 'var(--havn-text-dim)', lineHeight: 1.4 }}>
         <div>{allValues.length} data points</div>
-        <div style={{ color: 'var(--havn-red)' }}>Current: {_fmtNum(currentValue)}</div>
-        <div>Mean: {_fmtNum(meanValue)}</div>
+        <div style={{ color: 'var(--havn-red)' }}>Current: {short(currentValue)}</div>
+        <div>Mean: {short(meanValue)}</div>
       </div>
     </div>
   );

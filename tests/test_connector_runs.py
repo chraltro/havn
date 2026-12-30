@@ -15,9 +15,9 @@ import pytest
 
 from havn.connectors import loading, web
 from havn.engine import connector as framework
-from havn.engine.connector import _ensure_connectors_loaded, get_connector
+from havn.engine.connector import ensure_connectors_loaded, get_connector
 
-_ensure_connectors_loaded()
+ensure_connectors_loaded()
 
 DATABASES = {
     "postgres": {"host": "h", "database": "d", "user": "u", "password": "${P}"},

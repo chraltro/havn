@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _resolve_project, app, console
+from havn.cli import app, console, resolve_project
 from havn.cli.through_server import through_server
 
 
@@ -37,7 +37,7 @@ def deploy(
     from havn.engine.database import open_warehouse
     from havn.engine.deploy import DeployError, new_record, plan_deploy, run_deploy
 
-    project = _resolve_project(project_dir)
+    project = resolve_project(project_dir)
     # Branch warehouses are never deploy targets: resolve as if on main.
     base = load_project(project, use_branches=False)
     if base.environments and env not in base.environments:

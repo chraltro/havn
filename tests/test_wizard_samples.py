@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from havn.engine.wizard import library, samples, tables
+from havn.engine.wizard import library
 from havn.engine.wizard.flows import new_source
+from havn.engine.wizard.numbers import sample_data
+from havn.engine.wizard.sources import tables
 
 ANSWERS = [{"sources": ["landing.demo_shop_order", "landing.books"]}, {}]
 
@@ -19,25 +21,25 @@ def _project(path, showcase=False):
 
 def test_invented_data_is_named_where_it_is_used(tmp_path):
     p = _project(tmp_path)
-    assert samples.behind(p, ANSWERS, "nb") == ["Eksempelnettbutikk"]
+    assert sample_data.behind(p, ANSWERS, "nb") == ["Eksempelnettbutikk"]
     new_source._record_connection(p, "tripletex", {"connector": "tripletex", "tables": ["books"], "test_server": True})
-    assert samples.behind(p, ANSWERS, "en") == ["Sample webshop", "Tripletex (test server)"]
-    assert samples.behind(p, [{"sources": ["landing.mine"]}], "nb") == []
-    assert samples.behind(_project(tmp_path, showcase=True), ANSWERS, "nb") == [], "havn is being shown to others"
+    assert sample_data.behind(p, ANSWERS, "en") == ["Sample webshop", "Tripletex (test server)"]
+    assert sample_data.behind(p, [{"sources": ["landing.mine"]}], "nb") == []
+    assert sample_data.behind(_project(tmp_path, showcase=True), ANSWERS, "nb") == [], "havn is being shown to others"
     assert {n for n, s in library.sources().items() if s.sample} == {"demo_webshop", "demo_accounting"}
 
 
 def test_a_source_has_the_name_it_is_given(tmp_path):
     p = _project(tmp_path)
     called = lambda: new_source.source_label("demo_webshop", new_source.connections(p)["demo_webshop"], "nb")  # noqa: E731
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     answers.save_checks(p, "sales", [{"id": "sources", "status": "pass", "label": {"nb": "Alle kildene", "en": "All sources"},
                                       "detail": {"nb": "stemmer med Eksempelnettbutikk, Budsjett", "en": "agrees with Sample webshop, Budget"}}])
     assert new_source.rename_connection(p, "demo_webshop", "  Nordlys   nettbutikk ", "nb") is None
     # What the checks said was written with the name it had.
     assert answers.load_checks(p, "sales")["checks"][0]["detail"] == {"nb": "stemmer med Nordlys nettbutikk, Budsjett", "en": "agrees with Nordlys nettbutikk, Budget"}
-    assert called() == "Nordlys nettbutikk" and samples.behind(p, ANSWERS, "nb") == ["Nordlys nettbutikk"]
+    assert called() == "Nordlys nettbutikk" and sample_data.behind(p, ANSWERS, "nb") == ["Nordlys nettbutikk"]
     assert "tripletex" in new_source.rename_connection(p, "demo_webshop", "tripletex", "nb").lower(), "another source has it"
     assert called() == "Nordlys nettbutikk"
     assert new_source.rename_connection(p, "demo_webshop", "", "nb") is None and called() == "Eksempelnettbutikk"

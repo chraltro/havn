@@ -11,6 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import yaml
+
+from havn.engine.masking import create_policy, delete_policy, load_policies, update_policy
+from havn.masking_methods import MASKING_METHOD_NAMES
 
 FILE = "access.yml"
 _HEAD = """# Who sees what: masks on columns, and rules for rows.
@@ -56,7 +60,6 @@ def _rule_out(p: dict) -> dict:
 
 def held(conn: duckdb.DuckDBPyConnection) -> dict[str, list[dict]]:
     """What the warehouse holds, as the file writes it."""
-    from havn.engine.masking import load_policies
     from havn.engine.row_policies import load_row_policies
 
     return {"masks": sorted((_mask_out(p) for p in load_policies(conn)), key=lambda m: m["column"]),
@@ -64,8 +67,6 @@ def held(conn: duckdb.DuckDBPyConnection) -> dict[str, list[dict]]:
 
 
 def text_of(conn: duckdb.DuckDBPyConnection) -> str:
-    import yaml
-
     return _HEAD + yaml.safe_dump(held(conn), sort_keys=False, allow_unicode=True)
 
 
@@ -104,10 +105,6 @@ def _entry(raw: Any, where: str, needed: tuple[str, str], others: set[str], part
 
 def read(text: str) -> dict[str, list[dict]]:
     """The masks and row rules of a file, with the fields the engine uses. Raises :class:`AccessFileError`."""
-    import yaml
-
-    from havn.masking_methods import MASKING_METHOD_NAMES
-
     try:
         data = yaml.safe_load(text) or {}
     except yaml.YAMLError as e:
@@ -159,7 +156,6 @@ def _rule_key(p: dict) -> tuple:
 
 def changes(conn: duckdb.DuckDBPyConnection, wanted: dict[str, list[dict]]) -> dict[str, list[tuple[str, Any, Any]]]:
     """``{"new", "changed", "extra"}``: lists of ``(kind, what the warehouse has, what the file says)``."""
-    from havn.engine.masking import load_policies
     from havn.engine.row_policies import load_row_policies
 
     found: dict[str, list[tuple[str, Any, Any]]] = {"new": [], "changed": [], "extra": []}
@@ -191,7 +187,6 @@ def said(kind: str, policy: dict) -> str:
 
 def apply(conn: duckdb.DuckDBPyConnection, found: dict[str, list[tuple[str, Any, Any]]], *, remove: bool, by: str | None) -> None:
     """Make the warehouse say what the file says, all of it or nothing."""
-    from havn.engine.masking import create_policy, delete_policy, update_policy
     from havn.engine.row_policies import create_row_policy, delete_row_policy, update_row_policy
 
     conn.execute("BEGIN")

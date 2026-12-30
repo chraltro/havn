@@ -25,17 +25,11 @@ from typing import Any
 import duckdb
 
 from havn.clock import stamp
+from havn.engine.database import ensure_meta_table
 
 from .capture import BuildCapture, top_operators
 
 logger = logging.getLogger("havn.perf")
-
-
-def ensure_perf_tables(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 def local_now() -> datetime:
@@ -79,7 +73,7 @@ def record_build(conn: duckdb.DuckDBPyConnection, rec: BuildRecord) -> str:
     try:
         return _insert_build(conn, rec)
     except duckdb.CatalogException:
-        ensure_perf_tables(conn)
+        ensure_meta_table(conn)
         return _insert_build(conn, rec)
 
 
@@ -122,7 +116,7 @@ def _insert_build(conn: duckdb.DuckDBPyConnection, rec: BuildRecord) -> str:
 
 def prune(conn: duckdb.DuckDBPyConnection, retention_days: int, plan_retention: int) -> None:
     """Apply retention: drop old rows, then old plans beyond the newest N per model."""
-    ensure_perf_tables(conn)
+    ensure_meta_table(conn)
     try:
         if retention_days and retention_days > 0:
             conn.execute(
@@ -155,7 +149,7 @@ def prune(conn: duckdb.DuckDBPyConnection, retention_days: int, plan_retention: 
 # Reads
 # ---------------------------------------------------------------------------
 
-_LIGHT_COLUMNS = (
+LIGHT_COLUMNS = (
     "id, model_path, pipeline_run_id, status, materialized, strategy, full_refresh, "
     "started_at, finished_at, duration_ms, rows_before, CASE WHEN materialized IS DISTINCT FROM 'view' THEN rows_out END AS rows_out, rows_produced, "
     "rows_in, rows_scanned, peak_memory_bytes, spill_bytes, bytes_read, bytes_written, "
@@ -177,7 +171,7 @@ def _row_to_dict(cols: list[str], row: tuple) -> dict[str, Any]:
     return out
 
 
-def _fetch(conn: duckdb.DuckDBPyConnection, sql: str, params: list | None = None) -> list[dict]:
+def fetch(conn: duckdb.DuckDBPyConnection, sql: str, params: list | None = None) -> list[dict]:
     """Rows as dicts. A warehouse that never recorded a build has no perf
     tables, and readers (often on read-only connections, which cannot
     create them) answer "nothing yet" rather than fail."""
@@ -199,14 +193,14 @@ def model_history(
     status: str | None = "success",
 ) -> list[dict]:
     """A model's builds, newest first."""
-    cols = _LIGHT_COLUMNS + (", plan" if with_plans else "")
+    cols = LIGHT_COLUMNS + (", plan" if with_plans else "")
     where = "model_path = ?"
     params: list = [model.lower()]
     if status:
         where += " AND status = ?"
         params.append(status)
     params.append(int(limit))
-    return _fetch(
+    return fetch(
         conn,
         f"SELECT {cols} FROM _havn.model_perf WHERE {where} ORDER BY finished_at DESC LIMIT ?",
         params,
@@ -216,10 +210,10 @@ def model_history(
 def recent_histories(conn: duckdb.DuckDBPyConnection, limit: int) -> dict[str, list[dict]]:
     """Every model's last ``limit`` successful builds, newest first."""
     out: dict[str, list[dict]] = {}
-    for row in _fetch(
+    for row in fetch(
         conn,
         f"""
-        SELECT {_LIGHT_COLUMNS} FROM _havn.model_perf WHERE status = 'success'
+        SELECT {LIGHT_COLUMNS} FROM _havn.model_perf WHERE status = 'success'
         QUALIFY row_number() OVER (PARTITION BY model_path ORDER BY finished_at DESC) <= ?
         ORDER BY finished_at DESC
         """,
@@ -230,23 +224,23 @@ def recent_histories(conn: duckdb.DuckDBPyConnection, limit: int) -> dict[str, l
 
 
 def get_build(conn: duckdb.DuckDBPyConnection, perf_id: str) -> dict | None:
-    rows = _fetch(conn, f"SELECT {_LIGHT_COLUMNS}, plan FROM _havn.model_perf WHERE id = ?", [perf_id])
+    rows = fetch(conn, f"SELECT {LIGHT_COLUMNS}, plan FROM _havn.model_perf WHERE id = ?", [perf_id])
     return rows[0] if rows else None
 
 
 def latest_builds(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
     """Each model's newest successful build, with its plan (the newest one that has one)."""
-    rows = _fetch(
+    rows = fetch(
         conn,
         f"""
-        SELECT {_LIGHT_COLUMNS} FROM (
+        SELECT {LIGHT_COLUMNS} FROM (
             SELECT *, row_number() OVER (PARTITION BY model_path ORDER BY finished_at DESC) AS rn
             FROM _havn.model_perf WHERE status = 'success'
         ) WHERE rn = 1
         """,
     )
     out = {r["model_path"]: r for r in rows}
-    plans = _fetch(
+    plans = fetch(
         conn,
         """
         SELECT model_path, id AS plan_perf_id, plan FROM (
@@ -265,7 +259,7 @@ def latest_builds(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
 
 def slowest_models(conn: duckdb.DuckDBPyConnection, days: int = 7, limit: int = 20) -> list[dict]:
     """Models ranked by median build time over the last ``days``."""
-    return _fetch(
+    return fetch(
         conn,
         """
         SELECT model_path,
@@ -301,7 +295,7 @@ def trend(
     if not models:
         return {}
     placeholders = ", ".join("?" for _ in models)
-    rows = _fetch(
+    rows = fetch(
         conn,
         f"""
         SELECT model_path, id, pipeline_run_id, finished_at, duration_ms,
@@ -325,16 +319,16 @@ def trend(
 
 def run_builds(conn: duckdb.DuckDBPyConnection, pipeline_run_id: str) -> list[dict]:
     """Every build recorded for one pipeline run, in finishing order."""
-    return _fetch(
+    return fetch(
         conn,
-        f"SELECT {_LIGHT_COLUMNS} FROM _havn.model_perf WHERE pipeline_run_id = ? ORDER BY finished_at",
+        f"SELECT {LIGHT_COLUMNS} FROM _havn.model_perf WHERE pipeline_run_id = ? ORDER BY finished_at",
         [pipeline_run_id],
     )
 
 
 def recent_runs(conn: duckdb.DuckDBPyConnection, limit: int = 20) -> list[dict]:
     """Pipeline runs that recorded builds, newest first."""
-    return _fetch(
+    return fetch(
         conn,
         """
         SELECT pipeline_run_id,

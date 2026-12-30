@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, app, console
+from havn.cli import app, console, load_config, resolve_project
+from havn.textio import read_project_text
 
 ENV_FILE = ".havn-env"
 
@@ -53,7 +52,7 @@ def env(
     """
     from havn.config import raw_environments, read_raw_project
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
 
     if action == "list":
         config_path = project_dir / "project.yml"
@@ -135,7 +134,7 @@ def env(
 
         # A branch warehouse replaces the environment resolution, so it is
         # what the next build writes to and has to be the first thing shown.
-        config = _load_config(project_dir)
+        config = load_config(project_dir)
         if config.branch.active:
             from havn.engine.branches import base_warehouse_path
             from havn.engine.defer import target_lockable

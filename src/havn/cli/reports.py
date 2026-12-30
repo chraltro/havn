@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.clock import said
 
 reports_app = typer.Typer(
@@ -59,8 +59,8 @@ def _http(base: str, headers: dict, method: str, path: str) -> tuple[bytes, str]
 def _open(project_dir: Path, env: str | None):
     from havn.engine.database import open_warehouse
 
-    config = _load_config(project_dir, env)
-    if not _warehouse_exists(config, project_dir):
+    config = load_config(project_dir, env)
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found.[/yellow]")
         raise typer.Exit(1)
     try:
@@ -129,7 +129,7 @@ def list_cmd(project_dir: ProjectOpt = None, env: EnvOpt = None) -> None:
     """List reports with their schedule, recipients and last delivery."""
     import json
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     server = _server(project_dir)
     if server:
         body, _ = _http(*server, "GET", "/api/reports")
@@ -176,7 +176,7 @@ def send_cmd(
     """Send a report now, to its configured recipients, as its owner."""
     import json
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     server = _server(project_dir)
     if server:
         report = _find_via_server(*server, name)
@@ -203,7 +203,7 @@ def preview_cmd(
     env: EnvOpt = None,
 ) -> None:
     """Render a report to a local file without sending it."""
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     fmt = fmt.lower()
     if fmt not in ("html", "pdf", "png"):
         console.print("[red]--format must be html, pdf or png[/red]")

@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import took
 from havn.console import plain
@@ -52,8 +52,8 @@ def test_cmd(
 
         plain(EXAMPLE, end="")
         return
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     if example:
         _print_example(project_dir, config, model)
         return
@@ -63,14 +63,14 @@ def test_cmd(
 
 
 def _print_example(project_dir: Path, config, name: str) -> None:
-    from havn.cli import _exit_model_not_found
+    from havn.cli import exit_model_not_found
     from havn.engine.transform import discover_all_models
     from havn.engine.unit_tests import example_for
 
     models = discover_all_models(project_dir, config)
     model = next((m for m in models if name.lower() in (m.full_name.lower(), m.name.lower())), None)
     if model is None:
-        _exit_model_not_found(name, models)
+        exit_model_not_found(name, models)
     plain(example_for(model, _warehouse_catalog(project_dir, config)), end="")
 
 
@@ -107,12 +107,12 @@ def run_and_report(
     if not result.results:
         if not quiet_when_empty and not result.load_errors:
             if model:
-                from havn.cli import _exit_model_not_found
+                from havn.cli import exit_model_not_found
                 from havn.engine.transform import discover_all_models
 
                 known = discover_all_models(project_dir, config)
                 if not any(model in (m.full_name, m.name) for m in known):
-                    _exit_model_not_found(model, known)
+                    exit_model_not_found(model, known)
             target = f" for {model}" if model else ""
             console.print(f"[yellow]No unit tests found{target}.[/yellow]")
             console.print(
@@ -187,7 +187,7 @@ def _warehouse_catalog(project_dir: Path, config) -> dict:
     from havn.engine.database import open_warehouse
     from havn.engine.unit_tests import catalog_from_connection
 
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         return {}
     conn = None
     try:

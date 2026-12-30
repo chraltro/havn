@@ -704,7 +704,7 @@ def test_deploy_never_targets_a_branch_warehouse(project, base):
 def test_change_build_on_a_branch_diffs_against_main_not_the_branch(project, base):
     """The in-app PR build clones and diffs main's warehouse even when the
     connection it is handed is a branch warehouse."""
-    from havn.engine.pr import build_pr, create_pr
+    from havn.together.pr import build_pr, create_pr
 
     _on_feature(project)
     cfg = load_project(project)
@@ -724,7 +724,7 @@ def test_change_build_on_a_branch_diffs_against_main_not_the_branch(project, bas
 
 
 def test_merge_ignores_branch_warehouses(project):
-    from havn.engine.pr import merge_ignored_paths
+    from havn.together.pr import merge_ignored_paths
 
     assert ".havn/branches/" in merge_ignored_paths(project)
 
@@ -772,19 +772,19 @@ def test_server_follows_a_checkout_to_the_branch_warehouse(project, client):
 
 
 def test_server_holds_the_switch_while_a_pipeline_runs(project, client):
-    from havn.server.routes.pipeline import _pipeline_state
+    from havn.server.routes.pipeline import pipeline_state
 
     client.get("/api/branch")
     _git(project, "checkout", "-b", "feature/x")
-    _pipeline_state["running"] = True
-    _pipeline_state["operation_label"] = "transform"
+    pipeline_state["running"] = True
+    pipeline_state["operation_label"] = "transform"
     try:
         r = client.get("/api/branch").json()
         assert not r["active"]
         assert r["server"]["pending"]["branch"] == "feature/x"
         assert "transform is running" in r["server"]["pending"]["reason"]
     finally:
-        _pipeline_state["running"] = False
+        pipeline_state["running"] = False
     r = client.get("/api/branch").json()
     assert r["active"] and r["server"]["pending"] is None
 
@@ -830,14 +830,14 @@ def test_a_server_with_sign_in_never_follows_branches(project, client):
     _git(project, "checkout", "-b", "feature/x")
     server_app.AUTH_ENABLED = True
     try:
-        deps._clear_config_cache()
+        deps.clear_config_cache()
         deps.sync_branch_warehouse(force=True)
-        cfg = deps._get_config()
+        cfg = deps.get_config()
         assert not cfg.branch.active and "--auth" in cfg.branch.reason
         assert cfg.database.path == "warehouse.duckdb"
     finally:
         server_app.AUTH_ENABLED = False
-        deps._clear_config_cache()
+        deps.clear_config_cache()
 
 
 def test_server_branch_endpoints_off_a_branch(client):

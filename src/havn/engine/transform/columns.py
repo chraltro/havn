@@ -34,7 +34,7 @@ def describe_object(
     target = f"{quote_identifier(parts[0])}.{quote_identifier(parts[1])}"
     try:
         rows = conn.execute(f"DESCRIBE {target}").fetchall()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not describe %s: %s", full_name, e)
         return []
     return [(str(r[0]), str(r[1])) for r in rows]
@@ -58,9 +58,9 @@ def save_model_columns(
         payload = json.dumps([{"name": n, "type": t} for n, t in columns])
         params = [model.full_name, model.content_hash, payload]
 
-        from havn.engine.database import _is_ducklake_connection
+        from havn.engine.database import is_ducklake_connection
 
-        if _is_ducklake_connection(conn):
+        if is_ducklake_connection(conn):
             # DuckLake drops the primary key at table creation, so
             # INSERT OR REPLACE has nothing to match on. A live refresh builds
             # inside an outer transaction: join it, since a nested BEGIN would
@@ -81,7 +81,7 @@ def save_model_columns(
                 )
                 if owns_tx:
                     conn.execute("COMMIT")
-            except Exception:
+            except duckdb.Error:
                 if owns_tx:
                     conn.execute("ROLLBACK")
                 raise
@@ -105,7 +105,7 @@ def load_model_columns(
             "SELECT columns FROM _havn.model_columns WHERE model_path = ?",
             [full_name],
         ).fetchone()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not read persisted columns for %s: %s", full_name, e)
         return []
     if not row or not row[0]:

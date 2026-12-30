@@ -5,10 +5,11 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from havn.engine.auth import create_user, ensure_auth_tables
+from havn.engine.database import ensure_meta_table
 from havn.engine.importer import import_file
 from havn.engine.masking import delete_policy, load_policies
 from havn.engine.runner import run_script
+from havn.together.auth import create_user
 
 STAFF = "name,email,annual_salary,shop\nOla Hansen,ola@x.no,612000,Moss\nKari Lie,kari@x.no,580000,Oslo\n"
 
@@ -16,7 +17,7 @@ STAFF = "name,email,annual_salary,shop\nOla Hansen,ola@x.no,612000,Moss\nKari Li
 @pytest.fixture
 def conn():
     with duckdb.connect() as c:
-        ensure_auth_tables(c)
+        ensure_meta_table(c)
         create_user(c, "ola", "a-long-password-1", role="admin")
         yield c
 
@@ -94,6 +95,6 @@ def test_git_marks_the_file_a_masked_table_came_from(conn, tmp_path):
 
     listed = [{"path": f"data/{n}.csv", "status": "U", "staged": False} for n in ("staff", "shops")]
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(files, "_reading", lambda: nullcontext(conn))
+        patch.setattr(files, "reading_file", lambda: nullcontext(conn))
         git._mark_masked(tmp_path, listed)
     assert [f.get("masked", False) for f in listed] == [True, False]

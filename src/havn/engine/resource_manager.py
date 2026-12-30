@@ -382,7 +382,7 @@ def _apply_connection_limits(conn: duckdb.DuckDBPyConnection, memory_gb: float, 
     """Set the memory limit, and with ``threads`` the number of threads where it differs."""
     try:
         conn.execute(f"SET memory_limit = '{int(memory_gb * 1024)}MB'")
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("memory_limit set failed: %s", e)
     if threads is None:
         return
@@ -422,8 +422,8 @@ def reset_resource_manager() -> None:
 def _load_budgets_from_config() -> dict[str, CategoryBudget]:
     """Read budgets from project.yml if present; otherwise defaults."""
     try:
-        from havn.server.deps import _get_config
-        cfg = _get_config()
+        from havn.server.deps import get_config
+        cfg = get_config()
     except Exception:
         return dict(DEFAULT_BUDGETS)
 

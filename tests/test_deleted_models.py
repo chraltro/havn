@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 import havn.server.app as server_app
 from havn.engine.database import ensure_meta_table
 from havn.engine.transform import run_transform
-from havn.server.deps import _clear_config_cache, reset_shared_conn
+from havn.server.deps import clear_config_cache, reset_shared_conn
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def project(tmp_path):
     conn.execute("DROP TABLE gold.all_gone")
     conn.close()
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, False
     return tmp_path
 

@@ -9,11 +9,32 @@ as the owner.
 from __future__ import annotations
 
 import logging
+from urllib.parse import quote
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, _get_config, _require_permission, audit
+from havn.engine import clash
+from havn.engine.mail import is_set_up
+from havn.engine.reports import (
+    ReportError,
+    create_report,
+    delete_report,
+    get_report,
+    list_deliveries,
+    list_reports,
+    mask_slack_target,
+    next_run_at,
+    prepare_report,
+    public_view,
+    render_file,
+    run_report,
+    update_report,
+)
+from havn.engine.reports import inline_images as _inline
+from havn.server.deps import DbConn, audit, get_config, require_permission
 
 logger = logging.getLogger("havn.server")
 
@@ -42,24 +63,20 @@ def _err(e) -> HTTPException:
 
 
 def _decorate(conn, report: dict) -> dict:
-    from havn.engine.reports import next_run_at, public_view
-
     out = public_view(report)
     try:
         row = conn.execute("SELECT name FROM _havn.dashboards WHERE id = ?", [report["dashboard_id"]]).fetchone()
         out["dashboard_name"] = row[0] if row else None
-    except Exception:
+    except duckdb.Error:
         out["dashboard_name"] = None
-    config = _get_config()
+    config = get_config()
     out["next_run_at"] = next_run_at(report, config)
     out["timezone"] = config.scheduler.timezone
     return out
 
 
 def _load_for_owner(request: Request, conn, report_id: str) -> tuple[dict, dict]:
-    from havn.engine.reports import get_report
-
-    user = _require_permission(request, "write")
+    user = require_permission(request, "write")
     report = get_report(conn, report_id)
     if report is None:
         raise HTTPException(404, "Report not found")
@@ -72,9 +89,8 @@ def _keep_masked_slack(new: dict | None, current: dict) -> dict | None:
     """Map Slack targets the client echoed back masked (``https://host/…``) to the stored URL."""
     if not new or "slack" not in new:
         return new
-    from havn.engine.reports import _mask_slack_target
 
-    stored = {_mask_slack_target(t): t for t in (current.get("recipients") or {}).get("slack") or []}
+    stored = {mask_slack_target(t): t for t in (current.get("recipients") or {}).get("slack") or []}
     out = dict(new)
     out["slack"] = [stored.get(t, t) if str(t).endswith("…") else t for t in new.get("slack") or []]
     return out
@@ -83,11 +99,10 @@ def _keep_masked_slack(new: dict | None, current: dict) -> dict | None:
 @router.get("/api/reports/capabilities")
 def report_capabilities(request: Request) -> dict:
     """What delivery and rendering the server can do, for the report form."""
-    _require_permission(request, "write")
-    from havn.engine.mail import is_set_up
+    require_permission(request, "write")
     from havn.engine.report_render import charts_available
 
-    cfg = _get_config()
+    cfg = get_config()
     r = cfg.reports
     return {
         "charts": charts_available(r.charts),
@@ -101,22 +116,20 @@ def report_capabilities(request: Request) -> dict:
 
 @router.get("/api/reports")
 def list_reports_endpoint(request: Request, conn: DbConn) -> list[dict]:
-    _require_permission(request, "write")
-    from havn.engine.reports import list_reports
+    require_permission(request, "write")
 
     return [_decorate(conn, r) for r in list_reports(conn)]
 
 
 @router.post("/api/reports")
 def create_report_endpoint(request: Request, req: ReportBody, conn: DbConn) -> dict:
-    user = _require_permission(request, "write")
-    from havn.engine.reports import ReportError, create_report
+    user = require_permission(request, "write")
 
     if not req.name or not req.dashboard_id:
         raise HTTPException(400, "name and dashboard_id are required")
     fields = req.model_dump(exclude_none=True, exclude={"was"})
     try:
-        report = create_report(conn, fields, owner=user.get("username", "anonymous"), config=_get_config())
+        report = create_report(conn, fields, owner=user.get("username", "anonymous"), config=get_config())
     except ReportError as e:
         raise _err(e)
     audit(conn, request, user, "report_create", f"report={report['name']}",
@@ -126,8 +139,7 @@ def create_report_endpoint(request: Request, req: ReportBody, conn: DbConn) -> d
 
 @router.get("/api/reports/{report_id}")
 def get_report_endpoint(request: Request, report_id: str, conn: DbConn) -> dict:
-    _require_permission(request, "write")
-    from havn.engine.reports import get_report, list_deliveries
+    require_permission(request, "write")
 
     report = get_report(conn, report_id)
     if report is None:
@@ -140,8 +152,6 @@ def get_report_endpoint(request: Request, report_id: str, conn: DbConn) -> dict:
 @router.put("/api/reports/{report_id}")
 def update_report_endpoint(request: Request, report_id: str, req: ReportBody, conn: DbConn) -> dict:
     report, user = _load_for_owner(request, conn, report_id)
-    from havn.engine import clash
-    from havn.engine.reports import ReportError, update_report
 
     changes = req.model_dump(exclude_unset=True, exclude={"was"})
     asked = dict(changes)
@@ -150,7 +160,7 @@ def update_report_endpoint(request: Request, report_id: str, req: ReportBody, co
     try:
         with clash.saving(f"schedule/{report_id}", str(user.get("display_name") or user.get("username") or "local"), req.was,
                           lambda: _decorate(conn, _load_for_owner(request, conn, report_id)[0]), asked):
-            updated = update_report(conn, report_id, changes, config=_get_config())
+            updated = update_report(conn, report_id, changes, config=get_config())
     except ReportError as e:
         raise _err(e)
     audit(conn, request, user, "report_update", f"report={updated['name']}",
@@ -161,7 +171,6 @@ def update_report_endpoint(request: Request, report_id: str, req: ReportBody, co
 @router.delete("/api/reports/{report_id}")
 def delete_report_endpoint(request: Request, report_id: str, conn: DbConn) -> dict:
     report, user = _load_for_owner(request, conn, report_id)
-    from havn.engine.reports import delete_report
 
     delete_report(conn, report_id)
     audit(conn, request, user, "report_delete", f"report={report['name']}")
@@ -172,19 +181,17 @@ def delete_report_endpoint(request: Request, report_id: str, conn: DbConn) -> di
 def send_report_endpoint(request: Request, report_id: str, conn: DbConn, force: bool = False) -> dict:
     """Send the report now. ``force`` sends even when its condition is not met."""
     report, _user = _load_for_owner(request, conn, report_id)
-    from havn.engine.reports import run_report
 
-    return run_report(conn, report, _get_config(), trigger="manual", force=force)
+    return run_report(conn, report, get_config(), trigger="manual", force=force)
 
 
 @router.post("/api/reports/{report_id}/preview")
 def preview_report_endpoint(request: Request, report_id: str, conn: DbConn) -> dict:
     """Render the report as its owner without sending it."""
     report, _user = _load_for_owner(request, conn, report_id)
-    from havn.engine.reports import ReportError, prepare_report
 
     try:
-        rendered = prepare_report(conn, report, _get_config())
+        rendered = prepare_report(conn, report, get_config())
     except ReportError as e:
         raise _err(e)
     return {
@@ -200,16 +207,12 @@ def preview_report_endpoint(request: Request, report_id: str, conn: DbConn) -> d
 
 def inline_images(html: str, images: dict[str, bytes]) -> str:
     """Swap ``cid:`` references for data URIs so the HTML renders outside a mail client."""
-    from havn.engine.reports import inline_images as _inline
-
     return _inline(html, images)
 
 
-def _attachment(filename: str) -> str:
+def attachment_header(filename: str) -> str:
     """The Content-Disposition for a download. A header is ASCII, so a name
     with other letters goes in ``filename*`` (RFC 6266) beside a plain one."""
-    from urllib.parse import quote
-
     plain = f'attachment; filename="{filename}"'
     if filename.isascii():
         return plain
@@ -220,17 +223,14 @@ def _attachment(filename: str) -> str:
 @router.get("/api/reports/{report_id}/render")
 def render_report_endpoint(request: Request, report_id: str, conn: DbConn, format: str = "pdf"):
     """Download the report as it would be sent: ``pdf``, ``png`` or ``html``."""
-    from fastapi.responses import Response
-
     report, _user = _load_for_owner(request, conn, report_id)
-    from havn.engine.reports import ReportError, render_file
 
     try:
-        content, media_type, filename = render_file(conn, report, _get_config(), format)
+        content, media_type, filename = render_file(conn, report, get_config(), format)
     except ReportError as e:
         raise _err(e)
     return Response(
         content=content,
         media_type=media_type,
-        headers={"Content-Disposition": _attachment(filename), "Cache-Control": "no-store"},
+        headers={"Content-Disposition": attachment_header(filename), "Cache-Control": "no-store"},
     )

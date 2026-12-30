@@ -17,21 +17,15 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from havn.engine import auth
 from havn.engine.database import ensure_meta_table
 from havn.engine.masking import create_policy
 from havn.engine.row_policies import create_row_policy
-from havn.server.pgwire import catalog as cat
-from havn.server.pgwire import pgtypes
-from havn.server.pgwire.server import PgServer, PgSettings, SettingsError
-from havn.server.pgwire.session import Backend
-from havn.server.pgwire.statements import (
-    PgError,
-    SessionInfo,
-    count_parameters,
-    plan_statement,
-    split_statements,
-)
+from havn.together import auth
+from havn.together.pgwire import catalog as cat
+from havn.together.pgwire import pgtypes
+from havn.together.pgwire.server import PgServer, PgSettings, SettingsError
+from havn.together.pgwire.session import Backend
+from havn.together.pgwire.statements import PgError, SessionInfo, count_parameters, plan_statement, split_statements
 from tests.pgwire_client import Closed, PgClient, ServerError
 
 VIEWER = ("ola", "viewer-password-1")
@@ -1118,7 +1112,7 @@ def test_lists_count_towards_what_a_catalog_query_may_return(viewer):
 
 
 def test_results_left_open_count_towards_what_the_next_may_return(viewer, monkeypatch):
-    from havn.server.pgwire import session as pg_session
+    from havn.together.pgwire import session as pg_session
 
     monkeypatch.setattr(pg_session, "CATALOG_MAX_BYTES", 400_000)
     sql = "select repeat('x', 1000) from range(150)"
@@ -1137,7 +1131,7 @@ def test_results_left_open_count_towards_what_the_next_may_return(viewer, monkey
 
 
 def test_a_connection_keeps_only_so_many_portals_and_prepared_statements(viewer, monkeypatch):
-    from havn.server.pgwire import session as pg_session
+    from havn.together.pgwire import session as pg_session
 
     monkeypatch.setattr(pg_session, "MAX_PORTALS", 3)
     monkeypatch.setattr(pg_session, "MAX_PREPARED", 4)
@@ -1240,7 +1234,7 @@ def test_silent_connections_do_not_keep_those_who_sign_in_out(backend):
 
 
 def test_wrong_cancel_keys_from_one_address_are_no_longer_listened_to(backend):
-    from havn.server.pgwire.server import Registry
+    from havn.together.pgwire.server import Registry
 
     class Running:
         secret, cancelled = 7, 0
@@ -1325,7 +1319,7 @@ def test_the_catalog_database_has_no_directory_to_read_or_fill():
 
 
 def test_finding_a_statements_columns_has_a_time_limit(backend, monkeypatch):
-    import havn.server.pgwire.session as session_module
+    import havn.together.pgwire.session as session_module
 
     monkeypatch.setattr(session_module, "CATALOG_TIMEOUT_S", 0.4)
     monkeypatch.setattr(session_module, "DESCRIBE_TIMEOUT_S", 0.4)
@@ -1504,7 +1498,7 @@ def test_a_cancel_while_the_statement_is_planned_is_not_lost(viewer, monkeypatch
 
     A driver that prepares sends more messages after the one that is planned: the cancel holds for those.
     """
-    from havn.server.pgwire import session
+    from havn.together.pgwire import session
 
     plan = session.plan_statement
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from havn.engine.connector import _tables_in, discover_connector, edit_connector, preview_connector, setup_connector
+from havn.engine.connector import discover_connector, edit_connector, preview_connector, setup_connector, tables_in
 from havn.engine.runner import run_script
 
 
@@ -37,7 +37,7 @@ def test_a_folder_or_a_pattern_is_one_source_with_a_table_for_each_file(project,
     made = setup_connector(project, "csv", "payroll", {"path": path})
     assert made["status"] == "success", made
     script = (project / made["script_path"]).read_text()
-    assert _tables_in(script) == (["employees", "payslips"], "landing")
+    assert tables_in(script) == (["employees", "payslips"], "landing")
     said, tables = load(project)
     assert set(tables) == {"landing.employees", "landing.payslips"}
     assert "Not loaded" not in said
@@ -83,7 +83,7 @@ def test_parquet_and_a_chosen_type(project):
     duckdb.sql("SELECT 1 AS id, 2.50 AS price").write_parquet(str(project / "data" / "p.parquet"))
     config = {"path": "data/p.parquet", "types": "price: DECIMAL(10,1)"}
     assert setup_connector(project, "csv", "p", config)["status"] == "success"
-    assert _tables_in((project / "ingest" / "connector_p.py").read_text()) == (["p"], "landing")
+    assert tables_in((project / "ingest" / "connector_p.py").read_text()) == (["p"], "landing")
     assert str(load(project, "p")[1]["landing.p"][0][1]) == "2.5"
 
 

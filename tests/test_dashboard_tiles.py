@@ -10,7 +10,7 @@ import duckdb
 import pytest
 
 from havn.engine.dashboards import forms, store, windows
-from havn.engine.wizard import answers
+from havn.engine.wizard.saved import answers
 from tests.test_simple_api import h, scaffold, serve
 
 TODAY = dt.date(2026, 12, 10)
@@ -692,7 +692,7 @@ def test_a_month_is_held_against_the_one_before_and_the_same_one_a_year_ago(c):
 def test_what_stands_at_the_end_of_a_month_is_not_of_the_month():
     from types import SimpleNamespace
 
-    from havn.engine.dashboards.pictures import stands_at
+    from havn.engine.dashboards.naming import stands_at
 
     flow = SimpleNamespace(measure="SUM(amount)")
     assert stands_at({"balance": True}, flow, "2026-10-01", "month") == dt.date(2026, 11, 1)
@@ -738,16 +738,16 @@ def test_a_number_named_after_yesterday_is_of_the_newest_day_and_no_other(c):
 
 
 def test_the_highest_of_a_group_is_not_called_all_of_them_together():
-    from havn.engine.dashboards import pictures
+    from havn.engine.dashboards import naming
     from havn.engine.semantic import MetricDef
 
     metrics = {"days_overdue": MetricDef(name="days_overdue", model="gold.owed", measure="MAX(days)"),
                "oldest": MetricDef(name="oldest", model="gold.owed", measure="MAX(days)"),
                "owed": MetricDef(name="owed", model="gold.owed", measure="SUM(owed)")}
     a = {"spec": {"metrics": ["owed", "days_overdue"]}, "labels": {"en": {"oldest": "Days the oldest is overdue"}}}
-    assert pictures.group_label("days_overdue", a, metrics, "en") == "Days overdue, the highest"
-    assert pictures.group_label("oldest", a, metrics, "en") == "Days the oldest is overdue" and pictures.group_label("owed", a, metrics, "en") == "Owed"
-    assert pictures.called({"spec": {"metrics": ["days_overdue"]}, "title": {"en": "Overdue"}}, "en", metrics) == "days overdue, the highest"
+    assert naming.group_label("days_overdue", a, metrics, "en") == "Days overdue, the highest"
+    assert naming.group_label("oldest", a, metrics, "en") == "Days the oldest is overdue" and naming.group_label("owed", a, metrics, "en") == "Owed"
+    assert naming.called({"spec": {"metrics": ["days_overdue"]}, "title": {"en": "Overdue"}}, "en", metrics) == "days overdue, the highest"
 
 
 def test_twelve_months_under_a_name_that_says_per_month(c):
@@ -879,9 +879,9 @@ def test_a_figure_is_put_together_by_hand(c, shop):
 
 def test_an_answer_is_given_another_form_on_its_own_page(c, shop):
     from havn.engine.dashboards import forms
-    from havn.server.routes.simple import _metrics
+    from havn.server.routes.simple.base import metrics_here
 
-    with_metrics = _metrics()
+    with_metrics = metrics_here()
     own = {a["slug"]: forms.own_forms(a, with_metrics) for a in ANSWERS if a["slug"] != "broken"}
     assert own["revenue"] == ["column", "line", "table"] and own["both"] == ["column", "line", "combo", "table"]
     # One line for all the names together is a form of a tile: a line in the answer's own chart is one per name.
@@ -963,37 +963,39 @@ def test_years_quarters_and_own_dates(c):
 
 
 def test_own_dates_are_exact_where_a_row_has_a_day(shop):
-    from havn.engine.dashboards import tiles
+    from havn.engine.dashboards.figure import in_steps
+    from havn.engine.dashboards.reader import Reader
     from havn.engine.semantic import load_metrics
 
     conn = duckdb.connect()
     conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.sales AS SELECT DATE '2026-01-01' + INTERVAL (i) DAY AS month, "
                  "'Al' AS customer, 1 AS revenue, 0 AS cost FROM range(100) t(i)")
-    reader = tiles.Reader(conn, ANSWERS[0], load_metrics(shop["project"])[0], {"username": "x", "role": "admin"})
-    got = tiles._timed(reader, reader.series("month"), windows.resolve("2026-01-15_2026-02-03", TODAY, D(2026, 4, 1)))
+    reader = Reader(conn, ANSWERS[0], load_metrics(shop["project"])[0], {"username": "x", "role": "admin"})
+    got = in_steps(reader, reader.series("month"), windows.resolve("2026-01-15_2026-02-03", TODAY, D(2026, 4, 1)))
     assert got["value"] == 20 and [v for _, v in got["points"]] == [17, 3]
     assert (got["from"], got["to"]) == (D(2026, 1, 15), D(2026, 2, 4))
 
 
 def test_yesterday_is_read_day_by_day_and_a_number_per_month_says_it_is_of_the_month(c, shop):
-    from havn.engine.dashboards import tiles
+    from havn.engine.dashboards.figure import figure_of_tile, in_steps
+    from havn.engine.dashboards.reader import Reader
     from havn.engine.semantic import load_metrics
 
     conn = duckdb.connect()
     conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.sales AS SELECT DATE '2026-11-01' + INTERVAL (i) DAY AS month, "
                  "'Al' AS customer, i AS revenue, 0 AS cost FROM range(39) t(i)")
-    reader = tiles.Reader(conn, ANSWERS[0], load_metrics(shop["project"])[0], {"username": "x", "role": "admin"})
+    reader = Reader(conn, ANSWERS[0], load_metrics(shop["project"])[0], {"username": "x", "role": "admin"})
     rows = reader.series("month")
     # The data is of 1 November to 9 December.
     for today, value, before in ((D(2026, 12, 10), 38, 31), (D(2026, 12, 9), 37, 30)):
-        got = tiles._timed(reader, rows, windows.resolve("yesterday", today, None))
+        got = in_steps(reader, rows, windows.resolve("yesterday", today, None))
         assert (got["value"], got["change"]["previous"], got["whole_only"]) == (value, before, None)
     conn.execute("CREATE OR REPLACE TABLE gold.sales AS SELECT DATE '2026-10-01' + INTERVAL (i) MONTH AS month, "
                  "'Al' AS customer, i AS revenue, 0 AS cost FROM range(3) t(i)")
-    got = tiles._timed(reader, reader.series("month"), windows.resolve("yesterday", D(2026, 12, 10), None))
+    got = in_steps(reader, reader.series("month"), windows.resolve("yesterday", D(2026, 12, 10), None))
     assert (got["whole_only"], got["value"], got["from"], got["to"]) == ("month", 2, D(2026, 12, 1), D(2027, 1, 1))
     assert "change" not in got
-    got = tiles._figures(reader, "line", reader.series("month"), windows.resolve("yesterday", D(2026, 12, 10), None), shop["project"], "en", today=D(2026, 12, 10))
+    got = figure_of_tile(reader, "line", reader.series("month"), windows.resolve("yesterday", D(2026, 12, 10), None), shop["project"], "en", today=D(2026, 12, 10))
     assert got["so_far"] == {"day": None}, "the month it is of is not over, and that is said beside the number"
     d = made(c, "revenue")
     assert seen(c, d, "2026-02-01_2026-04-30")["tiles"][0]["whole_only"] is None
@@ -1277,7 +1279,7 @@ def test_the_number_stands_first_and_its_change_beside_it():
 
 
 def test_a_link_without_names_has_the_number_of_the_dashboard():
-    from havn.engine.wizard.links import same_figures
+    from havn.together.link_pages import same_figures
 
     of = {"kind": "listed", "count": 2, "value": 50.0, "of": 3}
     full = {"tiles": [{"id": "a", "value": 60.0, "of": of, "bars": [["Al", 30.0], ["Bo", 20.0]], "from": "2026-01-01"}]}
@@ -1502,10 +1504,10 @@ def test_what_an_engineer_changes_on_a_dashboard_made_here_shows_here(c):
 
 @pytest.fixture
 def policies(c):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    yield _get_shared_conn
-    cur = _get_shared_conn().cursor()
+    yield get_shared_conn
+    cur = get_shared_conn().cursor()
     for table in ("masking_policies", "row_policies"):
         cur.execute(f"DELETE FROM _havn.{table}")
     cur.close()
@@ -1580,15 +1582,15 @@ def test_an_editor_does_not_change_what_runs_as_an_admin(c, shop):
 def test_a_report_holds_the_answers(c):
     from havn.engine import reports
     from havn.engine.governed_query import QueryIdentity
-    from havn.server.deps import _get_config, _get_shared_conn
+    from havn.server.deps import get_config, get_shared_conn
 
     d = made(c, "revenue", "per-customer", "owed")
     report = {"id": "r", "name": "Weekly", "dashboard_id": d, "filters": {}, "parameters": {}, "formats": []}
-    conn = _get_shared_conn().cursor()
-    data = reports.collect_report_data(conn, report, QueryIdentity("admin", "admin", "report"), _get_config())
+    conn = get_shared_conn().cursor()
+    data = reports.collect_report_data(conn, report, QueryIdentity("admin", "admin", "report"), get_config())
     assert [w["title"] for w in data["widgets"]] == ["Revenue", "Revenue per customer", "Owed"]
     assert data["widgets"][1]["rows"][0] == ["Cy", revenue(11, 22, [3])]
-    out = reports.render_report(conn, report, data, _get_config())
+    out = reports.render_report(conn, report, data, get_config())
     assert "Revenue per customer" in out.html and "Cy" in out.text
 
 
@@ -1633,11 +1635,11 @@ def test_the_dashboard_on_the_front_page_is_each_persons_own(c, shop, fronts):
 
 def test_what_was_on_the_shared_front_page_is_there_until_somebody_changes_their_own(c, shop, fronts):
     from havn.engine.dashboards import store
-    from havn.engine.wizard import answers
-    from havn.server.deps import _get_shared_conn
+    from havn.engine.wizard.saved import answers
+    from havn.server.deps import get_shared_conn
 
     a, b = made(c, "revenue", title="A"), made(c, "margin", title="B")
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     store.update_settings(cur, a, {"front": "2026-01-01"})
     cur.close()
     answers.update_answer(shop["project"], "owed", front="2026-01-02")
@@ -1691,21 +1693,22 @@ def test_updating_runs_each_job_once_and_says_what_failed(c, shop):
 
 
 def test_how_far_an_update_has_come(c, shop, monkeypatch):
-    from havn.server.routes import pipeline, simple_dashboards
+    from havn.server.routes import pipeline
+    from havn.server.routes.simple import dashboards
 
-    monkeypatch.setitem(pipeline._pipeline_state, "running", True)
-    monkeypatch.setitem(pipeline._pipeline_state, "operation_label", "Job: one, two, three")
-    monkeypatch.setitem(pipeline._pipeline_state, "started_at", dt.datetime(2026, 12, 1, 12).timestamp())
+    monkeypatch.setitem(pipeline.pipeline_state, "running", True)
+    monkeypatch.setitem(pipeline.pipeline_state, "operation_label", "Job: one, two, three")
+    monkeypatch.setitem(pipeline.pipeline_state, "started_at", dt.datetime(2026, 12, 1, 12).timestamp())
     conn = duckdb.connect()
     conn.execute("CREATE SCHEMA _havn; CREATE TABLE _havn.job_runs (job_name VARCHAR, status VARCHAR, started_at TIMESTAMP)")
     conn.execute("INSERT INTO _havn.job_runs VALUES ('two', 'success', '2026-12-01 11:00'), "
                  "('one', 'failed', '2026-12-01 12:01'), ('two', 'running', '2026-12-01 12:02')")
-    assert simple_dashboards._refresh(conn, ["one", "two", "three", "other"], "en") == {
+    assert dashboards._refresh(conn, ["one", "two", "three", "other"], "en") == {
         "jobs": 4, "running": True, "done": 1, "total": 3, "failed": []}
     # A job someone started by itself, with a comma in its name.
-    monkeypatch.setitem(pipeline._pipeline_state, "operation_label", "Job: a, b")
-    assert simple_dashboards._refresh(conn, ["a, b"], "en")["running"] is True
-    assert simple_dashboards._refresh(conn, ["c"], "en")["running"] is False
+    monkeypatch.setitem(pipeline.pipeline_state, "operation_label", "Job: a, b")
+    assert dashboards._refresh(conn, ["a, b"], "en")["running"] is True
+    assert dashboards._refresh(conn, ["c"], "en")["running"] is False
 
 
 def test_how_many_names_and_what_becomes_of_the_others_is_chosen_by_hand(c):
@@ -1976,11 +1979,11 @@ def test_an_answer_is_on_the_front_page_of_whoever_put_it_there(c, shop, fronts)
 
 
 def test_a_number_without_a_unit_has_the_word_for_what_it_counts():
-    from havn.engine.dashboards import pictures
-    from havn.engine.wizard.plan import real_steps
+    from havn.engine.dashboards import naming
+    from havn.engine.wizard.plans.plan import real_steps
 
-    assert [pictures.counted_word(n) for n in ("Antall stopp", "Number of stops", "Driftsstanser", "Antall")] == ["stopp", "stops", "Driftsstanser", None]
-    assert [pictures.mid(n) for n in ("Driftsstanser", "EBITDA")] == ["driftsstanser", "EBITDA"]
+    assert [naming.counted_word(n) for n in ("Antall stopp", "Number of stops", "Driftsstanser", "Antall")] == ["stopp", "stops", "Driftsstanser", None]
+    assert [naming.mid(n) for n in ("Driftsstanser", "EBITDA")] == ["driftsstanser", "EBITDA"]
     # A step that only reads or shows says nothing of how a number is worked out.
     assert real_steps(["Leser oppdragene.", "Teller stopp per heis.", "Viser de ti med flest."]) == ["Teller stopp per heis."]
     assert real_steps(["Reads only the lifts in Oslo.", "Counts them."]) == ["Reads only the lifts in Oslo.", "Counts them."]
@@ -1999,7 +2002,7 @@ def test_a_number_without_a_unit_has_the_word_for_what_it_counts():
     ({"aggregate": "sum", "measure_column": "amount"}, [], None, None),
 ])
 def test_the_rows_say_how_the_number_comes_from_them(drill, rows, value, how):
-    from havn.server.routes.simple import _how_made
+    from havn.server.routes.simple.rows import _how_made
 
     got = {"columns": ["who", "Amount", "n"][:len(rows[0]) if rows else 2], "rows": rows, "value": value, "row_count": len(rows)}
     assert (_how_made(drill, got) or {}).get("how") == how

@@ -8,7 +8,8 @@ import duckdb
 import pytest
 
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import answers, within
+from havn.engine.wizard.numbers import shown_period
+from havn.engine.wizard.saved import answers
 
 USER = {"username": "a", "role": "admin"}
 METRICS = {"sold": MetricDef(name="sold", model="gold.sale", measure="SUM(amount)", dimensions=["product"], time_dimension="sold_on"),
@@ -33,7 +34,7 @@ def db():
 
 
 def shown(db, today: date, chosen: str | None = None) -> tuple[dict, list]:
-    a = within.put_on(db, ANSWER, METRICS, USER, "nb", today=today, chosen=chosen)
+    a = shown_period.put_on(db, ANSWER, METRICS, USER, "nb", today=today, chosen=chosen)
     rows = [tuple(r) for r in answers.read_rows(db, answers.answer_sql(a, METRICS), USER)["rows"]]
     for product, sold, pieces in rows:
         # The rows behind each number are of the same dates as the number.
@@ -67,19 +68,19 @@ def test_data_that_ends_in_an_earlier_year_is_told_of_with_that_year(db):
 
 def test_an_answer_without_a_window_is_left_as_it_is(db):
     old = {k: v for k, v in ANSWER.items() if k != "window"}
-    assert within.put_on(db, old, METRICS, USER, "nb") is old
+    assert shown_period.put_on(db, old, METRICS, USER, "nb") is old
     per_month = {**ANSWER, "spec": {**ANSWER["spec"], "grain": "month"}}
-    assert within.put_on(db, per_month, METRICS, USER, "nb") is per_month
+    assert shown_period.put_on(db, per_month, METRICS, USER, "nb") is per_month
 
 
 def test_per_month_this_year_is_a_choice_and_no_table_of_its_own(db):
     per_month = {**ANSWER, "window": "this_year", "spec": {**ANSWER["spec"], "grain": "month", "dimensions": []},
                  "drill": {**ANSWER["drill"], "sql": "SELECT product, amount FROM gold.sale WHERE date_trunc('month', sold_on) = $period", "params": ["period"], "also": []}}
-    a = within.put_on(db, per_month, METRICS, USER, "nb", today=date(2026, 12, 29))
+    a = shown_period.put_on(db, per_month, METRICS, USER, "nb", today=date(2026, 12, 29))
     assert (a["over"]["label"], a["spec"]["start"]) == ("I år", "2026-01-01")
     assert [str(r[0])[:7] for r in answers.read_rows(db, answers.answer_sql(a, METRICS), USER)["rows"]] == ["2026-01", "2026-11"]
     assert a["drill"] == per_month["drill"], "the rows behind a month are those of the month"
-    before = within.put_on(db, per_month, METRICS, USER, "nb", today=date(2026, 12, 29), chosen="last_year")
+    before = shown_period.put_on(db, per_month, METRICS, USER, "nb", today=date(2026, 12, 29), chosen="last_year")
     assert sorted(str(r[0])[:7] for r in answers.read_rows(db, answers.answer_sql(before, METRICS), USER)["rows"]) == ["2025-06", "2025-12"]
 
 
@@ -89,8 +90,8 @@ def test_per_month_this_year_is_a_choice_and_no_table_of_its_own(db):
     (date(2027, 1, 2), date(2026, 12, 27), "last_year", "last_year"), (date(2026, 12, 29), date(2026, 12, 27), "now", None),
 ])
 def test_the_time_of_a_card_with_months(today, last, window, period):
-    assert within.of_steps({"window": window, "spec": {"grain": "month"}}, today, last) == period
-    assert within.of_steps({"window": window, "spec": {}}, today, last) is None
+    assert shown_period.of_steps({"window": window, "spec": {"grain": "month"}}, today, last) == period
+    assert shown_period.of_steps({"window": window, "spec": {}}, today, last) is None
 
 
 def plan(window=None, drill: str = "SELECT order_date, amount FROM silver.sale", model: str = "SELECT * FROM bronze.sale", **answer) -> dict:
@@ -100,7 +101,7 @@ def plan(window=None, drill: str = "SELECT order_date, amount FROM silver.sale",
 
 @pytest.mark.parametrize("today, first", [((2026, 12, 29), (2026, 1, 1)), ((2027, 3, 31), (2026, 3, 1)), ((2027, 4, 1), (2027, 1, 1)), ((2027, 1, 1), (2026, 1, 1))])
 def test_the_time_nobody_named(today, first):
-    assert within.since(date(*today)) == date(*first)
+    assert shown_period.since(date(*today)) == date(*first)
 
 
 @pytest.mark.parametrize("given, kept", [
@@ -117,7 +118,7 @@ def test_the_time_nobody_named(today, first):
     (plan("running", spec={"metrics": ["sold"], "grain": "month"}), "running"),
 ])
 def test_the_time_a_plan_gets(given, kept):
-    assert within.settled(given)["answer"].get("window") == kept
+    assert shown_period.settled(given)["answer"].get("window") == kept
 
 
 @pytest.mark.parametrize("given, about", [
@@ -126,13 +127,13 @@ def test_the_time_a_plan_gets(given, kept):
     (plan("now", drill="SELECT product, amount FROM silver.sale"), "drill.sql has no column with the date"),
 ])
 def test_a_plan_that_cannot_be_read_over_a_time_is_sent_back(given, about):
-    assert about in within.problems(given)[0]
-    assert "window" not in within.settled(given)["answer"]
-    assert within.problems(plan("now")) == []
+    assert about in shown_period.problems(given)[0]
+    assert "window" not in shown_period.settled(given)["answer"]
+    assert shown_period.problems(plan("now")) == []
 
 
 def named(db, window: str, today: date) -> tuple[dict, list]:
-    a = within.put_on(db, {**ANSWER, "window": window}, METRICS, USER, "nb", today=today)
+    a = shown_period.put_on(db, {**ANSWER, "window": window}, METRICS, USER, "nb", today=today)
     return a["over"], [tuple(r)[:2] for r in answers.read_rows(db, answers.answer_sql(a, METRICS), USER)["rows"]]
 
 
@@ -161,10 +162,10 @@ def test_a_time_with_nothing_in_it_is_never_quietly_another(db):
     (plan("this_year", drill="SELECT a FROM s", spec={"metrics": ["sold"], "grain": "month"}), "has no column with the date"),
 ])
 def test_a_time_the_question_names_is_put_right_and_not_dropped(given, about):
-    assert any(about in p for p in within.problems(given))
-    assert within.settled(given)["answer"]["window"] == given["answer"]["window"] and within.named(given["answer"])
+    assert any(about in p for p in shown_period.problems(given))
+    assert shown_period.settled(given)["answer"]["window"] == given["answer"]["window"] and shown_period.named(given["answer"])
 
 
 def test_dates_of_their_own_need_no_window():
     given = plan("yesteryear", spec={"grain": None, "start": "2026-10-15", "end": "2026-10-16"})
-    assert within.problems(given) == [] and "window" not in within.settled(given)["answer"]
+    assert shown_period.problems(given) == [] and "window" not in shown_period.settled(given)["answer"]

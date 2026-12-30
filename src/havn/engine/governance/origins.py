@@ -33,7 +33,7 @@ logger = logging.getLogger("havn.governance")
 #: Functions in FROM that make rows out of their arguments and nothing else.
 _ROW_MAKERS = frozenset({"range", "generate_series", "unnest"})
 #: Built-in functions whose result does not come from their arguments.
-_OUTSIDE = frozenset({
+OUTSIDE = frozenset({
     "getvariable", "current_setting", "getenv", "current_query", "currval", "nextval", "query", "query_table",
     "txid_current", "stats", "getmacro", "write_log", "parse_duckdb_log_message",
 })
@@ -63,7 +63,7 @@ def trace(tree: exp.Expression, columns: dict[str, list[str]], is_plain_function
 
     def plain(node: exp.Func) -> bool:
         name = function_name(node)
-        if name in _OUTSIDE:
+        if name in OUTSIDE:
             return False
         return is_plain_function(name) if isinstance(node, (exp.Anonymous, exp.AnonymousAggFunc)) else True
 
@@ -73,7 +73,7 @@ def trace(tree: exp.Expression, columns: dict[str, list[str]], is_plain_function
     if found is None:
         return _NOT_KNOWN
     try:
-        return _Tracer(found[0], columns, plain).run(found[1])
+        return OriginTracer(found[0], columns, plain).run(found[1])
     except Exception as e:  # noqa: BLE001 - not followed is an answer here
         logger.debug("Could not follow a query: %s", e)
         return _NOT_KNOWN
@@ -87,7 +87,7 @@ def names_own_type(tree: exp.Expression) -> bool:
     return any(t.this == exp.DataType.Type.USERDEFINED for t in tree.find_all(exp.DataType))
 
 
-class _Tracer(Tracer):
+class OriginTracer(Tracer):
     def run(self, tree: exp.Expression) -> Origins:
         reads: set[str] = set()
         known = True
@@ -141,7 +141,7 @@ class _Tracer(Tracer):
                     yield self.expression(scope, one)
         by: list[exp.Expression] = []
         if group := node.args.get("group"):
-            by += list(group.find_all(exp.Column)) if _sets(group) else list(group.expressions)
+            by += list(group.find_all(exp.Column)) if sets(group) else list(group.expressions)
         if order := node.args.get("order"):
             by += [o.this for o in order.expressions]
         if (distinct := node.args.get("distinct")) and distinct.args.get("on"):
@@ -172,7 +172,7 @@ class _Tracer(Tracer):
         return False
 
 
-def _sets(group: exp.Group) -> bool:
+def sets(group: exp.Group) -> bool:
     return any(group.args.get(k) for k in ("cube", "rollup", "grouping_sets", "totals"))
 
 
@@ -190,4 +190,4 @@ def reaches_outside(tree: exp.Expression, own: Iterable[str] = ()) -> bool:
     for table in tree.find_all(exp.Table):
         if table.catalog or (not isinstance(table.this, exp.Identifier) and function_name(table.this) not in allowed):
             return True
-    return any(function_name(f) in _OUTSIDE for f in tree.find_all(exp.Func))
+    return any(function_name(f) in OUTSIDE for f in tree.find_all(exp.Func))

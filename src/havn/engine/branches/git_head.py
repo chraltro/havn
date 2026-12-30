@@ -7,7 +7,6 @@ from pathlib import Path
 
 from havn.textio import read_project_text
 
-
 # ---------------------------------------------------------------------------
 # Git HEAD, read from the files
 # ---------------------------------------------------------------------------

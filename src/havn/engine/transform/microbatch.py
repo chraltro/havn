@@ -10,18 +10,19 @@ from typing import Callable
 
 import duckdb
 
+from havn.engine.database import meta_column_exists
 from havn.engine.perf.capture import run_build_statement
 from havn.engine.utils import quote_list, validate_identifier
 
 from .build_helpers import (
-    _begin_transaction,
-    _drop_conflicting,
-    _table_columns,
-    _temp_columns,
+    begin_unless_open,
+    drop_conflicting,
     resolve_query,
+    table_columns,
+    temp_columns,
 )
 from .models import SQLModel
-from .schema_change import _apply_schema_plan, _plan_schema_change
+from .schema_change import apply_schema_plan, plan_schema_change
 
 logger = logging.getLogger("havn.transform")
 
@@ -235,8 +236,6 @@ def _batch_resume_start(
     window at all, and this filter also un-poisons a warehouse that already
     holds some.
     """
-    from havn.engine.database import meta_column_exists
-
     # Looked up rather than caught, so a missing table cannot abort a
     # transaction the caller holds.
     if not meta_column_exists(conn, "batch_state"):
@@ -247,7 +246,7 @@ def _batch_resume_start(
             "WHERE model_path = ?",
             [model.full_name],
         ).fetchall()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("No batch_state for %s yet: %s", model.full_name, e)
         return begin
     now = utc_now()
@@ -304,7 +303,7 @@ def _record_batch(
     )
 
 
-def _execute_microbatch(
+def execute_microbatch(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     actions: list[str] | None = None,
@@ -331,7 +330,7 @@ def _execute_microbatch(
     conn.execute(f"CREATE SCHEMA IF NOT EXISTS {model.schema}")
     start_clock = time.perf_counter()
 
-    _drop_conflicting(conn, model.schema, model.name, "incremental")
+    drop_conflicting(conn, model.schema, model.name, "incremental")
     exists = conn.execute(
         "SELECT COUNT(*) FROM information_schema.tables "
         "WHERE table_catalog = current_database() "
@@ -393,7 +392,7 @@ def _execute_microbatch(
     # away, committing everything at once or nothing at all, while the
     # failure message still promised the earlier windows were safe. No caller
     # does this today; refusing keeps it that way.
-    if not _begin_transaction(conn):
+    if not begin_unless_open(conn):
         raise MicrobatchError(
             f"Model {model.full_name}: a transaction is already open on this "
             "connection. A microbatch model gives each window its own "
@@ -406,7 +405,7 @@ def _execute_microbatch(
     for index, window in enumerate(windows, start=1):
         w_start, w_end = window
         query = substitute_batch_window(base_query, w_start, w_end)
-        owns_tx = _begin_transaction(conn)
+        owns_tx = begin_unless_open(conn)
         try:
             if not exists:
                 run_build_statement(
@@ -421,13 +420,13 @@ def _execute_microbatch(
                     conn, f"CREATE OR REPLACE TEMP TABLE {staging} AS\n{query}",
                     full_refresh=False,
                 )
-                plan = _plan_schema_change(
+                plan = plan_schema_change(
                     model,
-                    _table_columns(conn, model.schema, model.name),
-                    _temp_columns(conn, staging),
+                    table_columns(conn, model.schema, model.name),
+                    temp_columns(conn, staging),
                     [],
                 )
-                _apply_schema_plan(conn, model, plan)
+                apply_schema_plan(conn, model, plan)
                 if actions is not None and index == 1:
                     actions.extend(plan.describe())
                 conn.execute(
@@ -451,7 +450,7 @@ def _execute_microbatch(
             if owns_tx:
                 try:
                     conn.execute("ROLLBACK")
-                except Exception as rb_err:
+                except duckdb.Error as rb_err:
                     logger.debug("Rollback of batch window failed: %s", rb_err)
             # Recorded outside the rolled-back transaction, so the next run
             # can see which window to come back to.

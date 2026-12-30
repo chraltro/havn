@@ -19,6 +19,9 @@ import json
 import logging
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 from typing import Any
@@ -296,8 +299,6 @@ class AgentCLIProvider(LLMProvider):
     name = "agent"
 
     def __init__(self, config: AIConfig) -> None:
-        import shutil
-
         self.agent = config.agent or "claude"
         self.model = config.model or self.agent
         self._model_flag = config.model
@@ -344,9 +345,6 @@ class AgentCLIProvider(LLMProvider):
         return {k: v for k, v in os.environ.items() if self.agent != "claude" or k != "ANTHROPIC_API_KEY"}
 
     def complete_json(self, *, system, messages, schema=None) -> dict:
-        import subprocess
-        import tempfile
-
         from havn.engine.agents.base import resolve_cli_command
 
         parts = [system.strip(), ""]

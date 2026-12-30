@@ -11,9 +11,17 @@ import logging
 import math
 from typing import Any, Callable
 
+import sqlglot
+from sqlglot import exp
+
 from havn.engine import differences
+from havn.engine.dashboards.look import given_names
 from havn.engine.differences import number
+from havn.engine.governed_query import GovernedQueryError
+from havn.engine.report_charts import SHARE
+from havn.engine.report_render import column_numbers, is_code
 from havn.engine.utils import quote_identifier
+from havn.engine.wizard.plans.parts import adds
 
 logger = logging.getLogger("havn.engine.dashboards.totals")
 
@@ -31,11 +39,6 @@ def again(sql: str) -> tuple[Any, dict[int, bool]]:
 
     With groups the line is the same query without them. Without groups each column in a formula becomes its sum.
     """
-    import sqlglot
-    from sqlglot import exp
-
-    from havn.engine.wizard.parts import adds
-
     try:
         tree = sqlglot.parse_one(sql, read="duckdb")
     except sqlglot.errors.SqlglotError:
@@ -76,9 +79,6 @@ def again(sql: str) -> tuple[Any, dict[int, bool]]:
 
 def one_formula(text: str) -> Any:
     """``text`` as one expression, or ValueError."""
-    import sqlglot
-    from sqlglot import exp
-
     try:
         trees = sqlglot.parse(f"SELECT {text}\n", read="duckdb")
     except sqlglot.errors.SqlglotError:
@@ -95,21 +95,17 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
     ``totals`` has a number or None for each column, and is of all the rows, also those past the first ``got`` holds.
     ``without`` says which rows of a difference have only one of its two numbers (:mod:`havn.engine.differences`).
     """
-    from havn.engine.dashboards.look import given_names
-    from havn.engine.governed_query import GovernedQueryError
-    from havn.engine.report_charts import SHARE
-    from havn.engine.report_render import _is_code, _numbers
-
     names, hidden = [str(c) for c in got["columns"]], got.get("masked") or {}
     chosen = asked(config)
     query, can = again(sql)
-    numbers = [_numbers(got, i, [r[i] for r in got["rows"]]) if name not in hidden else None for i, name in enumerate(names)]
+    numbers = [column_numbers(got, i, [r[i] for r in got["rows"]]) if name not in hidden else None for i,
+               name in enumerate(names)]
     by: list[str] = []
     for i, name in enumerate(names):
         known = [n for n in numbers[i] or [] if n is not None]
         if (own := chosen.get(name)) and name not in hidden:
             by.append(own["how"])
-        elif not known or _is_code(name, known):
+        elif not known or is_code(name, known):
             by.append("none")
         elif i in can and not can[i]:
             by.append("again")
@@ -158,7 +154,8 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
             known = [n for n in numbers[i] or [] if n is not None]
             if known:
                 values[i] = float(f"{math.fsum(known) / (len(known) if by[i] == 'avg' else 1):.15g}")
-    amounts = [None if n is None or _is_code(names[i], [v for v in n if v is not None]) else n for i, n in enumerate(numbers)]
+    amounts = [None if n is None or is_code(names[i], [v for v in n if v is not None]) else n for i,
+               n in enumerate(numbers)]
     labels = [given_names(config).get(c) for c in names]
     if got.get("truncated"):
         values, without, dropped = _of_all(sql, names, labels, got["rows"], amounts, values, by, read_row=lambda text: (run(text)["rows"] or [[]])[0])
@@ -170,8 +167,6 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
 
 def _of_all(sql: str, names: list[str], labels: list, rows: list, amounts: list, values: list, by: list[str], read_row: Callable[[str], list]) -> tuple[list, list[dict], list[int]]:
     """:func:`havn.engine.differences.settled` where the page has only the first rows: all of them are read in the database."""
-    from havn.engine.governed_query import GovernedQueryError
-
     out, without, dropped = list(values), [], []
     quoted, called = [quote_identifier(c) for c in names], [f"{c}\n{label or ''}" for c, label in zip(names, labels)]
     when = differences.time_columns(called, rows, [i for i, n in enumerate(amounts) if n is None])

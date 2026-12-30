@@ -1,5 +1,5 @@
 import { $locale } from "./words";
-import { useState, useRef, useEffect, useMemo } from "react";
+import { Suspense, useState, useRef, useEffect, useMemo } from "react";
 import { useDismiss, inWindow } from "./a11y";
 import { flushSync } from "react-dom";
 import { byTable } from "./columnChoices";
@@ -13,11 +13,11 @@ import DashboardFilterManager from "./DashboardFilterManager";
 import DashboardFilterBar, { SavedViews } from "./DashboardFilterBar";
 import NotScheduled from "./NotScheduled";
 import WidgetIcon from "./WidgetIcon";
-import ShareDialog from "./ShareDialog";
+import { together } from "./parts";
 import RelationsDialog from "./relations/RelationsDialog";
 import CopyLook from "./CopyLook";
 import FocusTrap from "./FocusTrap";
-import ViewAsDialog, { useMayViewAs } from "./ViewAsDialog";
+import { useMayViewAs } from "./AuthContext";
 import { asChosen } from "./filterAddress";
 import { filterOf } from "./filters/onPage";
 import { CHART_TYPES } from "./charts/types";
@@ -33,6 +33,8 @@ import "./looks/looks.css";
 import { themed } from "./simple/themes";
 import { isLinked, widgetName } from "./widgetSource";
 import { clockText } from "./timeAgo";
+
+const { ShareDialog, ViewAsDialog } = together;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -644,7 +646,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 {canWrite && (
                   <MenuItem onClick={() => { setShowMoreMenu(false); setRelationsWhy(""); }} title="What lets a press in one chart reach the charts on other tables">Relations</MenuItem>
                 )}
-                {canWrite && (
+                {canWrite && ShareDialog && (
                   <MenuItem onClick={() => { setShowMoreMenu(false); setShowShareDialog(true); }} title="Publish, share links, embed and scheduled reports">Share</MenuItem>
                 )}
                 {!dashboard.is_template && <DashboardChecked dashboardId={dashboard.id} canWrite={canWrite} Item={MenuItem} />}
@@ -952,9 +954,9 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
       )}
       {/* Share: published links, embed snippet, reports */}
       {showShareDialog && (
-        <ShareDialog dashboard={dashboard} onClose={() => setShowShareDialog(false)} />
+        <Suspense fallback={null}><ShareDialog dashboard={dashboard} onClose={() => setShowShareDialog(false)} /></Suspense>
       )}
-      {showViewAs && <ViewAsDialog dashboard={dashboard} onClose={() => setShowViewAs(false)} />}
+      {showViewAs && <Suspense fallback={null}><ViewAsDialog dashboard={dashboard} onClose={() => setShowViewAs(false)} /></Suspense>}
     </div>
     </BrandContext.Provider>
   );

@@ -9,6 +9,9 @@ import MessageStep from "../steps/MessageStep";
 const SLUG = "revenue-per-customer-per-month";
 const NO_NETWORK = new TypeError("Failed to fetch");
 
+// As one person has it: what is for several is tried where it is.
+vi.mock("../brought", () => ({ brought: () => ({}) }));
+
 configure({ asyncUtilTimeout: 5000 });
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
@@ -207,11 +210,6 @@ it("tells how a server is made to start things only to who may do it, and folded
 describe("the saved page", () => {
   const step = (over = {}) => ({ ...fixtures.question_done.step, props: { ...fixtures.question_done.step.props, ...over } });
   const page = (over = {}) => show(<MessageStep step={step(over)} session={fixtures.question_done.session} sending={false} send={vi.fn()} {...({} as any)} />);
-
-  it("lets him show it to somebody at once, where links are on", () => {
-    page({ show: { about: SLUG, title: "Omsetning" } });
-    expect(screen.getByRole("button", { name: "Vis til noen" })).toBeInTheDocument();
-  });
 
   it("says when nothing will load by itself", () => {
     page({ show: false, asleep: true });

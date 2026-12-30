@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, console
+from havn.cli import console, load_config, resolve_project, warehouse_exists
 from havn.console import plain
 
 metrics_app = typer.Typer(
@@ -40,7 +40,7 @@ def list_metrics_cmd(project_dir: _ProjectOpt = None) -> None:
 def _print_metric_list(project_dir: Path | None) -> None:
     from havn.engine.semantic import load_metrics
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     metrics, errors = load_metrics(project_dir)
 
     if not metrics and not errors:
@@ -113,7 +113,7 @@ def metric_sql(
     project_dir: _ProjectOpt = None,
 ) -> None:
     """Print the SQL a metric query compiles to, without executing it."""
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     sql = _compile(project_dir, name, by or [], grain, start, end, limit)
     # Plain print (not rich) so output can be piped into other tools.
     plain(sql)
@@ -133,19 +133,19 @@ def metric_query(
     project_dir: _ProjectOpt = None,
 ) -> None:
     """Compile a metric to SQL and run it against the warehouse."""
-    from havn.cli.query import _fetch_via_server
+    from havn.cli.query import fetch_via_server
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     sql = _compile(project_dir, name, by or [], grain, start, end, limit)
 
     # Route through a running `havn serve` (it holds the warehouse lock).
-    fetched = _fetch_via_server(project_dir, sql, config=config if env else None)
+    fetched = fetch_via_server(project_dir, sql, config=config if env else None)
     if fetched is not None:
         columns, rows, _label, _truncated = fetched
     else:
-        if not _warehouse_exists(config, project_dir):
+        if not warehouse_exists(config, project_dir):
             console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
             raise typer.Exit(1)
         conn = open_warehouse(config, project_dir, read_only=True)
@@ -161,8 +161,8 @@ def metric_query(
 
     if csv:
         import csv as _csv
-        import io as _io
-        buf = _io.StringIO()
+        import io
+        buf = io.StringIO()
         writer = _csv.writer(buf)
         writer.writerow(columns)
         for row in rows:

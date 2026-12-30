@@ -23,11 +23,17 @@ import json
 import logging
 import os
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
 from havn import __version__
+from havn.engine.changesets import ChangeSet, ChangeSetError, create_change_set, revise_change_set
+from havn.engine.selectors import select_models
+from havn.engine.semantic import SemanticError, compile_metric, get_metric, load_metrics
 from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
+from havn.engine.utils import validate_identifier
 
 logger = logging.getLogger("havn.mcp")
 
@@ -176,7 +182,6 @@ class MCPServer:
     @staticmethod
     def _masked() -> bool:
         """Whether no role is exempt from a mask here: always, unless the operator opted out with the admin role."""
-        import os
 
         from havn.engine.governance.viewer import run_by_agent
 
@@ -185,8 +190,6 @@ class MCPServer:
     def _via_server(self, method: str, path: str, body: dict | None = None):
         """Ask a running ``havn serve``, or return None if there is no live
         server (caller falls back to a direct connection)."""
-        import urllib.error
-        import urllib.request
 
         from havn.engine import server_client
 
@@ -249,7 +252,6 @@ class MCPServer:
         # the role in HAVN_MCP_ROLE (default editor). An agent, or a prompt
         # injected into one, must not read users, tokens or masked columns
         # just because `havn serve` is down. Set HAVN_MCP_ROLE=admin to opt out.
-        import os
 
         from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
 
@@ -590,8 +592,6 @@ class MCPServer:
         return self._execute_readonly(sql, max_rows=limit)
 
     def _tool_list_tables(self, args: dict) -> dict:
-        from havn.engine.utils import validate_identifier
-
         schema = args.get("schema")
         schema_filter = ""
         if schema:
@@ -613,8 +613,6 @@ class MCPServer:
         }
 
     def _tool_describe_table(self, args: dict) -> dict:
-        from havn.engine.utils import validate_identifier
-
         table = str(args.get("table") or "")
         parts = table.split(".")
         if len(parts) != 2:
@@ -652,8 +650,6 @@ class MCPServer:
         models = self._models()
         select = args.get("select")
         if select:
-            from havn.engine.selectors import select_models
-
             chosen = set(
                 select_models(
                     [str(select)], models, project_dir=self.project_dir
@@ -886,8 +882,6 @@ class MCPServer:
         return result.to_dict()
 
     def _tool_list_metrics(self, args: dict) -> dict:
-        from havn.engine.semantic import load_metrics
-
         metrics, errors = load_metrics(self.project_dir)
         return {
             "metrics": [m.to_dict() for m in metrics.values()],
@@ -895,8 +889,6 @@ class MCPServer:
         }
 
     def _tool_query_metric(self, args: dict) -> dict:
-        from havn.engine.semantic import SemanticError, compile_metric, get_metric
-
         name = str(args.get("metric") or "")
         try:
             metric = get_metric(self.project_dir, name)
@@ -951,12 +943,6 @@ class MCPServer:
 
     def _tool_submit_change_set(self, args: dict) -> dict:
         from havn.engine.ai.service import ServerAskError, call_server
-        from havn.engine.changesets import (
-            ChangeSet,
-            ChangeSetError,
-            create_change_set,
-            revise_change_set,
-        )
         from havn.engine.changesets.service import report_text, verify_locally
 
         files = args.get("files")

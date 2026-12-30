@@ -2,7 +2,7 @@ import Elapsed from "../Elapsed";
 import SortableTable from "../SortableTable";
 import { DEFAULT_LIMIT } from "./sqlText";
 import { st } from "./styles";
-import { formatElapsed } from "./format";
+import { duration } from "../units";
 
 export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, runQuery, since, older }) {
   return (
@@ -14,7 +14,7 @@ export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, r
         {typeof results.elapsedMs === "number" && (
           <>
             <span style={st.resultsSep}>&middot;</span>
-            <span title="Time from Run to rows on screen, including the transfer">{formatElapsed(results.elapsedMs)}</span>
+            <span title="Time from Run to rows on screen, including the transfer">{duration(results.elapsedMs)}</span>
           </>
         )}
         {results.truncated && (

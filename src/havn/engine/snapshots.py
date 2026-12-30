@@ -16,9 +16,10 @@ from typing import Any
 import duckdb
 
 from havn.clock import stamp
+from havn.engine.database import meta_column_exists
 from havn.engine.main_code import home_of
 from havn.engine.parquet_copy import select_copy, stored_types, table_columns, write_copy
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import begin_transaction, validate_identifier
 
 logger = logging.getLogger("havn.snapshots")
 
@@ -132,7 +133,7 @@ def _conn_is_alive(conn: duckdb.DuckDBPyConnection) -> bool:
     try:
         cur.execute("SELECT 1").fetchall()
         return True
-    except Exception:
+    except duckdb.Error:
         return False
     finally:
         try:
@@ -751,9 +752,6 @@ def _is_view(conn: duckdb.DuckDBPyConnection, schema: str, name: str) -> bool:
 
 def _replace_view(conn: duckdb.DuckDBPyConnection, fqn: str, model_name: str, select: str) -> None:
     """Put a table with the rows of ``select`` in the place of a view, or leave the view."""
-    from havn.engine.database import meta_column_exists
-    from havn.engine.utils import begin_transaction
-
     own = begin_transaction(conn)
     try:
         conn.execute(f"DROP VIEW {fqn}")
@@ -935,7 +933,7 @@ def restore_with_cascade(
         row_count = warehouse_conn.execute(
             f"SELECT COUNT(*) FROM {model_name}"
         ).fetchone()[0]
-    except Exception:
+    except duckdb.Error:
         row_count = 0
 
     capture_snapshot(project_dir, warehouse_conn, model_name, cascade_run_id, row_count)
@@ -960,7 +958,7 @@ def restore_with_cascade(
                     rc = warehouse_conn.execute(
                         f"SELECT COUNT(*) FROM {model_full_name}"
                     ).fetchone()[0]
-                except Exception:
+                except duckdb.Error:
                     rc = 0
                 capture_snapshot(
                     project_dir, warehouse_conn, model_full_name,

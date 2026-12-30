@@ -11,8 +11,8 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from havn.engine.auth import create_user
 from havn.engine.database import ensure_meta_table
+from havn.together.auth import create_user
 
 
 @pytest.fixture
@@ -56,9 +56,9 @@ def _rows(client, sql):
 
 
 def _sql(sql):
-    from havn.server.deps import _get_write_queue
+    from havn.server.deps import get_write_queue
 
-    cur = _get_write_queue().cursor()
+    cur = get_write_queue().cursor()
     try:
         return cur.execute(sql).fetchall()
     finally:

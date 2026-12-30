@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from havn.connectors.service_lists import known_tables
 from havn.connectors.hubspot_lists import LISTS, own_objects
+from havn.connectors.service_lists import known_tables
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,

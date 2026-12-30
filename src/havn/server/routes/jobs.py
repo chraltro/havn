@@ -2,27 +2,48 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
+import re
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from havn.clock import stamp
+from havn.engine.database import ensure_meta_table
 from havn.engine.holds import HELD
+from havn.engine.orchestration import (
+    cancel_job_run,
+    delete_job,
+    discover_jobs,
+    execute_job,
+    find_job,
+    preview_plan,
+    resolve_execution_plan,
+    save_job,
+)
+from havn.engine.orchestration.jobs import leave_out_defaults, one_key_each, setting_problem
+from havn.engine.pipeline_alerts import alerts_of, who_is_told
+from havn.engine.run_origin import origins
+from havn.engine.scheduler import collect_schedules, get_scheduled_streams
+from havn.engine.starts import job_next_run, zone_text
+from havn.engine.transform.discovery import build_dag, discover_all_models
 from havn.engine.utils import serialize_value
+from havn.engine.write_queue import cursor_for
 from havn.server.deps import (
-    PageLimit,
+    DETAILS_KEPT_BACK,
     DbConn,
     DbConnReadOnly,
-    DETAILS_KEPT_BACK,
-    _get_config,
-    _get_project_dir,
-    _is_governed,
-    _require_permission,
-    _without_withheld_counts,
+    PageLimit,
+    applies_rules_to,
+    get_config,
+    get_project_dir,
+    get_shared_conn,
+    govern,
+    require_permission,
+    without_withheld_counts,
 )
-from havn.engine.write_queue import cursor_for
 
 logger = logging.getLogger("havn.server")
 router = APIRouter(tags=["jobs"])
@@ -142,8 +163,6 @@ class JobPlanRequest(BaseModel):
 
 
 def _check_settings(data: dict) -> None:
-    from havn.engine.orchestration.jobs import setting_problem
-
     problem = setting_problem(data)
     if problem:
         raise HTTPException(400, f"The job cannot be saved: {problem}")
@@ -151,15 +170,11 @@ def _check_settings(data: dict) -> None:
 
 def _runs_in(job, config) -> str:
     """The time zone the job's schedules are read in, as the scheduler reads them."""
-    from havn.engine.starts import zone_text
-
     zone = str(job.timezone if job.timezone is not None else config.scheduler.timezone or "").strip()
     return zone_text(None if zone.lower() == "local" else zone)
 
 
-def _get_dag(project_dir):
-    from havn.engine.transform.discovery import build_dag, discover_all_models
-
+def get_dag(project_dir):
     models = discover_all_models(project_dir)
     return build_dag(models)
 
@@ -193,9 +208,9 @@ def _run_row_to_dict(row) -> dict:
 
 def _runs_shown_to(user: dict, conn, runs: list[dict]) -> list[dict]:
     """Job runs by the rules the run history follows: a step has a table's row count, and its error can quote a value."""
-    governed = _is_governed(user, conn)
+    governed = applies_rules_to(user, conn)
     for run in runs:
-        _without_withheld_counts(user, conn, run["step_details"], counts=("rows_affected", "previous_row_count"),
+        without_withheld_counts(user, conn, run["step_details"], counts=("rows_affected", "previous_row_count"),
                                  details=("error", "log_output"))
         if run["error"] and governed:
             run["error"] = DETAILS_KEPT_BACK
@@ -207,12 +222,7 @@ def _runs_shown_to(user: dict, conn, runs: list[dict]) -> list[dict]:
 
 def _next_runs(jobs: list, last_started: dict[str, str | None]) -> dict[str, str | None]:
     """When each job starts next by the clock, in the time zone it runs in."""
-    import datetime
-
-    from havn.engine.scheduler import collect_schedules
-    from havn.engine.starts import job_next_run
-
-    specs, _, _ = collect_schedules(_get_project_dir(), _get_config(), jobs=jobs)
+    specs, _, _ = collect_schedules(get_project_dir(), get_config(), jobs=jobs)
     out = {}
     for spec in specs:
         if spec.kind == "job":
@@ -224,14 +234,10 @@ def _next_runs(jobs: list, last_started: dict[str, str | None]) -> dict[str, str
 @router.get("/api/jobs")
 def list_jobs(request: Request, conn: DbConnReadOnly, streams: bool = False):
     """The jobs in ``orchestration/``; with ``streams=true`` the streams of ``project.yml`` after them, as ``kind: stream``."""
-    _require_permission(request, "read")
-    from havn.engine.orchestration import (
-        discover_jobs,
-        ensure_job_runs_table,
-    )
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
-    ensure_job_runs_table(conn)
+    project_dir = get_project_dir()
+    ensure_meta_table(conn)
     jobs = discover_jobs(project_dir)
     # Get last run per job + last 10 runs per job for sparkline
     last_runs: dict[str, dict] = {}
@@ -269,9 +275,8 @@ def list_jobs(request: Request, conn: DbConnReadOnly, streams: bool = False):
             })
     except Exception:
         pass
-    from havn.engine.pipeline_alerts import alerts_of, who_is_told
 
-    config = _get_config()
+    config = get_config()
     tested = config.quality.unit_tests_before_build
     next_runs = _next_runs(jobs, {name: run["started_at"] for name, run in last_runs.items()})
     result = []
@@ -303,8 +308,6 @@ def list_jobs(request: Request, conn: DbConnReadOnly, streams: bool = False):
             "next_run": next_runs.get(job.name),
         })
     if streams:
-        from havn.engine.scheduler import get_scheduled_streams
-
         planned = {s["name"]: s for s in get_scheduled_streams(project_dir)}
         for name, stream in config.streams.items():
             kept_as = f"stream ({name})"
@@ -322,32 +325,25 @@ def list_jobs(request: Request, conn: DbConnReadOnly, streams: bool = False):
 @router.post("/api/jobs/plan")
 def plan_of(req: JobPlanRequest, request: Request, conn: DbConnReadOnly):
     """What a job with these targets would run now, before it is saved."""
-    _require_permission(request, "read")
-    from havn.engine.orchestration import preview_plan
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     if not req.targets:
         raise HTTPException(400, "Must provide 'targets'")
-    return preview_plan(req.targets, _get_dag(project_dir), project_dir, conn=conn,
+    return preview_plan(req.targets, get_dag(project_dir), project_dir, conn=conn,
                         resolve=req.resolve, exclude=req.exclude or None)
 
 
 @router.get("/api/jobs/{name}")
 def get_job(name: str, request: Request, conn: DbConnReadOnly):
-    _require_permission(request, "read")
-    from havn.engine.orchestration import (
-        _find_job,
-        discover_jobs,
-        ensure_job_runs_table,
-        preview_plan,
-    )
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
-    ensure_job_runs_table(conn)
-    job = _find_job(project_dir, name)
+    project_dir = get_project_dir()
+    ensure_meta_table(conn)
+    job = find_job(project_dir, name)
     if not job:
         raise HTTPException(404, f"Job '{name}' not found")
-    dag = _get_dag(project_dir)
+    dag = get_dag(project_dir)
     plan = preview_plan(
         job.targets or [job.target], dag, project_dir, conn=conn,
         resolve=job.resolve, exclude=job.exclude or None,
@@ -379,10 +375,10 @@ def get_job(name: str, request: Request, conn: DbConnReadOnly):
         "retry_delay": job.retry_delay,
         "timeout_minutes": job.timeout_minutes,
         "full_refresh": job.full_refresh,
-        "unit_tests": _get_config().quality.unit_tests_before_build if job.unit_tests is None else job.unit_tests,
+        "unit_tests": get_config().quality.unit_tests_before_build if job.unit_tests is None else job.unit_tests,
         "notify": job.notify,
         "timezone": job.timezone,
-        "runs_in": _runs_in(job, _get_config()),
+        "runs_in": _runs_in(job, get_config()),
         "file": job.file_path.name,
         "next_run": _next_runs(discover_jobs(project_dir, problems=[]), {job.name: last_fire_iso}).get(job.name),
         "plan": plan,
@@ -391,14 +387,13 @@ def get_job(name: str, request: Request, conn: DbConnReadOnly):
 
 @router.get("/api/jobs/{name}/plan")
 def get_job_plan(name: str, request: Request, conn: DbConnReadOnly):
-    _require_permission(request, "read")
-    from havn.engine.orchestration import _find_job, preview_plan
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
-    job = _find_job(project_dir, name)
+    project_dir = get_project_dir()
+    job = find_job(project_dir, name)
     if not job:
         raise HTTPException(404, f"Job '{name}' not found")
-    dag = _get_dag(project_dir)
+    dag = get_dag(project_dir)
     return preview_plan(
         job.targets or [job.target], dag, project_dir, conn=conn,
         resolve=job.resolve, exclude=job.exclude or None,
@@ -412,20 +407,14 @@ def run_job(name: str, request: Request, conn: DbConn, force: bool = False):
     The job's script steps run for the requesting user (governed if masking
     or row policies apply to them).
     """
-    user = _require_permission(request, "execute")
-    from havn.engine.orchestration import (
-        _find_job,
-        ensure_job_runs_table,
-        execute_job,
-        resolve_execution_plan,
-    )
+    user = require_permission(request, "execute")
 
-    project_dir = _get_project_dir()
-    ensure_job_runs_table(conn)
-    job = _find_job(project_dir, name)
+    project_dir = get_project_dir()
+    ensure_meta_table(conn)
+    job = find_job(project_dir, name)
     if not job:
         raise HTTPException(404, f"Job '{name}' not found")
-    dag = _get_dag(project_dir)
+    dag = get_dag(project_dir)
     plan = resolve_execution_plan(
         job.targets or [job.target], dag, project_dir, conn=conn,
         resolve=job.resolve, exclude=job.exclude or None,
@@ -434,15 +423,13 @@ def run_job(name: str, request: Request, conn: DbConn, force: bool = False):
     # Through the pipeline SSE infrastructure, so the UI sees live output and
     # the job holds the run gate: it never overlaps another UI run or a
     # scheduled one (it used to start anyway, without output, when busy).
-    from havn.server.routes.pipeline import _start_operation, _emit, _finish_operation
+    from havn.server.routes.pipeline import emit_event, finish_operation, start_operation
 
     def _run_with_sse():
-        from havn.server.deps import _get_shared_conn
-
         cursor = None
         try:
-            cursor = cursor_for(_get_shared_conn())
-            execute_job(job, plan, cursor, project_dir, trigger="manual", emit=_emit, force=force,
+            cursor = cursor_for(get_shared_conn())
+            execute_job(job, plan, cursor, project_dir, trigger="manual", emit=emit_event, force=force,
                         run_as=user)
         except Exception as e:
             logger.error("Job '%s' failed: %s", name, e)
@@ -452,19 +439,18 @@ def run_job(name: str, request: Request, conn: DbConn, force: bool = False):
                     cursor.close()
                 except Exception:
                     pass
-            _finish_operation()
+            finish_operation()
 
-    result = _start_operation("job", f"Job: {name}", _run_with_sse, ())
+    result = start_operation("job", f"Job: {name}", _run_with_sse, ())
     if result.get("status") == "already_running":
         raise HTTPException(409, result.get("message") or "An operation is already running.")
     return {"status": "started", "job": name, "steps": len(plan.steps)}
 
 @router.post("/api/jobs")
 def create_job(req: CreateJobRequest, request: Request):
-    _require_permission(request, "write")
-    from havn.engine.orchestration import save_job
+    require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     data = req.model_dump(exclude_none=True)
     _check_settings(data)
     if not (data.get("timezone") or "").strip():
@@ -481,13 +467,11 @@ def create_job(req: CreateJobRequest, request: Request):
 
 @router.patch("/api/jobs/{name}")
 def update_job(name: str, req: UpdateJobRequest, request: Request):
-    _require_permission(request, "write")
+    require_permission(request, "write")
     from havn import yamlio
-    from havn.engine.orchestration import _find_job
-    from havn.engine.orchestration.jobs import leave_out_defaults, one_key_each
 
-    project_dir = _get_project_dir()
-    job = _find_job(project_dir, name)
+    project_dir = get_project_dir()
+    job = find_job(project_dir, name)
     if not job:
         raise HTTPException(404, f"Job '{name}' not found")
     # Edited in place: comments and formatting in the job file survive. An
@@ -520,7 +504,7 @@ def update_job(name: str, req: UpdateJobRequest, request: Request):
                 # The one of the pair that is sent is the one that holds.
                 if one in updates and many not in updates and many in data:
                     updates[many] = [updates.pop(one)] if updates[one] else []
-            leave_out_defaults(data, updates, unit_tests=_get_config().quality.unit_tests_before_build)
+            leave_out_defaults(data, updates, unit_tests=get_config().quality.unit_tests_before_build)
             for key, value in updates.items():
                 yamlio.set_value(data, key, value)
             one_key_each(data)
@@ -531,10 +515,9 @@ def update_job(name: str, req: UpdateJobRequest, request: Request):
 
 @router.delete("/api/jobs/{name}")
 def delete_job_endpoint(name: str, request: Request):
-    _require_permission(request, "write")
-    from havn.engine.orchestration import delete_job
+    require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     if not delete_job(project_dir, name):
         raise HTTPException(404, f"Job '{name}' not found")
     return {"status": "deleted"}
@@ -542,10 +525,9 @@ def delete_job_endpoint(name: str, request: Request):
 
 @router.get("/api/jobs/{name}/history")
 def get_job_history(name: str, request: Request, conn: DbConnReadOnly, limit: PageLimit = 50):
-    user = _require_permission(request, "read")
-    from havn.engine.orchestration import ensure_job_runs_table
+    user = require_permission(request, "read")
 
-    ensure_job_runs_table(conn)
+    ensure_meta_table(conn)
     rows = conn.execute(
         "SELECT id, job_name, status, steps_total, steps_completed, steps_failed, "
         "steps_skipped, duration_ms, trigger, started_at, finished_at, error, step_details "
@@ -565,10 +547,9 @@ def list_job_runs(
     limit: PageLimit = 50,
     job: str | None = None,
 ):
-    user = _require_permission(request, "read")
-    from havn.engine.orchestration import ensure_job_runs_table
+    user = require_permission(request, "read")
 
-    ensure_job_runs_table(conn)
+    ensure_meta_table(conn)
     query = (
         "SELECT id, job_name, status, steps_total, steps_completed, steps_failed, "
         "steps_skipped, duration_ms, trigger, started_at, finished_at, error, step_details "
@@ -586,10 +567,9 @@ def list_job_runs(
 
 @router.get("/api/job-runs/{run_id}")
 def get_job_run(run_id: str, request: Request, conn: DbConnReadOnly):
-    user = _require_permission(request, "read")
-    from havn.engine.orchestration import ensure_job_runs_table
+    user = require_permission(request, "read")
 
-    ensure_job_runs_table(conn)
+    ensure_meta_table(conn)
     rows = conn.execute(
         "SELECT id, job_name, status, steps_total, steps_completed, steps_failed, "
         "steps_skipped, duration_ms, trigger, started_at, finished_at, error, step_details "
@@ -598,7 +578,6 @@ def get_job_run(run_id: str, request: Request, conn: DbConnReadOnly):
     ).fetchall()
     if not rows:
         raise HTTPException(404, "Run not found")
-    from havn.engine.run_origin import origins
 
     run = _runs_shown_to(user, conn, [_run_row_to_dict(rows[0])])[0]
     return {**run, "code": origins(conn, [run_id]).get(run_id, {}).get("code")}
@@ -612,10 +591,7 @@ def get_step_preview(
 
     Masking policies are applied so non-exempt users never see raw PII.
     """
-    user = _require_permission(request, "read")
-    import re
-
-    from havn.server.deps import _govern
+    user = require_permission(request, "read")
 
     # Validate identifiers to prevent injection
     ident_re = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -623,7 +599,7 @@ def get_step_preview(
         raise HTTPException(400, "Invalid schema or table name")
     limit = min(max(limit, 1), 50)
     fqn = f"{schema_name}.{table_name}"
-    governed = _govern(f"SELECT * FROM {fqn} LIMIT {limit}", user, conn)
+    governed = govern(f"SELECT * FROM {fqn} LIMIT {limit}", user, conn)
     try:
         result = conn.execute(governed.sql)
         columns = [desc[0] for desc in result.description]
@@ -636,8 +612,7 @@ def get_step_preview(
 
 @router.post("/api/job-runs/{run_id}/cancel")
 def cancel_job_run_endpoint(run_id: str, request: Request, conn: DbConn):
-    _require_permission(request, "execute")
-    from havn.engine.orchestration import cancel_job_run
+    require_permission(request, "execute")
 
     if not cancel_job_run(run_id):
         raise HTTPException(404, "Run not found or not running")

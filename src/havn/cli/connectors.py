@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -12,10 +10,10 @@ from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
-from havn.cli import _resolve_project, app, console
+from havn.cli import app, console, resolve_project
 from havn.cli.through_server import through_server
 from havn.clock import took
-
+from havn.textio import read_project_text
 
 # --- connect ---
 
@@ -71,6 +69,7 @@ def connect(
       havn connect hubspot --set api_key=xxx --set objects=contacts,deals
     """
     import json as json_mod
+
     import havn.connectors  # noqa: F401 — registers all connectors
     from havn.engine.connector import (
         discover_connector,
@@ -222,7 +221,7 @@ def connect(
         return
 
     # Full setup
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     console.print(f"[bold]Setting up {connector.display_name} connector...[/bold]")
     console.print()
 
@@ -252,10 +251,10 @@ def connect(
     console.print(f"[green]  done[/green]  Generated {result['script_path']}")
     console.print(f"[green]  done[/green]  Added connection '{result['connection_name']}' to project.yml")
     if result.get("schedule"):
-        from havn.cli import _load_config
+        from havn.cli import load_config
         from havn.engine.starts import zone_text
 
-        zone = zone_text(_load_config(project_dir).scheduler.timezone)
+        zone = zone_text(load_config(project_dir).scheduler.timezone)
         console.print(f"[green]  done[/green]  Scheduled sync: {result['schedule']} ({zone}). `havn schedule` lists it.")
     console.print()
     console.print(f"  Tables to sync: {', '.join(result.get('tables', []))}")
@@ -280,7 +279,7 @@ def connectors_list(
     import havn.connectors  # noqa: F401
     from havn.engine.connector import list_configured_connectors
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     connectors = list_configured_connectors(project_dir)
 
     if not connectors:
@@ -308,7 +307,7 @@ def connectors_test(
     from havn.config import load_project
     from havn.engine.connector import test_connector
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
 
     if connection_name not in config.connections:
@@ -336,7 +335,7 @@ def connectors_sync(
     import havn.connectors  # noqa: F401
     from havn.engine.connector import sync_connector
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
 
     console.print(f"[bold]Syncing '{connection_name}'...[/bold]")
     result = sync_connector(project_dir, connection_name)
@@ -357,7 +356,7 @@ def connectors_remove(
     import havn.connectors  # noqa: F401
     from havn.engine.connector import remove_connector
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     result = remove_connector(project_dir, connection_name)
 
     if result["status"] == "error":
@@ -377,7 +376,7 @@ def connectors_regenerate(
     import havn.connectors  # noqa: F401
     from havn.engine.connector import regenerate_connector
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     if not yes:
         import sys
 

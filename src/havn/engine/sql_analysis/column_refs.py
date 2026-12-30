@@ -6,9 +6,8 @@ from dataclasses import dataclass
 
 from sqlglot import exp
 
-from .lineage import _table_fqn
+from .lineage import table_fqn
 from .refs import parse_sql
-
 
 # --- Column reference index ---
 
@@ -87,7 +86,7 @@ def _select_sources(parsed: exp.Expression, cte_names: set[str]) -> dict[int, li
         name = (table.name or "").lower()
         if not (table.db or "") and name in cte_names:
             continue
-        fqn = _table_fqn(table)
+        fqn = table_fqn(table)
         if not fqn:
             continue
         bucket = sources.setdefault(id(select), [])
@@ -126,7 +125,7 @@ def relation_aliases(
             if alias:
                 ctes[alias] = name
             continue
-        fqn = _table_fqn(table)
+        fqn = table_fqn(table)
         if not fqn:
             continue
         if alias:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import json
 import re
 from pathlib import Path
@@ -11,25 +9,43 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine.governance import viewer_from_user
+from havn.engine.governance.python_host import run_cell_governed, run_notebook_governed
+from havn.engine.notebook import (
+    create_notebook,
+    execute_cell,
+    execute_ingest_cell,
+    execute_sql_cell,
+    generate_debug_notebook,
+    load_notebook,
+    model_to_notebook,
+    promote_sql_to_model,
+    run_notebook,
+    save_notebook,
+)
+from havn.engine.secrets import mask_output
+from havn.server.routes.files import keeping_versions
+from havn.textio import read_project_text
+
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 
 
 def _is_safe_model_name(name: str) -> bool:
     return bool(name) and len(name) <= 200 and bool(_MODEL_NAME_RE.match(name))
 
-from havn.server.routes.files import _file_hash
 from havn.server.deps import (
+    DETAILS_KEPT_BACK,
     DbConn,
     DbConnReadOnlyOptional,
-    DETAILS_KEPT_BACK,
-    _details_withheld,
-    _get_project_dir,
-    _is_governed,
-    _require_permission,
+    applies_rules_to,
     build_dag,
+    details_withheld_from,
     discover_all_models,
     ensure_meta_table,
+    get_project_dir,
+    require_permission,
 )
+from havn.server.routes.files import hash_of_file
 
 router = APIRouter()
 
@@ -48,7 +64,7 @@ def _notebook_ns_set(name: str, ns: dict) -> None:
         del _notebook_namespaces[oldest]
 
 
-def _resolve_notebook(project_dir: Path, name: str) -> Path:
+def resolve_notebook(project_dir: Path, name: str) -> Path:
     """Resolve a notebook name or path to a file path.
 
     Validates the resolved path stays within the project directory
@@ -103,9 +119,7 @@ class PromoteToModelRequest(BaseModel):
 
 def _mask_notebook_outputs(outputs: list[dict]) -> list[dict]:
     """Mask secret values in notebook cell outputs."""
-    from havn.engine.secrets import mask_output
-
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     for output in outputs:
         if isinstance(output, dict):
             for key in ("text", "data", "traceback"):
@@ -126,8 +140,8 @@ def _mask_notebook_outputs(outputs: list[dict]) -> list[dict]:
 @router.get("/api/notebooks")
 def list_notebooks(request: Request) -> list[dict]:
     """List all .dpnb notebooks in the project."""
-    _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    require_permission(request, "read")
+    project_dir = get_project_dir()
     notebooks = []
     for f in sorted(project_dir.rglob("*.dpnb")):
         rel = f.relative_to(project_dir).as_posix()
@@ -156,16 +170,15 @@ def get_notebook(request: Request, name: str, conn: DbConnReadOnlyOptional = Non
     could see. A user that masking or row policies apply to gets the cells
     without them (running the notebook shows their own governed results).
     """
-    user = _require_permission(request, "read")
-    from havn.engine.notebook import load_notebook
+    user = require_permission(request, "read")
 
-    nb_path = _resolve_notebook(_get_project_dir(), name)
+    nb_path = resolve_notebook(get_project_dir(), name)
     if not nb_path.exists():
         raise HTTPException(404, f"Notebook '{name}' not found")
     nb = load_notebook(nb_path)
-    if conn is not None and _is_governed(user, conn):
+    if conn is not None and applies_rules_to(user, conn):
         nb = strip_notebook_outputs(nb)
-    return {**nb, "file_hash": _file_hash(read_project_text(nb_path))}
+    return {**nb, "file_hash": hash_of_file(read_project_text(nb_path))}
 
 
 def strip_notebook_outputs(nb: dict) -> dict:
@@ -189,25 +202,22 @@ def save_notebook_endpoint(
     request: Request, name: str, req: SaveNotebookRequest
 ) -> dict:
     """Save a notebook."""
-    user = _require_permission(request, "write")
-    from havn.engine.notebook import save_notebook
-    from havn.server.routes.files import keeping_versions
+    user = require_permission(request, "write")
 
-    nb_path = _resolve_notebook(_get_project_dir(), name)
-    if req.expected_hash and nb_path.exists() and _file_hash(read_project_text(nb_path)) != req.expected_hash:
+    nb_path = resolve_notebook(get_project_dir(), name)
+    if req.expected_hash and nb_path.exists() and hash_of_file(read_project_text(nb_path)) != req.expected_hash:
         raise HTTPException(409, "The notebook changed on disk after it was opened.")
     with keeping_versions(user, [nb_path]):
         save_notebook(nb_path, {k: v for k, v in req.notebook.items() if k != "file_hash"})
-    return {"status": "saved", "name": name, "file_hash": _file_hash(read_project_text(nb_path))}
+    return {"status": "saved", "name": name, "file_hash": hash_of_file(read_project_text(nb_path))}
 
 
 @router.post("/api/notebooks/create/{name}")
 def create_notebook_endpoint(request: Request, name: str, title: str = "") -> dict:
     """Create a new notebook."""
-    _require_permission(request, "write")
-    from havn.engine.notebook import create_notebook, save_notebook
+    require_permission(request, "write")
 
-    nb_path = _get_project_dir() / "notebooks" / f"{name}.dpnb"
+    nb_path = get_project_dir() / "notebooks" / f"{name}.dpnb"
     if nb_path.exists():
         raise HTTPException(400, f"Notebook '{name}' already exists")
     nb = create_notebook(title or name)
@@ -224,18 +234,14 @@ def run_notebook_endpoint(request: Request, name: str, conn: DbConn) -> dict:
     Their outputs are returned but not saved into the file, which other
     users (and admins) open.
     """
-    user = _require_permission(request, "execute")
-    from havn.engine.notebook import load_notebook, run_notebook, save_notebook
+    user = require_permission(request, "execute")
 
-    project_dir = _get_project_dir()
-    nb_path = _resolve_notebook(project_dir, name)
+    project_dir = get_project_dir()
+    nb_path = resolve_notebook(project_dir, name)
     if not nb_path.exists():
         raise HTTPException(404, f"Notebook '{name}' not found")
     nb = load_notebook(nb_path)
-    if _is_governed(user, conn):
-        from havn.engine.governance import viewer_from_user
-        from havn.engine.governance.python_host import run_notebook_governed
-
+    if applies_rules_to(user, conn):
         result = run_notebook_governed(conn, nb, viewer_from_user(user), project_dir=project_dir)
         result["outputs_saved"] = False
         return _mask_notebook_result(result)
@@ -261,18 +267,16 @@ def run_cell_endpoint(
     are available in subsequent cells. Send reset=true to clear the namespace
     (e.g. at the start of Run All).
     """
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     if req.reset:
         _notebook_namespaces.pop(name, None)
-    if _is_governed(user, conn):
+    if applies_rules_to(user, conn):
         # Masking or row policies apply to this user: SQL and ingest cells
         # run governed on the server, code cells in the user's governed
         # kernel (a child process whose db proxies SQL back here).
-        from havn.engine.governance import viewer_from_user
-        from havn.engine.governance.python_host import run_cell_governed
 
         result = run_cell_governed(
-            conn, viewer_from_user(user), _get_project_dir(), name,
+            conn, viewer_from_user(user), get_project_dir(), name,
             req.cell_type or "code", req.source, reset=bool(req.reset),
         )
         return {
@@ -281,8 +285,6 @@ def run_cell_endpoint(
             "config": result.get("config", {}),
         }
     if req.cell_type == "sql":
-        from havn.engine.notebook import execute_sql_cell
-
         result = execute_sql_cell(conn, req.source)
         result["outputs"] = _mask_notebook_outputs(result["outputs"])
         return {
@@ -291,12 +293,9 @@ def run_cell_endpoint(
             "config": result.get("config", {}),
         }
     if req.cell_type == "ingest":
-        from havn.engine.notebook import execute_ingest_cell
-
-        result = execute_ingest_cell(conn, req.source, _get_project_dir())
+        result = execute_ingest_cell(conn, req.source, get_project_dir())
         result["outputs"] = _mask_notebook_outputs(result["outputs"])
         return {"outputs": result["outputs"], "duration_ms": result["duration_ms"]}
-    from havn.engine.notebook import execute_cell
 
     namespace = _notebook_namespaces.get(name)
     result = execute_cell(conn, req.source, namespace)
@@ -311,10 +310,9 @@ def run_cell_endpoint(
 @router.post("/api/notebooks/promote-to-model")
 def promote_to_model_endpoint(request: Request, req: PromoteToModelRequest) -> dict:
     """Promote a SQL cell from a notebook to a transform model file."""
-    _require_permission(request, "write")
-    from havn.engine.notebook import promote_sql_to_model
+    require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
 
     try:
@@ -355,12 +353,11 @@ def model_to_notebook_endpoint(
     request: Request, model_name: str, conn: DbConn
 ) -> dict:
     """Create a notebook from a transform model for interactive debugging."""
-    _require_permission(request, "write")
+    require_permission(request, "write")
     if not _is_safe_model_name(model_name):
         raise HTTPException(400, "Invalid model name")
-    from havn.engine.notebook import model_to_notebook, save_notebook
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
     try:
         nb = model_to_notebook(
@@ -386,12 +383,11 @@ def debug_notebook_endpoint(
     request: Request, model_name: str, conn: DbConn
 ) -> dict:
     """Generate a debug notebook for a failed model."""
-    user = _require_permission(request, "write")
+    user = require_permission(request, "write")
     if not _is_safe_model_name(model_name):
         raise HTTPException(400, "Invalid model name")
-    from havn.engine.notebook import generate_debug_notebook, save_notebook
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
     error_message = None
     assertion_failures = None
@@ -416,7 +412,7 @@ def debug_notebook_endpoint(
             assertion_failures = [
                 {"expression": r[0], "detail": r[1]} for r in assertion_rows
             ]
-        if _details_withheld(user, conn)(model_name):
+        if details_withheld_from(user, conn)(model_name):
             # What the failure noted was written from every row of the table.
             error_message = DETAILS_KEPT_BACK if error_message else None
             for failure in assertion_failures or []:

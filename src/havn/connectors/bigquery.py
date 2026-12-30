@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import re
 from typing import Any
@@ -39,8 +41,6 @@ class BigQueryConnector(BaseConnector):
 
     def _get_client(self, config: dict[str, Any]) -> Any:
         """Build a BigQuery client from config. Raises ImportError if SDK missing."""
-        import base64
-        import json
 
         from google.cloud import bigquery
         from google.oauth2 import service_account

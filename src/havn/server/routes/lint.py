@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import _get_config, _get_project_dir, _require_permission
+from havn.lint.linter import LintRefused, fixed_text, lint, lint_file, lint_fixes
+from havn.server.deps import get_config, get_project_dir, require_permission
+from havn.server.routes.files import keeping_versions, safe_project_path
+from havn.textio import read_project_text
 
 router = APIRouter()
 
@@ -31,12 +32,10 @@ class LintConfigRequest(BaseModel):
 @router.post("/api/lint")
 def lint_endpoint(request: Request, fix: bool = False) -> dict:
     """Run SQLFluff on transform files."""
-    user = _require_permission(request, "execute")
-    from havn.lint.linter import lint
-    from havn.server.routes.files import keeping_versions
+    user = require_permission(request, "execute")
 
-    config = _get_config()
-    transform = _get_project_dir() / "transform"
+    config = get_config()
+    transform = get_project_dir() / "transform"
     with keeping_versions(user, transform.rglob("*.sql") if fix else []):
         count, violations, fixed = lint(
             transform,
@@ -50,13 +49,12 @@ def lint_endpoint(request: Request, fix: bool = False) -> dict:
 @router.get("/api/lint/fixes")
 def lint_fixes_endpoint(request: Request) -> dict:
     """What a fix would change in each file. Changes nothing."""
-    _require_permission(request, "write")
-    from havn.lint.linter import LintRefused, lint_fixes
+    require_permission(request, "write")
 
-    config = _get_config()
+    config = get_config()
     try:
         return {"files": lint_fixes(
-            _get_project_dir() / "transform", dialect=config.lint.dialect, rules=config.lint.rules or None)}
+            get_project_dir() / "transform", dialect=config.lint.dialect, rules=config.lint.rules or None)}
     except LintRefused as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -71,20 +69,16 @@ def lint_file_endpoint(request: Request, req: LintFileRequest) -> dict:
     for diagnostics on an idle debounce and would otherwise be closed to every
     viewer in the project.
     """
-    user = _require_permission(request, "write" if req.fix else "read")
-    from havn.lint.linter import lint_file
-    from havn.server.routes.files import _safe_project_path, keeping_versions
+    user = require_permission(request, "write" if req.fix else "read")
 
-    project_dir = _get_project_dir()
-    config = _get_config()
+    project_dir = get_project_dir()
+    config = get_config()
     # Containment is by path parts, not by string prefix: `/proj-backup`
     # starts with `/proj`, and a plain `startswith` let a viewer read a `.sql`
     # file in a sibling directory through this endpoint.
-    file_path = _safe_project_path(project_dir, req.path)
+    file_path = safe_project_path(project_dir, req.path)
     if file_path.suffix != ".sql":
         raise HTTPException(status_code=400, detail="Not a SQL file")
-
-    from havn.lint.linter import LintRefused
 
     try:
         with keeping_versions(user, [file_path] if req.fix else []):
@@ -118,13 +112,12 @@ class FormatSqlRequest(BaseModel):
 @router.post("/api/format-sql")
 def format_sql_endpoint(request: Request, req: FormatSqlRequest) -> dict:
     """Format SQL with the project's rules, or fix what breaks the rules in ``rules`` only. Writes nothing."""
-    _require_permission(request, "read")
-    from havn.lint.linter import fixed_text
+    require_permission(request, "read")
 
-    config = _get_config()
+    config = get_config()
     try:
         formatted = fixed_text(
-            req.sql, _get_project_dir(), dialect=config.lint.dialect, rules=req.rules or config.lint.rules or None)
+            req.sql, get_project_dir(), dialect=config.lint.dialect, rules=req.rules or config.lint.rules or None)
     except Exception:
         return {"formatted": req.sql}
     return {"formatted": formatted if req.rules else (formatted or req.sql).strip()}
@@ -133,8 +126,8 @@ def format_sql_endpoint(request: Request, req: FormatSqlRequest) -> dict:
 @router.get("/api/lint/config")
 def get_lint_config(request: Request) -> dict:
     """Get the .sqlfluff config file contents."""
-    _require_permission(request, "read")
-    sqlfluff_path = _get_project_dir() / ".sqlfluff"
+    require_permission(request, "read")
+    sqlfluff_path = get_project_dir() / ".sqlfluff"
     if not sqlfluff_path.exists():
         return {"exists": False, "content": ""}
     return {"exists": True, "content": read_project_text(sqlfluff_path)}
@@ -143,8 +136,8 @@ def get_lint_config(request: Request) -> dict:
 @router.put("/api/lint/config")
 def save_lint_config(request: Request, req: LintConfigRequest) -> dict:
     """Save the .sqlfluff config file."""
-    _require_permission(request, "write")
-    sqlfluff_path = _get_project_dir() / ".sqlfluff"
+    require_permission(request, "write")
+    sqlfluff_path = get_project_dir() / ".sqlfluff"
     sqlfluff_path.write_text(req.content, encoding="utf-8")
     return {"status": "saved"}
 
@@ -152,8 +145,8 @@ def save_lint_config(request: Request, req: LintConfigRequest) -> dict:
 @router.delete("/api/lint/config")
 def delete_lint_config(request: Request) -> dict:
     """Delete the .sqlfluff config file (revert to defaults)."""
-    _require_permission(request, "write")
-    sqlfluff_path = _get_project_dir() / ".sqlfluff"
+    require_permission(request, "write")
+    sqlfluff_path = get_project_dir() / ".sqlfluff"
     if sqlfluff_path.exists():
         sqlfluff_path.unlink()
     return {"status": "deleted"}

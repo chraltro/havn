@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
+from .execute import AFTER_JOB, cancel_job_run, execute_job, run_after_job
+from .jobs import Job, JobResult, delete_job, discover_jobs, mark_stale_runs_failed, match_job, point_after_at, save_job
 from .jobs import (
-    Job,
-    JobResult,
-    delete_job,
-    discover_jobs,
-    ensure_job_runs_table,
-    mark_stale_runs_failed,
-    match_job,
-    save_job,
-    _find_job as _find_job,
-    point_after_at,
+    find_job as find_job,
 )
 from .plan import (
     ExecutionPlan,
     ExecutionStep,
     preview_plan,
     resolve_execution_plan,
-    _parse_selector as _parse_selector,
+)
+from .plan import (
+    parse_selector as parse_selector,
 )
 from .schedules import (
     after_problem,
@@ -30,7 +25,6 @@ from .schedules import (
     is_valid_schedule,
     parse_interval,
 )
-from .execute import AFTER_JOB, cancel_job_run, execute_job, run_after_job
 
 __all__ = [
     "AFTER_JOB",
@@ -41,7 +35,6 @@ __all__ = [
     "cancel_job_run",
     "delete_job",
     "discover_jobs",
-    "ensure_job_runs_table",
     "execute_job",
     "after_problem",
     "after_which",

@@ -49,7 +49,7 @@
 
 /* Opening the sheet takes the page's scrollbar away; the space for it stays.
    What the keyboard reaches scrolls clear of the bar. */
-.sv-root { font-size: calc(100% * var(--sv-text, 1)); scrollbar-gutter: stable; scroll-padding: 64px 0 150px; }
+.sv-root { font-size: calc(100% * var(--sv-text, 1)); scrollbar-gutter: stable; scroll-padding: calc(64px + env(safe-area-inset-top)) 0 150px; }
 /* A report or an answer is there to be read, and two fingers make it larger. */
 @media (pointer: coarse) {
   .sv-root.sv-zoom { touch-action: pan-x pan-y pinch-zoom; }
@@ -75,12 +75,11 @@
   display: flex;
   align-items: center;
   gap: var(--sv-6);
+  box-sizing: content-box;
   height: 56px;
-  padding: 0 max(var(--sv-side), calc((100% - var(--sv-broad)) / 2));
+  padding: env(safe-area-inset-top) max(var(--sv-side), calc((100% - var(--sv-broad)) / 2)) 0;
   background: var(--havn-bg);
 }
-.sv > :is(.sv-top, .sv-bar) { transition: transform var(--sv-enter) var(--sv-ease); }
-.sv[data-away] > .sv-top { transform: translateY(-100%); }
 .sv-top-links { display: flex; gap: var(--sv-6); margin-right: auto; }
 .sv-top-links a { font-size: 0.875rem; font-weight: 400; }
 .sv-top > .sv-top-right { margin-left: auto; }
@@ -229,6 +228,7 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
 /* The bar stays where it was pressed last. Only on a phone on its side, where it takes much of the screen, does it leave
    with the top line while somebody reads. */
 @media (max-height: 480px) {
+  .sv > .sv-bar { transition: transform var(--sv-enter) var(--sv-ease); }
   .sv[data-away] > .sv-bar { transform: translateY(100%); }
   .sv > .sv-top { position: relative; height: 44px; }
   .sv > .sv-bar .sv-bar-in { padding-block: 6px calc(6px + env(safe-area-inset-bottom)); }
@@ -250,7 +250,7 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
 /* ── First page ── */
 
 /* The part of the screen the browser's own bars leave free: on a phone 100vh is more than that. */
-.sv-first { display: flex; flex-direction: column; align-items: center; min-height: calc(100vh - 56px); min-height: calc(100dvh - 56px); padding: 16vh var(--sv-side) var(--sv-6); padding-top: 16dvh; text-align: center; }
+.sv-first { display: flex; flex-direction: column; align-items: center; min-height: calc(100vh - 56px); min-height: calc(100dvh - 56px - env(safe-area-inset-top)); padding: 16vh var(--sv-side) var(--sv-6); padding-top: 16dvh; text-align: center; }
 .sv-first .sv-lead { margin: var(--sv-4) auto var(--sv-8); }
 .sv-first .sv-error { margin-top: var(--sv-4); justify-content: center; }
 .sv-first .sv-foot { margin-top: auto; padding-top: var(--sv-8); }
@@ -638,7 +638,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
   background: var(--havn-bg);
   border-left: 1px solid var(--havn-border-light);
 }
-.sv-sheet-head { position: sticky; top: 0; z-index: 3; padding-block: var(--sv-4) var(--sv-3); background: var(--havn-bg); display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sv-4); margin-bottom: var(--sv-3); }
+.sv-sheet-head { position: sticky; top: 0; z-index: 3; padding-block: calc(var(--sv-4) + env(safe-area-inset-top)) var(--sv-3); background: var(--havn-bg); display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sv-4); margin-bottom: var(--sv-3); }
 .sv-sheet-head p { color: var(--sv-soft); }
 .sv-sheet > .sv-line { margin-bottom: var(--sv-4); }
 .sv-sheet > .sv-lead { margin-bottom: var(--sv-2); color: var(--havn-text); }
@@ -866,7 +866,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-preview { margin-top: var(--sv-8); padding-top: var(--sv-6); border-top: 1px solid var(--havn-border); }
 .sv-preview h2 { margin-bottom: var(--sv-3); }
 .sv-preview-old { opacity: 0.55; transition: opacity 120ms; }
-.sv .sv-tile-beside { position: fixed; inset: 72px auto 88px; max-width: none; height: fit-content; max-height: calc(100vh - 160px); }
+.sv .sv-tile-beside { position: fixed; inset: calc(72px + env(safe-area-inset-top)) auto 88px; max-width: none; height: fit-content; max-height: calc(100vh - 160px); }
 .sv-tile-look { display: grid; align-content: start; gap: var(--sv-2); }
 .sv-tile-look > label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sv-2); align-items: center; font-size: 0.875rem; }
 .sv-tile-look > label > select { max-width: 200px; }
@@ -1091,7 +1091,7 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present-list { display: block; overflow-y: auto; padding: 20px; }
 .sv-present-list .sv-present-screen { grid-template-columns: minmax(0, 1fr); margin-bottom: 36px; }
 .sv-present-end { position: absolute; z-index: 2; top: calc(34 * var(--u)); right: calc(20 * var(--u)); margin: 0; }
-.sv-present-list .sv-present-end { position: fixed; top: 10px; right: 10px; border-radius: 50%; background: var(--havn-bg); }
+.sv-present-list .sv-present-end { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 10px; border-radius: 50%; background: var(--havn-bg); }
 .sv-present-list header { padding-right: 40px; }
 .sv-present-screen { animation: sv-turn 400ms var(--sv-ease); }
 @keyframes sv-turn { from { opacity: 0; } }
@@ -1188,7 +1188,7 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-words { margin-top: var(--sv-6); max-width: 68ch; }
 .sv-typed { font-size: 1.03125rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sv-printonly { display: none; }
-.sv-shared { padding-top: var(--sv-6); }
+.sv-shared { padding-top: calc(var(--sv-6) + env(safe-area-inset-top)); }
 .sv-shared .sv-dash h1 { margin-bottom: var(--sv-1); }
 .sv-from { margin-bottom: var(--sv-4); color: var(--sv-soft); }
 .sv-from .sv-logo { margin-bottom: var(--sv-2); }

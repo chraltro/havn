@@ -1,5 +1,6 @@
+import { duration } from "../units";
 import { useState } from "react";
-import { formatDuration, formatIn, onItsClock } from "./format";
+import { formatIn, onItsClock } from "./format";
 import { timeAgoSeconds } from "../timeAgo";
 import { s } from "./styles";
 import { afterWhich, describeCron, isIntervalSchedule, isValidSchedule, scheduleProblem } from "./cron";
@@ -34,7 +35,7 @@ function Sparkline({ runs }) {
         return (
           <div
             key={i}
-            title={`${r.status}${r.duration_ms ? ` · ${formatDuration(r.duration_ms)}` : ""}${r.started_at ? ` · ${timeAgoSeconds(r.started_at)}` : ""}`}
+            title={`${r.status}${r.duration_ms ? ` · ${duration(r.duration_ms)}` : ""}${r.started_at ? ` · ${timeAgoSeconds(r.started_at)}` : ""}`}
             style={{
               width: 6,
               height: h,

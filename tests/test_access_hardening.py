@@ -11,6 +11,8 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from havn.together import sign_in
+
 SSN = "123-45-6789"
 
 
@@ -37,10 +39,10 @@ def env(tmp_path):
     c.close()
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
-    with deps._login_attempts_lock:
-        deps._login_attempts.clear()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
+    with sign_in._login_attempts_lock:
+        sign_in._login_attempts.clear()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = True
@@ -74,7 +76,7 @@ def env(tmp_path):
     clients["dir"] = tmp_path
     yield clients
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth
 
 

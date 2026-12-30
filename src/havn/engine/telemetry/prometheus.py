@@ -20,13 +20,15 @@ import logging
 from datetime import datetime
 from typing import Any, Iterable
 
+import duckdb
+
 logger = logging.getLogger("havn.telemetry")
 
 
 def _safe_rows(conn: Any, sql: str, params: list | None = None) -> list[tuple]:
     try:
         return conn.execute(sql, params or []).fetchall()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("metrics query skipped (%s): %s", sql.split()[0:6], e)
         return []
 

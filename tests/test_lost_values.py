@@ -7,7 +7,7 @@ import pytest
 
 from havn.engine.anomaly import lost_values
 from havn.engine.transform import run_transform
-from havn.engine.wizard import answers
+from havn.engine.wizard.saved import answers
 
 LINES = """@config materialized=table
 @assert {check}
@@ -145,7 +145,7 @@ def test_the_front_page_names_the_column(shop, monkeypatch):
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     try:
         home = TestClient(server_app.app).get("/api/home").json()
     finally:

@@ -11,6 +11,8 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from havn.together import sign_in
+
 UTC = dt.timezone.utc
 START = dt.datetime(2026, 10, 9, 5, 59, tzinfo=UTC)
 
@@ -39,7 +41,7 @@ def hook():
 
 @pytest.fixture
 def project(tmp_path, hook):
-    from havn.engine.auth import authenticate, create_user
+    from havn.together.auth import authenticate, create_user
 
     (tmp_path / "project.yml").write_text(
         "name: t\ndatabase:\n  path: warehouse.duckdb\n"
@@ -70,8 +72,8 @@ def client(project, monkeypatch):
 
     def reset():
         deps.reset_shared_conn()
-        deps._clear_config_cache()
-        deps.invalidate_token_cache()
+        deps.clear_config_cache()
+        sign_in.invalidate_token_cache()
 
     reset()
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)
@@ -167,9 +169,10 @@ def test_a_job_that_cannot_even_start_is_alerted(client, project, hook):
 
 def test_a_failed_report_is_alerted_and_named_only_to_those_who_may_see_it(client, project, hook):
     conn = duckdb.connect(str(project / "warehouse.duckdb"))
-    from havn.engine.reports import create_report, ensure_report_tables
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.reports import create_report
 
-    ensure_report_tables(conn)
+    ensure_meta_table(conn)
     conn.execute("INSERT INTO _havn.dashboards (id, name) VALUES ('d1', 'Salg')")
     create_report(conn, {"name": "Styret", "dashboard_id": "d1", "schedule": "0 6 * * *",
                          "recipients": {"slack": ["${NOT_SET_ANYWHERE}"]}}, owner="ada")

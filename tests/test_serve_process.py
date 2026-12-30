@@ -173,10 +173,10 @@ def slow_job(project):
     (project / "orchestration" / "slow.yml").write_text(
         "name: slow\ntargets: [ingest/slow.py]\ncatchup: true\nschedules: ['* * * * *']\n"
     )
-    from havn.engine.schedule_history import ensure_schedule_tables
+    from havn.engine.database import ensure_meta_table
 
     conn = duckdb.connect(str(project / "warehouse.duckdb"))
-    ensure_schedule_tables(conn)
+    ensure_meta_table(conn)
     conn.execute(
         "INSERT INTO _havn.scheduler_state (name, last_seen, scheduler_id) VALUES ('scheduler', ?, 'x')",
         [datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(minutes=5)],
@@ -252,7 +252,7 @@ def test_a_misspelt_setting_does_not_start_an_open_server(serve):
     ("0.0.0.0", False), ("::", False), ("192.168.1.4", False), ("havn.internal", False), ("", False),
 ])
 def test_loopback(host, loopback):
-    from havn.cli.admin import _is_loopback
+    from havn.together.cli.serve import _is_loopback
 
     assert _is_loopback(host) is loopback
 

@@ -283,8 +283,9 @@ def test_old_release_warehouse_upgrades_with_data_intact(tmp_path):
     conn.execute("INSERT INTO _havn.live_sources (source, kind, watermark) VALUES ('landing.e', 'table', 3)")
 
     # The writers in the code base work against the upgraded tables.
-    from havn.engine.audit import log_audit, query_audit_log
+    from havn.engine.audit import log_audit
     from havn.engine.database import log_run
+    from havn.together.log import query_audit_log
 
     log_audit(conn, "bob", "query", "SELECT 2")
     ids = [r["id"] for r in query_audit_log(conn, limit=10)]

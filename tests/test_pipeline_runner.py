@@ -61,12 +61,12 @@ def run_events():
         server_app.PROJECT_DIR = project
         server_app.AUTH_ENABLED = False
         with pipeline._pipeline_cond:
-            pipeline._pipeline_state["events"] = []
-            pipeline._pipeline_state["running"] = True
-            pipeline._pipeline_state["finished"] = False
-        pipeline._cancel_flag.clear()
+            pipeline.pipeline_state["events"] = []
+            pipeline.pipeline_state["running"] = True
+            pipeline.pipeline_state["finished"] = False
+        pipeline.cancel_flag.clear()
         getattr(pipeline, fn_name)(*args)
-        return list(pipeline._pipeline_state["events"])
+        return list(pipeline.pipeline_state["events"])
 
     return _run
 

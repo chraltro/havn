@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import secrets
@@ -98,8 +99,6 @@ def presented(token: str) -> bool:
 
 def accepts(token: str, client: str | None, server: str | None, headers) -> bool:
     """Whether ``token`` is this server's key, sent straight from this machine."""
-    import ipaddress
-
     if _expected is None or not hmac.compare_digest(_digest(token), _expected):
         return False
     if any(name in headers for name in ("forwarded", "x-forwarded-for", "x-real-ip", "x-forwarded-host")):

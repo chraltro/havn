@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import logging
 import threading
 import time
@@ -25,9 +26,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from havn.engine.resource_manager import get_resource_manager
+from havn.engine.governance import viewer_from_user
+from havn.engine.no_python import is_no_python
+from havn.engine.resource_manager import current_task, get_resource_manager
 from havn.engine.write_queue import cursor_for
-from havn.server.deps import _get_write_queue, _require_permission
+from havn.server.deps import applies_rules_to, get_write_queue, require_permission
 
 logger = logging.getLogger("havn.sql_api")
 router = APIRouter()
@@ -96,10 +99,8 @@ _registry = _StatementRegistry()
 
 def _execute_statement(state: StatementState) -> None:
     """Run a single statement on the write queue, recording results on ``state``."""
-    from havn.engine.resource_manager import current_task
-
     manager = get_resource_manager()
-    wq = _get_write_queue()
+    wq = get_write_queue()
     conn = wq.conn
 
     with manager.acquire_sync("query", f"sql:{state.statement_id[:8]}", conn=conn):
@@ -117,11 +118,11 @@ def _execute_statement(state: StatementState) -> None:
                     # statement governed (reads masked/filtered, writes their
                     # role allows, refusals where governance cannot follow).
                     from havn.engine.governance.statements import GovernedSession
-                    from havn.server.deps import _get_db_path, _get_project_dir
+                    from havn.server.deps import get_db_path, get_project_dir
 
                     session = GovernedSession(
-                        cur, state.viewer, project_dir=_get_project_dir(),
-                        warehouse=_get_db_path(), cwd=_get_project_dir(),
+                        cur, state.viewer, project_dir=get_project_dir(),
+                        warehouse=get_db_path(), cwd=get_project_dir(),
                     )
                     result = session.execute(state.sql)
                     table = result.table
@@ -187,7 +188,7 @@ class ExecuteRequest(BaseModel):
 
 @router.post("/v1/sql")
 async def execute_sql(body: ExecuteRequest, request: Request) -> Response:
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
 
     state = StatementState(statement_id=str(uuid.uuid4()), sql=body.sql,
                            owner=user.get("username", ""))
@@ -213,14 +214,14 @@ async def execute_sql(body: ExecuteRequest, request: Request) -> Response:
 
 @router.get("/v1/sql/{statement_id}")
 async def get_statement(statement_id: str, request: Request) -> Response:
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     state = _owned(statement_id, user)
     return _json_response(200, _render_state(state, include_rows=False))
 
 
 @router.get("/v1/sql/{statement_id}/result")
 async def stream_result(statement_id: str, request: Request) -> Response:
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     state = _owned(statement_id, user)
     if state.status not in ("succeeded",):
         raise HTTPException(status_code=409, detail=f"not ready: {state.status}")
@@ -235,7 +236,6 @@ async def stream_result(statement_id: str, request: Request) -> Response:
 
     if "application/x-ndjson" in accept:
         def gen():
-            import json
             for row in state.rows:
                 yield json.dumps(dict(zip(state.columns, row)), default=str) + "\n"
         return StreamingResponse(gen(), media_type="application/x-ndjson")
@@ -246,7 +246,7 @@ async def stream_result(statement_id: str, request: Request) -> Response:
 
 @router.delete("/v1/sql/{statement_id}")
 async def cancel_statement(statement_id: str, request: Request) -> Response:
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     state = _owned(statement_id, user)
     if state.task_id:
         get_resource_manager().cancel(state.task_id)
@@ -273,13 +273,9 @@ def _owned(statement_id: str, user: dict) -> StatementState:
 
 def _governed_viewer(user: dict):
     """A Viewer when masking or row policies apply to ``user``, else None."""
-    from havn.engine.governance import viewer_from_user
-    from havn.engine.no_python import is_no_python
-    from havn.server.deps import _is_governed
-
-    cur = cursor_for(_get_write_queue().conn)
+    cur = cursor_for(get_write_queue().conn)
     try:
-        return viewer_from_user(user) if is_no_python(user) or _is_governed(user, cur) else None
+        return viewer_from_user(user) if is_no_python(user) or applies_rules_to(user, cur) else None
     finally:
         try:
             cur.close()
@@ -303,8 +299,6 @@ def _render_state(state: StatementState, *, include_rows: bool) -> dict[str, Any
 
 
 def _json_response(status_code: int, payload: dict[str, Any]) -> Response:
-    import json
-
     return Response(
         status_code=status_code,
         content=json.dumps(payload, default=str),

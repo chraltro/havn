@@ -48,6 +48,7 @@ Also provides ``FileWatcher`` for auto-rebuild on SQL changes.
 from __future__ import annotations
 
 import datetime
+import fnmatch
 import logging
 import queue
 import threading
@@ -58,7 +59,47 @@ from typing import Any
 
 from havn.console import HavnConsole
 from havn.engine import run_origin
+from havn.engine.cron import CronError, is_valid_cron, parse_field
+from havn.engine.database import ensure_meta_table
+from havn.engine.late_runs import tell, tell_late
+from havn.engine.main_code import NoMainCode, code_for
+from havn.engine.orchestration import (
+    JobResult,
+    after_problem,
+    after_which,
+    discover_jobs,
+    execute_job,
+    find_job,
+    is_interval_schedule,
+    parse_interval,
+    resolve_execution_plan,
+    run_after_job,
+)
+from havn.engine.pipeline_alerts import alerts_configured, alerts_of, send_pipeline_alert
+from havn.engine.run_gate import GateBusy, gate_for
 from havn.engine.run_origin import CATCHUP, FILE_CHANGE, SCHEDULED, Origin
+from havn.engine.schedule_history import (
+    STATUS_CANCELLED,
+    STATUS_FAILED,
+    STATUS_MISSED,
+    STATUS_QUEUED,
+    STATUS_SKIPPED,
+    STATUS_SUCCESS,
+    HistoryStore,
+    WarehouseLease,
+    from_utc_naive,
+    new_id,
+    utc_naive,
+)
+from havn.engine.schedule_time import (
+    FIRES_COUNT_CAP,
+    ScheduleTimezoneError,
+    as_instant,
+    fires_between,
+    load_zone,
+    zone_label,
+)
+from havn.engine.scheduler_lock import SchedulerLock, SchedulerLockedError, warehouse_key
 
 console = HavnConsole()
 logger = logging.getLogger("havn.scheduler")
@@ -102,18 +143,10 @@ def _run_job_task(project_dir_str: str, job_name: str, trigger: str = "scheduled
     """
     from havn.config import load_project
     from havn.engine.database import ensure_meta_table, open_warehouse
-    from havn.engine.orchestration import (
-        JobResult,
-        _find_job,
-        ensure_job_runs_table,
-        execute_job,
-        resolve_execution_plan,
-        run_after_job,
-    )
     from havn.engine.transform.discovery import build_dag, discover_all_models
 
     project_dir = Path(project_dir_str)
-    job = _find_job(project_dir, job_name)
+    job = find_job(project_dir, job_name)
     if job is None:
         return {"job": job_name, "status": "error", "error": f"Job '{job_name}' not found"}
     if config is None:
@@ -121,7 +154,6 @@ def _run_job_task(project_dir_str: str, job_name: str, trigger: str = "scheduled
     conn = open_warehouse(config, home or project_dir)
     try:
         ensure_meta_table(conn)
-        ensure_job_runs_table(conn)
         try:
             dag = build_dag(discover_all_models(project_dir, config))
             plan = resolve_execution_plan(
@@ -153,8 +185,6 @@ def _cron_field_matches(pattern: str, current: int, low: int = 0, high: int = 59
     field's range: day-of-month is 1-31, so ``*/2`` there is 1,3,5,...).
     Malformed patterns never match.
     """
-    from havn.engine.cron import CronError, parse_field
-
     try:
         return current in parse_field(pattern, "field", low, high)
     except CronError:
@@ -191,33 +221,24 @@ class ScheduleSpec:
 
     @property
     def cron_expressions(self) -> list[str]:
-        from havn.engine.orchestration import after_which, is_interval_schedule
-
         return [e for e in self.expressions if not is_interval_schedule(e) and not after_which(e)]
 
     @property
     def interval_expressions(self) -> list[str]:
-        from havn.engine.orchestration import is_interval_schedule
-
         return [e for e in self.expressions if is_interval_schedule(e)]
 
     @property
     def after_expressions(self) -> list[str]:
         """The ones that start the job when another has succeeded."""
-        from havn.engine.orchestration import after_which
-
         return [e for e in self.expressions if after_which(e)]
 
     def zone(self):
-        from havn.engine.schedule_time import load_zone
-
         return load_zone(self.timezone)
 
 
 def _resolve_settings(where: str, overlap, catchup, timezone, defaults, errors: list[str]):
     """Effective (overlap, catchup, timezone) for one schedule, or None on an error."""
     from havn.config import SCHEDULER_OVERLAP_POLICIES, parse_bool_setting
-    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
 
     ok = True
     if overlap is None:
@@ -260,15 +281,10 @@ def collect_schedules(project_dir: Path, config=None, jobs=None) -> tuple[list[S
     prints both lists; the scheduler refuses to start on errors.
     """
     from havn.config import load_project
-    from havn.engine.cron import is_valid_cron
-    from havn.engine.orchestration import after_problem, after_which
-    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
 
     if config is None:
         config = load_project(project_dir)
     if jobs is None:
-        from havn.engine.orchestration import discover_jobs
-
         jobs = discover_jobs(project_dir)
     defaults = config.scheduler
     errors: list[str] = list(defaults.problems)
@@ -332,9 +348,7 @@ def report_schedules(conn, config) -> list[ScheduleSpec]:
     project's ``scheduler:`` defaults apply. Empty when those are invalid,
     which :func:`collect_schedules` reports.
     """
-    from havn.engine.cron import is_valid_cron
     from havn.engine.reports import list_reports
-    from havn.engine.schedule_time import as_instant
 
     settings = _resolve_settings("reports", None, None, None, config.scheduler, [])
     if settings is None:
@@ -389,7 +403,6 @@ def format_in_zone(instant: datetime.datetime | None, timezone: str | None, *, l
     """``2026-11-28 06:00 Europe/Oslo`` for an instant."""
     if instant is None:
         return "-"
-    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, zone_label
 
     try:
         tz = load_zone(timezone)
@@ -602,7 +615,6 @@ class SchedulerThread(threading.Thread):
         sign_in: bool = False,
     ):
         super().__init__(daemon=True, name="havn-scheduler")
-        from havn.engine.schedule_history import HistoryStore, WarehouseLease, new_id
 
         self.project_dir = Path(project_dir)
         self._config_loader = config_loader
@@ -666,14 +678,10 @@ class SchedulerThread(threading.Thread):
 
     def _code(self):
         """The code to run (:class:`havn.engine.main_code.Code`), looked up afresh."""
-        from havn.engine.main_code import code_for
-
         return code_for(self.project_dir, self._config or self._load_config(), sign_in=self._sign_in)
 
     def _specs(self) -> tuple[list[ScheduleSpec], Path]:
         """The streams and jobs to start, and where they are defined."""
-        from havn.engine.main_code import NoMainCode
-
         try:
             code = self._code()
         except NoMainCode as e:
@@ -711,8 +719,6 @@ class SchedulerThread(threading.Thread):
         Raises :class:`SchedulerConfigError` when the settings cannot be used
         or another scheduler already runs against the same warehouse.
         """
-        from havn.engine.scheduler_lock import SchedulerLockedError
-
         self.check_config()
         try:
             self.acquire_lock()
@@ -723,7 +729,6 @@ class SchedulerThread(threading.Thread):
         except BaseException:
             self.release_lock()
             raise
-        from havn.engine.pipeline_alerts import alerts_configured
 
         if not alerts_configured((self._config or self._load_config()).alerts):
             console.print(
@@ -739,8 +744,6 @@ class SchedulerThread(threading.Thread):
         Raises ``SchedulerLockedError`` naming the process that holds it.
         Idempotent; released by :meth:`stop` (via ``_shutdown``).
         """
-        from havn.engine.scheduler_lock import SchedulerLock, warehouse_key
-
         if self._sched_lock is not None and self._sched_lock.held:
             return
         config = self._config or self._load_config()
@@ -757,8 +760,6 @@ class SchedulerThread(threading.Thread):
     # -- time ------------------------------------------------------------
 
     def _now(self) -> datetime.datetime:
-        from havn.engine.schedule_time import as_instant
-
         return as_instant(self._clock())
 
     def _clock_origin(self, now: datetime.datetime, saved_at: datetime.datetime | None = None) -> datetime.datetime:
@@ -770,8 +771,6 @@ class SchedulerThread(threading.Thread):
         saved at 06:00:30 has not missed 06:00. Fires before that are
         never run by the loop (restart catch-up is separate; see _startup).
         """
-        from havn.engine.schedule_time import as_instant
-
         base = now if self._started_at is None or self._cron_clock_settled else as_instant(self._started_at)
         origin = as_instant(base).replace(second=0, microsecond=0) - datetime.timedelta(microseconds=1)
         return max(origin, saved_at) if saved_at is not None and self._cron_clock_settled else origin
@@ -817,8 +816,6 @@ class SchedulerThread(threading.Thread):
 
     def _shutdown_runs(self) -> None:
         """Cancel runs that have not started; wait ``shutdown_grace`` for running ones, and then stop them."""
-        from havn.engine.schedule_history import STATUS_CANCELLED
-
         with self._lock:
             if self._stopping and self._pool is None:
                 return
@@ -885,13 +882,11 @@ class SchedulerThread(threading.Thread):
         if not interval_specs:
             return
         try:
-            from havn.engine.orchestration import ensure_job_runs_table
-
             if not self._lease.try_acquire():
                 return
             conn = self._lease.cursor()
             try:
-                ensure_job_runs_table(conn)
+                ensure_meta_table(conn)
                 for spec in interval_specs:
                     row = conn.execute(
                         "SELECT MAX(started_at) FROM _havn.job_runs WHERE job_name = ?",
@@ -916,9 +911,6 @@ class SchedulerThread(threading.Thread):
         newest one is run once. With no heartbeat and no history (the first
         start) nothing counts as missed.
         """
-        from havn.engine.schedule_history import STATUS_MISSED
-        from havn.engine.schedule_time import FIRES_COUNT_CAP, fires_between
-
         now = now or self._now()
         if self._started_at is None:
             self._started_at = now
@@ -1014,8 +1006,6 @@ class SchedulerThread(threading.Thread):
         ``now`` is injectable for tests (naive = local time). Runs happen in
         the worker pool, so this returns as soon as everything is handed over.
         """
-        from havn.engine.schedule_time import as_instant
-
         now = as_instant(now) if now is not None else self._now()
         if self._started_at is None:
             self._started_at = now
@@ -1046,8 +1036,6 @@ class SchedulerThread(threading.Thread):
 
     def _look_for_late(self, specs: list[ScheduleSpec], config, now: datetime.datetime, code_dir: Path) -> None:
         """Once a minute, on a thread of its own: tell about runs that did not start (engine/late_runs.py)."""
-        from havn.engine.pipeline_alerts import alerts_configured
-
         if not config.alerts.not_started_minutes or self._stopping:
             return
         if self._late_look is not None and self._late_look.is_alive():
@@ -1060,8 +1048,6 @@ class SchedulerThread(threading.Thread):
             return
 
         def look() -> None:
-            from havn.engine.late_runs import tell, tell_late
-
             if not self._lease.try_acquire():
                 return
             try:
@@ -1090,9 +1076,6 @@ class SchedulerThread(threading.Thread):
         ``missed``. Fires of different expressions at the same minute count
         once. Interval schedules are checked only when no cron one fired.
         """
-        from havn.engine.schedule_history import STATUS_MISSED
-        from havn.engine.schedule_time import fires_between
-
         tz = spec.zone()
         due: dict[datetime.datetime, str] = {}
         for expr in spec.cron_expressions:
@@ -1132,17 +1115,13 @@ class SchedulerThread(threading.Thread):
         one once. With ``catchup: true`` it also starts after a run that ended
         while the scheduler was down.
         """
-        from havn.engine.orchestration import _find_job, after_which, ensure_job_runs_table
-        from havn.engine.schedule_history import from_utc_naive
-        from havn.engine.schedule_time import as_instant
-
         waiting = [(s, e) for s in specs for e in s.after_expressions]
         if not waiting or not self._lease.try_acquire():
             return
         try:
             conn = self._lease.cursor()
             try:
-                ensure_job_runs_table(conn)
+                ensure_meta_table(conn)
                 for spec, expr in waiting:
                     key = f"{spec.key}|{expr}"
                     if key not in self._after_clock:
@@ -1153,7 +1132,7 @@ class SchedulerThread(threading.Thread):
                         before = from_utc_naive(row[0])
                         origin = now if self._cron_clock_settled or self._started_at is None else self._started_at
                         self._after_clock[key] = before if before and spec.catchup else max(before or origin, origin)
-                    other = _find_job(project_dir or self.project_dir, after_which(expr))
+                    other = find_job(project_dir or self.project_dir, after_which(expr))
                     row = conn.execute(
                         "SELECT max(finished_at) FROM _havn.job_runs WHERE job_name = ? AND status = 'success'",
                         [other.name if other else after_which(expr)],
@@ -1238,8 +1217,6 @@ class SchedulerThread(threading.Thread):
             self._cron_clock[key] = start
 
     def _interval_due(self, spec: ScheduleSpec, expr: str, now: datetime.datetime):
-        from havn.engine.orchestration import parse_interval
-
         delta = parse_interval(expr)
         if delta is None:
             return None
@@ -1257,8 +1234,6 @@ class SchedulerThread(threading.Thread):
 
     def _row(self, spec: ScheduleSpec, expr: str, scheduled_for, status: str, now, *, trigger="schedule",
              error=None, row_id=None) -> dict:
-        from havn.engine.schedule_history import new_id, utc_naive
-
         return {
             "id": row_id or new_id(),
             "schedule_kind": spec.kind,
@@ -1280,8 +1255,6 @@ class SchedulerThread(threading.Thread):
         written before the task becomes visible to a worker, so the worker's
         start/finish updates always find it.
         """
-        from havn.engine.schedule_history import STATUS_QUEUED, STATUS_SKIPPED, new_id
-
         task = _RunTask(new_id(), spec, expr, scheduled_for, trigger)
         key = spec.key
         with self._changed:
@@ -1313,8 +1286,6 @@ class SchedulerThread(threading.Thread):
 
     def _execute(self, task) -> None:
         """Worker body: run one task and record how it went."""
-        from havn.engine.schedule_history import STATUS_CANCELLED, STATUS_FAILED, STATUS_SUCCESS
-
         key = task.spec.key
         with self._changed:
             if self._queued.get(key) is task:
@@ -1394,8 +1365,6 @@ class SchedulerThread(threading.Thread):
         a scheduled run waits for it rather than being skipped.
         """
         from havn.engine.resource_manager import NOTED_WAIT_S, said_wait
-        from havn.engine.run_gate import gate_for
-        from havn.engine.schedule_history import STATUS_QUEUED
 
         if task.spec.kind == "report":
             # A report reads; it neither waits for a build nor keeps anyone
@@ -1470,13 +1439,9 @@ class SchedulerThread(threading.Thread):
     def _alert_failure(self, spec: ScheduleSpec, config, error: str | None, seconds: float,
                        project_dir: Path | None = None) -> None:
         """Send ``alerts.on_failure`` for a scheduled run that could not send it itself."""
-        from havn.engine.pipeline_alerts import alerts_configured, alerts_of, send_pipeline_alert
-
         alerts = config.alerts
         if spec.kind == "job":
-            from havn.engine.orchestration import _find_job
-
-            job = _find_job(project_dir or self.project_dir, spec.name)
+            job = find_job(project_dir or self.project_dir, spec.name)
             alerts = alerts_of(alerts, job.notify if job else None)
         if not alerts_configured(alerts):
             return
@@ -1575,8 +1540,6 @@ class FileWatcher(threading.Thread):
         less than ``debounce`` seconds ago), ``"busy"`` (another run holds
         the run gate; still pending) or ``"ran"``.
         """
-        from havn.engine.run_gate import GateBusy, gate_for
-
         now = self._clock() if now is None else now
         with self._pending_lock:
             if self._pending is None:
@@ -1619,8 +1582,6 @@ class FileWatcher(threading.Thread):
 
     def _held_back(self) -> str | None:
         """Why a changed file is not built: it is on a branch, and the warehouse is everybody's."""
-        from havn.engine.main_code import NoMainCode, code_for
-
         if not self._sign_in or self._config_loader is None:
             return None
         try:
@@ -1704,7 +1665,6 @@ class FileWatcher(threading.Thread):
                     # silver model edit does nothing.
                     targets: list[str] | None = None
                     if route_globs:
-                        import fnmatch
                         rel_norm = rel_str.replace("\\", "/")
                         if not any(fnmatch.fnmatchcase(rel_norm, g) for g in route_globs):
                             return  # silently ignore — outside route

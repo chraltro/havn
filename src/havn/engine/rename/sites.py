@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterator
 
-
 # Reasons a rename refuses to touch a model. Stable strings: the API and the
 # CLI both render them, and tests assert on them.
 STAR = "select_star"

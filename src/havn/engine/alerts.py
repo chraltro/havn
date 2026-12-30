@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 
 import duckdb
 
+from havn.engine import mail
 from havn.engine.database import ensure_meta_table
 
 logger = logging.getLogger("havn.alerts")
@@ -231,8 +232,6 @@ _SUBJECT = {
 
 def _send_email(alert: Alert, config: AlertConfig) -> None:
     """Send an e-mail to everybody in ``alerts.email_to``."""
-    from havn.engine import mail
-
     if not config.email_to:
         raise ValueError("No address to send e-mail to: set alerts.email_to")
     what = _SUBJECT.get(alert.alert_type, alert.alert_type.replace("_", " "))

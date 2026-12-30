@@ -24,7 +24,7 @@ Offsets
 
 ``strip_config_comments`` blanks directive lines in place: line *numbers*
 survive, the characters do not, so a query offset is not a file offset.
-:class:`_OffsetMap` bridges the two by shifting per line, which is exact
+:class:`OffsetMap` bridges the two by shifting per line, which is exact
 because every line that is not a directive is copied verbatim.
 
 Every offset a :class:`RenameSite` or a :class:`FileEdit` carries is a **file**
@@ -35,36 +35,38 @@ is inclusive and whose offsets point into the stripped query.
 
 from __future__ import annotations
 
-from .sites import (
-    Blocker,
-    COLUMNS_EXPR,
-    CONFIG_EXPRESSION,
-    FileEdit,
-    NO_DEFINITION,
-    OPAQUE_RELATION,
-    PACKAGE,
-    PACKAGES_DIR,
-    PACKAGE_MESSAGE,
-    POSITION,
-    PYTHON,
-    PYTHON_MESSAGE,
-    ReferenceReport,
-    RenameError,
-    RenameSite,
-    STAR,
-    UNION_BY_NAME,
-    UNPARSED,
-    UNRESOLVED,
-    YAML_MENTION,
-)
-from .scan import is_package_path
 from .index import find_column_references
 from .plan import (
     apply_rename,
     plan_rename,
     schemas_from_models,
     write_files_atomically,
-    _atomic_write as _atomic_write,
+)
+from .plan import (
+    atomic_write as atomic_write,
+)
+from .scan import is_package_path
+from .sites import (
+    COLUMNS_EXPR,
+    CONFIG_EXPRESSION,
+    NO_DEFINITION,
+    OPAQUE_RELATION,
+    PACKAGE,
+    PACKAGE_MESSAGE,
+    PACKAGES_DIR,
+    POSITION,
+    PYTHON,
+    PYTHON_MESSAGE,
+    STAR,
+    UNION_BY_NAME,
+    UNPARSED,
+    UNRESOLVED,
+    YAML_MENTION,
+    Blocker,
+    FileEdit,
+    ReferenceReport,
+    RenameError,
+    RenameSite,
 )
 
 __all__ = [

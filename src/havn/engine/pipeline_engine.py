@@ -38,50 +38,41 @@ events. Nothing here imports from ``havn.server``.
 
 from __future__ import annotations
 
+import json
 import logging
-import queue
-import re
 import threading
 import time
 import uuid
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from graphlib import TopologicalSorter
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
+from havn.engine.catalog_ddl import catalog_ddl
+from havn.engine.instrumentation import instrument_run
+from havn.engine.pipeline_phase import GATE_REFUSED, PhaseRun
 from havn.engine.pipeline_plan import (
+    STEP_ACTIONS as STEP_ACTIONS,
+)
+from havn.engine.pipeline_plan import (
+    Phase,
     RunSpec,
     RunSpecError,
-    STEP_ACTIONS as STEP_ACTIONS,
-    Step as Step,
-    _Node,
-    _Phase,
-    _plan_run,
     default_workers,
+    plan_run,
+)
+from havn.engine.pipeline_plan import (
+    Step as Step,
+)
+from havn.engine.pipeline_plan import (
     stream_spec as stream_spec,
 )
-from havn.engine.run_origin import interrupting
 from havn.engine.write_queue import cursor_for
 
 logger = logging.getLogger("havn.pipeline")
 
-_FOLLOWS_A_FAILED_PARENT = re.compile(r"upstream (\S+) failed to bind")
-
-
 EventSink = Callable[[str, dict], None]
-
-# Node statuses (as build_one_model, run_script and load_seed return them)
-# that fail the run: what `havn transform` exits 1 for, plus a policy
-# denial, which run_log records as an error and the run history therefore
-# shows as failed.
-FAILED = frozenset({"error", "assertion_failed", "policy_denied"})
-# "cancelled": a script or a build that was stopped mid-way.
-SKIPPED = frozenset({"skipped", "skipped_upstream_blocked", "source_stale", "cancelled"})
-
 
 # --- results ----------------------------------------------------------------
 
@@ -119,8 +110,6 @@ class RunResult:
 
 def send_stream_webhook(url: str, stream_name: str, status: str, duration_s: float) -> str | None:
     """POST the stream's completion to ``url``. Returns an error string, or None."""
-    import json
-    from datetime import datetime
     from urllib.request import Request, urlopen
 
     payload = json.dumps({
@@ -192,7 +181,7 @@ def run_pipeline(
 
     Never raises for a failing run; the result says how it ended.
     """
-    run = _Run(
+    run = PipelineRun(
         spec, Path(project_dir), config, conn, sink,
         run_id or str(uuid.uuid4()), cancel or threading.Event(), sleep,
         max_workers or default_workers(config),
@@ -200,7 +189,9 @@ def run_pipeline(
     return run.run()
 
 
-class _Run:
+class PipelineRun:
+    """One run, from its plan to the alert after it. Each phase is a :class:`~havn.engine.pipeline_phase.PhaseRun`."""
+
     def __init__(self, spec, project_dir, config, conn, sink, run_id, cancel, sleep, max_workers):
         self.spec: RunSpec = spec
         self.project_dir: Path = project_dir
@@ -212,7 +203,6 @@ class _Run:
         self.sleep = sleep
         self.max_workers: int = max(1, int(max_workers))
         self.tally = _Tally()
-        self._gate_errors: dict[str, tuple[str, int | None]] = {}
         self.result = RunResult(run_id=run_id)
         self.started = time.perf_counter()
         self.numbers: dict[str, int] = {}
@@ -246,14 +236,14 @@ class _Run:
         self.emit("run_end", run_id=self.run_id, status=status, duration_s=r.duration_s,
                   error=error, crashed=crashed)
 
-    def _wait(self, delay: float) -> bool:
+    def wait(self, delay: float) -> bool:
         """Wait ``delay`` seconds between retries; True when cancelled meanwhile."""
         if self.sleep is not None:
             self.sleep(delay)
             return self.cancel.is_set()
         return self.cancel.wait(delay)
 
-    def _number(self, nid: str) -> int:
+    def number(self, nid: str) -> int:
         if nid not in self.numbers:
             self.numbers[nid] = self.next_num
             self.next_num += 1
@@ -266,7 +256,7 @@ class _Run:
         job_recorded = False
         try:
             try:
-                phases = _plan_run(self.spec, self.project_dir, self.config, main)
+                phases = plan_run(self.spec, self.project_dir, self.config, main)
             except Exception as e:
                 if not isinstance(e, RunSpecError):
                     logger.error("Pipeline run could not be planned: %s", e, exc_info=True)
@@ -301,10 +291,8 @@ class _Run:
                 pass
         return self.result
 
-    def _execute(self, phases: list[_Phase], main: Any) -> None:
-        from havn.engine.catalog_ddl import catalog_ddl
+    def _execute(self, phases: list[Phase], main: Any) -> None:
         from havn.engine.database import ensure_meta_table
-        from havn.engine.instrumentation import instrument_run
 
         spec = self.spec
         tally = self.tally
@@ -333,9 +321,9 @@ class _Run:
         # tables from instrument_run below, both before any worker starts):
         # save_model_lineage swallows the conflict, so a model lost its row.
         if models:
-            from havn.engine.governance.lineage import ensure_lineage_table
+            from havn.engine.database import ensure_meta_table
 
-            ensure_lineage_table(main)
+            ensure_meta_table(main)
             self.rewind_id = self._start_rewind()
 
         crashed = True
@@ -350,7 +338,7 @@ class _Run:
                     if self.cancel.is_set():
                         tally.cancelled = True
                         break
-                    failures, step_error = self._run_phase(phase, main, carry)
+                    failures, step_error = PhaseRun(self, phase, main, carry).execute()
                     if tally.gate_failed or tally.cancelled:
                         break
                     if failures and not carry:
@@ -368,7 +356,7 @@ class _Run:
             error = None
             if status == "failed":
                 if tally.gate_failed:
-                    error = "pre-build validation failed"
+                    error = GATE_REFUSED
                 else:
                     error = first_error or f"{tally.failed} step(s) failed"
 
@@ -394,440 +382,6 @@ class _Run:
                 self._finish_rewind(crashed=crashed)
                 self.rewind_id = None
 
-    # -- one phase -----------------------------------------------------------
-
-    def _run_phase(self, phase: _Phase, main: Any, carry: str) -> tuple[list[str], str | None]:
-        """Run one phase. Returns the labels of its failed nodes and its step error."""
-        from havn.engine.database import log_run
-        from havn.engine.prebuild_gate import run_prebuild_gate
-        from havn.engine.transform.discovery import blocked_models
-        from havn.engine.transform.orchestration import refused_models
-
-        spec = self.spec
-        tally = self.tally
-        nodes = phase.nodes
-        models = phase.models
-        step = self.result.steps[phase.index] if spec.ordered else None
-        if not nodes:
-            if step is not None and not carry:
-                step.ran = True
-                step.results = {} if phase.action in ("transform", "seed") else []
-            return [], None
-        if step is not None and not carry:
-            step.ran = True
-            self.emit("step_start", index=phase.index, action=phase.action, targets=list(phase.targets))
-
-        workers = 1 if phase.sequential else self.max_workers
-
-        # Pre-build validation. With ingest scripts or seeds in this phase,
-        # the tables they load may not exist yet, so the gate waits until
-        # every one of them has finished and runs just before the first
-        # transform is submitted; no transform starts before that.
-        loaders_left = sum(1 for n in nodes.values() if n.kind in ("ingest", "seed"))
-        gate_pending = spec.gate and bool(models) and loaders_left > 0 and not carry
-        if spec.gate and models and not loaders_left and not carry:
-            if not run_prebuild_gate(self.conn, models, self._emit_validation,
-                                     project_dir=self.project_dir):
-                tally.gate_failed = tally.has_error = True
-                self._log_gate_failures(main)
-                if step is not None:
-                    step.ok, step.error, step.results = False, "pre-build validation failed", {}
-                    self.emit("step_end", index=phase.index, action=phase.action, ok=False,
-                              error=step.error, attempts=1)
-                return [], "pre-build validation failed"
-
-        # State shared by the workers' build_one_model calls (see its
-        # docstring for why no lock is needed). A rejected parent outside
-        # this selection still blocks its children, as in `havn transform`.
-        selected = {m.full_name for m in models}
-        results: dict[str, str] = {}
-        blocked: set[str] = (blocked_models(main) - selected) if models else set()
-        refused = refused_models(
-            main, models, self.project_dir, unit_tests=spec.unit_tests,
-        ) if (models and not carry) else {}
-        for name, (status, reason) in refused.items():
-            results[name] = status
-            blocked.add(name)
-            try:
-                log_run(main, "transform", name, "error", 0, 0,
-                        error=reason, pipeline_run_id=self.run_id)
-            except Exception:
-                pass
-
-        result_q: queue.Queue = queue.Queue()
-        outcomes: dict[str, dict] = {}
-        attempts_max = [1]
-
-        def run_once(node: _Node, cur: Any) -> dict:
-            if node.kind in ("ingest", "export"):
-                from havn.engine.runner import run_script
-
-                res = run_script(cur, node.path, node.kind, pipeline_run_id=self.run_id,
-                                 force=spec.force, run_as=spec.user or None,
-                                 cancel=self.cancel)
-                out = {
-                    "status": res["status"], "duration_ms": res.get("duration_ms", 0),
-                    "error": res.get("error"), "orphaned": bool(res.get("orphaned")),
-                }
-                if node.kind == "ingest":
-                    out["rows_affected"] = res.get("rows_affected", 0)
-                return out
-            if node.kind == "seed":
-                from havn.engine.seeds import load_seed
-
-                try:
-                    with interrupting(cur, self.cancel):
-                        res = load_seed(cur, node.path, "seeds", spec.force)
-                except duckdb.InterruptException:
-                    log_run(cur, "seed", node.name, "cancelled", pipeline_run_id=self.run_id)
-                    return {"status": "cancelled"}
-                except Exception as e:
-                    log_run(cur, "seed", node.name, "error", error=str(e), pipeline_run_id=self.run_id)
-                    return {"status": "error", "error": str(e)}
-                return {"status": res["status"], "duration_ms": res["duration_ms"],
-                        "row_count": res["row_count"]}
-            from havn.engine.transform.orchestration import build_one_model
-
-            model = node.model
-            outcome = build_one_model(
-                cur, model, phase.model_map, results, blocked,
-                force=spec.force, project_dir=self.project_dir,
-                rewind_config=self.config.rewind if self.rewind_id else None,
-                run_id=self.rewind_id,
-                pipeline_run_id=self.run_id, run_profiles=self.run_profiles, echo=spec.echo,
-                cancel=self.cancel,
-            )
-            error = outcome.error
-            if model.full_name in refused:
-                error = refused[model.full_name][1]
-            return {"status": outcome.status, "duration_ms": outcome.duration_ms,
-                    "row_count": outcome.row_count, "error": error, "checks": outcome.checks(),
-                    "refused": model.full_name in refused}
-
-        def retryable(res: dict) -> bool:
-            # A script still running after its timeout owns its cursor;
-            # running it again would race it. Assertion failures, stale
-            # sources and denials come out the same on a second try.
-            return res.get("status") == "error" and not res.get("orphaned") and not res.get("refused")
-
-        def exec_node(nid: str) -> None:
-            node = nodes[nid]
-            cur = cursor_for(self.conn)
-            result_q.put(("__start__", nid, None))
-            res: dict = {}
-            try:
-                attempt = 0
-                while True:
-                    if self.cancel.is_set() and attempt == 0:
-                        # Submitted, but the run was cancelled before it started.
-                        res = {"status": "cancelled", "error": "Cancelled before it started"}
-                        break
-                    try:
-                        res = run_once(node, cur)
-                    except Exception as e:
-                        logger.error("Node %s failed: %s", nid, e, exc_info=True)
-                        if node.kind == "transform":
-                            try:
-                                log_run(cur, "transform", node.name, "error",
-                                        error=str(e), pipeline_run_id=self.run_id)
-                            except Exception:
-                                pass
-                        res = {"status": "error", "error": str(e)}
-                    if attempt >= spec.retries or not retryable(res) or self.cancel.is_set():
-                        break
-                    attempt += 1
-                    logger.warning("Pipeline node %s failed; retry %d/%d after %ss",
-                                   node.name, attempt, spec.retries, spec.retry_delay)
-                    result_q.put(("__retry__", nid, attempt))
-                    if self._wait(spec.retry_delay):
-                        break
-                    if node.kind == "transform":
-                        # Let build_one_model take the model again.
-                        results.pop(node.name, None)
-                        blocked.discard(node.name)
-                res["attempts"] = attempt + 1
-            finally:
-                # A script still running after its timeout owns the cursor;
-                # closing it under a running query is not safe.
-                if not res.get("orphaned"):
-                    try:
-                        cur.close()
-                    except Exception:
-                        pass
-                # Reported only once the cursor is closed: the run (and the
-                # server's run gate) must not end while a node still holds it.
-                result_q.put(("__end__", nid, res or {"status": "error", "error": "node crashed"}))
-
-        sorter = TopologicalSorter(phase.deps)
-        sorter.prepare()
-        executor = ThreadPoolExecutor(max_workers=workers)
-        active = 0
-        pending: list[str] = []
-
-        # A node that failed in this run, or that is held back because
-        # something above it failed, maps to the failures it carries
-        # ("ingest/orders.py"). Nothing that depends on it runs. Exports
-        # are leaves, so a failed export blocks nothing in its phase.
-        poisoned: dict[str, str] = {}
-        # A model that was not built because something above it was held
-        # back without failing (a stale error-severity source, a parent
-        # rejected on an earlier run) maps to its own name. Models below it
-        # are held back too, also through models this run does not select,
-        # which build_one_model cannot see (it checks direct parents only).
-        # That does not fail the run, and exports are not held back by it.
-        held: dict[str, str] = {}
-        dependents: dict[str, set[str]] = {}
-        for nid, waits in phase.deps.items():
-            for dep in waits:
-                dependents.setdefault(dep, set()).add(nid)
-        failures: list[str] = []
-
-        def end_event(node: _Node, res: dict, *, held_back: bool = False) -> None:
-            self.emit(
-                "node_end", id=node.id, kind=node.kind, name=node.name,
-                num=self._number(node.id),
-                materialized=node.model.materialized if node.kind == "transform" else None,
-                status=res.get("status", "error"), duration_ms=res.get("duration_ms", 0),
-                row_count=res.get("row_count", 0), rows_affected=res.get("rows_affected", 0),
-                error=res.get("error"), held=held_back, checks=res.get("checks"),
-            )
-
-        def hold_back(nid: str, reasons: list[str], *, failed: bool) -> None:
-            """Report ``nid`` as not run because of ``reasons`` above it."""
-            node = nodes[nid]
-            reason = ", ".join(sorted({r for rs in reasons for r in rs.split(", ")}))
-            error = f"upstream {'failed' if failed else 'blocked'}: {reason}"
-            if failed:
-                poisoned[nid] = reason
-            else:
-                held[nid] = node.name
-            if node.kind == "transform":
-                # As build_one_model does for a blocked parent: a run_log skip
-                # and the blocked set, no model state.
-                results[node.name] = "skipped_upstream_blocked"
-                blocked.add(node.name)
-                tally.models_run.append(node.name)
-                try:
-                    log_run(main, "transform", node.name, "skipped", 0, 0,
-                            error=error, pipeline_run_id=self.run_id)
-                except Exception:
-                    pass
-            res = {"status": "skipped_upstream_blocked", "error": error}
-            outcomes[nid] = res
-            end_event(node, res, held_back=True)
-            tally.skipped += 1
-            sorter.done(nid)
-
-        def admit(ready) -> None:
-            """Queue the nodes that became ready, holding back the poisoned ones."""
-            todo = list(ready)
-            while todo:
-                nid = todo.pop(0)
-                waits = phase.deps.get(nid, ())
-                reasons = [poisoned[d] for d in waits if d in poisoned]
-                if carry:
-                    reasons.append(carry)
-                soft = [held[d] for d in waits if d in held] if nodes[nid].kind == "transform" else []
-                if reasons or soft:
-                    hold_back(nid, reasons or soft, failed=bool(reasons))
-                    todo.extend(sorter.get_ready())
-                else:
-                    pending.append(nid)
-
-        def doomed_models() -> set[str]:
-            """Models below a failure in this phase, held back or about to be."""
-            doomed: set[str] = set()
-            stack = list(poisoned)
-            while stack:
-                for nxt in dependents.get(stack.pop(), ()):
-                    if nxt not in doomed:
-                        doomed.add(nxt)
-                        stack.append(nxt)
-            return {nodes[n].name for n in doomed if nodes[n].kind == "transform"}
-
-        def maybe_run_gate() -> bool:
-            nonlocal gate_pending
-            if gate_pending:
-                gate_pending = False
-                # Only what can still be built: a model whose loader failed
-                # has nothing to validate against and will not run.
-                doomed = doomed_models()
-                live = [m for m in models if m.full_name not in doomed]
-                if live and not run_prebuild_gate(self.conn, live, self._emit_validation,
-                                                  project_dir=self.project_dir):
-                    tally.gate_failed = True
-                    self._log_gate_failures(main)
-            return not tally.gate_failed
-
-        def submit_ready() -> None:
-            nonlocal active
-            i = 0
-            while i < len(pending) and active < workers:
-                if nodes[pending[i]].kind == "transform":
-                    if gate_pending and loaders_left:
-                        i += 1  # held back until the loaders are done
-                        continue
-                    if not maybe_run_gate():
-                        return  # the loop below sees gate_failed and stops
-                nid = pending.pop(i)
-                self._number(nid)
-                try:
-                    executor.submit(exec_node, nid)
-                except RuntimeError:
-                    return  # interpreter shutting down
-                active += 1
-
-        def stopping() -> bool:
-            """Cancelled: start nothing new, and wait until what runs has broken off."""
-            if self.cancel.is_set() and not tally.cancelled:
-                tally.cancelled = True
-                if active:
-                    logger.info("Pipeline run %s cancelled; waiting for %d running node(s)",
-                                self.run_id, active)
-                    self.emit("cancelling", run_id=self.run_id, running=active)
-            return tally.cancelled
-
-        try:
-            if not stopping():
-                admit(sorter.get_ready())
-                submit_ready()
-            while sorter.is_active() or active > 0:
-                if tally.gate_failed and active == 0:
-                    tally.has_error = True
-                    break
-                # On cancel, drain: running nodes break off (run_script and
-                # build_one_model interrupt them) and report normally,
-                # and the run ends only when none is left, so the caller
-                # never frees the warehouse while a node still writes.
-                if stopping() and active == 0:
-                    break
-                try:
-                    tag, nid, res = result_q.get(timeout=2)
-                except queue.Empty:
-                    continue
-                node = nodes[nid]
-                if tag == "__start__":
-                    data = {"id": nid, "kind": node.kind, "name": node.name,
-                            "num": self._number(nid),
-                            "materialized": node.model.materialized if node.kind == "transform" else None}
-                    self.emit("node_start", **data)
-                    continue
-                if tag == "__retry__":
-                    attempts_max[0] = max(attempts_max[0], res + 1)
-                    self.emit("retry", kind=node.kind, name=node.name, action=node.kind,
-                              attempt=res, retries=spec.retries, delay=spec.retry_delay)
-                    continue
-
-                active -= 1
-                outcomes[nid] = res
-                end_event(node, res)
-
-                raw = res.get("status", "error")
-                if node.kind in ("ingest", "seed"):
-                    loaders_left -= 1
-                if node.kind == "transform":
-                    tally.models_run.append(node.name)
-                    if raw == "assertion_failed":
-                        tally.assertion_failed += 1
-                    elif raw == "built":
-                        tally.built += 1
-                    elif raw in ("source_stale", "skipped_upstream_blocked"):
-                        held[nid] = node.name
-                if raw in FAILED:
-                    tally.has_error = True
-                    tally.failed += 1
-                    failures.append(node.label)
-                    if node.kind != "export":
-                        poisoned[nid] = node.label
-                elif raw in SKIPPED:
-                    tally.skipped += 1
-                    tally.stopped = tally.stopped or raw == "cancelled"
-                else:
-                    tally.completed += 1
-
-                sorter.done(nid)
-                if stopping():
-                    continue
-                admit(sorter.get_ready())
-                submit_ready()
-        finally:
-            try:
-                # Every submitted node has reported its end by now (or the
-                # loop itself broke); wait for the threads to be gone too.
-                executor.shutdown(wait=True, cancel_futures=True)
-            except Exception:
-                pass
-
-        step_error = self._step_error(phase, outcomes) if failures else None
-        if tally.gate_failed:
-            step_error = "pre-build validation failed"
-        if step is not None and step.ran:
-            step.attempts = attempts_max[0]
-            step.results = self._step_results(phase, outcomes)
-            step.ok = not failures and not tally.gate_failed and not tally.cancelled
-            step.error = step_error
-            self.emit("step_end", index=phase.index, action=phase.action, ok=step.ok,
-                      error=step.error, attempts=step.attempts)
-        for nid, res in outcomes.items():
-            n = nodes[nid]
-            self.result.nodes.append({"phase": phase.index, "kind": n.kind, "name": n.name,
-                                      "status": res.get("status"), "error": res.get("error")})
-        return failures, step_error
-
-    def _emit_validation(self, event: str, data: dict) -> None:
-        if data.get("severity") == "error" and data.get("model"):
-            # The first finding says what is wrong; a later one may add where.
-            message, line = self._gate_errors.get(data["model"], (str(data.get("message") or ""), None))
-            self._gate_errors[data["model"]] = (message, line if line is not None else data.get("line"))
-        self.emit(event, **data)
-
-    def _log_gate_failures(self, main: Any) -> None:
-        """Write what the pre-build check refused to the run history.
-
-        Nothing is built when the check fails, so without this the run leaves
-        no trace of why it stopped: Runs and Home showed the scripts before it
-        and nothing else.
-        """
-        from havn.engine.database import log_run
-
-        found, self._gate_errors = self._gate_errors, {}
-        for name, (message, line) in found.items():
-            # A model that only failed because one above it did is held back,
-            # as it would have been had the build got that far.
-            above = _FOLLOWS_A_FAILED_PARENT.search(message)
-            try:
-                if above:
-                    log_run(main, "transform", name, "skipped", 0, 0,
-                            error=f"upstream blocked: {above.group(1)} failed pre-build validation",
-                            pipeline_run_id=self.run_id)
-                    continue
-                log_run(main, "transform", name, "error", 0, 0,
-                        error=f"pre-build validation{f' (line {line})' if line is not None else ''}: {message}",
-                        pipeline_run_id=self.run_id)
-            except Exception:
-                logger.debug("Could not record the validation failure of %s", name, exc_info=True)
-
-    @staticmethod
-    def _step_results(phase: _Phase, outcomes: dict[str, dict]):
-        ordered = [(phase.nodes[nid], outcomes[nid]) for nid in phase.nodes if nid in outcomes]
-        if phase.action in ("ingest", "export"):
-            return [res.get("status") for _, res in ordered]
-        return {node.name: res.get("status") for node, res in ordered}
-
-    @staticmethod
-    def _step_error(phase: _Phase, outcomes: dict[str, dict]) -> str:
-        failed = [(phase.nodes[nid], res) for nid, res in outcomes.items()
-                  if res.get("status") in FAILED]
-        action = phase.action
-        if action == "transform" or (action is None and all(n.kind == "transform" for n, _ in failed)):
-            errors = sum(1 for _, r in failed if r.get("status") == "error")
-            asserts = sum(1 for _, r in failed if r.get("status") == "assertion_failed")
-            denied = sum(1 for _, r in failed if r.get("status") == "policy_denied")
-            msg = f"transform failed: {errors} errors, {asserts} assertion failures"
-            return msg + (f", {denied} policy denials" if denied else "")
-        names = ", ".join(n.name for n, _ in failed)
-        return f"{action or 'pipeline'} failed: {names}"
-
     # -- bookkeeping ---------------------------------------------------------
 
     def _record_job_run(self, main: Any, total: int) -> bool:
@@ -835,9 +389,9 @@ class _Run:
         if self.spec.job is None:
             return False
         try:
-            from havn.engine.orchestration import ensure_job_runs_table
+            from havn.engine.database import ensure_meta_table
 
-            ensure_job_runs_table(main)
+            ensure_meta_table(main)
             job_name, job_file, target = self.spec.job
             main.execute(
                 "INSERT INTO _havn.job_runs (id, job_name, job_file, target, status, steps_total, trigger) "
@@ -852,11 +406,11 @@ class _Run:
     def _finish_job_run(self) -> None:
         tally = self.tally
         try:
-            from havn.engine.orchestration import ensure_job_runs_table
+            from havn.engine.database import ensure_meta_table
 
             cur = cursor_for(self.conn)
             try:
-                ensure_job_runs_table(cur)
+                ensure_meta_table(cur)
                 status = "failure" if tally.has_error else (
                     "cancelled" if tally.cancelled or tally.stopped else "success")
                 cur.execute(
@@ -970,6 +524,6 @@ def rewind_lock():
     lock is not what keeps the connection safe across threads; it keeps GC
     from deleting files a capture is writing.
     """
-    from havn.engine.transform.orchestration import _SNAPSHOT_CAPTURE_LOCK
+    from havn.engine.transform.orchestration import SNAPSHOT_CAPTURE_LOCK
 
-    return _SNAPSHOT_CAPTURE_LOCK
+    return SNAPSHOT_CAPTURE_LOCK

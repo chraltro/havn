@@ -1,7 +1,7 @@
 """Migration 10: tokens that people make themselves.
 
 A token somebody made for a program has a ``name``, and an ``id`` to withdraw
-it by. A session from signing in has neither (:mod:`havn.engine.auth`).
+it by. A session from signing in has neither (:mod:`havn.together.auth`).
 """
 
 from __future__ import annotations

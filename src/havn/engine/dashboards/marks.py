@@ -11,12 +11,19 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
 from havn.engine import account_names
+from havn.engine.ai.spec import QuerySpec
 from havn.engine.dashboards import store
 from havn.engine.dashboards.drill import NoDrill, drilled
+from havn.engine.dashboards.widget import config_of
 from havn.engine.dashboards.windows import Range
 from havn.engine.governed_query import GovernedQueryError
-from havn.engine.wizard import answers, small_groups
+from havn.engine.semantic import DimensionFilter
+from havn.engine.wizard.numbers import small_groups
+from havn.engine.wizard.saved import answers
 
 logger = logging.getLogger("havn.engine.dashboards.marks")
 
@@ -44,7 +51,7 @@ def rows_behind(run, widget: dict, column: str, value: Any, also: list[tuple[str
 def _of_query(run, widget: dict, column: str, value: Any) -> dict:
     if run.user.get("on_page") and run.about_people(run.tables_behind(widget)):
         raise NoRows("rows.few")
-    config = {**(widget.get("config") or {}), "drill_down": {"enabled": True, "by": [{"rows": True}]}, "showSummary": False}
+    config = {**config_of(widget), "drill_down": {"enabled": True, "by": [{"rows": True}]}, "showSummary": False}
     try:
         below, values, _ = drilled({**widget, "config": config, "widget_type": "table"}, [{"column": column, "value": value}])
     except NoDrill as e:
@@ -58,9 +65,6 @@ def _of_query(run, widget: dict, column: str, value: Any) -> dict:
 
 
 def _of_answer(run, widget: dict, named: list[tuple[str, Any]]) -> dict:
-    from havn.engine.ai.spec import QuerySpec
-    from havn.engine.semantic import DimensionFilter
-
     answer = run.source(widget)
     if answer is None:
         raise NoRows("rows.none")
@@ -100,13 +104,10 @@ def _as_stored(reader, dates: Range, dimension: str, value: Any, locale: str) ->
 
 def _through_drill(answer: dict, reader, groups_sql: str) -> str | None:
     """The answer's own query for rows, for each of the groups the mark is made of."""
-    import sqlglot
-    from sqlglot import exp
-
     drill = answer.get("drill") or {}
     params = [str(p) for p in drill.get("params") or []]
-    grain = reader.spec.get("grain")
-    known = {*(str(d) for d in reader.spec.get("dimensions") or []), *(["period"] if grain else [])}
+    grain = reader.spec.grain
+    known = {*(str(d) for d in reader.spec.dimensions), *(["period"] if grain else [])}
     if not drill.get("sql") or not set(params) <= known:
         return None
     try:
@@ -136,9 +137,6 @@ def _through_drill(answer: dict, reader, groups_sql: str) -> str | None:
 
 def _of_model(sql: str) -> str | None:
     """The rows of the metric's model that ``sql`` adds up."""
-    import sqlglot
-    from sqlglot import exp
-
     tree = sqlglot.parse_one(sql, read="duckdb")
     if not isinstance(tree, exp.Select) or tree.ctes:
         return None

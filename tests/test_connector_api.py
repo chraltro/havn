@@ -265,9 +265,9 @@ def test_webhook_rejects_bad_name(client):
 
 
 def _builtin_connectors():
-    from havn.engine.connector import CONNECTORS, _ensure_connectors_loaded
+    from havn.engine.connector import CONNECTORS, ensure_connectors_loaded
 
-    _ensure_connectors_loaded()
+    ensure_connectors_loaded()
     return sorted((n, c) for n, c in CONNECTORS.items() if c.__module__.startswith("havn.connectors."))
 
 

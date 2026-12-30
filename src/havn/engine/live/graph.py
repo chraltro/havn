@@ -20,7 +20,11 @@ import re
 from dataclasses import dataclass, field
 from graphlib import TopologicalSorter
 
+from havn.engine.sql_analysis import CDC_DELETE_POLICIES
 from havn.engine.transform.models import SQLModel, ValidationError
+from havn.engine.utils import validate_identifier
+
+from .settings import is_valid_live_flag, parse_duration
 
 # {watermark} or {watermark:schema.table}
 WATERMARK_RE = re.compile(
@@ -181,10 +185,6 @@ def validate_live(models: list[SQLModel], configs: dict[str, dict[str, str]]) ->
     ``configs`` is each model's raw ``@config`` dict, for the checks that need
     to see what was written rather than what discovery made of it.
     """
-    from havn.engine.sql_analysis import CDC_DELETE_POLICIES
-
-    from .settings import is_valid_live_flag, parse_duration
-
     model_map = {m.full_name: m for m in models}
     errors: list[ValidationError] = []
 
@@ -277,7 +277,6 @@ def _validate_cdc(model, config, err, policies) -> None:
     if not model.unique_key:
         err(model, "CDC apply needs @config unique_key=<column>: the key whose versions "
             "cdc_seq orders.")
-    from havn.engine.utils import validate_identifier
 
     for key in ("cdc_op", "cdc_seq"):
         value = getattr(model, key)

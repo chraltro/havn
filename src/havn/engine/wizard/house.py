@@ -26,7 +26,7 @@ DEFAULTS: dict[str, Any] = {
     "commit_answers": True,
     #: The day a week begins on: 0 is Monday, 6 is Sunday.
     "week_starts": 0,
-    #: Which invoice a payment is counted against, see :mod:`.as_it_stood`.
+    #: Which invoice a payment is counted against, see :mod:`.past_balances`.
     "payments": "invoice",
     #: Who changed it last, when, and what it was before.
     "payments_changed": None,

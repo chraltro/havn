@@ -7,10 +7,12 @@ import datetime as dt
 import duckdb
 import pytest
 
-from havn.engine.dashboards import tiles
+from havn.engine.dashboards.figure import figure_of_tile
+from havn.engine.dashboards.reader import Reader
 from havn.engine.dashboards.windows import resolve
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import answers, coverage
+from havn.engine.wizard.numbers import coverage
+from havn.engine.wizard.saved import answers
 
 D = dt.date
 USER = {"username": "kari", "role": "admin", "attributes": {}, "simple_view": True}
@@ -112,9 +114,9 @@ def test_a_month_that_is_whole_is_compared_and_nothing_is_said(conn):
 ])
 def test_a_tile_does_the_same(conn, metrics, grain, period, step, change, says):
     a = answer(*metrics, grain=grain)
-    reader = tiles.Reader(conn, a, METRICS, USER, locale="nb", cover=of(conn, metrics[0]))
+    reader = Reader(conn, a, METRICS, USER, locale="nb", cover=of(conn, metrics[0]))
     window = resolve(period, D(2026, 12, 10), D(2026, 11, 30))
-    out = tiles._figures(reader, "column", reader.series(grain), window, None, "nb", step, D(2026, 12, 10))
+    out = figure_of_tile(reader, "column", reader.series(grain), window, None, "nb", step, D(2026, 12, 10))
     assert bool(out.get("change")) is change, out.get("change")
     assert (says in out["covers"]) if says else out["covers"] is None, out["covers"]
     # The one that is still running is said beside its figure and under its chart, and not once more here.
@@ -126,7 +128,7 @@ def test_a_number_beside_another_is_only_the_year_before_when_the_data_says_so(c
     conn.execute("CREATE VIEW gold.cost AS SELECT quarter, amount, amount / 3 AS amount_then, 0 AS growth FROM gold.per_quarter")
     metrics = {**METRICS, "cost": metric("cost", "gold.cost", "SUM(amount_then)", "quarter"),
                "income": metric("income", "gold.cost", "SUM(amount)", "quarter")}
-    reader = tiles.Reader(conn, answer("income", "cost", grain="quarter"), metrics, USER)
+    reader = Reader(conn, answer("income", "cost", grain="quarter"), metrics, USER)
     assert coverage.held_back(reader, of(conn, "sold"), "quarter", ["income", "cost"]) == {}
 
 
@@ -144,8 +146,8 @@ def test_who_may_not_see_the_dates_still_gets_the_numbers(conn, monkeypatch):
     ("monthly", "this_year", D(2026, 11, 20), D(2026, 11, 20)),
 ])
 def test_a_figure_of_a_period_that_is_not_over_says_up_to_which_day(conn, metric, period, today, day):
-    reader = tiles.Reader(conn, answer(metric, grain="month"), METRICS, USER, locale="nb", cover=of(conn, metric))
-    out = tiles._figures(reader, "figure", reader.series("month"), resolve(period, today, D(2026, 11, 30)), None, "nb", None, today)
+    reader = Reader(conn, answer(metric, grain="month"), METRICS, USER, locale="nb", cover=of(conn, metric))
+    out = figure_of_tile(reader, "figure", reader.series("month"), resolve(period, today, D(2026, 11, 30)), None, "nb", None, today)
     assert (out["so_far"] or {}).get("day") == day
 
 

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import logging
 from typing import Any
 
+import duckdb
 import sqlglot
 from sqlglot import exp
 
@@ -65,7 +67,7 @@ def extract_column_lineage(
     if catalog is None and conn is not None:
         catalog = fetch_column_catalog(conn)
 
-    mapping = _mapping_schema(parsed, depends_on, catalog, schema)
+    mapping = mapping_schema(parsed, depends_on, catalog, schema)
 
     # `PIVOT tbl ON ...` as a whole statement parses to exp.Pivot, which has
     # no projections to trace. Never memoized: a pivot's output columns are
@@ -88,7 +90,7 @@ def extract_column_lineage(
     try:
         qualified = qualify.qualify(
             parsed.copy(),
-            dialect=_LINEAGE_DIALECT,
+            dialect=LINEAGE_DIALECT,
             schema=mapping,
             infer_schema=True,
             validate_qualify_columns=False,
@@ -129,7 +131,6 @@ def _to_node_memo_kwargs() -> frozenset[str]:
     them -- so they are passed when present and skipped when not, instead of
     pinning the dependency to the window where they happened to exist.
     """
-    import inspect
 
     from sqlglot.lineage import to_node
 
@@ -144,7 +145,7 @@ def _trace_selects(scope: Any, selects: list[exp.Expression], qualified: exp.Exp
     """Run sqlglot's lineage walk over every projection of the outer scope."""
     from sqlglot.lineage import to_node
 
-    alias_map = _table_alias_map(qualified)
+    alias_map = table_alias_map(qualified)
     cache: dict[tuple, Any] = {}
     scope_meta: dict[int, Any] = {}
     supported = _to_node_memo_kwargs()
@@ -165,7 +166,7 @@ def _trace_selects(scope: Any, selects: list[exp.Expression], qualified: exp.Exp
             node = to_node(
                 index,
                 scope,
-                _LINEAGE_DIALECT,
+                LINEAGE_DIALECT,
                 # trim_selects exists to give a node a pretty label, and it
                 # deep-copies the enclosing SELECT per column to build one.
                 # Nothing here reads labels.
@@ -177,8 +178,8 @@ def _trace_selects(scope: Any, selects: list[exp.Expression], qualified: exp.Exp
             failures.append(e)
             sources: list[dict[str, str]] = []
         else:
-            sources = _leaf_sources(node, alias_map)
-        lineage[_disambiguate(name, lineage)] = sources
+            sources = leaf_sources(node, alias_map)
+        lineage[disambiguate(name, lineage)] = sources
     # One column failing is usually an expression sqlglot cannot trace.
     # Every column failing is the tracer itself being broken -- a sqlglot
     # release changing an API this relies on did exactly that, and at debug
@@ -191,7 +192,7 @@ def _trace_selects(scope: Any, selects: list[exp.Expression], qualified: exp.Exp
     return lineage
 
 
-def _disambiguate(name: str, taken: dict[str, Any]) -> str:
+def disambiguate(name: str, taken: dict[str, Any]) -> str:
     """The key DuckDB would give a duplicated output name.
 
     ``SELECT * FROM a JOIN b`` over a shared key materializes as
@@ -207,7 +208,7 @@ def _disambiguate(name: str, taken: dict[str, Any]) -> str:
     return f"{name}_{suffix}"
 
 
-def _leaf_sources(node: Any, alias_map: dict[str, str]) -> list[dict[str, str]]:
+def leaf_sources(node: Any, alias_map: dict[str, str]) -> list[dict[str, str]]:
     """The real table columns at the leaves of one lineage graph."""
     sources: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
@@ -219,15 +220,15 @@ def _leaf_sources(node: Any, alias_map: dict[str, str]) -> list[dict[str, str]]:
         table = ""
         source = leaf.source
         if isinstance(source, exp.Table):
-            table = _table_fqn(source)
+            table = table_fqn(source)
         else:
             # sqlglot could not attach the column to a source (a LATERAL
             # subquery is its own scope). The qualified alias still names a
             # real table often enough to be worth resolving by hand.
             qualifier, _, _ = leaf.name.rpartition(".")
-            table = alias_map.get(_unquote(qualifier), "") if qualifier else ""
+            table = alias_map.get(unquote(qualifier), "") if qualifier else ""
 
-        column = _unquote(leaf.name.rpartition(".")[2])
+        column = unquote(leaf.name.rpartition(".")[2])
         if not table or not column:
             continue
         if table.split(".", 1)[0] in SKIP_SCHEMAS:
@@ -293,14 +294,14 @@ def clear_lineage_cache() -> None:
 # --- Schema plumbing ---
 
 
-_LINEAGE_DIALECT = "duckdb"
+LINEAGE_DIALECT = "duckdb"
 
 
-def _unquote(identifier: str) -> str:
+def unquote(identifier: str) -> str:
     return identifier.strip().strip('"').strip("`").lower()
 
 
-def _table_fqn(table: exp.Table) -> str:
+def table_fqn(table: exp.Table) -> str:
     """``schema.table`` for a table node, or just the name when unqualified."""
     db = (table.db or "").lower()
     name = (table.name or "").lower()
@@ -309,13 +310,13 @@ def _table_fqn(table: exp.Table) -> str:
     return f"{db}.{name}" if db else name
 
 
-def _table_alias_map(expression: exp.Expression) -> dict[str, str]:
+def table_alias_map(expression: exp.Expression) -> dict[str, str]:
     """``{alias or name: schema.table}`` for every qualified table in a query."""
     alias_map: dict[str, str] = {}
     for table in expression.find_all(exp.Table):
         if not table.db:
             continue
-        fqn = _table_fqn(table)
+        fqn = table_fqn(table)
         if not fqn:
             continue
         alias = (table.alias or "").lower()
@@ -336,13 +337,13 @@ def _safe_type(type_name: str) -> str:
     if not type_name:
         return "UNKNOWN"
     try:
-        exp.DataType.build(type_name, dialect=_LINEAGE_DIALECT)
+        exp.DataType.build(type_name, dialect=LINEAGE_DIALECT)
     except Exception:
         return "UNKNOWN"
     return type_name
 
 
-def _mapping_schema(
+def mapping_schema(
     parsed: exp.Expression,
     depends_on: list[str],
     catalog: dict[str, list[str]] | None,
@@ -357,7 +358,7 @@ def _mapping_schema(
 
     wanted: set[str] = {dep.lower() for dep in depends_on}
     for table in parsed.find_all(exp.Table):
-        fqn = _table_fqn(table)
+        fqn = table_fqn(table)
         if "." in fqn:
             wanted.add(fqn)
 
@@ -391,7 +392,7 @@ def _describe_outputs(query: str, conn: Any) -> list[str] | None:
     """The output column names DuckDB gives ``query``, or None."""
     try:
         rows = conn.execute(f"DESCRIBE {query}").fetchall()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("DESCRIBE for lineage failed: %s", e)
         return None
     return [str(row[0]) for row in rows]
@@ -412,7 +413,7 @@ def _describe_lineage(
     if outputs is None:
         return None
 
-    tables = sorted({_table_fqn(t) for t in qualified.find_all(exp.Table) if t.db})
+    tables = sorted({table_fqn(t) for t in qualified.find_all(exp.Table) if t.db})
     lineage: dict[str, list[dict[str, str]]] = {}
     for out in outputs:
         name = out.lower()
@@ -421,7 +422,7 @@ def _describe_lineage(
             for fqn in tables
             if name in _schema_columns(mapping, fqn)
         ]
-        lineage[_disambiguate(name, lineage)] = sources
+        lineage[disambiguate(name, lineage)] = sources
     return lineage
 
 
@@ -453,7 +454,7 @@ def _pivot_lineage(
     source = next((t for t in pivot.find_all(exp.Table) if t.db), None)
     if source is None:
         return {}
-    fqn = _table_fqn(source)
+    fqn = table_fqn(source)
     known = _schema_columns(mapping, fqn)
     pivoted = _pivot_columns(pivot)
 
@@ -483,5 +484,5 @@ def _pivot_lineage(
             sources = [{"source_table": fqn, "source_column": name}]
         else:
             sources = [{"source_table": fqn, "source_column": col} for col in pivoted]
-        lineage[_disambiguate(name, lineage)] = sources
+        lineage[disambiguate(name, lineage)] = sources
     return lineage

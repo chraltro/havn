@@ -4,9 +4,18 @@ from __future__ import annotations
 
 import pytest
 
-from havn.engine.wizard import same_figure
-from tests.test_wizard_new_question import ROUTE_BUILD, Scripted, built, built_plan, client_for, connect_sample, step_to
-from tests.test_wizard_new_question import project, provider  # noqa: F401 - fixtures
+from havn.engine.wizard.plans import same_figure
+from tests.test_wizard_new_question import (  # noqa: F401 - fixtures
+    ROUTE_BUILD,
+    Scripted,
+    built,
+    built_plan,
+    client_for,
+    connect_sample,
+    project,
+    provider,
+    step_to,
+)
 
 
 def save_total(project) -> None:  # noqa: F811

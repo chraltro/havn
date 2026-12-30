@@ -15,11 +15,11 @@ TODAY = dt.date(2026, 11, 20)
 
 @pytest.fixture
 def c(client, project):  # noqa: F811
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
     config = project / "project.yml"
     config.write_text(config.read_text(encoding="utf-8") + "simple_view:\n  enabled: true\n  locale: en\n", encoding="utf-8")
-    _clear_config_cache()
+    clear_config_cache()
     client.headers.update(_h(project, "ada"))
     return client
 
@@ -154,11 +154,11 @@ def test_a_report_says_what_its_dashboard_opens_with(c, project, dashboard):  # 
     from havn.engine.governed_query import QueryIdentity
     from havn.engine.report_render import render_html
     from havn.engine.reports import collect_report_data
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     d = dashboard["id"]
     put(c, d, start="north", place="page")
-    conn = _get_shared_conn()
+    conn = get_shared_conn()
     data = collect_report_data(conn, {"dashboard_id": d, "name": "Weekly"}, QueryIdentity(username="ada", role="admin"))
     assert data["chosen"] == ["Region: north"] and "Region: north" in render_html(data)
     assert not [w for w in data["widgets"] if w["widget_type"] == "filter"]

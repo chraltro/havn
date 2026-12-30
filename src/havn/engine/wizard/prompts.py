@@ -10,8 +10,8 @@ from __future__ import annotations
 from havn.engine.ai.spec import MAX_METRICS
 from havn.engine.dashboards.look import ELSEWHERE
 from havn.engine.dashboards.look import SCHEMA as LOOK_SCHEMA
-from havn.engine.wizard.lookup import PER_ROUND, ROWS
-from havn.engine.wizard.plan import (
+from havn.engine.wizard.plans.lookup import PER_ROUND, ROWS
+from havn.engine.wizard.plans.plan import (
     AGGREGATES,
     CHARTS,
     LINK_PERIODS,
@@ -516,7 +516,7 @@ def _with_look(text: str) -> str:
 
 
 def _with_limits(text: str) -> str:
-    """The numbers :func:`plan.check_plan` and :mod:`lookup` go by, written into the prompt."""
+    """The numbers :func:`.plan.check_plan` and :mod:`.lookup` go by, written into the prompt."""
     for name, value in (("MAX_FILES", MAX_FILES), ("MAX_FILE_CHARS", MAX_FILE_CHARS), ("MAX_CONTROLS", MAX_CONTROLS), ("MAX_METRICS", MAX_METRICS),
                         ("MAX_CAVEAT", MAX_CAVEAT), ("MAX_LINKS", MAX_LINKS), ("PER_ROUND", PER_ROUND), ("ROWS", ROWS)):
         text = text.replace(f"<{name}>", str(value))

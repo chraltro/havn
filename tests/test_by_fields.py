@@ -7,7 +7,7 @@ import json
 import pytest
 from test_dashboard_tiles import c, h, made, ok, seen, shop  # noqa: F401 - the fixtures
 
-from havn.engine.wizard import answers
+from havn.engine.wizard.saved import answers
 
 AMOUNT = "fields:landing.post:amount"
 
@@ -15,10 +15,10 @@ AMOUNT = "fields:landing.post:amount"
 @pytest.fixture
 def books(shop, c):  # noqa: F811
     """A ledger, its accounts, and a table where the key is there twice for one account."""
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     project = shop["project"]
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     cur.execute("CREATE SCHEMA IF NOT EXISTS landing")
     cur.execute("""CREATE OR REPLACE TABLE landing.post AS SELECT * FROM (VALUES
         (1, DATE '2026-10-03', DATE '2026-11-02', 5000, 100.50, 0.25), (2, DATE '2026-10-20', DATE '2026-12-01', 6300, 40.00, 0.25),

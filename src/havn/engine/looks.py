@@ -20,6 +20,7 @@ import yaml
 
 from havn.engine.dashboards import look as drawn
 from havn.engine.dashboards.themes import FONTS
+from havn.engine.dashboards.widget import config_of
 
 MOST_COLOURS, MOST_LOOKS, MOST_NAME, MOST_FILE = 8, 40, 60, 2_000_000
 #: How amounts can be written: with whole kroner, two decimals, or in thousands or millions.
@@ -156,11 +157,11 @@ def choose(project_dir: Path, look_id: str | None) -> dict:
 
 
 def _apart(one: str, other: str) -> float:
-    return sum((a - b) ** 2 for a, b in zip(drawn._rgb(one), drawn._rgb(other))) ** 0.5
+    return sum((a - b) ** 2 for a, b in zip(drawn.rgb(one), drawn.rgb(other))) ** 0.5
 
 
 def _mixed(one: str, other: str, share: float) -> str:
-    return "#" + "".join(f"{round(a * share + b * (1 - share)):02x}" for a, b in zip(drawn._rgb(one), drawn._rgb(other)))
+    return "#" + "".join(f"{round(a * share + b * (1 - share)):02x}" for a, b in zip(drawn.rgb(one), drawn.rgb(other)))
 
 
 #: Contrast to the dark page below which a line of a colour is hard to see. A light page shows the colour as it was given.
@@ -233,7 +234,7 @@ _OWN = {"chart": ("numberFormat", "decimalPrecision", "displayUnits", "amounts")
 
 def chosen(widget: dict) -> bool:
     """Whether somebody has said for the widget itself how its numbers are written."""
-    config = widget.get("config") or {}
+    config = config_of(widget)
     return any(config.get(k) not in (None, "", "auto") for k in _OWN.get(str(widget.get("widget_type")), ()))
 
 
@@ -241,7 +242,7 @@ def written(widget: dict, columns: list[str], types: list[str], base: dict | Non
     """What a widget's settings get so that its amounts are written the way of the look: nothing where somebody has
     chosen for the widget itself, or where one of its numbers may not be an amount. ``amounts_in`` says it of a column, and
     ``other`` that a column is surely something else: thousands beside a number nobody knows the size of are misread."""
-    how, kind, config = (base or {}).get("amounts"), widget.get("widget_type"), widget.get("config") or {}
+    how, kind, config = (base or {}).get("amounts"), widget.get("widget_type"), config_of(widget)
     if how not in _CELLS or kind not in ("chart", "kpi", "table"):
         return {}
     numbers = [c for c, t in zip(columns, types) if _NUMBER.search(str(t)) and (amounts_in(c) or not _PERIOD & set(c.lower().split("_")))]

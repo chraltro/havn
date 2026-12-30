@@ -20,6 +20,7 @@ from havn.engine.wizard.copy import COPY
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State
 from havn.engine.wizard.runtime import Runtime
 from havn.engine.wizard.steps import MAX_COMPOSE_CHILDREN, StepError, action, check_step, make_step
+from havn.together import sign_in
 
 SECRET = "tok-very-secret-4471"
 _release = threading.Event()
@@ -552,8 +553,8 @@ def _client(project: Path, auth: bool = False):
     import havn.server.deps as deps
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = auth
     try:
@@ -657,7 +658,7 @@ class TestServerRuntime:
             assert out["status"] == "error" and out["failed"] == ["gold.bad"]
 
             hold = threading.Event()
-            started = pipeline._start_operation("transform", "busy", lambda: (hold.wait(5), pipeline._finish_operation()), ())
+            started = pipeline.start_operation("transform", "busy", lambda: (hold.wait(5), pipeline.finish_operation()), ())
             assert started["status"] == "started"
             try:
                 assert rt.run_transform(["gold.one"]) is None

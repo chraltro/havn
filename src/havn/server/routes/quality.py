@@ -3,29 +3,42 @@
 from __future__ import annotations
 
 import json
+import re
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.clock import stamp
+from havn.engine import heartbeat, mail
+from havn.engine.anomaly import MIN_HISTORY, back_to_usual
+from havn.engine.contracts import discover_contracts, get_contract_history, run_contracts
+from havn.engine.heartbeat import knock
+from havn.engine.mail import ADDRESS, is_set_up
+from havn.engine.pipeline_alerts import who_is_told
+from havn.engine.reports import ReportError, validate_recipients
+from havn.engine.secrets import delete_secret, set_secret
+from havn.engine.transform import check_freshness
+from havn.engine.transform.presence import presence
+from havn.engine.transform.quality import checks_not_run, current_assertion_results, failing_rows_sql, summed_columns
 from havn.server.deps import (
-    PageLimit,
+    DETAILS_KEPT_BACK,
     DbConn,
     DbConnReadOnly,
-    DETAILS_KEPT_BACK,
-    _counts_withheld,
-    _checks_without_details,
-    _clear_config_cache,
-    _details_withheld,
-    _discover_models_cached,
-    _get_config,
-    _get_project_dir,
-    _has_permission,
-    _governed_tables,
-    _is_governed,
-    _require_permission,
+    PageLimit,
+    applies_rules_to,
+    checks_without_details,
+    clear_config_cache,
+    counts_withheld_from,
+    details_withheld_from,
+    discover_models_cached,
     ensure_meta_table,
+    get_config,
+    get_project_dir,
+    governed_tables,
     log_audit_shared,
+    permits,
+    require_permission,
 )
 
 router = APIRouter()
@@ -34,7 +47,7 @@ router = APIRouter()
 def _in_project(path) -> str | None:
     """``path`` as the editor names it, or None for a file of a package outside the project."""
     try:
-        return path.relative_to(_get_project_dir()).as_posix()
+        return path.relative_to(get_project_dir()).as_posix()
     except ValueError:
         return None
 
@@ -103,23 +116,22 @@ def get_freshness(
     flips a model to stale if any source has fewer than N rows — direct
     fix for the "0 rows ≠ fresh" footgun.
     """
-    user = _require_permission(request, "read")
-    from havn.engine.transform import check_freshness
+    user = require_permission(request, "read")
 
     ensure_meta_table(conn)
     transform_dir = None
     if include_sources:
-        transform_dir = _get_project_dir() / "transform"
+        transform_dir = get_project_dir() / "transform"
     found = check_freshness(
         conn,
         max_age_hours=max_hours,
         include_sources=include_sources,
         source_min_rows=source_min_rows,
         transform_dir=transform_dir,
-        project_dir=_get_project_dir(),
+        project_dir=get_project_dir(),
     )
     # Counted over every row, and the newest load time is that of rows this reader may not be shown.
-    withheld = _counts_withheld(user, conn)
+    withheld = counts_withheld_from(user, conn)
     for entry in found:
         if withheld(entry.get("model")):
             entry["row_count"] = None
@@ -136,15 +148,14 @@ def get_freshness(
 @router.get("/api/profiles")
 def get_profiles(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """Get auto-computed profile stats for all models."""
-    user = _require_permission(request, "read")
-    from havn.engine.transform.presence import presence
+    user = require_permission(request, "read")
 
     ensure_meta_table(conn)
     rows = conn.execute(
         "SELECT model_path, row_count, column_count, null_percentages, distinct_counts, profiled_at "
         "FROM _havn.model_profiles ORDER BY model_path"
     ).fetchall()
-    there = presence(conn, _get_project_dir(), [r[0] for r in rows])
+    there = presence(conn, get_project_dir(), [r[0] for r in rows])
     rows = [r for r in rows if r[0] in there]
     shown = _shown_profile(user, conn)
     return [
@@ -165,8 +176,8 @@ def _shown_profile(user: dict, conn):
     nulls and distinct values of the columns from a reader a mask or a row
     policy applies to.
     """
-    governed = _governed_tables(user, conn)
-    withheld = _counts_withheld(user, conn)
+    governed = governed_tables(user, conn)
+    withheld = counts_withheld_from(user, conn)
 
     def shown(model: str, row_count, nulls, distincts) -> dict:
         open_to_them = not governed(model)
@@ -184,7 +195,7 @@ def get_profile(
     request: Request, model_name: str, conn: DbConnReadOnly
 ) -> dict:
     """Get profile stats for a specific model."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     row = conn.execute(
         "SELECT model_path, row_count, column_count, null_percentages, distinct_counts, profiled_at "
@@ -219,18 +230,17 @@ def get_assertions(
     the history passed ``limit`` rows older models dropped out. ``limit``
     still caps the response size.
     """
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
-    from havn.engine.transform.quality import checks_not_run, current_assertion_results, failing_rows_sql
 
-    models = _discover_models_cached(_get_project_dir() / "transform")
+    models = discover_models_cached(get_project_dir() / "transform")
     not_run = checks_not_run(conn, models)
     rows = current_assertion_results(conn, models)
     ran = {(r[0], r[1]) for r in rows}
     severity = {(m.full_name, e): s for m in models for e, s in m.assertion_specs}
     rows += [(*key, None, None, severity.get(key, "error"), None) for key in not_run if key not in ran]
     rows.sort(key=lambda r: str(r[5] or ""), reverse=True)
-    noted = _details_withheld(user, conn)
+    noted = details_withheld_from(user, conn)
     by_name = {m.full_name: m for m in models}
     return [
         {
@@ -256,7 +266,7 @@ def get_model_assertions(
     request: Request, model_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get assertion results for a specific model."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -268,7 +278,7 @@ def get_model_assertions(
         """,
         [model_name],
     ).fetchall()
-    kept_back = _details_withheld(user, conn)(model_name)
+    kept_back = details_withheld_from(user, conn)(model_name)
     return [
         {
             "model": r[0],
@@ -289,10 +299,10 @@ def get_alert_history(
     request: Request, conn: DbConnReadOnly, limit: PageLimit = 50
 ) -> list[dict]:
     """Get alert history."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     # An alert quotes the error or the check it was sent for, and names a table or a whole pipeline.
-    governed, noted = _is_governed(user, conn), _details_withheld(user, conn)
+    governed, noted = applies_rules_to(user, conn), details_withheld_from(user, conn)
     rows = conn.execute(
         """
         SELECT alert_type, channel, target, message, status, sent_at, error
@@ -326,13 +336,7 @@ _MAIL_PASSWORD = "SMTP_PASSWORD"
 
 
 def _alert_settings(request: Request) -> dict:
-    from urllib.parse import urlsplit
-
-    from havn.engine import heartbeat
-    from havn.engine.mail import is_set_up
-    from havn.engine.pipeline_alerts import who_is_told
-
-    config = _get_config()
+    config = get_config()
     alerts, smtp = config.alerts, config.reports.smtp
 
     def host(address: str | None) -> str | None:
@@ -350,9 +354,9 @@ def _alert_settings(request: Request) -> dict:
         "mail_ready": is_set_up(smtp),
         "email_count": len(alerts.email_to),
     }
-    if _has_permission(request, "write"):
+    if permits(request, "write"):
         out["email_to"] = alerts.email_to
-    if _has_permission(request, "manage_secrets"):
+    if permits(request, "manage_secrets"):
         out["mail"] = {
             "host": smtp.host or "", "port": smtp.port, "username": smtp.username or "",
             "from_address": smtp.from_address or "", "password_saved": bool(smtp.password),
@@ -364,18 +368,16 @@ def _alert_settings(request: Request) -> dict:
 @router.get("/api/alerts/settings")
 def get_alert_settings(request: Request) -> dict:
     """Who is told when a run fails, without the addresses."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     return _alert_settings(request)
 
 
 @router.put("/api/alerts/settings")
 def put_alert_settings(request: Request, req: AlertSettings) -> dict:
     """Save the channels and what is sent. An address goes to ``.env``, and project.yml refers to it."""
-    admin = _require_permission(request, "manage_secrets")
-    from urllib.parse import urlsplit
+    admin = require_permission(request, "manage_secrets")
 
     from havn import yamlio
-    from havn.engine.secrets import delete_secret, set_secret
 
     given = {name: (getattr(req, key) or "").strip() for name, (key, _) in _ALERT_ADDRESS.items()
              if getattr(req, key) is not None}
@@ -389,7 +391,7 @@ def put_alert_settings(request: Request, req: AlertSettings) -> dict:
             raise HTTPException(400, f"The {name} address must begin with https://")
     if req.email_to is not None:
         req.email_to = _addresses(req.email_to)
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     try:
         with yamlio.edit_yaml(project_dir / "project.yml") as data:
             alerts = yamlio.ensure_map(data, "alerts")
@@ -422,7 +424,7 @@ def put_alert_settings(request: Request, req: AlertSettings) -> dict:
                 yamlio.delete_key(data, "alerts")
     except (yamlio.YamlLoadError, ValueError) as e:
         raise HTTPException(400, str(e)) from e
-    _clear_config_cache()
+    clear_config_cache()
     log_audit_shared(user=admin["username"], action="config_change", resource="alerts",
                      detail=", ".join(sorted(req.model_fields_set)),
                      ip_address=request.client.host if request.client else None)
@@ -430,10 +432,9 @@ def put_alert_settings(request: Request, req: AlertSettings) -> dict:
 
 
 def _addresses(given: list[str]) -> list[str]:
-    from havn.engine.reports import ReportError, validate_recipients
-
     try:
-        return validate_recipients({"email": [a for a in given if a.strip()]}, _get_config().reports.allowed_recipient_domains)["email"]
+        return validate_recipients({"email": [a for a in given if a.strip()]},
+                                   get_config().reports.allowed_recipient_domains)["email"]
     except ReportError as e:
         raise HTTPException(e.status_code, str(e)) from e
 
@@ -441,12 +442,9 @@ def _addresses(given: list[str]) -> list[str]:
 @router.put("/api/mail/settings")
 def put_mail_server(request: Request, req: MailServer) -> dict:
     """Save the mail server that reports and alerts go through. The password goes to ``.env``, and project.yml refers to it."""
-    admin = _require_permission(request, "manage_secrets")
-    import re
+    admin = require_permission(request, "manage_secrets")
 
     from havn import yamlio
-    from havn.engine.mail import ADDRESS
-    from havn.engine.secrets import delete_secret, set_secret
 
     host, username, sender = req.host.strip(), req.username.strip(), req.from_address.strip()
     if host and not re.fullmatch(r"[A-Za-z0-9.:_-]+", host):
@@ -455,12 +453,12 @@ def put_mail_server(request: Request, req: MailServer) -> dict:
         raise HTTPException(400, "Write the address the mail comes from, such as havn@example.com")
     if "\n" in username or "\r" in username:
         raise HTTPException(400, "The user name has more than one line")
-    saved = _get_config().reports.smtp
+    saved = get_config().reports.smtp
     moved = bool(saved.password) and (saved.host or "") != host
     if host and moved and username and not req.password:
         # The one that is saved is for the other server, and is not sent to this one.
         raise HTTPException(400, "This is another mail server. Type the password for it")
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     try:
         with yamlio.edit_yaml(project_dir / "project.yml") as data:
             reports = yamlio.ensure_map(data, "reports")
@@ -487,7 +485,7 @@ def put_mail_server(request: Request, req: MailServer) -> dict:
                 yamlio.delete_key(data, "reports")
     except (yamlio.YamlLoadError, ValueError) as e:
         raise HTTPException(400, str(e)) from e
-    _clear_config_cache()
+    clear_config_cache()
     log_audit_shared(user=admin["username"], action="config_change", resource="mail server", detail=host or "removed",
                      ip_address=request.client.host if request.client else None)
     return _alert_settings(request)
@@ -496,13 +494,12 @@ def put_mail_server(request: Request, req: MailServer) -> dict:
 @router.post("/api/mail/test")
 def test_mail(request: Request, req: TestMailRequest) -> dict:
     """Send a test e-mail through the saved mail server."""
-    _require_permission(request, "manage_secrets")
-    from havn.engine import mail
+    require_permission(request, "manage_secrets")
 
     to = _addresses([req.to])
     if not to:
         raise HTTPException(400, "Write an address to send the test to")
-    smtp = _get_config().reports.smtp
+    smtp = get_config().reports.smtp
     try:
         msg = mail.new_message("havn: a test", to, smtp)
         msg.set_content("This is a test from havn. The mail server works, and reports and alerts can use it.\n")
@@ -515,10 +512,9 @@ def test_mail(request: Request, req: TestMailRequest) -> dict:
 @router.post("/api/alerts/heartbeat/test")
 def test_heartbeat(request: Request) -> dict:
     """Call the saved address of the outside watcher once."""
-    _require_permission(request, "manage_secrets")
-    from havn.engine.heartbeat import knock
+    require_permission(request, "manage_secrets")
 
-    alerts = _get_config().alerts
+    alerts = get_config().alerts
     if not alerts.heartbeat_url:
         raise HTTPException(400, "No address is saved")
     problem = knock(alerts.heartbeat_url, alerts.heartbeat_internal)
@@ -530,11 +526,11 @@ def test_heartbeat(request: Request) -> dict:
 @router.post("/api/alerts/test")
 def test_alert(request: Request, req: TestAlertRequest) -> dict:
     """Send a test alert to verify configuration."""
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     from havn.engine.alerts import Alert, delivery, send_alert
 
     # Without an address, the one that is saved.
-    saved = _get_config().alerts
+    saved = get_config().alerts
     config = delivery(saved, [req.channel])
     config.slack_webhook_url = req.slack_webhook_url or config.slack_webhook_url
     config.webhook_url = req.webhook_url or config.webhook_url
@@ -561,10 +557,9 @@ def test_alert(request: Request, req: TestAlertRequest) -> dict:
 @router.get("/api/contracts")
 def list_contracts(request: Request) -> list[dict]:
     """List all discovered contracts."""
-    _require_permission(request, "read")
-    from havn.engine.contracts import discover_contracts
+    require_permission(request, "read")
 
-    contracts_dir = _get_project_dir() / "contracts"
+    contracts_dir = get_project_dir() / "contracts"
     contracts = discover_contracts(contracts_dir)
     return [
         {
@@ -597,16 +592,15 @@ def list_contracts(request: Request) -> list[dict]:
 @router.post("/api/contracts/run")
 def run_contracts_endpoint(request: Request, conn: DbConn) -> dict:
     """Run all data contracts and return results."""
-    user = _require_permission(request, "read")
-    from havn.engine.contracts import run_contracts
+    user = require_permission(request, "read")
 
-    contracts_dir = _get_project_dir() / "contracts"
-    results = run_contracts(conn, contracts_dir, alert_config=_get_config().alerts)
+    contracts_dir = get_project_dir() / "contracts"
+    results = run_contracts(conn, contracts_dir, alert_config=get_config().alerts)
     return {
         "total": len(results),
         "passed": sum(1 for r in results if r.passed),
         "failed": sum(1 for r in results if not r.passed),
-        "results": _checks_without_details(_details_withheld(user, conn), [
+        "results": checks_without_details(details_withheld_from(user, conn), [
             {
                 "contract_name": r.contract_name,
                 "model": r.model,
@@ -638,10 +632,9 @@ def get_contracts_history(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get recent contract evaluation history."""
-    user = _require_permission(request, "read")
-    from havn.engine.contracts import get_contract_history
+    user = require_permission(request, "read")
 
-    return _checks_without_details(_details_withheld(user, conn), get_contract_history(conn, limit=100))
+    return checks_without_details(details_withheld_from(user, conn), get_contract_history(conn, limit=100))
 
 
 @router.get("/api/contracts/{model_name}/history")
@@ -649,10 +642,10 @@ def get_contract_model_history(
     request: Request, model_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get contract evaluation history for a specific model with trends."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     from havn.engine.contracts import get_contract_model_history
 
-    return _checks_without_details(_details_withheld(user, conn),
+    return checks_without_details(details_withheld_from(user, conn),
                                    get_contract_model_history(conn, model_name, limit=50))
 
 
@@ -667,7 +660,7 @@ def get_anomalies(
     model: str | None = None,
 ) -> list[dict]:
     """List recent anomalies, optionally filtered by model."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     if model:
         rows = conn.execute(
@@ -697,10 +690,9 @@ def get_anomalies(
 
 def _shown_anomalies(user: dict, conn, rows: list[tuple]) -> list[dict]:
     """Rows of the anomaly log as ``user`` is shown them."""
-    from havn.engine.anomaly import back_to_usual
-
-    governed = _governed_tables(user, conn)
-    settled = back_to_usual(conn, [(r[0], r[1], r[3], r[4], r[8]) for r in rows], _get_config().quality.anomaly_detection.threshold)
+    governed = governed_tables(user, conn)
+    settled = back_to_usual(conn, [(r[0], r[1], r[3], r[4], r[8]) for r in rows],
+                            get_config().quality.anomaly_detection.threshold)
     return [
         {
             "model": r[0],
@@ -722,8 +714,8 @@ def _shown_anomalies(user: dict, conn, rows: list[tuple]) -> list[dict]:
 @router.get("/api/anomalies/config")
 def get_anomaly_config(request: Request) -> dict:
     """Get current anomaly detection configuration."""
-    _require_permission(request, "read")
-    config = _get_config()
+    require_permission(request, "read")
+    config = get_config()
     ad = config.quality.anomaly_detection
     return {
         "enabled": ad.enabled,
@@ -736,16 +728,14 @@ def get_anomaly_config(request: Request) -> dict:
 @router.get("/api/anomalies/watched")
 def get_watched_numbers(request: Request, conn: DbConnReadOnly) -> dict:
     """What the watch on strange numbers looks at in each model, and what it leaves out."""
-    _require_permission(request, "read")
-    from havn.engine.anomaly import MIN_HISTORY
-    from havn.engine.transform.quality import summed_columns
+    require_permission(request, "read")
 
     ensure_meta_table(conn)
-    ad = _get_config().quality.anomaly_detection
+    ad = get_config().quality.anomaly_detection
     builds = {name: (n, at) for name, n, at in conn.execute(
         "SELECT model_path, count(*), max(profiled_at) FROM _havn.profile_history GROUP BY 1").fetchall()}
     models = []
-    for m in _discover_models_cached(_get_project_dir() / "transform"):
+    for m in discover_models_cached(get_project_dir() / "transform"):
         if m.full_name in builds:
             summed, left_out = summed_columns(conn, m)
             models.append({"model": m.full_name, "builds": builds[m.full_name][0],
@@ -757,10 +747,10 @@ def get_watched_numbers(request: Request, conn: DbConnReadOnly) -> dict:
 @router.put("/api/anomalies/config")
 def update_anomaly_config(request: Request, req: AnomalyConfigUpdate) -> dict:
     """Update anomaly detection settings in project.yml."""
-    _require_permission(request, "write")
+    require_permission(request, "write")
     from havn import yamlio
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     config_path = project_dir / "project.yml"
     if not config_path.exists():
         raise HTTPException(404, "project.yml not found")
@@ -792,7 +782,7 @@ def get_model_anomalies(
     request: Request, model_name: str, conn: DbConnReadOnly, limit: PageLimit = 50
 ) -> list[dict]:
     """Get anomalies for a specific model."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -813,7 +803,7 @@ def get_model_profile_history(
     request: Request, model_name: str, conn: DbConnReadOnly, limit: PageLimit = 30
 ) -> list[dict]:
     """Get profile history for a model (for sparkline/trend visualization)."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -826,7 +816,7 @@ def get_model_profile_history(
         [model_name, limit],
     ).fetchall()
     shown = _shown_profile(user, conn)
-    governed = _governed_tables(user, conn)
+    governed = governed_tables(user, conn)
     return [
         {**shown(model_name, r[0], r[1], r[2]), "profiled_at": stamp(r[3]),
          "number_totals": json.loads(r[4]) if r[4] and not governed(model_name) else {}}

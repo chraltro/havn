@@ -10,7 +10,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, app, console
+from havn.cli import app, console, load_config, resolve_project
 from havn.cli.through_server import through_server
 from havn.clock import said
 
@@ -43,8 +43,8 @@ def rewind(
         run_gc,
     )
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     if not config.rewind.enabled:
         console.print("[yellow]Pipeline Rewind is disabled in project.yml[/yellow]")
@@ -201,8 +201,8 @@ def restore(
         restore_with_cascade,
     )
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     # Resolve run_id prefix
     runs = get_runs(project_dir, limit=500)
@@ -268,8 +268,8 @@ def release(
     from havn.engine.holds import held_models
     from havn.engine.holds import release as let_go
 
-    project_dir = _resolve_project(project_dir)
-    conn = open_warehouse(_load_config(project_dir, env), project_dir)
+    project_dir = resolve_project(project_dir)
+    conn = open_warehouse(load_config(project_dir, env), project_dir)
     try:
         if model is None:
             found = held_models(conn)

@@ -9,6 +9,8 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from havn.together import sign_in
+
 CODE = "correct-horse-battery-æ"
 ADMIN = {"username": "kari", "password": "a-long-password"}
 
@@ -28,10 +30,10 @@ def serve(tmp_path, monkeypatch):
     def reset():
         setup_guard.reset()
         deps.reset_shared_conn()
-        deps._clear_config_cache()
-        deps.invalidate_token_cache()
-        with deps._login_attempts_lock:
-            deps._login_attempts.clear()
+        deps.clear_config_cache()
+        sign_in.invalidate_token_cache()
+        with sign_in._login_attempts_lock:
+            sign_in._login_attempts.clear()
 
     def start(dotenv: str = "", **env) -> TestClient:
         reset()

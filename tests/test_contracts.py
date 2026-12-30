@@ -109,7 +109,7 @@ class TestContracts:
         conn.close()
 
     def test_contract_missing_table(self, tmp_path: Path):
-        from havn.engine.contracts import evaluate_contract, Contract
+        from havn.engine.contracts import Contract, evaluate_contract
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
@@ -153,9 +153,7 @@ class TestPreviousBaseline:
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
         from havn.engine.database import ensure_meta_table
-        from havn.engine.contracts import _ensure_contracts_table
         ensure_meta_table(conn)
-        _ensure_contracts_table(conn)
 
         conn.execute("CREATE SCHEMA IF NOT EXISTS gold")
         conn.execute(
@@ -232,10 +230,11 @@ class TestPreviousBaseline:
 
     def test_previous_in_contract_evaluation(self, tmp_path: Path):
         """Test {previous} in a full contract evaluation — passes when within threshold."""
-        from havn.engine.contracts import evaluate_contract, Contract, _ensure_contracts_table
+        from havn.engine.contracts import Contract, evaluate_contract
+        from havn.engine.database import ensure_meta_table
 
         conn = self._setup_with_profile(tmp_path)
-        _ensure_contracts_table(conn)
+        ensure_meta_table(conn)
 
         # gold.orders has 3 rows, previous profile says 1000
         # row_count > {previous * 0.9} = row_count > 900 → 3 > 900 = False
@@ -254,13 +253,12 @@ class TestPreviousBaseline:
 
     def test_previous_no_baseline_skips(self, tmp_path: Path):
         """Test that missing baseline skips assertion without failing."""
-        from havn.engine.contracts import evaluate_contract, Contract, _ensure_contracts_table
+        from havn.engine.contracts import Contract, evaluate_contract
+        from havn.engine.database import ensure_meta_table
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
-        from havn.engine.database import ensure_meta_table
         ensure_meta_table(conn)
-        _ensure_contracts_table(conn)
 
         conn.execute("CREATE SCHEMA IF NOT EXISTS gold")
         conn.execute("CREATE TABLE gold.orders AS SELECT 1 AS id")
@@ -291,9 +289,7 @@ class TestFreshnessAssertions:
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
         from havn.engine.database import ensure_meta_table
-        from havn.engine.contracts import _ensure_contracts_table
         ensure_meta_table(conn)
-        _ensure_contracts_table(conn)
 
         conn.execute("CREATE SCHEMA IF NOT EXISTS gold")
         conn.execute("CREATE TABLE gold.orders AS SELECT 1 AS id")
@@ -355,7 +351,7 @@ class TestFreshnessAssertions:
 
     def test_freshness_in_contract(self, tmp_path: Path):
         """Test freshness assertion within a full contract evaluation."""
-        from havn.engine.contracts import evaluate_contract, Contract
+        from havn.engine.contracts import Contract, evaluate_contract
 
         conn = self._setup_with_model_state(tmp_path, hours_ago=1)
 
@@ -417,16 +413,12 @@ class TestSeverityLevels:
 
     def test_escalation_after_consecutive_failures(self, tmp_path: Path):
         """Test that severity escalates from warn to error after N failures."""
-        from havn.engine.contracts import (
-            run_contracts,
-            _ensure_contracts_table,
-        )
+        from havn.engine.contracts import run_contracts
+        from havn.engine.database import ensure_meta_table
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
-        from havn.engine.database import ensure_meta_table
         ensure_meta_table(conn)
-        _ensure_contracts_table(conn)
 
         conn.execute("CREATE SCHEMA IF NOT EXISTS gold")
         conn.execute("CREATE TABLE gold.orders AS SELECT 1 AS id")
@@ -462,16 +454,12 @@ class TestSeverityLevels:
 
     def test_consecutive_failures_reset_on_pass(self, tmp_path: Path):
         """Test that consecutive failure count resets on a passing run."""
-        from havn.engine.contracts import (
-            run_contracts,
-            _ensure_contracts_table,
-        )
+        from havn.engine.contracts import run_contracts
+        from havn.engine.database import ensure_meta_table
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
-        from havn.engine.database import ensure_meta_table
         ensure_meta_table(conn)
-        _ensure_contracts_table(conn)
 
         conn.execute("CREATE SCHEMA IF NOT EXISTS gold")
         conn.execute("CREATE TABLE gold.orders AS SELECT 1 AS id")
@@ -638,6 +626,7 @@ class TestAlertRouting:
 def api_client(project_with_contracts):
     """Create a FastAPI TestClient."""
     from starlette.testclient import TestClient
+
     import havn.server.app as server_app
     from havn.server.deps import reset_shared_conn
     reset_shared_conn()

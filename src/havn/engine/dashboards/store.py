@@ -16,7 +16,8 @@ from typing import Any, TypeVar
 
 import duckdb
 
-from havn.engine.dashboards import layout
+from havn.engine import links
+from havn.engine.dashboards import layout, look
 from havn.engine.dashboards.forms import (
     GRID_COLUMNS,
     HEIGHT,
@@ -29,6 +30,8 @@ from havn.engine.dashboards.forms import (
     with_form,
 )
 from havn.engine.dashboards.queries import load_all, load_dashboard
+from havn.engine.dashboards.widget import config_of
+from havn.engine.reports import disable_reports_for_dashboard
 
 __all__ = ["DashboardError", "load_dashboard"]
 
@@ -209,8 +212,6 @@ def delete(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str = "", a
     It lies in the bin (:mod:`.bin`) for a while, together with the files of the ``answers`` that go with it.
     """
     from havn.engine.dashboards import bin as deleted
-    from havn.engine.reports import disable_reports_for_dashboard
-    from havn.engine.sharing import delete_shares_for_dashboard
 
     d = load_dashboard(conn, dashboard_id)
     if d is None:
@@ -219,7 +220,7 @@ def delete(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str = "", a
     conn.execute("DELETE FROM _havn.dashboard_cache WHERE expires_at < current_timestamp")
     conn.execute("DELETE FROM _havn.dashboard_widgets WHERE dashboard_id = ?", [dashboard_id])
     conn.execute("DELETE FROM _havn.dashboards WHERE id = ?", [dashboard_id])
-    delete_shares_for_dashboard(conn, dashboard_id)
+    links.dashboard_deleted(conn, dashboard_id)
     disable_reports_for_dashboard(conn, dashboard_id)
 
 
@@ -370,7 +371,7 @@ def _on_the_page(d: dict, places: dict[str, dict], widget_id: str) -> tuple[dict
     pages = layout.pages_of(d)
     page = {w["id"]: layout.page_of(w, pages) for w in d["widgets"]}
     return ({k: p for k, p in places.items() if page[k] == page[widget_id]},
-            frozenset(w["id"] for w in d["widgets"] if (w.get("config") or {}).get("locked")))
+            frozenset(w["id"] for w in d["widgets"] if config_of(w).get("locked")))
 
 
 def save_places(conn: duckdb.DuckDBPyConnection, d: dict, places: dict[str, dict]) -> None:
@@ -424,7 +425,7 @@ def to_page(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, page_id: s
     places = _shown(d, shown)
     size = places.get(widget_id) or layout.box(widget["position"])
     there = [places[w["id"]] for w in d["widgets"] if layout.page_of(w, pages) == page_id]
-    update_widget(conn, d["id"], widget_id, {"config": {**(widget.get("config") or {}), "page_id": page_id}})
+    update_widget(conn, d["id"], widget_id, {"config": {**config_of(widget), "page_id": page_id}})
     if d["arranged"]:
         save_places(conn, {**d, "widgets": [*(w for w in d["widgets"] if w["id"] != widget_id), widget]},
                     {**places, widget_id: layout.at_the_end(there, size["w"], size["h"])})
@@ -487,7 +488,7 @@ def reorder(conn: duckdb.DuckDBPyConnection, d: dict, order: list[str]) -> None:
 
 
 def _locked(d: dict) -> frozenset[str]:
-    return frozenset(w["id"] for w in d["widgets"] if (w.get("config") or {}).get("locked"))
+    return frozenset(w["id"] for w in d["widgets"] if config_of(w).get("locked"))
 
 
 def _one_moved(have: list[str], want: list[str]) -> str | None:
@@ -580,8 +581,6 @@ def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str =
                   rows: Any = None, settings: dict | None = None) -> dict:
     """A widget that shows a saved answer. ``title``, ``step`` and ``rows`` only when they are to differ from the
     answer's own, and ``settings`` (:mod:`.look`) for what its chart is to look like besides what the answer asks for."""
-    from havn.engine.dashboards import look
-
     form = fit_form(answer, form)
     config = with_rows(with_step(look.merged(look.of_answer(answer, form), settings or {}), answer, step), rows or 0)
     size = size if size in WIDTH else default_size(form)
@@ -608,7 +607,6 @@ def add_answer(conn: duckdb.DuckDBPyConnection, d: dict, answer: dict, *, form: 
     """Put ``answer`` on the dashboard, last or at position ``at``; returns the widget's id."""
     if sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
-    from havn.engine.dashboards import look
 
     settings = look.merged(look.of_board(d["widgets"], answer, fit_form(answer, form)), settings or {})
     widget = answer_widget(answer, form, size, title, step, rows, settings)
@@ -626,8 +624,8 @@ def add_widget(conn: duckdb.DuckDBPyConnection, d: dict, widget: dict, at: int |
     """
     pages = layout.pages_of(d)
     page = page if any(p["id"] == page for p in pages) else pages[0]["id"]
-    if (d["settings"].get("pages") or []) and not (widget.get("config") or {}).get("page_id"):
-        widget["config"] = {**(widget.get("config") or {}), "page_id": page}
+    if (d["settings"].get("pages") or []) and not config_of(widget).get("page_id"):
+        widget["config"] = {**config_of(widget), "page_id": page}
     stored = load_dashboard(conn, d["id"]) or d
     size = layout.box(widget["position"])
     if beside is None and widget.get("widget_type") == "kpi":

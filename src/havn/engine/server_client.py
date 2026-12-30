@@ -14,6 +14,7 @@ import os
 import urllib.request
 from pathlib import Path
 
+from havn.engine import server_key
 from havn.engine.governance.viewer import AGENT_HEADER, AGENT_TOKEN_ENV, AGENT_URL_ENV, run_by_agent
 from havn.textio import read_project_text
 
@@ -30,14 +31,14 @@ def agent_server() -> str:
 
 def address(project_dir: Path) -> tuple[str, int] | None:
     """(host, port) of a live ``havn serve`` for this project, from its serve.json."""
-    from havn.cli.query import _pid_alive
+    from havn.cli.query import pid_alive
 
     try:
         info = json.loads(read_project_text(Path(project_dir) / ".havn" / "serve.json"))
         if info.get("project", str(Path(project_dir).resolve())) != str(Path(project_dir).resolve()):
             return None  # copied from a project that has a server
         pid = info.get("pid")
-        if pid is not None and not _pid_alive(int(pid)):
+        if pid is not None and not pid_alive(int(pid)):
             return None
         return info.get("host") or "127.0.0.1", int(info.get("port", 3000))
     except (OSError, ValueError, TypeError, AttributeError):
@@ -80,8 +81,6 @@ def find(project_dir: Path) -> str | None:
 
 def headers(project_dir: Path, *, agent: bool | None = None) -> dict[str, str]:
     """What to send with a request. ``agent`` says who asks; None: whoever runs this process."""
-    from havn.engine import server_key
-
     out = {"Content-Type": "application/json"}
     if run_by_agent() if agent is None else agent:
         out[AGENT_HEADER] = "1"

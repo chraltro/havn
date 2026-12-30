@@ -11,15 +11,15 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-import havn.engine.auth as auth
-
-from havn.engine.auth import (
+import havn.together.auth as auth
+from havn.engine.database import ensure_meta_table
+from havn.engine.people import has_permission
+from havn.together import sign_in
+from havn.together.auth import (
     authenticate,
     create_user,
     delete_user,
-    ensure_auth_tables,
     has_any_users,
-    has_permission,
     list_users,
     update_user,
     validate_token,
@@ -28,7 +28,7 @@ from havn.engine.auth import (
 
 def _get_conn():
     conn = duckdb.connect(":memory:")
-    ensure_auth_tables(conn)
+    ensure_meta_table(conn)
     return conn
 
 
@@ -272,7 +272,7 @@ def test_users_table_gains_the_new_columns():
         " display_name VARCHAR, created_at TIMESTAMP DEFAULT current_timestamp,"
         " last_login TIMESTAMP)"
     )
-    ensure_auth_tables(conn)
+    ensure_meta_table(conn)
     cols = {r[0] for r in conn.execute(
         "SELECT column_name FROM duckdb_columns() WHERE schema_name = '_havn' "
         "AND table_name = 'users'"
@@ -294,8 +294,8 @@ def api(tmp_path):
     (tmp_path / "transform" / "bronze").mkdir(parents=True)
     duckdb.connect(str(tmp_path / "warehouse.duckdb")).close()
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = True
@@ -303,13 +303,13 @@ def api(tmp_path):
         "/api/auth/setup", json={"username": "admin", "password": "admin-password"}
     )
     assert r.status_code == 200, r.text
-    with deps._login_attempts_lock:
-        deps._login_attempts.clear()
-        deps._login_known.clear()
+    with sign_in._login_attempts_lock:
+        sign_in._login_attempts.clear()
+        sign_in._login_known.clear()
     yield SimpleNamespace(app=server_app.app, token=r.json()["token"], dir=tmp_path)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth
 
 
@@ -327,7 +327,7 @@ def _server_sql(sql, params=None):
     """Run SQL on the server's own write connection; returns all rows."""
     from havn.server import deps
 
-    cur = deps._get_write_queue().cursor()
+    cur = deps.get_write_queue().cursor()
     try:
         cur.execute(sql, params or [])
         try:
@@ -386,7 +386,7 @@ def test_setup_rejects_a_short_password(api):
 def test_login_still_accepts_a_short_legacy_password(api):
     from havn.server import deps
 
-    cur = deps._get_write_queue().cursor()
+    cur = deps.get_write_queue().cursor()
     try:
         create_user(cur, "shorty", "abcd")  # allowed under the old 4-character rule
     finally:
@@ -413,9 +413,8 @@ def test_cli_users_create_enforces_minimum_length(api):
 
 
 def test_per_username_limit_trips_across_addresses_and_ignores_existence(api):
-    from havn.server import deps
 
-    limit = deps._LOGIN_USER_MAX_ALL
+    limit = sign_in._LOGIN_USER_MAX_ALL
     results = {}
     for n, username in enumerate(("admin", "ghost")):
         statuses = [
@@ -433,11 +432,10 @@ def test_per_username_limit_trips_across_addresses_and_ignores_existence(api):
 
 
 def test_wrong_guesses_from_one_address_do_not_keep_the_user_out_elsewhere(api, monkeypatch):
-    from havn.server import deps
 
     # The limit per address alone (5 a minute) would end this before the one per username.
-    monkeypatch.setattr(deps, "_RATE_LIMIT_MAX", 1000)
-    limit = deps._LOGIN_USER_MAX
+    monkeypatch.setattr(sign_in, "_RATE_LIMIT_MAX", 1000)
+    limit = sign_in._LOGIN_USER_MAX
     guesses = [_login(api.app, "admin", "wrong-password", ip="10.6.0.1").status_code for _ in range(limit)]
     assert guesses == [401] * limit
     # From there, even the right password is refused: the guesser learns nothing more.
@@ -445,41 +443,38 @@ def test_wrong_guesses_from_one_address_do_not_keep_the_user_out_elsewhere(api, 
     # The user signs in from their own address as usual.
     assert _login(api.app, "admin", "admin-password", ip="10.6.0.2").status_code == 200
     # The refused attempts were not counted against the username as a whole.
-    assert len(deps._login_attempts[deps._login_user_key("admin")]) == limit
+    assert len(sign_in._login_attempts[sign_in.login_user_key("admin")]) == limit
 
 
 def test_guesses_from_many_addresses_do_not_keep_the_user_out_of_where_they_work(api):
-    from havn.server import deps
 
     assert _login(api.app, "admin", "admin-password", ip="10.7.0.1").status_code == 200
-    for i in range(deps._LOGIN_USER_MAX_ALL):
+    for i in range(sign_in._LOGIN_USER_MAX_ALL):
         assert _login(api.app, "admin", "wrong-password", ip=f"10.8.{i // 200}.{i % 200}").status_code == 401
     # Somewhere new is refused, with the right password too.
     assert _login(api.app, "admin", "admin-password", ip="10.9.0.1").status_code == 429
     # Where the user has signed in before, they still do.
     assert _login(api.app, "admin", "admin-password", ip="10.7.0.1").status_code == 200
     # After a restart nothing is remembered, and the audit log says where they have been.
-    with deps._login_attempts_lock:
-        deps._login_known.clear()
+    with sign_in._login_attempts_lock:
+        sign_in._login_known.clear()
     assert _login(api.app, "admin", "admin-password", ip="10.7.0.1").status_code == 200
     assert _login(api.app, "admin", "admin-password", ip="10.9.0.2").status_code == 429
     # A wrong guess from the known address is still counted there.
     assert _login(api.app, "admin", "wrong-password", ip="10.7.0.1").status_code == 401
-    assert len(deps._login_attempts["login-from:10.7.0.1@" + deps._login_user_key("admin")]) == 1
+    assert len(sign_in._login_attempts["login-from:10.7.0.1@" + sign_in.login_user_key("admin")]) == 1
 
 
 def test_a_user_name_with_an_at_sign_is_remembered_by_its_whole_name(api):
-    from havn.server import deps
 
-    key = deps._login_user_key("kari@example.com")
-    deps._release_rate_limit((key, f"login-from:10.7.0.1@{key}"))
-    assert deps._login_known == {key: ["10.7.0.1"]}
+    key = sign_in.login_user_key("kari@example.com")
+    sign_in.release_rate_limit((key, f"login-from:10.7.0.1@{key}"))
+    assert sign_in._login_known == {key: ["10.7.0.1"]}
 
 
 def test_successful_logins_do_not_use_up_the_username_limit(api):
-    from havn.server import deps
 
-    for i in range(deps._LOGIN_USER_MAX + 3):
+    for i in range(sign_in._LOGIN_USER_MAX + 3):
         assert _login(api.app, "admin", "admin-password", ip=f"10.4.0.{i}").status_code == 200
 
 
@@ -537,13 +532,13 @@ def test_websocket_auth_is_served_from_the_token_cache(api, monkeypatch):
 
     monkeypatch.setattr(auth, "validate_token_with_expiry", counting)
     ws = SimpleNamespace(query_params={"token": api.token})
-    assert deps._authenticate_websocket(ws)["username"] == "admin"
+    assert deps.authenticate_websocket(ws)["username"] == "admin"
     assert calls == []
 
-    deps.invalidate_token_cache()
-    assert deps._authenticate_websocket(ws)["username"] == "admin"
+    sign_in.invalidate_token_cache()
+    assert deps.authenticate_websocket(ws)["username"] == "admin"
     assert calls == [api.token]
-    assert deps._authenticate_websocket(SimpleNamespace(query_params={"token": "bogus"})) is None
+    assert deps.authenticate_websocket(SimpleNamespace(query_params={"token": "bogus"})) is None
 
 
 def _make_user(app, admin_token, username, password, role="editor"):
@@ -564,8 +559,8 @@ def test_lookup_racing_a_revocation_does_not_recache_the_token(api, monkeypatch,
     from havn.server import deps
 
     ann = _make_user(api.app, api.token, "ann", "ann-password-1")
-    deps.invalidate_token_cache()
-    real_decode = auth._decode_attributes
+    sign_in.invalidate_token_cache()
+    real_decode = auth.decode_attributes
     fired = []
 
     def revoke_mid_lookup(raw):
@@ -581,26 +576,25 @@ def test_lookup_racing_a_revocation_does_not_recache_the_token(api, monkeypatch,
             assert r.status_code == 200, r.text
         return real_decode(raw)
 
-    monkeypatch.setattr(auth, "_decode_attributes", revoke_mid_lookup)
+    monkeypatch.setattr(auth, "decode_attributes", revoke_mid_lookup)
     c = TestClient(api.app)
     # The racing request itself was answered from the row it read.
     assert c.get("/api/auth/me", headers=_bearer(ann)).status_code == 200
     assert fired
-    monkeypatch.setattr(auth, "_decode_attributes", real_decode)
+    monkeypatch.setattr(auth, "decode_attributes", real_decode)
     assert c.get("/api/auth/me", headers=_bearer(ann)).status_code == 401
     ws = SimpleNamespace(query_params={"token": ann})
-    assert deps._authenticate_websocket(ws) is None
+    assert deps.authenticate_websocket(ws) is None
 
 
 def test_cached_token_is_not_served_past_its_expiry(api, monkeypatch):
-    from havn.server import deps
 
     ann = _make_user(api.app, api.token, "ann", "ann-password-1")
     _server_sql(
         "UPDATE _havn.tokens SET expires_at = current_timestamp + INTERVAL 5 SECOND "
         "WHERE username = 'ann'"
     )
-    deps.invalidate_token_cache()
+    sign_in.invalidate_token_cache()
     c = TestClient(api.app)
     assert c.get("/api/auth/me", headers=_bearer(ann)).status_code == 200  # cached now
 
@@ -611,7 +605,7 @@ def test_cached_token_is_not_served_past_its_expiry(api, monkeypatch):
         "WHERE username = 'ann'"
     )
     real_clock = time.monotonic
-    monkeypatch.setattr(deps, "_clock", lambda: real_clock() + 10, raising=False)
+    monkeypatch.setattr(sign_in, "_clock", lambda: real_clock() + 10, raising=False)
     assert c.get("/api/auth/me", headers=_bearer(ann)).status_code == 401
 
 
@@ -776,7 +770,7 @@ def test_cli_creates_a_user_with_attributes_and_a_password_from_stdin(api):
 
 
 def test_the_only_administrator_stays_one():
-    from havn.engine.auth import LastAdminError
+    from havn.together.auth import LastAdminError
 
     conn = _get_conn()
     create_user(conn, "kari", "long-enough", "admin")

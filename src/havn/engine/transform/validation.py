@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import duckdb
+from sqlglot import exp
 
-from havn.engine.sql_analysis import commented_directives, fetch_column_catalog
+from havn.engine.contracts import check_contract_schema, classify_type_change, discover_contracts
+from havn.engine.sql_analysis import SKIP_SCHEMAS, commented_directives, fetch_column_catalog
 
+from .bind import as_validation_message, bind_models
+from .columns import load_model_columns
 from .config_checks import unbounded_incremental, validate_model_config
+from .deny import violated_rules
 from .models import SQLModel, ValidationError
-
-if TYPE_CHECKING:
-    from sqlglot import exp
 
 logger = logging.getLogger("havn.transform")
 
@@ -45,8 +47,6 @@ def _unqualified_candidates(
 
 def _merged_by_a_join(col: exp.Column, col_name: str) -> bool:
     """Whether a join of the SELECT ``col`` sits in makes one column of the two: ``USING (id)``, or a natural join."""
-    from sqlglot import exp
-
     select = col.find_ancestor(exp.Select)
     joins = select.args.get("joins") or [] if select is not None else []
     return any((j.args.get("method") or "").upper() == "NATURAL" or col_name in {i.name.lower() for i in j.args.get("using") or []} for j in joins)
@@ -62,8 +62,6 @@ def _enclosing_select_tables(
     subquery or a CTE), since the columns then depend on that inner
     projection rather than on a table in the catalog.
     """
-    from sqlglot import exp
-
     select = col.find_ancestor(exp.Select)
     if select is None:
         return None
@@ -120,8 +118,6 @@ def validate_models(
             last build. ``None`` reads ``validation.schema_drift`` from
             project.yml, where it is off by default.
     """
-    from sqlglot import exp
-
     model_names = {m.full_name for m in models}
     errors: list[ValidationError] = []
 
@@ -220,7 +216,6 @@ def validate_models(
             table_name = table.name or ""
             if db_name and table_name:
                 fqn = f"{db_name}.{table_name}".lower()
-                from havn.engine.sql_analysis import SKIP_SCHEMAS
                 if fqn not in all_known_tables and db_name.lower() not in SKIP_SCHEMAS:
                     errors.append(ValidationError(
                         model=model.full_name,
@@ -368,8 +363,6 @@ def validate_models(
     # 8. Deny-list policies: refuse models in forbidden schemas that
     #    reference forbidden columns. Catches PII leaks at compile time.
     if deny_rules:
-        from .deny import violated_rules
-
         for model in models:
             for rule in violated_rules(model, deny_rules):
                 reason = f"  ({rule.reason})" if rule.reason else ""
@@ -390,13 +383,13 @@ def validate_models(
     # opt-in rather than on by default.
     if bind and conn is not None:
         errors.extend(
-            _bind_errors(conn, models, project_dir, schema_drift=schema_drift)
+            bind_errors_of(conn, models, project_dir, schema_drift=schema_drift)
         )
 
     return errors
 
 
-def _bind_errors(
+def bind_errors_of(
     conn: duckdb.DuckDBPyConnection,
     models: list[SQLModel],
     project_dir=None,
@@ -411,8 +404,6 @@ def _bind_errors(
     since its last build. ``schema_drift`` defaults to whatever
     ``validation.schema_drift`` says in project.yml.
     """
-    from .bind import as_validation_message, bind_models
-
     errors: list[ValidationError] = []
     try:
         result = bind_models(conn, models, project_dir=project_dir)
@@ -449,8 +440,6 @@ def _schema_drift_enabled(project_dir) -> bool:
     if project_dir is None:
         return False
     try:
-        from pathlib import Path
-
         from havn.config import load_project
 
         config = load_project(Path(project_dir))
@@ -477,10 +466,6 @@ def _schema_drift_warnings(
     project yet, and a warning that fires on every model is a warning nobody
     reads.
     """
-    from havn.engine.contracts import classify_type_change
-
-    from .columns import load_model_columns
-
     warnings: list[ValidationError] = []
     for model in models:
         bound = schemas.get(model.full_name)
@@ -538,7 +523,6 @@ def _inferred_schema(
     bound = schemas.get(model)
     if bound:
         return bound
-    from .columns import load_model_columns
 
     return [(c["name"], c["type"]) for c in load_model_columns(conn, model)]
 
@@ -557,9 +541,6 @@ def _contract_schema_errors(
     """
     if project_dir is None:
         return []
-    from pathlib import Path
-
-    from havn.engine.contracts import check_contract_schema, discover_contracts
 
     contracts_dir = Path(project_dir) / "contracts"
     if not contracts_dir.exists():

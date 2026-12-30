@@ -10,7 +10,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _resolve_project, app, console
+from havn.cli import app, console, resolve_project
 from havn.cli.through_server import through_server
 from havn.console import lean_table, plain
 
@@ -31,10 +31,10 @@ ProjectOpt = Annotated[Optional[Path], typer.Option("--project", "-p", help="Pro
 
 def _config(project_dir: Optional[Path], name: Optional[str], base: Optional[Path], *, own: bool = False):
     """The project's settings on this branch. ``own``: with the branch's warehouse also where project.yml does not say."""
-    from havn.engine.branches import on_its_own
     from havn.config import UnknownEnvironmentError, load_project
+    from havn.engine.branches import on_its_own
 
-    project = _resolve_project(project_dir)
+    project = resolve_project(project_dir)
     try:
         config = load_project(
             project,
@@ -90,10 +90,8 @@ def status(
     project_dir: ProjectOpt = None,
 ) -> None:
     """Which branch and warehouse are active, what is built locally, what is deferred."""
-    from havn.engine.branches import branch_status, branch_summary, numbers_from, shared_sentence
+    from havn.engine.branches import branch_status, branch_summary, branch_warehouse_path, numbers_from, shared_sentence
     from havn.engine.defer import DeferError
-
-    from havn.engine.branches import branch_warehouse_path
 
     config = _config(project_dir, name, base, own=True)
     if not (config.branches.enabled or name or base or branch_warehouse_path(config) and branch_warehouse_path(config).exists()):
@@ -177,7 +175,7 @@ def status(
 def _choose(project_dir: Path | None, enabled: bool) -> None:
     from havn.engine.branches import choose
 
-    project = _resolve_project(project_dir)
+    project = resolve_project(project_dir)
     try:
         choose(project, enabled)
     except (OSError, ValueError) as e:

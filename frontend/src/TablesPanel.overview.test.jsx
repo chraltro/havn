@@ -25,7 +25,7 @@ describe("TablesPanel overview", () => {
     render(<TablesPanel tables={TABLES} />);
     await act(async () => {});
     expect(screen.getByText("2 tables across 2 schemas")).toBeTruthy();
-    expect(screen.getAllByRole("button").map((b) => b.textContent).slice(1, 3)).toEqual(["orders", "sales"]);
+    expect(screen.getAllByRole("button", { name: /^(orders|sales)$/ }).map((b) => b.textContent)).toEqual(["orders", "sales"]);
     expect(screen.queryByText("run_log")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Show system tables (2)" }));

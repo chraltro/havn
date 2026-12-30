@@ -31,6 +31,10 @@ const GENERAL = {
 
 /** The server's sentences, with a group for each part that varies. $1 is the first. */
 export const SENTENCES: [RegExp, string][] = [
+  [
+    /^This warehouse has accounts, and havn by itself/,
+    "Dette lageret har brukere, og havn alene spør ikke hvem som spør. Åpne det der folk logger inn, eller åpne et prosjekt som bare er ditt.",
+  ],
   [/^The other version was kept$/, "Den andre versjonen ble beholdt."],
   [/^Not in this report$/, "Rapporten har ikke dette lenger. Last siden på nytt."],
   [/^a dashboard holds at most (\d+) answers$/, "Det er plass til $1 svar på et dashbord. Ta bort et først."],

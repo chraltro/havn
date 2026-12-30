@@ -21,21 +21,19 @@ from __future__ import annotations
 import datetime as _dt
 import logging
 import re
+from importlib.util import find_spec
 from pathlib import Path
 
 from havn.engine import exports
-from havn.engine.wizard import jobs
-from havn.engine.wizard.flows import (
-    Answer,
-    Ctx,
-    Flow,
-    Go,
-    State,
-    WizardProblem,
-    new_question,
-    register_flow,
-)
+from havn.engine.orchestration import delete_job, find_job, save_job
+from havn.engine.secrets import list_secrets, mask_output, set_secret
+from havn.engine.wizard import jobs, prompts
+from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, WizardProblem, register_flow
+from havn.engine.wizard.flows.question import planning, schedule, shared
+from havn.engine.wizard.llm import CapReached
+from havn.engine.wizard.sources import who_sees
 from havn.engine.wizard.steps import action, make_step
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.wizard")
 
@@ -61,19 +59,19 @@ def job_name(name: str) -> str:
 
 
 def _tables(ctx: Ctx, text: str) -> list[dict]:
-    columns = new_question._workspace(ctx)
-    known = new_question._sources(ctx, columns)
-    new_question._remember_names(ctx, columns, None)
+    columns = shared.columns_by_relation(ctx)
+    known = shared.sources_behind(ctx, columns)
+    shared.remember_names(ctx, columns, None)
     raw = [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
            for t in sorted(columns)]
-    made = new_question._model_columns(ctx, text)
+    made = planning.model_columns(ctx, text)
     ctx.data["idents"] = sorted(set(ctx.data.get("idents") or []) | {m["table"] for m in made}
                                 | {c for m in made for c in m["columns"]})
     return made + raw
 
 
 def _describe_step(ctx: Ctx) -> dict:
-    if not new_question._workspace(ctx) and not new_question._model_columns(ctx, ""):
+    if not shared.columns_by_relation(ctx) and not planning.model_columns(ctx, ""):
         return make_step(
             "describe", "message", ctx.t("export.describe"), props={"tone": "info", "text": ctx.t("export.nothing")},
             actions=[action("connect", ctx.t("goal.connect"), "primary"),
@@ -103,8 +101,6 @@ def _describe_handle(ctx: Ctx, answer: Answer) -> Go:
 
 def _begin(ctx: Ctx, name: str) -> str:
     """A session about an export that exists: its script is what gets changed."""
-    from havn.textio import read_project_text
-
     path = exports.script_path(ctx.rt.project_dir, name)
     if not path.is_file():
         raise KeyError(name)
@@ -144,15 +140,11 @@ def _writing_step(ctx: Ctx) -> dict:
 
 
 def _stored_secrets(ctx: Ctx) -> list[str]:
-    from havn.engine.secrets import list_secrets
-
     return sorted(s["key"] for s in list_secrets(ctx.rt.project_dir))
 
 
 def _libraries() -> list[str]:
     """What an export may import besides the standard library, on this machine."""
-    from importlib.util import find_spec
-
     return [name for name in ("matplotlib", "reportlab", "openpyxl", "PIL", "pandas", "requests") if find_spec(name)]
 
 
@@ -193,9 +185,6 @@ def _checked(ctx: Ctx, raw: dict) -> str | None:
 
 
 def _writing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.engine.wizard import prompts
-    from havn.engine.wizard.llm import CapReached
-
     back = "change" if ctx.data.get("existing") and not ctx.data.get("shown") else "preview" if ctx.data.get("shown") else "describe"
     text = " ".join(x for x in (ctx.data.get("typed"), *(ctx.data.get("answers") or [])) if x)
     payload: dict = {
@@ -216,7 +205,8 @@ def _writing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         if failed:
             payload.update({"script": ctx.data.get("tried") or ctx.data.get("script") or "", "failed": failed})
         try:
-            raw = new_question._call(ctx, "write_export", prompts.WRITE_EXPORT, payload, prompts.WRITE_EXPORT_SCHEMA, "builder")
+            raw = shared.call_model(ctx, "write_export", prompts.WRITE_EXPORT, payload,
+                                          prompts.WRITE_EXPORT_SCHEMA, "builder")
         except WizardProblem as e:
             ctx.data["notice"] = ctx.t("report.cap" if isinstance(e, CapReached) else "export.no_model")
             return back
@@ -236,7 +226,8 @@ def _writing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
             ctx.data.update({"shown": shown, "change": None, "failed": None})
             return "preview"
         handle.task("try", "failed")
-        failed = {"error": new_question._scrub(ctx, shown["error"]), "output": new_question._scrub(ctx, shown["output"][-1500:])}
+        failed = {"error": shared.scrub_for(ctx, shown["error"]),
+                  "output": shared.scrub_for(ctx, shown["output"][-1500:])}
         logger.info("An export written for the wizard stopped in its preview (attempt %d)", attempt + 1)
     raise WizardProblem(ctx.t("export.would_not_run", error=(failed or {}).get("error") or ""))
 
@@ -329,8 +320,6 @@ def _size(n: int) -> str:
 
 def _part_of(ctx: Ctx) -> str | None:
     """That the file holds only what the one who asks may see, where that is less than all of it."""
-    from havn.engine.wizard import who_sees
-
     named = sorted(set(re.findall(r"(?<![\w.])[a-z_]\w*\.[a-z_]\w*(?![\w.(])", ctx.data["script"].lower())))
     counted = [f["row_count"] for f in ctx.data["shown"]["files"] if "row_count" in f]
     with ctx.rt.read_cursor() as cur:
@@ -374,8 +363,6 @@ def _keys_step(ctx: Ctx) -> dict:
 
 
 def _keys_handle(ctx: Ctx, answer: Answer) -> Go:
-    from havn.engine.secrets import set_secret
-
     if answer.action == "back":
         return Go("preview")
     for name, value in (answer.values.get("fields") or {}).items():
@@ -397,14 +384,13 @@ def _write_file(ctx: Ctx) -> None:
     try:
         with ctx.rt.write_cursor() as cur:
             exports.save_script(cur, ctx.rt.project_dir, ctx.data["name"], ctx.data["script"],
-                                user=new_question._username(ctx), detail=f"wizard session {ctx.session.id}")
+                                user=shared.user_of(ctx), detail=f"wizard session {ctx.session.id}")
     except (OSError, exports.ExportError) as e:
-        raise WizardProblem(ctx.t("export.not_saved", message=new_question._scrub(ctx, e))) from e
+        raise WizardProblem(ctx.t("export.not_saved", message=shared.scrub_for(ctx, e))) from e
 
 
 def _saving_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.runner import run_script
-    from havn.engine.secrets import mask_output
 
     handle.task("save", "running")
     _write_file(ctx)
@@ -423,9 +409,7 @@ def _saving_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 
 def _cron_now(ctx: Ctx) -> str | None:
-    from havn.engine.orchestration import _find_job
-
-    job = _find_job(ctx.rt.project_dir, job_name(ctx.data["name"]))
+    job = find_job(ctx.rt.project_dir, job_name(ctx.data["name"]))
     if job is None:
         return None
     return next(iter(getattr(job, "schedules", None) or ([job.cron] if getattr(job, "cron", None) else [])), None)
@@ -439,21 +423,19 @@ def _schedule_step(ctx: Ctx) -> dict:
         "schedule", "schedule", ctx.t("export.schedule"),
         body=None if ran.get("ok", True) else ctx.t("export.first_failed", error=ran.get("error") or ""),
         props={"options": [{"id": sid, "label": ctx.t(key)} for sid, key, _ in SCHEDULES], "selected": selected,
-               "timezone": new_question.schedule_timezone(ctx.rt.config())},
+               "timezone": schedule.schedule_timezone(ctx.rt.config())},
         actions=[action("save", ctx.t("schedule.save"), "primary")],
     )
 
 
 def put_on_schedule(project_dir: Path, name: str, cron: str | None, config) -> None:
     """A job that runs the export at ``cron``, or none."""
-    from havn.engine.orchestration import delete_job, save_job
-
     if cron is None:
         delete_job(project_dir, job_name(name))
         return
     job = {"name": job_name(name), "targets": [f"export/{name}.py"], "resolve": "none", "schedules": [cron]}
-    if new_question.workspace_timezone(config) is None:
-        job["timezone"] = new_question.DEFAULT_TIMEZONE
+    if schedule.workspace_timezone(config) is None:
+        job["timezone"] = schedule.DEFAULT_TIMEZONE
     save_job(project_dir, job)
 
 
@@ -484,7 +466,7 @@ FLOW = register_flow(Flow(
     total=3,
     permissions=("write", "execute"),
     forbidden_key="needs_editor",
-    identifiers=new_question._identifiers,
+    identifiers=shared.known_identifiers,
     begin=_begin,
     abandon=_abandon,
     states={

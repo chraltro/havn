@@ -11,7 +11,7 @@ import pytest
 
 from havn.engine.dashboards import relations, upstream
 from havn.engine.dashboards.relations import Pick, Relation, Relations, Rows
-from havn.engine.wizard import answers
+from havn.engine.wizard.saved import answers
 from tests.test_dashboard_tiles import answer_file, ok, seen, widget
 from tests.test_simple_api import h, scaffold, serve
 

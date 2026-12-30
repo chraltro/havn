@@ -8,12 +8,21 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.engine import query_store
+from havn.engine.ai import providers
+from havn.engine.ai.ask import AskContext
+from havn.engine.ai.config import AIConfigError, parse_ai_config
+from havn.engine.ai.evaluate import expand_paths, load_cases, run_eval
+from havn.engine.ai.metering import AskMeter, ask_month_tokens
+from havn.engine.ai.service import accept_suggested_metric
+from havn.engine.semantic import load_metrics
+from havn.engine.write_queue import cursor_for
 from havn.server.deps import (
     DbConnReadOnlyOptional,
-    _discover_models_cached,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
+    discover_models_cached,
+    get_config,
+    get_project_dir,
+    get_shared_conn,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server")
@@ -45,9 +54,7 @@ class AskEvalRequest(BaseModel):
 
 
 def _ai_config():
-    from havn.engine.ai.config import AIConfigError, parse_ai_config
-
-    config = _get_config()
+    config = get_config()
     try:
         return parse_ai_config((getattr(config, "_raw", None) or {}).get("ai"))
     except AIConfigError as e:
@@ -56,13 +63,10 @@ def _ai_config():
 
 def _meter(user: dict, cap: int):
     """Records Ask's token use through cursors of the shared connection."""
-    from havn.engine.ai.metering import AskMeter, ask_month_tokens
     from havn.engine.wizard.warehouse import record_call
-    from havn.engine.write_queue import cursor_for
-    from havn.server.deps import _get_shared_conn
 
     def with_cursor(fn):
-        cur = cursor_for(_get_shared_conn())
+        cur = cursor_for(get_shared_conn())
         try:
             return fn(cur)
         finally:
@@ -77,18 +81,14 @@ def _meter(user: dict, cap: int):
 
 
 def _context(request: Request, conn, user: dict):
-    from havn.engine.ai import providers
-    from havn.engine.ai.ask import AskContext
-    from havn.engine.ai.config import AIConfigError
-
     ai = _ai_config()
     try:
         provider = providers.provider_from_config(ai)
     except AIConfigError as e:
         raise HTTPException(400, str(e))
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     try:
-        models = _discover_models_cached(project_dir / "transform")
+        models = discover_models_cached(project_dir / "transform")
     except Exception as e:
         logger.debug("Model discovery failed for ask: %s", e)
         models = []
@@ -98,7 +98,7 @@ def _context(request: Request, conn, user: dict):
         user=user,
         provider=provider,
         ai=ai,
-        project_config=_get_config(),
+        project_config=get_config(),
         models=list(models),
         meter=_meter(user, ai.ask_monthly_token_cap),
     )
@@ -128,15 +128,13 @@ def _examples(metrics: list) -> list[str]:
 @router.get("/api/ask/status")
 def ask_status(request: Request) -> dict:
     """Whether Ask is configured, and with which provider (never the key)."""
-    _require_permission(request, "read")
-    from havn.engine.ai.config import AIConfigError, parse_ai_config
+    require_permission(request, "read")
     from havn.engine.ai.providers import provider_from_config
-    from havn.engine.semantic import load_metrics
 
-    metrics, errors = load_metrics(_get_project_dir())
+    metrics, errors = load_metrics(get_project_dir())
     out: dict = {"metrics": len(metrics), "metric_errors": errors, "examples": _examples(list(metrics.values()))}
     try:
-        ai = parse_ai_config((getattr(_get_config(), "_raw", None) or {}).get("ai"))
+        ai = parse_ai_config((getattr(get_config(), "_raw", None) or {}).get("ai"))
     except AIConfigError as e:
         return {**out, "configured": False, "error": str(e)}
     out.update(ai.public_dict())
@@ -153,7 +151,7 @@ def ask_status(request: Request) -> dict:
 @router.post("/api/ask")
 def ask_endpoint(request: Request, req: AskRequest, conn: DbConnReadOnlyOptional) -> dict:
     """Answer a question from the metric catalog, as the requesting user."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     from havn.engine.ai.ask import ask
 
     ctx = _context(request, conn, user)
@@ -178,7 +176,7 @@ def ask_endpoint(request: Request, req: AskRequest, conn: DbConnReadOnlyOptional
     )
     if req.conversation and not user.get("agent") and answer.get("status") != "error":
         try:
-            query_store.remember_turn(_get_project_dir(), _person(user), req.conversation, req.question, answer)
+            query_store.remember_turn(get_project_dir(), _person(user), req.conversation, req.question, answer)
         except (OSError, TypeError, ValueError):
             logger.warning("The conversation could not be kept", exc_info=True)
     return answer
@@ -191,25 +189,24 @@ def _person(user: dict) -> str:
 @router.get("/api/ask/conversations")
 def list_conversations(request: Request) -> dict:
     """What you asked in the last days, without the numbers. Nobody else's."""
-    person = _person(_require_permission(request, "read"))
-    return {"conversations": query_store.conversations(_get_project_dir(), person), "days": query_store.KEEP_DAYS}
+    person = _person(require_permission(request, "read"))
+    return {"conversations": query_store.conversations(get_project_dir(), person), "days": query_store.KEEP_DAYS}
 
 
 @router.delete("/api/ask/conversations")
 def clear_conversations(request: Request) -> dict:
     """Forget what you asked."""
-    query_store.forget_conversations(_get_project_dir(), _person(_require_permission(request, "read")))
+    query_store.forget_conversations(get_project_dir(), _person(require_permission(request, "read")))
     return {"status": "cleared"}
 
 
 @router.post("/api/ask/accept-metric")
 def accept_metric(request: Request, req: AcceptMetricRequest) -> dict:
     """Save a suggested metric definition into metrics/."""
-    _require_permission(request, "write")
-    from havn.engine.ai.service import accept_suggested_metric
+    require_permission(request, "write")
 
     try:
-        path = accept_suggested_metric(_get_project_dir(), req.definition, req.path)
+        path = accept_suggested_metric(get_project_dir(), req.definition, req.path)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"path": path}
@@ -218,10 +215,9 @@ def accept_metric(request: Request, req: AcceptMetricRequest) -> dict:
 @router.post("/api/ask/eval")
 def ask_eval(request: Request, req: AskEvalRequest, conn: DbConnReadOnlyOptional) -> dict:
     """Run question -> spec eval cases from the project (planning only)."""
-    user = _require_permission(request, "read")
-    from havn.engine.ai.evaluate import expand_paths, load_cases, run_eval
+    user = require_permission(request, "read")
 
-    project_dir = _get_project_dir().resolve()
+    project_dir = get_project_dir().resolve()
     files = []
     for f in expand_paths(req.paths, project_dir):
         try:

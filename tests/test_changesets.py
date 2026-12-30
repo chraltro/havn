@@ -434,10 +434,11 @@ class TestAPI:
 
 
 def test_diff_samples_are_masked_for_role(project):
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
 
     rw = duckdb.connect(str(project / "warehouse.duckdb"))
-    ensure_masking_table(rw)
+    ensure_meta_table(rw)
     create_policy(rw, schema_name="bronze", table_name="orders", column_name="region",
                   method="redact", exempted_roles=["admin"])
     rw.close()
@@ -455,10 +456,11 @@ def test_diff_samples_are_masked_for_role(project):
 
 
 def test_diff_samples_are_left_out_when_the_change_reads_a_masked_table(project):
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
 
     rw = duckdb.connect(str(project / "warehouse.duckdb"))
-    ensure_masking_table(rw)
+    ensure_meta_table(rw)
     create_policy(rw, schema_name="landing", table_name="orders", column_name="region",
                   method="redact", exempted_roles=["admin"])
     rw.close()

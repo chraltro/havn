@@ -18,19 +18,15 @@ from typing import Any
 import duckdb
 
 from havn.clock import stamp
+from havn.engine.database import ensure_meta_table, meta_column_exists
+from havn.engine.people import ROLE_PERMISSIONS
+from havn.engine.run_origin import who
 from havn.masking_methods import MASKING_METHOD_NAMES
-
 
 # ---------------------------------------------------------------------------
 # Table bootstrap
 # ---------------------------------------------------------------------------
 
-
-def ensure_masking_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 # ---------------------------------------------------------------------------
 # Masking functions
@@ -318,8 +314,6 @@ def is_exempt(policy: dict, role: str, username: str | None = None) -> bool:
 
 def split_exempt(names: str) -> tuple[list[str], list[str]]:
     """``admin,ida`` as (roles, people), and ``nobody`` as two empty lists."""
-    from havn.engine.auth import ROLE_PERMISSIONS
-
     given = [n.strip() for n in names.split(",") if n.strip() and n.strip().lower() != "nobody"]
     return [n for n in given if n in ROLE_PERMISSIONS], [n for n in given if n not in ROLE_PERMISSIONS]
 
@@ -334,11 +328,10 @@ def load_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     the masking table does not exist yet.
     """
     try:
-        ensure_masking_table(conn)
+        ensure_meta_table(conn)
     except duckdb.Error:
         # Read-only connection can't create the table; try to read it
         pass
-    from havn.engine.database import meta_column_exists
 
     # A read-only connection may be on a warehouse from before migration 6.
     origin = "origin" if meta_column_exists(conn, "masking_policies", "origin") else "NULL"
@@ -502,12 +495,10 @@ def create_policy(
     origin: str | None = None,
 ) -> dict:
     """Insert a new masking policy, made by the person this is done for, and return it. ``origin`` is for :data:`SIMPLE_VIEW`."""
-    from havn.engine.run_origin import who
-
     if method not in _MASKING_FNS:
         raise ValueError(f"Unknown masking method: {method!r}. Must be one of {list(MASKING_METHOD_NAMES)}")
 
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     exempted = exempted_roles if exempted_roles is not None else ["admin"]
     config_json = json.dumps(method_config) if method_config else None
     exempted_json = json.dumps(exempted)
@@ -551,7 +542,7 @@ def list_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
 
 def get_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> dict | None:
     """Return a single policy by ID, or None."""
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     row = conn.execute(
         "SELECT id, schema_name, table_name, column_name, method, method_config, "
         "condition_column, condition_value, exempted_roles, created_at, origin, exempted_users, created_by "
@@ -615,7 +606,7 @@ def update_policy(conn: duckdb.DuckDBPyConnection, policy_id: str, **updates) ->
 
 def delete_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> bool:
     """Delete a policy by ID. Returns True if deleted."""
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     before = conn.execute("SELECT COUNT(*) FROM _havn.masking_policies WHERE id = ?", [policy_id]).fetchone()[0]
     if not before:
         return False

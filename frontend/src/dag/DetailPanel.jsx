@@ -1,3 +1,4 @@
+import { size } from "../units";
 import { useState, useEffect, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
@@ -78,9 +79,7 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
           <div style={ds.statRow}>
             <span style={ds.statLabel}>Size</span>
             <span style={ds.statValue}>
-              {snapshot.size_bytes < 1048576
-                ? `${(snapshot.size_bytes / 1024).toFixed(1)} KB`
-                : `${(snapshot.size_bytes / 1048576).toFixed(1)} MB`}
+              {size(snapshot.size_bytes)}
             </span>
           </div>
           <div style={ds.statRow}>

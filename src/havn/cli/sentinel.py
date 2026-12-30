@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import said
 
@@ -42,8 +42,8 @@ def sentinel(
         run_sentinel_check,
     )
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     if not config.sentinel.enabled:
         console.print("[yellow]Schema Sentinel is disabled in project.yml[/yellow]")
@@ -51,7 +51,7 @@ def sentinel(
         return
 
     if action == "check":
-        if not _warehouse_exists(config, project_dir):
+        if not warehouse_exists(config, project_dir):
             console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
             return
 

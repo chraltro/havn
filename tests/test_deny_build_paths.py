@@ -199,7 +199,7 @@ def deploy(project):
 
 
 def pull_request(project):
-    from havn.engine.pr import build_pr, create_pr
+    from havn.together.pr import build_pr, create_pr
 
     def body(conn):
         pr = create_pr(project, "T", "", "main", "feature", "ada")
@@ -261,8 +261,9 @@ def live(project):
 
 
 def _client(project):
-    import havn.server.app as server_app
     from fastapi.testclient import TestClient
+
+    import havn.server.app as server_app
 
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = False
@@ -288,7 +289,7 @@ def _started(project, url: str) -> Path:
 
     assert _client(project).post(url, json={}).json()["status"] == "started"
     deadline = time.monotonic() + 60
-    while pipeline._pipeline_state["running"]:
+    while pipeline.pipeline_state["running"]:
         assert time.monotonic() < deadline
         time.sleep(0.05)
     return _served(project)

@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from havn.engine import file_history
+from havn.together import sign_in
 
 MODEL = "transform/gold/margin.sql"
 
@@ -28,25 +29,25 @@ def people(tmp_path):
 
     def forget():
         deps.reset_shared_conn()
-        deps._clear_config_cache()
-        deps.invalidate_token_cache()
+        deps.clear_config_cache()
+        sign_in.invalidate_token_cache()
 
     forget()
     old = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, True
     anon = TestClient(server_app.app)
 
-    def sign_in(name):
+    def client_of(name):
         c = TestClient(server_app.app)
         c.headers["Authorization"] = "Bearer " + anon.post(
             "/api/auth/login", json={"username": name, "password": name + "pass123"}).json()["token"]
         return c
 
     anon.post("/api/auth/setup", json={"username": "admin", "password": "adminpass123"})
-    admin = sign_in("admin")
+    admin = client_of("admin")
     for name, role in (("jonas", "editor"), ("ida", "viewer")):
         admin.post("/api/users", json={"username": name, "password": name + "pass123", "role": role})
-    yield {"admin": admin, "jonas": sign_in("jonas"), "ida": sign_in("ida"), "root": tmp_path}
+    yield {"admin": admin, "jonas": client_of("jonas"), "ida": client_of("ida"), "root": tmp_path}
     forget()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old
 

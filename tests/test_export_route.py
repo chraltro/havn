@@ -56,7 +56,7 @@ def test_export_duckdb_requires_execute_permission(tmp_path, monkeypatch):
     """A read-only viewer cannot download the raw (unmasked) warehouse file."""
     import havn.server.app as server_app
     from havn.engine.resource_manager import reset_resource_manager
-    from havn.server.deps import _get_shared_conn, reset_shared_conn
+    from havn.server.deps import get_shared_conn, reset_shared_conn
 
     monkeypatch.setattr(server_app, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
@@ -66,10 +66,10 @@ def test_export_duckdb_requires_execute_permission(tmp_path, monkeypatch):
     reset_shared_conn()
     reset_resource_manager()
 
-    from havn.engine.auth import authenticate, create_user
     from havn.engine.write_queue import cursor_for
+    from havn.together.auth import authenticate, create_user
 
-    cur = cursor_for(_get_shared_conn())
+    cur = cursor_for(get_shared_conn())
     try:
         create_user(cur, "viewer_user", "pw", role="viewer")
         token = authenticate(cur, "viewer_user", "pw")

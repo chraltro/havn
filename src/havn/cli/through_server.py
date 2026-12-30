@@ -102,11 +102,11 @@ def _served(params: dict) -> Path | None:
 
     if server_client.address(project_dir) is None:
         return None
-    from havn.cli import _load_config
-    from havn.cli.query import _is_held
+    from havn.cli import load_config
+    from havn.cli.query import is_held
 
-    config = _load_config(project_dir, params.get("env"))
-    if _is_held(config, project_dir):
+    config = load_config(project_dir, params.get("env"))
+    if is_held(config, project_dir):
         return project_dir
     if config.branch.active:
         # The branch's own warehouse is free, and it reads the rest from one that may not be.
@@ -128,12 +128,12 @@ def _send(project_dir: Path, name: str, params: dict) -> None:
     from rich.markup import escape
 
     from havn.cli import console
-    from havn.cli.query import _err_console
+    from havn.cli.query import err_console
     from havn.console import printed_whole
     from havn.engine import server_client, server_key
 
     def fail(message: str) -> typer.Exit:
-        _err_console().print(f"[red]{escape(message)}[/red]", soft_wrap=True)
+        err_console().print(f"[red]{escape(message)}[/red]", soft_wrap=True)
         return typer.Exit(_SEND_FAILED)
 
     key = server_key.read(project_dir)
@@ -176,7 +176,7 @@ def _send(project_dir: Path, name: str, params: dict) -> None:
             raise fail("The running server is an older version of havn. Restart it and try again.") from None
         raise fail(server_client.error_message(e.read().decode("utf-8", "replace"), e.code)) from None
     except KeyboardInterrupt:
-        _err_console().print("[yellow]Stopped watching. The server finishes the command.[/yellow]")
+        err_console().print("[yellow]Stopped watching. The server finishes the command.[/yellow]")
         raise typer.Exit(130) from None
     except OSError as e:
         raise fail(f"The server did not answer: {e}") from None

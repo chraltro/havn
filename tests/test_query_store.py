@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from havn.engine import query_store, secrets
 from havn.engine.database import ensure_meta_table
+from havn.together import sign_in
 
 
 @pytest.fixture
@@ -25,24 +26,24 @@ def people(tmp_path):
 
     def forget():
         deps.reset_shared_conn()
-        deps._clear_config_cache()
-        deps.invalidate_token_cache()
+        deps.clear_config_cache()
+        sign_in.invalidate_token_cache()
 
     forget()
     old = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, True
     anon = TestClient(server_app.app)
 
-    def sign_in(name):
+    def client_of(name):
         c = TestClient(server_app.app)
         c.headers["Authorization"] = "Bearer " + anon.post(
             "/api/auth/login", json={"username": name, "password": name + "pass123"}).json()["token"]
         return c
 
     anon.post("/api/auth/setup", json={"username": "admin", "password": "adminpass123"})
-    admin = sign_in("admin")
+    admin = client_of("admin")
     admin.post("/api/users", json={"username": "ida", "password": "idapass123", "role": "viewer"})
-    yield {"admin": admin, "ida": sign_in("ida"), "sign_in": sign_in, "root": tmp_path}
+    yield {"admin": admin, "ida": client_of("ida"), "sign_in": client_of, "root": tmp_path}
     forget()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old
 

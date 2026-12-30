@@ -470,8 +470,8 @@ def test_review_dirty_tree_blocks(client, project):
 
 
 def test_review_build_current_then_stale(client, project):
-    from havn.engine.pr import build_pr
     from havn.server.deps import reset_shared_conn
+    from havn.together.pr import build_pr
 
     pr = _create_pr(client)
     reset_shared_conn()
@@ -507,7 +507,7 @@ def test_review_unknown_pr_is_404(client):
 
 def test_build_records_metric_delta(tmp_path):
     """A PR build compares each affected metric on main and on the branch."""
-    from havn.engine.pr import build_pr, create_pr, get_latest_build
+    from havn.together.pr import build_pr, create_pr, get_latest_build
 
     p = tmp_path
     _git(p, "init", "-b", "main")
@@ -615,7 +615,7 @@ def test_a_merged_change_still_lists_the_files_it_changed(client, project):
     client.post(f"/api/prs/{pr['id']}/approve", json={"reviewer": "ingrid"})
     assert client.post(f"/api/prs/{pr['id']}/merge", json={"user": "ingrid"}).status_code == 200
 
-    from havn.engine.pr import get_pr, pr_changed_files
+    from havn.together.pr import get_pr, pr_changed_files
 
     merged = get_pr(project, pr["id"])
     assert merged.status == "merged" and merged.merge_commit

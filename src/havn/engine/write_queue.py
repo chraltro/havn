@@ -209,7 +209,7 @@ def cursor_for(conn: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
                     _conn_default_catalog[conn] = cat
                 except TypeError:
                     pass
-        except Exception:
+        except duckdb.Error:
             pass
     if cat:
         cur.execute(f"USE {cat}")

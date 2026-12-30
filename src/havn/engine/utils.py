@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+import sys
 import unicodedata
 from typing import Any, Iterable
 
-_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 _PLAIN_LETTERS = str.maketrans({"æ": "ae", "ø": "o", "å": "a", "ß": "ss", "đ": "d", "ł": "l"})
@@ -32,9 +34,13 @@ def validate_identifier(value: str, label: str = "identifier") -> str:
     This is the single validation point for SQL identifiers used across the
     engine (transform model discovery, notebook cells, API endpoints).
     """
-    if not _IDENTIFIER_RE.fullmatch(value):
+    if not IDENTIFIER_RE.fullmatch(value):
         raise ValueError(f"Invalid {label}: {value!r} (must match [A-Za-z_][A-Za-z0-9_]*)")
     return value
+
+
+class NotThere(ValueError):
+    """Asked for by a name nothing can have. The message is what the server answers with."""
 
 
 def quote_identifier(name: str) -> str:
@@ -74,6 +80,14 @@ def serialize_value(value: Any) -> Any:
     return str(value)
 
 
+def engine_errors() -> tuple[type[Exception], ...]:
+    """What a statement raises when it fails, also where the script's ``db`` is not DuckDB itself."""
+    if duckdb := sys.modules.get("duckdb"):
+        return (duckdb.Error,)
+    # The process of a governed script, which python_child.py is the main module of
+    return (getattr(sys.modules.get("__main__"), "GovernedError", RuntimeError),)
+
+
 def in_transaction(conn) -> bool:
     """Whether ``conn`` is inside an explicit ``BEGIN ... COMMIT`` right now.
 
@@ -86,7 +100,7 @@ def in_transaction(conn) -> bool:
     try:
         first = conn.execute("SELECT txid_current()").fetchone()[0]
         second = conn.execute("SELECT txid_current()").fetchone()[0]
-    except Exception:
+    except engine_errors():
         return False
     return first == second
 

@@ -30,6 +30,7 @@ from havn.engine.ai.providers import (
 )
 from havn.engine.ai.spec import QuerySpec, SpecError, compile_spec, validate_spec
 from havn.engine.semantic import SemanticError, compile_metric, get_metric, load_metrics
+from havn.together import sign_in
 
 METRICS_YML = """metrics:
   - name: revenue
@@ -397,10 +398,11 @@ class TestAsk:
         assert "read-only" in out["exploratory"]["error"]
 
     def test_masking_applies_through_governed_path(self, project):
-        from havn.engine.masking import create_policy, ensure_masking_table
+        from havn.engine.database import ensure_meta_table
+        from havn.engine.masking import create_policy
 
         rw = duckdb.connect(str(project / "warehouse.duckdb"))
-        ensure_masking_table(rw)
+        ensure_meta_table(rw)
         create_policy(rw, schema_name="gold", table_name="orders", column_name="region",
                       method="redact", exempted_roles=["admin"])
         rw.close()
@@ -735,8 +737,8 @@ class TestAPI:
         import havn.server.deps as deps
 
         deps.reset_shared_conn()
-        deps._clear_config_cache()
-        deps.invalidate_token_cache()
+        deps.clear_config_cache()
+        sign_in.invalidate_token_cache()
         server_app.PROJECT_DIR = project
         server_app.AUTH_ENABLED = True
         try:

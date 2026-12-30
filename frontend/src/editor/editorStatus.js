@@ -4,7 +4,7 @@
  * editor (and its Monaco wiring) into the first download.
  */
 
-/** Legacy SQL-comment directive forms, kept in step with the backend's _META_PREFIXES. */
+/** Legacy SQL-comment directive forms, kept in step with the backend's META_PREFIXES. */
 const LEGACY_DIRECTIVE_PREFIXES = [
   "-- config:", "-- depends_on:", "-- description:", "-- col:", "-- assert:",
 ];

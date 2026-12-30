@@ -142,14 +142,14 @@ def test_it_publishes_the_same(client, mode):
 def test_the_report_reads_the_same(client, monkeypatch):
     from havn.engine import report_render, reports
     from havn.engine.governed_query import QueryIdentity
-    from havn.server.deps import _get_config, _get_shared_conn
+    from havn.server.deps import get_config, get_shared_conn
 
     # The words were saved from a report whose charts are tables, as they are where matplotlib is not installed.
     monkeypatch.setattr(report_render, "charts_available", lambda *a: False)
     ok(client.get("/api/dashboards"))
-    conn = _get_shared_conn().cursor()
+    conn = get_shared_conn().cursor()
     report = {"id": "r", "name": "Weekly", "dashboard_id": DASHBOARD, "filters": {}, "parameters": {}, "formats": ["csv"]}
-    data = reports.collect_report_data(conn, report, QueryIdentity("local", "admin", "report"), _get_config())
+    data = reports.collect_report_data(conn, report, QueryIdentity("local", "admin", "report"), get_config())
     data["generated_at"], data["freshness"] = "2025-12-31T08:00:00", {"as_of": None}
     out = reports.render_report(conn, report, data, None)
     # A filter on the page has nothing to say on paper, and was a heading with nothing under it.

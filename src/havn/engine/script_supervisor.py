@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import io
 import logging
 import sys
@@ -10,8 +11,7 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager
 
-from havn.engine.script_waits import ScriptStop as _ScriptStop
-from havn.engine.script_waits import Waits, watched
+from havn.engine.script_waits import ScriptStop, Waits, watched
 
 logger = logging.getLogger("havn.runner")
 
@@ -60,8 +60,6 @@ def _raise_in_thread(thread: threading.Thread, exc_type: type[BaseException]) ->
     ``conn.interrupt()``, and sleeps, programs and connections by
     engine/script_waits.py. Returns True once the exception is pending.
     """
-    import ctypes
-
     ident = thread.ident
     if ident is None or _is_importing(ident):
         return False
@@ -111,7 +109,7 @@ def _stop_threads(conn, thread: threading.Thread, extra: list[threading.Thread],
         except Exception:
             logger.debug("Script %s: conn.interrupt() failed", name, exc_info=True)
         if not raised and thread.is_alive():
-            raised = _raise_in_thread(thread, _ScriptStop)
+            raised = _raise_in_thread(thread, ScriptStop)
             if raised:
                 waits.end()
         alive[0].join(timeout=min(0.25, max(0.0, deadline - time.perf_counter())))
@@ -156,7 +154,7 @@ _router_lock = threading.Lock()
 
 
 @contextmanager
-def _capture_thread_output(stdout_buf: io.StringIO, stderr_buf: io.StringIO):
+def capture_thread_output(stdout_buf: io.StringIO, stderr_buf: io.StringIO):
     """Route the calling thread's stdout/stderr into the given buffers."""
     ident = threading.get_ident()
     attached: list[tuple[str, _StreamRouter]] = []
@@ -218,7 +216,7 @@ class _BusyProbe:
         return self._busy
 
 
-def _run_supervised(
+def run_supervised(
     conn,
     name: str,
     target: Callable[[], object],
@@ -277,7 +275,7 @@ def _run_supervised(
             # sys.exit() / sys.exit(0) in a script is a clean finish.
             if e.code not in (None, 0):
                 box["error"] = e
-        except BaseException as e:  # includes the _ScriptStop we inject
+        except BaseException as e:  # includes the ScriptStop we inject
             box["error"] = e
 
     probe = _BusyProbe()
@@ -367,7 +365,7 @@ def _run_supervised(
     }
 
 
-def _timeout_message(sup: dict, timeout: float, notebook: bool = False) -> str:
+def timeout_message(sup: dict, timeout: float, notebook: bool = False) -> str:
     total = int(sup["elapsed"])
     if sup["reason"] == "idle":
         where = (

@@ -12,6 +12,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from havn.engine.ai.spec import spec_of
+from havn.engine.dashboards.widget import config_of
+from havn.engine.wizard.plans import parts
+from havn.engine.wizard.saved.answers import RESULT_ROW_CAP
+
 #: Lengths of time a tile can show its numbers in, shortest first.
 STEPS = ("day", "week", "month", "quarter", "year")
 
@@ -79,7 +84,7 @@ def form_of(widget: dict, *, timed: bool) -> str | None:
         if chart in _LINES:
             if not timed:
                 return "bars"
-            return "lines" if (widget.get("config") or {}).get("split") else "line"
+            return "lines" if config_of(widget).get("split") else "line"
         if chart in _COLUMNS:
             return "column" if timed else "bars"
         return "bars" if chart in _BARS else _SAME.get(str(chart), "table")
@@ -124,7 +129,7 @@ def _names(value: Any) -> list[str]:
 
 def metrics_of(shape: dict) -> list[str]:
     """The answer's metrics, the ones its chart is of first."""
-    named = [str(m) for m in (shape.get("spec") or {}).get("metrics") or []]
+    named = spec_of(shape).metrics
     first = [m for m in _names(_chart(shape).get("y")) if m in named]
     return [*dict.fromkeys(first), *(m for m in named if m not in first)]
 
@@ -132,8 +137,8 @@ def metrics_of(shape: dict) -> list[str]:
 def axes_of(shape: dict) -> tuple[str | None, str | None]:
     """``(along, split)``: what stands along the axis of the answer's chart and what makes its series,
     each the length of time or a dimension. The chart's own words decide where they fit the answer."""
-    spec, chart = shape.get("spec") or {}, _chart(shape)
-    dims, grain = [str(d) for d in spec.get("dimensions") or []], spec.get("grain")
+    spec, chart = spec_of(shape), _chart(shape)
+    dims, grain = spec.dimensions, spec.grain
     x, series = chart.get("x"), chart.get("series")
     if grain and not (x in dims and series == grain):
         return grain, series if series in dims else next((d for d in dims if d != x), dims[0] if dims else None)
@@ -145,7 +150,7 @@ def axes_of(shape: dict) -> tuple[str | None, str | None]:
 
 def names_of(shape: dict) -> str | None:
     """The dimension of a chart with one bar or slice per name."""
-    dims = [str(d) for d in (shape.get("spec") or {}).get("dimensions") or []]
+    dims = spec_of(shape).dimensions
     chart = _chart(shape)
     return next((chart[k] for k in ("x", "series") if chart.get(k) in dims), dims[0] if dims else None)
 
@@ -156,10 +161,8 @@ def adds_up(shape: dict, metrics: dict | None = None, name: str | None = None) -
     A share, an average or a count of different things is not. ``metrics`` are
     the definitions; without them only a number in percent is known to be none.
     """
-    from havn.engine.wizard import parts
-
     name = name or next(iter(metrics_of(shape)), "")
-    if name == next(iter((shape.get("spec") or {}).get("metrics") or []), None):
+    if name == next(iter(spec_of(shape).metrics), None):
         unit = shape.get("unit")
         if any("%" in str(u) for u in (unit.values() if isinstance(unit, dict) else [unit])):
             return False
@@ -169,15 +172,15 @@ def adds_up(shape: dict, metrics: dict | None = None, name: str | None = None) -
 
 def forms_for(shape: dict, metrics: dict | None = None) -> list[str]:
     """The forms an answer can take, from its ``spec``; with the metrics' definitions, only those that are true of them."""
-    spec = shape.get("spec") or {}
-    dims, several = spec.get("dimensions") or [], len(spec.get("metrics") or []) > 1
+    spec = spec_of(shape)
+    dims, several = spec.dimensions, len(spec.metrics) > 1
     forms = ["figure"]
-    if spec.get("grain"):
+    if spec.grain:
         forms += ["column", "line"]
         if several and not dims:
             forms += ["combo", "stacked"]
-    if dims and (spec.get("grain") or len(dims) > 1):
-        forms += SPLITS if spec.get("grain") else SPLITS[:3]
+    if dims and (spec.grain or len(dims) > 1):
+        forms += SPLITS if spec.grain else SPLITS[:3]
     if dims:
         forms += ["bars", "pie"]
     if any(f in SUMS for f in forms) and not all(
@@ -188,8 +191,8 @@ def forms_for(shape: dict, metrics: dict | None = None) -> list[str]:
 
 def default_form(shape: dict, metrics: dict | None = None) -> str:
     """The form that shows the question: what the answer's own chart is, as far as its numbers can be drawn that way."""
-    spec, chart = shape.get("spec") or {}, _chart(shape)
-    dims, grain, kind = spec.get("dimensions") or [], spec.get("grain"), str(chart.get("type") or "")
+    spec, chart = spec_of(shape), _chart(shape)
+    dims, grain, kind = spec.dimensions, spec.grain, str(chart.get("type") or "")
     can = forms_for(shape, metrics)
     if kind in ("table", "pie", "combo") and kind in can:
         return kind
@@ -206,8 +209,8 @@ def default_form(shape: dict, metrics: dict | None = None) -> str:
 
 def chart_as(shape: dict, form: str) -> dict:
     """The answer's own chart as ``form``: what :func:`default_form` reads back as that form."""
-    spec = shape.get("spec") or {}
-    dims, grain = spec.get("dimensions") or [], spec.get("grain")
+    spec = spec_of(shape)
+    dims, grain = spec.dimensions, spec.grain
     kept = {k: v for k, v in _chart(shape).items() if k not in ("type", "x", "series")}
     if form in ("table", "combo", "pie"):
         return {**kept, "type": form, **({"x": dims[0]} if form == "pie" and dims else {})}
@@ -251,21 +254,19 @@ def why_not(shape: dict, form: str, metrics: dict | None = None) -> str | None:
     """Why an answer cannot be drawn as ``form``, as the last part of a text's id; None when it can."""
     if form in forms_for(shape, metrics):
         return None
-    spec = shape.get("spec") or {}
+    spec = spec_of(shape)
     if form in SUMS and not adds_up(shape, metrics):
         return "share"
-    if form == "combo" or (form == "stacked" and not spec.get("dimensions")):
-        return "time" if not spec.get("grain") else "one"
+    if form == "combo" or (form == "stacked" and not spec.dimensions):
+        return "time" if not spec.grain else "one"
     return "whole"
 
 
 def asked_rows(shape: dict) -> int | None:
     """How many rows the question named ("the 20 largest"), from both ends together; None when it named no number."""
-    from havn.engine.wizard.answers import RESULT_ROW_CAP
-
-    spec, top, last = shape.get("spec") or {}, _chart(shape).get("top"), _asked_last(shape)
-    if not top and not last and not spec.get("grain") and spec.get("dimensions"):
-        top = spec.get("limit") if (spec.get("limit") or RESULT_ROW_CAP) < RESULT_ROW_CAP else None
+    spec, top, last = spec_of(shape), _chart(shape).get("top"), _asked_last(shape)
+    if not top and not last and not spec.grain and spec.dimensions:
+        top = spec.limit if (spec.limit or RESULT_ROW_CAP) < RESULT_ROW_CAP else None
     top = _count(top)
     return min((top or last) + last, MAX_ROWS) if last else top
 
@@ -316,15 +317,15 @@ ORDERED = ("bars", "pie", "table")
 
 def orders_for(shape: dict, form: str | None) -> list[str]:
     """The orders a tile shown as ``form`` can have its names in; none where there are no names, or time decides."""
-    spec = shape.get("spec") or {}
-    if form not in ORDERED or not spec.get("dimensions") or (form == "table" and spec.get("grain")):
+    spec = spec_of(shape)
+    if form not in ORDERED or not spec.dimensions or (form == "table" and spec.grain):
         return []
     return list(ORDERS)
 
 
 def order_of(widget: dict) -> str | None:
     """The order someone chose for a widget's names; None leaves it to the answer."""
-    chosen = (widget.get("config") or {}).get("order")
+    chosen = config_of(widget).get("order")
     return chosen if chosen in ORDERS else None
 
 
@@ -350,7 +351,7 @@ RESTS = ("together", "out")
 
 def rest_of(widget: dict) -> str | None:
     """What someone chose for the names that are not shown; None leaves it to the chart."""
-    chosen = (widget.get("config") or {}).get("rest")
+    chosen = config_of(widget).get("rest")
     return chosen if chosen in RESTS else None
 
 
@@ -362,12 +363,12 @@ def with_rest(config: dict, rest: Any) -> dict:
 
 def along_of(widget: dict) -> int | None:
     """How many names someone chose to have along the axis of a chart that also splits them."""
-    return _count((widget.get("config") or {}).get("along"))
+    return _count(config_of(widget).get("along"))
 
 
 def chosen_rows(widget: dict) -> int | None:
     """How many rows, bars, slices or series someone chose, whatever the question named."""
-    return _count((widget.get("config") or {}).get("rows"))
+    return _count(config_of(widget).get("rows"))
 
 
 def rows_of(widget: dict, shape: dict) -> int | None:
@@ -387,7 +388,7 @@ def height_of(widget: dict, form: str | None) -> str | None:
     """The height somebody chose for a tile: "" for the usual one, and None for a form that has its own."""
     if form is None or form in _NO_HEIGHT:
         return None
-    chosen = (widget.get("config") or {}).get("height")
+    chosen = config_of(widget).get("height")
     return chosen if chosen in HEIGHTS else ""
 
 
@@ -402,7 +403,7 @@ def steps_for(shape: dict) -> list[str]:
 
     A shorter one is not there: rows per month hold nothing about a week.
     """
-    grain = (shape.get("spec") or {}).get("grain")
+    grain = spec_of(shape).grain
     return list(STEPS[STEPS.index(grain):]) if grain in STEPS else []
 
 

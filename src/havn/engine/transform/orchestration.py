@@ -5,50 +5,55 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from dataclasses import dataclass, field
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 import duckdb
-from havn.console import HavnConsole
 from rich.markup import escape
 
+from havn.console import HavnConsole
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.defer import defer_session
 from havn.engine.holds import held
 from havn.engine.other_dialects import with_hint
-from havn.engine.unbuilt import not_built_yet
 from havn.engine.pipeline_alerts import send_assertion_alert
 from havn.engine.run_origin import stop_asked
+from havn.engine.selectors import select_models
+from havn.engine.unbuilt import not_built_yet
+from havn.engine.unit_tests import failing_before_build
 
 from .bind import with_file_line
 from .config_checks import ConfigValueError, check_config_values
+from .deny import violated_rules
 from .discovery import (
-    _compute_upstream_hash,
-    _clear_block,
-    _invalidate_state,
-    _needs_build,
     blocked_models,
-    _update_state,
     build_dag,
     build_dag_tiers,
+    clear_block,
+    compute_upstream_hash,
     discover_all_models,
     discover_models,
+    invalidate_state,
+    needs_build,
+    update_state,
 )
 from .execution import (
     STOPPED,
-    _checked,
-    _execute_single_model,
-    _log_build,
-    _profiled,
-    _record_ephemeral,
-    _stopped,
+    checked_result,
     execute_model,
+    execute_single_model,
+    log_build,
+    profiled,
+    raise_if_stopped,
+    record_ephemeral,
 )
 from .microbatch import BatchRange
-from .snapshot_model import snapshot_settings_for
 from .models import ModelResult, SQLModel
-from .quality import _save_assertions
+from .quality import check_source_freshness, save_assertions, save_source_freshness
+from .snapshot_model import snapshot_settings_for
 
 console = HavnConsole()
 logger = logging.getLogger("havn.transform")
@@ -58,7 +63,7 @@ logger = logging.getLogger("havn.transform")
 # starting, finishing and garbage-collecting a Rewind run (GC must not delete
 # what a capture is writing). Rewind's metadata connection itself is reached
 # through per-call cursors (``snapshots._ensure_meta_db``).
-_SNAPSHOT_CAPTURE_LOCK = threading.Lock()
+SNAPSHOT_CAPTURE_LOCK = threading.Lock()
 
 
 def run_transform(
@@ -145,8 +150,6 @@ def run_transform(
     # against the full map are visible here too.
     models = all_models
     if (targets and targets != ["all"]) or exclude:
-        from havn.engine.selectors import select_models
-
         selection = select_models(
             targets,
             all_models,
@@ -216,23 +219,20 @@ def _defer_context(
     rewriter: the deferred run's redirects, or None.
     """
     if defer is None:
-        from contextlib import nullcontext
-
         return nullcontext(None)
-    from havn.engine.defer import defer_session
 
     defer.local_models = {m.full_name for m in models}
     return defer_session(conn, defer, on_message=lambda msg: console.print(f"  [dim]{msg}[/dim]"))
 
 
-def _hash_full_dag(
+def hash_full_dag(
     models: list[SQLModel],
     all_models: list[SQLModel] | None,
 ) -> tuple[list[SQLModel], dict[str, SQLModel]]:
     """Set ``upstream_hash`` across the whole project, return what to execute.
 
     Change detection has to see the full DAG. Targeted runs used to filter the
-    model list before the DAG was built, so ``_compute_upstream_hash`` found
+    model list before the DAG was built, so ``compute_upstream_hash`` found
     none of a model's upstreams in the map and stored ``sha256("")`` as its
     upstream hash. A later full run then read a different hash for the same
     unchanged model and rebuilt it.
@@ -247,14 +247,14 @@ def _hash_full_dag(
     full_ordered = build_dag(full)
     full_map = {m.full_name: m for m in full_ordered}
     for model in full_ordered:
-        model.upstream_hash = _compute_upstream_hash(model, full_map)
+        model.upstream_hash = compute_upstream_hash(model, full_map)
 
     selected = {m.full_name for m in models}
     ordered = [m for m in full_ordered if m.full_name in selected]
     return ordered, full_map
 
 
-def _evaluate_deny_rules(
+def evaluate_deny_rules(
     models: list[SQLModel],
     project_dir: Path | None,
 ) -> dict[str, str]:
@@ -277,8 +277,6 @@ def _evaluate_deny_rules(
     deny_rules = list(cfg.policies.deny) if cfg.policies and cfg.policies.deny else []
     if not deny_rules:
         return {}
-
-    from .deny import violated_rules
 
     out: dict[str, str] = {}
     for model in models:
@@ -306,7 +304,7 @@ def refused_models(
     """
     out = {
         name: ("policy_denied", f"policy_denied: {reason}")
-        for name, reason in _evaluate_deny_rules(models, project_dir).items()
+        for name, reason in evaluate_deny_rules(models, project_dir).items()
     }
     if project_dir is None:
         return out
@@ -319,8 +317,6 @@ def refused_models(
             logger.debug("Could not load project config for unit tests: %s", e)
             unit_tests = True
     if unit_tests:
-        from havn.engine.unit_tests import failing_before_build
-
         for name, reason in failing_before_build(project_dir, models, conn, ran).items():
             out.setdefault(name, ("error", reason))
     return out
@@ -370,10 +366,9 @@ def _source_freshness_gate(
     """
     if not model.source_freshness:
         return None
-    from .quality import _save_source_freshness, check_source_freshness
 
     sf_results = check_source_freshness(conn, model.source_freshness)
-    _save_source_freshness(conn, model, sf_results)
+    save_source_freshness(conn, model, sf_results)
     blocking = [
         r for r in sf_results
         if r["is_stale"] and r.get("severity", "error") == "error"
@@ -437,7 +432,7 @@ def build_one_model(
     blocks it on a failed error assertion, profiles it, and records the run.
     ``results`` and ``blocked`` belong to the caller's run and are updated
     here; ``model_map`` must hold the whole project with upstream hashes set
-    (see ``_hash_full_dag``). Profiles go into ``run_profiles`` for
+    (see ``hash_full_dag``). Profiles go into ``run_profiles`` for
     :func:`detect_run_anomalies` at the end of the run.
 
     Shared by the sequential runner, job runs and the live runner. The live
@@ -471,7 +466,7 @@ def build_one_model(
     # snapshot, a block lifted) means this model's inputs moved even
     # though its SQL did not, so it is rebuilt too: that is how new data
     # reaches downstream tables.
-    changed = force or _parent_built(model, results) or _needs_build(conn, model)
+    changed = force or _parent_built(model, results) or needs_build(conn, model)
     label = f"[bold]{model.full_name}[/bold] ({model.materialized})"
 
     # If any upstream is blocked (error / failed-error-assertion / stale
@@ -500,7 +495,7 @@ def build_one_model(
     py_output: list[str] = []
 
     def failed(e: Exception) -> ModelOutcome:
-        if _stopped(e, cancel):
+        if raise_if_stopped(e, cancel):
             if log_runs:
                 log_run(conn, "transform", model.full_name, "cancelled", error=STOPPED,
                         log_output="".join(py_output) or None, pipeline_run_id=pipeline_run_id)
@@ -534,7 +529,7 @@ def build_one_model(
     # would read as "unchanged, the table on disk is current".
     if model.materialized == "ephemeral":
         say(f"  [dim]inline[/dim]  {label}")
-        results[model.full_name] = _record_ephemeral(
+        results[model.full_name] = record_ephemeral(
             conn, model, pipeline_run_id
         ).status
         return ModelOutcome(results[model.full_name])
@@ -587,7 +582,7 @@ def build_one_model(
                 cancel=cancel,
             )
             probe.done(duration_ms, row_count)
-        _update_state(conn, model, duration_ms, row_count)
+        update_state(conn, model, duration_ms, row_count)
 
         suffix = f" ({row_count:,} rows, {duration_ms}ms)" if row_count else f" ({duration_ms}ms)"
         say(f"  [green]done[/green]  {label}{suffix}")
@@ -609,7 +604,7 @@ def build_one_model(
                         dedup=getattr(rewind_config, "dedup", True),
                         exclude=getattr(rewind_config, "exclude", []),
                     )
-                with _SNAPSHOT_CAPTURE_LOCK:
+                with SNAPSHOT_CAPTURE_LOCK:
                     capture_snapshot(project_dir, conn, model.full_name, run_id, row_count, rw_cfg)
             except Exception as snap_err:
                 logger.warning("Snapshot capture failed for %s: %s", model.full_name, snap_err)
@@ -618,10 +613,10 @@ def build_one_model(
         # if model.grain is set — both are evaluated by run_assertions).
         assertion_results = []
         if assertions and (model.assertions or model.grain):
-            assertion_results = _checked(conn, model, cancel)
-            _save_assertions(conn, model, assertion_results)
+            assertion_results = checked_result(conn, model, cancel)
+            save_assertions(conn, model, assertion_results)
         if log_runs:
-            _log_build(
+            log_build(
                 conn, model, duration_ms, row_count, schema_changes,
                 assertion_results, pipeline_run_id, output="".join(py_output),
             )
@@ -634,7 +629,7 @@ def build_one_model(
                 # descendants — keeping bad data from cascading downstream.
                 results[model.full_name] = "assertion_failed"
                 blocked.add(model.full_name)
-                _invalidate_state(conn, model)
+                invalidate_state(conn, model)
                 if assertion_alerts:
                     send_assertion_alert(project_dir, model.full_name, failed_error, conn)
                 return ModelOutcome(
@@ -642,11 +637,11 @@ def build_one_model(
                     error="; ".join(f"assert {ar.expression}: {ar.detail}" for ar in failed_error),
                     assertion_results=assertion_results,
                 )
-        _clear_block(conn, model)
+        clear_block(conn, model)
 
         # Auto-profile for tables
         if profile and model.materialized in ("table", "incremental", "snapshot"):
-            prof = _profiled(conn, model, cancel)
+            prof = profiled(conn, model, cancel)
             if prof is not None:
                 if run_profiles is not None:
                     run_profiles[model.full_name] = prof
@@ -865,7 +860,7 @@ def _run_transform_sequential(
 
     ``query_rewriter`` is this run's defer rewriter, or None.
     """
-    ordered, model_map = _hash_full_dag(models, all_models)
+    ordered, model_map = hash_full_dag(models, all_models)
     # Collect profiles for anomaly detection at end of run
     _run_profiles: dict[str, object] = {}
 
@@ -945,7 +940,7 @@ def _run_transform_parallel(
     # ``model_map`` covers the whole project: workers re-derive each model's
     # upstream hash from it, so a targeted run must not hand them a map that
     # is missing the upstreams.
-    _ordered, model_map = _hash_full_dag(models, all_models)
+    _ordered, model_map = hash_full_dag(models, all_models)
     # Ordered against the full DAG, so a dependency that runs through an
     # unselected model still separates the two selected ones into tiers.
     tiers = build_dag_tiers(models, all_models)
@@ -960,14 +955,13 @@ def _run_transform_parallel(
     for schema in sorted(schemas_to_create):
         try:
             conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-        except Exception as e:
+        except duckdb.Error as e:
             logger.debug("Pre-create schema %s failed: %s", schema, e)
-    # Same race on _havn.model_lineage, which _update_state creates lazily:
+    # Same race on _havn.model_lineage, which update_state creates lazily:
     # save_model_lineage swallows the conflict, so a model lost its row.
     try:
-        from havn.engine.governance.lineage import ensure_lineage_table
 
-        ensure_lineage_table(conn)
+        ensure_meta_table(conn)
     except Exception as e:
         logger.debug("Pre-create _havn.model_lineage failed: %s", e)
 
@@ -993,7 +987,7 @@ def _run_transform_parallel(
         try:
             result = conn.execute("SELECT current_setting('duckdb_database_file')").fetchone()
             db_path_str = result[0] if result and result[0] else None
-        except Exception as e:
+        except duckdb.Error as e:
             logger.debug("Could not extract db path from connection: %s", e)
     if db_config is None and not db_path_str:
         console.print("[yellow]Cannot determine database path, falling back to sequential[/yellow]")
@@ -1097,7 +1091,7 @@ def _run_transform_parallel(
         dispatch: list[SQLModel] = []
         for model in tier:
             if model.source_freshness and model.materialized != "ephemeral" and (
-                force or _parent_built(model, results) or _needs_build(conn, model)
+                force or _parent_built(model, results) or needs_build(conn, model)
             ):
                 if _source_freshness_gate(
                     conn, model, results, failed_models, pipeline_run_id
@@ -1115,7 +1109,7 @@ def _run_transform_parallel(
         with ThreadPoolExecutor(max_workers=min(max_workers, len(tier))) as executor:
             futures = {
                 executor.submit(
-                    _execute_single_model,
+                    execute_single_model,
                     db_path_str, model, force, model_map,
                     db_config, project_dir, pipeline_run_id,
                     batch_range, query_rewriter,
@@ -1142,7 +1136,8 @@ def _run_transform_parallel(
             # Capture snapshot for Pipeline Rewind (parallel tier)
             if project_dir and run_id and model_result.status == "built":
                 try:
-                    from havn.engine.snapshots import RewindConfig as _RC, capture_snapshot as _cs
+                    from havn.engine.snapshots import RewindConfig as _RC
+                    from havn.engine.snapshots import capture_snapshot as _cs
                     _rw = None
                     if rewind_config is not None:
                         _rw = _RC(

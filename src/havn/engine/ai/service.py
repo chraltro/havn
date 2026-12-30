@@ -18,7 +18,14 @@ from typing import Iterator
 
 import yaml
 
+from havn.config import load_project
 from havn.engine import server_client
+from havn.engine.ai.ask import AskContext
+from havn.engine.ai.config import parse_ai_config
+from havn.engine.ai.metering import AskMeter, ask_month_tokens
+from havn.engine.backends import create_backend
+from havn.engine.database import open_warehouse
+from havn.engine.semantic import SemanticError, load_metrics, parse_metric
 
 logger = logging.getLogger("havn.ai")
 
@@ -64,13 +71,7 @@ def local_context(project_dir: Path, *, env: str | None = None, provider=None) -
     Token use is written to the warehouse after the read-only connection is
     closed, since this process cannot hold both.
     """
-    from havn.config import load_project
-    from havn.engine.ai.ask import AskContext
-    from havn.engine.ai.config import parse_ai_config
-    from havn.engine.ai.metering import AskMeter, ask_month_tokens
     from havn.engine.ai.providers import provider_from_config
-    from havn.engine.backends import create_backend
-    from havn.engine.database import open_warehouse
     from havn.engine.transform import discover_all_models
 
     project_dir = Path(project_dir)
@@ -112,7 +113,6 @@ def local_context(project_dir: Path, *, env: str | None = None, provider=None) -
 
 
 def _record_calls(config, project_dir: Path, calls: list[dict]) -> None:
-    from havn.engine.database import open_warehouse
     from havn.engine.wizard.warehouse import record_call
 
     if not calls:
@@ -134,11 +134,9 @@ def accept_suggested_metric(project_dir: Path, definition: dict, path: str | Non
     The definition is re-validated with the semantic layer's own parser, and
     an existing file or metric name is never overwritten.
     """
-    from havn.engine.semantic import SemanticError, _parse_metric, load_metrics
-
     project_dir = Path(project_dir)
     try:
-        metric = _parse_metric(definition, source_path="suggestion")
+        metric = parse_metric(definition, source_path="suggestion")
     except SemanticError as e:
         raise ValueError(str(e))
     existing, _errors = load_metrics(project_dir)

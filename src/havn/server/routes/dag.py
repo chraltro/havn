@@ -2,28 +2,29 @@
 
 from __future__ import annotations
 
-from havn.clock import stamp
-from havn.textio import read_project_text
-
 from pathlib import Path
 
 from fastapi import APIRouter, Request
 
+from havn.clock import stamp
+from havn.engine.ingest_sources import script_tables
+from havn.engine.seeds import discover_seeds
+from havn.engine.write_queue import cursor_for
 from havn.server.deps import (
-    _discover_models_cached,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
     build_dag,
+    discover_models_cached,
+    get_config,
+    get_project_dir,
+    get_shared_conn,
+    require_permission,
 )
+from havn.textio import read_project_text
 
 router = APIRouter()
 
 
 def _scan_ingest_targets(project_dir: Path) -> dict[str, list[str]]:
     """Scan ingest scripts for tables they create (schema.table patterns)."""
-    from havn.engine.ingest_sources import script_tables
-
     targets: dict[str, list[str]] = {}
     for script, tables in script_tables(project_dir).items():
         for table in tables:
@@ -33,9 +34,7 @@ def _scan_ingest_targets(project_dir: Path) -> dict[str, list[str]]:
 
 def _scan_import_sources(project_dir: Path) -> dict[str, str]:
     """Query run_log for the most recent successful import per table."""
-    from havn.engine.write_queue import cursor_for
-    from havn.server.deps import _get_shared_conn
-    cur = cursor_for(_get_shared_conn())
+    cur = cursor_for(get_shared_conn())
     try:
         result = cur.execute(
             """
@@ -57,10 +56,10 @@ def _scan_import_sources(project_dir: Path) -> dict[str, str]:
 @router.get("/api/dag")
 def get_dag(request: Request) -> dict:
     """Get the model DAG for visualization."""
-    _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    require_permission(request, "read")
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
-    models = _discover_models_cached(transform_dir)
+    models = discover_models_cached(transform_dir)
     ordered = build_dag(models)
 
     nodes = []
@@ -186,10 +185,10 @@ def get_orchestration_dag(request: Request) -> dict:
     models they reference. Also includes per-model ``last_status`` from
     ``_havn.model_state`` so the picker can show a health indicator.
     """
-    user = _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    user = require_permission(request, "read")
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
-    models = _discover_models_cached(transform_dir)
+    models = discover_models_cached(transform_dir)
     ordered = build_dag(models)
 
     model_set = {m.full_name for m in models}
@@ -199,16 +198,15 @@ def get_orchestration_dag(request: Request) -> dict:
     # Fetch last_run info from _havn.model_state for status badges
     last_state: dict[str, dict] = {}
     try:
-        from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _counts_withheld, _get_backend, _get_shared_conn
-        if _get_backend().exists():
-            cur = cursor_for(_get_shared_conn())
+        from havn.server.deps import counts_withheld_from, get_backend, get_shared_conn
+        if get_backend().exists():
+            cur = cursor_for(get_shared_conn())
             try:
                 rows = cur.execute(
                     "SELECT model_path, last_run_at, row_count, run_duration_ms "
                     "FROM _havn.model_state"
                 ).fetchall()
-                withheld = _counts_withheld(user, cur)
+                withheld = counts_withheld_from(user, cur)
                 for r in rows:
                     last_state[r[0]] = {
                         "last_run_at": stamp(r[1]),
@@ -312,12 +310,12 @@ def get_orchestration_dag(request: Request) -> dict:
 @router.get("/api/dag/full")
 def get_full_dag(request: Request) -> dict:
     """Get the full DAG including seeds, sources, and exposures."""
-    _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    require_permission(request, "read")
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
-    models = _discover_models_cached(transform_dir)
+    models = discover_models_cached(transform_dir)
     ordered = build_dag(models)
-    config = _get_config()
+    config = get_config()
 
     nodes = []
     edges = []
@@ -337,8 +335,6 @@ def get_full_dag(request: Request) -> dict:
                     "description": tbl.description or src.description,
                 }
             )
-
-    from havn.engine.seeds import discover_seeds
 
     seeds_dir = project_dir / "seeds"
     seeds = discover_seeds(seeds_dir)

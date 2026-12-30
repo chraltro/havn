@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import functools
 import logging
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator, model_validator
 
+from havn.engine.secrets import load_env
+from havn.engine.utils import validate_identifier
+from havn.textio import read_project_text
 
 _MEMORY = re.compile(r"(\d+(?:\.\d+)?)\s*(%|[kmgt](?:i?b)?)", re.IGNORECASE)
 _MEMORY_FACTOR = {"k": 1000, "m": 1000**2, "g": 1000**3, "t": 1000**4}
@@ -682,8 +684,6 @@ class PackageConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_source(self) -> PackageConfig:
-        from havn.engine.utils import validate_identifier
-
         validate_identifier(self.name, "package name")
         if self.git and self.path:
             raise ValueError(
@@ -1183,10 +1183,6 @@ def _readable(load: Callable[..., ProjectConfig]) -> Callable[..., ProjectConfig
 
 def check_project_text(project_dir: Path, text: str) -> None:
     """ProjectConfigError when a project.yml with this content could not be read."""
-    import tempfile
-
-    from havn.engine.secrets import load_env
-
     load_env(project_dir)
     with tempfile.TemporaryDirectory(prefix="havn-config-") as at:
         (Path(at) / "project.yml").write_text(text, encoding="utf-8")
@@ -1221,8 +1217,6 @@ def load_project(
             has switched to, so a checkout mid-request cannot move the
             warehouse under a running build.
     """
-    from havn.engine.secrets import load_env
-
     project_dir = Path(project_dir) if project_dir else Path.cwd()
     config_path = project_dir / "project.yml"
 

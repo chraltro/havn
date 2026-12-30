@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from graphlib import TopologicalSorter
 from pathlib import Path
 
+import duckdb
+
+from havn.engine.selectors import ancestors, descendants, select_models, strip_graph_operators, unknown_names
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.orchestration")
@@ -39,14 +42,12 @@ def _collect_upstream(target_name: str, model_map: dict, visited: set) -> None:
     Thin wrapper over :func:`havn.engine.selectors.ancestors`, kept because
     the export-script scan below wants to accumulate into a shared set.
     """
-    from havn.engine.selectors import ancestors
-
     if target_name not in model_map:
         return
     visited |= ancestors(target_name, list(model_map.values()))
 
 
-def _validate_script_target(project_dir: Path, target: str) -> None:
+def validate_script_target(project_dir: Path, target: str) -> None:
     """Reject script targets that escape the project directory.
 
     Raises ValueError if the target resolves outside project_dir.
@@ -70,12 +71,10 @@ def _collect_downstream(
     Thin wrapper over :func:`havn.engine.selectors.descendants` so the tree
     has exactly one downstream-closure implementation.
     """
-    from havn.engine.selectors import descendants
-
     visited |= descendants(target_name, list(model_map.values()))
 
 
-def _parse_selector(target: str) -> tuple[bool, bool, str]:
+def parse_selector(target: str) -> tuple[bool, bool, str]:
     """Parse a dbt-style selector into (include_upstream, include_downstream, bare_target).
 
     ``+foo`` -> (True, False, "foo")
@@ -87,8 +86,6 @@ def _parse_selector(target: str) -> tuple[bool, bool, str]:
     Delegates to :func:`havn.engine.selectors.strip_graph_operators`, which
     also understands the ``n+`` depth and ``@`` forms.
     """
-    from havn.engine.selectors import strip_graph_operators
-
     return strip_graph_operators(target)
 
 
@@ -153,7 +150,7 @@ def resolve_execution_plan(
     problems: list[str] = []
 
     for target in targets:
-        up, down, inner = _parse_selector(target)
+        up, down, inner = parse_selector(target)
         # If no explicit selector markers, honour the legacy resolve mode
         # so existing jobs keep working
         if not up and not down and resolve == "upstream":
@@ -163,7 +160,7 @@ def resolve_execution_plan(
         is_export_target = inner.startswith("export/")
 
         if is_ingest_target or is_export_target:
-            _validate_script_target(project_dir, inner)
+            validate_script_target(project_dir, inner)
             if not (project_dir / inner).is_file():
                 problems.append(f"there is no file {inner}")
                 continue
@@ -214,8 +211,6 @@ def resolve_execution_plan(
         model_selectors.append(target)
 
     if model_selectors:
-        from havn.engine.selectors import select_models, unknown_names
-
         selection = select_models(
             model_selectors,
             dag,
@@ -291,7 +286,7 @@ def resolve_execution_plan(
                 for r in rows
                 if r[0] is not None and r[1] is not None
             }
-        except Exception:
+        except duckdb.Error:
             pass
 
     # Build ordered step list

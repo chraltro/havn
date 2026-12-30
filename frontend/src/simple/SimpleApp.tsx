@@ -13,10 +13,7 @@ import WentBack from "./parts/WentBack";
 import { simple } from "./api";
 import Answer from "./pages/Answer";
 import Answers from "./pages/Answers";
-import Connect from "./pages/Connect";
-import Links from "./pages/Links";
 import Rules from "./pages/Rules";
-import Share from "./pages/Share";
 import DataUsePage from "./pages/DataUsePage";
 import Dashboard from "./pages/Dashboard";
 import Dashboards from "./pages/Dashboards";
@@ -25,12 +22,10 @@ import Exports from "./pages/Exports";
 import Figure from "./pages/Figure";
 import Home from "./pages/Home";
 import Mail from "./pages/Mail";
-import NewPassword from "./pages/NewPassword";
 import Present from "./pages/Present";
 import Report from "./pages/Report";
 import Reports from "./pages/Reports";
 import ReportSetup from "./pages/ReportSetup";
-import PersonSees from "./pages/PersonSees";
 import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import { useLoad } from "./pages/useLoad";
@@ -50,6 +45,7 @@ import { pageKey, seen } from "./seen";
 import "./simple.css";
 import Waiting from "../Waiting";
 import { endViewAs, viewAs } from "../viewAs";
+import { brought } from "./brought";
 
 function Page() {
   const { t } = useCopy();
@@ -83,24 +79,19 @@ function Page() {
       return <Exports />;
     case "export":
       return <Export key={route.name} name={route.name} />;
-    case "share":
-      return <Share key={`${route.kind}${route.about}`} kind={route.kind} about={route.about} />;
     case "rules":
       return <Rules />;
     case "mail":
       return <Mail />;
-    case "person":
-      return <PersonSees key={route.username} username={route.username} />;
-    case "links":
-      return <Links />;
     case "data_use":
       return <DataUsePage />;
-    case "connect":
-      return <Connect />;
     case "report_setup":
       return <ReportSetup key={`${route.id} ${route.board ?? ""}`} id={route.id} board={route.board} period={route.period} />;
-    default:
-      return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
+    default: {
+      const Brought = brought().pages?.[route.page];
+      if (!Brought) return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
+      return <Brought key={JSON.stringify(route)} {...route} />;
+    }
   }
 }
 
@@ -268,6 +259,7 @@ export default function SimpleApp() {
   useTextSizes();
   useEffect(followDevice, []);
 
+  const NewPassword = brought().pages?.["new-password"];
   const chosen = chosenLanguage();
   const down = failed ?? (auth.unreachable && !auth.authChecked ? new Error("Network error") : null);
   if (down)
@@ -290,7 +282,7 @@ export default function SimpleApp() {
       </div>
     );
   // Whoever opens it has forgotten the password, and another person may be signed in here.
-  if (config.enabled && matchRoute(window.location.pathname).page === "new-password")
+  if (config.enabled && NewPassword && matchRoute(window.location.pathname).page === "new-password")
     return (
       <LocaleContext.Provider value={locale}>
         <div className="sv">

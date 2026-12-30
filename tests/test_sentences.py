@@ -44,7 +44,8 @@ CREATE TABLE bronze.shop_order_line AS
 @pytest.fixture(scope="module")
 def shop(tmp_path_factory):
     """The sample company with a shop, and every ready-made answer saved."""
-    from havn.engine.wizard import answers, plan as plans
+    from havn.engine.wizard.plans import plan as plans
+    from havn.engine.wizard.saved import answers
 
     os.environ["HAVN_DEMO_END_MONTH"] = "2026-11"
     root = _scaffold(tmp_path_factory.mktemp("sentences"))
@@ -100,9 +101,11 @@ def _strings(value) -> set[str]:
 
 def made(root: Path, monkeypatch) -> dict:
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers, meeting, money, periods
-    from havn.engine.wizard.flows.new_question import headline_payload
-    from havn.engine.wizard.plan import column_labels
+    from havn.engine.wizard.flows.question.result import headline_payload
+    from havn.engine.wizard.meetings import meeting
+    from havn.engine.wizard.numbers import money, periods
+    from havn.engine.wizard.plans.plan import column_labels
+    from havn.engine.wizard.saved import answers
 
     monkeypatch.setattr(meeting, "loaded_at", lambda *_: dt.datetime(2026, 12, 1, 6, tzinfo=dt.timezone.utc))
     metrics, errors = load_metrics(root)
@@ -146,7 +149,9 @@ DAY = dt.date(2026, 10, 31)
 
 def _section(root, conn, slug: str, period: str = OCTOBER) -> dict:
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers, meeting, periods
+    from havn.engine.wizard.meetings import meeting
+    from havn.engine.wizard.numbers import periods
+    from havn.engine.wizard.saved import answers
 
     return meeting.section(conn, root, answers.load_answer(root, slug), load_metrics(root)[0], USER, periods.parse_period(period), "en")
 
@@ -180,13 +185,14 @@ def test_a_report_for_october_has_what_was_owed_in_october(books):
 
 def test_a_hidden_name_is_hidden_on_a_past_day_too(books):
     from havn.engine.masking import create_policy, delete_policy
-    from havn.engine.wizard import answers, as_it_stood
+    from havn.engine.wizard.numbers import past_balances
+    from havn.engine.wizard.saved import answers
 
     root, conn = books
     reader = {"username": "vera", "role": "viewer", "simple_view": True}
     kept = create_policy(conn, schema_name="gold", table_name="outstanding_by_customer", column_name="customer_name", method="redact")
     try:
-        with as_it_stood.on(root, DAY):
+        with past_balances.on(root, DAY):
             got = answers.read_rows(conn, "SELECT customer_name, outstanding FROM gold.outstanding_by_customer", reader)["rows"]
         assert len(got) > 5 and len({r[0] for r in got}) == 1
     finally:
@@ -194,13 +200,14 @@ def test_a_hidden_name_is_hidden_on_a_past_day_too(books):
 
 
 def test_what_is_owed_now_is_what_the_accounting_system_says(books):
-    from havn.engine.wizard import answers, as_it_stood
+    from havn.engine.wizard.numbers import past_balances
+    from havn.engine.wizard.saved import answers
 
     root, conn = books
     sql = "SELECT SUM(outstanding), SUM(overdue) FROM gold.outstanding_by_customer"
     (now,) = answers.read_rows(conn, sql, USER)["rows"]
     assert now[0] == conn.execute("SELECT SUM(amount_outstanding) FROM bronze.acc_invoice").fetchone()[0]
-    with as_it_stood.on(root, dt.date(2026, 11, 30)):
+    with past_balances.on(root, dt.date(2026, 11, 30)):
         assert answers.read_rows(conn, sql, USER)["rows"] == [now]
     assert answers.read_rows(conn, sql, USER)["rows"] == [now]
     # A period that is not over has what is owed now.
@@ -209,9 +216,11 @@ def test_what_is_owed_now_is_what_the_accounting_system_says(books):
 
 def test_the_company_can_count_a_payment_against_the_oldest_invoice(books):
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers, as_it_stood, house, rules
-    from havn.engine.wizard.plan import caveat_now
-    from havn.engine.wizard.reconcile import reconcile
+    from havn.engine.wizard import house, rules
+    from havn.engine.wizard.numbers import past_balances
+    from havn.engine.wizard.plans.plan import caveat_now
+    from havn.engine.wizard.plans.reconcile import reconcile
+    from havn.engine.wizard.saved import answers
 
     root, conn = books
     metrics, sql = load_metrics(root)[0], "SELECT SUM(outstanding), SUM(overdue) FROM gold.outstanding_by_customer"
@@ -220,7 +229,7 @@ def test_the_company_can_count_a_payment_against_the_oldest_invoice(books):
     answer = answers.load_answer(root, "overdue-per-customer")
     built = answers.built_at(conn, answer["models"])
     assert caveat_now(conn, answer, metrics, USER, "en") is None
-    assert "the invoice they were posted on" in rules.on_overdue(root, {as_it_stood.INVOICES}) and rules.on_overdue(root, ()) == rules.for_model(root) == ""
+    assert "the invoice they were posted on" in rules.on_overdue(root, {past_balances.INVOICES}) and rules.on_overdue(root, ()) == rules.for_model(root) == ""
     house.save(root, {"payments": "oldest", "payments_changed": {"at": "2026-12-01T08:00:00+00:00", "by": "Ada", "before": "invoice"}})
     try:
         (then,) = answers.read_rows(conn, sql, USER)["rows"]
@@ -231,7 +240,7 @@ def test_the_company_can_count_a_payment_against_the_oldest_invoice(books):
         assert answers.built_at(conn, answer["models"]) != built
         assert "oldest invoice first" in caveat_now(conn, answer, metrics, USER, "en") and "1 December 2026 by Ada" in caveat_now(conn, answer, metrics, USER, "en")
         assert caveat_now(conn, answers.load_answer(root, "revenue-per-month"), metrics, USER, "en") is None
-        assert "oldest invoice first" in rules.on_overdue(root, {as_it_stood.INVOICES})
+        assert "oldest invoice first" in rules.on_overdue(root, {past_balances.INVOICES})
         there = _section(root, conn, "overdue-per-customer")
         assert there["value"] <= before and {c["status"] for c in there["checks"]} == {"pass"}
     finally:
@@ -239,27 +248,28 @@ def test_the_company_can_count_a_payment_against_the_oldest_invoice(books):
 
 
 def test_an_answer_with_a_day_of_its_own_stays_at_it(books):
-    from havn.engine.wizard import answers, as_it_stood
+    from havn.engine.wizard.numbers import past_balances
+    from havn.engine.wizard.saved import answers
 
     root, conn = books
     answer = answers.load_answer(root, "outstanding-per-customer")
-    assert as_it_stood.follows(conn, root, answer)
-    assert not as_it_stood.follows(conn, root, {**answer, "title": {"nb": "Utestående per 30. september 2026"}})
-    assert not as_it_stood.follows(conn, root, answers.load_answer(root, "revenue-per-month"))
+    assert past_balances.follows(conn, root, answer)
+    assert not past_balances.follows(conn, root, {**answer, "title": {"nb": "Utestående per 30. september 2026"}})
+    assert not past_balances.follows(conn, root, answers.load_answer(root, "revenue-per-month"))
     # Invoices that do not add up to the ledger cannot be taken back in time.
     conn.execute("BEGIN")
     conn.execute("CREATE OR REPLACE VIEW bronze.acc_invoice AS SELECT * REPLACE (amount_outstanding + 1 AS amount_outstanding) FROM ("
                  + conn.execute("SELECT sql FROM duckdb_views() WHERE view_name = 'acc_invoice'").fetchone()[0].split(" AS ", 1)[1].rstrip(";") + ")")
     try:
-        assert not as_it_stood.follows(conn, root, answer)
+        assert not past_balances.follows(conn, root, answer)
     finally:
         conn.execute("ROLLBACK")
 
 
 def test_two_ways_to_date_a_sale_are_told_apart(books):
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.plan import caveat_now, summary_of
+    from havn.engine.wizard.plans.plan import caveat_now, summary_of
+    from havn.engine.wizard.saved import answers
 
     root, conn = books
     answer = answers.load_answer(root, "margin-per-product-group-month")
@@ -294,7 +304,8 @@ def test_two_ways_to_date_a_sale_are_told_apart(books):
 
 def test_a_number_put_together_by_hand_is_of_the_day_its_answer_is(books):
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers, by_hand
+    from havn.engine.wizard.plans import by_hand
+    from havn.engine.wizard.saved import answers
 
     root, conn = books
     metrics = load_metrics(root)[0]
@@ -312,14 +323,16 @@ def test_a_number_put_together_by_hand_is_of_the_day_its_answer_is(books):
     ([dt.date(2026, 10, 1), dt.date(2026, 10, 2)], "at", "day"), ([dt.date(2026, 10, 5)], "at", "day"), ([], "at", "day"),
 ])
 def test_one_month_alone_is_not_taken_for_a_quarter(days, column, said):
-    from havn.engine.wizard.periods import stands_for
+    from havn.engine.wizard.numbers.periods import stands_for
 
     assert stands_for(days, column) == said
 
 
 def test_what_a_report_and_a_dashboard_say_of_a_number_without_a_period(books, monkeypatch):
     from havn.engine.dashboards import store
-    from havn.engine.wizard import answers, as_it_stood, meeting, report_tiles
+    from havn.engine.wizard.meetings import meeting, report_tiles
+    from havn.engine.wizard.numbers import past_balances
+    from havn.engine.wizard.saved import answers
 
     root, conn = books
     offered = {a["slug"]: a.get("stands") for a in meeting.offered_answers(root, "en", conn)}
@@ -332,7 +345,7 @@ def test_what_a_report_and_a_dashboard_say_of_a_number_without_a_period(books, m
     october = tile("outstanding-per-customer", "2026-10")
     assert october["followed"] and str(october["as_of"]) == "2026-10-31" and october["value"] == _section(root, conn, "outstanding-per-customer")["value"]
     # One that cannot be taken at another day than today says so on itself, where a period is chosen.
-    monkeypatch.setattr(as_it_stood, "follows", lambda *_: False)
+    monkeypatch.setattr(past_balances, "follows", lambda *_: False)
     assert {a["slug"]: a.get("stands") for a in meeting.offered_answers(root, "en", conn)}["outstanding-per-customer"] == "now"
     late = tile("outstanding-per-customer", "2026-10")
     assert late["apart"] and not late.get("followed") and late["value"] != october["value"]

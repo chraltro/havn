@@ -9,8 +9,11 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.dashboards.queries import FilterValueError, declared_filter_types, normalize_filter_value
+from havn.engine.dashboards.widget import config_of
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
-from havn.engine.utils import quote_relation
+from havn.engine.report_charts import date_text
+from havn.engine.utils import quote_identifier, quote_relation
 
 logger = logging.getLogger("havn.dashboards")
 
@@ -37,8 +40,6 @@ def options(conn: duckdb.DuckDBPyConnection, chosen: dict, identity: QueryIdenti
 
 def extent(conn: duckdb.DuckDBPyConnection, chosen: dict, identity: QueryIdentity) -> dict[str, Any]:
     """``{low, high}`` of the column a range is about, as ``identity`` may read it. Empty when that cannot be told."""
-    from havn.engine.utils import quote_identifier
-
     table, column = str(chosen.get("table") or ""), str(chosen.get("column") or "").rsplit(".", 1)[-1]
     if chosen.get("type") not in ("date_range", "number_range") or not column or not _TABLE.fullmatch(table):
         return {}
@@ -62,8 +63,6 @@ def _relative(name: str, today: dt.date) -> dict[str, str]:
 
 def starting(filters: list | None, today: dt.date) -> dict[str, Any]:
     """``{column: value}`` the dashboard opens with. A value that does not fit its filter is passed over."""
-    from havn.engine.dashboards.queries import FilterValueError, declared_filter_types, normalize_filter_value
-
     out: dict[str, Any] = {}
     for column, kind in declared_filter_types(filters).items():
         start = next((f.get("start") for f in filters or [] if isinstance(f, dict) and f.get("column") == column), None)
@@ -116,8 +115,6 @@ _WORDS = {
 
 def in_words(of: dict, value: Any, locale: str) -> str:
     """``Region: North`` for a filter that is set to ``value``. None is a value the reader may not see."""
-    from havn.engine.report_charts import date_text
-
     lang = "nb" if locale == "nb" else "en"
 
     def one(v: Any) -> str:
@@ -149,7 +146,7 @@ def on_page(d: dict, widget: dict) -> dict | None:
     """The filter that ``widget`` draws on the page, or None when it is not there any more."""
     if widget.get("widget_type") != "filter":
         return None
-    about = (widget.get("config") or {}).get("filter")
+    about = config_of(widget).get("filter")
     return next((f for f in d.get("filters") or [] if isinstance(f, dict) and f.get("id") == about and f.get("column")), None)
 
 
@@ -173,7 +170,7 @@ def put(conn: duckdb.DuckDBPyConnection, d: dict, filters: list[dict]) -> list[d
         if isinstance(f.get("ignored_by"), list) and rest.get("column"):
             ignored[rest["column"]] = {str(w) for w in f["ignored_by"]}
     pages = layout.pages_of(d)
-    stands = [((w.get("config") or {}).get("filter"), layout.page_of(w, pages), w["id"]) for w in d["widgets"] if w.get("widget_type") == "filter"]
+    stands = [(config_of(w).get("filter"), layout.page_of(w, pages), w["id"]) for w in d["widgets"] if w.get("widget_type") == "filter"]
     # One that is given another page leaves the one it is on.
     moved = {about for about, (where, page) in place.items()
              if where == "page" and any(p["id"] == page for p in pages) and page not in {p for a, p, _ in stands if a == about}}
@@ -197,7 +194,7 @@ def put(conn: duckdb.DuckDBPyConnection, d: dict, filters: list[dict]) -> list[d
     for w in d["widgets"]:
         if w["id"] in gone or w.get("widget_type") == "filter":
             continue
-        config = w.get("config") or {}
+        config = config_of(w)
         was = config.get("ignores") if isinstance(config.get("ignores"), dict) else {}
         now = [c for c in was.get("filters") or [] if c not in ignored] + [c for c, by in ignored.items() if w["id"] in by]
         if sorted(now) != sorted(was.get("filters") or []):

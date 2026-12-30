@@ -88,15 +88,15 @@ def test_two_connections_do_not_fill_the_same_table(project):
 def test_every_script_tells_which_tables_it_fills():
     from test_connector_injection import GENERATED, ORDINARY
 
-    from havn.engine.connector import _filled, _tables_in, get_connector
+    from havn.engine.connector import _filled, get_connector, tables_in
 
     named = {"stripe": "stripe_charges", "hubspot": "hubspot_contacts", "shopify": "shopify_orders"}
     for kind in GENERATED:
         connector, table = get_connector(kind), named.get(kind, "customers")
         script = connector.generate_script(_filled(connector, dict(ORDINARY[kind])), [table], "raw")
-        assert _tables_in(script, here=True) == ([table], "raw"), kind
+        assert tables_in(script, here=True) == ([table], "raw"), kind
     for kind in ("tripletex", "demo_accounting", "demo_webshop"):
         connector = get_connector(kind)
         tables = [r.name for r in connector.discover(_filled(connector, {}))]
         script = connector.generate_script(_filled(connector, {}), tables, "raw")
-        assert len(tables) > 1 and _tables_in(script) == (tables, "raw"), kind
+        assert len(tables) > 1 and tables_in(script) == (tables, "raw"), kind

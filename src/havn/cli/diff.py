@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _resolve_project, _selected, _warehouse_exists, app, console
+from havn.cli import app, console, pick_models, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.console import count, lean_table, plain
 
@@ -41,10 +41,10 @@ def diff(
     if format not in ("table", "json"):
         console.print(f"[red]Unknown format '{format}'. Use table or json.[/red]")
         raise typer.Exit(1)
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
     transform_dir = project_dir / "transform"
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 
@@ -68,12 +68,12 @@ def diff(
     # Git-aware diff: only diff models whose SQL files changed
     filter_targets = None
     if against:
-        from havn.engine.git import _run_git, diff_files_between, is_git_repo
+        from havn.engine.git import diff_files_between, is_git_repo, run_git
         from havn.engine.transform import discover_models as _discover
         if not is_git_repo(project_dir):
             console.print("[red]Not a git repository. Cannot use --against.[/red]")
             raise typer.Exit(1)
-        if _run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{against}^{{commit}}").returncode != 0:
+        if run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{against}^{{commit}}").returncode != 0:
             console.print(f"[red]There is no branch, tag or commit '{against}'.[/red]")
             raise typer.Exit(1)
         changed_files = diff_files_between(project_dir, against, "HEAD")
@@ -106,7 +106,8 @@ def diff(
         if targets:
             from havn.engine.transform import discover_all_models
 
-            diff_targets = [m.full_name for m in _selected(targets, discover_all_models(project_dir, config), config, project_dir, conn)]
+            diff_targets = [m.full_name for m in pick_models(targets, discover_all_models(project_dir, config), config,
+                                                             project_dir, conn)]
             if not diff_targets:
                 if format == "json":
                     plain("[]")

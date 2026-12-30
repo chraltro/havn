@@ -6,7 +6,7 @@ import pytest
 from test_dashboard_tiles import answer_file, c, made, ok, seen, shop  # noqa: F401 - the fixtures
 
 from havn.engine import account_names as accounts
-from havn.engine.wizard import answers
+from havn.engine.wizard.saved import answers
 
 GOODS, ADS, OWN = "4300 Innkjøp av varer for videresalg", "7320 Reklamekostnad", "7790 Julebordet"
 
@@ -43,10 +43,10 @@ def test_a_colour_follows_the_account_into_the_other_language():
 
 @pytest.fixture
 def costs(shop, c):  # noqa: F811
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     project = shop["project"]
-    _get_shared_conn().cursor().execute(
+    get_shared_conn().cursor().execute(
         f"CREATE OR REPLACE TABLE gold.costs AS SELECT * FROM (VALUES ('{GOODS}', 300, DATE '2026-11-03'), ('{ADS}', 50, DATE '2026-11-04'), ('{OWN}', 20, DATE '2026-11-05')) t(account, n, day)")
     (project / "metrics" / "costs.yml").write_text(
         "metrics:\n  - {name: costs, model: gold.costs, measure: SUM(n), time_dimension: day, dimensions: [account]}\n")

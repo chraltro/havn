@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { brought } from "../brought";
 import { useCopy, useEngineerLink } from "../context";
 import Disclosure from "./Disclosure";
 import Link from "./Link";
@@ -91,9 +92,11 @@ export default function Method({ of, children }: { of: MethodOf; children?: Reac
             <>
               <p className="sv-tables">{t("answer.outside_table", { table: of.outside.table })}</p>
               <p className="sv-inline">
-                <Link className="sv-textlink" href="/simple/connect">
-                  {t("answer.outside_connect")}
-                </Link>
+                {brought().pages?.connect && (
+                  <Link className="sv-textlink" href="/simple/connect">
+                    {t("answer.outside_connect")}
+                  </Link>
+                )}
                 {engineer && of.outside.file && (
                   <a className="sv-textlink" href={`/build?file=${encodeURIComponent(of.outside.file)}`}>
                     {t("answer.outside_engineer")}

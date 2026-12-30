@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act, waitFor, within } from "@testing-library/react";
 
+// As one person has it: what is for several is tried where it is.
+vi.mock("./parts", () => ({ together: {} }));
 vi.mock("./api", () => ({
   api: {
     getAutocomplete: vi.fn(() => Promise.resolve({ columns: [] })),
@@ -86,7 +88,7 @@ describe("DashboardCanvas", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     const names = screen.getAllByRole("menuitem").map((item) => item.textContent);
-    expect(names).toEqual(["Refresh now", "Filters", "Settings", "Relations", "Share", "Print or save as PDF", "Fullscreen"]);
+    expect(names).toEqual(["Refresh now", "Filters", "Settings", "Relations", "Print or save as PDF", "Fullscreen"]);
     expect(screen.getByRole("menuitemradio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "5m" }));
     expect(ctx.setAutoRefresh).toHaveBeenCalledWith(300);

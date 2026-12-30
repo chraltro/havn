@@ -1,7 +1,7 @@
 """Migration 15: what is shown in each part of a meeting report, and every version it was prepared in.
 
 ``meeting_reports.choices`` holds, as JSON, what a person chose about how the
-report looks (:mod:`havn.engine.wizard.report_layout`), NULL for the usual.
+report looks (:mod:`havn.engine.wizard.meetings.report_layout`), NULL for the usual.
 ``meeting_report_versions`` keeps the content of each time it was prepared.
 What was prepared before this is version 1.
 """

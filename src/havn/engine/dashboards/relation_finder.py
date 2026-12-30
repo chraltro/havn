@@ -10,6 +10,10 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
+from havn.config import load_project
 from havn.engine.dashboards.relations import Relations, origin, split
 from havn.engine.utils import quote_identifier, quote_relation
 
@@ -70,9 +74,6 @@ class Finder:
 
     def joined(self) -> set[frozenset[str]]:
         """The pairs of columns the models join tables by."""
-        import sqlglot
-        from sqlglot import exp
-
         out: set[frozenset[str]] = set()
         for query in self.queries.values():
             try:
@@ -198,7 +199,6 @@ def _single(table: str) -> str:
 
 def suggest(conn, project_dir, identity, known: Relations, config=None) -> dict[str, list[dict]]:
     """What :meth:`Finder.find` gives for the project, read as ``identity``."""
-    from havn.config import load_project
     from havn.engine.governed_query import GovernedQueryError, run_governed_query
     from havn.engine.transform import discover_all_models
 

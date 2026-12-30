@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 
 
@@ -21,7 +21,7 @@ def _schemas(project_dir: Path, config, models) -> dict[str, list[tuple[str, str
     from havn.engine.transform.columns import load_model_columns
 
     found = schemas_from_models(models)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         return found
     from havn.engine.database import connect
 
@@ -72,8 +72,8 @@ def rename_column(
     )
     from havn.engine.transform import discover_all_models
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     # The whole project, packages included. A package model that reads the
     # renamed column is never edited -- the index reports it as a blocker --
     # but it has to be visible, or the CLI would rename the project and leave

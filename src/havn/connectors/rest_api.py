@@ -6,6 +6,7 @@ import ast
 import json
 from typing import Any
 from urllib.parse import quote
+from urllib.request import Request
 
 from havn.engine.connector import (
     BaseConnector,
@@ -99,8 +100,6 @@ class RESTAPIConnector(BaseConnector):
         raise AssertionError("every attempt returns")
 
     def test_connection(self, config: dict[str, Any]) -> dict:
-        from urllib.request import Request
-
         from havn.connectors.web import open_url
 
         url = config.get("url", "")

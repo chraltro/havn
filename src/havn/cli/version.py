@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import said
 
@@ -46,9 +46,9 @@ def version(
         table_timeline,
     )
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 

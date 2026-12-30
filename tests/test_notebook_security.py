@@ -6,8 +6,8 @@ import duckdb
 import pytest
 
 from havn.engine.notebook import (
-    _split_sql_statements,
     execute_ingest_cell,
+    split_sql_statements,
 )
 from havn.engine.utils import validate_identifier as _validate_identifier
 
@@ -64,37 +64,37 @@ def test_ingest_cell_rejects_injection_in_table():
 
 
 def test_resolve_path_prevents_traversal(tmp_path):
-    """_resolve_path prevents path traversal outside project dir."""
-    from havn.engine.notebook import _resolve_path
+    """resolve_path prevents path traversal outside project dir."""
+    from havn.engine.notebook import resolve_path
 
     # Valid relative path should work
-    result = _resolve_path("data/test.csv", tmp_path)
+    result = resolve_path("data/test.csv", tmp_path)
     assert str(tmp_path) in result
 
     # Path traversal should raise ValueError
     with pytest.raises(ValueError, match="Path traversal"):
-        _resolve_path("../../etc/passwd", tmp_path)
+        resolve_path("../../etc/passwd", tmp_path)
 
     with pytest.raises(ValueError, match="Path traversal"):
-        _resolve_path("data/../../../etc/passwd", tmp_path)
+        resolve_path("data/../../../etc/passwd", tmp_path)
 
 
 def test_split_sql_statements_basic():
     """Split basic multi-statement SQL."""
-    stmts = _split_sql_statements("SELECT 1; SELECT 2")
+    stmts = split_sql_statements("SELECT 1; SELECT 2")
     assert stmts == ["SELECT 1", "SELECT 2"]
 
 
 def test_split_sql_statements_preserves_quoted_semicolons():
     """Semicolons inside single-quoted strings are preserved."""
-    stmts = _split_sql_statements("SELECT 'hello;world' AS msg")
+    stmts = split_sql_statements("SELECT 'hello;world' AS msg")
     assert len(stmts) == 1
     assert "hello;world" in stmts[0]
 
 
 def test_split_sql_statements_escaped_quotes():
     """Escaped quotes (doubled) inside strings are handled."""
-    stmts = _split_sql_statements("SELECT 'it''s a test;yes' AS msg; SELECT 2")
+    stmts = split_sql_statements("SELECT 'it''s a test;yes' AS msg; SELECT 2")
     assert len(stmts) == 2
     assert "it''s a test;yes" in stmts[0]
     assert stmts[1] == "SELECT 2"
@@ -103,18 +103,18 @@ def test_split_sql_statements_escaped_quotes():
 def test_split_sql_statements_line_comments():
     """Line comments don't interfere with splitting."""
     sql = "-- Create table\nCREATE TABLE t (id INT); -- done\nSELECT * FROM t"
-    stmts = _split_sql_statements(sql)
+    stmts = split_sql_statements(sql)
     assert len(stmts) == 2
 
 
 def test_split_sql_statements_no_trailing_semicolon():
     """Handles SQL without a trailing semicolon."""
-    stmts = _split_sql_statements("SELECT 1")
+    stmts = split_sql_statements("SELECT 1")
     assert stmts == ["SELECT 1"]
 
 
 def test_split_sql_statements_empty():
     """Empty SQL returns no statements."""
-    assert _split_sql_statements("") == []
-    assert _split_sql_statements("  ") == []
-    assert _split_sql_statements(";") == []
+    assert split_sql_statements("") == []
+    assert split_sql_statements("  ") == []
+    assert split_sql_statements(";") == []

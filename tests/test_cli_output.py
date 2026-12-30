@@ -172,7 +172,7 @@ def test_rewind_runs_prints_an_id_prefix_that_snapshot_accepts(project):
 
 ACTION_COMMANDS = {
     "env": "havn.cli.env",
-    "rls": "havn.cli.governance",
+    "rls": "havn.together.cli.rls",
     "mask": "havn.cli.masking",
     "cdc": "havn.cli.pipeline",
     "rewind": "havn.cli.rewind",

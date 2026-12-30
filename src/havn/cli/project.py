@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 import typer
 
-from havn.cli import _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.textio import read_project_text
 
@@ -231,14 +231,13 @@ def init(
         PROJECT_YML_DUCKLAKE_TEMPLATE,
         PROJECT_YML_EMPTY_TEMPLATE,
         PROJECT_YML_TEMPLATE,
-        SQLFLUFF_TEMPLATE,
         SAMPLE_BRONZE_SQL,
         SAMPLE_CONTRACTS_YML,
         SAMPLE_EXPLORE_NOTEBOOK,
         SAMPLE_EXPORT_SCRIPT,
         SAMPLE_FULL_REFRESH_JOB,
-        SAMPLE_GOLD_REGIONS_SQL,
         SAMPLE_GOLD_MAGNITUDE_PY,
+        SAMPLE_GOLD_REGIONS_SQL,
         SAMPLE_GOLD_SUMMARY_SQL,
         SAMPLE_GOLD_TOP_SQL,
         SAMPLE_INCREMENTAL_JOB,
@@ -248,6 +247,7 @@ def init(
         SAMPLE_SILVER_DAILY_SQL,
         SAMPLE_SILVER_EVENTS_SQL,
         SAMPLE_UNIT_TEST_YML,
+        SQLFLUFF_TEMPLATE,
         yaml_dq,
     )
 
@@ -399,7 +399,7 @@ def _catalog_names(config, project_dir: Path) -> set[str] | None:
     locked by another process), so the caller cannot tell a missing table
     from an unreadable one.
     """
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         return None
     from havn.engine.database import open_warehouse
 
@@ -496,7 +496,7 @@ def validate(
     from havn.config import ProjectConfigError, load_project
     from havn.engine.transform import build_dag, discover_all_models
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -616,7 +616,7 @@ def validate(
     # 5b. Bind pass. Needs a writable warehouse to attach its shadow catalog
     # to, so it defaults on only once one exists and stays quiet otherwise
     # rather than reporting a failure the user cannot act on.
-    warehouse_ready = _warehouse_exists(config, project_dir)
+    warehouse_ready = warehouse_exists(config, project_dir)
     want_bind = warehouse_ready if bind is None else bind
     if want_bind and not warehouse_ready:
         warnings.append(
@@ -624,11 +624,11 @@ def validate(
         )
     elif want_bind and models:
         from havn.engine.database import open_warehouse
-        from havn.engine.transform.analysis import _bind_errors
+        from havn.engine.transform.analysis import bind_errors_of
 
         conn = open_warehouse(config, project_dir)
         try:
-            bind_errors = _bind_errors(
+            bind_errors = bind_errors_of(
                 conn, models, project_dir, schema_drift=schema_drift
             )
         finally:
@@ -668,7 +668,6 @@ def validate(
                 gconn.close()
 
     # 6. Check .env variables referenced in config
-    import re
     config_lines = (project_dir / "project.yml").read_text(encoding="utf-8").splitlines() if (project_dir / "project.yml").exists() else []
     # Only check non-comment lines for env var references
     active_text = "\n".join(line for line in config_lines if not line.strip().startswith("#"))
@@ -707,14 +706,14 @@ def status(
     from havn.engine.backends import create_backend
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
 
     console.print(f"[bold]havn project:[/bold] {config.name}")
 
     # Git info
     try:
-        from havn.engine.git import current_branch, is_dirty, is_git_repo, changed_files
+        from havn.engine.git import changed_files, current_branch, is_dirty, is_git_repo
 
         if is_git_repo(project_dir):
             branch = current_branch(project_dir) or "unknown"
@@ -848,7 +847,7 @@ def checkpoint(
 
     from havn.engine.git import current_branch, is_git_repo
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
 
     if not is_git_repo(project_dir):
         console.print("[red]Not a git repository. Run 'git init' first.[/red]")
@@ -955,7 +954,7 @@ def context(
     from havn.engine.database import open_warehouse
     from havn.engine.transform import discover_all_models
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
 
     lines: list[str] = []
@@ -1000,7 +999,7 @@ def context(
                 lines.append("")
 
     # Warehouse tables
-    if _warehouse_exists(config, project_dir):
+    if warehouse_exists(config, project_dir):
         conn = open_warehouse(config, project_dir, read_only=True)
         try:
             rows = conn.execute(
@@ -1084,9 +1083,9 @@ def _backup_via_server(
 
     from rich.markup import escape
 
-    from havn.cli.query import _pid_alive
-    from havn.engine.backup import BackupError, move_backup
+    from havn.cli.query import pid_alive
     from havn.engine import server_client
+    from havn.engine.backup import BackupError, move_backup
     from havn.engine.server_client import error_message
 
     def fail(message: str) -> typer.Exit:
@@ -1101,7 +1100,7 @@ def _backup_via_server(
         pid = info.get("pid")
     except Exception:
         raise fail(str(locked))
-    if pid is not None and not _pid_alive(int(pid)):
+    if pid is not None and not pid_alive(int(pid)):
         raise fail(str(locked))
 
     headers = server_client.headers(project_dir)
@@ -1178,7 +1177,7 @@ def backup(
 
     from havn.engine.backup import BackupError, WarehouseLockedError, cleanup_backups, create_backup
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     from havn.config import load_project
 
     config = load_project(project_dir)
@@ -1189,7 +1188,7 @@ def backup(
             f"For DuckLake, use `havn migrate --to duckdb` to produce a portable file.[/red]"
         )
         raise typer.Exit(1)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[red]No warehouse database found. Nothing to backup.[/red]")
         raise typer.Exit(1)
 
@@ -1234,7 +1233,7 @@ def backup_restore(
 
     from havn.engine.backup import BackupError, restore_backup
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     from havn.config import load_project
 
     config = load_project(project_dir)
@@ -1286,7 +1285,7 @@ def backup_list(
     """List all tracked backups."""
     from havn.engine.backup import list_backups
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     entries = list_backups(project_dir)
 
     if not entries:
@@ -1373,7 +1372,7 @@ def clear(
     from havn.engine.sample import clear_sample
     from havn.engine.server_client import running
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
 
     if not config.sample:

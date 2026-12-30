@@ -10,7 +10,8 @@ import re
 from typing import Any
 
 from havn.engine.dashboards.look import which_year
-from havn.engine.wizard.figures import percent_of
+from havn.engine.dashboards.naming import mid
+from havn.engine.wizard.numbers.figures import percent_of
 
 
 def _close(a: Any, b: Any) -> bool:
@@ -24,8 +25,6 @@ def _said(label: Any) -> tuple[str, str | None]:
 
 
 def _mid(name: str | None) -> str | None:
-    from havn.engine.dashboards.pictures import mid
-
     return mid(name) if name else None
 
 

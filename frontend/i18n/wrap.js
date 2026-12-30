@@ -215,7 +215,7 @@ export function wrap(code, file = "x.jsx") {
 const SRC = fileURLToPath(new URL("../src/", import.meta.url)).replace(/\\/g, "/");
 /** The engineer view's own files, by their place in src: the simple view, the charts and a few more say things in both languages themselves, and what api.ts says is matched by its English. */
 export const wrapped = (name) =>
-  /^(?!simple\/|charts\/|looks\/|print\/|test\/|table\/(differences|cellSum)|filters\/words|LoginPage|PublishedDashboard|themes|main|api\.ts)[^?]*\.(jsx|js|ts|tsx)$/.test(name) && !/\.(test|spec)\.|\.d\.ts$|(^|\/)(words|serverSays|plural|test-setup|\w+Copy)\.\w+$/.test(name);
+  /^(?!(together\/)?simple\/|charts\/|looks\/|print\/|widgetEditor\/|test\/|table\/(differences|cellSum)|filters\/words|together\/(LoginPage|PublishedDashboard)|themes|main|api[./])[^?]*\.(jsx|js|ts|tsx)$/.test(name) && !/\.(test|spec)\.|\.d\.ts$|(^|\/)(words|serverSays|plural|test-setup|\w+Copy)\.\w+$/.test(name);
 
 export default function i18n() {
   return {

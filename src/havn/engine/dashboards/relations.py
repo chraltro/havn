@@ -24,8 +24,11 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Iterable
 
+import sqlglot
 import yaml
+from sqlglot import exp
 
+from havn.engine.sql_analysis import extract_column_lineage, extract_table_refs
 from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger("havn.engine.dashboards.relations")
@@ -291,8 +294,6 @@ def rows_of(relations: Relations, table: str, pick: Pick) -> str | None:
 
 
 def tables_of(sql: str) -> list[str]:
-    from havn.engine.sql_analysis import extract_table_refs
-
     return [t.lower() for t in extract_table_refs(sql)]
 
 
@@ -306,9 +307,6 @@ class Rows:
 
 def narrowed(sql: str, rows_of_table: dict[str, Rows]) -> str:
     """``sql`` with each table in ``rows_of_table`` read with only the rows that are left, wherever it stands in the query."""
-    import sqlglot
-    from sqlglot import exp
-
     tree = sqlglot.parse_one(sql, read="duckdb")
     for table in list(tree.find_all(exp.Table)):
         asked = rows_of_table.get(f"{table.db}.{table.name}".lower()) if table.db else None
@@ -334,11 +332,6 @@ def narrowed(sql: str, rows_of_table: dict[str, Rows]) -> str:
 
 def origin(sql: str, column: str, catalog: dict[str, list[str]]) -> tuple[str, str] | None:
     """The table and the column of it that ``column`` of a query's result is, or None for one that is worked out."""
-    import sqlglot
-    from sqlglot import exp
-
-    from havn.engine.sql_analysis import extract_column_lineage, extract_table_refs
-
     try:
         tree = sqlglot.parse_one(sql, read="duckdb")
     except sqlglot.errors.SqlglotError:

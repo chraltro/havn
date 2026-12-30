@@ -7,6 +7,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from havn.engine.governance.source import type_label
 from havn.engine.unit_tests import (
     catalog_from_connection,
     example_for,
@@ -16,8 +17,9 @@ from havn.engine.unit_tests import (
 )
 from havn.server.deps import (
     DbConnReadOnlyOptional,
-    _get_project_dir,
-    _require_permission,
+    discover_models_cached,
+    get_project_dir,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server")
@@ -32,9 +34,9 @@ class UnitTestRunRequest(BaseModel):
 @router.get("/api/unit-tests")
 def list_unit_tests_endpoint(request: Request) -> dict:
     """The unit tests declared in tests/unit/ with how each went last, wherever it ran, plus any load errors."""
-    _require_permission(request, "read")
-    tests, errors = load_unit_tests(_get_project_dir())
-    last = last_outcomes(_get_project_dir(), tests)
+    require_permission(request, "read")
+    tests, errors = load_unit_tests(get_project_dir())
+    last = last_outcomes(get_project_dir(), tests)
     return {
         "tests": [{**t.to_dict(), "last": last.get(t.key)} for t in tests],
         "errors": errors,
@@ -44,11 +46,9 @@ def list_unit_tests_endpoint(request: Request) -> dict:
 @router.get("/api/unit-tests/example")
 def example_unit_test_endpoint(request: Request, model: str, conn: DbConnReadOnlyOptional) -> dict:
     """A test for ``model`` to fill in, and the file to put it in: what ``havn test --example --model`` prints."""
-    user = _require_permission(request, "read")
-    from havn.engine.governance.source import type_label
-    from havn.server.deps import _discover_models_cached
+    user = require_permission(request, "read")
 
-    found = next((m for m in _discover_models_cached(_get_project_dir() / "transform") if m.full_name == model), None)
+    found = next((m for m in discover_models_cached(get_project_dir() / "transform") if m.full_name == model), None)
     if found is None:
         raise HTTPException(404, f"There is no model {model}")
     catalog = catalog_from_connection(conn) if conn is not None else {}
@@ -70,7 +70,7 @@ def run_unit_tests_endpoint(
     connection is only read for column types, so the endpoint still works
     (and still means something) before anything has been built.
     """
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
 
     catalog: dict = {}
     if conn is not None:
@@ -79,5 +79,5 @@ def run_unit_tests_endpoint(
         except Exception as e:  # a catalog is an optimisation, never a blocker
             logger.debug("Could not snapshot catalog for unit tests: %s", e)
 
-    result = run_unit_tests(_get_project_dir(), model=req.model, catalog=catalog, keep=True)
+    result = run_unit_tests(get_project_dir(), model=req.model, catalog=catalog, keep=True)
     return result.to_dict()

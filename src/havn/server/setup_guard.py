@@ -18,6 +18,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from havn.engine.secrets import load_env
+
 MIN_CODE_LENGTH = 12
 
 CODE_VAR = "HAVN_SETUP_CODE"
@@ -54,7 +56,6 @@ def configure(project_dir: Path) -> SetupGuard:
     closed must not start open.
     """
     global _guard, _loaded
-    from havn.engine.secrets import load_env
 
     dotenv = load_env(project_dir)
     code = os.environ.pop(CODE_VAR, None)

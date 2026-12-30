@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
+from havn import __version__
+
 logger = logging.getLogger("havn.telemetry")
 
 SPEC_URL = "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
@@ -44,12 +46,10 @@ _SCHEMA_URLS = {
 
 
 def producer() -> str:
-    from havn import __version__
-
     return f"https://github.com/chraltro/havn/tree/v{__version__}"
 
 
-def _facet(name: str, body: dict) -> dict:
+def make_facet(name: str, body: dict) -> dict:
     return {"_producer": producer(), "_schemaURL": _SCHEMA_URLS[name], **body}
 
 
@@ -67,7 +67,7 @@ def dataset(namespace: str, name: str, facets: dict | None = None, output_facets
 
 
 def schema_facet(columns: list[tuple[str, str]]) -> dict:
-    return _facet("schema", {"fields": [{"name": n, "type": t} for n, t in columns]})
+    return make_facet("schema", {"fields": [{"name": n, "type": t} for n, t in columns]})
 
 
 def column_lineage_facet(lineage: dict[str, list[dict]], namespace: str) -> dict | None:
@@ -93,7 +93,7 @@ def column_lineage_facet(lineage: dict[str, list[dict]], namespace: str) -> dict
             fields[out_col] = {"inputFields": inputs}
     if not fields:
         return None
-    return _facet("columnLineage", {"fields": fields})
+    return make_facet("columnLineage", {"fields": fields})
 
 
 def run_event(
@@ -112,25 +112,23 @@ def run_event(
     """One OpenLineage RunEvent. ``parent`` is ``{"run_id", "namespace", "name"}``."""
     run_facets: dict = {}
     if parent and parent.get("run_id"):
-        run_facets["parent"] = _facet("parent", {
+        run_facets["parent"] = make_facet("parent", {
             "run": {"runId": parent["run_id"]},
             "job": {"namespace": parent.get("namespace", job_namespace), "name": parent.get("name", "pipeline")},
         })
     if engine_version:
-        from havn import __version__
-
-        run_facets["processing_engine"] = _facet("processing_engine", {
+        run_facets["processing_engine"] = make_facet("processing_engine", {
             "version": engine_version, "name": "DuckDB", "openlineageAdapterVersion": __version__,
         })
     if error:
-        run_facets["errorMessage"] = _facet("errorMessage", {
+        run_facets["errorMessage"] = make_facet("errorMessage", {
             "message": error[:4000], "programmingLanguage": "SQL",
         })
     job_facets: dict = {
-        "jobType": _facet("jobType", {"processingType": "BATCH", "integration": "HAVN", "jobType": "MODEL"}),
+        "jobType": make_facet("jobType", {"processingType": "BATCH", "integration": "HAVN", "jobType": "MODEL"}),
     }
     if sql:
-        job_facets["sql"] = _facet("sql", {"query": sql})
+        job_facets["sql"] = make_facet("sql", {"query": sql})
     event = {
         "eventType": event_type,
         "eventTime": _now(),

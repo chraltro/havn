@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 
-from .io import _make_cell_id
+from .io import make_cell_id
 
 
 def generate_debug_notebook(
@@ -55,7 +55,7 @@ def generate_debug_notebook(
         error_desc = f"\n\n**Failed assertions:** {', '.join(failed_names)}"
 
     cells.append({
-        "id": _make_cell_id(),
+        "id": make_cell_id(),
         "type": "markdown",
         "source": (
             f"# Debug: {model_full_name}\n\n"
@@ -70,7 +70,7 @@ def generate_debug_notebook(
     # Upstream dependency cells
     if target.depends_on:
         cells.append({
-            "id": _make_cell_id(),
+            "id": make_cell_id(),
             "type": "markdown",
             "source": "## Upstream Data\n\nCheck the data feeding into this model:",
         })
@@ -78,7 +78,7 @@ def generate_debug_notebook(
         for dep in target.depends_on:
             # Schema check
             cells.append({
-                "id": _make_cell_id(),
+                "id": make_cell_id(),
                 "type": "sql",
                 "source": (
                     f"-- Row count and schema for {dep}\n"
@@ -87,7 +87,7 @@ def generate_debug_notebook(
                 "outputs": [],
             })
             cells.append({
-                "id": _make_cell_id(),
+                "id": make_cell_id(),
                 "type": "sql",
                 "source": f"SELECT * FROM {dep} LIMIT 20",
                 "outputs": [],
@@ -95,7 +95,7 @@ def generate_debug_notebook(
 
     # The failing model SQL
     cells.append({
-        "id": _make_cell_id(),
+        "id": make_cell_id(),
         "type": "markdown",
         "source": (
             f"## Model SQL\n\n"
@@ -103,14 +103,14 @@ def generate_debug_notebook(
             f"Edit and run to test fixes:"
         ),
     })
-    from havn.engine.notebook.conversion import _model_cell
+    from havn.engine.notebook.conversion import model_cell
 
-    cells.append({"id": _make_cell_id(), **_model_cell(target)})
+    cells.append({"id": make_cell_id(), **model_cell(target)})
 
     # Assertion failure details
     if assertion_failures:
         cells.append({
-            "id": _make_cell_id(),
+            "id": make_cell_id(),
             "type": "markdown",
             "source": "## Assertion Failures\n\nThe following assertions failed:",
         })
@@ -120,7 +120,7 @@ def generate_debug_notebook(
             detail = af.get("detail", "")
 
             cells.append({
-                "id": _make_cell_id(),
+                "id": make_cell_id(),
                 "type": "markdown",
                 "source": f"### `{expr}`\n\nDetail: {detail}",
             })
@@ -129,7 +129,7 @@ def generate_debug_notebook(
             diag_sql = _assertion_diagnostic_sql(model_full_name, expr)
             if diag_sql:
                 cells.append({
-                    "id": _make_cell_id(),
+                    "id": make_cell_id(),
                     "type": "sql",
                     "source": diag_sql,
                     "outputs": [],

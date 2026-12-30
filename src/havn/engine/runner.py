@@ -11,29 +11,38 @@ from __future__ import annotations
 import ast
 import importlib.util
 import io
+import json
 import logging
 import os
 import re
 import threading
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import duckdb
 from rich.markup import escape
 
 from havn.console import HavnConsole
-
 from havn.engine import script_supervisor
+from havn.engine.circuit_breaker import CircuitState, default_breaker
 from havn.engine.database import ensure_meta_table, log_run
-from havn.engine.secrets import redact, redact_result
+from havn.engine.deps import augment_import_error
+from havn.engine.exports import company_name
+from havn.engine.governance import Viewer, is_governed, viewer_from_user
+from havn.engine.holding import columns_before, hold_new, told
+from havn.engine.main_code import home_of
+from havn.engine.no_python import is_no_python
+from havn.engine.run_origin import current
 from havn.engine.script_supervisor import (
     SCRIPT_TIMEOUT_SECONDS,
-    _capture_thread_output,
-    _run_supervised,
-    _timeout_message,
+    capture_thread_output,
     orphaned_script,
+    run_supervised,
+    timeout_message,
 )
+from havn.engine.secrets import redact, redact_result
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.runner")
@@ -47,7 +56,6 @@ def _get_circuit_breaker():
     """Return the default CircuitBreaker instance (lazy import)."""
     global _circuit_breaker
     if _circuit_breaker is None:
-        from havn.engine.circuit_breaker import default_breaker
         _circuit_breaker = default_breaker
     return _circuit_breaker
 
@@ -65,7 +73,6 @@ def _parse_pragma(source: str) -> dict[str, str]:
     """
     global _PRAGMA_RE
     if _PRAGMA_RE is None:
-        import re
         # Match: optional leading whitespace, '#', whitespace, '@havn:', then
         # the directive body. Body is "key=value" pairs separated by whitespace
         # or commas.
@@ -134,8 +141,6 @@ def _notebook_pragma_source(raw: str) -> str:
     The .dpnb file is JSON, so ``_parse_pragma`` on the file itself never
     found anything and a notebook could not raise its idle timeout.
     """
-    import json
-
     try:
         cells = json.loads(raw).get("cells", [])
     except Exception:
@@ -168,7 +173,7 @@ def _has_prior_success(conn: duckdb.DuckDBPyConnection, target: str) -> bool:
             [target],
         ).fetchone()
         return row is not None
-    except Exception:
+    except duckdb.Error:
         # Table may not exist yet on first run, or backend may not support it.
         return False
 
@@ -256,7 +261,7 @@ def _run_notebook_as_script(
         try:
             count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             rows_affected += count
-        except Exception as e:
+        except duckdb.Error as e:
             logger.debug("Could not get result metadata: %s", e)
 
     # Build log_output from cell results so Job Results can show it
@@ -376,7 +381,7 @@ def run_script(
             system, which owns the warehouse file.
         cancel: Set to stop the script (a cancelled pipeline run); the
             operation it is part of has one of its own (``run_origin``). The
-            result's status is then ``"cancelled"``; see ``_run_supervised``.
+            result's status is then ``"cancelled"``; see ``run_supervised``.
             A governed child process is not stopped by it and runs to its end.
 
     Returns:
@@ -384,9 +389,7 @@ def run_script(
         and ``held`` with the new columns an ingest script brought that were
         masked, when there are any; see ``havn.engine.holding``
     """
-    from havn.engine.holding import columns_before, hold_new, told
     from havn.engine.resource_manager import current_task, get_resource_manager
-    from havn.engine.run_origin import current
 
     if cancel is None and (origin := current()) is not None:
         cancel = origin.cancel
@@ -445,8 +448,6 @@ def _project_dir_of(script_path: Path) -> Path | None:
 
 def output_dir(script_path: Path, project_dir: Path | None) -> Path:
     """The folder an export script is given as ``out``: ``output/<script name>`` in the project."""
-    from havn.engine.main_code import home_of
-
     out = home_of(project_dir or script_path.parent.parent) / "output" / script_path.stem
     out.mkdir(parents=True, exist_ok=True)
     return out
@@ -459,9 +460,6 @@ def apart_viewer(run_as, script_type: str = "export"):
     An export sees what the simple view's own pages show, so what is hidden from everybody there is in no file.
     """
     page = script_type == "export"
-    from dataclasses import replace
-
-    from havn.engine.governance import Viewer, viewer_from_user
 
     if run_as is None:
         return Viewer(username="pipeline", role="admin", simple_view=True, on_page=page)
@@ -480,9 +478,6 @@ def governed_viewer(conn, run_as, project_dir: Path | None, *, page: bool = Fals
     """
     if run_as is None:
         return None
-    from dataclasses import replace
-
-    from havn.engine.governance import is_governed, viewer_from_user
 
     viewer = viewer_from_user(run_as)
     viewer = replace(viewer, on_page=False)
@@ -507,8 +502,6 @@ def _run_script_body(
     """Inner implementation — unchanged script-execution logic."""
     ensure_meta_table(conn)
 
-    from havn.engine.no_python import is_no_python
-
     if is_no_python(run_as):
         msg = "This account cannot run Python. Somebody else can run the script, or a schedule."
         console.print(f"  [red]fail[/red] [bold]{script_path.name}[/bold]: {msg}")
@@ -524,7 +517,6 @@ def _run_script_body(
             state = None
 
         if state is not None:
-            from havn.engine.circuit_breaker import CircuitState
             if state == CircuitState.OPEN:
                 msg = f"Circuit breaker OPEN for '{circuit_name}' — skipping execution"
                 console.print(f"  [yellow]circuit open[/yellow] [bold]{circuit_name}[/bold] — skipped")
@@ -600,7 +592,7 @@ def _run_script_body(
             cells_started[0] += 1
 
         stop = threading.Event()
-        sup = _run_supervised(
+        sup = run_supervised(
             conn, script_path.name,
             lambda: _run_notebook_as_script(
                 conn, script_path, on_cell_start=_on_cell, should_stop=stop.is_set,
@@ -617,7 +609,7 @@ def _run_script_body(
         if sup["reason"] == "cancelled":
             return _cancelled_result(conn, script_path, script_type, sup, "", pipeline_run_id, before)
         if sup["reason"] is not None:
-            error_msg = _timeout_message(sup, timeout, notebook=True)
+            error_msg = timeout_message(sup, timeout, notebook=True)
             logger.warning("Script %s: %s", script_path.name, error_msg)
             log_conn = conn.cursor() if sup["orphaned"] else conn
             log_run(log_conn, script_type, script_path.name, "error", duration_ms,
@@ -666,7 +658,7 @@ def _run_script_body(
         if _has_run_function(source):
             # Legacy mode: import module and call run(db)
             module = _load_module(script_path)
-            with _capture_thread_output(stdout_capture, stderr_capture):
+            with capture_thread_output(stdout_capture, stderr_capture):
                 module.run(conn)
         else:
             # New mode: exec top-level code with db pre-injected
@@ -677,8 +669,6 @@ def _run_script_body(
                 "__builtins__": __builtins__,
             }
             if script_type == "export":
-                from havn.engine.exports import company_name
-
                 namespace["preview"] = False
                 namespace["company"] = company_name(_project_dir_of(script_path))
                 if out is not None:
@@ -688,13 +678,13 @@ def _run_script_body(
                 namespace["pd"] = pd
             except ImportError:
                 pass
-            with _capture_thread_output(stdout_capture, stderr_capture):
+            with capture_thread_output(stdout_capture, stderr_capture):
                 exec(compile(source, str(script_path), "exec"), namespace)
 
     # Run in a thread under the hard timeout and an idle timeout: no DuckDB
     # query in flight and no new stdout/stderr for SCRIPT_IDLE_TIMEOUT_SECONDS
     # means stuck.
-    sup = _run_supervised(
+    sup = run_supervised(
         conn, script_path.name, _execute,
         timeout=timeout,
         activity=lambda: (len(stdout_capture.getvalue()), len(stderr_capture.getvalue())),
@@ -708,7 +698,7 @@ def _run_script_body(
 
     if sup["reason"] is not None:
         duration_ms = int(sup["elapsed"] * 1000)
-        error_msg = _timeout_message(sup, timeout)
+        error_msg = timeout_message(sup, timeout)
         log_output = stdout_capture.getvalue() + stderr_capture.getvalue()
         logger.warning("Script %s: %s", script_path.name, error_msg)
         # An orphaned script still owns `conn`; log through a cursor (its own
@@ -730,7 +720,6 @@ def _run_script_body(
         log_output = (stdout_capture.getvalue() + stderr_capture.getvalue()).rstrip("\n")
         log_output += ("\n\n" if log_output else "") + _traceback_of(e, script_path)
 
-        from havn.engine.deps import augment_import_error
         log_output = augment_import_error(log_output, e)
         error_summary = augment_import_error(said(e), e)
 
@@ -765,7 +754,7 @@ def _tables(conn) -> dict[str, tuple[int, int]]:
                 "WHERE database_name = current_database() AND NOT internal AND schema_name <> '_havn'"
             ).fetchall()
         }
-    except Exception:
+    except duckdb.Error:
         logger.debug("The tables could not be listed", exc_info=True)
         return {}
 
@@ -786,8 +775,6 @@ def _cancelled_result(conn, script_path: Path, script_type: str, sup: dict, log_
     Not a failure: the circuit breaker is not told, and the run reports it
     as cancelled rather than failed.
     """
-    from havn.engine.run_origin import current
-
     origin = current()
     duration_ms = int(sup["elapsed"] * 1000)
     log_conn = conn.cursor() if sup["orphaned"] else conn
@@ -830,7 +817,6 @@ def _run_governed_py(
 ) -> dict:
     """A .py script for a governed user: a child process with a governed ``db``."""
     from havn.engine.governance.python_host import GovernedPythonError, run_governed_script
-    from havn.engine.main_code import home_of
 
     label = f"[bold]{script_path.name}[/bold]"
     if idle_timeout is None:
@@ -856,7 +842,7 @@ def _run_governed_py(
     if outcome.status == "timeout":
         sup = {"elapsed": outcome.elapsed, "reason": outcome.reason, "orphaned": False,
                "idle_timeout": idle_timeout}
-        error_msg = _timeout_message(sup, timeout)
+        error_msg = timeout_message(sup, timeout)
         log_run(conn, script_type, script_path.name, "error", duration_ms, error=error_msg,
                 log_output=outcome.log_output or None, pipeline_run_id=pipeline_run_id)
         console.print(f"  [red]timeout[/red] {label}: {error_msg}")
@@ -895,7 +881,6 @@ def _extract_row_count(output: str) -> int:
 
     Excludes byte counts (e.g. "Downloaded 1048576 bytes").
     """
-    import re
     # Number pattern: leading digit, then any mix of digits / commas / underscores.
     # Lets us match "2,616,838" or "1_234_567" without splitting at the separator.
     NUM = r"\d[\d,_]*"

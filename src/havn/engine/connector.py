@@ -15,6 +15,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+from havn.engine.connector_script import landing_names
+from havn.engine.cron import CronError, parse_cron
+from havn.engine.git_changes import text_change
+from havn.engine.secrets import load_env, one_line, set_secret
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.connector")
@@ -241,7 +245,7 @@ def register_connector(cls: type[BaseConnector]) -> type[BaseConnector]:
     return cls
 
 
-def _ensure_connectors_loaded() -> None:
+def ensure_connectors_loaded() -> None:
     """Ensure built-in connectors are registered (lazy import)."""
     global _builtins_loaded
     if _builtins_loaded:
@@ -256,7 +260,7 @@ def _ensure_connectors_loaded() -> None:
 
 def get_connector(name: str) -> BaseConnector:
     """Instantiate a connector by name."""
-    _ensure_connectors_loaded()
+    ensure_connectors_loaded()
     if name not in CONNECTORS:
         raise ValueError(
             f"Unknown connector: {name!r}. "
@@ -267,7 +271,7 @@ def get_connector(name: str) -> BaseConnector:
 
 def list_connectors() -> list[dict[str, Any]]:
     """Return metadata for every registered connector."""
-    _ensure_connectors_loaded()
+    ensure_connectors_loaded()
     results = []
     for name in sorted(CONNECTORS):
         cls = CONNECTORS[name]
@@ -319,7 +323,7 @@ def validate_identifier(value: str, label: str = "identifier") -> str:
     return value
 
 
-def _sanitize_name(raw: str) -> str:
+def sanitize_name(raw: str) -> str:
     """Turn an arbitrary string into a safe Python/SQL identifier."""
     s = re.sub(r"[^a-zA-Z0-9_]", "_", raw.lower())
     s = re.sub(r"_+", "_", s).strip("_")
@@ -355,19 +359,15 @@ def _discover(connector: BaseConnector, config: dict[str, Any]) -> list[Discover
 
 def names_here(connector: BaseConnector, tables: list[str]) -> dict[str, str]:
     """``{the table's name in the warehouse: the name the connector takes}``, in the same order."""
-    from havn.engine.connector_script import landing_names
-
-    return landing_names(tables) if connector.keeps_table_names else {_sanitize_name(t): _sanitize_name(t) for t in tables}
+    return landing_names(tables) if connector.keeps_table_names else {sanitize_name(t): sanitize_name(t) for t in tables}
 
 
 def _checked_names(connector: BaseConnector, tables: list[str]) -> list[str]:
     """The table names for the script. Raises ValueError for one that cannot be used."""
-    from havn.engine.connector_script import landing_names
-
     if connector.keeps_table_names:
         landing_names(tables)
         return list(dict.fromkeys(tables))
-    names = [_sanitize_name(t) for t in tables]
+    names = [sanitize_name(t) for t in tables]
     for table, name in zip(tables, names):
         validate_identifier(name, f"table name derived from '{table}'")
     return names
@@ -434,12 +434,11 @@ def setup_connector(
     # 0. Validate identifiers before anything touches the filesystem or DB
     try:
         validate_identifier(target_schema, "target schema")
-        validate_identifier(_sanitize_name(connection_name), "connection name")
+        validate_identifier(sanitize_name(connection_name), "connection name")
     except ValueError as e:
         return {"status": "error", "error": str(e)}
 
     from havn.config import read_raw_project
-    from havn.engine.cron import CronError, parse_cron
 
     if schedule and schedule.strip():
         try:
@@ -453,7 +452,7 @@ def setup_connector(
             if not replace:
                 return {"status": "error", "exists": True,
                         "error": f"There is already a connection named '{connection_name}'"}
-        elif _sanitize_name(str(other)) == _sanitize_name(connection_name):
+        elif sanitize_name(str(other)) == sanitize_name(connection_name):
             return {"status": "error", "error": f"The name '{connection_name}' is too close to '{other}': "
                                                 "both would use the same script and secrets. Choose another name."}
 
@@ -499,11 +498,9 @@ def setup_connector(
     except ValueError as e:
         return {"status": "error", "error": str(e)}
 
-    from havn.engine.secrets import one_line
-
     # 4. Separate secrets BEFORE generating script so the script gets
     #    env-var references (${CONN_NAME_PARAM}) instead of raw values.
-    safe_name = _sanitize_name(connection_name)
+    safe_name = sanitize_name(connection_name)
     secret_params = {}
     yml_params: dict[str, Any] = {"type": connector_type}
     script_config = dict(config)
@@ -541,8 +538,6 @@ def setup_connector(
 
     # 6. Write secrets to .env
     if secret_params:
-        from havn.engine.secrets import set_secret
-
         for key, value in secret_params.items():
             set_secret(project_dir, key, value)
 
@@ -625,7 +620,7 @@ def sync_connector(
 
     config = load_project(project_dir)
 
-    safe_name = _sanitize_name(connection_name)
+    safe_name = sanitize_name(connection_name)
     script_path = project_dir / "ingest" / f"connector_{safe_name}.py"
     if not script_path.exists():
         return {
@@ -648,7 +643,7 @@ def _what_came(conn, script_path: Path) -> list[dict[str, Any]]:
     import duckdb
 
     script = read_project_text(script_path)
-    tables, schema = _tables_in(script, here=True)
+    tables, schema = tables_in(script, here=True)
     out = []
     for table in tables:
         try:
@@ -668,18 +663,18 @@ def _loaded_by(script_path: Path) -> tuple[list[str], str]:
     The tables are named as the connector takes them: as in the source for a
     database, as here for the others.
     """
-    return _tables_in(read_project_text(script_path)) if script_path.exists() else ([], "landing")
+    return tables_in(read_project_text(script_path)) if script_path.exists() else ([], "landing")
 
 
 def _taken_by_another(project_dir: Path, connections: dict, name: str, script: str) -> str | None:
     """What to tell when ``script`` fills a table that another connection fills. Each would empty it for the other."""
-    tables, schema = _tables_in(script, here=True)
+    tables, schema = tables_in(script, here=True)
     ours = {(schema.lower(), t.lower()) for t in tables}
     for other in connections:
-        path = project_dir / "ingest" / f"connector_{_sanitize_name(str(other))}.py"
+        path = project_dir / "ingest" / f"connector_{sanitize_name(str(other))}.py"
         if other == name or not path.exists():
             continue
-        tables, schema = _tables_in(read_project_text(path), here=True)
+        tables, schema = tables_in(read_project_text(path), here=True)
         both = sorted(ours & {(schema.lower(), t.lower()) for t in tables})
         if both:
             return (f"{'.'.join(both[0])} is filled by the connection '{other}' already, and each would replace the "
@@ -687,7 +682,7 @@ def _taken_by_another(project_dir: Path, connections: dict, name: str, script: s
     return None
 
 
-def _tables_in(text: str, here: bool = False) -> tuple[list[str], str]:
+def tables_in(text: str, here: bool = False) -> tuple[list[str], str]:
     """:func:`_loaded_by` for the text of a script. With ``here``, the tables as the warehouse names them."""
     one = (re.search(r'write_(?:rows|csv)\(.*?"(\w+)", "(\w+)"[,)]', text, re.DOTALL)
            or re.search(r"CREATE OR REPLACE TABLE (\w+)\.(\w+)", text))
@@ -726,7 +721,7 @@ def _written_from(
     except ValueError as e:
         return {"status": "error", "error": str(e)}
 
-    path = project_dir / "ingest" / f"connector_{_sanitize_name(connection_name)}.py"
+    path = project_dir / "ingest" / f"connector_{sanitize_name(connection_name)}.py"
     config: dict[str, Any] = {k: v for k, v in entry.items() if k != "type"}
     if path.is_file():
         config.update(connector.carried_over(read_project_text(path)))
@@ -759,8 +754,6 @@ def _written_from(
 
 def _change_to(project_dir: Path, path: Path, text: str) -> dict[str, Any] | None:
     """The lines of ``path`` that go and come when ``text`` takes its place; None when it is the same already."""
-    from havn.engine.git_changes import text_change
-
     old = read_project_text(path) if path.is_file() else None
     return None if old == text else text_change(path.relative_to(project_dir).as_posix(), old, text)
 
@@ -780,7 +773,6 @@ def regenerate_connector(
     different from the script that was there; with ``dry_run`` nothing is written.
     """
     from havn.config import read_raw_project
-    from havn.engine.secrets import load_env
 
     # Read as written: with ${NAME} filled in, the script would not know which secret to ask for.
     raw = read_raw_project(project_dir / "project.yml")
@@ -807,8 +799,6 @@ def regenerate_connector(
 
 def _shape(text: str) -> tuple[list[str], set[str]]:
     """What a script does, without the values: its statements by name, and the settings it gives."""
-    import ast
-
     tree = ast.parse(text)
     said = [n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
     names = [ast.unparse(n) if isinstance(n, (ast.Import, ast.ImportFrom)) else
@@ -825,7 +815,7 @@ def is_as_made(project_dir: Path, connection_name: str) -> bool:
     from havn.config import read_raw_project
 
     entry = (read_raw_project(project_dir / "project.yml").get("connections") or {}).get(connection_name)
-    path = project_dir / "ingest" / f"connector_{_sanitize_name(connection_name)}.py"
+    path = project_dir / "ingest" / f"connector_{sanitize_name(connection_name)}.py"
     if not isinstance(entry, dict) or not path.is_file():
         return False
     tables, schema = _loaded_by(path)
@@ -859,8 +849,6 @@ def edit_connector(
     """
     from havn import yamlio
     from havn.config import read_raw_project
-    from havn.engine.cron import CronError, parse_cron
-    from havn.engine.secrets import load_env, one_line, set_secret
 
     raw = read_raw_project(project_dir / "project.yml")
     entry = (raw.get("connections") or {}).get(connection_name)
@@ -884,7 +872,7 @@ def edit_connector(
         if unknown:
             return {"status": "error", "error": f"A {entry.get('type')} connection has no setting named {', '.join(unknown)}"}
         for key in [k for k, p in specs.items() if p.secret and changes.get(k)]:
-            name = f"{_sanitize_name(connection_name).upper()}_{key.upper()}"
+            name = f"{sanitize_name(connection_name).upper()}_{key.upper()}"
             try:
                 secrets[name] = one_line(str(changes[key]))
             except ValueError as e:
@@ -909,7 +897,7 @@ def edit_connector(
                     "script_path": then["path"].relative_to(project_dir).as_posix()}
         script, tables = (then["path"], then["text"]), then["tables"]
         loaded, loads = ([f"{schema}.{t}" for t in names] for names, schema in
-                         (_tables_in(text, here=True) for text in (now["text"], then["text"])))
+                         (tables_in(text, here=True) for text in (now["text"], then["text"])))
 
     try:
         with yamlio.edit_yaml(project_dir / "project.yml") as doc:
@@ -936,7 +924,7 @@ def edit_connector(
 def _build_from(doc: Any, connection_name: str, loaded: list[str], loads: list[str]) -> None:
     """Let the connection's own stream build what reads the tables it loads now, where it named those it loaded before."""
     before, after = [f"source:{t}+" for t in loaded], [f"source:{t}+" for t in loads]
-    stream = (doc.get("streams") or {}).get(f"sync-{_sanitize_name(connection_name)}")
+    stream = (doc.get("streams") or {}).get(f"sync-{sanitize_name(connection_name)}")
     for step in (stream.get("steps") if isinstance(stream, dict) else None) or []:
         if isinstance(step, dict) and step.get("transform") == before:
             step["transform"] = after
@@ -946,12 +934,12 @@ def _schedule_sync(doc: Any, connection_name: str, schedule: str | None, project
     """Set when the connection's own stream runs. One that somebody has taken away comes back when it gets a time."""
     from havn import yamlio
 
-    name, script = f"sync-{_sanitize_name(connection_name)}", f"connector_{_sanitize_name(connection_name)}"
+    name, script = f"sync-{sanitize_name(connection_name)}", f"connector_{sanitize_name(connection_name)}"
     streams = yamlio.ensure_map(doc, "streams")
     if isinstance(streams.get(name), dict):
         yamlio.set_value(streams[name], "schedule", schedule)
     elif schedule:
-        tables, schema = _tables_in(read_project_text(project_dir / "ingest" / f"{script}.py"), here=True)
+        tables, schema = tables_in(read_project_text(project_dir / "ingest" / f"{script}.py"), here=True)
         yamlio.set_value(streams, name, _sync_stream(connection_name, script, [f"{schema}.{t}" for t in tables], schedule))
 
 
@@ -962,7 +950,7 @@ def remove_connector(
     """Remove a connector: delete script, remove from project.yml."""
     from havn.yamlio import YamlLoadError
 
-    safe_name = _sanitize_name(connection_name)
+    safe_name = sanitize_name(connection_name)
     script_path = project_dir / "ingest" / f"connector_{safe_name}.py"
 
     # project.yml first: if it cannot be edited, nothing is removed.
@@ -1069,7 +1057,7 @@ def mask_connection_params(connector_type: str, params: dict[str, Any]) -> dict[
     A parameter the connector declares without ``secret`` is shown whatever its
     name (``auth_mode``, ``pagination_key``).
     """
-    _ensure_connectors_loaded()
+    ensure_connectors_loaded()
     connector = CONNECTORS.get(connector_type)
     specs = connector.params if connector is not None else []
     secret_names = frozenset(p.name for p in specs if p.secret)
@@ -1091,7 +1079,7 @@ def list_configured_connectors(project_dir: Path) -> list[dict[str, Any]]:
     config = load_project(project_dir)
     results = []
     for name, conn_config in config.connections.items():
-        safe_name = _sanitize_name(name)
+        safe_name = sanitize_name(name)
         script_path = project_dir / "ingest" / f"connector_{safe_name}.py"
         results.append({
             "name": name,
@@ -1126,7 +1114,7 @@ def _update_project_yml(
     from havn import yamlio
 
     config_path = project_dir / "project.yml"
-    stream_name = f"sync-{_sanitize_name(connection_name)}"
+    stream_name = f"sync-{sanitize_name(connection_name)}"
     with yamlio.edit_yaml(
         config_path,
         create=lambda: {"name": project_dir.name, "database": {"path": "warehouse.duckdb"}},
@@ -1161,7 +1149,7 @@ def _remove_from_project_yml(project_dir: Path, connection_name: str) -> bool:
     from havn import yamlio
 
     removed = False
-    stream_name = f"sync-{_sanitize_name(connection_name)}"
+    stream_name = f"sync-{sanitize_name(connection_name)}"
     # Nothing is written unless something was removed (an unchanged
     # document is never rewritten).
     with yamlio.edit_yaml(config_path) as raw:

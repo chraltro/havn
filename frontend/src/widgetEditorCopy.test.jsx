@@ -8,7 +8,8 @@ import totals from "./ColumnTotals.jsx?raw";
 import figures from "./MetricPicker.jsx?raw";
 import units from "./UnitNumber.jsx?raw";
 
-const source = editor + stills + interactions + formats + totals + figures + units;
+const parts = Object.values(import.meta.glob("./widgetEditor/*.{js,jsx}", { query: "?raw", import: "default", eager: true })).join("\n");
+const source = editor + parts + stills + interactions + formats + totals + figures + units;
 
 vi.mock("./api", () => ({
   api: {
@@ -17,7 +18,8 @@ vi.mock("./api", () => ({
 
 const { api } = await import("./api");
 const { default: DashboardContext } = await import("./DashboardContext");
-const { default: WidgetEditor, AGG_OPTIONS, FILTER_OPS, DATE_GROUPING_OPTIONS } = await import("./WidgetEditor");
+const { default: WidgetEditor } = await import("./WidgetEditor");
+const { AGG_OPTIONS, FILTER_OPS, DATE_GROUPING_OPTIONS } = await import("./widgetEditor/query");
 const { HOWS } = await import("./ColumnTotals");
 const { CHART_TYPES } = await import("./charts/types");
 const { LANGUAGE_KEY, chooseLanguage } = await import("./simple/language");

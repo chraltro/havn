@@ -17,6 +17,7 @@ import re
 import uuid
 from typing import Any, Callable
 
+import sqlglot
 from sqlglot import exp
 
 from havn.engine.utils import quote_identifier
@@ -84,8 +85,6 @@ def mask_sources(
     real columns with their types, and ``mask(column, policy, columns)`` the
     SQL that stands for a column.
     """
-    import sqlglot
-
     targets = write_targets(tree)
     applied: set[str] = set()
     wrapped: set[tuple[str, str]] = set()

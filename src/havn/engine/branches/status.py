@@ -7,6 +7,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+import duckdb
+
+from havn.clock import stamp
+from havn.engine.selectors import select_models
+from havn.engine.utils import validate_identifier
+
 from .paths import (
     BranchError,
     base_warehouse_path,
@@ -14,8 +20,6 @@ from .paths import (
     require_active,
     require_base,
 )
-
-from havn.clock import stamp
 
 logger = logging.getLogger("havn.branches")
 
@@ -46,7 +50,7 @@ def _catalog_has(conn, catalog: str, schema: str, table: str) -> bool:
     return bool(row and row[0])
 
 
-def _model_state(conn, catalog: str | None = None) -> dict[str, dict]:
+def state_of_model(conn, catalog: str | None = None) -> dict[str, dict]:
     """``{model: {built_at, row_count, materialized_as}}`` from one catalog."""
     prefix = f"{catalog}." if catalog else ""
     try:
@@ -66,16 +70,16 @@ def _model_state(conn, catalog: str | None = None) -> dict[str, dict]:
 
 
 def _last_source_load(conn, catalog: str) -> Any:
-    from havn.engine.transform.discovery import _SOURCE_LOAD_RUN_TYPES
+    from havn.engine.transform.discovery import SOURCE_LOAD_RUN_TYPES
 
     try:
         if not _catalog_has(conn, catalog, "_havn", "run_log"):
             return None
-        placeholders = ", ".join("?" for _ in _SOURCE_LOAD_RUN_TYPES)
+        placeholders = ", ".join("?" for _ in SOURCE_LOAD_RUN_TYPES)
         row = conn.execute(
             f"SELECT max(coalesce(finished_at, started_at)) FROM {catalog}._havn.run_log "
             f"WHERE status = 'success' AND run_type IN ({placeholders})",
-            list(_SOURCE_LOAD_RUN_TYPES),
+            list(SOURCE_LOAD_RUN_TYPES),
         ).fetchone()
         return row[0] if row else None
     except Exception as e:
@@ -96,7 +100,6 @@ def plan_branch(conn, config: Any, alias: str, models: list | None = None) -> li
     attached base. A base that has never been built has no build state, and
     then every model counts as modified. Returned in DAG order.
     """
-    from havn.engine.selectors import select_models
     from havn.engine.transform import build_dag, discover_all_models
 
     if models is None:
@@ -172,7 +175,7 @@ def branch_status(conn, config: Any) -> dict:
     models = discover_all_models(config.project_dir, config)
     by_name = {m.full_name: m for m in models}
     local_catalog = catalog_objects(conn)
-    local_state = {k: v for k, v in _model_state(conn).items() if k in by_name}
+    local_state = {k: v for k, v in state_of_model(conn).items() if k in by_name}
     materialized = sorted(
         n for n in local_state
         if n in local_catalog or local_state[n].get("materialized_as") == "ephemeral"
@@ -189,7 +192,7 @@ def branch_status(conn, config: Any) -> dict:
         try:
             with base_attached(conn, config) as alias:
                 plan = plan_branch(conn, config, alias, models)
-                base_state = _model_state(conn, alias)
+                base_state = state_of_model(conn, alias)
                 base_built_at = max(
                     (v["built_at"] for v in base_state.values() if v.get("built_at")),
                     default=None,
@@ -208,7 +211,7 @@ def branch_status(conn, config: Any) -> dict:
         base_info["reason"] = "the base warehouse does not exist"
 
     plan_set = set(plan or [])
-    from havn.engine.transform.discovery import _compute_upstream_hash, _has_changed, build_dag
+    from havn.engine.transform.discovery import build_dag, compute_upstream_hash, has_changed
 
     # Planned models whose branch build is missing or behind the branch's SQL.
     needs_build: list[str] = []
@@ -216,10 +219,10 @@ def branch_status(conn, config: Any) -> dict:
         ordered = build_dag(models)
         model_map = {m.full_name: m for m in ordered}
         for m in ordered:
-            m.upstream_hash = _compute_upstream_hash(m, model_map)
+            m.upstream_hash = compute_upstream_hash(m, model_map)
         for name in plan:
             try:
-                changed = _has_changed(conn, model_map[name])
+                changed = has_changed(conn, model_map[name])
             except Exception:
                 changed = True
             if changed or (name not in local_catalog and by_name[name].materialized != "ephemeral"):
@@ -307,8 +310,6 @@ def _later(a: Any, b: Any) -> bool:
 
 
 def _drop_local(conn, name: str) -> None:
-    from havn.engine.utils import validate_identifier
-
     schema, _, table = name.partition(".")
     validate_identifier(schema, "schema")
     validate_identifier(table, "table")
@@ -323,7 +324,7 @@ def _drop_local(conn, name: str) -> None:
     for meta in ("model_state", "model_columns", "batch_state", "model_blocked"):
         try:
             conn.execute(f"DELETE FROM _havn.{meta} WHERE model_path = ?", [name])
-        except Exception as e:
+        except duckdb.Error as e:
             logger.debug("prune %s: %s skipped: %s", name, meta, e)
 
 
@@ -366,7 +367,7 @@ def build_branch(
 
     with base_attached(conn, config, snapshot=snapshot) as alias:
         plan = plan_branch(conn, config, alias, models)
-        local_state = _model_state(conn)
+        local_state = state_of_model(conn)
         local_catalog = catalog_objects(conn)
         prunable = sorted(
             n for n in local_state
@@ -414,11 +415,11 @@ def build_branch(
             ) or {}
             rewind.results.update(results)
 
-    from havn.engine.deploy import _OK_STATUSES
+    from havn.engine.deploy import OK_STATUSES
 
     result["results"] = {n: results.get(n) for n in plan}
     result["built"] = [n for n, s in result["results"].items() if s == "built"]
     result["failed"] = {
-        n: s for n, s in result["results"].items() if s not in _OK_STATUSES
+        n: s for n, s in result["results"].items() if s not in OK_STATUSES
     }
     return result

@@ -14,7 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards import placed, store
+from havn.engine.dashboards.widget import config_of
+from havn.engine.wizard.plans.plan import table_refs
+from havn.engine.wizard.saved import answers
 
 #: In a dashboard's settings: ``{"by", "name", "at", "of"}``.
 CHECKED = store.CHECKED
@@ -41,14 +45,11 @@ def _models_behind(names: set[str], project_dir: Path) -> list[tuple[str, str]]:
 
 def behind(d: dict, project_dir: Path, metrics: dict) -> str:
     """A hash of how each number on ``d`` is worked out."""
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.plan import table_refs
-
     said: list[Any] = []
     reads: set[str] = set()
     for w in sorted(d["widgets"], key=lambda w: w["id"]):
         source, ref = store.source_of(w), w.get("source_ref")
-        config = w.get("config") or {}
+        config = config_of(w)
         if source == "sql":
             if not (w.get("sql_query") or "").strip() or w["widget_type"] in ("text", "divider", "image"):
                 continue
@@ -65,7 +66,7 @@ def behind(d: dict, project_dir: Path, metrics: dict) -> str:
             except (KeyError, ValueError):
                 continue
             reads |= answers.relations_behind(answer)
-            names = [str(m) for m in (answer.get("spec") or {}).get("metrics") or []]
+            names = spec_of(answer).metrics
             said.append([w["id"], answer.get("spec")])
         known = [metrics[n] for n in names if n in metrics]
         reads |= {m.model for m in known}

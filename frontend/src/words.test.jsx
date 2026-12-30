@@ -3,19 +3,19 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { texts } from "../i18n/list";
+import { differences } from "../i18n/list";
 import i18n, { wrap, wrapped } from "../i18n/wrap";
-import nb from "./words.nb.json";
+import own from "./words.nb.json";
+
+const brought = import.meta.glob("./together/words.nb.json", { eager: true, import: "default" });
+const nb = Object.assign({}, own, ...Object.values(brought));
 
 const said = (code, file = "x.jsx") => wrap(code, file)?.texts ?? [];
 const slots = (s) => new Set([...s.matchAll(/\{(\d+)(?:\|[^}]*)?\}/g)].map((m) => m[1]));
 
 describe("the engineer view's Norwegian", () => {
-  const all = texts();
-
   it("covers every text, and nothing else (node i18n/list.js lists them)", () => {
-    expect([...all.keys()].filter((t) => !(t in nb))).toEqual([]);
-    expect(Object.keys(nb).filter((t) => !all.has(t))).toEqual([]);
+    expect(differences()).toEqual({ missing: [], unused: [] });
   });
 
   it("has no value the English does not have, and drops none but an ending", () => {
@@ -44,7 +44,7 @@ describe("the texts that are looked up", () => {
 
   it("are the engineer view's own", () => {
     expect(wrapped("HomePanel.jsx")).toBe(true);
-    for (const path of ["simple/Home.tsx", "charts/Bars.tsx", "PublishedDashboard.jsx", "api.ts", "HomePanel.test.jsx"]) expect(wrapped(path), path).toBe(false);
+    for (const path of ["simple/Home.tsx", "charts/Bars.tsx", "together/PublishedDashboard.jsx", "api.ts", "HomePanel.test.jsx"]) expect(wrapped(path), path).toBe(false);
   });
 
   it("are only in this folder, also when the checkout is in one called src", () => {

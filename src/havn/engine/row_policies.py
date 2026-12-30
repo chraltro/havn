@@ -29,17 +29,16 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import duckdb
 import sqlglot
 from sqlglot import exp
 
 from havn.clock import stamp
-from havn.engine.utils import quote_identifier
-
-if TYPE_CHECKING:
-    from havn.engine.governance.viewer import Viewer
+from havn.engine.database import ensure_meta_table
+from havn.engine.governance.viewer import Viewer
+from havn.engine.utils import quote_identifier, validate_identifier
 
 logger = logging.getLogger("havn.row_policies")
 
@@ -48,13 +47,6 @@ logger = logging.getLogger("havn.row_policies")
 VIEWER_FUNCTIONS = ("havn_user", "havn_role", "havn_attr", "havn_attr_list")
 
 _PLACEHOLDER_RE = re.compile(r"'?\{user\.([A-Za-z_][A-Za-z0-9_]*)\}'?")
-
-
-def ensure_row_policy_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 _COLUMNS = (
@@ -108,7 +100,7 @@ def load_row_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
 
 
 def get_row_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> dict | None:
-    ensure_row_policy_table(conn)
+    ensure_meta_table(conn)
     row = conn.execute(
         f"SELECT {_COLUMNS} FROM _havn.row_policies WHERE id = ?", [policy_id]
     ).fetchone()
@@ -142,12 +134,10 @@ def create_row_policy(
     created_by: str | None = None,
 ) -> dict:
     """Validate and insert a row policy, returning it."""
-    from havn.engine.utils import validate_identifier
-
     validate_identifier(schema_name, "schema")
     validate_identifier(table_name, "table")
     filter_sql = validate_filter_sql(filter_sql, conn, schema_name, table_name)
-    ensure_row_policy_table(conn)
+    ensure_meta_table(conn)
     row = conn.execute(
         f"""
         INSERT INTO _havn.row_policies
@@ -186,8 +176,6 @@ _UPDATABLE = {
 
 def update_row_policy(conn: duckdb.DuckDBPyConnection, policy_id: str, **updates) -> dict | None:
     """Update fields of a row policy. Returns the updated policy, or None."""
-    from havn.engine.utils import validate_identifier
-
     existing = get_row_policy(conn, policy_id)
     if existing is None:
         return None
@@ -223,7 +211,7 @@ def update_row_policy(conn: duckdb.DuckDBPyConnection, policy_id: str, **updates
 
 
 def delete_row_policy(conn: duckdb.DuckDBPyConnection, policy_id: str) -> bool:
-    ensure_row_policy_table(conn)
+    ensure_meta_table(conn)
     found = conn.execute(
         "SELECT COUNT(*) FROM _havn.row_policies WHERE id = ?", [policy_id]
     ).fetchone()[0]
@@ -323,8 +311,6 @@ def validate_filter_sql(
     except ReadOnlyQueryError as e:
         raise ValueError(f"Row policy filter is not allowed: {e}") from None
     if conn is not None and schema_name and table_name:
-        from havn.engine.governance.viewer import Viewer
-
         probe = Viewer(username="__probe__", role="viewer", attributes={})
         rendered = render_filter(text, probe).sql(dialect="duckdb")
         qualified = f"{quote_identifier(schema_name)}.{quote_identifier(table_name)}"

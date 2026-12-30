@@ -9,6 +9,8 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
+from havn.connectors.tripletex_client import BASE_URLS, DATED, TABLES, Tripletex, TripletexError
+from havn.connectors.tripletex_tables import tables as every_table
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -97,12 +99,6 @@ class TripletexConnector(BaseConnector):
 
     def _checked(self, config: dict[str, Any]) -> tuple[dict, Any]:
         """The result of :meth:`test_connection`, and the client it used (None when nothing was asked)."""
-        from havn.connectors.tripletex_client import (
-            BASE_URLS,
-            Tripletex,
-            TripletexError,
-        )
-
         try:
             _start_date(config)
         except ValueError:
@@ -141,8 +137,6 @@ class TripletexConnector(BaseConnector):
         accounting office's token opens instead of, or besides, its own. Each is
         ``{"id", "name", "org_number"}``. What Tripletex refuses to tell is left out.
         """
-        from havn.connectors.tripletex_client import TripletexError
-
         result, client = self._checked(config)
         out = {**result, "company": None, "clients": []}
         # An office's token may not read the office's own books, and is a working token all the same.
@@ -160,14 +154,11 @@ class TripletexConnector(BaseConnector):
         return out
 
     def discover(self, config: dict[str, Any]) -> list[DiscoveredResource]:
-        from havn.connectors.tripletex_client import TABLES
         from havn.connectors.tripletex_tables import tables
 
         return [DiscoveredResource(name=t.name, schema="landing", description=t.en, suggested=t.name in TABLES) for t in tables().values()]
 
     def needs(self, table: str) -> set[str]:
-        from havn.connectors.tripletex_client import DATED
-
         return {"id", *([DATED[table]] if table in DATED else [])}
 
     def known_tables(self) -> dict[str, dict]:
@@ -182,9 +173,6 @@ class TripletexConnector(BaseConnector):
         tables: list[str],
         target_schema: str = "landing",
     ) -> str:
-        from havn.connectors.tripletex_client import BASE_URLS, TABLES
-        from havn.connectors.tripletex_tables import tables as every_table
-
         validate_identifier(target_schema, "target schema")
         chosen = [t for t in every_table() if t in (tables or TABLES)]
         if not chosen:

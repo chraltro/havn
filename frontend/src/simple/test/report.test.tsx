@@ -6,10 +6,12 @@ import Report from "../pages/Report";
 import Reports from "../pages/Reports";
 import ReportSetup from "../pages/ReportSetup";
 import { matchRoute } from "../route";
-import SharedReport from "../SharedReport";
 import type { Report as ReportData, ReportPeriod, ReportSection } from "../types";
 import ReportSetupStep from "../steps/ReportSetupStep";
 import { makeStep, serve, show, type Handler } from "./helpers";
+
+// As one person has it: what is for several is tried where it is.
+vi.mock("../brought", () => ({ brought: () => ({}) }));
 
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
 const NOV: ReportPeriod = { id: "month:2026-11", kind: "month", start: "2026-11-01", end: "2026-12-01" };
@@ -350,15 +352,6 @@ describe("a prepared report", () => {
     expect(document.querySelector("img[src]")).toBeNull();
   });
 
-  it("leads to where a link is made, and takes one back", async () => {
-    const link = { id: "l1", token_hint: "wxyz", status: "active" as const, created_at: "", created_by: "ed", expires_at: "2027-01-09T06:00:00+00:00", view_count: 3, last_viewed_at: null };
-    const { calls, user } = open(ready({ links: [link] }), () => ({ body: {} }));
-    expect(await screen.findByRole("link", { name: "Lag en lenke" })).toHaveAttribute("href", "/simple/share?report=m1");
-    expect(screen.getByText(/Virker til 9. jan. 2027/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Trekk tilbake lenken som slutter på wxyz" }));
-    await waitFor(() => expect(calls.some((c) => c.at === "DELETE /simple/links/report/l1")).toBe(true));
-  });
-
   it("says in one line how the figure was checked, the same on paper, and lists every check at the end only when asked", async () => {
     const { user } = open(ready());
     await screen.findByRole("heading", { level: 1 });
@@ -486,69 +479,5 @@ describe("setting up", () => {
     expect(await screen.findByLabelText("Periode")).toHaveValue("month:2020-01");
     const items = screen.getAllByRole("checkbox") as HTMLInputElement[];
     expect(items.map((x) => [x.closest("label")!.textContent!.slice(0, 5), x.checked])).toEqual([["Utest", true], ["Omset", false], ["Margi", false]]);
-  });
-});
-
-describe("the shared page", () => {
-  const shared = () => {
-    const { title, company, period, summary, locale, sections, refresh_failed } = draft();
-    return { kind: "report", starred: false, title, company, period, summary, locale, sections, refresh_failed, prepared_at: "2026-12-10T06:00:00+00:00", expires_at: "2027-01-09T06:00:00+00:00" };
-  };
-
-  it("asks without a login and names nothing until the key is accepted", async () => {
-    localStorage.setItem("havn_token", "secret");
-    document.title = "havn";
-    let answer: (v: any) => void = () => {};
-    serve(() => new Promise((r) => (answer = r)));
-    show(<SharedReport shareKey="k/1" />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    const [url, init] = (fetch as any).mock.calls[0];
-    expect(url).toBe("/api/simple/shared/k%2F1?locale=en");
-    expect(JSON.stringify(init)).not.toMatch(/secret|Authorization/);
-    expect(document.title).toBe("havn");
-    answer({ body: shared() });
-    expect(await screen.findByRole("heading", { level: 1, name: "Møterapport" })).toBeInTheDocument();
-    expect(document.title).toBe("Møterapport, november 2026, Fjord AS");
-    expect([...document.querySelectorAll("button:not(.sv-fold-line)")].map((b) => b.textContent)).toEqual(["Skriv ut eller lagre som PDF"]);
-    expect(screen.getByRole("link", { name: "Last ned som Excel" })).toHaveAttribute("href", "/api/simple/shared/k%2F1/excel");
-    expect(screen.getByText("Lenken virker til 9. jan. 2027.")).toBeInTheDocument();
-    expect(document.documentElement).toHaveClass("sv-paper");
-    localStorage.clear();
-  });
-
-  it.each([
-    [404, /does not exist|finnes ikke/],
-    [410, /no longer works|virker ikke lenger/],
-    [403, /turned off|slått av/],
-  ])("explains a %i in words", async (status, words) => {
-    serve(() => ({ status, body: { detail: "x" } }));
-    show(<SharedReport shareKey="k" />);
-    expect(await screen.findByRole("heading", { name: words })).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
-  it("says who took a link back", async () => {
-    serve(() => ({ status: 410, body: { detail: { said: "This link has been revoked", by: "Nordlys AS" } } }));
-    show(<SharedReport shareKey="k" />);
-    expect(await screen.findByText(/^Nordlys AS (took it back|har tatt den tilbake)/)).toBeInTheDocument();
-  });
-
-  it("offers another try when the server did not answer", async () => {
-    let n = 0;
-    serve(() => (n++ ? { body: shared() } : new Error("offline")));
-    const user = userEvent.setup();
-    show(<SharedReport shareKey="k" />);
-    await user.click(await screen.findByRole("button"));
-    expect(await screen.findByRole("heading", { name: "Møterapport" })).toBeInTheDocument();
-  });
-
-  it("opens by itself when the network is back", async () => {
-    let down = true;
-    serve(() => (down ? new Error("offline") : { body: shared() }));
-    show(<SharedReport shareKey="k" />);
-    await screen.findByRole("button");
-    down = false;
-    window.dispatchEvent(new Event("online"));
-    expect(await screen.findByRole("heading", { name: "Møterapport" })).toBeInTheDocument();
   });
 });

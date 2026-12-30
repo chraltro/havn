@@ -13,13 +13,25 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import (
-    PageLimit,
-    DbConnReadOnlyOptional,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
+from havn.engine.changesets import (
+    ChangeSetConflict,
+    ChangeSetError,
+    create_change_set,
+    discard_change_set,
+    list_change_sets,
+    revise_change_set,
 )
+from havn.engine.changesets.service import verify_and_store
+from havn.engine.changesets.store import proposed_files
+from havn.engine.git_changes import text_change
+from havn.server.deps import (
+    DbConnReadOnlyOptional,
+    PageLimit,
+    get_config,
+    get_project_dir,
+    require_permission,
+)
+from havn.server.routes.files import check_authoring
 
 logger = logging.getLogger("havn.server")
 
@@ -45,8 +57,6 @@ class ApplyRequest(BaseModel):
 
 
 def _store_errors(fn, *args, **kwargs):
-    from havn.engine.changesets import ChangeSetConflict, ChangeSetError
-
     try:
         return fn(*args, **kwargs)
     except ChangeSetConflict as e:
@@ -72,17 +82,14 @@ def _audit(request: Request, user: dict, action: str, resource: str, detail: str
 
 
 def verify_now(cs_id: str, conn, role: str):
-    from havn.engine.changesets.service import verify_and_store
-
-    return verify_and_store(_get_project_dir(), cs_id, conn=conn, config=_get_config(), role=role)
+    return verify_and_store(get_project_dir(), cs_id, conn=conn, config=get_config(), role=role)
 
 
 @router.get("/api/changesets")
 def list_changesets(request: Request, open: bool = False, limit: PageLimit = 50) -> dict:
-    _require_permission(request, "write")
-    from havn.engine.changesets import list_change_sets
+    require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     items = list_change_sets(project_dir, include_closed=not open, limit=max(1, min(limit, 200)))
     return {"changesets": [cs.to_dict(project_dir, include_content=False) for cs in items]}
 
@@ -90,11 +97,10 @@ def list_changesets(request: Request, open: bool = False, limit: PageLimit = 50)
 @router.get("/api/changesets/{cs_id}")
 def get_changeset(request: Request, cs_id: str) -> dict:
     """One change set with its report, and in ``changes`` the lines each file gets."""
-    _require_permission(request, "write")
+    require_permission(request, "write")
     from havn.engine.changesets import get_change_set
-    from havn.engine.git_changes import text_change
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     cs = _store_errors(get_change_set, project_dir, cs_id)
     return {**cs.to_dict(project_dir), "changes": [text_change(f.path, f.base, f.content) for f in cs.files]}
 
@@ -102,10 +108,9 @@ def get_changeset(request: Request, cs_id: str) -> dict:
 @router.post("/api/changesets")
 def submit_changeset(request: Request, req: SubmitRequest, conn: DbConnReadOnlyOptional) -> dict:
     """Create (or revise) a change set and verify it. Returns it with its report."""
-    user = _require_permission(request, "write")
-    from havn.engine.changesets import create_change_set, revise_change_set
+    user = require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     proposals = [
         {"path": f.path, "content": None if f.delete else f.content} for f in req.files
     ]
@@ -123,10 +128,10 @@ def submit_changeset(request: Request, req: SubmitRequest, conn: DbConnReadOnlyO
 
 @router.post("/api/changesets/{cs_id}/verify")
 def reverify_changeset(request: Request, cs_id: str, conn: DbConnReadOnlyOptional) -> dict:
-    user = _require_permission(request, "write")
+    user = require_permission(request, "write")
     from havn.engine.changesets import get_change_set
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     _store_errors(get_change_set, project_dir, cs_id)
     return verify_now(cs_id, conn, user.get("role", "viewer")).to_dict(project_dir)
 
@@ -134,14 +139,12 @@ def reverify_changeset(request: Request, cs_id: str, conn: DbConnReadOnlyOptiona
 @router.post("/api/changesets/{cs_id}/apply")
 def apply_changeset(request: Request, cs_id: str, req: ApplyRequest | None = None) -> dict:
     """Write the change set's files into the project (all or nothing)."""
-    user = _require_permission(request, "write")
+    user = require_permission(request, "write")
     from havn.engine.changesets import apply_change_set
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     force = bool(req and req.force)
     from havn.engine.changesets import get_change_set
-    from havn.engine.changesets.store import proposed_files
-    from havn.server.routes.files import check_authoring
 
     proposed = proposed_files(_store_errors(get_change_set, project_dir, cs_id))
     check_authoring(user, {(project_dir / path).resolve(): text for path, text in proposed.items()})
@@ -154,10 +157,9 @@ def apply_changeset(request: Request, cs_id: str, req: ApplyRequest | None = Non
 
 @router.post("/api/changesets/{cs_id}/discard")
 def discard_changeset(request: Request, cs_id: str) -> dict:
-    user = _require_permission(request, "write")
-    from havn.engine.changesets import discard_change_set
+    user = require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     cs = _store_errors(discard_change_set, project_dir, cs_id)
     _audit(request, user, "changeset_discard", cs_id)
     return cs.to_dict(project_dir)

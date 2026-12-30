@@ -9,7 +9,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, app, console
+from havn.cli import app, console, load_config, resolve_project
 from havn.clock import said
 from havn.console import plain
 
@@ -184,8 +184,8 @@ def ask_cmd(
     the catalog; havn validates that choice, compiles it with the semantic
     layer and runs it read-only. Only catalog metadata is sent to the model.
     """
-    project_dir = _resolve_project(project_dir)
-    _load_config(project_dir, env)  # loads .env, validates --env
+    project_dir = resolve_project(project_dir)
+    load_config(project_dir, env)  # loads .env, validates --env
     if eval_mode:
         _run_eval(project_dir, env, words or ["tests/ask/*.yml"], json_output, min_accuracy)
         return
@@ -294,7 +294,7 @@ app.add_typer(changes_app, name="changes")
 def _changes_main(ctx: typer.Context, project_dir: _ProjectOpt = None) -> None:
     """List open change sets (default), or use a subcommand."""
     if ctx.invoked_subcommand is None:
-        _list_changes(_resolve_project(project_dir), show_all=False)
+        _list_changes(resolve_project(project_dir), show_all=False)
 
 
 @changes_app.command("list")
@@ -303,7 +303,7 @@ def changes_list(
     project_dir: _ProjectOpt = None,
 ) -> None:
     """List change sets."""
-    _list_changes(_resolve_project(project_dir), show_all=all_)
+    _list_changes(resolve_project(project_dir), show_all=all_)
 
 
 def _list_changes(project_dir: Path, show_all: bool) -> None:
@@ -344,7 +344,7 @@ def changes_show(
     from havn.engine.changesets import ChangeSetError, get_change_set
     from havn.engine.changesets.service import report_text
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     try:
         cs = get_change_set(project_dir, change_set_id)
     except ChangeSetError as e:
@@ -374,7 +374,7 @@ def changes_verify(
     from havn.engine.changesets import ChangeSet, ChangeSetError
     from havn.engine.changesets.service import report_text, verify_locally
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     try:
         data = call_server(project_dir, "POST", f"/api/changesets/{change_set_id}/verify", {})
         cs = ChangeSet.from_dict(data) if data is not None else verify_locally(project_dir, change_set_id, env=env)
@@ -395,7 +395,7 @@ def changes_apply(
     """Write a verified change set into the project."""
     from havn.engine.changesets import ChangeSetError, apply_change_set
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     try:
         cs = apply_change_set(project_dir, change_set_id, force=force, user="cli")
     except ChangeSetError as e:
@@ -414,7 +414,7 @@ def changes_discard(
     """Discard a change set without applying it."""
     from havn.engine.changesets import ChangeSetError, discard_change_set
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     try:
         discard_change_set(project_dir, change_set_id)
     except ChangeSetError as e:

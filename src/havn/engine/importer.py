@@ -12,15 +12,18 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from pathlib import Path
 
 import duckdb
 
+from havn.connectors.spreadsheet import named
+from havn.connectors.spreadsheet_reader import SheetError, body, convert, fill, find_columns, find_header, read_sheet
+from havn.engine.connector import sanitize_name
+from havn.engine.connector_script import dsn
 from havn.engine.csv_reader import csv_problem, csv_rows
 from havn.engine.database import ensure_meta_table, log_run
 from havn.engine.holding import columns_before, hold_new
-from havn.engine.connector import _sanitize_name
-from havn.engine.connector_script import dsn
 from havn.engine.secrets import redact
 from havn.engine.utils import quote_identifier, serialize_value, validate_identifier
 
@@ -71,9 +74,6 @@ def _load_excel(conn: duckdb.DuckDBPyConnection, path: Path, sheet: str | None, 
 
     Returns the names of the sheets, the one that was read first.
     """
-    from havn.connectors.spreadsheet import named
-    from havn.connectors.spreadsheet_reader import SheetError, body, convert, fill, find_columns, find_header, read_sheet
-
     if _cut_short(path):
         raise ValueError(f"{path.name} is damaged, or was not downloaded to the end. Get it again, or save it again in Excel.")
     try:
@@ -180,13 +180,11 @@ def import_file(
     sheet: str | None = None,
 ) -> dict:
     """Import a file into the warehouse as a landing table."""
-    import time
-
     path = Path(file_path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
 
-    table_name = target_table or _sanitize_name(path.stem)
+    table_name = target_table or sanitize_name(path.stem)
     validate_identifier(target_schema, "target_schema")
     validate_identifier(table_name, "target_table")
     full_name = f"{target_schema}.{table_name}"
@@ -232,8 +230,6 @@ def import_from_connection(
     target_table: str | None = None,
 ) -> dict:
     """Import a table from an external database into the warehouse."""
-    import time
-
     table_name = target_table or source_table.split(".")[-1]
     validate_identifier(target_schema, "target_schema")
     validate_identifier(table_name, "target_table")
@@ -278,7 +274,7 @@ def import_from_connection(
 
         try:
             db_conn.execute("DETACH _import_src")
-        except Exception as e:
+        except duckdb.Error as e:
             logger.debug("Failed to detach import source: %s", e)
 
         log_run(db_conn, "import", full_name, "success", duration_ms, rows_affected=row_count)
@@ -294,7 +290,7 @@ def import_from_connection(
         duration_ms = int((time.perf_counter() - start) * 1000)
         try:
             db_conn.execute("DETACH _import_src")
-        except Exception as e2:
+        except duckdb.Error as e2:
             logger.debug("Failed to detach import source: %s", e2)
         error = told(e, params)
         log_run(db_conn, "import", full_name, "error", duration_ms, error=error)

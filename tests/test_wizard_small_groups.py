@@ -9,7 +9,9 @@ from havn.engine.ai import gate
 from havn.engine.ai.spec import QuerySpec
 from havn.engine.governance.viewer import on_page, unmasked
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import answers, house, small_groups
+from havn.engine.wizard import house
+from havn.engine.wizard.numbers import small_groups
+from havn.engine.wizard.saved import answers
 
 ADMIN = {"username": "kari", "role": "admin", "attributes": {}}
 PAGE = on_page(ADMIN)
@@ -79,7 +81,7 @@ def test_an_administrator_who_asked_for_the_hidden_values_sees_them(db, tmp_path
 
 
 def test_it_holds_for_every_way_a_number_is_read(db, tmp_path):
-    from havn.engine.dashboards.tiles import Reader
+    from havn.engine.dashboards.reader import Reader
 
     guarded = small_groups.guard(db, tmp_path, ANSWER, PAGE)
     reader = Reader(db, guarded, METRICS, PAGE, locale="nb")
@@ -183,7 +185,7 @@ COUNTED = {
 
 @pytest.mark.parametrize("sql, expected", COUNTED.values(), ids=COUNTED)
 def test_persons_are_followed_through_a_query(db, sql, expected):
-    from havn.engine.wizard import persons
+    from havn.engine.wizard.numbers import persons
 
     db.execute("CREATE TABLE landing.other (customer VARCHAR, owed DOUBLE)")
     db.execute("INSERT INTO landing.other VALUES ('Lager', 1), ('Truck', 1), ('Nes Bygg', 1)")
@@ -216,7 +218,7 @@ def test_a_control_says_only_that_it_agrees_when_a_group_is_too_small(db, tmp_pa
 
 def test_a_number_put_together_by_hand_is_held_back_too(db, tmp_path):
     """From a table with a row for each month of one small department: many rows, and two persons."""
-    from havn.engine.wizard import by_hand
+    from havn.engine.wizard.plans import by_hand
 
     db.execute("CREATE VIEW gold.truck AS SELECT month, sum(overtime) AS overtime FROM gold.overtime WHERE department = 'Truck' GROUP BY 1")
     metrics = {"truck": MetricDef(name="truck", model="gold.truck", measure="SUM(overtime)", time_dimension="month", dimensions=[])}
@@ -230,10 +232,10 @@ def test_a_number_put_together_by_hand_is_held_back_too(db, tmp_path):
 
 
 def test_a_text_is_told_that_lines_are_kept_back_and_not_that_there_are_none(db, tmp_path):
-    from havn.engine.wizard import explain
+    from havn.engine.wizard.texts import explain, facts
 
     db.execute("DELETE FROM landing.shift WHERE ansatt NOT LIKE '% 0' AND ansatt NOT LIKE '% 1'")
-    given, _ = explain.facts(db, ANSWER, METRICS, PAGE, project_dir=tmp_path, locale="en", stand_ins=None)
+    given, _ = facts.facts(db, ANSWER, METRICS, PAGE, project_dir=tmp_path, locale="en", stand_ins=None)
     assert given["lines"] == [] and given["number_of_lines"] == given["lines_not_shown"] == 3
     assert given["now"][0]["value"] == "18"
     assert any(f.value == "3" and "kept back" in f.what for f in explain.listed(given, {}, "en"))
@@ -252,8 +254,8 @@ def test_a_group_is_as_small_as_it_is_for_whoever_reads(db, tmp_path):
 
 
 def test_other_programs_do_not_get_the_tables_to_add_up_themselves(db, tmp_path):
-    from havn.engine import odata
     from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
+    from havn.together import odata
 
     db.execute("CREATE MACRO main.all_hours() AS TABLE SELECT * FROM landing.shift")
 

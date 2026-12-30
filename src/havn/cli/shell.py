@@ -18,7 +18,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 
 # --- shell config ---
 
@@ -43,14 +43,14 @@ def shell(
     """
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
 
     server = _server_base(project_dir)
     if server:
         console.print(f"[dim]havn serve detected at {server}; queries will route through it.[/dim]")
         runner = _ServerRunner(server, project_dir)
-    elif not _warehouse_exists(config, project_dir):
+    elif not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
     else:
@@ -245,19 +245,19 @@ class _ServerRunner:
         self.project_dir = project_dir
 
     def execute(self, sql: str) -> tuple[list[str], list[tuple]]:
-        import json as _json
+        import json
         import urllib.error
         import urllib.request
 
         from havn.engine import server_client
 
         req = urllib.request.Request(
-            f"{self.base}/api/query", data=_json.dumps({"sql": sql, "remember": True}).encode("utf-8"),
+            f"{self.base}/api/query", data=json.dumps({"sql": sql, "remember": True}).encode("utf-8"),
             headers=server_client.headers(self.project_dir), method="POST",
         )
         try:
             with server_client.open_request(req, 300) as resp:
-                data = _json.loads(resp.read().decode("utf-8"))
+                data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             try:
                 err_body = e.read().decode("utf-8")

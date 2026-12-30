@@ -9,9 +9,10 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
-from havn.engine.wizard import driver, explain
-from havn.engine.wizard.figures import Figure
-from havn.engine.wizard.text_check import Sentence
+from havn.engine.wizard.numbers import biggest_mover
+from havn.engine.wizard.numbers.figures import Figure
+from havn.engine.wizard.texts import explain, facts
+from havn.engine.wizard.texts.text_check import Sentence
 
 SEPTEMBER, OCTOBER, JULY = date(2026, 9, 1), date(2026, 10, 1), date(2026, 7, 1)
 SQL = "SELECT day, voucher, customer_name, account_number, amount, sales, profit FROM line WHERE date_trunc('month', day) = $period ORDER BY day"
@@ -35,7 +36,7 @@ def rows():
     def columns(sql, params):
         return [(d[0], str(d[1])) for d in conn.execute(sql, params).description]
 
-    return lambda drill, now, then, grain="month", **answer: driver.groups(
+    return lambda drill, now, then, grain="month", **answer: biggest_mover.groups(
         {"drill": {"sql": SQL, "params": ["period"], "aggregate": "sum", "measure_column": "amount", **drill}, **answer}, grain, now, then, columns, read)
 
 
@@ -80,8 +81,8 @@ def test_a_text_about_a_fall_says_when_the_figures_do_not_show_why():
 
 
 def test_a_number_that_has_fallen_for_months():
-    words = explain._Words("kr", "nb", "month")
+    words = facts.FigureWords("kr", "nb", "month")
     found = [(Decimal(v), date(2026, m, 1)) for m, v in ((7, 100), (8, 200), (9, 180), (10, 150))]
-    row = explain._same_way(found, OCTOBER, words)
+    row = facts._same_way(found, OCTOBER, words)
     assert (row["number_of_periods"], row["way"], row["from"]) == (2, "fell", "august 2026") and "50" in row["change"]
-    assert explain._same_way(found, SEPTEMBER, words) is None
+    assert facts._same_way(found, SEPTEMBER, words) is None

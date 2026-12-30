@@ -32,10 +32,13 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
+from havn.engine.database import result_to_arrow
 from havn.engine.no_python import is_no_python
 
+from .authoring import check_view, reads_outside
 from .named_files import WAREHOUSE, check_names, fixed_names, string_literals, without_comments
-from .rewrite import GovernanceError, govern_query, verify_plan, viewer_policies
+from .raw_files import raw_files
+from .rewrite import GovernanceError, check_references, govern_query, verify_plan, viewer_policies
 from .viewer import Viewer
 
 logger = logging.getLogger("havn.governance")
@@ -151,8 +154,6 @@ class GovernedSession:
             pass
 
     def _raw_files(self) -> list[Path]:
-        from .raw_files import raw_files
-
         try:
             return raw_files(viewer_policies(self.cursor, self.viewer, self.project_dir), self.project_dir)
         except Exception:
@@ -184,7 +185,7 @@ class GovernedSession:
         if self.preview_dir is not None:
             try:
                 self.cursor.execute("ROLLBACK")
-            except Exception:
+            except duckdb.Error:
                 pass
         try:
             self.cursor.close()
@@ -287,8 +288,6 @@ class GovernedSession:
 
     def _refuse_outside(self, kind, text: str, registered: frozenset[str]) -> None:
         """Somebody who may not run Python writes no file, which could be a script, and reads none."""
-        from .authoring import reads_outside
-
         st = duckdb.StatementType
         if kind in (st.COPY, st.ATTACH, st.DETACH, st.LOAD, st.EXPORT):
             raise GovernanceError("This account cannot run Python, and cannot read or write files with SQL either.")
@@ -365,7 +364,6 @@ class GovernedSession:
             return StatementResult()
         columns = [d[0] for d in desc]
         types = [str(d[1]) for d in desc]
-        from havn.engine.database import result_to_arrow
 
         table = result_to_arrow(cur)
         if gq is not None and gq.needs_post_mask and table.num_rows:
@@ -415,13 +413,11 @@ class GovernedSession:
         if isinstance(tree, exp.Create) and (tree.args.get("kind") or "").upper() == "VIEW":
             # A view's body is stored, not run; every read of it is governed.
             vp = viewer_policies(self.cursor, self.viewer, self.project_dir)
-            from .authoring import check_view
-            from .rewrite import _check_references
 
             catalog = vp.snapshot.catalog
             catalog.canonicalize(tree.expression, skip=registered) if tree.expression is not None else None
             if tree.expression is not None:
-                _check_references(tree.expression, vp, catalog, set())
+                check_references(tree.expression, vp, catalog, set())
                 check_view(self.cursor, vp, tree.expression)
             return self._run(sql, params)
 

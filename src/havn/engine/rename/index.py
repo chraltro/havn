@@ -11,38 +11,38 @@ from havn.engine.selectors import descendants, model_rel_path
 from havn.engine.sql_analysis import extract_column_references, parse_sql
 
 from .scan import (
-    _OffsetMap,
-    _alias_clause_sites,
-    _classify_projections,
-    _combined_aliases,
-    _config_sites,
-    _defining_projections,
-    _directive_sites,
-    _has_star,
-    _identifier_span,
-    _output_selects,
-    _scan_blockers,
-    _select_relations,
-    _site_from_span,
-    _star_blocker,
-    _unquote,
-    _yaml_sites,
+    OffsetMap,
+    alias_clause_sites,
+    classify_projections,
+    combined_aliases,
+    defining_projections,
+    directive_sites,
+    has_star,
+    identifier_span,
     is_package_path,
+    output_selects,
+    scan_blockers,
+    select_relations,
+    site_from_span,
+    sites_in_config,
+    sites_in_yaml,
+    star_blocker,
+    unquote,
 )
 from .sites import (
-    Blocker,
     NO_DEFINITION,
     PACKAGE,
     PACKAGE_MESSAGE,
     POSITION,
     PYTHON,
     PYTHON_MESSAGE,
-    ReferenceReport,
-    RenameError,
-    RenameSite,
     STAR,
     UNPARSED,
     UNRESOLVED,
+    Blocker,
+    ReferenceReport,
+    RenameError,
+    RenameSite,
 )
 
 
@@ -80,7 +80,7 @@ def find_column_references(
     Raises:
         RenameError: ``target_model`` is not one of ``models``.
     """
-    column = _unquote(column).lower()
+    column = unquote(column).lower()
     target_key = target_model.lower()
     by_name = {m.full_name.lower(): m for m in models}
     target = by_name.get(target_key)
@@ -100,8 +100,8 @@ def find_column_references(
         if key in scanned_directives or getattr(model, "is_python", False):
             return
         scanned_directives.add(key)
-        report.sites.extend(_directive_sites(model, root, column))
-        config_sites, config_blocked = _config_sites(model, root, column)
+        report.sites.extend(directive_sites(model, root, column))
+        config_sites, config_blocked = sites_in_config(model, root, column)
         report.sites.extend(config_sites)
         report.blocked.extend(config_blocked)
 
@@ -141,7 +141,7 @@ def find_column_references(
                         producing.add(child.full_name.lower())
                         queue.append(child.full_name.lower())
 
-    yaml_sites, yaml_blocked = _yaml_sites(root, column)
+    yaml_sites, yaml_blocked = sites_in_yaml(root, column)
     report.sites.extend(yaml_sites)
     report.blocked.extend(yaml_blocked)
     _block_package_sites(report)
@@ -199,12 +199,12 @@ def _index_definition(
         )
         return False
 
-    offsets = _OffsetMap(target.sql, target.query)
-    aliases = _combined_aliases(parsed)
+    offsets = OffsetMap(target.sql, target.query)
+    aliases = combined_aliases(parsed)
     found = False
-    for select in _output_selects(parsed):
-        projections = _defining_projections(select, column)
-        if not projections and _has_star(select):
+    for select in output_selects(parsed):
+        projections = defining_projections(select, column)
+        if not projections and has_star(select):
             report.blocked.append(
                 Blocker(
                     STAR,
@@ -215,10 +215,10 @@ def _index_definition(
             )
             continue
         for node, is_alias in projections:
-            span = _identifier_span(node)
+            span = identifier_span(node)
             if span is None:
                 continue
-            site = _site_from_span(
+            site = site_from_span(
                 target,
                 root,
                 offsets,
@@ -246,9 +246,9 @@ def _index_definition(
                 # ``c.customer_id AS customer_id ... GROUP BY customer_id``:
                 # the clause binds the source column, which keeps its name.
                 isinstance(behind, exp.Column)
-                and _unquote(behind.name).lower() == column
+                and unquote(behind.name).lower() == column
             ):
-                clause_sites, clause_blocked = _alias_clause_sites(
+                clause_sites, clause_blocked = alias_clause_sites(
                     target, root, offsets, select, column, schemas, aliases
                 )
                 report.sites.extend(clause_sites)
@@ -290,9 +290,9 @@ def _index_downstream(
         report.blocked.append(Blocker(UNPARSED, model.full_name, path, "does not parse"))
         return False
 
-    report.blocked.extend(_scan_blockers(model, root, parsed))
-    offsets = _OffsetMap(model.sql, model.query)
-    aliases = _combined_aliases(parsed)
+    report.blocked.extend(scan_blockers(model, root, parsed))
+    offsets = OffsetMap(model.sql, model.query)
+    aliases = combined_aliases(parsed)
 
     # Relations inside this model that carry the column under its own name:
     # the upstream models already renamed, plus every CTE that re-exports it.
@@ -320,10 +320,10 @@ def _index_downstream(
         for name, body, _label in local:
             if name in exposed:
                 continue
-            for select in _output_selects(body):
-                if _has_star(select) and _select_relations(select, aliases) & exposed:
+            for select in output_selects(body):
+                if has_star(select) and select_relations(select, aliases) & exposed:
                     break
-                if _classify_projections(select, column, exposed, aliases)[0]:
+                if classify_projections(select, column, exposed, aliases)[0]:
                     exposed.add(name)
                     grew = True
                     break
@@ -333,24 +333,24 @@ def _index_downstream(
     alias_sites: list[tuple[exp.Expression, str]] = []
     same_name_aliases: list[exp.Expression] = []
     for name, body, label in local:
-        for select in _output_selects(body):
-            star = _star_blocker(model, path, select, exposed, aliases, label)
+        for select in output_selects(body):
+            star = star_blocker(model, path, select, exposed, aliases, label)
             if star is not None:
                 report.blocked.append(star)
                 continue
-            _re_exported, same_name, renamed = _classify_projections(
+            _re_exported, same_name, renamed = classify_projections(
                 select, column, exposed, aliases
             )
             alias_sites.extend(renamed)
             same_name_aliases.extend(same_name)
 
     re_export = False
-    for select in _output_selects(parsed):
-        star = _star_blocker(model, path, select, exposed, aliases, "the output")
+    for select in output_selects(parsed):
+        star = star_blocker(model, path, select, exposed, aliases, "the output")
         if star is not None:
             report.blocked.append(star)
             continue
-        exported, same_name, renamed = _classify_projections(
+        exported, same_name, renamed = classify_projections(
             select, column, exposed, aliases
         )
         alias_sites.extend(renamed)
@@ -358,10 +358,10 @@ def _index_downstream(
         re_export = re_export or exported
 
     for node, out_name in alias_sites:
-        span = _identifier_span(node)
+        span = identifier_span(node)
         if span is None:
             continue
-        site = _site_from_span(
+        site = site_from_span(
             model,
             root,
             offsets,
@@ -377,10 +377,10 @@ def _index_downstream(
     # pin the old name to the model's output, so the alias is renamed with it
     # and the column keeps travelling.
     for node in same_name_aliases:
-        span = _identifier_span(node)
+        span = identifier_span(node)
         if span is None:
             continue
-        site = _site_from_span(
+        site = site_from_span(
             model,
             root,
             offsets,
@@ -415,7 +415,7 @@ def _index_downstream(
                     line=ref.line,
                 )
             )
-        site = _site_from_span(
+        site = site_from_span(
             model,
             root,
             offsets,

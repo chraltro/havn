@@ -465,7 +465,7 @@ class TestAppendHonoursOnSchemaChange:
 
     ``INSERT INTO target <query>`` matches columns by position, so reordering
     a projection quietly wrote each value into its neighbour's column, and a
-    column added, dropped or retyped never reached _plan_schema_change.
+    column added, dropped or retyped never reached plan_schema_change.
     """
 
     def test_reordered_projection_lands_in_the_right_columns(

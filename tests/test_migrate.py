@@ -6,11 +6,11 @@ from pathlib import Path
 
 import duckdb
 import pytest
-import yaml
 
 # Catch typer.Exit, not click.exceptions.Exit: newer typer versions vendor
 # click (typer._click), so the installed click's Exit is a different class.
 import typer
+import yaml
 
 from havn.cli.migrate import migrate
 from havn.config import load_project
@@ -197,9 +197,10 @@ def _fresh_shape(tmp_path: Path, backend: str) -> tuple[set, set]:
 
 
 def _assert_metadata_works(conn, fresh: tuple[set, set], *, lake: bool = False) -> None:
-    from havn.engine import auth, masking
+    from havn.engine import masking
     from havn.engine.audit import log_audit
     from havn.engine.migrations import MIGRATIONS, migration_status
+    from havn.together import auth
 
     assert _metadata_shape(conn) == fresh
     assert migration_status(conn).up_to_date

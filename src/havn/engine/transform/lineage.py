@@ -8,6 +8,8 @@ import duckdb
 
 from havn.engine.sql_analysis import (
     extract_column_lineage as _extract_column_lineage_impl,
+)
+from havn.engine.sql_analysis import (
     extract_column_references,
     fetch_column_catalog,
 )

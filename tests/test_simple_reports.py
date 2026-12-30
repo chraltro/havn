@@ -8,8 +8,8 @@ import time
 
 import pytest
 
-from havn.engine import sharing
 from havn.engine.masking import create_policy
+from havn.together import sharing
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 
 MONTH = "month:2026-11"
@@ -74,7 +74,8 @@ def test_a_new_report_is_in_the_name_of_the_company_the_books_belong_to(c, team)
 
 
 def test_a_new_report_starts_from_the_last_closed_month(c, team):
-    from havn.engine.wizard import meeting, periods
+    from havn.engine.wizard.meetings import meeting
+    from havn.engine.wizard.numbers import periods
 
     body = c.get("/api/simple/reports/new", headers=h(team, "ed")).json()
     assert body["title"] == "Meeting report" and body["company"] == "shop"
@@ -139,12 +140,12 @@ def test_comments_are_kept_as_typed_and_only_on_a_draft(c, team):
 
 
 def test_prepare_freezes_what_was_seen(c, team):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     ed = h(team, "ed")
     rid = make(c, ed)
     seen = read(c, ed, rid)
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     cur.execute("BEGIN")
     cur.execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue + 1000 WHERE invoice_month = DATE '2026-11-01'")
     cur.execute("COMMIT")
@@ -222,10 +223,10 @@ def test_a_link_shows_the_frozen_report_without_a_login(c, team):
 
 def test_an_ordinary_mask_does_not_lift_the_one_for_links(c, team):
     """The person who prepares the report is exempt from it, and froze the names in the figures."""
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     ed = h(team, "ed")
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     before = make(c, ed)
     names = [row[0] for row in prepare(c, ed, before)["sections"][0]["table"]["rows"]]
     create_policy(cur, schema_name="bronze", table_name="acc_customer", column_name="customer_name", method="redact",
@@ -243,8 +244,9 @@ def test_an_ordinary_mask_does_not_lift_the_one_for_links(c, team):
 
 def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
     from havn.engine import meeting_store as store
-    from havn.engine.wizard import explain, meeting_text
-    from havn.server.deps import _get_shared_conn
+    from havn.engine.wizard.meetings import meeting_text
+    from havn.engine.wizard.texts import explain
+    from havn.server.deps import get_shared_conn
 
     ed = h(team, "ed")
     rid = make(c, ed)
@@ -294,11 +296,11 @@ def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
     assert before["written"] == [{"text": saved["summary"], "names": [top]}] and top in before["hidden"]
     assert top not in json.dumps(before["copy"]["sections"], ensure_ascii=False)
     # A link made before there was a choice goes on masking the words too.
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     cur.execute("UPDATE _havn.meeting_report_links SET names = NULL")
     assert c.get(f"/api/simple/shared/{key}").json()["summary"] == "*** var størst."
 
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     create_policy(cur, schema_name="gold", table_name="revenue_by_customer_month", column_name="revenue", method="redact",
                   exempted_roles=["admin", "editor"])
     try:
@@ -309,13 +311,13 @@ def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
 
 
 def test_a_link_runs_no_query_on_the_data(c, team):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     ed = h(team, "ed")
     rid = make(c, ed)
     prepare(c, ed, rid)
     _, key = share(c, ed, rid)
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     cur.execute("ALTER TABLE gold.revenue_by_customer_month RENAME TO away")
     try:
         assert c.get(f"/api/simple/shared/{key}").json()["sections"][0]["value"] == pytest.approx(1230111.78)
@@ -324,7 +326,7 @@ def test_a_link_runs_no_query_on_the_data(c, team):
 
 
 def test_links_expire_and_are_revoked(c, team):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     ed = h(team, "ed")
     rid = make(c, ed)
@@ -338,7 +340,7 @@ def test_links_expire_and_are_revoked(c, team):
     title = c.get(f"/api/simple/shared/{other}").json()["title"]
     assert gone.status_code == 410 and title not in gone.text and gone.headers["cache-control"] == "no-store"
     assert c.get(f"/api/simple/shared/{other}").status_code == 200
-    _get_shared_conn().cursor().execute(
+    get_shared_conn().cursor().execute(
         "UPDATE _havn.meeting_report_links SET expires_at = ? WHERE token_hint = ?",
         [dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(seconds=1), other[-4:]])
     assert c.get(f"/api/simple/shared/{other}").status_code == 410
@@ -370,7 +372,7 @@ def test_links_are_rate_limited(c, team, monkeypatch):
 
 
 def test_links_follow_the_project_settings(c, team):
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
     ed = h(team, "ed")
     rid = make(c, ed)
@@ -380,29 +382,29 @@ def test_links_follow_the_project_settings(c, team):
     was = path.read_text()
     try:
         path.write_text(was + "sharing:\n  max_public_link_days: 14\n")
-        _clear_config_cache()
+        clear_config_cache()
         assert read(c, ed, rid)["sharing"] == {"enabled": True, "days": [7]}
         assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 30}, headers=ed).status_code == 400
         path.write_text(was + "sharing:\n  public_links: false\n")
-        _clear_config_cache()
+        clear_config_cache()
         assert read(c, ed, rid)["sharing"]["enabled"] is False
         assert c.post(f"/api/simple/reports/{rid}/links", json={"days": 7}, headers=ed).status_code == 403
         assert c.get(f"/api/simple/shared/{key}").status_code == 403
     finally:
         path.write_text(was)
-        _clear_config_cache()
+        clear_config_cache()
 
 
 def test_someone_a_policy_limits(c, team):
     """They do not read past the policy in a report someone else prepared, and cannot share it."""
     from havn.engine.row_policies import create_row_policy, delete_row_policy
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     ed, vi, admin = h(team, "ed"), h(team, "vi"), h(team, "admin")
     rid = make(c, admin)
     c.patch(f"/api/simple/reports/{rid}", json={"comments": {SLUG: "Nordlys is the largest"}}, headers=admin)
     assert prepare(c, admin, rid)["sections"][0]["limited"] is False
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     policy = create_row_policy(cur, schema_name="gold", table_name="revenue_by_customer_month", filter_sql="revenue < 50000",
                                exempted_roles=["admin"])
     try:
@@ -457,9 +459,9 @@ def test_the_shared_page_allows_nothing_from_elsewhere(c, team):
 
 
 def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
-    from havn.engine.orchestration import _find_job, resolve_execution_plan, execute_job
+    from havn.engine.orchestration import execute_job, find_job, resolve_execution_plan
     from havn.engine.transform.discovery import build_dag, discover_all_models
-    from havn.server.deps import _get_config, _get_shared_conn
+    from havn.server.deps import get_config, get_shared_conn
 
     ed = h(team, "ed")
     project = team["project"]
@@ -470,12 +472,12 @@ def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
     made = r.json()
     assert (made["day"], made["hour"], made["period_kind"]) == (10, 6, "month") and made["next_run_at"]
     assert c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 1, "hour": 6}, headers=ed).status_code == 409
-    job = _find_job(project, f"simple-report-{made['id']}")
+    job = find_job(project, f"simple-report-{made['id']}")
     assert job.targets[0].startswith("ingest/") and job.targets[-1] == "gold.revenue_by_customer_month"
     assert c.get("/api/simple/home", headers=ed).json()["review"] == []
 
-    cur = _get_shared_conn().cursor()
-    plan = resolve_execution_plan(job.targets, build_dag(discover_all_models(project, _get_config())), project, conn=cur,
+    cur = get_shared_conn().cursor()
+    plan = resolve_execution_plan(job.targets, build_dag(discover_all_models(project, get_config())), project, conn=cur,
                                   resolve=job.resolve)
     assert plan.steps[0].type == "ingest"
     assert execute_job(job, plan, cur, project).status == "success"
@@ -490,5 +492,5 @@ def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
 
     assert [s["id"] for s in c.get("/api/simple/reports", headers=ed).json()["schedules"]] == [made["id"]]
     assert c.delete(f"/api/simple/report-schedules/{made['id']}", headers=ed).status_code == 200
-    assert _find_job(project, f"simple-report-{made['id']}") is None
+    assert find_job(project, f"simple-report-{made['id']}") is None
     assert read(c, ed, card["id"])["state"] == "ready"

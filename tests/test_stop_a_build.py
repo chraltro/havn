@@ -11,9 +11,11 @@ from pathlib import Path
 
 import duckdb
 import pytest
+from test_serve_process import Server
+from test_serve_process import project as serve_project  # noqa: F401
 
 from havn.config import load_project
-from havn.engine.orchestration import _find_job, execute_job, resolve_execution_plan
+from havn.engine.orchestration import execute_job, find_job, resolve_execution_plan
 from havn.engine.pipeline_engine import RunSpec, Step, run_pipeline
 from havn.engine.run_gate import gate_for
 from havn.engine.run_origin import Origin, started
@@ -21,8 +23,6 @@ from havn.engine.schedule_history import read_history
 from havn.engine.scheduler import SchedulerThread, collect_schedules
 from havn.engine.transform import run_transform
 from havn.engine.transform.discovery import build_dag, discover_all_models
-
-from test_serve_process import Server, project as serve_project  # noqa: F401
 
 #: Hours of work for one processor.
 ENDLESS = "SELECT count(*) AS n FROM range(100000000) a, range(1000000) b WHERE hash(a.range, b.range) = 3"
@@ -55,10 +55,17 @@ def conn(project):
     c.close()
 
 
-def _build(project, conn, cancel=None, **spec):
+def _build(project, conn, stop_after: float | None = None, **spec):
+    """Build everything. With ``stop_after``, stop so many seconds after the first model has started."""
+    cancel = threading.Event()
+
+    def seen(event, _):
+        if event == "node_start" and stop_after is not None:
+            _stop_soon(cancel, stop_after)
+
     return run_pipeline(
         RunSpec(operation="transform", label="t", steps=[Step("transform", ["all"])], ordered=False, gate=False, **spec),
-        project, load_project(project), conn, cancel=cancel or threading.Event())
+        project, load_project(project), conn, seen, cancel=cancel)
 
 
 def _stop_soon(cancel: threading.Event, after: float = 1.0) -> None:
@@ -74,10 +81,8 @@ def test_a_build_stops_within_seconds_and_leaves_what_was_there(project, conn, c
     _model(project, "big", "SELECT 1 AS n", config)
     assert _build(project, conn).status == "success"
     _model(project, "big", ENDLESS, config)
-    cancel = threading.Event()
-    _stop_soon(cancel)
     began = time.monotonic()
-    result = _build(project, conn, cancel)
+    result = _build(project, conn, stop_after=1)
     assert time.monotonic() - began < SOON
     assert result.status == "cancelled"
     assert _log(conn)[-1] == ("gold.big", "cancelled"), "and gold.after was not tried"
@@ -91,9 +96,7 @@ def test_a_build_stops_within_seconds_and_leaves_what_was_there(project, conn, c
 def test_a_stopped_table_is_built_by_the_next_run_though_its_sql_is_the_same(project, conn):
     _model(project, "big", ENDLESS)
     for _ in range(2):
-        cancel = threading.Event()
-        _stop_soon(cancel, 0.5)
-        assert _build(project, conn, cancel).status == "cancelled"
+        assert _build(project, conn, stop_after=0.5).status == "cancelled"
     assert [r for r in _log(conn) if r[0] == "gold.big"] == [("gold.big", "cancelled")] * 2
 
 
@@ -102,19 +105,15 @@ def test_a_stopped_table_is_built_by_the_next_run_though_its_sql_is_the_same(pro
 def test_a_python_model_stops_too(project, conn, body):
     (project / "transform" / "gold" / "big.sql").unlink()
     (project / "transform" / "gold" / "big.py").write_text(PYTHON.format(body=body), encoding="utf-8")
-    cancel = threading.Event()
-    _stop_soon(cancel)
     began = time.monotonic()
-    assert _build(project, conn, cancel).status == "cancelled"
+    assert _build(project, conn, stop_after=1).status == "cancelled"
     assert time.monotonic() - began < SOON
     assert ("gold.big", "cancelled") in _log(conn), conn.execute("SELECT error FROM _havn.run_log").fetchall()
 
 
 def test_a_model_stopped_during_its_checks_is_not_taken_for_checked(project, conn):
     _model(project, "big", f"@assert (SELECT n FROM ({ENDLESS})) >= 0\n\nSELECT 5 AS n")
-    cancel = threading.Event()
-    _stop_soon(cancel, 1.5)
-    assert _build(project, conn, cancel).status == "cancelled"
+    assert _build(project, conn, stop_after=1.5).status == "cancelled"
     assert conn.execute("SELECT model_path FROM _havn.model_blocked").fetchall() == [("gold.big",)]
     _model(project, "big", "@assert n > 0\n\nSELECT 5 AS n")
     assert _build(project, conn).status == "success"
@@ -137,7 +136,7 @@ def test_the_command_line_runner_stops_with_its_operation(project, conn, paralle
 
 def test_a_job_stops_and_says_so(project, conn):
     _model(project, "big", ENDLESS)
-    job = _find_job(project, "night")
+    job = find_job(project, "night")
     plan = resolve_execution_plan(job.targets, build_dag(discover_all_models(project)), project, conn=conn)
     origin = Origin()
     _stop_soon(origin.cancel)

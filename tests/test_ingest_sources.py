@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import havn.server.app as server_app
 from havn.engine.ingest_sources import project_sources
-from havn.server.deps import _clear_config_cache, reset_shared_conn
+from havn.server.deps import clear_config_cache, reset_shared_conn
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def project(tmp_path):
     record.parent.mkdir(parents=True)
     record.write_text(json.dumps({"shop": {"connector": "demo_webshop", "script": "ingest/connector_shop.py", "tables": ["shop"]}}))
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, False
     api = TestClient(server_app.app)
     api.post("/api/query", json={"sql": "SELECT 1"})
@@ -41,8 +41,8 @@ def test_the_ones_recorded_and_the_others(project):
 
 
 def test_the_simple_view_shows_when_a_script_loaded(project):
-    from havn.engine.database import open_warehouse
     from havn.config import load_project
+    from havn.engine.database import open_warehouse
     from havn.engine.runner import run_script
 
     root, api = project
@@ -50,7 +50,7 @@ def test_the_simple_view_shows_when_a_script_loaded(project):
     conn = open_warehouse(load_project(root), root)
     conn.execute("CREATE SCHEMA IF NOT EXISTS landing")
     assert run_script(conn, root / "ingest/connector_hr_staff.py", "ingest")["status"] == "success"
-    from havn.engine.wizard.meeting import loaded_at
+    from havn.engine.wizard.meetings.meeting import loaded_at
 
     assert loaded_at(conn, root, {"sources": ["landing.hr_staff"]}) is not None
     conn.close()

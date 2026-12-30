@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import json
 import logging
 import threading
 import time
@@ -13,18 +14,35 @@ from typing import TYPE_CHECKING, Annotated, Any, Generator, Iterator
 import duckdb
 from fastapi import Depends, HTTPException, Query, Request
 
-from havn.config import load_project
+from havn import parts
+from havn.config import ProjectConfigError, load_project
+from havn.engine import no_python, people, server_key
+from havn.engine.audit import log_audit
+from havn.engine.branches import read_git_head, write_branch_record
 
 # The redundant aliases mark names that route modules import from here.
 from havn.engine.database import ensure_meta_table as ensure_meta_table
+from havn.engine.governance import govern_query, is_governed, viewer_policies
+from havn.engine.governance.viewer import AGENT_HEADER, on_page
+from havn.engine.macros import register_macros, reset_macro_state
+from havn.engine.main_code import code_for
+from havn.engine.masking_rewriter import MaskedColumnAccessError
+from havn.engine.packages import lock_path, package_roots
+from havn.engine.people import LOCAL_ADMIN, has_permission
+from havn.engine.run_origin import asked_by
 from havn.engine.transform import (
     build_dag as build_dag,
+)
+from havn.engine.transform import (
     discover_all_models,
     discover_models,
+)
+from havn.engine.transform import (
     run_transform as run_transform,
 )
-from havn.engine.run_origin import asked_by
-from havn.engine.utils import serialize_value
+from havn.engine.utils import serialize_value, validate_identifier
+from havn.engine.write_queue import cursor_for
+from havn.server import agent_access
 
 if TYPE_CHECKING:
     from havn.engine.run_gate import GateTicket
@@ -37,7 +55,7 @@ logger = logging.getLogger("havn.server")
 # ---------------------------------------------------------------------------
 
 
-def _get_project_dir() -> Path:
+def get_project_dir() -> Path:
     from havn.server.app import PROJECT_DIR
 
     return PROJECT_DIR
@@ -49,13 +67,11 @@ def _get_active_env() -> str | None:
     return ACTIVE_ENV
 
 
-def _get_auth_enabled() -> bool:
-    from havn.server.app import AUTH_ENABLED
-
-    return AUTH_ENABLED
+def get_auth_enabled() -> bool:
+    return people.signs_in()
 
 
-def _set_active_env(env: str) -> None:
+def set_active_env(env: str) -> None:
     import havn.server.app as _app
 
     _app.ACTIVE_ENV = env
@@ -74,7 +90,7 @@ _config_cache: dict[str, Any] = {"config": None, "mtime": 0.0, "path": None}
 _config_good: dict[str, Any] = {"config": None, "path": None, "problem": None}
 
 
-def _get_config_cached():
+def get_config_cached():
     """Load project config with file-mtime-based caching.
 
     Resolved against the git head the server has *switched to*
@@ -88,12 +104,12 @@ def _get_config_cached():
     # checkout would log everyone out and offer first-run admin setup to
     # whoever asks first. A server with --auth therefore never resolves to a
     # branch warehouse.
-    use_branches = not _get_auth_enabled()
-    config_path = _get_project_dir() / "project.yml"
+    use_branches = not get_auth_enabled()
+    config_path = get_project_dir() / "project.yml"
     try:
         mtime = config_path.stat().st_mtime
     except FileNotFoundError:
-        return load_project(_get_project_dir(), env=active_env, git_head=head, use_branches=use_branches)
+        return load_project(get_project_dir(), env=active_env, git_head=head, use_branches=use_branches)
 
     cache_key = f"{config_path}:{active_env}:{head.key}:{use_branches}"
     if (
@@ -103,10 +119,8 @@ def _get_config_cached():
     ):
         return _config_cache["config"]
 
-    from havn.config import ProjectConfigError
-
     try:
-        config = load_project(_get_project_dir(), env=active_env, git_head=head, use_branches=use_branches)
+        config = load_project(get_project_dir(), env=active_env, git_head=head, use_branches=use_branches)
     except ProjectConfigError as e:
         # A typo in project.yml must not take down a server people are using,
         # nor the editor it would be corrected in: the settings from before
@@ -124,33 +138,31 @@ def _get_config_cached():
     return config
 
 
-def _get_config():
-    return _get_config_cached()
+def get_config():
+    return get_config_cached()
 
 
 def code_that_starts():
     """The code of what starts by itself: main, when the folder stands on another branch (engine/main_code.py)."""
-    from havn.engine.main_code import code_for
-
-    return code_for(_get_project_dir(), _get_config(), sign_in=_get_auth_enabled())
+    return code_for(get_project_dir(), get_config(), sign_in=get_auth_enabled())
 
 
 def config_problem() -> str | None:
     """Why the project.yml on disk is not the one in use, or None when it is."""
-    _get_config_cached()
+    get_config_cached()
     return _config_good["problem"]
 
 
-def _clear_config_cache():
+def clear_config_cache():
     """Clear the config cache so next call reloads from disk."""
     _config_cache["config"] = None
     _config_cache["mtime"] = 0.0
     _config_cache["path"] = None
 
 
-def _get_db_path() -> Path:
-    config = _get_config()
-    return _get_project_dir() / config.database.path
+def get_db_path() -> Path:
+    config = get_config()
+    return get_project_dir() / config.database.path
 
 
 def invalidate_config_cache() -> None:
@@ -163,7 +175,7 @@ def invalidate_config_cache() -> None:
 # ---------------------------------------------------------------------------
 
 _MODEL_CACHE_VERSION = 4
-_model_cache: dict[str, Any] = {
+model_cache: dict[str, Any] = {
     "models": None,
     "mtime_map": None,
     "transform_dir": None,
@@ -179,7 +191,7 @@ def _model_files(transform_dir: Path) -> list[Path]:
     ]
 
 
-def _discover_models_cached(transform_dir: Path):
+def discover_models_cached(transform_dir: Path):
     """Discover project and package models, with file-mtime-based caching.
 
     The cache key covers every ``.sql`` and ``.py`` file the DAG is built
@@ -188,8 +200,6 @@ def _discover_models_cached(transform_dir: Path):
     or upgrading a package changes the model list without touching a single
     file under ``transform/``.
     """
-    from havn.engine.packages import lock_path, package_roots
-
     project_dir = transform_dir.parent
     roots = package_roots(project_dir) if transform_dir.name == "transform" else []
     if not transform_dir.exists() and not roots:
@@ -215,22 +225,22 @@ def _discover_models_cached(transform_dir: Path):
                     current_mtimes[str(macro_file)] = macro_file.stat().st_mtime
 
     if (
-        _model_cache["models"] is not None
-        and _model_cache["transform_dir"] == str(transform_dir)
-        and _model_cache["mtime_map"] == current_mtimes
-        and _model_cache["version"] == _MODEL_CACHE_VERSION
+        model_cache["models"] is not None
+        and model_cache["transform_dir"] == str(transform_dir)
+        and model_cache["mtime_map"] == current_mtimes
+        and model_cache["version"] == _MODEL_CACHE_VERSION
     ):
-        return _model_cache["models"]
+        return model_cache["models"]
 
     models = (
         discover_all_models(project_dir)
         if transform_dir.name == "transform"
         else discover_models(transform_dir)
     )
-    _model_cache["models"] = models
-    _model_cache["mtime_map"] = current_mtimes
-    _model_cache["transform_dir"] = str(transform_dir)
-    _model_cache["version"] = _MODEL_CACHE_VERSION
+    model_cache["models"] = models
+    model_cache["mtime_map"] = current_mtimes
+    model_cache["transform_dir"] = str(transform_dir)
+    model_cache["version"] = _MODEL_CACHE_VERSION
     return models
 
 
@@ -239,17 +249,15 @@ def _discover_models_cached(transform_dir: Path):
 # ---------------------------------------------------------------------------
 
 
-def _validate_identifier(value: str, label: str = "identifier") -> str:
+def identifier_or_400(value: str, label: str = "identifier") -> str:
     """Validate that a value is a safe SQL identifier (no injection)."""
-    from havn.engine.utils import validate_identifier
-
     try:
         return validate_identifier(value, label)
     except ValueError:
         raise HTTPException(400, f"Invalid {label}: {value!r}")
 
 
-def _validate_schema_label(value: str) -> tuple[str | None, str]:
+def validate_schema_label(value: str) -> tuple[str | None, str]:
     """Validate a schema label that may include a catalog prefix.
 
     Accepts either a bare schema name (``bronze``) or a catalog-qualified
@@ -257,8 +265,6 @@ def _validate_schema_label(value: str) -> tuple[str | None, str]:
     pass the strict identifier check on its own. Returns
     ``(catalog_or_none, schema)``.
     """
-    from havn.engine.utils import validate_identifier
-
     if "." in value:
         catalog, schema = value.split(".", 1)
         if "." in schema:
@@ -281,7 +287,7 @@ def _validate_schema_label(value: str) -> tuple[str | None, str]:
 # ---------------------------------------------------------------------------
 
 
-def _require_db(backend: WarehouseBackend) -> None:
+def require_db(backend: WarehouseBackend) -> None:
     """Raise 404 if the warehouse hasn't been initialized yet."""
     if not backend.exists():
         raise HTTPException(404, "Warehouse not found. Run a pipeline first.")
@@ -299,7 +305,7 @@ def _require_db(backend: WarehouseBackend) -> None:
 # route handlers are unchanged.
 
 from havn.engine.backends import WarehouseBackend, create_backend
-from havn.engine.write_queue import WriteQueue, create_read_pool, SharedConnPool, cursor_for
+from havn.engine.write_queue import SharedConnPool, WriteQueue, create_read_pool
 
 _backend: WarehouseBackend | None = None
 _write_queue: WriteQueue | None = None
@@ -310,7 +316,7 @@ _init_lock = threading.RLock()
 _exiting = False
 
 
-def _get_backend() -> WarehouseBackend:
+def get_backend() -> WarehouseBackend:
     """Return the active warehouse backend (singleton).
 
     Resolution order:
@@ -325,33 +331,29 @@ def _get_backend() -> WarehouseBackend:
         factory = getattr(_app.state, "backend_factory", None)
     except Exception:
         factory = None
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     if factory is not None:
-        _backend = factory(project_dir, _get_config())
+        _backend = factory(project_dir, get_config())
     else:
-        config = _get_config()
+        config = get_config()
         if config.branch.active:
-            from havn.engine.branches import write_branch_record
-
             write_branch_record(config)
         _backend = create_backend(config.database, project_dir=project_dir)
     return _backend
 
 
-def _get_shared_conn() -> duckdb.DuckDBPyConnection:
+def get_shared_conn() -> duckdb.DuckDBPyConnection:
     """Get the write connection (for backward compatibility).
 
-    Prefer using ``_get_write_queue()`` or ``_get_read_pool()`` directly.
+    Prefer using ``get_write_queue()`` or ``get_read_pool()`` directly.
     """
-    return _get_write_queue().conn
+    return get_write_queue().conn
 
 
 def warehouse_answers() -> str | None:
     """None when the warehouse answers, else what is wrong with it."""
-    from havn.engine.write_queue import cursor_for
-
     try:
-        cur = cursor_for(_get_shared_conn())
+        cur = cursor_for(get_shared_conn())
         try:
             cur.execute("SELECT 1").fetchone()
         finally:
@@ -374,9 +376,7 @@ def log_audit_shared(
     same time as the write-queue thread, and on DuckDB 2.0 a connection that
     another thread is using refuses the call instead of waiting for it.
     """
-    from havn.engine.audit import log_audit
-
-    cur = cursor_for(_get_shared_conn())
+    cur = cursor_for(get_shared_conn())
     try:
         log_audit(cur, user=user, action=action, resource=resource,
                   detail=detail, ip_address=ip_address)
@@ -384,10 +384,19 @@ def log_audit_shared(
         cur.close()
 
 
+def actor_of(user: dict, claimed: str | None) -> str:
+    """Who is acting: the signed-in user when auth is on, never a client claim.
+
+    With auth off everyone is "local" and there is no identity to check, so
+    the name the client sends is kept (it is only a label then).
+    """
+    if get_auth_enabled():
+        return user["username"]
+    return (claimed or "local").strip() or "local"
+
+
 def audit(conn, request: Request, user: dict, action: str, resource: str, detail: str = "") -> None:
     """Write down what ``user`` did. The log failing never stops the thing itself."""
-    from havn.engine.audit import log_audit
-
     try:
         log_audit(conn, user=user.get("username", "anonymous"), action=action, resource=resource, detail=detail,
                   ip_address=request.client.host if request.client else None)
@@ -395,22 +404,26 @@ def audit(conn, request: Request, user: dict, action: str, resource: str, detail
         logger.debug("Audit write failed for %s", action, exc_info=True)
 
 
-def _get_write_queue() -> WriteQueue:
+def get_write_queue() -> WriteQueue:
     """Get or create the write queue singleton."""
     global _write_queue, _read_pool
     with _init_lock:
         if _exiting:
             raise RuntimeError("The server is shutting down; the warehouse connection is closed")
         if _write_queue is None or _read_pool is None:
-            backend = _get_backend()
-            project_dir = _get_project_dir()
+            backend = get_backend()
+            project_dir = get_project_dir()
             if _write_queue is None:
-                _write_queue = WriteQueue(backend)
-                from havn.engine.database import ensure_meta_table
+                queue = WriteQueue(backend)
+                try:
+                    people.only_yours(queue.conn)
+                except people.NotForOnePerson:
+                    queue.close()
+                    raise
+                _write_queue = queue
                 ensure_meta_table(_write_queue.conn)
                 # Register user-defined macros from macros/ directory
                 try:
-                    from havn.engine.macros import register_macros
                     register_macros(_write_queue.conn, project_dir)
                 except Exception:
                     logger.debug("Macro registration skipped (no macros/ dir or error)")
@@ -425,9 +438,9 @@ def _get_write_queue() -> WriteQueue:
         return _write_queue
 
 
-def _get_read_pool() -> SharedConnPool:
+def get_read_pool() -> SharedConnPool:
     """Get the read pool, initializing if needed."""
-    _get_write_queue()  # ensures both are initialized
+    get_write_queue()  # ensures both are initialized
     return _read_pool  # type: ignore[return-value]
 
 
@@ -445,8 +458,6 @@ def reregister_macros_on_shared_conns(project_dir: Path) -> None:
     if wq is None:
         # Server not yet initialised — nothing to refresh.
         return
-
-    from havn.engine.macros import register_macros, reset_macro_state
 
     macro_logger = logging.getLogger("havn.macros")
 
@@ -499,7 +510,6 @@ def background_write_cursor():
     interrupts the cursor and waits for the block to end.
     """
     global _checkpoint_cursor
-    from havn.engine.write_queue import cursor_for
 
     with _conn_use_lock:
         with _init_lock:
@@ -644,7 +654,7 @@ def _shutdown_blocker(own_requests: int = 0, *, holding: GateTicket | None = Non
     counts itself as a request in flight; it is not a blocker here, since
     shutdown interrupts it and waits for it.
     """
-    blocker = _switch_blocker(own_requests, exclude_checkpoint=True, holding=holding)
+    blocker = switch_blocker(own_requests, exclude_checkpoint=True, holding=holding)
     if blocker:
         return blocker
     try:
@@ -766,9 +776,7 @@ _inflight = {"count": 0, "checkpoint": 0}  # see checkpoint_started()
 
 def applied_git_head():
     """The git head the server's warehouse resolution is pinned to."""
-    from havn.engine.branches import read_git_head
-
-    project = str(_get_project_dir())
+    project = str(get_project_dir())
     if _branch_state["applied"] is None or _branch_state["project"] != project:
         _branch_state["applied"] = read_git_head(project)
         _branch_state["project"] = project
@@ -786,17 +794,18 @@ def request_finished() -> None:
         _inflight["count"] = max(0, _inflight["count"] - 1)
 
 
-def _switch_blocker(own_requests: int, *, exclude_checkpoint: bool = False, holding: GateTicket | None = None) -> str | None:
+def switch_blocker(own_requests: int, *, exclude_checkpoint: bool = False,
+                   holding: GateTicket | None = None) -> str | None:
     """Why the warehouse cannot be switched right now, or None.
 
     ``exclude_checkpoint`` leaves a running background checkpoint out of the
     requests in flight, and ``holding`` the run gate's ticket of who asks.
     """
     try:
-        from havn.server.routes.pipeline import _pipeline_state
+        from havn.server.routes.pipeline import pipeline_state
 
-        if _pipeline_state.get("running"):
-            label = _pipeline_state.get("operation_label") or _pipeline_state.get("operation") or "pipeline"
+        if pipeline_state.get("running"):
+            label = pipeline_state.get("operation_label") or pipeline_state.get("operation") or "pipeline"
             return f"{label} is running"
     except Exception:
         pass
@@ -804,26 +813,22 @@ def _switch_blocker(own_requests: int, *, exclude_checkpoint: bool = False, hold
         # A scheduled run (`havn serve --schedule`) holds the run gate.
         from havn.engine.run_gate import gate_for
 
-        gate = gate_for(_get_project_dir())
+        gate = gate_for(get_project_dir())
         busy = gate.busy()
         if busy is not None and gate.holders() != [holding]:
             return f"{', '.join(busy.labels) or 'a run'} is running"
     except Exception:
         pass
     try:
-        from havn.engine.deploy import _deploy_lock
+        from havn.engine.deploy import deploy_lock
 
-        if _deploy_lock.locked():
+        if deploy_lock.locked():
             return "a deploy is running"
     except Exception:
         pass
-    try:
-        from havn.engine.pr import _build_lock
-
-        if _build_lock.locked():
-            return "a change build is running"
-    except Exception:
-        pass
+    for busy_with in parts.brought("busy"):
+        if what := busy_with():
+            return what
     with _inflight_lock:
         others = _inflight["count"] - own_requests
         if exclude_checkpoint:
@@ -840,14 +845,12 @@ def sync_branch_warehouse(*, force: bool = False, own_requests: int = 1) -> dict
     request running this check), so they do not count as "busy". Returns
     :func:`branch_sync_state`.
     """
-    from havn.engine.branches import read_git_head
-
     applied = applied_git_head()
     now = time.monotonic()
     if not force and now - _branch_state["checked"] < _BRANCH_CHECK_INTERVAL:
         return branch_sync_state()
     _branch_state["checked"] = now
-    project = _get_project_dir()
+    project = get_project_dir()
     live = read_git_head(project)
     if live.key == applied.key:
         _branch_state["pending"] = None
@@ -857,20 +860,20 @@ def sync_branch_warehouse(*, force: bool = False, own_requests: int = 1) -> dict
         applied = applied_git_head()
         if live.key == applied.key:
             return branch_sync_state()
-        blocker = _switch_blocker(own_requests)
+        blocker = switch_blocker(own_requests)
         if blocker:
             _branch_state["pending"] = {"branch": live.branch, "head": live.key, "reason": blocker}
             return branch_sync_state()
         try:
-            before = _get_config().database.model_dump()
+            before = get_config().database.model_dump()
         except Exception:
             before = None
         _branch_state["applied"] = live
         _branch_state["pending"] = None
         _branch_state["switched_at"] = time.time()
-        _clear_config_cache()
+        clear_config_cache()
         try:
-            after = _get_config().database.model_dump()
+            after = get_config().database.model_dump()
         except Exception:
             after = None
         if before != after:
@@ -895,8 +898,8 @@ def branch_sync_state() -> dict:
 
 def get_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     """FastAPI dependency: yields a cursor from the write connection."""
-    _require_db(_get_backend())
-    wq = _get_write_queue()
+    require_db(get_backend())
+    wq = get_write_queue()
     cursor = wq.cursor()
     try:
         yield cursor
@@ -906,7 +909,7 @@ def get_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
 
 def get_db_autocreate() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     """FastAPI dependency: yields a cursor, creating the database if it doesn't exist."""
-    wq = _get_write_queue()
+    wq = get_write_queue()
     cursor = wq.cursor()
     try:
         yield cursor
@@ -916,18 +919,18 @@ def get_db_autocreate() -> Generator[duckdb.DuckDBPyConnection, None, None]:
 
 def get_db_readonly() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     """FastAPI dependency: yields a read cursor from the read pool."""
-    _require_db(_get_backend())
-    pool = _get_read_pool()
+    require_db(get_backend())
+    pool = get_read_pool()
     with pool.connection() as cursor:
         yield cursor
 
 
 def get_db_readonly_optional() -> Generator[duckdb.DuckDBPyConnection | None, None, None]:
     """FastAPI dependency: yields a read cursor, or None if DB doesn't exist."""
-    if not _get_backend().exists():
+    if not get_backend().exists():
         yield None
         return
-    pool = _get_read_pool()
+    pool = get_read_pool()
     with pool.connection() as cursor:
         yield cursor
 
@@ -945,107 +948,12 @@ DbConnReadOnlyOptional = Annotated[
 # ---------------------------------------------------------------------------
 
 
-# token -> (stored at, user or None, deadline), times on _clock(). The deadline
-# is when the token itself expires (None: no expiry, or an invalid token).
-_token_cache: dict[str, tuple[float, dict | None, float | None]] = {}
-_token_cache_lock = threading.Lock()
-_TOKEN_CACHE_TTL = 30.0
-_TOKEN_CACHE_MAX = 1000
-# Bumped by every invalidation. A lookup that started before an invalidation
-# must not store its (possibly revoked) result afterwards.
-_token_cache_generation = 0
-# The cache's clock; a module attribute so tests can move it.
-_clock = time.monotonic
-
-
-def _cached_validate_token(token: str) -> dict | None:
-    """Validate a token with a short-lived cache.
-
-    Token validation queries the write queue on every authenticated request.
-    Without a cache, a heavy-traffic server serializes all requests through
-    the single write connection just to look up the same token row repeatedly.
-
-    An entry is served for at most ``_TOKEN_CACHE_TTL`` seconds and never past
-    the token's own expiry. A result read before ``invalidate_token_cache()``
-    ran is returned to its caller but not stored, so a password change or
-    user deletion that races a lookup cannot re-cache the revoked token.
-    """
-    now = _clock()
-    with _token_cache_lock:
-        entry = _token_cache.get(token)
-        if entry and (now - entry[0]) < _TOKEN_CACHE_TTL and (
-            entry[2] is None or now < entry[2]
-        ):
-            return entry[1]
-        generation = _token_cache_generation
-    wq = _get_write_queue()
-    cursor = wq.cursor()
-    try:
-        from havn.engine import auth
-
-        result, remaining = auth.validate_token_with_expiry(cursor, token)
-    finally:
-        cursor.close()
-    deadline = now + remaining if remaining is not None else None
-    with _token_cache_lock:
-        if generation == _token_cache_generation:
-            if len(_token_cache) > _TOKEN_CACHE_MAX:
-                for k in list(_token_cache.keys())[: _TOKEN_CACHE_MAX // 2]:
-                    _token_cache.pop(k, None)
-            _token_cache[token] = (now, result, deadline)
-    return result
-
-
-def invalidate_token_cache(token: str | None = None) -> None:
-    """Drop one or all entries from the token cache.
-
-    Called by logout / revoke flows so a revoked token cannot continue
-    to be accepted until the TTL elapses. Also stops lookups already in
-    flight from storing what they read.
-    """
-    global _token_cache_generation
-    with _token_cache_lock:
-        _token_cache_generation += 1
-        if token is None:
-            _token_cache.clear()
-        else:
-            _token_cache.pop(token, None)
-
-
-#: Who everyone is on a server without sign-in.
-LOCAL_ADMIN = {"username": "local", "role": "admin", "display_name": "Local User"}
-
-
-def _get_user(request: Request) -> dict | None:
-    """The user a request is from, or None. The local admin when sign-in is off.
-
-    When an administrator looks at a page as somebody else, it is that person.
-    """
-    from havn.server import view_as
-
-    user = _signed_in(request)
-    said = view_as.asked(request)
-    if not said or user is None:
-        return user
-    if not view_as.may_ask(user):
-        raise HTTPException(403, view_as.NOT_YOURS)
-    if not view_as.may_open(request.method, request.scope["path"]):
-        raise HTTPException(403, view_as.CLOSED)
-    cursor = _get_write_queue().cursor()
-    try:
-        seen_as = view_as.user_for(said, user, cursor)
-    finally:
-        cursor.close()
-    if seen_as is None:
-        raise HTTPException(404, "There is nobody by that name to see havn as")
-    return seen_as
+def get_user(request: Request) -> dict | None:
+    """The user a request is answered as, or None. The local admin when sign-in is off."""
+    return people.acting(request, _signed_in(request))
 
 
 def _signed_in(request: Request) -> dict | None:
-    from havn.engine import server_key
-    from havn.engine.governance.viewer import AGENT_HEADER
-    from havn.server import agent_access
-
     credential = agent_access.bearer(request)
     if credential:
         # Also with sign-in off: the credential takes away, whoever sends it.
@@ -1062,30 +970,30 @@ def _signed_in(request: Request) -> dict | None:
             return None
         return {**LOCAL_ADMIN, "username": server_key.USERNAME, "display_name": "Command line",
                 "command_line": True, **agent}
-    if not _get_auth_enabled():
+    if not get_auth_enabled():
         return {**LOCAL_ADMIN, **agent}
     if not token:
         return None
-    user = _cached_validate_token(token)
+    user = people.by_token(token)
     return {**user, **agent} if user and agent else user
 
 
-def _require_user(request: Request) -> dict:
+def require_user(request: Request) -> dict:
     """Require authentication. Raises 401 if not authenticated."""
-    user = _get_user(request)
+    user = get_user(request)
     if user is None:
         raise HTTPException(401, "Authentication required")
     asked_by(user.get("viewed_by") or user.get("username"))
     return user
 
 
-def _authenticate_websocket(websocket) -> dict | None:
+def authenticate_websocket(websocket) -> dict | None:
     """Validate auth for a WebSocket connection.
 
     Checks the 'token' query parameter. Returns user dict if valid,
     or a default admin dict if auth is disabled. Returns None if invalid.
     """
-    if not _get_auth_enabled():
+    if not get_auth_enabled():
         return dict(LOCAL_ADMIN)
 
     token = websocket.query_params.get("token", "")
@@ -1095,14 +1003,14 @@ def _authenticate_websocket(websocket) -> dict | None:
     # Same cached lookup as HTTP requests, so a revoked token is refused on
     # both paths once the cache is invalidated, and a reconnect storm does not
     # queue a token query per socket.
-    return _cached_validate_token(token)
+    return people.by_token(token)
 
 
 # Close code for a socket whose session ended (RFC 6455 "policy violation").
 WS_SESSION_ENDED = 1008
 
 
-def _revalidate_websocket(websocket, ws_user: dict) -> dict | None:
+def revalidate_websocket(websocket, ws_user: dict) -> dict | None:
     """Re-check an open socket's token before handling one of its messages.
 
     Returns the user as now stored, or None once the token connected with no
@@ -1111,16 +1019,15 @@ def _revalidate_websocket(websocket, ws_user: dict) -> dict | None:
     costs a dict lookup; with auth off it returns the local admin, as at
     connect.
     """
-    current = _authenticate_websocket(websocket)
+    current = authenticate_websocket(websocket)
     if current is None or current.get("username") != ws_user.get("username"):
         return None
     return current
 
 
-def _require_permission(request: Request, permission: str) -> dict:
+def require_permission(request: Request, permission: str) -> dict:
     """Require a specific permission."""
-    user = _require_user(request)
-    from havn.engine.auth import has_permission
+    user = require_user(request)
 
     if user.get("agent_session") and permission != "read":
         # Whatever the person may do: an agent proposes, and they do it.
@@ -1128,9 +1035,7 @@ def _require_permission(request: Request, permission: str) -> dict:
     if not has_permission(user["role"], permission):
         # Audit the permission denial
         try:
-            from havn.engine.audit import log_audit
-
-            conn = _get_shared_conn()
+            conn = get_shared_conn()
             cursor = conn.cursor()
             try:
                 client_ip = request.client.host if request.client else None
@@ -1148,30 +1053,24 @@ def _require_permission(request: Request, permission: str) -> dict:
             pass  # don't break auth flow on audit failure
         raise HTTPException(403, f"Permission denied: {permission}")
     if permission != "read":
-        from havn.engine import no_python
-
         if no_python.is_no_python(user) and not no_python.may_change(request.method, request.url.path):
             raise HTTPException(403, no_python.REFUSED)
     return user
 
 
-def _has_permission(request: Request, permission: str) -> bool:
-    """Whether :func:`_require_permission` would let the request through, without noting a refusal."""
-    from havn.engine.auth import has_permission
-
-    user = _require_user(request)
+def permits(request: Request, permission: str) -> bool:
+    """Whether :func:`require_permission` would let the request through, without noting a refusal."""
+    user = require_user(request)
     return has_permission(user["role"], permission) and not (user.get("agent_session") and permission != "read")
 
 
-def _require_simple_permission(request: Request, permission: str) -> dict:
-    """:func:`_require_permission` for the simple view's own routes, and for nothing else.
+def require_simple_permission(request: Request, permission: str) -> dict:
+    """:func:`require_permission` for the simple view's own routes, and for nothing else.
 
     The user it returns sees a column that is hidden from the language model
     only, and nobody sees one that is hidden from everybody (:mod:`havn.engine.ai.gate`).
     """
-    from havn.engine.governance.viewer import on_page
-
-    return on_page(_require_permission(request, permission))
+    return on_page(require_permission(request, permission))
 
 
 # ---------------------------------------------------------------------------
@@ -1179,35 +1078,28 @@ def _require_simple_permission(request: Request, permission: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _govern(sql: str, user: dict, conn, *, params=None):
+def govern(sql: str, user: dict, conn, *, params=None):
     """Govern ``sql`` for ``user``: masking and row policies, or a 403.
 
     Every route that hands warehouse rows to a person runs its SQL through
     this (see ``havn.engine.governance``). Returns a GovernedQuery: execute
     ``.sql`` and pass the rows through ``.post_mask(columns, rows, conn)``.
     """
-    from havn.engine.governance import govern_query
-    from havn.engine.masking_rewriter import MaskedColumnAccessError
-
     try:
-        return govern_query(sql, user, conn, project_dir=_get_project_dir(), params=params)
+        return govern_query(sql, user, conn, project_dir=get_project_dir(), params=params)
     except MaskedColumnAccessError as e:
         raise HTTPException(403, str(e))
 
 
-def _is_governed(user: dict, conn) -> bool:
+def applies_rules_to(user: dict, conn) -> bool:
     """Whether any masking or row policy applies to ``user``."""
-    from havn.engine.governance import is_governed
-
-    return is_governed(conn, user, _get_project_dir())
+    return is_governed(conn, user, get_project_dir())
 
 
-def _governed_relation(user: dict, conn, schema: str, table: str) -> bool:
+def relation_is_governed(user: dict, conn, schema: str, table: str) -> bool:
     """Whether masking or row policies apply to ``user`` on this relation."""
-    from havn.engine.governance import viewer_policies
-
     try:
-        vp = viewer_policies(conn, user, _get_project_dir())
+        vp = viewer_policies(conn, user, get_project_dir())
     except Exception:
         return user.get("role") != "admin" or bool(user.get("agent"))
     key = (schema.lower(), table.lower())
@@ -1217,15 +1109,13 @@ def _governed_relation(user: dict, conn, schema: str, table: str) -> bool:
     return bool(set(cat.closure(key)) & vp.governed_base_tables())
 
 
-def _governed_tables(user: dict, conn):
+def governed_tables(user: dict, conn):
     """Says of a table, by its ``schema.name``, whether a mask or a row policy applies to what ``user`` reads of it.
 
-    One look at the policies for a whole list of tables, where ``_governed_relation`` looks once for each.
+    One look at the policies for a whole list of tables, where ``relation_is_governed`` looks once for each.
     """
-    from havn.engine.governance import viewer_policies
-
     try:
-        vp = viewer_policies(conn, user, _get_project_dir())
+        vp = viewer_policies(conn, user, get_project_dir())
     except Exception:
         closed = user.get("role") != "admin" or bool(user.get("agent"))
         return lambda _name: closed
@@ -1251,7 +1141,7 @@ def _governed_tables(user: dict, conn):
 _SCRIPT_ENDINGS = frozenset({"py", "sql", "ipynb", "dlt", "yml", "yaml"})
 
 
-def _counts_withheld(user: dict, conn):
+def counts_withheld_from(user: dict, conn):
     """Says of a table, by its ``schema.name``, whether how many rows it holds is kept from ``user``.
 
     It is where a row policy filters what they read of it: the stored count
@@ -1259,10 +1149,8 @@ def _counts_withheld(user: dict, conn):
     or a name that is a script and no table, has a sum that is kept back when
     any table could be: ask for those with the script's name, or with none.
     """
-    from havn.engine.governance import viewer_policies
-
     try:
-        vp = viewer_policies(conn, user, _get_project_dir())
+        vp = viewer_policies(conn, user, get_project_dir())
     except Exception:
         closed = user.get("role") != "admin" or bool(user.get("agent"))
         return lambda _name=None: closed
@@ -1283,7 +1171,7 @@ def _counts_withheld(user: dict, conn):
 DETAILS_KEPT_BACK = "The details are kept back: a mask or a row policy applies to what you read of this table."
 
 
-def _details_withheld(user: dict, conn):
+def details_withheld_from(user: dict, conn):
     """Says of a table, by its ``schema.name``, whether what was noted about it is kept from ``user``.
 
     The text of a failed check, an anomaly or a failed build is written from
@@ -1291,7 +1179,7 @@ def _details_withheld(user: dict, conn):
     kept from somebody a mask or a row policy applies to there. A script is no
     table, and what a script printed is shown as before.
     """
-    governed = _governed_tables(user, conn)
+    governed = governed_tables(user, conn)
 
     def withheld(name: str | None) -> bool:
         parts = str(name or "").lower().split(".")
@@ -1302,15 +1190,15 @@ def _details_withheld(user: dict, conn):
     return withheld
 
 
-def _without_withheld_counts(user: dict, conn, items: list[dict], *, name: str | None = "target",
+def without_withheld_counts(user: dict, conn, items: list[dict], *, name: str | None = "target",
                              counts: tuple[str, ...] = ("rows_affected",),
                              details: tuple[str, ...] = ("error",)) -> list[dict]:
     """``items`` without the row counts and the noted details that are kept from ``user``.
 
     Each is named by ``item[name]``. A detail that is empty stays empty.
     """
-    withheld = _counts_withheld(user, conn)
-    noted = _details_withheld(user, conn)
+    withheld = counts_withheld_from(user, conn)
+    noted = details_withheld_from(user, conn)
     for item in items:
         if withheld(item.get(name) if name else None):
             for count in counts:
@@ -1323,13 +1211,11 @@ def _without_withheld_counts(user: dict, conn, items: list[dict], *, name: str |
     return items
 
 
-def _checks_without_details(noted, results: list[dict]) -> list[dict]:
+def checks_without_details(noted, results: list[dict]) -> list[dict]:
     """Contract results without what they noted about a table ``noted`` keeps back.
 
     ``assertions`` is the list of checks; a stored result has the same list as JSON in ``detail``.
     """
-    import json
-
     def bare(checks) -> list[dict]:
         return [{**c, "detail": DETAILS_KEPT_BACK if c.get("detail") else c.get("detail")} for c in checks or []]
 
@@ -1351,199 +1237,15 @@ def _checks_without_details(noted, results: list[dict]) -> list[dict]:
     return shown
 
 
-def _holds_accounts(conn) -> bool:
-    """Whether people sign in with accounts that are kept in this warehouse."""
-    from havn.engine.database import meta_column_exists
-
-    if conn is None or not meta_column_exists(conn, "users"):
-        return False
-    return conn.execute("SELECT count(*) FROM _havn.users").fetchone()[0] > 0
-
-
-# ---------------------------------------------------------------------------
-# Rate limiting
-# ---------------------------------------------------------------------------
-
-_login_attempts: dict[str, list[float]] = {}
-_login_attempts_lock = threading.Lock()
-_RATE_LIMIT_WINDOW = 60.0
-_RATE_LIMIT_MAX = 5
-_RATE_LIMIT_MAX_KEYS = 10_000
-
-# Second login limit, keyed on the username being tried. Failed attempts are
-# counted for the username from one address, and for the username over all
-# addresses with a higher limit: somebody guessing from one place is stopped
-# after a few tries without keeping the user out from everywhere else, and
-# guesses spread over many addresses are still bounded. Only failed attempts
-# use it up (a success hands its slot back), so a user who signs in often is
-# never limited, and one colleague's typos do not lock out another account.
-#
-# The limit over all addresses is for places the user has not signed in from.
-# An address with a sign-in of theirs behind it keeps its own count and is
-# not held up by guesses from elsewhere, so nobody can keep a user out of the
-# place they work from by guessing from many others.
-_LOGIN_USER_WINDOW = 900.0
-_LOGIN_USER_MAX = 10
-_LOGIN_USER_MAX_ALL = 50
-_LOGIN_KNOWN_DAYS = 90
-_LOGIN_KNOWN_PER_USER = 16
-_login_known: dict[str, list[str]] = {}
-#: How the count of one user name from one address is keyed: this, the address, an @ and the name's key.
-_LOGIN_FROM = "login-from:"
-
-# Longest window of any limit above: keys idle for longer are evicted.
-_RATE_LIMIT_SWEEP_WINDOW = max(_RATE_LIMIT_WINDOW, _LOGIN_USER_WINDOW)
-
-
-def _login_user_key(username: str) -> str:
-    """Rate-limit key for a username: case variants share one bucket.
-
-    Applied to whatever is typed, before the user is looked up, so the limit
-    behaves the same for usernames that exist and ones that do not.
-    """
-    import unicodedata
-
-    return "login-user:" + unicodedata.normalize("NFKC", username).strip().casefold()
-
-
-def _check_rate_limit(
-    key: str,
-    *,
-    max_attempts: int | None = None,
-    window: float | None = None,
-) -> None:
-    """Enforce rate limiting. Raises 429 if too many attempts.
-
-    Defaults to the per-address login limit (5 per 60 seconds).
-    """
-    limit = _RATE_LIMIT_MAX if max_attempts is None else max_attempts
-    span = _RATE_LIMIT_WINDOW if window is None else window
-    now = time.time()
-    # FastAPI runs sync handlers on a threadpool, so concurrent logins hit this
-    # from several threads at once. Without the lock the read-modify-write below
-    # loses updates (letting attempts past the cap) and the eviction sweep can
-    # raise "dictionary changed size during iteration" out of the login handler.
-    with _login_attempts_lock:
-        attempts = _login_attempts.get(key, [])
-        attempts = [t for t in attempts if now - t < span]
-        over_limit = len(attempts) >= limit
-        if not over_limit:
-            attempts.append(now)
-        _login_attempts[key] = attempts
-        if len(_login_attempts) > _RATE_LIMIT_MAX_KEYS:
-            stale = [
-                k
-                for k, v in list(_login_attempts.items())
-                if not v or now - v[-1] > _RATE_LIMIT_SWEEP_WINDOW
-            ]
-            for k in stale:
-                del _login_attempts[k]
-    if over_limit:
-        logger.warning("Rate limit exceeded for %s", key)
-        raise HTTPException(429, "Too many login attempts. Try again later.")
-
-
-def _signed_in_from(key: str, username: str, address: str | None) -> bool:
-    """Whether this user has signed in from this address before.
-
-    From memory first. After a restart the audit log is asked, and only when
-    the limit over all addresses is used up, which is when the answer matters.
-    """
-    if not address or address == "unknown":
-        return False
-    with _login_attempts_lock:
-        if address in _login_known.get(key, ()):
-            return True
-        now = time.time()
-        used = sum(1 for t in _login_attempts.get(key, ()) if now - t < _LOGIN_USER_WINDOW)
-    if used < _LOGIN_USER_MAX_ALL:
-        return False
-    try:
-        from havn.engine.write_queue import cursor_for
-
-        cur = cursor_for(_get_shared_conn())
-        try:
-            # Sign-ins are few; the name is compared the way the limit's key is made.
-            rows = cur.execute(
-                'SELECT DISTINCT "user" FROM _havn.audit_log '
-                "WHERE action = 'login' AND detail = 'success' AND ip_address = ? "
-                f"AND timestamp > now() - INTERVAL {_LOGIN_KNOWN_DAYS} DAY",
-                [address],
-            ).fetchall()
-        finally:
-            cur.close()
-    except Exception:
-        return False
-    if not any(_login_user_key(str(r[0])) == key for r in rows):
-        return False
-    _remember_sign_in(key, address)
-    return True
-
-
-def _remember_sign_in(key: str, address: str) -> None:
-    with _login_attempts_lock:
-        if len(_login_known) > _RATE_LIMIT_MAX_KEYS:
-            _login_known.clear()
-        places = _login_known.setdefault(key, [])
-        if address in places:
-            places.remove(address)
-        places.append(address)
-        del places[:-_LOGIN_KNOWN_PER_USER]
-
-
-def _check_login_user_limit(username: str, address: str | None = None) -> tuple[str, ...]:
-    """Apply the per-username login limits; returns the keys to release on success.
-
-    ``address`` is where the attempt comes from. Without one (a proxy that
-    does not say who is behind it) every such attempt counts as one place.
-    """
-    key = _login_user_key(username)
-    here = f"{_LOGIN_FROM}{address or 'unknown'}@{key}"
-    taken: tuple[str, ...] = ()
-    if not _signed_in_from(key, username, address):
-        _check_rate_limit(key, max_attempts=_LOGIN_USER_MAX_ALL, window=_LOGIN_USER_WINDOW)
-        taken = (key,)
-    try:
-        _check_rate_limit(here, max_attempts=_LOGIN_USER_MAX, window=_LOGIN_USER_WINDOW)
-    except HTTPException:
-        _release_rate_limit(taken, signed_in=False)
-        raise
-    return (*taken, here)
-
-
-def _release_rate_limit(key: str | tuple[str, ...], *, signed_in: bool = True) -> None:
-    """Hand back one attempt recorded by ``_check_rate_limit``.
-
-    The slot is taken before the password is checked, so concurrent guesses
-    cannot all slip past the limit while the hash runs; a successful login
-    then returns it, and the address it came from is remembered for the user.
-    """
-    keys = (key,) if isinstance(key, str) else key
-    with _login_attempts_lock:
-        for one in keys:
-            attempts = _login_attempts.get(one)
-            if attempts:
-                attempts.pop()
-                if not attempts:
-                    del _login_attempts[one]
-    if signed_in:
-        for one in keys:
-            if one.startswith(_LOGIN_FROM):
-                # The address first: a user name may hold an @, an address never does.
-                address, _, name = one[len(_LOGIN_FROM):].partition("@")
-                if address != "unknown":
-                    _remember_sign_in(name, address)
-
-
 # ---------------------------------------------------------------------------
 # Utility functions
 # ---------------------------------------------------------------------------
 
 # The name route modules import it by.
-_serialize = serialize_value
+serialize_cell = serialize_value
 
 
-def _detect_language(path: Path) -> str:
+def detect_language(path: Path) -> str:
     return {
         "sql": "sql",
         "py": "python",

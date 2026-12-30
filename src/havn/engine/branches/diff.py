@@ -5,10 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .git_head import read_git_head
-from .paths import BranchError, _now, require_active
-from .status import _model_state, base_attached, plan_branch
+import duckdb
 
+from .git_head import read_git_head
+from .paths import BranchError, now_utc, require_active
+from .status import base_attached, plan_branch, state_of_model
 
 # ---------------------------------------------------------------------------
 # Diff
@@ -18,7 +19,7 @@ from .status import _model_state, base_attached, plan_branch
 def _count(conn, ref: str) -> int:
     try:
         return int(conn.execute(f"SELECT COUNT(*) FROM {ref}").fetchone()[0])
-    except Exception:
+    except duckdb.Error:
         return 0
 
 
@@ -56,8 +57,8 @@ def diff_branch(
         plan = plan_branch(conn, config, alias, all_models)
         local_catalog = catalog_objects(conn)
         base_catalog = catalog_objects(conn, alias)
-        local_state = _model_state(conn)
-        base_state = _model_state(conn, alias)
+        local_state = state_of_model(conn)
+        base_state = state_of_model(conn, alias)
         current_db = conn.execute("SELECT current_database()").fetchone()[0]
 
         wanted = set(plan) | {n for n in local_state if n in by_name and n in local_catalog}
@@ -177,7 +178,7 @@ def diff_branch(
         "base": config.branch.base_label,
         "base_path": config.branch.base_path,
         "commit": head.sha,
-        "generated_at": _now(),
+        "generated_at": now_utc(),
         "models": entries,
         "summary": {
             "added": counts.get("added", 0),

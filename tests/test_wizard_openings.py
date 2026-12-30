@@ -9,7 +9,8 @@ from decimal import Decimal
 import duckdb
 import pytest
 
-from havn.engine.wizard import answers, openings
+from havn.engine.wizard.numbers import openings
+from havn.engine.wizard.saved import answers
 from tests.test_simple_api import scaffold, serve
 
 SETUP = """

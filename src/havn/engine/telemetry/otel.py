@@ -19,6 +19,8 @@ import logging
 import threading
 from typing import Any
 
+from havn import __version__
+
 logger = logging.getLogger("havn.telemetry")
 
 _lock = threading.Lock()
@@ -80,8 +82,6 @@ def get_tracer(cfg: Any) -> Any:
             from opentelemetry.sdk.resources import Resource
             from opentelemetry.sdk.trace import TracerProvider
             from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
-
-            from havn import __version__
 
             provider = TracerProvider(
                 resource=Resource.create({

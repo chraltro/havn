@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from havn.engine import no_python
 from havn.engine.database import ensure_meta_table
 from havn.engine.masking import create_policy
+from havn.together import sign_in
 
 
 @pytest.fixture
@@ -21,10 +22,10 @@ def api(tmp_path):
 
     def forget():
         deps.reset_shared_conn()
-        deps._clear_config_cache()
-        deps.invalidate_token_cache()
-        with deps._login_attempts_lock:
-            deps._login_attempts.clear()
+        deps.clear_config_cache()
+        sign_in.invalidate_token_cache()
+        with sign_in._login_attempts_lock:
+            sign_in._login_attempts.clear()
 
     clear_cache()
     (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
@@ -78,10 +79,10 @@ def test_a_file_cannot_become_python_by_being_moved(api):
 def test_a_file_is_taken_in_through_havns_own_steps(api):
     """They choose the file and what its columns hold. The script for it is havn's own, and only that one is run."""
     from havn.engine.wizard import jobs
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
     (api["root"] / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\nsimple_view:\n  enabled: true\n")
-    _clear_config_cache()
+    clear_config_cache()
     c = api["sql"]
     assert c.get("/api/auth/me").json()["attributes"]["no_python"]
     home = c.get("/api/simple/home").json()

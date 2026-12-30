@@ -90,7 +90,7 @@ def test_amounts_are_written_the_way_of_the_look_until_somebody_chooses():
 
 
 def test_a_table_never_mixes_thousands_with_numbers_nobody_knows_the_size_of():
-    from havn.engine.wizard import money
+    from havn.engine.wizard.numbers import money
 
     def cells(*columns):
         got = looks.written({"widget_type": "table", "config": {}}, list(columns), ["DOUBLE"] * len(columns), {"amounts": "thousand"},

@@ -517,11 +517,11 @@ def test_a_locked_user_may_upload_and_so_may_an_editor(project):  # noqa: F811
 
 def test_an_editor_adds_her_own_file_and_asks_for_the_rest(project, monkeypatch):  # noqa: F811
     import havn.server.app as server_app
-    from havn.engine.auth import authenticate, create_user
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
+    from havn.together.auth import authenticate, create_user
 
     with client_for(project) as c:
-        cur = _get_shared_conn().cursor()
+        cur = get_shared_conn().cursor()
         tokens = {}
         for name, role, shown in (("kari", "admin", "Kari Nordmann"), ("sam", "editor", "Samira"), ("ed", "editor", "Ed")):
             create_user(cur, name, "long-enough-pass-1", role, shown)
@@ -574,19 +574,19 @@ def test_how_often_says_that_a_file_does_not_change_by_itself(monkeypatch):
     from types import SimpleNamespace
 
     from havn.engine.wizard.copy import t
-    from havn.engine.wizard.flows import new_question
+    from havn.engine.wizard.flows.question import schedule
 
     ctx = SimpleNamespace(locale="nb", data={}, t=lambda key, **v: t(key, "nb", **v),
                           rt=SimpleNamespace(project_dir=Path("."), config=lambda: None, read_cursor=nullcontext))
     file, system = {"connector": "spreadsheet", "label": "Vakter"}, {"connector": "tripletex", "label": "Tripletex"}
-    monkeypatch.setattr("havn.engine.wizard.meeting_schedule.scheduler_runs", lambda cur: True)
-    monkeypatch.setattr(new_question, "schedule_timezone", lambda config: "Europe/Oslo")
+    monkeypatch.setattr("havn.engine.wizard.meetings.meeting_schedule.scheduler_runs", lambda cur: True)
+    monkeypatch.setattr(schedule, "schedule_timezone", lambda config: "Europe/Oslo")
 
     def asked(**sources) -> dict:
-        monkeypatch.setattr(new_question, "_feeding", lambda ctx: sources)
-        monkeypatch.setattr(new_question, "_unknown_scripts", lambda ctx: [])
-        monkeypatch.setattr(new_question, "_fed_by", lambda ctx: ", ".join(e["label"] for e in sources.values()))
-        return new_question._schedule_step(ctx)
+        monkeypatch.setattr(schedule, "_feeding", lambda ctx: sources)
+        monkeypatch.setattr(schedule, "_unknown_scripts", lambda ctx: [])
+        monkeypatch.setattr(schedule, "names_of_sources", lambda ctx: ", ".join(e["label"] for e in sources.values()))
+        return schedule.schedule_step(ctx)
 
     alone, both, neither = asked(a=file), asked(a=file, b=system), asked(b=system)
     assert "Tallene kommer fra en fil: Vakter. De endres når du laster opp en ny" in alone["body"]
@@ -616,7 +616,7 @@ def test_the_numbers_of_people_and_orders_are_not_added_up(project):  # noqa: F8
 def test_the_ledger_says_its_vouchers_and_its_debit_and_credit():
     import duckdb
 
-    from havn.engine.wizard.contents import table_contents
+    from havn.engine.wizard.sources.what_came_in import table_contents
 
     conn = duckdb.connect()
     conn.execute("CREATE TABLE posting AS SELECT * FROM (VALUES (DATE '2025-12-31', 7, 100.5), (DATE '2025-12-31', 7, -100.5), "
@@ -626,12 +626,12 @@ def test_the_ledger_says_its_vouchers_and_its_debit_and_credit():
 
 
 def test_several_files_in_one_go(project):  # noqa: F811
-    from havn.engine.auth import create_user
     from havn.engine.row_policies import create_row_policy, load_row_policies
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
+    from havn.together.auth import create_user
 
     with client_for(project) as c:
-        cur = _get_shared_conn().cursor()
+        cur = get_shared_conn().cursor()
         create_user(cur, "per", "long-enough-pass-1", "viewer", "Per Hauge")
         cur.execute("CREATE SCHEMA landing")
         cur.execute("CREATE TABLE landing.old AS SELECT 1 AS n")

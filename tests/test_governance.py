@@ -16,6 +16,7 @@ from havn.engine.governance.catalog import clear_cache
 from havn.engine.masking import create_policy
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.row_policies import create_row_policy, render_filter
+from havn.together import sign_in
 
 SSN_SOUTH = "222-22-2222"
 NORTH = Viewer("nora", "editor", {"region": "north"})
@@ -477,10 +478,10 @@ def api(tmp_path):
         (1, 'alice', 'north', '111-11-1111'), (2, 'bob', 'south', '222-22-2222')) t(id, name, region, ssn)""")
     c.close()
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
-    with deps._login_attempts_lock:
-        deps._login_attempts.clear()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
+    with sign_in._login_attempts_lock:
+        sign_in._login_attempts.clear()
     old = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, True
     anon = TestClient(server_app.app)
@@ -495,7 +496,7 @@ def api(tmp_path):
         clients[role].headers["Authorization"] = f"Bearer {t}"
     yield clients
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old
 
 

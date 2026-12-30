@@ -114,8 +114,6 @@ def _from_ipc(blob: bytes):
 
 
 def _frame_candidates(sql: str) -> set[str]:
-    import re
-
     names = set()
     for m in re.finditer(r"\b(?:from|join)\s+([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*[.(])", sql, re.IGNORECASE):
         names.add(m.group(1))
@@ -946,7 +944,6 @@ def _begin_preview(project: str, scratch: str) -> None:
     from there afterwards. What cannot be moved that way (a file removed or renamed, one opened
     below Python's ``open``) is refused.
     """
-    import io
 
     project = os.path.realpath(project)
     scratch = os.path.realpath(scratch)

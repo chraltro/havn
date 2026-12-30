@@ -11,9 +11,9 @@ import duckdb
 import pytest
 import yaml
 
-from havn.engine.semantic import _parse_metric
-from havn.engine.wizard.plan import localise, sql_body
-from havn.engine.wizard.reconcile import _rounding, failures, reconcile
+from havn.engine.semantic import parse_metric
+from havn.engine.wizard.plans.plan import localise, sql_body
+from havn.engine.wizard.plans.reconcile import _rounding, failures, reconcile
 from tests.test_wizard_new_question import built_plan
 from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_plan
 
@@ -31,7 +31,7 @@ def build(conn, plan: dict) -> dict:
     for f in plan["files"]:
         if f["path"].startswith("metrics/"):
             for entry in yaml.safe_load(f["content"])["metrics"]:
-                m = _parse_metric(entry, f["path"])
+                m = parse_metric(entry, f["path"])
                 metrics[m.name] = m
     return metrics
 
@@ -293,7 +293,7 @@ def test_a_drill_that_cannot_be_checked_says_so_in_the_readers_language(conn):
 def test_a_row_that_does_not_add_up_is_named_as_a_reader_says_it():
     from types import SimpleNamespace
 
-    from havn.engine.wizard.reconcile import _place
+    from havn.engine.wizard.plans.reconcile import _place
 
     row, spec = (dt.date(2026, 5, 1), "Drammen", None), SimpleNamespace(grain="month")
     assert _place(spec, row, {"period": 0, "city": 1}, "nb") == "mai 2026, Drammen"
@@ -360,7 +360,7 @@ def test_a_missing_ratio_is_not_zero(ledger):
 
 
 def test_drill_value():
-    from havn.engine.wizard.reconcile import drill_value
+    from havn.engine.wizard.plans.reconcile import drill_value
 
     ratio = {"aggregate": "ratio", "measure_column": "A", "denominator_column": "b", "scale": 100}
     rows = [(Decimal("1"), 4), (None, 4), (Decimal("3"), None)]
@@ -372,7 +372,7 @@ def test_drill_value():
 
 
 def two_source_map():
-    from havn.engine.wizard.parts import SourceMap
+    from havn.engine.wizard.plans.parts import SourceMap
 
     return SourceMap(source_of={"bronze.acc_invoice": "books", "bronze.acc_customer": "books",
                                 "landing.nettbutikk_ordre": "landing.nettbutikk_ordre"},
@@ -511,7 +511,7 @@ def test_tolerance(conn):
 
 def test_the_sample_follows_the_seed(conn, monkeypatch):
     """When there is no time for all the rows, which ones are drilled past the top depends only on the session id."""
-    monkeypatch.setattr("havn.engine.wizard.reconcile.DRILL_S", -1)
+    monkeypatch.setattr("havn.engine.wizard.plans.reconcile.DRILL_S", -1)
     plan = built_plan()
     metrics = build(conn, plan)
     smallest = conn.execute(
@@ -556,9 +556,9 @@ def test_amounts_stay_decimal_until_serialised():
     """DECIMAL(38,2) holds more digits than a float. Read through the simple
     view, the values stay Decimal, so a drill sum equals DuckDB's SUM to the
     cent; summed as floats the same rows would look 0.07 off."""
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.flows.new_question import _json_value
-    from havn.engine.wizard.reconcile import _aggregate, _same
+    from havn.engine.wizard.flows.question.shared import json_value
+    from havn.engine.wizard.plans.reconcile import _aggregate, same_amount
+    from havn.engine.wizard.saved import answers
 
     conn = duckdb.connect()
     conn.execute("CREATE TABLE t (v DECIMAL(38,2))")
@@ -568,21 +568,21 @@ def test_amounts_stay_decimal_until_serialised():
     assert all(isinstance(v, Decimal) for v in values)
     (exact,) = conn.execute("SELECT sum(v) FROM t").fetchone()
     assert _aggregate(values, "sum") == exact == Decimal("3703703670370368.07")
-    assert not _same(exact, _aggregate([float(v) for v in values], "sum"))
-    assert isinstance(_json_value(values[0]), float)
+    assert not same_amount(exact, _aggregate([float(v) for v in values], "sum"))
+    assert isinstance(json_value(values[0]), float)
 
 
 def test_numbers_in_checks_follow_the_language():
-    from havn.engine.wizard.reconcile import _fmt
+    from havn.engine.wizard.plans.reconcile import written_amount
 
-    assert _fmt(Decimal("32244933.00"), "en") == "32,244,933.00"
-    assert _fmt(Decimal("32244933.00"), "nb") == "32\u00a0244\u00a0933,00"
-    assert _fmt(Decimal("40"), "nb") == "40"
+    assert written_amount(Decimal("32244933.00"), "en") == "32,244,933.00"
+    assert written_amount(Decimal("32244933.00"), "nb") == "32\u00a0244\u00a0933,00"
+    assert written_amount(Decimal("40"), "nb") == "40"
 
 
 def test_an_uploaded_file_is_called_what_the_user_called_it(tmp_path):
     from havn.engine.wizard.flows.new_source import _record_connection
-    from havn.engine.wizard.parts import source_map
+    from havn.engine.wizard.plans.parts import source_map
 
     _record_connection(tmp_path, "sheet_mal", {"connector": "spreadsheet", "tables": ["sheet_mal"], "label": "Salgsmål"})
     known = source_map(tmp_path, [], {"landing.sheet_mal": {"belop"}})
@@ -600,8 +600,8 @@ def test_a_table_that_is_gone_is_said_in_words_and_the_repair_gets_the_error(con
 
 def test_a_control_of_another_time_raises_no_alarm_over_a_number_that_is_right(conn):
     """What is unpaid today is no control of what was unpaid on 30 June."""
-    from havn.engine.wizard.answers import as_plan
-    from havn.engine.wizard.parts import SourceMap
+    from havn.engine.wizard.plans.parts import SourceMap
+    from havn.engine.wizard.saved.answers import as_plan
 
     plan = built_plan()
     silver, gold = (f for f in plan["files"] if f["path"].endswith(".sql"))
@@ -625,13 +625,13 @@ def test_a_control_of_another_time_raises_no_alarm_over_a_number_that_is_right(c
 
 def test_a_credit_note_has_no_good_margin(conn):
     """Sales below zero and no cost is a loss, and 100 per cent of it is no margin."""
-    from havn.engine.wizard import missing
+    from havn.engine.wizard.numbers import missing_budget
 
     conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.vouchers AS SELECT * FROM (VALUES "
                  "('1', 100.0, 70.0), ('2', -50.0, 0.0), ('3', 80.0, 60.0)) t(voucher, sales, cost)")
 
     def metrics(measure: str) -> dict:
-        return {n: _parse_metric({"name": n, "model": "gold.vouchers", "measure": m, "dimensions": ["voucher"]}, "m.yml")
+        return {n: parse_metric({"name": n, "model": "gold.vouchers", "measure": m, "dimensions": ["voucher"]}, "m.yml")
                 for n, m in (("margin", measure), ("sold", "SUM(sales)"))}
 
     plan = {"answer": {"spec": {"metrics": ["margin", "sold"], "dimensions": ["voucher"], "limit": 100}}, "files": [{"path": "x", "content": ""}],
@@ -645,9 +645,9 @@ def test_a_credit_note_has_no_good_margin(conn):
     assert "share_margin" not in put_right and put_right["drill_sums_match"] == "pass"
     # One that is saved is read without it. Income held below zero, as a ledger has it, is left as it is.
     got = {"columns": ["voucher", "margin", "sold"], "rows": [["1", 30.0, 100.0], ["2", 100.0, -50.0], ["3", 25.0, 80.0]]}
-    assert [r[1] for r in missing.blank(plan["answer"], loose, got)["rows"]] == [30.0, None, 25.0]
+    assert [r[1] for r in missing_budget.blank(plan["answer"], loose, got)["rows"]] == [30.0, None, 25.0]
     ledger = {**got, "rows": [["1", 30.0, -100.0], ["2", 25.0, -80.0]]}
-    assert [r[1] for r in missing.blank(plan["answer"], loose, ledger)["rows"]] == [30.0, 25.0]
+    assert [r[1] for r in missing_budget.blank(plan["answer"], loose, ledger)["rows"]] == [30.0, 25.0]
 
 
 def goods(conn, measure: str, freight: bool = True) -> list[dict]:
@@ -683,7 +683,7 @@ def test_a_part_that_is_not_checked_is_named(conn):
 
 
 def test_a_few_rows_without_a_match_are_counted(conn):
-    from havn.engine.wizard.reconcile import _link_check
+    from havn.engine.wizard.plans.reconcile import _link_check
 
     conn.execute("CREATE TABLE bronze.a AS SELECT CASE WHEN i < 3 THEN -i ELSE i END AS k FROM range(1, 401) t(i)")
     conn.execute("CREATE TABLE bronze.b AS SELECT i AS k FROM range(1, 401) t(i)")

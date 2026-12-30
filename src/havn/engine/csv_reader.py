@@ -9,20 +9,11 @@ from __future__ import annotations
 
 import csv
 import re
-import sys
 from typing import Any
 
-from havn.engine.utils import quote_identifier, quote_text
+from havn.engine.utils import engine_errors, quote_identifier, quote_text
 
 _DELIMITERS = ",;\t|"
-
-
-def engine_errors() -> tuple[type[Exception], ...]:
-    """What a statement raises when it fails, also where the script's ``db`` is not DuckDB itself."""
-    if duckdb := sys.modules.get("duckdb"):
-        return (duckdb.Error,)
-    # The process of a governed script, which python_child.py is the main module of
-    return (getattr(sys.modules.get("__main__"), "GovernedError", RuntimeError),)
 
 
 def _fields(line: str | None, delimiter: str) -> int:

@@ -30,8 +30,13 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import shutil
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlparse
+
+from havn.engine.ai.config import AGENT_CLIS, parse_ai_config
+from havn.engine.ai.providers import EFFORTS
 
 LOCALES = ("nb", "en")
 VIEWS = ("simple", "engineer")
@@ -85,8 +90,6 @@ def _num(raw: dict, key: str, default, kind):
 
 
 def _effort(raw: dict, key: str, default: str) -> str:
-    from havn.engine.ai.providers import EFFORTS
-
     level = str(raw.get(key) or default).strip().lower()
     if level not in EFFORTS:
         raise WizardConfigError(f"ai.wizard.{key} must be one of {', '.join(EFFORTS)}, got {raw[key]!r}")
@@ -142,8 +145,6 @@ def wizard_ai_config(config: Any, tier: str, wizard: WizardConfig):
     installed; here the default models are Claude's, and which account pays is
     for project.yml to say, so neither happens.
     """
-    from havn.engine.ai.config import AGENT_CLIS, parse_ai_config
-
     raw = dict((getattr(config, "_raw", None) or {}).get("ai") or {})
     named = str(raw.get("provider") or "").strip().lower()
     if not named and not raw.get("base_url") and not raw.get("api_key_env"):
@@ -165,10 +166,7 @@ def provider_name(config: Any) -> dict:
     """Which language model service the simple view uses, for an administrator to read."""
     ai = wizard_ai_config(config, "router", load_wizard_config(config))
     if ai.provider != "agent":
-        from urllib.parse import urlparse
-
         return {"provider": ai.provider, "name": urlparse(ai.base_url).hostname or ai.provider, "ready": bool(ai.api_key) or ai.is_local}
-    import shutil
 
     names = {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI"}
     # Claude Code is started without a key, so it is always its own sign-in. The other two take one they find.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from havn.engine.wizard import about
+from havn.engine.wizard.numbers import row_details
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def tell(conn, columns, rows, masked=(), locale="nb", labels=None):
         return {"columns": [d[0] for d in cur.description], "rows": cur.fetchall(), "masked": list(masked)}
 
     got = {"columns": columns, "column_types": ["VARCHAR"] * len(columns), "rows": rows}
-    return got, about.tell(got, have, read, labels or {}, locale)
+    return got, row_details.tell(got, have, read, labels or {}, locale)
 
 
 def test_a_voucher_has_its_customer_and_text(conn):

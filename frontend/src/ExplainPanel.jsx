@@ -1,3 +1,4 @@
+import { short } from "./units";
 import { useState } from "react";
 
 /**
@@ -66,13 +67,6 @@ const CATEGORY_BG = {
   project: "rgba(128, 128, 128, 0.06)",
   other: "rgba(128, 128, 128, 0.04)",
 };
-
-function formatRows(n) {
-  if (n == null) return null;
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + "K";
-  return String(n);
-}
 
 function formatTime(ms) {
   if (ms == null) return null;
@@ -155,11 +149,11 @@ function PlanNodeView({ node, depth = 0, totalTimeMs = 0, isAnalyze = false }) {
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px", flexShrink: 0 }}>
           {rows != null && (
             <span style={{ fontSize: "11px", color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)" }}>
-              {formatRows(rows)} {rowLabel}
+              {short(rows)} {rowLabel}
             </span>
           )}
           {isAnalyze && node.rows_read > 0 && node.rows_read !== rows && (
-            <span style={{ fontSize: "10px", color: "var(--havn-text-dim)", fontFamily: "var(--havn-font-mono)" }}>of {formatRows(node.rows_read)} read</span>
+            <span style={{ fontSize: "10px", color: "var(--havn-text-dim)", fontFamily: "var(--havn-font-mono)" }}>of {short(node.rows_read)} read</span>
           )}
           {isAnalyze && node.actual_time_ms != null && (
             <span style={{ fontSize: "11px", fontWeight: 600, fontFamily: "var(--havn-font-mono)", color: timeColor(node.actual_time_ms) }}>

@@ -20,6 +20,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from havn.engine.pipeline_engine import run_pipeline as engine_run
 from havn.engine.pipeline_plan import RunSpec
 
 logger = logging.getLogger("havn.server")
@@ -140,8 +141,7 @@ def run_pipeline(
     Always ends with exactly one ``complete`` event and returns the final
     status. The caller marks the operation finished afterwards.
     """
-    from havn.engine.pipeline_engine import run_pipeline as engine_run
-    from havn.server.deps import _get_backend, _get_config, _get_shared_conn
+    from havn.server.deps import get_backend, get_config, get_shared_conn
 
     run_id = str(uuid.uuid4())
     started = time.perf_counter()
@@ -149,11 +149,11 @@ def run_pipeline(
     if spec.operation == "transform":
         emit("start", _start_payload(spec, run_id, 0))
     try:
-        config = _get_config()
-        conn = _get_shared_conn()
+        config = get_config()
+        conn = get_shared_conn()
         # The server's backend may come from a factory (havn-cloud) rather
         # than project.yml; DuckLake there still means one worker.
-        workers = 1 if _get_backend().name == "ducklake" else None
+        workers = 1 if get_backend().name == "ducklake" else None
         result = engine_run(spec, project_dir, config, conn, events,
                             run_id=run_id, cancel=cancel, max_workers=workers)
         return result.status

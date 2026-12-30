@@ -9,7 +9,7 @@ import havn.server.app as server_app
 from havn.config import load_project
 from havn.engine.database import open_warehouse
 from havn.engine.transform import run_transform
-from havn.server.deps import _clear_config_cache, reset_shared_conn
+from havn.server.deps import clear_config_cache, reset_shared_conn
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def build(root):
 
 
 def seen(root):
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = root, False
     api = TestClient(server_app.app)
     tile = api.get("/api/home").json()["tiles"]["checks"]

@@ -8,9 +8,9 @@ import re
 import duckdb
 import pytest
 
-from havn.engine.connector import _ensure_connectors_loaded, get_connector, validate_connector_config
+from havn.engine.connector import ensure_connectors_loaded, get_connector, validate_connector_config
 
-_ensure_connectors_loaded()
+ensure_connectors_loaded()
 
 GENERATED = (
     "shopify", "google_sheets", "postgres", "mysql", "rest_api", "csv", "s3_gcs", "stripe",

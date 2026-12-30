@@ -35,11 +35,6 @@ from havn.engine.utils import validate_identifier
 logger = logging.getLogger("havn.versioning")
 
 
-def _ensure_version_tables(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    ensure_meta_table(conn)
-
-
 def create_version(
     conn: duckdb.DuckDBPyConnection,
     project_dir: Path,
@@ -59,14 +54,14 @@ def create_version(
     Returns:
         Dict with version_id, tables snapshotted, and file count.
     """
-    _ensure_version_tables(conn)
+    ensure_meta_table(conn)
 
     # Generate version ID from existing version count + timestamp
     try:
         ver_count = conn.execute(
             "SELECT COUNT(*) FROM _havn.version_history"
         ).fetchone()[0]
-    except Exception:
+    except duckdb.Error:
         ver_count = 0
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     version_id = f"v{ver_count + 1}-{ts}"
@@ -166,7 +161,7 @@ def list_versions(
     limit: int = 50,
 ) -> list[dict]:
     """List all versions (newest first)."""
-    _ensure_version_tables(conn)
+    ensure_meta_table(conn)
     rows = conn.execute(
         """
         SELECT version_id, created_at, description, tables_snapshot, trigger
@@ -200,7 +195,7 @@ def get_version(
     version_id: str,
 ) -> dict | None:
     """Get detailed info for a specific version."""
-    _ensure_version_tables(conn)
+    ensure_meta_table(conn)
     row = conn.execute(
         "SELECT version_id, created_at, description, tables_snapshot, trigger "
         "FROM _havn.version_history WHERE version_id = ?",
@@ -234,7 +229,7 @@ def diff_versions(
     Returns:
         Dict with table-level changes (added, removed, modified with row diffs).
     """
-    _ensure_version_tables(conn)
+    ensure_meta_table(conn)
 
     from_info = get_version(conn, from_version)
     if not from_info:
@@ -333,7 +328,6 @@ def restore_version(
     Returns:
         Dict with restoration results.
     """
-    _ensure_version_tables(conn)
     ensure_meta_table(conn)
 
     version = get_version(conn, version_id)
@@ -452,7 +446,7 @@ def table_timeline(
 
     Returns a timeline showing how the table changed over time.
     """
-    _ensure_version_tables(conn)
+    ensure_meta_table(conn)
     rows = conn.execute(
         """
         SELECT version_id, created_at, description, tables_snapshot, trigger
@@ -496,7 +490,7 @@ def cleanup_old_versions(
     Returns:
         Dict with count of removed versions.
     """
-    _ensure_version_tables(conn)
+    ensure_meta_table(conn)
 
     # Get versions ordered oldest first
     rows = conn.execute(
@@ -540,5 +534,5 @@ def _get_user_tables(
             "ORDER BY table_schema, table_name"
         ).fetchall()
         return [(r[0], r[1]) for r in rows]
-    except Exception:
+    except duckdb.Error:
         return []

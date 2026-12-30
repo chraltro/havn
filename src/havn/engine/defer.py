@@ -65,6 +65,9 @@ from typing import Any, Callable, Iterator
 
 import duckdb
 
+from havn.engine.backup import list_backups, verify_backup
+from havn.engine.database import lender
+
 logger = logging.getLogger("havn.defer")
 
 DEFAULT_ALIAS = "havn_defer"
@@ -251,7 +254,7 @@ def attach_defer_target(
     literal = str(path).replace("'", "''")
     try:
         conn.execute(f"ATTACH IF NOT EXISTS '{literal}' AS {alias} (READ_ONLY)")
-    except Exception as e:
+    except duckdb.Error as e:
         raise _classify_attach_failure(e, Path(path)) from e
 
 
@@ -264,7 +267,7 @@ def detach_defer_target(
     _validate_alias(alias)
     try:
         conn.execute(f"DETACH {alias}")
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("DETACH %s skipped: %s", alias, e)
 
 
@@ -276,7 +279,7 @@ _attach_lock = threading.Lock()
 _attach_counts: dict[tuple[str, str], int] = {}
 
 
-def _warehouse_key(conn: duckdb.DuckDBPyConnection) -> str:
+def warehouse_key(conn: duckdb.DuckDBPyConnection) -> str:
     """Identify the warehouse instance ``conn`` belongs to.
 
     Two connections to the same file share one DuckDB instance, and therefore
@@ -310,7 +313,7 @@ def defer_attachment(
     longer one was still building, and the long run's remaining models failed
     with "Table with name bronze.orders does not exist".
     """
-    key = (_warehouse_key(conn), str(Path(path).resolve()))
+    key = (warehouse_key(conn), str(Path(path).resolve()))
     with _attach_lock:
         # The attach happens under the lock so two runs starting at once
         # cannot both read a count of zero and race on the ATTACH.
@@ -525,7 +528,6 @@ def readable_target(
     runs: it has the warehouse open, and DuckDB opens a file once in a process.
     """
     from havn.config import DatabaseConfig
-    from havn.engine.database import lender
 
     key = str(Path(path).resolve())
     made = (_copies.get() or {}).get(key)
@@ -557,7 +559,6 @@ def _newest_verified_backup(project_dir: Path | None) -> Path | None:
     """The most recent backup that is on disk, verified and still readable."""
     if project_dir is None:
         return None
-    from havn.engine.backup import list_backups, verify_backup
 
     try:
         entries = list_backups(project_dir)

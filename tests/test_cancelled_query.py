@@ -31,7 +31,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     monkeypatch.setattr(server_app, "ACTIVE_ENV", None)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     rm.reset_resource_manager()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -89,9 +89,9 @@ def test_others_build_and_read_while_a_heavy_query_runs(server):
         for _ in range(3):
             started = send(server, "POST", "/api/transform/start", {"force": True}).getresponse()
             assert started.status == 200, started.read()
-            until(lambda: not pipeline._pipeline_state["running"], seconds=5)
+            until(lambda: not pipeline.pipeline_state["running"], seconds=5)
             assert send(server, "GET", "/api/tables").getresponse().status == 200
-        assert deps._get_shared_conn().cursor().execute("SELECT count(*) FROM gold.a").fetchone() == (100000,)
+        assert deps.get_shared_conn().cursor().execute("SELECT count(*) FROM gold.a").fetchone() == (100000,)
         assert queries()
     finally:
         asked.close()

@@ -8,7 +8,8 @@ replaced by its value, so that the name that was checked is the one opened.
 
 from __future__ import annotations
 
-import glob as _glob
+import fnmatch
+import glob
 import os
 import re
 import threading
@@ -21,6 +22,8 @@ from urllib.parse import unquote
 import duckdb
 import sqlglot
 from sqlglot import exp
+
+from havn.engine.sql_safety import duckdb_tokens, explain_target
 
 from .rewrite import GovernanceError
 from .trace import function_name
@@ -73,8 +76,6 @@ def texts(value: Any) -> list[str]:
 
 def string_literals(sql: str) -> list[str]:
     """Every string constant and double-quoted identifier in ``sql``, as DuckDB reads it."""
-    from havn.engine.sql_safety import duckdb_tokens
-
     try:
         tokens = duckdb_tokens(sql)
     except Exception:
@@ -104,8 +105,6 @@ def string_literals(sql: str) -> list[str]:
 
 
 def without_comments(sql: str) -> str:
-    from havn.engine.sql_safety import duckdb_tokens
-
     tokens = duckdb_tokens(sql)
     ends = [offset for offset, _ in tokens[1:]] + [len(sql)]
     return "".join(" " if kind == duckdb.token_type.comment else sql[offset:end]
@@ -135,9 +134,8 @@ def fixed_names(sql: str, params: Any) -> tuple[str, list[str]]:
     if isinstance(tree, exp.Command):
         if str(tree.this).upper() != "EXPLAIN":
             return sql, []
-        from havn.engine.sql_safety import _explain_target
 
-        wrapped = _explain_target(sql) or ""
+        wrapped = explain_target(sql) or ""
         fixed, names = fixed_names(wrapped, params)
         return sql[:len(sql) - len(wrapped)] + fixed, names
     names: list[str] = []
@@ -258,15 +256,13 @@ def _reached(pattern: str, protected: list[Path], message: str) -> list[str]:
         for file in files:
             if file.is_relative_to(start) and _matches(rest, file.relative_to(start).parts):
                 raise GovernanceError(message)
-    found = list(islice(_glob.iglob(pattern, recursive=True), _MOST_FILES + 1))
+    found = list(islice(glob.iglob(pattern, recursive=True), _MOST_FILES + 1))
     if len(found) > _MOST_FILES:
         raise GovernanceError("That pattern matches too many files to look through. Name a folder further in.")
     return found
 
 
 def _segment(pattern: str, name: str) -> bool:
-    import fnmatch
-
     return pattern == "**" or fnmatch.fnmatchcase(name.lower(), pattern.lower())
 
 

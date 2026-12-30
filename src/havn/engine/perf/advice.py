@@ -53,9 +53,12 @@ from typing import Any, Callable
 import duckdb
 
 from havn.clock import to_store
+from havn.engine.database import ensure_meta_table
+from havn.textio import read_project_text
 
 from .capture import iter_nodes
-from .store import _fetch, ensure_perf_tables, latest_builds, local_now, recent_histories
+from .regression import median
+from .store import fetch, latest_builds, local_now, recent_histories
 
 logger = logging.getLogger("havn.perf")
 
@@ -181,8 +184,6 @@ def _days(n: int) -> str:
 
 
 def _median(values: list[float]) -> float:
-    from .regression import median
-
     return median(values)
 
 
@@ -433,8 +434,6 @@ def _referenced_elsewhere(ctx: AdviceContext, name: str, since: datetime) -> lis
         except duckdb.Error:
             continue
     if ctx.project_dir is not None:
-        from havn.textio import read_project_text
-
         metrics_dir = Path(ctx.project_dir) / "metrics"
         if metrics_dir.is_dir():
             for f in list(metrics_dir.glob("*.yml")) + list(metrics_dir.glob("*.yaml")):
@@ -722,7 +721,7 @@ def set_advice_state(
         raise ValueError("status must be dismissed, snoozed or open")
     if status == "snoozed" and not days:
         raise ValueError("A snooze needs a number of days")
-    ensure_perf_tables(conn)
+    ensure_meta_table(conn)
     model = model.lower()
     conn.execute("DELETE FROM _havn.perf_advice_state WHERE model_path = ? AND rule = ?", [model, rule])
     until = None
@@ -738,7 +737,7 @@ def set_advice_state(
 
 def _advice_states(conn: duckdb.DuckDBPyConnection) -> dict[tuple[str, str], dict]:
     out = {}
-    for r in _fetch(conn, "SELECT model_path, rule, status, until FROM _havn.perf_advice_state"):
+    for r in fetch(conn, "SELECT model_path, rule, status, until FROM _havn.perf_advice_state"):
         out[(r["model_path"], r["rule"])] = r
     return out
 

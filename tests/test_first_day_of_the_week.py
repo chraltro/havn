@@ -11,7 +11,9 @@ from test_dashboard_tiles import answer_file, c, made, ok, seen, shop  # noqa: F
 from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
 from havn.engine.dashboards import numbered, windows
 from havn.engine.semantic import MetricDef, load_metrics, week_in
-from havn.engine.wizard import answers, compare, house, rules
+from havn.engine.wizard import house, rules
+from havn.engine.wizard.numbers import compare
+from havn.engine.wizard.saved import answers
 
 SATURDAY = 5
 
@@ -56,10 +58,10 @@ def test_weekdays_begin_with_the_first_and_another_order_stands():
 @pytest.fixture
 def weeks(shop, c):  # noqa: F811
     """A model with a row per day, one with a row per week from Monday, and an answer per week from each."""
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     project = shop["project"]
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     cur.execute("CREATE OR REPLACE TABLE gold.daily AS SELECT DATE '2026-10-01' + CAST(i AS INTEGER) AS day, 1 AS n FROM range(60) r(i)")
     cur.execute("CREATE OR REPLACE TABLE gold.by_week AS SELECT CAST(date_trunc('week', day) AS DATE) AS week_start, SUM(n) AS n FROM gold.daily GROUP BY 1")
     (project / "metrics" / "w.yml").write_text(

@@ -1,44 +1,17 @@
+import { duration, whole } from "./units";
 import { many } from "./plural";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
-import { clockText } from "./timeAgo";
+import { clockText, timeAgoSeconds } from "./timeAgo";
 import RunningNow from "./RunningNow";
 import PlannedNotRun from "./PlannedNotRun";
 import { plannedText, runName, startedText } from "./runOrigin";
 import Name, { FOLDS } from "./Name";
 
 const PAGE_SIZE = 50;
-
-function timeAgo(dateStr) {
-  if (!dateStr) return "";
-  const now = Date.now();
-  const then = new Date(dateStr).getTime();
-  const diffMs = now - then;
-  if (diffMs < 0) return "just now";
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 10) return "just now";
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
-
-function formatDuration(ms) {
-  if (ms == null) return "";
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function formatRows(n) {
-  if (n == null || n === 0) return "";
-  return n.toLocaleString();
-}
 
 function statusStyle(status) {
   if (status === "success") {
@@ -391,7 +364,7 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                   <span style={styles.runTarget} title={run.name && run.target ? `${run.name}: ${run.target}` : run.called || undefined}><Name>{run.called}</Name></span>
                   <span style={styles.runStarted} title={run.started || undefined}>{run.started}</span>
                   <span style={styles.runModels}>{run.model_count} step{run.model_count !== 1 ? "s" : ""}</span>
-                  <span style={styles.runDuration}>{formatDuration(run.total_duration_ms)}</span>
+                  <span style={styles.runDuration}>{duration(run.total_duration_ms, "")}</span>
                   <span style={{
                     ...styles.statusBadge,
                     ...statusStyle(run.status),
@@ -401,7 +374,7 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                   {/* Always rendered, so the columns line up whether or not
                       a run has errors. */}
                   <span style={styles.errorCount}>{hasErrors ? `${run.error_count} err` : ""}</span>
-                  <span style={styles.startedAt} title={timeAgo(run.started_at)}>
+                  <span style={styles.startedAt} title={timeAgoSeconds(run.started_at)}>
                     {clockText(run.started_at, true)}
                     {run.planned_for && <span style={styles.planned}>{plannedText(run)}</span>}
                   </span>
@@ -470,7 +443,7 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                             {rowFailed ? "\u2717" : rowSuccess ? "\u2713" : "\u2013"}
                           </span>
                           <span style={styles.detailDuration}>
-                            {formatDuration(row.duration_ms)}
+                            {duration(row.duration_ms, "")}
                           </span>
                           <span style={styles.detailRows}>
                             {rowSuccess && row.rows_affected != null ? many(row.rows_affected, "row") : ""}
@@ -494,8 +467,8 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                               color: durDelta < 0 ? "var(--havn-green)" : "var(--havn-red)",
                             }}>
                               {durDelta < 0
-                                ? `${formatDuration(Math.abs(durDelta))} faster`
-                                : `${formatDuration(durDelta)} slower`}
+                                ? `${duration(Math.abs(durDelta))} faster`
+                                : `${duration(durDelta)} slower`}
                             </span>
                           )}
 
@@ -601,15 +574,15 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                       </td>
                       <td
                         style={{ ...styles.td, color: "var(--havn-text-secondary)" }}
-                        title={timeAgo(row.started_at)}
+                        title={timeAgoSeconds(row.started_at)}
                       >
                         {clockText(row.started_at, true)}
                       </td>
                       <td style={{ ...styles.td, textAlign: "right", fontFamily: "var(--havn-font-mono)" }}>
-                        {formatDuration(row.duration_ms)}
+                        {duration(row.duration_ms, "")}
                       </td>
                       <td style={{ ...styles.td, textAlign: "right", fontFamily: "var(--havn-font-mono)" }}>
-                        {row.status === "success" && row.rows_affected === 0 ? "0" : formatRows(row.rows_affected)}
+                        {row.rows_affected || row.status === "success" ? whole(row.rows_affected, "") : ""}
                       </td>
                       <td style={{ ...styles.td, color: "var(--havn-red)", maxWidth: "300px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={row.error || undefined}>
                         {row.error || ""}

@@ -7,7 +7,7 @@ import pytest
 
 from havn.engine.governed_query import QueryIdentity, run_governed_query
 from havn.engine.row_policies import create_row_policy, load_row_policies
-from havn.engine.wizard import who_sees
+from havn.engine.wizard.sources import who_sees
 
 LIFTS, JOBS, HOURS = "landing.lifts", "landing.jobs", "landing.hours"
 
@@ -128,7 +128,7 @@ def test_an_export_says_that_it_holds_only_a_part(conn, known, tmp_path):
 
 
 def test_a_new_source_is_closed_to_those_who_are_limited_elsewhere(conn, known):
-    from havn.engine.auth import create_user
+    from havn.together.auth import create_user
 
     for name, role in (("kari", "admin"), ("per", "viewer"), ("lise", "editor"), ("ola", "viewer")):
         create_user(conn, name, "long-enough", role, name.title())

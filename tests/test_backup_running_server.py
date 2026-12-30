@@ -266,9 +266,9 @@ def client(project):
 
 
 def test_api_backup_has_every_committed_row(client, project):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    _get_shared_conn().cursor().execute("INSERT INTO gold.customers VALUES (3)")
+    get_shared_conn().cursor().execute("INSERT INTO gold.customers VALUES (3)")
     resp = client.post("/api/backup", json={"note": "n"})
     assert resp.status_code == 200, resp.text
     entry = resp.json()

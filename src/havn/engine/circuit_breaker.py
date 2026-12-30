@@ -18,6 +18,8 @@ import time
 from enum import Enum
 from typing import Any, Callable
 
+import duckdb
+
 logger = logging.getLogger("havn.circuit_breaker")
 
 
@@ -218,9 +220,9 @@ class CircuitBreaker:
 
     def save_state(self, conn: Any) -> None:
         """Persist all circuit states to ``_havn.circuit_state``."""
-        from havn.engine.database import ensure_circuit_state_table
+        from havn.engine.database import ensure_meta_table
 
-        ensure_circuit_state_table(conn)
+        ensure_meta_table(conn)
         with self._lock:
             for name, entry in self._circuits.items():
                 state = self._effective_state(entry)
@@ -244,15 +246,15 @@ class CircuitBreaker:
 
     def load_state(self, conn: Any) -> None:
         """Restore circuit states from ``_havn.circuit_state``."""
-        from havn.engine.database import ensure_circuit_state_table
+        from havn.engine.database import ensure_meta_table
 
-        ensure_circuit_state_table(conn)
+        ensure_meta_table(conn)
         try:
             rows = conn.execute(
                 "SELECT name, state, failure_count, last_failure_at, opens_at "
                 "FROM _havn.circuit_state"
             ).fetchall()
-        except Exception:
+        except duckdb.Error:
             return
 
         with self._lock:

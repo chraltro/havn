@@ -14,7 +14,7 @@ from typing import Annotated, Any, Optional
 
 import typer
 
-from havn.cli import _exit_model_not_found, _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, exit_model_not_found, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import said
 
@@ -83,9 +83,9 @@ def perf_cmd(
     """
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
-    if not _warehouse_exists(config, project_dir):
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse yet. Run [bold]havn transform[/bold] first.[/yellow]")
         return
 
@@ -214,7 +214,7 @@ def _show_model(conn, project_dir, config, model, limit, show_plan, as_json) -> 
 
         models = discover_all_models(project_dir, config)
         if not any(model.lower() in (m.full_name, m.name) for m in models):
-            _exit_model_not_found(model, models)
+            exit_model_not_found(model, models)
         console.print(f"[yellow]No builds recorded for {model}.[/yellow]")
         return
     plan_row = next((h for h in history if h.get("plan_captured") and h.get("status") == "success"), None)

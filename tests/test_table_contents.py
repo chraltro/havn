@@ -34,10 +34,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(server_app, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     yield TestClient(server_app.app)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
 
 
 def test_size_and_who_made_it(client):

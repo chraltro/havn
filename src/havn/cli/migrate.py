@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _resolve_project, app, console
+from havn.cli import app, console, resolve_project
 
 _MIGRATE_SCHEMAS = ["landing", "bronze", "silver", "gold", "seeds", "_havn"]
 
@@ -36,7 +36,7 @@ def migrate(
         console.print(f"[red]Invalid target backend: {to!r}. Must be 'duckdb' or 'ducklake'.[/red]")
         raise typer.Exit(code=1)
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
     src_config = config.database
 

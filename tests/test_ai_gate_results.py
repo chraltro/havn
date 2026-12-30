@@ -8,6 +8,7 @@ import duckdb
 import pytest
 
 from havn.engine.ai import gate
+from havn.engine.database import ensure_meta_table
 
 ADMIN = {"username": "kari", "role": "admin"}
 SECRET = "CNRYkari"
@@ -37,7 +38,7 @@ def build(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     db = duckdb.connect(str(tmp_path / "w.duckdb"))
-    gate.ensure_ai_tables(db)
+    ensure_meta_table(db)
     db.execute("CREATE SCHEMA landing")
     db.execute("CREATE TABLE landing.customers (id INTEGER, name VARCHAR, city VARCHAR, salary INTEGER, note VARCHAR)")
     db.execute("CREATE TABLE landing.orders (id INTEGER, customer_id INTEGER, amount DECIMAL(18,2), day DATE)")
@@ -270,7 +271,7 @@ def test_rows_past_the_limit_are_added_up_by_the_server(project):
 
 def test_a_model_reads_the_rows_the_pages_show(project, monkeypatch):
     """A locked month, or the books as they stood on a day, hold for what a model is given too."""
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     monkeypatch.setattr(answers, "holding", lambda conn, live=False: lambda sql: f"SELECT * FROM ({sql}) WHERE id < 3")
     got = gate.result_rows(project[1], "SELECT id, amount FROM silver.orders ORDER BY id", ADMIN, project_dir=project[0], stand_ins=gate.StandIns())

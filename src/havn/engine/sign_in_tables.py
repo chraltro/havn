@@ -12,6 +12,8 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
+from havn.engine.sql_safety import strip_sql_comments_and_strings
+
 #: The columns that are left out, for each table in ``_havn``.
 KEPT_BACK = {
     "users": ("password_hash", "password_salt", "password_iterations"),
@@ -31,8 +33,6 @@ class SignInTableError(ValueError):
 
 def mentions(sql: str) -> bool:
     """Whether ``sql`` reads one of the tables."""
-    from havn.engine.sql_safety import strip_sql_comments_and_strings
-
     # The quick look first: nearly no query has the word.
     return "_havn" in sql.lower() and _READS.search(strip_sql_comments_and_strings(sql)) is not None
 

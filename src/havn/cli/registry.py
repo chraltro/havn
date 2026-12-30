@@ -9,7 +9,7 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from havn.cli import _load_config, _resolve_project, app, console
+from havn.cli import app, console, load_config, resolve_project
 
 registry_app = typer.Typer(
     name="registry",
@@ -26,9 +26,9 @@ def _project(project_dir: Path | None) -> Path:
     """The project the registry belongs to; none is needed when HAVN_REGISTRY_DIR names it."""
     if os.environ.get("HAVN_REGISTRY_DIR", "").strip():
         return project_dir or Path.cwd()
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     # The server reads .env, so HAVN_REGISTRY_DIR may be set there.
-    _load_config(project_dir)
+    load_config(project_dir)
     return project_dir
 
 

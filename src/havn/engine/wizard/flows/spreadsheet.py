@@ -16,12 +16,27 @@ import os
 import re
 import secrets
 import time
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from havn.engine.wizard import jobs, sessions
-from havn.engine.wizard.disconnect import FILES_DIR
+from havn.connectors import spreadsheet_reader as reader
+from havn.connectors.spreadsheet import named
+from havn.connectors.spreadsheet_reader import as_text, identifier, words
+from havn.engine.ai.gate import (
+    DETECT_VALUES,
+    birth_numbers,
+    detect_columns,
+    get_visibility,
+    people_may_see,
+    set_visibility,
+    treated_alike,
+)
+from havn.engine.wizard import jobs, sessions, warehouse
+from havn.engine.wizard.copy import num
 from havn.engine.wizard.flows import Answer, Conflict, Ctx, Go, WizardProblem
+from havn.engine.wizard.plans import placing
+from havn.engine.wizard.sources.disconnect import FILES_DIR, digest, raw_connections, wizard_texts
 from havn.engine.wizard.steps import FieldErrors, action, make_step
 
 CONNECTOR = "spreadsheet"
@@ -65,7 +80,7 @@ def check_can_upload(rt, session_id: str, user: dict) -> None:
     s = flows.get(rt, session_id, user)
     if s.kind != flow.kind:
         raise Conflict(s)
-    flows._check_permissions(flow, user, s.locale)
+    flows.check_permissions(flow, user, s.locale)
     if not flow.allowed(Ctx(rt, s, user), None):
         raise flows.Forbidden(flows.t(flow.forbidden_key, s.locale))
     if s.state != "upload" or s.finished:
@@ -252,8 +267,6 @@ def _file(ctx: Ctx) -> Path:
 
 
 def reading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.connectors import spreadsheet_reader as reader
-
     handle.task("read", "running")
     refused = "upload" if not ctx.data.get("same_file") else None
     try:
@@ -284,8 +297,6 @@ def reading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 def _book(path: Path) -> tuple[list[dict], list[str]]:
     """``{"sheet", "header", "rows", "columns"}`` for each sheet with a table in it, and the names of the others."""
-    from havn.connectors import spreadsheet_reader as reader
-
     sheets = reader.read_sheets(path)
     found, names = [], sheets[0].sheets
     for sheet in sheets:
@@ -301,8 +312,6 @@ def _book(path: Path) -> tuple[list[dict], list[str]]:
 
 def _left_out(sheet, header: int) -> dict:
     """What of a sheet does not become rows: lines over the headers, empty rows, and a line of totals."""
-    from havn.connectors import spreadsheet_reader as reader
-
     return {**reader.left_out(sheet, header), "totals": sheet.totals + int(reader.body(sheet, header)[1])}
 
 
@@ -316,8 +325,6 @@ def _left_out_text(ctx: Ctx, counts: dict | None) -> str:
 
 def _sheet_of(ctx: Ctx, part: dict):
     """The rows of a part as one sheet, and the number of its header row."""
-    from havn.connectors import spreadsheet_reader as reader
-
     sheets = [reader.read_sheet(_file(ctx), name) for name in part["sheets"]]
     if len(sheets) == 1:
         return sheets[0], part["headers"][0]
@@ -326,8 +333,6 @@ def _sheet_of(ctx: Ctx, part: dict):
 
 def _read_part(ctx: Ctx, part: dict) -> dict:
     """What the preview shows of a part."""
-    from havn.connectors import spreadsheet_reader as reader
-
     sheet, header = _sheet_of(ctx, part)
     rows, _ = reader.body(sheet, header)
     if not rows:
@@ -354,8 +359,6 @@ def _read_part(ctx: Ctx, part: dict) -> dict:
 
 def _line(row: list, covered: set[int]) -> str:
     """A row of the file as a choice of header row, with what the preview covers covered here too."""
-    from havn.connectors import spreadsheet_reader as reader
-
     texts = [COVER if at in covered else reader.as_text(v) for at, v in enumerate(row) if v is not None]
     return ", ".join(COVER if _ELEVEN.fullmatch(t) else t for t in texts)[:80]
 
@@ -374,10 +377,6 @@ def _columns(ctx: Ctx, part: dict, sheet, header: int, *, misfits: bool = False)
     Private is what neither the language model nor people see unless somebody says so. Numbers that say who a person is
     are left out until somebody asks for them.
     """
-    from havn.connectors import spreadsheet_reader as reader
-    from havn.connectors.spreadsheet import named
-    from havn.engine.ai.gate import birth_numbers
-
     kinds = part.get("kinds") or {}
     columns = reader.find_columns(sheet, header, kinds, misfits=misfits)
     rows, _ = reader.body(sheet, header)
@@ -392,17 +391,11 @@ def _columns(ctx: Ctx, part: dict, sheet, header: int, *, misfits: bool = False)
 
 
 def _table_word(ctx: Ctx, part: dict) -> str:
-    from havn.connectors.spreadsheet_reader import identifier
-
     return identifier(f"{ctx.data.get('label') or ''} {part['sheets'][0] or ''}", "file")
 
 
 def _detected(table: str, columns: list[dict], rows: list) -> dict:
     """What the detectors that read a loaded table say of these rows, before anything is loaded."""
-    from havn.connectors import spreadsheet_reader as reader
-    from havn.engine.ai.gate import DETECT_VALUES, detect_columns
-    from havn.engine.wizard import warehouse
-
     texts = [{**c, "kind": "text", "sql": "VARCHAR"} if c["kind"] == "skip" else c for c in columns]
     with warehouse.aside(table, texts) as db:
         reader.insert(db, f'main."{table}"', texts,
@@ -411,8 +404,6 @@ def _detected(table: str, columns: list[dict], rows: list) -> dict:
 
 
 def _private_among(told: dict, which: str, names: dict[str, str]) -> dict[str, str]:
-    from havn.engine.ai.gate import people_may_see, treated_alike
-
     found = {k: [dict(c) for c in v["columns"]] for k, v in told.items()}
     treated_alike(found)
     reasons = {c["column"]: c["reason"] for c in found[which] if c["suggested"] == "hide"}
@@ -459,8 +450,6 @@ def _same_list(one: dict, other: dict) -> bool:
 
 def _same_header(one: str, other: str) -> bool:
     """``Avdeling`` and ``Avd.``, ``Fravær`` and ``Fravær?``, ``Navn`` and ``Ansatt navn``."""
-    from havn.connectors.spreadsheet_reader import words
-
     a, b = ([re.sub(r"nr$", "nummer", w) for w in words(h) if not w.isdigit()] for h in (one, other))
     if {w for w in words(one) if w.isdigit()} != {w for w in words(other) if w.isdigit()}:
         return False
@@ -478,8 +467,6 @@ def _differ(group: list[dict]) -> list[tuple[str, str]]:
 
 
 def choose_sheets_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard.copy import num
-
     book, before = ctx.data["book"], parts_of(_entry(ctx))
     recorded = {s for p in before for s in p["sheets"]}
     names = [b["sheet"] for b in book]
@@ -549,10 +536,6 @@ def _parts(ctx: Ctx, chosen: list[str], together: bool) -> list[dict]:
 
 def _plain(value: Any) -> Any:
     """A cell for the step's JSON."""
-    from decimal import Decimal
-
-    from havn.connectors.spreadsheet_reader import as_text
-
     if isinstance(value, Decimal):
         return int(value) if value == value.to_integral_value() else float(value)
     return None if value is None else as_text(value)[:200]
@@ -575,8 +558,6 @@ def _label(ctx: Ctx, column: dict) -> str:
 
 
 def preview_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard.copy import num
-
     found, parts, at = ctx.data["found"], ctx.data["parts"], ctx.data["at"]
     part, last = parts[at], at == len(parts) - 1
     notes, blocked = [], False
@@ -624,8 +605,6 @@ def preview_step(ctx: Ctx) -> dict:
 
 def _somebody_reads(ctx: Ctx, table: str) -> bool:
     """Whether an answer or a model beyond the table's own view is built on it."""
-    from havn.engine.wizard import placing
-
     built, reads = placing.behind(ctx, placing.Change(connection=ctx.data["connection"], tables=[table]))
     return bool(reads or built - {f"bronze.{table}".lower()})
 
@@ -657,9 +636,6 @@ def preview_handle(ctx: Ctx, answer: Answer) -> Go:
 
 def place(ctx: Ctx, handle: jobs.JobHandle) -> dict:
     """Move the file to where the ingest script finds it, and settle the tables. Returns the connector's config."""
-    from havn.connectors import spreadsheet_reader as reader
-    from havn.connectors.spreadsheet import named
-
     project_dir = ctx.rt.project_dir
     if not ctx.data.get("connection"):
         ctx.data["connection"] = free_name(ctx, ctx.data["label"], "sheet_")
@@ -724,17 +700,13 @@ def config(ctx: Ctx) -> dict:
                        "sheet_column": p["sheet_column"]} for p in parts]}
 
 
-def _raw_connection(project_dir: Path, name: str) -> dict:
-    from havn.engine.wizard.disconnect import _raw_connections
-
-    return dict(_raw_connections(project_dir).get(name) or {})
+def raw_connection(project_dir: Path, name: str) -> dict:
+    return dict(raw_connections(project_dir).get(name) or {})
 
 
 def free_name(ctx: Ctx, label: str, prefix: str = "", also: set | None = None) -> str:
     """A connection, table and view name nothing in the project has."""
-    from havn.connectors.spreadsheet_reader import identifier
     from havn.engine.transform.discovery import discover_all_models
-    from havn.engine.wizard import warehouse
 
     config = ctx.rt.config()
     taken = {str(n).lower() for n in getattr(config, "connections", None) or {}}
@@ -791,16 +763,12 @@ def _one_line(text: str) -> str:
 
 def view_is_edited(ctx: Ctx, path: str) -> bool:
     """Whether someone changed the view by hand. It is theirs then, and a new file leaves it alone."""
-    from havn.engine.wizard.disconnect import _wizard_texts, digest
-
     file = ctx.rt.project_dir / path
-    return file.is_file() and digest(file.read_text(encoding="utf-8")) not in _wizard_texts(ctx.rt.project_dir).get(path, ())
+    return file.is_file() and digest(file.read_text(encoding="utf-8")) not in wizard_texts(ctx.rt.project_dir).get(path, ())
 
 
 def apply_view_visibility(cur, entry: dict, username: str) -> None:
     """The bronze views show the model what their landing tables do."""
-    from havn.engine.ai.gate import get_visibility, set_visibility
-
     for view in entry.get("views") or []:
         schema, table = str(view).split(".", 1)
         decided = get_visibility(cur, "landing", table)
@@ -817,8 +785,6 @@ _ORG_NUMBER = re.compile(r"(org|organisasjons|organisations?|organizations?)(nr|
 
 
 def _join_key(header: str) -> str | None:
-    from havn.connectors.spreadsheet_reader import words
-
     joined = "".join(words(header))
     if _ORG_NUMBER.search(joined):
         return "org_number"
@@ -830,8 +796,6 @@ def matches(ctx: Ctx, cur, connection: str | None = None) -> list[dict]:
 
     Plain code: the counts say something about the rows, so no model is told.
     """
-    from havn.engine.wizard import warehouse
-
     if not warehouse.table_exists(cur, "bronze", "acc_customer"):
         return []
     out = []
@@ -853,8 +817,6 @@ def matches(ctx: Ctx, cur, connection: str | None = None) -> list[dict]:
 
 
 def match_text(ctx: Ctx) -> str:
-    from havn.engine.wizard.copy import num
-
     return " ".join(ctx.t(f"match.{m['key']}", found=num(m["found"], ctx.locale), total=num(m["total"], ctx.locale), sheet=m["sheet"])
                     for m in ctx.data.get("matches") or [])
 

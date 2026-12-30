@@ -4,7 +4,7 @@
  * page while its code is still on the way, which is why this stays small.
  */
 import { api } from "../api";
-import { biConnection, biTables } from "../bi";
+import { together } from "../parts";
 import { simple } from "./api";
 import { chosenPeriod, dashboardKey, dashboards, lastFront, listKey } from "./dashboards";
 import { simpleConfig } from "./entry";
@@ -22,6 +22,8 @@ export function readsOf(route: Route, locale: Locale): Read[] {
   const board = (id: string): Read => [dashboardKey(id, chosenPeriod(id), locale), () => dashboards.get(id, chosenPeriod(id), locale)];
   const home: Read = [homeKey(locale), () => readHome(locale)];
   const list: Read = [listKey(locale), () => dashboards.list(locale)];
+  const brought = together.simpleReads?.[route.page];
+  if (brought) return Object.entries(brought).map(([name, load]) => page(name, load));
   switch (route.page) {
     case "home": {
       const front = lastFront();
@@ -50,8 +52,6 @@ export function readsOf(route: Route, locale: Locale): Read[] {
       return [page("exports", () => simple.exports())];
     case "export":
       return [page("export", () => simple.exportPage(route.name), route.name)];
-    case "connect":
-      return [page("connect", biConnection), page("connect_tables", biTables)];
     case "figure":
       return [page("numbers", () => simple.numbers(locale))];
     default:

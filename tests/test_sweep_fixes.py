@@ -19,15 +19,14 @@ from havn.engine.scheduler import _cron_field_matches
 from havn.engine.sql_analysis import parse_depends
 from havn.engine.transform.discovery import discover_models
 
-
 # ---------------------------------------------------------------------------
 # SQL query validation (server/routes/query.py)
 # ---------------------------------------------------------------------------
 
 
 def _validator():
-    from havn.server.routes.query import _validate_query_sql
-    return _validate_query_sql
+    from havn.server.routes.query import validate_query_sql
+    return validate_query_sql
 
 
 def test_validator_allows_simple_select():
@@ -328,9 +327,10 @@ def test_read_file_blocks_dotfile(shared_client, shared_project):
 
 def test_write_queue_survives_cancelled_future(tmp_path):
     from concurrent.futures import Future
-    from havn.engine.write_queue import WriteQueue
+
     from havn.config import DatabaseConfig
     from havn.engine.backends import create_backend
+    from havn.engine.write_queue import WriteQueue
 
     cfg = DatabaseConfig(path=str(tmp_path / "wq.duckdb"))
     backend = create_backend(cfg, project_dir=tmp_path)
@@ -425,10 +425,11 @@ def test_freshness_minutes_is_minutes_not_months(tmp_path):
 
 
 def test_cdc_reset_returns_row_count(tmp_path):
-    from havn.engine.cdc import ensure_cdc_table, update_watermark, reset_watermark
+    from havn.engine.cdc import reset_watermark, update_watermark
+    from havn.engine.database import ensure_meta_table
 
     conn = duckdb.connect(str(tmp_path / "wh.duckdb"))
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
     update_watermark(conn, "conn1", "t1", "high_watermark", "2025-01-01", rows_synced=10)
     update_watermark(conn, "conn1", "t2", "high_watermark", "2025-01-01", rows_synced=5)
     removed = reset_watermark(conn, "conn1")
@@ -440,7 +441,7 @@ def test_unique_key_validates_identifiers(tmp_path):
     """A unique_key containing a non-identifier value should fail loudly,
     not silently splice into SQL."""
     from havn.engine.database import ensure_meta_table
-    from havn.engine.transform.execution import _execute_incremental
+    from havn.engine.transform.execution import execute_incremental
     from havn.engine.transform.models import SQLModel
 
     db_path = tmp_path / "warehouse.duckdb"
@@ -462,5 +463,5 @@ def test_unique_key_validates_identifiers(tmp_path):
         incremental_strategy="delete+insert",
     )
     with pytest.raises(ValueError):
-        _execute_incremental(conn, model)
+        execute_incremental(conn, model)
     conn.close()

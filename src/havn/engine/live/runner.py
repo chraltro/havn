@@ -61,21 +61,28 @@ from typing import Any, Callable, Protocol
 
 import duckdb
 
+from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.transform.discovery import discover_all_models, has_changed, is_blocked
+from havn.engine.transform.locks import model_lock
 from havn.engine.transform.models import SQLModel
+from havn.engine.transform.orchestration import build_one_model, hash_full_dag, refused_models
+from havn.engine.transform.quality import save_assertions
+from havn.engine.utils import begin_transaction
 
 from . import events
 from .graph import LiveGraph
+from .refresh import last_result
 from .settings import LiveSettings
 from .state import (
     ModelLiveState,
     consumed_watermarks,
-    ensure_live_tables,
     load_states,
     prune_advances,
     save_state,
     source_watermarks,
     utcnow,
 )
+from .status import live_status
 
 logger = logging.getLogger("havn.live")
 
@@ -504,8 +511,6 @@ class LiveRunner:
 
     def _behind(self, cur: duckdb.DuckDBPyConnection, model: SQLModel) -> str:
         """Why ``model`` needs a refresh, or "" when it is up to date."""
-        from havn.engine.transform.discovery import _has_changed, _is_blocked
-
         row = cur.execute(
             "SELECT table_type FROM information_schema.tables "
             "WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ?",
@@ -522,11 +527,11 @@ class LiveRunner:
             if srcs and not any(source_watermarks(cur, srcs).values()):
                 return ""
             return "initial build"
-        if _has_changed(cur, model):
+        if has_changed(cur, model):
             return "definition changed"
         if model.materialized != "incremental":
             return ""
-        if _is_blocked(cur, model):
+        if is_blocked(cur, model):
             return "blocked by a failed check"
         sources = self._graph.sources.get(model.full_name, [])
         current = source_watermarks(cur, sources)
@@ -537,13 +542,6 @@ class LiveRunner:
         return ""
 
     def _refresh_on(self, cur: duckdb.DuckDBPyConnection, name: str) -> RefreshResult:
-        from havn.engine.transform.locks import model_lock
-        from havn.engine.transform.orchestration import build_one_model
-        from havn.engine.transform.quality import _save_assertions
-        from havn.engine.utils import begin_transaction
-
-        from .refresh import last_result
-
         model = self._model_map[name]
         state = self._state(name)
         with model_lock(name, timeout=0) as got:
@@ -586,12 +584,12 @@ class LiveRunner:
                 try:
                     cur.execute("COMMIT")
                     committed = True
-                except Exception as e:
+                except duckdb.Error as e:
                     status, error = "error", f"commit failed: {e}"
             if not committed and owns:
                 try:
                     cur.execute("ROLLBACK")
-                except Exception:
+                except duckdb.Error:
                     pass
             duration_ms = int((time.perf_counter() - started) * 1000)
             if status == "built":
@@ -610,7 +608,7 @@ class LiveRunner:
                 # The rollback took the stored results with it; keep them so
                 # the Quality view shows what failed.
                 try:
-                    _save_assertions(cur, model, outcome.assertion_results)
+                    save_assertions(cur, model, outcome.assertion_results)
                 except Exception as e:
                     logger.debug("could not save live assertion results: %s", e)
             result = RefreshResult(name, status if status in ("assertion_failed",) else "error",
@@ -687,8 +685,6 @@ class LiveRunner:
     # ------------------------------------------------------------------
 
     def _log_event(self, cur, name: str, status: str, error: str | None, duration_ms: int = 0) -> None:
-        from havn.engine.database import log_run
-
         try:
             log_run(cur, "live", name, status if status == "error" else "success",
                     duration_ms, 0, error=error,
@@ -712,8 +708,6 @@ class LiveRunner:
             return
 
         def _write(cur) -> None:
-            from havn.engine.database import log_run
-
             for name, a in accum.items():
                 avg = (a.lag_sum_ms / a.lag_n / 1000) if a.lag_n else 0.0
                 summary = (
@@ -751,7 +745,7 @@ class LiveRunner:
         self._call(lambda cur: save_state(cur, state))
 
     def _load_states(self, cur) -> None:
-        ensure_live_tables(cur)
+        ensure_meta_table(cur)
         loaded = load_states(cur)
         with self._lock:
             self._states.update(loaded)
@@ -763,7 +757,6 @@ class LiveRunner:
     def _discover(self) -> list[SQLModel]:
         if self._models_loader is not None:
             return self._models_loader()
-        from havn.engine.transform.discovery import discover_all_models
 
         return discover_all_models(self._folder)
 
@@ -788,10 +781,9 @@ class LiveRunner:
             self.discovery_error = str(e)
             logger.warning("live: model discovery failed, keeping the last good set: %s", e)
             return
-        from havn.engine.transform.orchestration import _hash_full_dag, refused_models
 
         try:
-            _hash_full_dag(models, models)
+            hash_full_dag(models, models)
         except Exception as e:
             self.discovery_error = str(e)
             return
@@ -848,8 +840,6 @@ class LiveRunner:
         refresh commits its data before it counts itself, and taken here the
         snapshot cannot fall between the two.
         """
-        from .status import live_status
-
         return self._call(
             lambda cur: live_status(cur, self.models, runner=self.snapshot(), settings=self.settings)
         )

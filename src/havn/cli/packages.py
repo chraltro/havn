@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _load_config, _resolve_project, app, console
+from havn.cli import app, console, load_config, resolve_project
 
 packages_app = typer.Typer(
     name="packages",
@@ -27,7 +27,7 @@ def packages_default(
     """List installed packages (same as `havn packages list`)."""
     if ctx.invoked_subcommand is not None:
         return
-    _print_packages(_resolve_project(project_dir))
+    _print_packages(resolve_project(project_dir))
 
 
 @packages_app.command("list")
@@ -37,7 +37,7 @@ def list_packages(
     ] = None,
 ) -> None:
     """List installed packages: rev, commit, model and macro counts."""
-    _print_packages(_resolve_project(project_dir))
+    _print_packages(resolve_project(project_dir))
 
 
 def _print_packages(project_dir: Path) -> None:
@@ -103,8 +103,8 @@ def install(
     """Install packages declared in project.yml into havn_packages/."""
     from havn.engine.packages import install_packages
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir)
     if not config.packages:
         console.print("[dim]No packages: block in project.yml; nothing to install.[/dim]")
         return
@@ -146,7 +146,7 @@ def remove(
     """Delete an installed package and drop it from the lock file."""
     from havn.engine.packages import remove_package
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     try:
         removed = remove_package(project_dir, name)
     except ValueError as exc:

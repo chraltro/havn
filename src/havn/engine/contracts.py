@@ -49,9 +49,7 @@ before anything is built, and again against the live table afterwards. See
 
 from __future__ import annotations
 
-from havn.clock import stamp
-from havn.textio import read_project_text
-
+import json
 import logging
 import re
 import time
@@ -62,8 +60,11 @@ from typing import Any
 import duckdb
 import yaml
 
+from havn.clock import stamp
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.sentinel import TYPE_GROUPS, TYPE_WIDTH
 from havn.engine.utils import validate_identifier
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.contracts")
 
@@ -222,7 +223,7 @@ class _TypeChecker:
             rows = self._conn.execute(
                 f"DESCRIBE SELECT CAST(NULL AS {text}) AS c"
             ).fetchall()
-        except Exception as e:
+        except duckdb.Error as e:
             return None, _first_line(str(e))
         canonical = str(rows[0][1]) if rows else text
         self._cache[text] = canonical
@@ -400,8 +401,6 @@ def classify_type_change(declared: str, actual: str) -> str:
     ``DOUBLE`` to ``DECIMAL(38,1)`` -- the shape a ``SUM`` of a double takes
     once DuckDB has resolved it -- read as a widening rather than a break.
     """
-    from havn.engine.sentinel import _TYPE_GROUPS, _TYPE_WIDTH
-
     if re.sub(r"\s+", "", (declared or "").upper()) == re.sub(
         r"\s+", "", (actual or "").upper()
     ):
@@ -413,13 +412,13 @@ def classify_type_change(declared: str, actual: str) -> str:
         # Same type, different parameters: DECIMAL(10,2) to DECIMAL(38,2).
         return "match"
 
-    declared_group = _TYPE_GROUPS.get(declared_base, declared_base)
-    actual_group = _TYPE_GROUPS.get(actual_base, actual_base)
+    declared_group = TYPE_GROUPS.get(declared_base, declared_base)
+    actual_group = TYPE_GROUPS.get(actual_base, actual_base)
     if declared_group != actual_group:
         return "type_changed"
 
-    declared_width = _TYPE_WIDTH.get(declared_base)
-    actual_width = _TYPE_WIDTH.get(actual_base)
+    declared_width = TYPE_WIDTH.get(declared_base)
+    actual_width = TYPE_WIDTH.get(actual_base)
     if declared_width is None or actual_width is None:
         return "type_changed"
     if actual_width > declared_width:
@@ -637,7 +636,7 @@ def _previous_profile(conn: duckdb.DuckDBPyConnection, model: str) -> tuple | No
             "ORDER BY profiled_at DESC, rowid DESC LIMIT 2",
             [model],
         ).fetchall()
-    except Exception:
+    except duckdb.Error:
         history = []
     if history:
         return history[1] if len(history) > 1 else None
@@ -647,7 +646,7 @@ def _previous_profile(conn: duckdb.DuckDBPyConnection, model: str) -> tuple | No
             "FROM _havn.model_profiles WHERE model_path = ?",
             [model],
         ).fetchone()
-    except Exception:
+    except duckdb.Error:
         return None
 
 
@@ -738,7 +737,7 @@ def _evaluate_freshness(
             "SELECT last_run_at FROM _havn.model_state WHERE model_path = ?",
             [model],
         ).fetchone()
-    except Exception:
+    except duckdb.Error:
         row = None
 
     if not row or not row[0]:
@@ -791,7 +790,7 @@ def _get_consecutive_failures(
             [contract_name],
         ).fetchone()
         return row[0] if row and row[0] is not None else 0
-    except Exception:
+    except duckdb.Error:
         return 0
 
 
@@ -812,7 +811,7 @@ def evaluate_contract(
     a scratch database. Freshness assertions are skipped then: a scratch
     build was made a moment ago and says nothing about the real table.
     """
-    from havn.engine.transform import SQLModel, _evaluate_assertion
+    from havn.engine.transform import SQLModel, evaluate_assertion
 
     start = time.perf_counter()
     results: list[dict] = []
@@ -857,7 +856,7 @@ def evaluate_contract(
         try:
             conn.execute(f"SELECT 1 FROM {relation} LIMIT 0")
             exists = True
-        except Exception:
+        except duckdb.Error:
             exists = False
     else:
         # Scoped to the current database: information_schema spans every
@@ -928,7 +927,7 @@ def evaluate_contract(
                     continue
                 resolved_expr = resolved
 
-            ar = _evaluate_assertion(conn, dummy_model, resolved_expr)
+            ar = evaluate_assertion(conn, dummy_model, resolved_expr)
             detail = ar.detail
             # If we resolved a {previous} placeholder, include context
             if resolved_expr != expr:
@@ -1079,7 +1078,6 @@ def run_contracts(
         List of ContractResult for each evaluated contract.
     """
     ensure_meta_table(conn)
-    _ensure_contracts_table(conn)
 
     contracts = discover_contracts(contracts_dir)
     if not contracts:
@@ -1175,19 +1173,11 @@ def get_contract_model_history(
     return get_contract_history(conn, limit=limit, model=model)
 
 
-def _ensure_contracts_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
-
-
 def _save_contract_result(
     conn: duckdb.DuckDBPyConnection,
     cr: ContractResult,
 ) -> None:
     """Save a contract evaluation result to the metadata table."""
-    import json
     conn.execute(
         """
         INSERT INTO _havn.contract_results

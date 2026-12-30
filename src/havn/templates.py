@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-
 # ---------------------------------------------------------------------------
 # .sqlfluff: opt-out of the rules that fire on idiomatic havn SQL by default
 # ---------------------------------------------------------------------------

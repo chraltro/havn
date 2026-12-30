@@ -81,9 +81,9 @@ def test_home_after_build(client, project):
     (project / "contracts").mkdir()
     (project / "contracts" / "report.yml").write_text(
         "contracts:\n  - name: report_ok\n    model: gold.report\n    assertions: ['n > 5']\n")
-    from havn.engine.contracts import _ensure_contracts_table
+    from havn.engine.database import ensure_meta_table
 
-    _ensure_contracts_table(conn)
+    ensure_meta_table(conn)
     conn.execute(
         "INSERT INTO _havn.contract_results (contract_name, model, passed, severity, detail) "
         "VALUES ('report_ok', 'gold.report', false, 'error', ?)",
@@ -198,11 +198,11 @@ def test_home_forgets_a_failure_when_its_file_is_gone(client, project):
 
 
 def test_home_forgets_what_a_removed_model_or_contract_said(client, project):
-    from havn.engine.contracts import _ensure_contracts_table
+    from havn.engine.database import ensure_meta_table
 
     client.post("/api/transform", json={"force": True})
     conn = duckdb.connect(str(project / "warehouse.duckdb"))
-    _ensure_contracts_table(conn)
+    ensure_meta_table(conn)
     conn.execute("INSERT INTO _havn.contract_results (contract_name, model, passed, severity) VALUES ('gone', 'gold.report', false, 'error')")
     conn.execute(
         "INSERT INTO _havn.source_freshness (id, model_path, source_table, on_column, max_age_seconds, age_seconds, is_stale, "
@@ -237,7 +237,7 @@ def test_an_entry_put_away_comes_back_when_it_fails_again(client, project):
 
 
 def test_home_shows_what_the_simple_view_warns_about(client, project):
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     client.post("/api/transform", json={"force": True})
     (project / "simple" / "answers").mkdir(parents=True)
@@ -275,3 +275,16 @@ def test_home_has_what_a_dashboard_shows_and_no_schedule_refreshes(client, proje
     (entry,) = mine()
     assert entry["title"] == "2 tables behind the dashboards have no schedule" and entry["severity"] == "warn"
     assert "gold.report" in entry["detail"] and "bronze.orders" in entry["detail"]
+
+
+def test_a_last_run_that_was_stopped_is_not_called_a_success(client, project):
+    from havn.engine.database import ensure_meta_table
+
+    conn = duckdb.connect(str(project / "warehouse.duckdb"))
+    ensure_meta_table(conn)
+    conn.execute(
+        "INSERT INTO _havn.run_log (run_type, target, status, started_at, pipeline_run_id) VALUES "
+        "('transform', 'gold.a', 'success', now(), 'r1'), ('transform', 'gold.b', 'cancelled', now(), 'r1')")
+    conn.close()
+    got = client.get("/api/home").json()
+    assert got["tiles"]["last_run"]["status"] == got["runs"][0]["status"] == "cancelled"

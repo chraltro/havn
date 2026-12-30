@@ -7,10 +7,10 @@ from datetime import date
 
 import pytest
 
-from havn.engine.wizard import explain
-from havn.engine.wizard.figures import Figure
-from havn.engine.wizard.text_check import Sentence
 from havn.engine.ai.providers import ProviderError
+from havn.engine.wizard.numbers.figures import Figure
+from havn.engine.wizard.texts import explain, facts
+from havn.engine.wizard.texts.text_check import Sentence
 from tests.test_wizard_new_question import (  # noqa: F401 - fixtures
     ROUTE_BUILD,
     Scripted,
@@ -28,7 +28,6 @@ from tests.test_wizard_new_question import (  # noqa: F401 - fixtures
     step_to,
 )
 from tests.wizard_plans import WHY_OCTOBER
-
 
 # ---------------------------------------------------------------------------
 # The numbers in a text
@@ -234,7 +233,7 @@ def shop(tmp_path):
 
     from havn.engine.ai import gate
     from havn.engine.migrations import apply_migrations
-    from havn.engine.semantic import _parse_metric
+    from havn.engine.semantic import parse_metric
 
     (tmp_path / "project.yml").write_text("name: t\n")
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
@@ -244,7 +243,7 @@ def shop(tmp_path):
         SELECT m::DATE AS month, 'Kunde ' || c AS customer, (100 * c + (CASE WHEN m = DATE '2026-10-01' AND c = 5 THEN 900 ELSE 0 END))::DECIMAL(18, 2) AS amount
         FROM range(DATE '2025-01-01', DATE '2026-12-01', INTERVAL 1 MONTH) t(m), range(1, 11) u(c)""")
     gate.set_visibility(conn, "gold", "sales", {"month": True, "customer": False, "amount": True}, "kari", project_dir=tmp_path)
-    metrics = {"sales": _parse_metric({"name": "sales", "model": "gold.sales", "measure": "SUM(amount)",
+    metrics = {"sales": parse_metric({"name": "sales", "model": "gold.sales", "measure": "SUM(amount)",
                                        "time_dimension": "month", "dimensions": ["customer"]}, tmp_path / "m.yml")}
     yield conn, metrics, tmp_path
     conn.close()
@@ -307,10 +306,10 @@ def test_an_unfinished_period_is_not_compared(shop):
 
 
 def test_an_average_is_no_part_of_a_whole(shop):
-    from havn.engine.semantic import _parse_metric
+    from havn.engine.semantic import parse_metric
 
     conn, metrics, root = shop
-    metrics["sales"] = _parse_metric({"name": "sales", "model": "gold.sales", "measure": "AVG(amount)",
+    metrics["sales"] = parse_metric({"name": "sales", "model": "gold.sales", "measure": "AVG(amount)",
                                       "time_dimension": "month", "dimensions": ["customer"]}, root / "m.yml")
     got = draft(shop).facts
     assert got["now"][0]["value"] == "550 kr"
@@ -318,10 +317,10 @@ def test_an_average_is_no_part_of_a_whole(shop):
 
 
 def test_a_second_figure_in_percent_is_written_as_one(shop):
-    from havn.engine.semantic import _parse_metric
+    from havn.engine.semantic import parse_metric
 
     conn, metrics, root = shop
-    metrics["growth_percent"] = _parse_metric({"name": "growth_percent", "model": "gold.sales", "measure": "MAX(amount) / 100",
+    metrics["growth_percent"] = parse_metric({"name": "growth_percent", "model": "gold.sales", "measure": "MAX(amount) / 100",
                                                "time_dimension": "month", "dimensions": ["customer"]}, root / "m.yml")
     got = draft(shop, spec={"metrics": ["sales", "growth_percent"]}).facts
     assert got["now"][1]["value"] == "10 %" and got["lines"][0]["also"]["growth percent"].endswith(" %")
@@ -386,7 +385,7 @@ def test_the_text_is_of_the_time_the_number_is_of(shop):
 
 
 def test_a_period_longer_ago_than_the_newest_ones_is_still_the_one_told_of(shop, monkeypatch):
-    monkeypatch.setattr(explain, "READ_PERIODS", 3)
+    monkeypatch.setattr(facts, "READ_PERIODS", 3)
     assert draft(shop, period="2025-03-01").facts["now"][0]["period"] == "mars 2025"
     assert draft(shop, period="2023-03-01") is None, "there are no figures for it, and a text of another month is no answer"
 
@@ -535,7 +534,7 @@ def test_a_person_can_write_the_text_and_it_follows_the_same_figures(client, pro
 
 
 def answers_file(client, slug) -> dict:
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     return answers.load_checks(client.root, slug)
 
@@ -543,12 +542,12 @@ def answers_file(client, slug) -> dict:
 def test_someone_a_policy_limits_gets_the_page_without_the_text(client, provider):  # noqa: F811
     """It was written from the whole, and would tell them of what they may not see."""
     from havn.engine import masking
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], explain_answer=[LARGEST])
     at = f"/api/simple/answers/{save(client, build(client))}?locale=en"
     assert client.get(at).json()["explanation"]
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     masking.create_policy(cur, schema_name="bronze", table_name="acc_customer", column_name="customer_name",
                           method="redact", exempted_roles=[])
     cur.close()

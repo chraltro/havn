@@ -8,8 +8,10 @@ import pytest
 from havn.engine.dashboards import remembered
 from havn.engine.governance import catalog
 from havn.engine.governed_query import QueryIdentity
-from havn.engine.wizard import answers
-from havn.server.routes import simple, simple_dashboards
+from havn.engine.wizard.saved import answers
+from havn.server.routes.simple import answers as simple
+from havn.server.routes.simple import dashboards as simple_dashboards
+from havn.server.routes.simple import home as home_routes
 from tests.test_dashboard_tiles import (  # noqa: F401 - fixtures
     answer_file,
     c,
@@ -44,7 +46,7 @@ def counted(monkeypatch, module, name: str) -> list:
 
 def test_a_dashboard_is_worked_out_once_per_period(c, monkeypatch):
     d = made(c, "revenue", "per-customer")
-    built = counted(monkeypatch, simple_dashboards, "_shown")
+    built = counted(monkeypatch, simple_dashboards, "shown_page")
     first = seen(c, d)
     assert seen(c, d) == first and len(built) == 1
     year = seen(c, d, "2025")
@@ -59,7 +61,7 @@ def test_the_usual_period_picked_by_hand_is_a_page_of_its_own_where_a_number_has
     # An answer that was asked about last year is of last year until somebody picks a period.
     answers._write(answers._path(shop["project"], "of-2025"), {**answer_file("of-2025", "Customers", {"metrics": ["revenue"], "dimensions": ["customer"]}), "window": "last_year"})
     d = made(c, "revenue", "of-2025")
-    built = counted(monkeypatch, simple_dashboards, "_shown")
+    built = counted(monkeypatch, simple_dashboards, "shown_page")
     unpicked, picked = seen(c, d), seen(c, d, "last12")
     assert unpicked["tiles"][0] == picked["tiles"][0] and unpicked["tiles"][1]["bars"] != picked["tiles"][1]["bars"]
     assert seen(c, d) == unpicked and seen(c, d, "last12") == picked and len(built) == 2
@@ -67,7 +69,7 @@ def test_the_usual_period_picked_by_hand_is_a_page_of_its_own_where_a_number_has
 
 def test_new_rows_show_on_the_next_reading(c, policies, monkeypatch):
     d = made(c, "revenue")
-    built = counted(monkeypatch, simple_dashboards, "_shown")
+    built = counted(monkeypatch, simple_dashboards, "shown_page")
     before = seen(c, d)["tiles"][0]["value"]
     cur = policies().cursor()
     try:
@@ -145,10 +147,10 @@ def test_a_job_that_runs_now_is_said_without_working_the_page_out_again(c, shop,
                    {**answer_file("loaded", "Loaded", {"metrics": ["revenue"], "grain": "month"}), "job": "simple-shop"})
     try:
         d = made(c, "loaded")
-        built = counted(monkeypatch, simple_dashboards, "_shown")
+        built = counted(monkeypatch, simple_dashboards, "shown_page")
         still = seen(c, d)
         assert not still["refresh"]["running"] and still["refresh"]["jobs"] == 1
-        monkeypatch.setattr(simple_dashboards, "_running_jobs", lambda: ["simple-shop"])
+        monkeypatch.setattr(simple_dashboards, "running_jobs", lambda: ["simple-shop"])
         going = seen(c, d)
         assert going["refresh"]["running"] and going["tiles"][0]["trust"]["refresh"]["running"] and len(built) == 1
     finally:
@@ -158,7 +160,7 @@ def test_a_job_that_runs_now_is_said_without_working_the_page_out_again(c, shop,
 def test_the_front_page_and_an_answer_are_kept_the_same_way(c, shop, policies, monkeypatch):
     from havn.engine.masking import create_policy
 
-    home, page = counted(monkeypatch, simple, "_home"), counted(monkeypatch, simple, "_answer_page")
+    home, page = counted(monkeypatch, home_routes, "_home"), counted(monkeypatch, simple, "answer_page")
     vi = h(shop, "vi")
     first = ok(c.get("/api/simple/home", headers=vi))
     assert ok(c.get("/api/simple/home", headers=vi)) == first and len(home) == 1
@@ -180,7 +182,7 @@ def test_the_front_page_and_an_answer_are_kept_the_same_way(c, shop, policies, m
 def test_it_can_be_turned_off(c, monkeypatch):
     monkeypatch.setenv("HAVN_PAGE_CACHE", "0")
     d = made(c, "revenue")
-    built = counted(monkeypatch, simple_dashboards, "_shown")
+    built = counted(monkeypatch, simple_dashboards, "shown_page")
     assert seen(c, d) == seen(c, d) and len(built) == 2
 
 
@@ -193,11 +195,12 @@ def test_nothing_is_kept_for_a_warehouse_that_is_not_a_file(tmp_path):
 
 
 def test_the_key_follows_the_rows_the_rules_the_project_and_the_person(tmp_path):
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
 
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
     conn.execute("CREATE TABLE t AS SELECT 1 AS a")
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     kari = QueryIdentity(username="kari", role="viewer", attributes={})
     key = lambda who=kari, *parts: remembered.key_for(conn, tmp_path, who, *parts)  # noqa: E731
     first = key()
@@ -245,11 +248,12 @@ def test_what_is_kept_is_a_copy_and_old_or_many_pages_go(monkeypatch):
 
 
 def test_inside_a_pin_the_rules_are_fingerprinted_once(tmp_path, monkeypatch):
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
 
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
     conn.execute("CREATE TABLE t AS SELECT 1 AS a")
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     catalog.clear_cache()
     prints = counted(monkeypatch, catalog, "fingerprint")
     for _ in range(3):
@@ -270,11 +274,12 @@ def test_inside_a_pin_the_rules_are_fingerprinted_once(tmp_path, monkeypatch):
 
 
 def test_an_answer_that_only_reads_goes_by_one_reading_of_the_rules(tmp_path, monkeypatch):
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
 
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
     conn.execute("CREATE TABLE t AS SELECT 1 AS a")
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     catalog.clear_cache()
     prints = counted(monkeypatch, catalog, "fingerprint")
     with catalog.pinned_for_request():
@@ -294,7 +299,7 @@ def test_an_answer_that_only_reads_goes_by_one_reading_of_the_rules(tmp_path, mo
     one, other = duckdb.connect(":memory:"), duckdb.connect(":memory:")
     for con in (one, other):
         con.execute("CREATE TABLE t AS SELECT 1 AS a")
-        ensure_masking_table(con)
+        ensure_meta_table(con)
     create_policy(other, schema_name="main", table_name="t", column_name="a", method="redact")
     with catalog.pinned_for_request():
         assert not catalog.get_snapshot(one, None).masks
@@ -333,12 +338,12 @@ def test_a_widget_is_run_once_until_something_it_was_read_from_changes(c, shop, 
 def test_what_havn_writes_on_its_own_leaves_the_pages_kept(c, policies, monkeypatch):
     import datetime
 
-    from havn.engine.schedule_history import ensure_schedule_tables
+    from havn.engine.database import ensure_meta_table
 
     d = made(c, "revenue")
     cur = policies().cursor()
-    ensure_schedule_tables(cur)
-    built = counted(monkeypatch, simple_dashboards, "_shown")
+    ensure_meta_table(cur)
+    built = counted(monkeypatch, simple_dashboards, "shown_page")
     before = seen(c, d)["tiles"][0]["value"]
 
     def state():

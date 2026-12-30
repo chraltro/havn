@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import re
 from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.console import plain
-
+from havn.textio import read_project_text
 
 # --- promote ---
 
@@ -38,7 +36,7 @@ def promote(
     from havn.engine.notebook import promote_sql_to_model
     from havn.engine.transform import build_dag, discover_all_models
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     transform_dir = project_dir / "transform"
 
     # Resolve SQL source: --file flag, positional arg (file path or literal), or stdin
@@ -126,10 +124,10 @@ def debug(
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.notebook import generate_debug_notebook, save_notebook
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
     transform_dir = project_dir / "transform"
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 
@@ -246,7 +244,7 @@ def impact(
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.transform import discover_all_models, impact_analysis
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
     models = discover_all_models(project_dir, config)
     model_map = {m.full_name: m for m in models}
@@ -264,7 +262,7 @@ def impact(
             raise typer.Exit(1)
 
     conn = None
-    if _warehouse_exists(config, project_dir):
+    if warehouse_exists(config, project_dir):
         conn = open_warehouse(config, project_dir)
         ensure_meta_table(conn)
 
@@ -340,8 +338,8 @@ def lineage(
     from havn.engine.database import open_warehouse
     from havn.engine.transform import discover_all_models, extract_column_lineage
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir)
     models = discover_all_models(project_dir, config)
     model_map = {m.full_name: m for m in models}
 
@@ -367,7 +365,7 @@ def lineage(
     # Open the warehouse (when present) so SELECT * and unqualified columns
     # can resolve through information_schema.
     conn = None
-    if _warehouse_exists(config, project_dir):
+    if warehouse_exists(config, project_dir):
         conn = open_warehouse(config, project_dir)
     try:
         lineage_map = extract_column_lineage(target, conn=conn)
@@ -421,9 +419,9 @@ def explain(
     )
     from havn.engine.transform import discover_all_models
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 

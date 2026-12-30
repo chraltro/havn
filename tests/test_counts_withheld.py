@@ -14,6 +14,8 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from havn.together import sign_in
+
 
 @pytest.fixture
 def env(tmp_path):
@@ -77,10 +79,10 @@ def env(tmp_path):
     c.close()
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
-    with deps._login_attempts_lock:
-        deps._login_attempts.clear()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
+    with sign_in._login_attempts_lock:
+        sign_in._login_attempts.clear()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = True
@@ -96,7 +98,7 @@ def env(tmp_path):
     clients["viewer"].headers["Authorization"] = f"Bearer {token}"
     yield clients
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth
 
 
@@ -299,9 +301,9 @@ def test_the_live_run_follows_the_same_rules_as_its_history(env, monkeypatch):
         ("complete", {"operation": "transform", "status": "failed", "error": said}),
     ]
     held = [{"event": kind, "data": dict(data)} for kind, data in events]
-    monkeypatch.setitem(pipeline._pipeline_state, "events", held)
-    monkeypatch.setitem(pipeline._pipeline_state, "running", False)
-    monkeypatch.setitem(pipeline._pipeline_state, "finished", True)
+    monkeypatch.setitem(pipeline.pipeline_state, "events", held)
+    monkeypatch.setitem(pipeline.pipeline_state, "running", False)
+    monkeypatch.setitem(pipeline.pipeline_state, "finished", True)
 
     def follow(who):
         text = env[who].get("/api/stream/events").text
@@ -324,10 +326,10 @@ def test_the_live_run_follows_the_same_rules_as_its_history(env, monkeypatch):
 
 def written(env, statements):
     """Rows put in the bookkeeping, as the server itself would have written them."""
-    from havn.server.deps import _get_write_queue
+    from havn.server.deps import get_write_queue
 
     env["admin"].get("/api/overview")
-    conn = _get_write_queue().conn
+    conn = get_write_queue().conn
     for sql, params in statements:
         conn.execute(sql, params)
 
@@ -393,12 +395,12 @@ def test_contracts_alerts_and_deploys_follow_the_same_rule(env):
     assert alerts["gold.plain"]["message"] == SAID
     assert {a["message"] for a in read(env, "admin", "/api/alerts")} == {SAID}
 
+    from havn.server.deps import get_write_queue
     from havn.server.routes.deploy import _deploys_shown_to
-    from havn.server.deps import _get_write_queue
 
     def deploy(who):
         record = {"error": SAID, **json.loads(failed)}
-        return _deploys_shown_to({"username": who, "role": who}, _get_write_queue().conn, [record])[0]
+        return _deploys_shown_to({"username": who, "role": who}, get_write_queue().conn, [record])[0]
 
     assert deploy("admin") == {"error": SAID, **json.loads(failed)}
     assert deploy("viewer")["error"] == DETAILS_KEPT_BACK

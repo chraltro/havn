@@ -1,3 +1,4 @@
+import { whole } from "./units";
 import { noun } from "./plural";
 import React, { useState, useEffect } from "react";
 import Waiting from "./Waiting";
@@ -6,11 +7,6 @@ import { useHintTriggerFn } from "./HintSystem";
 import { clickable } from "./a11y";
 import { timeAgo } from "./timeAgo";
 import { useCan } from "./AuthContext";
-
-function formatRows(n) {
-  if (n == null) return "-";
-  return n.toLocaleString();
-}
 
 function isFailedStatus(status) {
   return status === "error" || status === "failed";
@@ -197,7 +193,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
           <span style={st.statDivider} />
           <div style={st.statItem}>
             <span style={st.statLabel}>Rows</span>
-            <span style={st.statValue}>{formatRows(data.total_rows)}</span>
+            <span style={st.statValue}>{whole(data.total_rows)}</span>
           </div>
           <span style={st.statDivider} />
           <div style={st.statItem}>
@@ -285,7 +281,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
           </div>
         )}
 
-        <div style={st.columns}>
+        <div style={st.columns} className="havn-home-columns">
           {/* Left column */}
           <div style={st.column}>
             {/* Pipeline health */}
@@ -345,7 +341,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
                         {...clickable(openTarget, `Open ${run.target}`)}
                       >{run.target}</span>
                       <span style={st.runMeta}>
-                        {run.rows_affected > 0 && <span>{formatRows(run.rows_affected)} {noun(run.rows_affected, "row")}</span>}
+                        {run.rows_affected > 0 && <span>{whole(run.rows_affected)} {noun(run.rows_affected, "row")}</span>}
                         {run.duration_ms > 0 && <span>{run.duration_ms}ms</span>}
                       </span>
                       <span style={st.runTime}>{timeAgo(run.started_at)}</span>
@@ -386,7 +382,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
                       >{s.name}</button>
                       <span style={st.schemaStat}>{s.tables} table{s.tables !== 1 ? "s" : ""}</span>
                       {s.views > 0 && <span style={st.schemaStat}>{s.views} view{s.views !== 1 ? "s" : ""}</span>}
-                      <span style={st.schemaRows}>{formatRows(s.total_rows)} {noun(s.total_rows, "row")}</span>
+                      <span style={st.schemaRows}>{whole(s.total_rows)} {noun(s.total_rows, "row")}</span>
                     </div>
                   ))}
                 </div>

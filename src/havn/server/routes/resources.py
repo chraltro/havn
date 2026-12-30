@@ -19,14 +19,14 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from havn.clock import stamp
+from havn.engine.people import has_permission
 from havn.engine.resource_manager import (
     CategoryBudget,
     get_resource_manager,
 )
-from havn.clock import stamp
-from havn.engine.auth import has_permission
 from havn.engine.run_gate import gate_for
-from havn.server.deps import _get_project_dir, _require_permission, log_audit_shared
+from havn.server.deps import get_project_dir, log_audit_shared, require_permission
 
 router = APIRouter()
 
@@ -46,26 +46,26 @@ def _snapshot(user: dict) -> dict:
 
 @router.get("/api/resources")
 def get_resources(request: Request) -> dict:
-    return _snapshot(_require_permission(request, "read"))
+    return _snapshot(require_permission(request, "read"))
 
 
 @router.get("/api/running")
 def get_running(request: Request) -> list[dict]:
     """What runs now, the oldest first: runs that hold the project, those that wait for it, and queries."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     may_stop = has_permission(user["role"], "execute")
     now = time.time()
     found = [
         {"id": t.id, "kind": "run", "label": t.label, "trigger": t.origin.trigger, "started_by": t.origin.by,
          "planned_for": stamp(t.origin.planned_for), "seconds": round(now - t.since, 1),
          "can_stop": may_stop and t.stoppable, "stopping": t.origin.cancel.is_set() and t.stoppable}
-        for t in gate_for(_get_project_dir()).holders()
+        for t in gate_for(get_project_dir()).holders()
     ]
     found += [
         {"id": t.id, "kind": "run", "label": t.label, "trigger": t.origin.trigger, "started_by": t.origin.by,
          "planned_for": stamp(t.origin.planned_for), "seconds": round(now - t.since, 1),
          "can_stop": may_stop and t.stoppable, "stopping": t.origin.cancel.is_set() and t.stoppable, "waiting": True}
-        for t in gate_for(_get_project_dir()).waiting()
+        for t in gate_for(get_project_dir()).waiting()
     ]
     for task in _snapshot(user)["active"]:
         if task["category"] != "query":
@@ -81,15 +81,15 @@ def get_running(request: Request) -> list[dict]:
 @router.post("/api/running/{run_id}/stop")
 def stop_running(request: Request, run_id: str) -> dict:
     """Stop a run or a query. Whoever ran a query may stop it; anything else takes the right to run things."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     task = next((t for t in get_resource_manager().active_tasks() if t.task_id == run_id and t.category == "query"), None)
     if task is None or task.by != user["username"]:
-        _require_permission(request, "execute")
+        require_permission(request, "execute")
     if task is not None:
         get_resource_manager().cancel(run_id, by=user["username"])
         log_audit_shared(user["username"], "stop", "query", f"started by {task.by or 'havn'}")
         return {"status": "stopping"}
-    gate = gate_for(_get_project_dir())
+    gate = gate_for(get_project_dir())
     ticket = next((t for t in [*gate.waiting(), *gate.holders()] if t.id == run_id), None)
     if ticket is None:
         raise HTTPException(404, "It has ended")
@@ -103,7 +103,7 @@ def stop_running(request: Request, run_id: str) -> dict:
 
 @router.get("/api/resources/stream")
 async def stream_resources(request: Request) -> StreamingResponse:
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
 
     async def generator():
         try:
@@ -128,7 +128,7 @@ async def stream_resources(request: Request) -> StreamingResponse:
 
 @router.post("/api/resources/cancel/{task_id}")
 def cancel_task(task_id: str, request: Request) -> dict:
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     manager = get_resource_manager()
     ok = manager.cancel(task_id, by=user["username"])
     if not ok:
@@ -145,7 +145,7 @@ class BudgetUpdate(BaseModel):
 
 @router.put("/api/resources/allocation")
 def update_allocation(body: BudgetUpdate, request: Request) -> dict:
-    user = _require_permission(request, "write")
+    user = require_permission(request, "write")
     manager = get_resource_manager()
     manager.update_budget(
         body.category,
@@ -166,7 +166,7 @@ def _persist_allocation(body: BudgetUpdate) -> None:
     """
     from havn import yamlio
 
-    path = _get_project_dir() / "project.yml"
+    path = get_project_dir() / "project.yml"
     if not path.exists():
         return
     try:

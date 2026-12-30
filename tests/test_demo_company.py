@@ -256,8 +256,9 @@ def test_every_ready_question_is_offered_with_both_sources(both):
 @pytest.mark.parametrize("pb_id", list(library.playbooks()))
 def test_ready_question_passes_every_check(both, pb_id):
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard.plan import PlanContext, check_plan
-    from havn.engine.wizard.reconcile import reconcile
+    from havn.engine.wizard.plans.plan import PlanContext
+    from havn.engine.wizard.plans.plan_check import check_plan
+    from havn.engine.wizard.plans.reconcile import reconcile
 
     plan = library.plan_of(library.playbook(pb_id))
     source_tables = set(columns_of(both))
@@ -296,7 +297,7 @@ def build_once(root: Path, pb_id: str) -> dict:
 def rechecked(root: Path, pb_id: str, change: str) -> dict:
     """The checks of a built ready question after ``change`` was made to what it built, by id."""
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard.reconcile import reconcile
+    from havn.engine.wizard.plans.reconcile import reconcile
 
     plan = build_once(root, pb_id)
     metrics, _ = load_metrics(root)

@@ -19,7 +19,7 @@ vi.mock("./api", () => ({
   },
 }));
 
-const { default: PerformancePanel, fmtMs, fmtRows } = await import("./PerformancePanel");
+const { default: PerformancePanel } = await import("./PerformancePanel");
 
 const ADVICE = {
   key: "order_by_non_final:silver.sorted",
@@ -63,15 +63,6 @@ beforeEach(() => {
   getPerfCriticalPath.mockResolvedValue(CP);
   getPerfAdvice.mockResolvedValue([]);
   setPerfAdviceState.mockResolvedValue({});
-});
-
-describe("formatters", () => {
-  it("formats durations and row counts", () => {
-    expect(fmtMs(450)).toBe("450 ms");
-    expect(fmtMs(2400)).toBe("2.4 s");
-    expect(fmtMs(125000)).toBe("2.1 min");
-    expect(fmtRows(1200000)).toBe("1.2M");
-  });
 });
 
 describe("PerformancePanel", () => {

@@ -27,14 +27,15 @@ def project(tmp_path):
         "CASE WHEN i % 2 = 0 THEN 'north' ELSE 'south' END AS region, i * 10 AS revenue, "
         "DATE '2024-01-01' + CAST(i AS INTEGER) AS signup_date FROM range(1, 21) t(i)"
     )
-    from havn.engine.auth import authenticate, create_user
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
+    from havn.together.auth import authenticate, create_user
 
     tokens = {}
     for name, role in (("ada", "admin"), ("eve", "editor"), ("vic", "viewer")):
         create_user(conn, name, "pw-" + name, role)
         tokens[name] = authenticate(conn, name, "pw-" + name)
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     create_policy(conn, schema_name="landing", table_name="customers", column_name="email",
                   method="redact", exempted_roles=["admin"])
     conn.close()
@@ -49,12 +50,13 @@ def _tokens(project):
 @pytest.fixture
 def client(project):
     import havn.server.app as server_app
-    from havn.engine.sharing import reset_rate_limits
-    from havn.server.deps import _clear_config_cache, invalidate_token_cache, reset_shared_conn
+    from havn.server.deps import clear_config_cache, reset_shared_conn
+    from havn.together.sharing import reset_rate_limits
+    from havn.together.sign_in import invalidate_token_cache
 
     reset_shared_conn()
     invalidate_token_cache()
-    _clear_config_cache()
+    clear_config_cache()
     reset_rate_limits()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = True
@@ -143,7 +145,7 @@ def test_token_shown_once_and_stored_hashed(client, project, dashboard):
     assert listed[0]["token_hint"] == token[-4:]
     import havn.server.deps as deps
 
-    cur = deps._get_shared_conn().cursor()
+    cur = deps.get_shared_conn().cursor()
     try:
         stored = cur.execute("SELECT token_hash FROM _havn.dashboard_shares").fetchone()[0]
     finally:
@@ -256,7 +258,7 @@ def test_expired_and_revoked_tokens_refused(client, project, dashboard):
     assert client.get(f"/api/published/{key}").status_code == 200
     import havn.server.deps as deps
 
-    cur = deps._get_shared_conn().cursor()
+    cur = deps.get_shared_conn().cursor()
     try:
         cur.execute("UPDATE _havn.dashboard_shares SET expires_at = ? WHERE id = ?",
                     [dt.datetime.now() - dt.timedelta(minutes=1), share["id"]])
@@ -277,9 +279,9 @@ def test_public_links_can_be_disabled_project_wide(client, project, dashboard):
     share = _public(client, project, dashboard)
     yml = project / "project.yml"
     yml.write_text(yml.read_text(encoding="utf-8") + "  public_links: false\n", encoding="utf-8")
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
-    _clear_config_cache()
+    clear_config_cache()
     assert client.get(f"/api/published/{share['token']}").status_code == 403
 
 
@@ -351,7 +353,7 @@ def test_filter_options_run_saved_options_query(client, project, dashboard):
 def test_freshness_reports_model_build_time(client, project, dashboard):
     import havn.server.deps as deps
 
-    cur = deps._get_shared_conn().cursor()
+    cur = deps.get_shared_conn().cursor()
     try:
         cur.execute(
             "INSERT INTO _havn.model_state (model_path, content_hash, upstream_hash, materialized_as, last_run_at) "
@@ -383,7 +385,7 @@ def test_published_page_frame_headers(client, project, dashboard):
 
 
 def test_rate_limit(client, project, dashboard, monkeypatch):
-    import havn.engine.sharing as sharing
+    import havn.together.sharing as sharing
 
     monkeypatch.setattr(sharing, "_RATE_MAX", 3)
     key = _public(client, project, dashboard)["token"]

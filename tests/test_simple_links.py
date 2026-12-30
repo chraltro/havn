@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from havn.engine.wizard import links
+from havn.together import link_pages
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 from tests.test_simple_reports import make, prepare
 
@@ -80,11 +80,11 @@ def test_the_sender_sees_the_copy_and_chooses_the_names(c, world, board, kind): 
 
 def test_a_column_hidden_from_people_is_stars_in_every_link(c, world):  # noqa: F811
     from havn.engine.masking import create_policy, delete_policy, list_policies
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     admin = h(world, "admin")
     names = names_of(c, admin)
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     create_policy(cur, schema_name="bronze", table_name="acc_customer", column_name="customer_name", method="redact",
                   exempted_roles=["admin"])
     try:
@@ -116,7 +116,7 @@ def test_only_those_who_may_make_public_links(c, world, board):  # noqa: F811
 
 
 def test_a_link_opens_nothing_that_took_the_answers_place(c, world):  # noqa: F811
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     admin = h(world, "admin")
     key = share(c, admin, "answer", SLUG)
@@ -176,24 +176,24 @@ def test_a_link_says_who_it_is_for_and_can_keep_its_numbers(c, world, board, kin
     assert (again["view_count"], again["last_viewed_at"]) == (2, listed["Kona"]["last_viewed_at"])
     # What was kept goes with the link.
     assert c.delete(f"/api/simple/links/{kind}/{again['id']}", headers=admin).status_code == 200
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    assert _get_shared_conn().cursor().execute("SELECT frozen_page FROM _havn.dashboard_shares WHERE id = ?", [again["id"]]).fetchone() == (None,)
+    assert get_shared_conn().cursor().execute("SELECT frozen_page FROM _havn.dashboard_shares WHERE id = ?", [again["id"]]).fetchone() == (None,)
 
 
 def test_names_are_found_where_the_two_copies_differ():
     own = {"title": "Nord AS best", "rows": [["Nord AS", 3], ["Øst", 2]], "caveat": "Nord AS is counted twice."}
     theirs = {"title": "Nord AS best", "rows": [["***", 3], ["***", 2]], "caveat": "Nord AS is counted twice."}
-    names = links.left_out(own, theirs)
+    names = link_pages.left_out(own, theirs)
     assert names == ["Nord AS", "Øst"]
-    page = links.without(theirs, names)
+    page = link_pages.without(theirs, names)
     assert page["caveat"] == "*** is counted twice." and page["title"] == "Nord AS best"
-    assert links.written_with(page, names) == [{"text": "Nord AS best", "names": ["Nord AS"]}]
+    assert link_pages.written_with(page, names) == [{"text": "Nord AS best", "names": ["Nord AS"]}]
 
 
 def test_nothing_beside_a_hidden_name_gives_it_away():
     from havn.engine.ai.gate import give_away
-    from havn.engine.wizard.flows.new_question import table_payload
+    from havn.engine.wizard.flows.question.result import table_payload
 
     columns = ["customer_name", "org_number", "Kundenr", "invoice_number", "e_mail", "account_number", "product_name", "due_date", "amount"]
     assert give_away(columns, ["customer_name"]) == {"org_number", "Kundenr", "invoice_number", "e_mail"}
@@ -209,7 +209,7 @@ def test_nothing_beside_a_hidden_name_gives_it_away():
 
 
 def test_a_link_to_a_report_stars_what_stands_beside_the_name(c, world, monkeypatch):  # noqa: F811
-    from havn.engine.wizard import answers, meeting
+    from havn.engine.wizard.saved import answers
 
     class Policies:
         masks = [{"schema_name": "gold", "table_name": "due", "column_name": "customer_name"}]
@@ -218,7 +218,7 @@ def test_a_link_to_a_report_stars_what_stands_beside_the_name(c, world, monkeypa
     section = {"slug": "due", "relations": ["gold.due"], "metric": None, "value": None, "problem": None,
                "table": {"columns": [{"name": "customer_name"}, {"name": "org_number"}, {"name": "due"}],
                          "rows": [["Fjell AS", "915273846", 12.0]]}}
-    got = meeting.masked_for_link(None, world["project"], section, {})
+    got = link_pages.masked_for_link(None, world["project"], section, {})
     assert got["table"]["rows"] == [["***", "***", 12.0]]
     assert all(col["hidden"] for col in got["table"]["columns"][:2])
 
@@ -247,7 +247,7 @@ def test_what_is_hidden_from_the_sender_is_not_in_the_copy_shown_beforehand(c, w
 
 
 def test_an_administrator_sees_who_has_opened_what_this_week(c, world):  # noqa: F811
-    from havn.engine.wizard import opened
+    from havn.engine.wizard.saved import last_opened
 
     admin, slug = h(world, "admin"), SLUG
     for who in ("vi", "ed", "vi"):
@@ -257,10 +257,10 @@ def test_an_administrator_sees_who_has_opened_what_this_week(c, world):  # noqa:
     # Nobody else is told, one who looks as somebody else is nobody, and it is gone after a week.
     assert c.get("/api/simple/links", headers=h(world, "ed")).json()["opened"] is None
     root = world["project"]
-    opened.note(root, {"username": "seen_as", "viewed_by": "ad"}, "answer", slug)
-    assert all(p["username"] != "seen_as" for x in opened.lately(root) for p in x["people"])
-    path = opened._file(root)
+    last_opened.note(root, {"username": "seen_as", "viewed_by": "ad"}, "answer", slug)
+    assert all(p["username"] != "seen_as" for x in last_opened.lately(root) for p in x["people"])
+    path = last_opened._file(root)
     path.write_text(json.dumps({k: "2026-01-01T00:00:00+00:00" for k in json.loads(path.read_text())}))
-    assert opened.lately(root) == []
-    opened.note(root, {"username": "vi"}, "answer", slug)
+    assert last_opened.lately(root) == []
+    last_opened.note(root, {"username": "vi"}, "answer", slug)
     assert len(json.loads(path.read_text())) == 1  # what is older is not kept

@@ -3,12 +3,13 @@ import { useEngineerLink } from "../context";
 import Asleep from "../parts/Asleep";
 import Disclosure from "../parts/Disclosure";
 import Mark from "../parts/Mark";
-import ShowSomebody from "../parts/ShowSomebody";
+import { brought } from "../brought";
 import StepShell, { type StepProps } from "./StepShell";
 
 const TONE = { success: "pass", problem: "fail" } as const;
 
 export default function MessageStep(p: StepProps) {
+  const { ShowSomebody } = brought();
   const { tone, text, details, groups, files, show, asleep } = p.step.props;
   const [said, setSaid] = useState<ReactNode>(null);
   const engineer = useEngineerLink();
@@ -22,7 +23,7 @@ export default function MessageStep(p: StepProps) {
         <span>{text}</span>
       </p>
       {asleep && <Asleep />}
-      {show && (
+      {show && ShowSomebody && (
         <div className="sv-section sv-inline">
           <ShowSomebody kind="answer" about={show.about} title={show.title} disabled={p.sending} quiet say={setSaid} />
           {said && <div className="sv-shown-below">{said}</div>}

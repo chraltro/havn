@@ -14,6 +14,8 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from havn.engine.selectors import select_models
+
 logger = logging.getLogger("havn.starts")
 
 _VIEWS = {"view", "ephemeral"}
@@ -23,7 +25,6 @@ def _scheduled(project_dir: Path, config, conn, models: list) -> tuple[set[str],
     """``(models, ingest scripts)`` that the schedules of the project run."""
     from havn.engine.orchestration import discover_jobs, resolve_execution_plan
     from havn.engine.scheduler import collect_schedules
-    from havn.engine.selectors import select_models
 
     jobs = discover_jobs(project_dir, problems=[])
     specs, _, _ = collect_schedules(project_dir, config, jobs=jobs)

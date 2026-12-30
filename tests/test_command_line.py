@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from havn.cli import app as cli_app
 from havn.engine import server_key
+from havn.together import sign_in
 
 PASSWORD = "langt-passord-1"
 
@@ -176,8 +177,8 @@ def client(project, monkeypatch):
     monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
     monkeypatch.setattr(server_app, "ACTIVE_ENV", None)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps._login_attempts.clear()
+    deps.clear_config_cache()
+    sign_in._login_attempts.clear()
     with TestClient(server_app.app, client=("127.0.0.1", 50000)) as c:
         token = c.post("/api/auth/setup", json={"username": "kari", "password": PASSWORD}).json()["token"]
         c.headers["Authorization"] = f"Bearer {token}"
@@ -202,11 +203,11 @@ def test_the_key_cannot_be_read_through_the_server(client, project):
 
 def test_a_run_in_progress_keeps_a_writing_command_out(client, project):
     from havn.engine.run_gate import gate_for
-    from havn.server.deps import _get_project_dir
+    from havn.server.deps import get_project_dir
 
     server_key.create(project)
     headers = {"Authorization": f"Bearer {server_key.read(project)}"}
-    ticket = gate_for(_get_project_dir()).try_exclusive("pipeline")
+    ticket = gate_for(get_project_dir()).try_exclusive("pipeline")
     try:
         body = {"command": "pipeline.transform", "params": {}}
         busy = client.post("/api/command-line", json=body, headers=headers)
@@ -243,9 +244,8 @@ def test_a_token_is_made_used_and_withdrawn(client):
     # Without the password a token makes no other.
     assert client.post("/api/auth/tokens", json={"name": "more", "password": "guess"}, headers=program).status_code == 403
 
-    from havn.server import deps
 
-    deps._login_attempts.clear()
+    sign_in._login_attempts.clear()
     assert client.post("/api/users", json={"username": "ola", "password": PASSWORD, "role": "admin"}).status_code == 200
     ola = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"username": "ola", "password": PASSWORD}).json()["token"]}
     assert client.get("/api/auth/tokens", headers=ola).json() == []
@@ -256,7 +256,6 @@ def test_a_token_is_made_used_and_withdrawn(client):
 
 
 def test_people_change_their_own_password(client):
-    from havn.server import deps
 
     change = lambda password, new, **more: client.put("/api/auth/password", json={"password": password, "new": new}, **more)  # noqa: E731
     made = client.post("/api/auth/tokens", json={"name": "a", "password": PASSWORD}).json()
@@ -266,7 +265,7 @@ def test_people_change_their_own_password(client):
     assert change("guess", "et-annet-passord").status_code == 403
     assert change("guess", "et-annet-passord", headers=program).status_code == 403
     assert change(PASSWORD, "kort").status_code == 422
-    deps._login_attempts.clear()
+    sign_in._login_attempts.clear()
     assert change(PASSWORD, "et-annet-passord").status_code == 200
     assert client.get("/api/auth/me").status_code == 200
     assert client.get("/api/auth/me", headers=other).status_code == 401
@@ -274,10 +273,10 @@ def test_people_change_their_own_password(client):
     assert client.post("/api/auth/login", json={"username": "kari", "password": PASSWORD}).status_code == 401
     log = json.dumps(client.get("/api/audit").json())
     assert "password=changed" in log and "et-annet-passord" not in log and PASSWORD not in log
-    deps._login_attempts.clear()
+    sign_in._login_attempts.clear()
     guesses = [change("guess", "yet another one").status_code for _ in range(30)]
     assert guesses[0] == 403 and guesses[-1] == 429
-    deps._login_attempts.clear()
+    sign_in._login_attempts.clear()
 
 
 def test_a_new_password_ends_the_tokens_and_guessing_is_limited(client):

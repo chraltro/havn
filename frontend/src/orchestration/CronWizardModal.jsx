@@ -1,9 +1,10 @@
+import { dateAndTime } from "../units";
 import { useState, useEffect, useMemo } from "react";
 import FocusTrap from "../FocusTrap";
 import { afterWhich, isIntervalSchedule, isValidSchedule, describeCron, nextRunsForSchedule } from "./cron";
 import { s } from "./styles";
 import { AfterTab, CommonTab, IntervalTab, FieldTab, DomTab, MonthTab, DowTab, AdvancedTab } from "./CronWizardTabs";
-import { formatAbsolute, MID_DOT, formatIn } from "./format";
+import { MID_DOT, formatIn } from "./format";
 
 /* ------------------------------------------------------------------ */
 /* Cron Wizard Modal                                                   */
@@ -122,7 +123,7 @@ export function CronWizardModal({ initial, jobs = [], onCancel, onSave }) {
               <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
                 {upcoming.map((d, i) => (
                   <li key={i} style={{ fontSize: 12, color: "var(--havn-text)", padding: "2px 0" }}>
-                    {formatAbsolute(d.toISOString())} {MID_DOT}{" "}
+                    {dateAndTime(d.toISOString())} {MID_DOT}{" "}
                     <span style={{ color: "var(--havn-text-dim)" }}>{formatIn(d.toISOString())}</span>
                   </li>
                 ))}

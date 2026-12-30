@@ -13,6 +13,10 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from havn.engine.database import lender
+from havn.engine.run_gate import GateBusy, gate_for
+from havn.engine.run_origin import COMMAND_LINE, Origin, started
+from havn.engine.write_queue import cursor_for
 from havn.server import deps
 
 logger = logging.getLogger("havn.server")
@@ -35,16 +39,14 @@ class CommandLineRequest(BaseModel):
 
 def _lender(db_config, project_dir):
     """A cursor of the server's own connection, or None for another warehouse than the one it has open."""
-    from havn.engine.write_queue import cursor_for
-
     def file(config) -> str:
         path = str(config.path)
         return path if "://" in path or path.startswith("ducklake:") else str(
-            (Path(project_dir or deps._get_project_dir()) / path).resolve())
+            (Path(project_dir or deps.get_project_dir()) / path).resolve())
 
-    if file(db_config) != file(deps._get_config().database):
+    if file(db_config) != file(deps.get_config().database):
         return None
-    conn = deps._get_shared_conn()
+    conn = deps.get_shared_conn()
     return cursor_for(conn)
 
 
@@ -56,11 +58,8 @@ def run_command_line(request: Request, req: CommandLineRequest) -> StreamingResp
     not held to roles or masks, so no account can start one here.
     """
     from havn.cli.through_server import COMMANDS, run_here
-    from havn.engine.database import lender
-    from havn.engine.run_gate import GateBusy, gate_for
-    from havn.engine.run_origin import COMMAND_LINE, Origin, started
 
-    user = deps._get_user(request)
+    user = deps.get_user(request)
     if user is None:
         raise HTTPException(401, "Authentication required")
     if not user.get("command_line") or user.get("agent"):
@@ -68,7 +67,7 @@ def run_command_line(request: Request, req: CommandLineRequest) -> StreamingResp
     if req.command not in COMMANDS:
         raise HTTPException(404, f"Unknown command: {req.command}")
     writes = COMMANDS[req.command][1]
-    project_dir = deps._get_project_dir()
+    project_dir = deps.get_project_dir()
     label = f"havn {req.command.rpartition('.')[2].replace('_', ' ')}"
     origin = Origin(COMMAND_LINE)
     ticket = gate_for(project_dir).try_exclusive(

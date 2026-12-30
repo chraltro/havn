@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from havn.engine.wizard import answers, rules, splitting
-from havn.engine.wizard.plan import ANSWER_EXTRAS
+from havn.engine.wizard import rules
+from havn.engine.wizard.plans import splitting
+from havn.engine.wizard.plans.plan import ANSWER_EXTRAS
+from havn.engine.wizard.saved import answers
 
 INCOME = "etter inntekten til hver, måned for måned"
 

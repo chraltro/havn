@@ -231,17 +231,17 @@ def test_scaffolded_project_keeps_comments_after_connector(tmp_path):
 @pytest.fixture
 def client(tmp_path):
     import havn.server.app as server_app
-    from havn.server.deps import _clear_config_cache, reset_shared_conn
+    from havn.server.deps import clear_config_cache, reset_shared_conn
 
     project = _project(tmp_path)
     duckdb.connect(str(project / "warehouse.duckdb")).close()
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = False
     yield TestClient(server_app.app), project
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
 
 
 def test_anomaly_config_endpoint_keeps_comments(client):
@@ -658,7 +658,7 @@ def test_replace_changes_mtime_even_on_a_coarse_clock(tmp_path, monkeypatch):
     with yamlio.edit_yaml(path) as doc:
         yamlio.set_value(doc, "a", 2)
     assert path.stat().st_mtime_ns != old.st_mtime_ns
-    assert path.stat().st_mtime != old.st_mtime  # what _get_config_cached compares
+    assert path.stat().st_mtime != old.st_mtime  # what get_config_cached compares
 
 
 def test_file_mode_is_kept(tmp_path):
@@ -778,13 +778,13 @@ def test_removing_the_only_connector_keeps_the_file_valid(tmp_path, src):
 
 def test_database_endpoint_removing_the_only_database_key(tmp_path):
     import havn.server.app as server_app
-    from havn.server.deps import _clear_config_cache, reset_shared_conn
+    from havn.server.deps import clear_config_cache, reset_shared_conn
 
     src = "name: p\ndatabase:\n  # resource limits\n  memory_limit: 4GB\nlint:\n  dialect: duckdb\n"
     project = _project(tmp_path, src)
     duckdb.connect(str(project / "warehouse.duckdb")).close()
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = False
     try:
@@ -792,7 +792,7 @@ def test_database_endpoint_removing_the_only_database_key(tmp_path):
         assert resp.status_code == 200
     finally:
         reset_shared_conn()
-        _clear_config_cache()
+        clear_config_cache()
     text = _read(project / "project.yml")
     assert yaml.safe_load(text) == {"name": "p", "database": {}, "lint": {"dialect": "duckdb"}}
     assert "# resource limits" in text

@@ -30,7 +30,7 @@ def client(sample, monkeypatch):
 
     def reset():
         deps.reset_shared_conn()
-        deps._clear_config_cache()
+        deps.clear_config_cache()
 
     reset()
     monkeypatch.setattr(server_app, "PROJECT_DIR", sample)

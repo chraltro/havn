@@ -54,6 +54,9 @@ from typing import Callable
 
 import duckdb
 
+from havn.engine import backup
+from havn.engine.database import is_ducklake_connection
+
 from . import (
     _0001_baseline,
     _0002_lowercase_model_keys,
@@ -318,8 +321,6 @@ def apply_migrations(conn: duckdb.DuckDBPyConnection) -> list[Migration]:
 
 
 def _apply_locked(conn: duckdb.DuckDBPyConnection, path: str | None) -> list[Migration]:
-    from havn.engine.database import _is_ducklake_connection
-
     label = path or "an in-memory database"
     applied = _read_applied(conn)
     if applied is None:
@@ -356,7 +357,7 @@ def _apply_locked(conn: duckdb.DuckDBPyConnection, path: str | None) -> list[Mig
             _settled.add(path)
         return []
 
-    ctx = MigrationContext(is_lake=_is_ducklake_connection(conn))
+    ctx = MigrationContext(is_lake=is_ducklake_connection(conn))
     version = _havn_version()
     if not fresh and path is not None and not ctx.is_lake and not _in_transaction(conn):
         _copy_first(conn, Path(path), version)
@@ -401,8 +402,6 @@ def _copy_first(conn: duckdb.DuckDBPyConnection, path: Path, version: str | None
     Without room for a copy, or when making one fails, the upgrade goes on and the log says so: a server
     that does not start is no safer. A database that is not in a project is somebody's own file.
     """
-    from havn.engine import backup
-
     project = next((d for d in path.resolve().parents if (d / "project.yml").is_file()), None)
     if project is None:
         return

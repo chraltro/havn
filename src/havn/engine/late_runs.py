@@ -13,6 +13,10 @@ import datetime
 import logging
 from typing import Any
 
+from havn.engine.pipeline_alerts import alerts_configured, alerts_of
+from havn.engine.schedule_history import from_utc_naive, utc_naive
+from havn.engine.schedule_time import as_instant
+
 logger = logging.getLogger("havn.alerts")
 
 #: Older than this and it is no news.
@@ -33,9 +37,6 @@ def not_started(conn, now: datetime.datetime, minutes: int) -> list[dict[str, An
 
     ``[{"ids", "kind", "name", "at", "status", "error", "count"}]``, ``at`` aware.
     """
-    from havn.engine.schedule_history import from_utc_naive, utc_naive
-    from havn.engine.schedule_time import as_instant
-
     rows = conn.execute(
         """
         WITH fires AS (
@@ -86,9 +87,7 @@ def tell(conn, alerts, target: str, text: str, details: dict[str, Any] | None = 
 
 def tell_late(conn, config, specs: list, now: datetime.datetime, project_dir) -> int:
     """Tell about every scheduled run that has not started in time. How many were told."""
-    from havn.engine.orchestration import _find_job
-    from havn.engine.pipeline_alerts import alerts_configured, alerts_of
-    from havn.engine.schedule_history import utc_naive
+    from havn.engine.orchestration import find_job
 
     known = {(s.kind, s.name): s for s in specs}
     told = 0
@@ -96,7 +95,7 @@ def tell_late(conn, config, specs: list, now: datetime.datetime, project_dir) ->
         spec = known.get((run["kind"], run["name"]))
         if spec is None:
             continue
-        job = _find_job(project_dir, spec.name) if spec.kind == "job" else None
+        job = find_job(project_dir, spec.name) if spec.kind == "job" else None
         alerts = alerts_of(config.alerts, job.notify if job else None)
         if not alerts_configured(alerts):
             continue

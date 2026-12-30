@@ -18,8 +18,6 @@ argument validated first so it cannot be mistaken for an option.
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import logging
 import os
 import re
@@ -33,6 +31,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import yaml
+
+from havn import __version__
+from havn.engine.utils import validate_identifier
+from havn.textio import read_project_text
 
 if TYPE_CHECKING:
     from havn.config import PackageConfig, ProjectConfig
@@ -254,8 +256,6 @@ def lock_path(project_dir: Path) -> Path:
 
 
 def _is_valid_package_name(name: str) -> bool:
-    from havn.engine.utils import validate_identifier
-
     try:
         validate_identifier(name, "package name")
     except ValueError:
@@ -375,7 +375,6 @@ def check_requires_havn(requirement: str) -> str:
     if not match:
         return ""
     op, wanted = match.group(1), match.group(2)
-    from havn import __version__
 
     have = _version_tuple(__version__)
     need = _version_tuple(wanted)
@@ -782,7 +781,6 @@ def remove_package(project_dir: Path, name: str) -> bool:
     without explaining why.
     """
     project_dir = Path(project_dir)
-    from havn.engine.utils import validate_identifier
 
     validate_identifier(name, "package name")
 
@@ -837,13 +835,13 @@ def package_roots(project_dir: Path) -> list[PackageRoot]:
 
 def package_counts(root: PackageRoot) -> tuple[int, int]:
     """How many models and macros a package contributes, for listings."""
-    from havn.engine.macros import _discover_all_python_macros, _discover_sql_macros
+    from havn.engine.macros import discover_all_python_macros, discover_sql_macros
     from havn.engine.transform import discover_package_models
 
     try:
         models = len(discover_package_models(root))
     except Exception:
         models = 0
-    scalars, tables = _discover_all_python_macros(root.macros_dir, package=root.name)
-    macros = len(scalars) + len(tables) + len(_discover_sql_macros(root.macros_dir))
+    scalars, tables = discover_all_python_macros(root.macros_dir, package=root.name)
+    macros = len(scalars) + len(tables) + len(discover_sql_macros(root.macros_dir))
     return models, macros

@@ -48,7 +48,7 @@ class SandboxViolation(Exception):
 # anything else (os, subprocess, requests, etc. are all fine).
 _FORBIDDEN_MODULES = frozenset({
     "havn.server",
-    "havn.engine.auth",
+    "havn.together",
     "havn.engine.secrets",
 })
 
@@ -146,7 +146,7 @@ def _check_db_internal_access(node: ast.AST) -> None:
 _REAL_OPEN = builtins.open
 
 
-def _guarded_open(file, mode="r", *args, **kwargs):
+def guarded_open(file, mode="r", *args, **kwargs):
     """Wrapper around open() that blocks reading .env and dotfiles."""
     file_str = str(file)
     p = Path(file_str)

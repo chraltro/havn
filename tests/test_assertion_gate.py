@@ -81,9 +81,9 @@ def test_a_rejected_model_needs_a_build_but_is_not_reported_as_edited(setup):
     """
     from havn.engine.transform import discover_models
     from havn.engine.transform.discovery import (
-        _compute_upstream_hash,
-        _has_changed,
-        _needs_build,
+        compute_upstream_hash,
+        has_changed,
+        needs_build,
     )
 
     conn, transform_dir, db_path = setup
@@ -91,9 +91,9 @@ def test_a_rejected_model_needs_a_build_but_is_not_reported_as_edited(setup):
 
     models = {m.full_name: m for m in discover_models(transform_dir)}
     ids = models["bronze.ids"]
-    ids.upstream_hash = _compute_upstream_hash(ids, models)
-    assert _has_changed(conn, ids) is False
-    assert _needs_build(conn, ids) is True
+    ids.upstream_hash = compute_upstream_hash(ids, models)
+    assert has_changed(conn, ids) is False
+    assert needs_build(conn, ids) is True
 
 
 @pytest.mark.parametrize("materialized, expected", [
@@ -106,7 +106,7 @@ def test_data_driven_models_always_run(tmp_path, materialized, expected):
     Judged by their SQL alone they were skipped forever once built, so a
     scheduled run recorded no new SCD2 history and loaded no new windows.
     """
-    from havn.engine.transform.discovery import _needs_build, _update_state
+    from havn.engine.transform.discovery import needs_build, update_state
     from havn.engine.transform.models import SQLModel
 
     conn = duckdb.connect()
@@ -118,11 +118,11 @@ def test_data_driven_models_always_run(tmp_path, materialized, expected):
     )
     model.content_hash, model.upstream_hash = "abc", "def"
     conn.execute("CREATE SCHEMA silver; CREATE TABLE silver.m AS SELECT 1 AS id")
-    _update_state(conn, model, 1, 1)
+    update_state(conn, model, 1, 1)
     # Without a key there is nothing to replace by: running again would add the rows again.
-    assert _needs_build(conn, model) is expected
+    assert needs_build(conn, model) is expected
     conn.execute("DROP TABLE silver.m")
-    assert _needs_build(conn, model) is True, "what it built is gone"
+    assert needs_build(conn, model) is True, "what it built is gone"
     conn.close()
 
 
@@ -145,14 +145,14 @@ def test_building_without_checking_does_not_lift_a_block(setup):
     gate; only passing checks may lift it.
     """
     from havn.engine.transform import discover_models
-    from havn.engine.transform.discovery import _update_state, blocked_models
+    from havn.engine.transform.discovery import blocked_models, update_state
 
     conn, transform_dir, db_path = setup
     run_transform(conn, transform_dir, parallel=False, db_path=str(db_path))
     assert "bronze.ids" in blocked_models(conn)
 
     ids = next(m for m in discover_models(transform_dir) if m.full_name == "bronze.ids")
-    _update_state(conn, ids, 1, 3)  # what a job step does after building
+    update_state(conn, ids, 1, 3)  # what a job step does after building
     assert "bronze.ids" in blocked_models(conn)
 
     again = run_transform(conn, transform_dir, parallel=False, db_path=str(db_path))

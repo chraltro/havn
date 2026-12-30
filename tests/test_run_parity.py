@@ -118,22 +118,23 @@ def _run_ui(project: Path) -> bool:
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = False
     with pipeline._pipeline_cond:
-        pipeline._pipeline_state["events"] = []
-        pipeline._pipeline_state["running"] = True
-        pipeline._pipeline_state["finished"] = False
-    pipeline._cancel_flag.clear()
+        pipeline.pipeline_state["events"] = []
+        pipeline.pipeline_state["running"] = True
+        pipeline.pipeline_state["finished"] = False
+    pipeline.cancel_flag.clear()
     cfg = load_project(project)
     pipeline._run_pipeline_thread(
         "daily", cfg.streams["daily"], project, str(project / "warehouse.duckdb"), False, USER,
     )
-    events = list(pipeline._pipeline_state["events"])
+    events = list(pipeline.pipeline_state["events"])
     assert events[-1]["event"] == "complete"
     return events[-1]["data"]["status"] == "success"
 
 
 def _run_ui_blocking(project: Path) -> bool:
-    import havn.server.app as server_app
     from fastapi.testclient import TestClient
+
+    import havn.server.app as server_app
 
     # The endpoint wants an existing warehouse (it returns 404 otherwise).
     duckdb.connect(str(project / "warehouse.duckdb")).close()

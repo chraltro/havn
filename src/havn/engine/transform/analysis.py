@@ -6,6 +6,9 @@ from .config_checks import validate_model_config as validate_model_config
 from .freshness import check_freshness as check_freshness
 from .lineage import (
     extract_column_lineage as extract_column_lineage,
+)
+from .lineage import (
     impact_analysis as impact_analysis,
 )
-from .validation import validate_models as validate_models, _bind_errors as _bind_errors
+from .validation import bind_errors_of as bind_errors_of
+from .validation import validate_models as validate_models

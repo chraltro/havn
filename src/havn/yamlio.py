@@ -56,6 +56,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+import yaml
 from ruamel.yaml import YAML
 from ruamel.yaml.anchor import Anchor
 from ruamel.yaml.comments import CommentedMap, CommentedSeq, merge_attrib
@@ -67,6 +68,8 @@ from ruamel.yaml.scalarint import OctalInt
 from ruamel.yaml.scalarstring import ScalarString
 from ruamel.yaml.tokens import CommentToken
 
+from havn.engine import file_history
+from havn.engine.run_origin import who
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.yamlio")
@@ -99,8 +102,6 @@ def _pyyaml_rules() -> dict[Any, list[tuple[str, Any]]]:
     """
     global _PYYAML_RULES
     if _PYYAML_RULES is None:
-        import yaml
-
         rules: dict[Any, list[tuple[str, Any]]] = {}
         for first, entries in yaml.resolver.Resolver.yaml_implicit_resolvers.items():
             rules[first] = list(entries)
@@ -353,7 +354,6 @@ def edit_yaml(
     ``yaml.dump`` instead (valid and correct, comments lost, a warning
     logged), so an edit never leaves a file worse than havn's old writer.
     """
-    import yaml  # PyYAML: the reader the rest of havn uses, and the referee
 
     path = Path(path)
     with _lock_for(path):
@@ -395,8 +395,6 @@ def _keeping_versions(path: Path) -> Iterator[None]:
     if root is None or not (root / ".havn").is_dir():
         yield
         return
-    from havn.engine import file_history
-    from havn.engine.run_origin import who
 
     name = real.relative_to(root).as_posix()
     was = file_history.before(root, name)
@@ -410,8 +408,6 @@ def check_editable(path: str | Path) -> None:
     For commands that do expensive work before editing the file (``havn
     migrate``), so they can fail before starting rather than after.
     """
-    import yaml
-
     path = Path(path)
     _load(path.name, read_project_text(path), yaml)
 

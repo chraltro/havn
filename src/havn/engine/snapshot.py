@@ -14,14 +14,9 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.database import ensure_meta_table
+
 logger = logging.getLogger("havn.snapshot")
-
-
-def _ensure_snapshot_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 def _hash_file(path: Path) -> str:
@@ -64,7 +59,7 @@ def _build_table_signatures(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
             "WHERE table_catalog = current_database() "
             "AND table_schema NOT IN ('information_schema', '_havn')"
         ).fetchall()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not enumerate tables for snapshot: %s", e)
         return signatures
 
@@ -76,7 +71,7 @@ def _build_table_signatures(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
         try:
             count = conn.execute(f'SELECT COUNT(*) FROM "{schema}"."{table}"').fetchone()[0]
             sig["row_count"] = count
-        except Exception as e:
+        except duckdb.Error as e:
             logger.debug("Could not get row count for %s: %s", full_name, e)
             sig["row_count"] = -1
 
@@ -111,7 +106,7 @@ def create_snapshot(
     name: str | None = None,
 ) -> dict:
     """Create a named snapshot of the current project and data state."""
-    _ensure_snapshot_table(conn)
+    ensure_meta_table(conn)
 
     if not name:
         name = f"snapshot-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
@@ -141,7 +136,7 @@ def create_snapshot(
 
 def list_snapshots(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     """List all snapshots ordered by creation time (newest first)."""
-    _ensure_snapshot_table(conn)
+    ensure_meta_table(conn)
     rows = conn.execute(
         "SELECT name, created_at, project_hash, table_signatures, file_manifest "
         "FROM _havn.snapshots ORDER BY created_at DESC"
@@ -160,7 +155,7 @@ def list_snapshots(conn: duckdb.DuckDBPyConnection) -> list[dict]:
 
 def get_snapshot(conn: duckdb.DuckDBPyConnection, name: str) -> dict | None:
     """Get a single snapshot by name."""
-    _ensure_snapshot_table(conn)
+    ensure_meta_table(conn)
     row = conn.execute(
         "SELECT name, created_at, project_hash, table_signatures, file_manifest "
         "FROM _havn.snapshots WHERE name = ?",
@@ -179,7 +174,7 @@ def get_snapshot(conn: duckdb.DuckDBPyConnection, name: str) -> dict | None:
 
 def delete_snapshot(conn: duckdb.DuckDBPyConnection, name: str) -> bool:
     """Delete a snapshot. Returns True if found and deleted."""
-    _ensure_snapshot_table(conn)
+    ensure_meta_table(conn)
     existing = conn.execute(
         "SELECT COUNT(*) FROM _havn.snapshots WHERE name = ?", [name]
     ).fetchone()

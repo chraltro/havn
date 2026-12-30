@@ -29,6 +29,8 @@ from __future__ import annotations
 import re
 import threading
 
+import duckdb
+
 # Safe for any reader: generators, JSON helpers and catalog listings. The
 # catalog listings show names and types, never rows.
 ALLOWED_TABLE_FUNCTIONS = frozenset({
@@ -213,7 +215,7 @@ def refresh_user_macros(conn) -> None:
             "FROM duckdb_functions() WHERE NOT internal "
             "AND function_type IN ('macro', 'table_macro')"
         ).fetchall()
-    except Exception:
+    except duckdb.Error:
         return
     tables: dict[MacroKey, str] = {}
     scalars: dict[MacroKey, str] = {}
@@ -367,7 +369,7 @@ def unknown_catalog_names(conn, functions: set[str], types: set[str]) -> tuple[s
                 sorted(miss_t) * 2,
             ).fetchall()
             found_t = {r[0] for r in rows} | {r[1] for r in rows}
-    except Exception:
+    except duckdb.Error:
         # Cannot tell: treat as unknown (fail closed).
         return miss_f, miss_t
     with _catalog_lock:

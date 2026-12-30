@@ -1,4 +1,4 @@
-"""Migration 17: the numbers of an answer as each person last saw them (:mod:`havn.engine.wizard.moved`)."""
+"""Migration 17: the numbers of an answer as each person last saw them (:mod:`havn.engine.wizard.saved.moved_since`)."""
 
 from __future__ import annotations
 

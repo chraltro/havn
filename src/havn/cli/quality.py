@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _exit_model_not_found, _load_config, _resolve_project, _selected, _warehouse_exists, app, console
+from havn.cli import app, console, exit_model_not_found, load_config, pick_models, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import said, took
 from havn.console import count
@@ -34,8 +34,8 @@ def check(
     from havn.engine.seeds import discover_seeds
     from havn.engine.transform import discover_all_models, run_assertions, validate_models
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
     seeds_dir = project_dir / "seeds"
     models = discover_all_models(project_dir, config)
     if not models:
@@ -43,7 +43,7 @@ def check(
         return
 
     if targets and targets != ["all"]:
-        models = _selected(targets, models, config, project_dir)
+        models = pick_models(targets, models, config, project_dir)
         if not models:
             console.print("Nothing selected; nothing to check.")
             return
@@ -65,7 +65,7 @@ def check(
             source_columns[full] = {c.name for c in t.columns}
 
     conn = None
-    if _warehouse_exists(config, project_dir):
+    if warehouse_exists(config, project_dir):
         conn = open_warehouse(config, project_dir)
         ensure_meta_table(conn)
 
@@ -204,9 +204,9 @@ def freshness(
     from havn.engine.pipeline_alerts import alerts_configured
     from havn.engine.transform import check_freshness
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir, env)
-    if not _warehouse_exists(config, project_dir):
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir, env)
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found.[/yellow]")
         return
 
@@ -292,9 +292,9 @@ def profile(
     from havn.config import load_project
     from havn.engine.database import ensure_meta_table, open_warehouse
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found.[/yellow]")
         return
 
@@ -316,7 +316,7 @@ def profile(
                 # profile row, so only an unknown name is an error.
                 models = discover_all_models(project_dir, config)
                 if not any(model.lower() in (m.full_name, m.name) for m in models):
-                    _exit_model_not_found(model, models)
+                    exit_model_not_found(model, models)
                 console.print(f"[yellow]No profile data for '{model}'. Run havn transform first.[/yellow]")
                 return
 
@@ -379,9 +379,9 @@ def assertions(
     from havn.config import load_project
     from havn.engine.database import ensure_meta_table, open_warehouse
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found.[/yellow]")
         return
 
@@ -448,9 +448,9 @@ def contracts(
     )
     from havn.engine.database import open_warehouse
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     config = load_project(project_dir)
-    if not _warehouse_exists(config, project_dir):
+    if not warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 

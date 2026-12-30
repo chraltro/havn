@@ -11,8 +11,7 @@ from havn.engine.circuit_breaker import (
     CircuitOpenError,
     CircuitState,
 )
-from havn.engine.database import ensure_circuit_state_table
-
+from havn.engine.database import ensure_meta_table
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -234,7 +233,7 @@ class TestPersistence:
     def test_save_and_load(self, tmp_path):
         db_path = tmp_path / "cb_test.duckdb"
         conn = duckdb.connect(str(db_path))
-        ensure_circuit_state_table(conn)
+        ensure_meta_table(conn)
 
         cb1 = CircuitBreaker(failure_threshold=2, recovery_timeout=60)
         for _ in range(2):

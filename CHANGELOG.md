@@ -24,8 +24,12 @@ All notable changes to havn are documented in this file.
 - An answer, a tile and a report say when newer data has been loaded than they are made of. A link with kept numbers says above the number that it has changed since.
 - Charts with several amounts say once what they are counted in.
 - An answer or a tile where every number is hidden says who hid them.
+- The engineer view writes a length of time, a size and a large count the same way on every page.
 
 ### Fixed
+- The top line of the simple view stays in place on a phone and keeps clear of the clock. It slid up behind the clock and was gone. The engineer view, the login page and shared pages keep clear of it too.
+- Home in the engineer view fits the width of a phone.
+- The front page says that the last run was stopped. It said success.
 - Somebody who may not run Python can upload a file.
 - "How did October go?" is answered with the result first, and income and costs after it.
 - A figure put together by hand can be made from the tables of every source, also when the source was connected outside the simple view.

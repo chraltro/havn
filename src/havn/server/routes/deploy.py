@@ -2,22 +2,32 @@
 
 from __future__ import annotations
 
-import duckdb
-
 import logging
+import re
 import threading
 from pathlib import Path
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from havn.config import load_project
+from havn.engine.database import open_warehouse
+from havn.engine.deploy import DeployError, list_deploys, plan_deploy, restore_interrupted_deploy
+from havn.engine.git import default_branch, run_git
+from havn.engine.people import has_permission
 from havn.engine.write_queue import cursor_for
 from havn.server.deps import (
+    DETAILS_KEPT_BACK,
     DbConn,
     DbConnReadOnly,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
+    actor_of,
+    applies_rules_to,
+    details_withheld_from,
+    get_config,
+    get_project_dir,
+    get_shared_conn,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server")
@@ -36,23 +46,17 @@ class DeployRequest(BaseModel):
 
 
 def _is_production(name: str) -> bool:
-    import re
-
     return bool(re.match(r"^(prod|production|prd|live)([-_].*)?$", name or "", re.I))
 
 
 def _default_ref(project_dir: Path) -> str:
-    from havn.engine.git import default_branch
-
     return default_branch(project_dir)
 
 
 def _target(env: str) -> tuple[object, Path, bool]:
     """(env config, warehouse path, whether it is the server's own warehouse)."""
-    from havn.config import load_project
-
-    project_dir = _get_project_dir()
-    active = _get_config()
+    project_dir = get_project_dir()
+    active = get_config()
     if not active.environments:
         if env != DEFAULT_ENV:
             raise HTTPException(404, f"Unknown environment '{env}'; this project declares none")
@@ -74,9 +78,9 @@ def _target(env: str) -> tuple[object, Path, bool]:
 @router.get("/api/deploy/targets")
 def deploy_targets(request: Request) -> dict:
     """Environments a ref can be deployed to, and the ref to deploy by default."""
-    _require_permission(request, "read")
-    config = _get_config()
-    project_dir = _get_project_dir()
+    require_permission(request, "read")
+    config = get_config()
+    project_dir = get_project_dir()
     names = list(config.environments) or [DEFAULT_ENV]
     envs = []
     for name in names:
@@ -102,11 +106,9 @@ def deploy_plan(
     ref: str = Query(..., min_length=1, max_length=250),
 ) -> dict:
     """The models deploying ``ref`` to ``env`` would rebuild. Changes nothing."""
-    _require_permission(request, "read")
-    from havn.engine.database import open_warehouse
-    from havn.engine.deploy import DeployError, plan_deploy
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     cfg, path, is_active = _target(env)
     try:
         if is_active:
@@ -141,16 +143,13 @@ def _check_production_ref(project_dir: Path, env: str, ref: str, user: dict) -> 
     hatch (hotfixes, rollbacks to an old tag on main still pass anyway).
     With sign-in off everyone acts as an admin, so nothing changes there.
     """
-    from havn.engine.auth import has_permission
-    from havn.engine.git import _run_git
-
     if not _is_production(env) or has_permission(user.get("role", ""), "manage_users"):
         return
     base = _default_ref(project_dir)
-    commit = _run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    commit = run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
     if commit.returncode != 0:
         raise HTTPException(400, f"'{ref}' is not a branch, tag or commit in this repository")
-    reachable = _run_git(project_dir, "merge-base", "--is-ancestor", commit.stdout.strip(), base)
+    reachable = run_git(project_dir, "merge-base", "--is-ancestor", commit.stdout.strip(), base)
     if reachable.returncode != 0:
         raise HTTPException(
             403,
@@ -162,24 +161,20 @@ def _check_production_ref(project_dir: Path, env: str, ref: str, user: dict) -> 
 @router.post("/api/deploys")
 def start_deploy(req: DeployRequest, request: Request, conn: DbConn) -> dict:
     """Deploy ``ref`` to ``env`` in the background; poll GET /api/deploys/{id}."""
-    user = _require_permission(request, "execute")
-    from havn.engine.deploy import _save, new_record, run_deploy
-    from havn.server.routes.pr import _actor
+    user = require_permission(request, "execute")
+    from havn.engine.deploy import new_record, run_deploy, save_record
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     cfg, path, is_active = _target(req.env)
     _check_production_ref(project_dir, req.env, req.ref, user)
-    record = new_record(req.env, req.ref, pr_id=req.pr_id, deployed_by=_actor(user, None))
-    _save(conn, record)
+    record = new_record(req.env, req.ref, pr_id=req.pr_id, deployed_by=actor_of(user, None))
+    save_record(conn, record)
 
     def _run():
-        from havn.engine.database import open_warehouse
-        from havn.server.deps import _get_shared_conn
-
         record_cur = None
         target = None
         try:
-            record_cur = cursor_for(_get_shared_conn())
+            record_cur = cursor_for(get_shared_conn())
             if is_active:
                 run_deploy(project_dir, record, record_cur, db_path=str(path),
                            restore_macros_from=project_dir)
@@ -195,7 +190,7 @@ def start_deploy(req: DeployRequest, request: Request, conn: DbConn) -> dict:
             if record_cur is not None:
                 record.update(status="error", error=str(e))
                 try:
-                    _save(record_cur, record)
+                    save_record(record_cur, record)
                 except Exception:
                     pass
         finally:
@@ -212,9 +207,7 @@ def start_deploy(req: DeployRequest, request: Request, conn: DbConn) -> dict:
 
 def _deploys_shown_to(user: dict, conn, records: list[dict]) -> list[dict]:
     """Deploy records without the error texts that are kept from ``user``: they come from the builds."""
-    from havn.server.deps import DETAILS_KEPT_BACK, _details_withheld, _is_governed
-
-    governed, noted = _is_governed(user, conn), _details_withheld(user, conn)
+    governed, noted = applies_rules_to(user, conn), details_withheld_from(user, conn)
     for record in records:
         if record.get("error") and governed:
             record["error"] = DETAILS_KEPT_BACK
@@ -231,16 +224,14 @@ def get_deploys(
     pr_id: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=20, ge=1, le=200),
 ) -> list[dict]:
-    user = _require_permission(request, "read")
-    from havn.engine.deploy import list_deploys
+    user = require_permission(request, "read")
 
     return _deploys_shown_to(user, conn, list_deploys(conn, limit=limit, pr_id=pr_id))
 
 
 @router.get("/api/deploys/{deploy_id}")
 def get_deploy(deploy_id: str, request: Request, conn: DbConnReadOnly) -> dict:
-    user = _require_permission(request, "read")
-    from havn.engine.deploy import list_deploys
+    user = require_permission(request, "read")
 
     found = list_deploys(conn, limit=1, deploy_id=deploy_id)
     if not found:
@@ -251,23 +242,20 @@ def get_deploy(deploy_id: str, request: Request, conn: DbConnReadOnly) -> dict:
 @router.post("/api/deploys/{deploy_id}/restore")
 def restore_deploy(deploy_id: str, request: Request, conn: DbConn) -> dict:
     """Undo an interrupted deploy: put its target back from the pre-deploy snapshot."""
-    user = _require_permission(request, "execute")
-    from havn.engine.database import open_warehouse
-    from havn.engine.deploy import DeployError, list_deploys, restore_interrupted_deploy
-    from havn.server.routes.pr import _actor
+    user = require_permission(request, "execute")
 
     found = list_deploys(conn, limit=1, deploy_id=deploy_id)
     if not found:
         raise HTTPException(404, f"Deploy '{deploy_id}' not found")
     if not found[0].get("restorable"):
         raise HTTPException(409, "This deploy has nothing to restore")
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     cfg, path, is_active = _target(found[0]["env"])
     target = None
     try:
         target = conn if is_active else open_warehouse(cfg, project_dir)
         return restore_interrupted_deploy(
-            conn, target, project_dir, deploy_id, restored_by=_actor(user, None),
+            conn, target, project_dir, deploy_id, restored_by=actor_of(user, None),
             target_path=str(path),
         )
     except DeployError as e:

@@ -4,7 +4,6 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-
 # ---------------------------------------------------------------------------
 # Unit tests for masking functions
 # ---------------------------------------------------------------------------
@@ -88,9 +87,9 @@ def conn(tmp_path):
         (2, 'Bob', 'bob@example.com', 'inactive'),
         (3, 'Charlie', 'charlie@example.com', 'active')
     """)
-    from havn.engine.masking import ensure_masking_table
+    from havn.engine.database import ensure_meta_table
 
-    ensure_masking_table(db)
+    ensure_meta_table(db)
     yield db
     db.close()
 

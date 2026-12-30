@@ -29,8 +29,8 @@ import duckdb
 
 from havn.clock import stamp
 from havn.engine.csv_reader import csv_problem, csv_reader
-from havn.engine.secrets import redact
 from havn.engine.database import ensure_meta_table
+from havn.engine.secrets import redact
 from havn.engine.utils import quote_identifier, validate_identifier
 
 logger = logging.getLogger("havn.cdc")
@@ -72,18 +72,13 @@ class CDCSyncResult:
     error: str | None = None
 
 
-def ensure_cdc_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    ensure_meta_table(conn)
-
-
 def get_watermark(
     conn: duckdb.DuckDBPyConnection,
     connector_name: str,
     table_name: str,
 ) -> str | None:
     """Get the current high-watermark value for a table."""
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
     row = conn.execute(
         "SELECT watermark_value FROM _havn.cdc_state "
         "WHERE connector_name = ? AND table_name = ?",
@@ -102,7 +97,7 @@ def update_watermark(
     rows_synced: int = 0,
 ) -> None:
     """Update the CDC state after a successful sync."""
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
     conn.execute(
         "DELETE FROM _havn.cdc_state WHERE connector_name = ? AND table_name = ?",
         [connector_name, table_name],
@@ -124,7 +119,7 @@ def should_sync_file(
     file_path: Path,
 ) -> bool:
     """Check if a file source needs re-syncing based on modification time."""
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
     if not file_path.exists():
         return False
     current_mtime = file_path.stat().st_mtime
@@ -153,7 +148,7 @@ def sync_table_high_watermark(
     and appends them to the target table.
     """
     start = time.perf_counter()
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
 
     table_name = table_config.name
     cdc_column = table_config.cdc_column
@@ -265,7 +260,7 @@ def sync_table_high_watermark(
         finally:
             try:
                 conn.execute(f"DETACH {attach_alias}")
-            except Exception:
+            except duckdb.Error:
                 pass
 
     except Exception as e:
@@ -288,7 +283,7 @@ def sync_table_file(
 ) -> CDCSyncResult:
     """Sync a file source with change tracking based on modification time."""
     start = time.perf_counter()
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
 
     table_name = table_config.name
 
@@ -377,7 +372,7 @@ def get_cdc_status(
     connector_name: str | None = None,
 ) -> list[dict]:
     """Get CDC state for all tracked tables (or a specific connector)."""
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
     try:
         if connector_name:
             rows = conn.execute(
@@ -393,7 +388,7 @@ def get_cdc_status(
                 "file_mtime, last_sync_at, rows_synced "
                 "FROM _havn.cdc_state ORDER BY connector_name, table_name"
             ).fetchall()
-    except Exception:
+    except duckdb.Error:
         return []  # Table doesn't exist yet
 
     return [
@@ -419,7 +414,7 @@ def reset_watermark(
 
     Returns the number of rows deleted.
     """
-    ensure_cdc_table(conn)
+    ensure_meta_table(conn)
     if table_name:
         before = conn.execute(
             "SELECT COUNT(*) FROM _havn.cdc_state "

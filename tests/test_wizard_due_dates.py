@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from havn.engine.wizard import due_dates
+from havn.engine.wizard.numbers import due_dates
 
 DAY = "DATE '2026-10-31'"
 
@@ -37,7 +37,7 @@ def test_the_control_with_the_same_mistake_is_found_by_its_name():
 
 def test_the_ready_questions_follow_it():
     from havn.engine.wizard import library
-    from havn.engine.wizard.plan import sql_body
+    from havn.engine.wizard.plans.plan import sql_body
 
     for pb in library.playbooks().values():
         for f in pb.plan.get("files") or []:

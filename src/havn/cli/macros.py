@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _resolve_project, app, console
+from havn.cli import app, console, resolve_project
 
 
 @app.command()
@@ -30,7 +30,7 @@ def macros(
     """
     from havn.engine.macros import list_macros
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     items = list_macros(project_dir)
 
     if name is not None:

@@ -1,3 +1,4 @@
+import { duration as timeOf } from "./units";
 import { useEffect, useRef } from "react";
 import { checksInWords } from "./PipelineContext";
 
@@ -134,7 +135,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss, onOpenFailu
         )}
         {duration > 0 && (
           <div style={st.stat}>
-            <span style={st.statValue}>{duration < 1000 ? `${duration}ms` : `${(duration / 1000).toFixed(1)}s`}</span>
+            <span style={st.statValue}>{timeOf(duration)}</span>
             <span style={st.statLabel}>duration</span>
           </div>
         )}

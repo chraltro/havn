@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sqlglot import exp as _exp
+
 from havn.engine.sql_analysis import parse_sql_with_error
 from havn.engine.sql_rewrite import mask_placeholders, unmask_placeholders
 
@@ -128,8 +130,6 @@ def _rewrite_refs(
     ``customers.email`` still resolves after ``silver.customers`` becomes
     ``__havn_silver_customers``.
     """
-    from sqlglot import exp as _exp
-
     for table in node.find_all(_exp.Table):
         name = table.name or ""
         db = table.db or ""
@@ -166,8 +166,6 @@ def _build_ctes(
     on the WITH clause, not on the CTE, so the consumer's WITH has to carry
     it or the recursive CTE no longer resolves its own name.
     """
-    from sqlglot import exp as _exp
-
     ctes: list[exp.Expression] = []
     recursive = False
     for eph in ephemerals:
@@ -227,8 +225,6 @@ def inline_ephemeral(
     so a project without any pays nothing and its SQL never goes through a
     sqlglot round trip.
     """
-    from sqlglot import exp as _exp
-
     if not model_map:
         return model.query
     ephemerals = _collect_ephemerals(model, model_map)

@@ -190,7 +190,7 @@ export interface Headline {
   covers?: string | null;
 }
 
-/** What is said to a question or an objection under an answer (engine/wizard/telling.py). */
+/** What is said to a question or an objection under an answer (engine/wizard/texts/replies.py). */
 export interface ReplyTo {
   asked: string;
   /** What the lines are, where they are how it is calculated. */
@@ -206,7 +206,7 @@ export interface OpeningRow {
   text: string;
 }
 
-/** What an answer to who or which opens with (engine/wizard/openings.py). Every text is the server's. */
+/** What an answer to who or which opens with (engine/wizard/numbers/openings.py). Every text is the server's. */
 export interface Opening {
   rows: OpeningRow[];
   /** What the numbers are, where the title does not say it. */
@@ -476,7 +476,7 @@ export interface Source {
   often?: { selected: "daily" | "weekly" | "hourly" | "manual" | null; next: string | null; with: string[]; asleep?: boolean };
 }
 
-/** An answer by e-mail in the morning (engine/wizard/morning.py): `mail` is whether e-mail is set up here at all. */
+/** An answer by e-mail in the morning (engine/wizard/meetings/morning_mail.py): `mail` is whether e-mail is set up here at all. */
 export interface Morning {
   mail: boolean;
   by_itself: boolean;
@@ -488,7 +488,7 @@ export interface Morning {
 /** Yesterday's sales among the slugs of answers, for the e-mail in the morning. */
 export const YESTERDAY = "@yesterday";
 
-/** The mail account e-mail is sent from (engine/wizard/mailing.py). The password is never read back. */
+/** The mail account e-mail is sent from (engine/wizard/meetings/mail_account.py). The password is never read back. */
 export interface MailAccount {
   set_up: boolean;
   kind?: "gmail" | "microsoft" | "other";
@@ -640,7 +640,7 @@ export interface Home {
   review?: (ReportCard & { refresh_failed: boolean })[];
 }
 
-/** Something asked before (engine/wizard/recent.py): `id` when the answer is not saved, `slug` when it is, `deleted` when it can be had back. */
+/** Something asked before (engine/wizard/saved/asked_before.py): `id` when the answer is not saved, `slug` when it is, `deleted` when it can be had back. */
 export interface Asked {
   id?: string;
   slug?: string;
@@ -677,7 +677,7 @@ export interface OneName {
   unit: string | null;
 }
 
-/** The stretch of time an answer's numbers are of, and those it can be shown for (engine/wizard/within.py). */
+/** The stretch of time an answer's numbers are of, and those it can be shown for (engine/wizard/numbers/shown_period.py). */
 export interface Over {
   id: string;
   label: string;
@@ -1052,7 +1052,7 @@ export interface ShareCopy {
   /** Whether the reader may make the link, or has to ask one of the `administrators`. */
   may: boolean;
   administrators: string;
-  copy: import("./parts/SharedBody").Shared;
+  copy: import("./shared").Shared;
   /** Names that stand as stars in the copy. */
   hidden: string[];
   /** Texts people wrote that hold one of them. */

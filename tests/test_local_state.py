@@ -47,14 +47,14 @@ def serve():
 
     def _serve(project):
         deps.reset_shared_conn()
-        deps._clear_config_cache()
+        deps.clear_config_cache()
         server_app.PROJECT_DIR, server_app.AUTH_ENABLED = project, False
         with TestClient(server_app.app) as client:
             assert client.get("/api/health").status_code == 200
 
     yield _serve
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old
 
 

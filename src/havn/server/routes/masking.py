@@ -7,7 +7,16 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, _get_project_dir, _require_permission
+from havn.engine import people
+from havn.engine.ai.gate import PEOPLE, seen_by_people
+from havn.engine.governance.catalog import get_snapshot, mask_reach
+from havn.engine.masking import SIMPLE_VIEW, list_masking_methods, missing_target
+from havn.engine.masking import create_policy as _create
+from havn.engine.masking import delete_policy as _delete
+from havn.engine.masking import get_policy as _get
+from havn.engine.masking import list_policies as _list
+from havn.engine.masking import update_policy as _update
+from havn.server.deps import DbConn, get_project_dir, require_permission
 
 logger = logging.getLogger("havn.server")
 
@@ -74,8 +83,7 @@ def _shown_to(policy: dict) -> str:
 @router.get("/api/masking/methods")
 def list_methods(request: Request) -> list[dict]:
     """Return available masking methods with descriptions and config schemas."""
-    _require_permission(request, "read")
-    from havn.engine.masking import list_masking_methods
+    require_permission(request, "read")
 
     return list_masking_methods()
 
@@ -86,11 +94,7 @@ def list_policies(request: Request, conn: DbConn) -> list[dict]:
 
     ``people_see`` is on the ones made in the simple view: whether people read the column on the pages there.
     """
-    _require_permission(request, "write")
-    from havn.engine.ai.gate import seen_by_people
-    from havn.engine.governance.catalog import get_snapshot, mask_reach
-    from havn.engine.masking import SIMPLE_VIEW
-    from havn.engine.masking import list_policies as _list
+    require_permission(request, "write")
 
     policies = _list(conn)
     if not policies:
@@ -98,7 +102,7 @@ def list_policies(request: Request, conn: DbConn) -> list[dict]:
     shown = seen_by_people(conn, [p for p in policies if p["origin"] == SIMPLE_VIEW])
     policies = [{**p, "people_see": p["id"] in shown} if p["origin"] == SIMPLE_VIEW else p for p in policies]
     try:
-        snapshot = get_snapshot(conn, _get_project_dir())
+        snapshot = get_snapshot(conn, get_project_dir())
     except Exception:
         logger.warning("Where the masking policies reach could not be worked out", exc_info=True)
         return policies
@@ -115,12 +119,9 @@ def create_policy(request: Request, req: PolicyCreate, conn: DbConn) -> dict:
     provided AND auth is disabled, default to ``[]`` so the policy actually
     masks for the caller.
     """
-    user = _require_permission(request, MANAGE_MASKING_PERMISSION)
-    from havn.engine.masking import create_policy as _create, missing_target
-    from havn.server import app as _server_app
-
+    user = require_permission(request, MANAGE_MASKING_PERMISSION)
     exempted = req.exempted_roles
-    if exempted is None and not getattr(_server_app, "AUTH_ENABLED", False):
+    if exempted is None and not people.signs_in():
         exempted = []
 
     try:
@@ -158,8 +159,7 @@ def create_policy(request: Request, req: PolicyCreate, conn: DbConn) -> dict:
 @router.get("/api/masking/policies/{policy_id}")
 def get_policy(request: Request, policy_id: str, conn: DbConn) -> dict:
     """Get a single masking policy by ID."""
-    _require_permission(request, "write")
-    from havn.engine.masking import get_policy as _get
+    require_permission(request, "write")
 
     policy = _get(conn, policy_id)
     if not policy:
@@ -170,16 +170,12 @@ def get_policy(request: Request, policy_id: str, conn: DbConn) -> dict:
 @router.put("/api/masking/policies/{policy_id}")
 def update_policy(request: Request, policy_id: str, req: PolicyUpdate, conn: DbConn) -> dict:
     """Update a masking policy."""
-    user = _require_permission(request, MANAGE_MASKING_PERMISSION)
-    from havn.engine.masking import get_policy as _get
-    from havn.engine.masking import update_policy as _update
+    user = require_permission(request, MANAGE_MASKING_PERMISSION)
 
     updates = req.model_dump(exclude_none=True)
     if not updates:
         raise HTTPException(400, "No fields to update")
     before = _get(conn, policy_id)
-    from havn.engine.ai.gate import PEOPLE
-    from havn.engine.masking import SIMPLE_VIEW
 
     people = updates.pop("people_see", None)
     if before and before["origin"] == SIMPLE_VIEW:
@@ -219,9 +215,7 @@ def update_policy(request: Request, policy_id: str, req: PolicyUpdate, conn: DbC
 @router.delete("/api/masking/policies/{policy_id}")
 def delete_policy(request: Request, policy_id: str, conn: DbConn) -> dict:
     """Delete a masking policy."""
-    user = _require_permission(request, MANAGE_MASKING_PERMISSION)
-    from havn.engine.masking import delete_policy as _delete
-    from havn.engine.masking import get_policy as _get
+    user = require_permission(request, MANAGE_MASKING_PERMISSION)
 
     before = _get(conn, policy_id)
     if not _delete(conn, policy_id):

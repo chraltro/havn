@@ -18,7 +18,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
 from havn.engine.resource_manager import get_resource_manager
-from havn.server.deps import _get_backend, _require_permission
+from havn.engine.write_queue import cursor_for
+from havn.server.deps import get_backend, get_shared_conn, require_permission
 
 router = APIRouter()
 
@@ -30,31 +31,31 @@ async def export_as_duckdb(request: Request) -> StreamingResponse:
     # "execute" so read-only viewers — who are meant to see only masked values —
     # can't exfiltrate unmasked PII by downloading the file. Editors and admins,
     # who can already run arbitrary transforms, keep the data-portability path.
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     # The dump is raw: no masking, no row policies. A user they apply to is
     # refused (they can still query, which is governed).
     # Admins manage the policies and can lift any of them, so they are not
     # checked (which would also open the warehouse just to stream it).
-    from havn.server.deps import _get_read_pool, _is_governed, _require_db
+    from havn.server.deps import applies_rules_to, get_read_pool, require_db
 
     if user.get("role") != "admin":
-        _require_db(_get_backend())
-        with _get_read_pool().connection() as cur:
-            governed = _is_governed(user, cur)
+        require_db(get_backend())
+        with get_read_pool().connection() as cur:
+            governed = applies_rules_to(user, cur)
         if governed:
             raise HTTPException(
                 403,
                 "Masking or row policies apply to you, so the raw warehouse cannot be "
                 "exported for you. Query the data instead, or ask an admin.",
             )
-    backend = _get_backend()
+    backend = get_backend()
     manager = get_resource_manager()
 
     if backend.name == "duckdb":
         # Fast path: just stream the existing .duckdb file.
-        from havn.server.deps import _get_db_path
+        from havn.server.deps import get_db_path
 
-        path = _get_db_path()
+        path = get_db_path()
         if not path.exists():
             raise HTTPException(404, "warehouse not initialized")
         return FileResponse(
@@ -68,9 +69,7 @@ async def export_as_duckdb(request: Request) -> StreamingResponse:
     out_path = tmp_dir / "warehouse.duckdb"
 
     with manager.acquire_sync("system", "export:duckdb"):
-        from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_shared_conn
-        src = cursor_for(_get_shared_conn())
+        src = cursor_for(get_shared_conn())
         try:
             src.execute(f"ATTACH '{out_path.as_posix()}' AS plain (TYPE DUCKDB)")
             src.execute("COPY FROM DATABASE warehouse TO plain")

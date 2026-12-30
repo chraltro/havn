@@ -12,6 +12,7 @@ from pathlib import Path
 
 from havn.engine.agents import confine
 from havn.engine.governance.viewer import AGENT_ENV, AGENT_TOKEN_ENV, AGENT_URL_ENV
+from havn.engine.secrets import OPERATOR_ONLY, list_secrets
 
 logger = logging.getLogger("havn.agents")
 
@@ -61,8 +62,6 @@ def can_confine() -> bool:
 
 def agent_env(project_dir: Path, *, url: str = "", token: str = "", temp_dir: Path | None = None) -> dict[str, str]:
     """The server's environment without the project's secrets, and with the way to read through the server."""
-    from havn.engine.secrets import OPERATOR_ONLY, list_secrets
-
     env = dict(os.environ)
     try:
         names = {s["key"] for s in list_secrets(Path(project_dir))}

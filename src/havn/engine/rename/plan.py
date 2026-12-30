@@ -11,21 +11,20 @@ from havn.engine.sql_analysis import parse_sql, strip_config_comments
 from havn.textio import read_project_text
 
 from .scan import (
-    _IDENTIFIER,
-    _has_star,
-    _output_selects,
-    _unquote,
+    IDENTIFIER,
+    has_star,
     is_package_path,
+    output_selects,
+    unquote,
 )
 from .sites import (
+    PACKAGE_MESSAGE,
     Blocker,
     FileEdit,
-    PACKAGE_MESSAGE,
     ReferenceReport,
     RenameError,
     RenameSite,
 )
-
 
 # ---------------------------------------------------------------------------
 # Planning
@@ -84,9 +83,9 @@ def plan_rename(
             (s.model for s in site_list if s.kind == "definition"), ""
         )
 
-    old = _unquote(old).lower()
-    new_clean = _unquote(new)
-    if not _IDENTIFIER.match(new_clean):
+    old = unquote(old).lower()
+    new_clean = unquote(new)
+    if not IDENTIFIER.match(new_clean):
         raise RenameError(
             f"{new!r} is not a valid column name: letters, digits and "
             "underscores only, not starting with a digit"
@@ -252,13 +251,13 @@ def write_files_atomically(
             if not mode & stat.S_IWUSR:
                 raise RenameError(f"{path}: file is read-only")
             full.parent.mkdir(parents=True, exist_ok=True)
-            _atomic_write(full, contents[path])
+            atomic_write(full, contents[path])
             written.append(path)
     except Exception as e:
         for path in written:
             try:
                 if path in previous:
-                    _atomic_write(root / path, previous[path])
+                    atomic_write(root / path, previous[path])
                 else:  # pragma: no cover - a file that did not exist before
                     (root / path).unlink(missing_ok=True)
             except OSError:  # pragma: no cover - restoring is best effort
@@ -268,7 +267,7 @@ def write_files_atomically(
         raise RenameError(f"Write failed, all files restored: {e}") from e
 
 
-def _atomic_write(path: Path, content: str) -> None:
+def atomic_write(path: Path, content: str) -> None:
     """Write ``content`` to ``path`` through a temporary neighbour.
 
     ``content`` has LF line endings (files are read in text mode). The
@@ -316,12 +315,12 @@ def schemas_from_models(models: list[Any]) -> dict[str, list[tuple[str, str]]]:
         if parsed is None:
             continue
         names: list[tuple[str, str]] = []
-        for select in _output_selects(parsed):
-            if _has_star(select):
+        for select in output_selects(parsed):
+            if has_star(select):
                 names = []
                 break
             for projection in select.expressions:
-                name = _unquote(projection.alias_or_name or "")
+                name = unquote(projection.alias_or_name or "")
                 if name and name != "*":
                     names.append((name.lower(), ""))
         if names:

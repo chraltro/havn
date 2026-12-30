@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 
 from havn.cli import app, console
-from havn.cli.governance import _open
+from havn.cli.governance import open_governed
 from havn.cli.through_server import through_server
 
 access_app = typer.Typer(name="access", help="Keep masks and row rules in a file, for Git and review.", no_args_is_help=True)
@@ -29,7 +29,7 @@ def access_export(file: _File = None, env: _Env = None, project_dir: _Project = 
     """
     from havn.engine import access_file
 
-    conn, project_dir, _config = _open(project_dir, env)
+    conn, project_dir, _config = open_governed(project_dir, env)
     try:
         text = access_file.text_of(conn)
         both = access_file.held(conn)
@@ -59,7 +59,7 @@ def access_apply(
     from havn.engine.audit import log_from_command_line
     from havn.engine.masking import missing_target
 
-    conn, project_dir, _config = _open(project_dir, env)
+    conn, project_dir, _config = open_governed(project_dir, env)
     try:
         path = file or access_file.default_path(project_dir)
         try:

@@ -8,7 +8,8 @@ import duckdb
 import pytest
 
 from havn.engine.dashboards import store
-from havn.engine.wizard import dashboard_change, prompts
+from havn.engine.wizard import prompts
+from havn.engine.wizard.dashboards import dashboard_change
 from tests.test_wizard_new_dashboard import (
     Planner,
     asked,

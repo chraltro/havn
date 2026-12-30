@@ -10,8 +10,11 @@ import pytest
 from havn.engine import meeting_store as store
 from havn.engine.ai import gate
 from havn.engine.semantic import load_metrics
-from havn.engine.wizard import llm, meeting, meeting_text, periods, text_check
-from havn.engine.wizard.meeting_text import SUMMARY
+from havn.engine.wizard import llm
+from havn.engine.wizard.meetings import meeting, meeting_text
+from havn.engine.wizard.meetings.meeting_text import SUMMARY
+from havn.engine.wizard.numbers import periods
+from havn.engine.wizard.texts import text_check
 from tests.test_wizard_explain import Model, refuses
 from tests.test_wizard_meeting import (  # noqa: F401 - fixtures
     ADMIN,
@@ -330,12 +333,13 @@ def test_the_writer_of_the_summary_knows_which_parts_it_was_not_given(sales):
 
 
 def test_what_is_owed_is_read_for_the_text_as_it_stood_on_the_day_of_the_report(sales, monkeypatch):
-    from havn.engine.wizard import answers, as_it_stood
+    from havn.engine.wizard.numbers import past_balances
+    from havn.engine.wizard.saved import answers
 
     project, conn = sales
     metrics, read = load_metrics(project)[0], []
     part = on_page_part(sales, "owed")
-    monkeypatch.setattr(meeting_text.explain, "facts", lambda *a, **k: read.append((as_it_stood.day_now(), k["today"])))
+    monkeypatch.setattr(meeting_text.facts, "facts", lambda *a, **k: read.append((past_balances.day_now(), k["today"])))
     for of in (part, {**part, "as_of": "2026-10-31", "period_end": True}):
         meeting_text._figures(conn, answers.load_answer(project, "owed"), of, metrics, USER, periods.parse_period("month:2026-10"),
                               project_dir=project, locale="nb", names=gate.StandIns())

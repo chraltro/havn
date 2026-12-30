@@ -18,10 +18,21 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from havn.engine.rename import RenameError, apply_rename, find_column_references, plan_rename, schemas_from_models
+from havn.engine.transform.columns import load_model_columns
 from havn.server.deps import (
-    _discover_models_cached,
-    _get_project_dir,
-    _require_permission,
+    discover_models_cached,
+    get_project_dir,
+    get_read_pool,
+    require_permission,
+)
+from havn.server.routes.files import (
+    BatchFileWrite,
+    audit_file_action,
+    check_files_open,
+    check_write_conflicts,
+    hash_of_file,
+    keeping_versions,
 )
 
 logger = logging.getLogger("havn.server")
@@ -50,7 +61,7 @@ class RenameApplyRequest(RenamePlanRequest):
 
 
 def _models():
-    return _discover_models_cached(_get_project_dir() / "transform")
+    return discover_models_cached(get_project_dir() / "transform")
 
 
 def _schemas(models) -> dict[str, list[tuple[str, str]]]:
@@ -60,13 +71,9 @@ def _schemas(models) -> dict[str, list[tuple[str, str]]]:
     rename walk only needs names, so the columns recorded at the last build
     are used, and the models' own projections fill the gaps.
     """
-    from havn.engine.rename import schemas_from_models
-    from havn.engine.transform.columns import load_model_columns
-    from havn.server.deps import _get_read_pool
-
     found = schemas_from_models(models)
     try:
-        with _get_read_pool().connection() as conn:
+        with get_read_pool().connection() as conn:
             for model in models:
                 persisted = load_model_columns(conn, model.full_name)
                 if persisted:
@@ -105,8 +112,6 @@ def _blocker_payload(blocker) -> dict:
 
 
 def _report(model: str, column: str):
-    from havn.engine.rename import RenameError, find_column_references
-
     models = _models()
     schemas = _schemas(models)
     try:
@@ -115,7 +120,7 @@ def _report(model: str, column: str):
             model,
             column,
             schemas=schemas,
-            project_dir=_get_project_dir(),
+            project_dir=get_project_dir(),
         )
     except RenameError as e:
         raise HTTPException(404, str(e))
@@ -132,7 +137,7 @@ def rename_references(
     column: str = Query(..., max_length=500),
 ) -> dict:
     """Every place a model's column is written, plus what could not be seen."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     report, _schema_map = _report(model, column)
     return {
         "model": report.target,
@@ -151,9 +156,7 @@ def rename_plan(request: Request, req: RenamePlanRequest) -> dict:
     the hash of its content *as it is now*, which ``/apply`` takes back as the
     conflict check.
     """
-    _require_permission(request, "read")
-    from havn.engine.rename import RenameError, apply_rename, plan_rename
-    from havn.server.routes.files import _file_hash
+    require_permission(request, "read")
 
     report, schemas = _report(req.model, req.column)
     payload = {
@@ -173,7 +176,7 @@ def rename_plan(request: Request, req: RenamePlanRequest) -> dict:
         payload["error"] = str(e)
         return payload
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     try:
         contents = apply_rename(project_dir, edits, dry_run=True)
     except RenameError as e:
@@ -199,7 +202,7 @@ def rename_plan(request: Request, req: RenamePlanRequest) -> dict:
             "content": content,
             # The hash of what is on disk now, so /apply can tell whether the
             # file moved under the plan.
-            "file_hash": _file_hash((project_dir / path).read_text(encoding="utf-8")),
+            "file_hash": hash_of_file((project_dir / path).read_text(encoding="utf-8")),
         }
         for path, content in sorted(contents.items())
     ]
@@ -209,9 +212,7 @@ def rename_plan(request: Request, req: RenamePlanRequest) -> dict:
 @router.post("/api/rename/apply")
 def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
     """Apply a rename to every file it touches, or to none of them."""
-    user = _require_permission(request, "write")
-    from havn.engine.rename import RenameError, apply_rename, plan_rename
-    from havn.server.routes.files import BatchFileWrite, check_files_open, check_write_conflicts
+    user = require_permission(request, "write")
 
     report, schemas = _report(req.model, req.column)
     try:
@@ -223,7 +224,7 @@ def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
     if not edits:
         raise HTTPException(400, f"Nothing references {req.model}.{req.column}")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     try:
         contents = apply_rename(project_dir, edits, dry_run=True)
     except RenameError as e:
@@ -249,8 +250,6 @@ def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
             },
         )
 
-    from havn.server.routes.files import _audit_file_action, _file_hash, keeping_versions
-
     try:
         with keeping_versions(user, [project_dir / path for path in contents]):
             apply_rename(project_dir, edits)
@@ -258,7 +257,7 @@ def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
         raise HTTPException(409, str(e))
 
     for path in sorted(contents):
-        _audit_file_action(
+        audit_file_action(
             request,
             user,
             "file_edit",
@@ -272,7 +271,7 @@ def rename_apply(request: Request, req: RenameApplyRequest) -> dict:
         "new_name": req.new_name,
         "blocked": [_blocker_payload(b) for b in report.blocked],
         "files": [
-            {"path": path, "file_hash": _file_hash(body)}
+            {"path": path, "file_hash": hash_of_file(body)}
             for path, body in sorted(contents.items())
         ],
     }

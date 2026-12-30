@@ -9,7 +9,8 @@ from decimal import Decimal
 import duckdb
 
 from havn.engine.ai.spec import QuerySpec
-from havn.engine.wizard import report_file, whole
+from havn.engine.wizard.meetings import report_file
+from havn.engine.wizard.numbers import share_of_table
 from havn.files import SumAbove, write_xlsx
 
 ADMIN = {"username": "local", "role": "admin"}
@@ -25,7 +26,7 @@ def _metrics():
 def _shares(conn, got=None, **spec):
     asked = QuerySpec.from_dict({"metrics": ["sales", "margin"], "dimensions": ["kind"], **spec})
     rows = {"columns": ["kind", "sales", "margin"], "rows": [["a", 100, 10.0], ["b", 300, 50.0]], "truncated": False, **(got or {})}
-    return whole.shares(conn, {"slug": "a", "spec": asked.to_dict()}, _metrics(), ADMIN, asked, rows)
+    return share_of_table.shares(conn, {"slug": "a", "spec": asked.to_dict()}, _metrics(), ADMIN, asked, rows)
 
 
 def test_the_share_of_all_rows_is_worked_out_and_not_added_up():
@@ -55,6 +56,6 @@ def test_a_question_that_asks_for_subtotals_gets_them():
     got = {"columns": ["account", "kind", "cost"], "column_types": ["VARCHAR", "VARCHAR", "DOUBLE"],
            "rows": [["1", "a", 1], ["2", "a", 2], ["3", "b", 3], ["4", "b", 4]]}
     for goal in ("Kostnader gruppert med delsum", "costs with subtotals per group", "med mellomsummer"):
-        assert whole.subtotals({"goal": goal}, got) == "kind", goal
-    assert whole.subtotals({"goal": "Kostnader per konto"}, got) is None
-    assert whole.subtotals({"goal": "med delsum"}, {**got, "rows": got["rows"][:2]}) is None, "one group is no group"
+        assert share_of_table.subtotals({"goal": goal}, got) == "kind", goal
+    assert share_of_table.subtotals({"goal": "Kostnader per konto"}, got) is None
+    assert share_of_table.subtotals({"goal": "med delsum"}, {**got, "rows": got["rows"][:2]}) is None, "one group is no group"

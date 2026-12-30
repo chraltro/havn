@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen } from "@testing-library/react";
 import ChecksList from "../parts/ChecksList";
 import ChecksSummary, { together } from "../parts/ChecksSummary";
@@ -8,6 +8,9 @@ import Method, { Assumed } from "../parts/Method";
 import { EngineerContext } from "../context";
 import { show } from "./helpers";
 
+// As one person has it: what is for several is tried where it is.
+vi.mock("../brought", () => ({ brought: () => ({}) }));
+
 afterEach(cleanup);
 
 const openTables = () => userEvent.click(screen.getByRole("button", { name: /Excel, Power BI|^Leser fra$/ }));
@@ -15,12 +18,11 @@ const openTables = () => userEvent.click(screen.getByRole("button", { name: /Exc
 const outside = { table: "gold.overdue_by_customer", file: "transform/gold/overdue by customer.sql" };
 
 describe("where an answer is found outside the simple view", () => {
-  it("names the table and how to connect, for everyone", async () => {
+  it("names the table, for everyone", async () => {
     show(<Method of={{ outside: { ...outside, file: null } }} />, "en");
     expect(screen.queryByText(/gold\./)).toBeNull();
     await openTables();
     expect(screen.getByText("The numbers are in the table gold.overdue_by_customer.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "How to connect" })).toHaveAttribute("href", "/simple/connect");
     expect(screen.queryByText("Open the model in the engineer view")).toBeNull();
   });
 

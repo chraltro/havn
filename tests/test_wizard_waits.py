@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from havn.engine.wizard import waits
-from havn.engine.wizard.answers import put_right
+from havn.engine.wizard.saved.answers import put_right
 
 
 def test_the_time_in_the_middle_of_the_latest_ones(tmp_path):

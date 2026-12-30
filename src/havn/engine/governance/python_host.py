@@ -25,15 +25,17 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from multiprocessing.connection import Listener
 from pathlib import Path
 from typing import Callable
 
 import duckdb
 
+from havn.engine.exports import company_name
 from havn.engine.script_waits import end_programs
 
 from .rewrite import GovernanceError
-from .statements import GovernedSession
+from .statements import GovernedCursor, GovernedSession
 from .viewer import Viewer
 
 logger = logging.getLogger("havn.governance")
@@ -180,8 +182,6 @@ class GovernedProcess:
     # -- lifecycle -------------------------------------------------------
 
     def start(self) -> dict:
-        from multiprocessing.connection import Listener
-
         authkey = secrets.token_bytes(32)
         listener = Listener(("127.0.0.1", 0), authkey=authkey)
         host, port = listener.address
@@ -510,8 +510,6 @@ class ScriptOutcome:
 
 
 def _company(project_dir: Path | None) -> str:
-    from havn.engine.exports import company_name
-
     return company_name(project_dir)
 
 
@@ -705,8 +703,6 @@ def _server_cell(kind: str, source: str, session: GovernedSession, project_dir: 
     """A SQL or ingest cell, run governed on the server (no child needed)."""
     from havn.engine.notebook.ingest_cell import execute_ingest_cell
     from havn.engine.notebook.sql_cell import execute_sql_cell
-
-    from .statements import GovernedCursor
 
     cursor = GovernedCursor(session)
     start = time.perf_counter()

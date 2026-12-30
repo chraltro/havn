@@ -1,3 +1,5 @@
+import { timeAgo } from "./timeAgo";
+import { duration } from "./units";
 import { many } from "./plural";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { RUN_KEYS, SAVE_KEYS } from "./platform";
@@ -85,22 +87,6 @@ export function insertColDoc(text, name) {
   const at = directiveBlockEnd(lines);
   lines.splice(at, 0, `@col ${name}: `);
   return { text: lines.join("\n"), line: at + 1 };
-}
-
-export function timeAgo(dateStr) {
-  if (!dateStr) return "";
-  const d = new Date(dateStr.includes("T") || dateStr.endsWith("Z") ? dateStr : dateStr.replace(" ", "T"));
-  const s = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (Number.isNaN(s)) return dateStr;
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
-
-function fmtMs(ms) {
-  if (ms == null) return "";
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
 /** The status sentence for the action bar: { tone, text }. */
@@ -632,7 +618,7 @@ function RunsTab({ runs, view }) {
             <div style={{ minWidth: 0, flex: 1 }}>
               <div>{r.status}<span style={s.dim}> · {timeAgo(r.started_at)}</span></div>
               <div style={s.dim}>
-                {[fmtMs(r.duration_ms), view ? "view" : r.rows_affected != null && !skipped ? many(r.rows_affected, "row") : null].filter(Boolean).join(" · ")}
+                {[duration(r.duration_ms, ""), view ? "view" : r.rows_affected != null && !skipped ? many(r.rows_affected, "row") : null].filter(Boolean).join(" · ")}
               </div>
               {r.error && <div style={{ ...s.error, padding: "4px 0 0" }}>{r.error}</div>}
             </div>

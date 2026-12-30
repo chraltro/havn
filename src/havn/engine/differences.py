@@ -23,6 +23,8 @@ import re
 from functools import lru_cache
 from typing import Any, Callable, Sequence
 
+from havn.engine.wizard.numbers.figures import say_period
+
 _SAYS = re.compile(r"(?<![a-zæøå])(?:varian[cs]e|differen[cs]e|differans|diff(?![a-zæøå])|deviation|change|gap|delta|avvik|endring|forskjell)", re.IGNORECASE)
 _ALL = re.compile(r"(?<![a-zæøå])(?:total|sum|i alt)", re.IGNORECASE)
 _SHARE = re.compile(r"%|(^|[_ ])(prosent|percent|pct)([_ ]|$)", re.IGNORECASE)
@@ -225,13 +227,13 @@ def of_table(columns: Sequence[str], labels: Sequence[str | None], rows: Sequenc
 
 def of_payload(table: dict) -> tuple[list[float | None], list[dict]]:
     """``(totals, gaps)`` of a table as the simple view gets it: a sum where the rows add up, and the share of all of them."""
-    from havn.engine.report_render import _is_code
+    from havn.engine.report_render import is_code
 
     columns, rows = table["columns"], table["rows"]
     numbers: list[list[float | None] | None] = []
     for i, c in enumerate(columns):
         held = [number(row[i]) for row in rows] if _NUMERIC.match(str(c.get("type") or "")) and not c.get("hidden") else None
-        numbers.append(None if held is None or _is_code(c["name"], [v for v in held if v is not None]) else held)
+        numbers.append(None if held is None or is_code(c["name"], [v for v in held if v is not None]) else held)
     totals = [_sum(v for v in n or [] if v is not None) if c.get("adds") else number(c.get("total")) for c, n in zip(columns, numbers)]
     return of_table([c["name"] for c in columns], [c.get("label") for c in columns], rows, numbers, totals,
                     ["sum" if c.get("adds") else "again" for c in columns], {c["name"] for c in columns if c.get("hidden")})[:2]
@@ -243,7 +245,7 @@ _TEXT = {
 }
 
 
-def _low(name: str) -> str:
+def low(name: str) -> str:
     return name[:1].lower() + name[1:] if name[1:2].islower() else name
 
 
@@ -265,15 +267,13 @@ def text(gaps: list[dict], locale: str, label: Callable[[str], str], cell: Calla
         count = g["count"]
         rows = named([n for n in names if n], count, locale)
         one, many, counted, out = _TEXT["nb" if nb else "en"]
-        line = ((many if count > 1 else one) + (counted if g["counted"] else out)).format(rows=rows, has=_low(label(g["has"])), lacks=_low(label(g["lacks"])), of=_low(label(g["of"])))
+        line = ((many if count > 1 else one) + (counted if g["counted"] else out)).format(rows=rows, has=low(label(g["has"])), lacks=low(label(g["lacks"])), of=low(label(g["of"])))
         said.append(line[:1].upper() + line[1:])
     return " ".join(said)
 
 
 def said_of(table: dict, gaps: list[dict], locale: str) -> str:
     """:func:`text` for a table as the simple view gets it."""
-    from havn.engine.wizard.figures import say_period
-
     of = {c["name"]: c for c in table["columns"]}
 
     def cell(name: str, value: Any) -> str:
@@ -346,7 +346,7 @@ def source(measure: str, apart: tuple[str | None, str, str], table: str, where: 
     """
     from sqlglot import exp
 
-    from havn.engine.wizard.parts import columns_in, expression
+    from havn.engine.wizard.plans.parts import columns_in, expression
 
     own, x, y = apart
     tree = expression(measure)

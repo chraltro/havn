@@ -14,6 +14,7 @@ that has passed through ``scrub_text``.
 
 from __future__ import annotations
 
+import importlib
 import logging
 import secrets
 import threading
@@ -21,8 +22,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable
 
+from havn.engine.ai.gate import scrub_text
 from havn.engine.governance.viewer import on_page
+from havn.engine.people import has_permission
 from havn.engine.wizard import jobs, sessions, waits
+from havn.engine.wizard.access import is_simple_only
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.runtime import GateBusyError, Runtime
 from havn.engine.wizard.sessions import Session
@@ -153,7 +157,7 @@ FLOWS: dict[str, Flow] = {}
 def register_flow(flow: Flow) -> Flow:
     """Add ``flow`` with the shared ``problem`` and ``cancelled`` states."""
     flow.states.setdefault("problem", State("problem", _problem_step, _problem_handle, terminal=False))
-    flow.states.setdefault("cancelled", State("cancelled", _cancelled_step, terminal=True))
+    flow.states.setdefault("cancelled", State("cancelled", cancelled_step, terminal=True))
     FLOWS[flow.kind] = flow
     return flow
 
@@ -173,7 +177,6 @@ def _load_builtin_flows() -> None:
     global _builtin_loaded
     if _builtin_loaded:
         return
-    import importlib
 
     # Requests that come at the same moment wait for the first one's import: until
     # it is done, a flow that is not read yet looks like one that does not exist.
@@ -196,8 +199,6 @@ def _load_builtin_flows() -> None:
 
 
 def _problem_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard.access import is_simple_only
-
     p = ctx.data.get("_problem") or {}
     locked = is_simple_only(ctx.user)
     final = bool(p.get("final") and p.get("back"))
@@ -227,7 +228,7 @@ def _problem_handle(ctx: Ctx, answer: Answer) -> Go:
     return Go(target)
 
 
-def _cancelled_step(ctx: Ctx) -> dict:
+def cancelled_step(ctx: Ctx) -> dict:
     return make_step(
         "cancelled", "message", ctx.t("cancelled.title"),
         props={"tone": "info", "text": ctx.t("cancelled.text")},
@@ -240,9 +241,7 @@ def _cancelled_step(ctx: Ctx) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _check_permissions(flow: Flow, user: dict, locale: str) -> None:
-    from havn.engine.auth import has_permission
-
+def check_permissions(flow: Flow, user: dict, locale: str) -> None:
     if not all(has_permission(user.get("role", ""), p) for p in flow.permissions):
         raise Forbidden(t(flow.forbidden_key, locale))
 
@@ -322,7 +321,6 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
             problem = ctx.t("problem.gate_timeout")
         except Exception as e:
             logger.exception("Wizard job %s/%s failed", session_id, job["state"])
-            from havn.engine.ai.gate import scrub_text
 
             problem = scrub_text(f"{type(e).__name__}: {e}", flow.identifiers(ctx)) or ctx.t("problem.unexpected")
         with sessions.lock_for(session_id):
@@ -399,8 +397,6 @@ def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | No
 
 def _enter_safely(ctx: Ctx, state_name: str, came_from: str, *, error: str | None = None) -> None:
     """``enter``; a step that cannot be built becomes ``problem``, never a pending session or a server error."""
-    from havn.engine.ai.gate import scrub_text
-
     try:
         enter(ctx, state_name, error=error)
     except Exception as e:  # noqa: BLE001 - logged, and shown scrubbed
@@ -463,7 +459,7 @@ def mark_interrupted(rt: Runtime) -> None:
 def create(rt: Runtime, kind: str, user: dict, locale: str, *, source: str | None = None) -> Session:
     """Start a session. ``source`` is the connection, dashboard or answer it is about, for a flow that has ``begin``."""
     flow = flow_for(kind)
-    _check_permissions(flow, user, locale)
+    check_permissions(flow, user, locale)
     mark_interrupted(rt)
     sessions.prune(rt.project_dir)
     for old in sessions.left_behind(rt.project_dir):
@@ -511,7 +507,7 @@ def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
         s = sessions.load(rt.project_dir, session_id)
         _check_owner(s, user)
         flow = flow_for(s.kind)
-        _check_permissions(flow, user, s.locale)
+        check_permissions(flow, user, s.locale)
         if flow.allowed is not None and not flow.allowed(Ctx(rt, s, user), None):
             raise Forbidden(t(flow.forbidden_key, s.locale))
         if body.get("step_id") != s.step.get("id"):

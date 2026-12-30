@@ -52,15 +52,16 @@ from __future__ import annotations
 import logging
 import re
 import time
-from datetime import datetime
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
 
 from havn.engine.other_dialects import with_hint
-from havn.engine.utils import quote_identifier
+from havn.engine.utils import quote_identifier, validate_identifier
 
+from .columns import load_model_columns
 from .models import SQLModel
 
 logger = logging.getLogger("havn.transform.bind")
@@ -383,7 +384,7 @@ def _fetch_base_columns(
     )
     try:
         rows = source.execute(sql, list(names)).fetchall()
-    except Exception as e:  # pragma: no cover - catalog always readable
+    except duckdb.Error as e:  # pragma: no cover - catalog always readable
         logger.debug("Could not read base table columns for the bind pass: %s", e)
         return {}
     out: dict[str, list[tuple[str, str]]] = {}
@@ -415,7 +416,7 @@ def _load_extensions(
             continue
         try:
             shadow.execute(f"LOAD {name}")
-        except Exception:
+        except duckdb.Error:
             logger.debug("Bind pass could not load extension %s", name)
 
 
@@ -552,8 +553,6 @@ def _python_model_columns(
     found = _fetch_base_columns(source, names)
     missing = [n for n in names if n not in found]
     if missing:
-        from .columns import load_model_columns
-
         for name in missing:
             try:
                 recorded = load_model_columns(source, name)
@@ -711,7 +710,7 @@ def bind_models(
     try:
         try:
             shadow.execute("SET threads = 1")
-        except Exception:  # pragma: no cover - defensive
+        except duckdb.Error:  # pragma: no cover - defensive
             logger.debug("Bind pass could not pin the shadow to one thread")
 
         # Everything that needs the outside world happens here, before the
@@ -910,7 +909,6 @@ def model_from_buffer(
         parse_sql,
         strip_config_comments,
     )
-    from havn.engine.utils import validate_identifier
 
     config = parse_config(content)
     query = strip_config_comments(content)

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from havn.engine.git import _run_git, project_prefix
+from havn.engine.git import project_prefix, run_git
 
 logger = logging.getLogger("havn.scheduler")
 
@@ -96,7 +96,8 @@ def home_of(project_dir: Path) -> Path:
 
 def uncommitted(project_dir: Path) -> int | None:
     """How many files with code are changed or new since the last commit, or None outside git."""
-    found = _run_git(project_dir, "status", "--porcelain", "--untracked-files=all", "--", *_CODE, "project.yml", here=True)
+    found = run_git(project_dir, "status", "--porcelain", "--untracked-files=all", "--", *_CODE, "project.yml",
+                    here=True)
     return len(found.stdout.splitlines()) if found.returncode == 0 else None
 
 
@@ -134,7 +135,7 @@ def _checkout(home: Path, branch: str, commit: str) -> Path:
         if not (ready.exists() and path.is_dir()):
             _remove(home, root)
             top.mkdir(parents=True, exist_ok=True)
-            made = _run_git(home, "worktree", "add", "--detach", "--force", str(root), commit, timeout=60)
+            made = run_git(home, "worktree", "add", "--detach", "--force", str(root), commit, timeout=60)
             if made.returncode != 0:
                 raise NoMainCode(f"{branch} could not be checked out beside the project: "
                                  f"{made.stderr.strip() or made.stdout.strip()}")
@@ -154,14 +155,14 @@ def _checkout(home: Path, branch: str, commit: str) -> Path:
 
 
 def _remove(home: Path, root: Path) -> None:
-    from havn.engine.pr import _worktree_cleanup
+    from havn.engine.git import worktree_cleanup
 
     if root.exists():
         # Links first: nothing may follow one into the project.
         for folder in (root / project_prefix(home), root / project_prefix(home) / ".havn"):
             for entry in folder.iterdir() if folder.is_dir() else ():
                 _unlink(entry)
-        _worktree_cleanup(home, root)
+        worktree_cleanup(home, root)
     root.with_name(root.name + ".ready").unlink(missing_ok=True)
 
 
@@ -175,7 +176,7 @@ def _unlink(entry: Path) -> None:
 def _link_what_git_lacks(home: Path, path: Path) -> None:
     names = {".env", ".havn-env"}
     for ignored in (True, False):
-        listed = _run_git(home, "ls-files", "-z", "--others", "--directory", "--exclude-standard",
+        listed = run_git(home, "ls-files", "-z", "--others", "--directory", "--exclude-standard",
                           *(["--ignored"] if ignored else []), "--", ".", here=True)
         for name in listed.stdout.split("\0"):
             top = name.rstrip("/")

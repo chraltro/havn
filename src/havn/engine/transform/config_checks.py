@@ -395,6 +395,7 @@ def validate_model_config(models: list[SQLModel]) -> list[ValidationError]:
     snapshot settings and the values a setting can take mean the same thing in
     both, so those run on both.
     """
+    # That module reads this package's models.
     from havn.engine.live.graph import validate_live
 
     sql_models = [m for m in models if not m.is_python]

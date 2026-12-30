@@ -2,7 +2,7 @@
 
 ``dashboard_shares.answer`` is the slug of a saved answer, in a link that is not
 to a dashboard. ``names`` says that the sender chose to show what the simple
-view shows people (:mod:`havn.engine.wizard.links`). In ``meeting_report_links``
+view shows people (:mod:`havn.together.link_pages`). In ``meeting_report_links``
 it is NULL for a link made before this, which goes on masking the names in the
 words of the report as well.
 """

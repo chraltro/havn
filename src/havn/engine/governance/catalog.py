@@ -1,20 +1,16 @@
-"""The warehouse as governance sees it: relations, views, macros, policies.
+"""The rules about rows and columns as they hold across the whole warehouse, and for one viewer.
 
-Two layers:
+:class:`GovernanceSnapshot` has the masking and row policies somebody made,
+and the ones *inherited* through column lineage. A column derived from a
+masked column is masked the same way unless its model declassifies it; a
+model that reads a row-protected table carries the row filter if it passes
+the filter's columns through unchanged, and shows a policy's subjects
+nothing if it does not (unless it declares ``@declassify rows``).
+Classification tags (``@pii``) propagate the same way, for reporting.
 
-* :class:`CatalogInfo` is a snapshot of the DuckDB catalog -- which schemas,
-  tables and views exist, each view's body, each SQL macro's body -- with
-  name resolution that matches DuckDB's (an unqualified name inside a view
-  binds in the view's own schema first).
-
-* :class:`GovernanceSnapshot` adds the policies: explicit masking and row
-  policies, plus the ones *inherited* through column lineage. A column
-  derived from a masked column is masked the same way unless its model
-  declassifies it; a model that reads a row-protected table carries the row
-  filter if it passes the filter's columns through unchanged, and shows a
-  policy's subjects nothing if it does not (unless it declares
-  ``@declassify rows``). Classification tags (``@pii``) propagate the same
-  way, for reporting.
+It is worked out in three steps: which relations, views and macros there are
+(:mod:`.relations`), what each was made from (:mod:`.made_from`), and what
+follows from one to the next (:mod:`.inheritance`).
 
 Snapshots are viewer-independent and cached on a fingerprint of everything
 they are computed from; :meth:`GovernanceSnapshot.for_viewer` narrows one to
@@ -28,7 +24,6 @@ import json
 import logging
 import threading
 import time
-from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -37,506 +32,21 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-import sqlglot
-from sqlglot import exp
 
-from .lineage import READS_ANYTHING
-from .trace import fully_read, function_name, spell_out
+from havn.engine.masking import SIMPLE_VIEW, STAND_IN, is_exempt, load_policies
+from havn.engine.row_policies import load_row_policies, policy_applies
+
+from .inheritance import Inheritance
+from .made_from import Origins
+from .relations import CatalogInfo, Key
 from .viewer import Viewer
 
 logger = logging.getLogger("havn.governance")
 
-Key = tuple[str, str]  # (schema, name), lowercased, current database only
 
 # Schemas no non-admin may read: password hashes, tokens, other users'
 # cached dashboard results and audit trails live there.
 INTERNAL_SCHEMA = "_havn"
-
-# Strongest first: when a column derives from several masked columns with
-# different methods, it takes the strongest.
-_METHOD_STRENGTH = [
-    "null", "redact", "stand_in", "hash", "consistent_hash", "credit_card", "partial",
-    "email", "phone", "first_initial", "ip_address", "truncate", "range",
-    "date_shift", "noise",
-]
-
-
-def _method_rank(method: str) -> int:
-    try:
-        return _METHOD_STRENGTH.index(method)
-    except ValueError:
-        return len(_METHOD_STRENGTH)
-
-
-# ---------------------------------------------------------------------------
-# Catalog
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class ViewInfo:
-    key: Key
-    sql: str
-    query: str | None  # canonical body (tables schema-qualified), or None if unparseable
-    columns: list[str]  # CREATE VIEW v (a, b) column list, if any
-    refs: Counter = field(default_factory=Counter)  # direct relation refs in the body
-    macro_calls: set[str] = field(default_factory=set)
-
-
-@dataclass
-class MacroInfo:
-    name: str
-    kind: str  # "macro" or "table_macro"
-    refs: Counter = field(default_factory=Counter)
-    macro_calls: set[str] = field(default_factory=set)
-    parsed: bool = True
-
-
-class CatalogInfo:
-    """Schemas, relations, views and macros of the current database."""
-
-    def __init__(self) -> None:
-        self.current_db = ""
-        self.schemas: set[str] = set()
-        self.catalogs: set[str] = set()
-        self.tables: set[Key] = set()
-        self.views: dict[Key, ViewInfo] = {}
-        self.macros: dict[str, MacroInfo] = {}
-        #: ``(schema, table, column)`` of the columns whose type is a list of values (ENUM).
-        self.listed: set[tuple[str, str, str]] = set()
-        self._names: dict[str, set[Key]] = {}
-
-    # -- loading ---------------------------------------------------------
-
-    @classmethod
-    def load(cls, conn: duckdb.DuckDBPyConnection) -> CatalogInfo:
-        info = cls()
-        info.current_db = str(conn.execute("SELECT current_database()").fetchone()[0]).lower()
-        try:
-            info.catalogs = {
-                str(r[0]).lower() for r in conn.execute(
-                    "SELECT database_name FROM duckdb_databases()"
-                ).fetchall()
-            }
-        except duckdb.Error:
-            info.catalogs = {info.current_db}
-        info.schemas = {
-            str(r[0]).lower() for r in conn.execute(
-                "SELECT schema_name FROM duckdb_schemas() WHERE database_name = current_database()"
-            ).fetchall()
-        }
-        for schema, name in conn.execute(
-            "SELECT schema_name, table_name FROM duckdb_tables() "
-            "WHERE database_name = current_database() AND NOT temporary"
-        ).fetchall():
-            key = (str(schema).lower(), str(name).lower())
-            info.tables.add(key)
-        info.listed = {
-            (str(s).lower(), str(t).lower(), str(c).lower()) for s, t, c in conn.execute(
-                "SELECT schema_name, table_name, column_name FROM duckdb_columns() "
-                "WHERE database_name = current_database() AND data_type LIKE '%ENUM(%'"
-            ).fetchall()
-        }
-        view_rows = conn.execute(
-            "SELECT schema_name, view_name, sql FROM duckdb_views() "
-            "WHERE database_name = current_database() AND NOT internal AND NOT temporary"
-        ).fetchall()
-        for schema, name, sql in view_rows:
-            key = (str(schema).lower(), str(name).lower())
-            info.views[key] = ViewInfo(key=key, sql=sql or "", query=None, columns=[])
-        for key in list(info.tables) + list(info.views):
-            info._names.setdefault(key[1], set()).add(key)
-        try:
-            macro_rows = conn.execute(
-                "SELECT function_name, function_type, macro_definition, schema_name "
-                "FROM duckdb_functions() WHERE function_type IN ('macro', 'table_macro') "
-                "AND NOT internal"
-            ).fetchall()
-        except duckdb.Error:
-            macro_rows = []
-        for name, kind, definition, schema in macro_rows:
-            info._load_macro(str(name).lower(), str(kind), definition or "", str(schema or "main").lower())
-        for view in info.views.values():
-            info._load_view(view)
-        return info
-
-    def _load_view(self, view: ViewInfo) -> None:
-        try:
-            parsed = sqlglot.parse_one(view.sql, read="duckdb")
-        except sqlglot.errors.SqlglotError:
-            parsed = None
-        if not isinstance(parsed, exp.Create) or not isinstance(parsed.expression, exp.Query):
-            view.query = None
-            return
-        target = parsed.this
-        if isinstance(target, exp.Schema):
-            view.columns = [c.name.lower() for c in target.expressions if isinstance(c, exp.Identifier) or hasattr(c, "name")]
-        body = spell_out(parsed.expression)
-        text = _view_body(view.sql)
-        if text is None or not fully_read(text, body):
-            view.query = None
-            return
-        search = (view.key[0], "main")
-        self.canonicalize(body, search=search)
-        view.query = body.sql(dialect="duckdb")
-        view.refs = self.reference_counts(body)
-        view.macro_calls = called_functions(body)
-
-    def _load_macro(self, name: str, kind: str, definition: str, schema: str) -> None:
-        info = MacroInfo(name=name, kind=kind)
-        text = definition.strip()
-        try:
-            parsed = sqlglot.parse_one(text if kind == "table_macro" else f"SELECT {text}", read="duckdb")
-        except sqlglot.errors.SqlglotError:
-            parsed = None
-        if parsed is None:
-            info.parsed = False
-        else:
-            for table in parsed.find_all(exp.Table):
-                if not isinstance(table.this, exp.Identifier):
-                    continue
-                for key in self._conservative_keys(table, schema):
-                    info.refs[key] += 1
-            info.macro_calls = called_functions(parsed)
-            info.parsed = not info.macro_calls & READS_ANYTHING
-        self.macros[name] = info
-
-    def _conservative_keys(self, table: exp.Table, schema: str) -> set[Key]:
-        """Every relation an unqualified macro reference could bind to."""
-        name = (table.name or "").lower()
-        db = (table.db or "").lower()
-        if db:
-            key = self.resolve(table, search=(schema, "main"))
-            return {key} if isinstance(key, tuple) else set()
-        return set(self._names.get(name, set())) or {(schema, name)}
-
-    # -- resolution ------------------------------------------------------
-
-    def exists(self, key: Key) -> bool:
-        return key in self.tables or key in self.views
-
-    def is_view(self, key: Key) -> bool:
-        return key in self.views
-
-    def resolve(self, table: exp.Table, search: tuple[str, ...] = ("main",)) -> Key | str | None:
-        """Which relation ``table`` names.
-
-        Returns a ``(schema, name)`` key in the current database, the string
-        ``"external"`` for another catalog (an ATTACHed source, ``system``,
-        ``temp``), or None for an unqualified name that is not a relation
-        here (a CTE the caller missed, a registered DataFrame, a replacement
-        scan).
-        """
-        name = (table.name or "").lower()
-        db = (table.db or "").lower()
-        cat = (table.catalog or "").lower()
-        if not name:
-            return None
-        if cat:
-            if cat != self.current_db:
-                return "external"
-            return (db or "main", name)
-        if db:
-            if db in self.schemas:
-                return (db, name)
-            if db == self.current_db:
-                return ("main", name)
-            if db in self.catalogs:
-                return "external"
-            return (db, name)  # an unknown schema: the binder will refuse it
-        for schema in search:
-            if (schema, name) in self.tables or (schema, name) in self.views:
-                return (schema, name)
-        return None
-
-    def canonicalize(
-        self,
-        tree: exp.Expression,
-        search: tuple[str, ...] = ("main",),
-        skip: frozenset[str] = frozenset(),
-    ) -> None:
-        """Rewrite every relation reference in ``tree`` as ``schema.name``.
-
-        An alias is added where the original spelling was the only way the
-        query's columns could refer to the relation (``FROM customers`` keeps
-        ``customers.x`` working as ``FROM main.customers AS customers``).
-        Three-part column references to a re-spelled relation are shortened
-        to its alias. A CTE named like a relation gets another name. Names in
-        ``skip`` (registered DataFrames) are left alone.
-        """
-        _rename_shadowing(tree, {name for _schema, name in [*self.tables, *self.views]})
-        respelled: dict[tuple[str, str, str], str] = {}
-        for table in list(tree.find_all(exp.Table)):
-            if not isinstance(table.this, exp.Identifier):
-                continue
-            if is_cte_reference(table):
-                continue
-            if not table.db and not table.catalog and (table.name or "").lower() in skip:
-                continue
-            key = self.resolve(table, search=search)
-            if not isinstance(key, tuple):
-                continue
-            original = ((table.catalog or "").lower(), (table.db or "").lower(), (table.name or "").lower())
-            if original == ("", key[0], key[1]):
-                continue
-            alias = table.alias
-            if not alias:
-                alias = table.name
-                table.set("alias", exp.TableAlias(this=exp.to_identifier(alias)))
-            respelled[original] = alias
-            table.set("catalog", None)
-            table.set("db", exp.to_identifier(key[0]))
-            table.set("this", exp.to_identifier(key[1]))
-        if not respelled:
-            return
-        for column in tree.find_all(exp.Column):
-            if not column.args.get("db"):
-                continue
-            original = (
-                (column.text("catalog") or "").lower(),
-                (column.text("db") or "").lower(),
-                (column.table or "").lower(),
-            )
-            alias = respelled.get(original)
-            if alias is not None:
-                column.set("catalog", None)
-                column.set("db", None)
-                column.set("table", exp.to_identifier(alias))
-
-    def reference_counts(self, tree: exp.Expression, search: tuple[str, ...] = ("main",)) -> Counter:
-        """Relation keys referenced in ``tree``, counted once per time a scan
-        of them can appear in a plan (a CTE body counts once per use)."""
-        counts: Counter = Counter()
-        cte_uses = _cte_use_counts(tree)
-        for table in tree.find_all(exp.Table):
-            if not isinstance(table.this, exp.Identifier) or is_cte_reference(table):
-                continue
-            key = self.resolve(table, search=search)
-            if isinstance(key, tuple):
-                counts[key] += _multiplicity(table, cte_uses)
-        return counts
-
-    def closure(self, key: Key, _seen: frozenset = frozenset()) -> Counter:
-        """Base tables a relation reads, with multiplicity (views expanded)."""
-        if key in _seen:
-            return Counter()
-        view = self.views.get(key)
-        if view is None:
-            return Counter({key: 1})
-        out: Counter = Counter()
-        for ref, n in view.refs.items():
-            for base, m in self.closure(ref, _seen | {key}).items():
-                out[base] += n * m
-        for name in view.macro_calls:
-            for base, m in self.macro_closure(name, _seen | {key}).items():
-                out[base] += m
-        return out
-
-    def views_in(self, key: Key) -> set[Key]:
-        """The views read on the way to the base tables of ``key``, itself among them when it is one."""
-        found: set[Key] = set()
-        left = [key]
-        while left:
-            at = left.pop()
-            if at in self.views and at not in found:
-                found.add(at)
-                left += self.views[at].refs
-        return found
-
-    def macro_closure(self, name: str, _seen: frozenset = frozenset()) -> Counter:
-        macro = self.macros.get(name)
-        if macro is None or ("macro", name) in _seen:
-            return Counter()
-        seen = _seen | {("macro", name)}
-        out: Counter = Counter()
-        for ref, n in macro.refs.items():
-            for base, m in self.closure(ref, seen).items():
-                out[base] += n * m
-        for inner in macro.macro_calls:
-            for base, m in self.macro_closure(inner, seen).items():
-                out[base] += m
-        return out
-
-
-def _view_body(sql: str) -> str | None:
-    """The query of a ``CREATE VIEW name (columns) AS query``."""
-    from sqlglot.tokens import TokenType
-
-    depth = 0
-    for token in sqlglot.tokenize(sql, read="duckdb"):
-        depth += {TokenType.L_PAREN: 1, TokenType.R_PAREN: -1}.get(token.token_type, 0)
-        if token.token_type == TokenType.ALIAS and depth == 0:
-            return sql[token.end + 1:].strip().rstrip(";")
-    return None
-
-
-def called_functions(tree: exp.Expression) -> set[str]:
-    """Lowercased names of the functions ``tree`` calls."""
-    return {name for f in tree.find_all(exp.Func) if (name := function_name(f))}
-
-
-def is_cte_reference(table: exp.Table) -> bool:
-    """Whether an unqualified ``table`` names a CTE visible where it stands."""
-    return not (table.db or table.catalog) and _cte_of(table) is not None
-
-
-def _cte_of(table: exp.Table) -> exp.CTE | None:
-    """The CTE that DuckDB reads for the unqualified name, or None when it reads a relation of the database.
-
-    A CTE sees the ones before it, not itself and not those after it, so
-    ``WITH people AS (FROM people)`` reads the table. The one exception is the
-    second half of a recursive UNION.
-    """
-    name = (table.name or "").lower()
-    path: list[exp.Expression] = [table]
-    node = table.parent
-    while node is not None:
-        with_ = node.args.get("with_") or node.args.get("with")
-        if isinstance(with_, exp.With):
-            for cte in with_.expressions:
-                own = any(cte is step for step in path)
-                if (cte.alias or "").lower() == name and (not own or _is_recursion(with_, cte, path)):
-                    return cte
-                if own:
-                    break
-        path.append(node)
-        node = node.parent
-    return None
-
-
-def _is_recursion(with_: exp.With, cte: exp.CTE, path: list[exp.Expression]) -> bool:
-    body = cte.this
-    return (bool(with_.args.get("recursive")) and isinstance(body, exp.Union) and not body.args.get("by_name")
-            and any(body.expression is step for step in path))
-
-
-def _rename_shadowing(tree: exp.Expression, taken: set[str]) -> None:
-    """Give a CTE named like a relation of the database a name of its own.
-
-    A reference taken for the CTE then finds the CTE or nothing. It can never
-    read the relation, whatever DuckDB makes of the name.
-    """
-    found = [(table, cte) for table in tree.find_all(exp.Table)
-             if isinstance(table.this, exp.Identifier) and not table.db and not table.catalog
-             and (table.name or "").lower() in taken and (cte := _cte_of(table)) is not None]
-    names: dict[int, str] = {}
-    for cte in tree.find_all(exp.CTE):
-        if (cte.alias or "").lower() in taken:
-            names[id(cte)] = f"havn_cte_{len(names)}_{cte.alias}"
-    for table, cte in found:
-        if not table.alias:
-            given = table.args.get("alias")
-            columns = given.columns if given is not None else None
-            table.set("alias", exp.TableAlias(this=exp.to_identifier(table.name, quoted=True), columns=columns or None))
-        table.set("this", exp.to_identifier(names[id(cte)], quoted=True))
-    for cte in tree.find_all(exp.CTE):
-        if id(cte) in names:
-            cte.args["alias"].set("this", exp.to_identifier(names[id(cte)], quoted=True))
-
-
-def _cte_use_counts(tree: exp.Expression) -> dict[int, int]:
-    """id(CTE) -> how many times it is referenced (at least 1)."""
-    uses: dict[int, int] = {}
-    for table in tree.find_all(exp.Table):
-        if table.db or table.catalog or not isinstance(table.this, exp.Identifier):
-            continue
-        cte = _cte_of(table)
-        if cte is not None and not _inside(table, cte):
-            uses[id(cte)] = uses.get(id(cte), 0) + 1
-    return uses
-
-
-def _inside(node: exp.Expression, ancestor: exp.Expression) -> bool:
-    cur = node.parent
-    while cur is not None:
-        if cur is ancestor:
-            return True
-        cur = cur.parent
-    return False
-
-
-def _multiplicity(table: exp.Table, cte_uses: dict[int, int]) -> int:
-    m = 1
-    node = table.parent
-    while node is not None:
-        if isinstance(node, exp.CTE):
-            m *= max(1, cte_uses.get(id(node), 1))
-        node = node.parent
-    return m
-
-
-# ---------------------------------------------------------------------------
-# Policies and inheritance
-# ---------------------------------------------------------------------------
-
-
-#: The methods that still hide a value after something was done to it (``Tracer.value``). ``salary || '0000'`` in
-#: steps of 10000 is the salary itself.
-_FITS = {
-    "joined": frozenset({"redact", "hash", "consistent_hash", "first_initial"}),
-    "summed": frozenset({"redact", "hash", "consistent_hash", "noise"}),
-}
-_ALWAYS_THE_SAME = {"noise": "null", "date_shift": "null"}
-
-
-def _cover(policy: dict, entry: dict, origins: list[list[str]]) -> dict:
-    """``policy`` as it holds for a column made of masked ones: as it is when the column holds their value.
-
-    A column worked out from them (``salary > 900000``) shows the same in every row, the empty ones too.
-    Any other way, each row answers the question the author asked. The stand-ins of the simple view's pages
-    are left as they are: there what each comes to must stay right, and who may write such a model is asked
-    when it is saved (:mod:`.authoring`).
-    """
-    if policy["method"] in ("null", "stand_in"):
-        return policy
-    held = entry.get("value")
-    if held is None and entry.get("passthrough"):
-        held = {"of": [entry["passthrough"]], "done": []}
-    if held is not None and sorted(held["of"]) and all(s in origins for s in held["of"]) and all(s in held["of"] for s in origins) \
-            and all(policy["method"] in _FITS.get(done, (policy["method"],)) for done in held["done"]):
-        return policy
-    return {**policy, "method": _ALWAYS_THE_SAME.get(policy["method"], "redact"), "method_config": {"always": True}}
-
-
-def _merge_masks(sources: list[dict], key: Key, column: str, origins: list[list[str]], entry: dict) -> dict:
-    """One inherited masking policy from the policies of a column's sources."""
-    strongest = _cover(min(sources, key=lambda p: (_method_rank(p["method"]), str(p["id"]))), entry, origins)
-    each = []
-    for p in sources:
-        each += p.get("exempt_from_each") or [(list(p.get("exempted_roles") or []), list(p.get("exempted_users") or []))]
-    exempt, people = (set.intersection(*(set(one[i]) for one in each)) for i in (0, 1))
-    return {
-        "id": f"inherited:{key[0]}.{key[1]}.{column}",
-        "schema_name": key[0],
-        "table_name": key[1],
-        "column_name": column,
-        "method": strongest["method"],
-        "method_config": strongest.get("method_config"),
-        "condition_column": None,
-        "condition_value": None,
-        "exempted_roles": sorted(exempt),
-        "exempted_users": sorted(people),
-        "exempt_from_each": each,
-        "origin": strongest.get("origin") if len({p.get("origin") for p in sources}) == 1 else None,
-        "inherited_from": [f"{t}.{c}" for t, c in origins],
-        "source_policy_ids": sorted({str(p.get("source_policy_ids", [p["id"]])[0]) for p in sources}),
-    }
-
-
-def _rename_filter(filter_sql: str, mapping: dict[str, str]) -> str:
-    from havn.engine.row_policies import parse_filter
-
-    node = parse_filter(filter_sql).copy()
-    outer = None
-
-    def transform(n: exp.Expression) -> exp.Expression:
-        if isinstance(n, exp.Column) and not n.table:
-            new = mapping.get(n.name.lower())
-            if new and n.find_ancestor(exp.Select) is outer:
-                return exp.column(new, quoted=True)
-        return n
-
-    return node.transform(transform).sql(dialect="duckdb")
 
 
 @dataclass
@@ -575,9 +85,6 @@ class GovernanceSnapshot:
         return found
 
     def for_viewer(self, viewer: Viewer) -> ViewerPolicies:
-        from havn.engine.masking import is_exempt
-        from havn.engine.row_policies import policy_applies
-
         # Whoever applies a mask later asks for the role again, so a mask that holds here names nobody exempt.
         # An agent is never left out.
         held = self.masks if viewer.agent else [p for p in self.masks if not is_exempt(p, viewer.role, viewer.username)]
@@ -711,7 +218,7 @@ def _directive_fingerprint(project_dir: Path) -> str:
     return h.hexdigest()
 
 
-def _project_models(project_dir: Path | None) -> dict[str, Any]:
+def project_models(project_dir: Path | None) -> dict[str, Any]:
     if project_dir is None:
         return {}
     try:
@@ -828,343 +335,50 @@ def clear_cache() -> None:
         _cache.clear()
 
 
-#: What havn adds to a snapshot model's rows that says nothing of their values.
-_SNAPSHOT_COLUMNS = frozenset({"valid_from", "valid_to", "is_current", "is_deleted"})
+def _masks_in_force(conn: duckdb.DuckDBPyConnection, simple_view: bool, on_page: bool) -> tuple[list[dict], set[Key]]:
+    """The masks somebody has made that hold here, and the tables about persons one hides a column of from everybody."""
+    masks = load_policies(conn)
+    own = [p for p in masks if p["origin"] == SIMPLE_VIEW]
+    if not own or not (simple_view or on_page):
+        return masks, set()
+    from havn.engine.ai.gate import hidden_from_everybody, is_about_people
 
-
-def _as_built(record: dict, actual: list[str], column_catalog: dict[str, list[str]]) -> dict[str, dict]:
-    """The record's columns under the names the relation has, and an entry for every column it does not explain.
-
-    DuckDB names an expression without an alias after its text. A column an
-    older version of the model left behind, or one havn added, can hold
-    anything the model reads.
-    """
-    columns = dict(record.get("columns") or {})
-    missing = [c for c in actual if c not in columns]
-    if record.get("materialized") == "snapshot":
-        missing = [c for c in missing if c not in _SNAPSHOT_COLUMNS]
-    unnamed = [c for c in columns if c.startswith("_col_") and c not in actual]
-    if missing and len(missing) == len(unnamed):
-        given = dict(zip(unnamed, missing))
-        return {given.get(c, c): entry for c, entry in columns.items()}
-    everything = [[t, c.lower()] for t in record.get("reads", []) for c in column_catalog.get(str(t).lower(), [])]
-    for c in missing:
-        columns[c] = {"sources": everything, "passthrough": None, "unresolved": True}
-    return columns
-
-
-def _query_as_built(model: Any, record: dict | None, lineage: dict[Key, dict], catalog: CatalogInfo, columns: list[str]) -> str | None:
-    """The query that gives the table ``model`` built, or None when running it now could give something else.
-
-    Only a plain table in SQL whose file is the one it was built from. The
-    others hold more than their query gives (an incremental model, a
-    snapshot), or read what no policy is applied to.
-    """
-    key = (model.schema.lower(), model.name.lower())
-    mine = lineage.get(key) or {}
-    if (record is None or model.is_python or model.materialized != "table" or record.get("materialized") != "table"
-            or record.get("content_hash") != model.content_hash or not mine.get("traced", True) or mine.get("_reads_anything")
-            or [c.lower() for c in mine.get("columns") or {}] != columns
-            or len(mine.get("_reads_keys", [])) != len(mine.get("reads", []))
-            or not all(catalog.exists(k) for k in mine["_reads_keys"])):
-        return None
-    try:
-        tree = sqlglot.parse_one(model.query, read="duckdb")
-        if not isinstance(tree, exp.Query) or tree.find(exp.Pivot, exp.TableSample) or called_functions(tree) & set(catalog.macros):
-            return None
-        catalog.canonicalize(tree, search=("main",))
-        return tree.sql(dialect="duckdb")
-    except sqlglot.errors.SqlglotError:
-        return None
+    nobody = hidden_from_everybody(conn, own) if on_page else []
+    ids = {p["id"] for p in nobody}
+    kept = [] if simple_view else [p for p in own if p["id"] not in ids]
+    for_all = [
+        {**p, "exempted_roles": [], "exempted_users": [],
+         "method": STAND_IN if p["method"] == "redact" else p["method"]}
+        for p in nobody
+    ]
+    tables = {(p["schema_name"].lower(), p["table_name"].lower()) for p in nobody}
+    others = [p for p in masks if p["origin"] != SIMPLE_VIEW]
+    return kept + for_all + others, {key for key in tables if is_about_people(conn, *key)}
 
 
 def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, *, simple_view: bool = False,
                      on_page: bool = False) -> GovernanceSnapshot:
-    from havn.engine.masking import SIMPLE_VIEW, STAND_IN, load_policies
-    from havn.engine.row_policies import filter_columns, load_row_policies
-    from havn.engine.sql_analysis import fetch_column_catalog
-
-    from .lineage import VERSION, load_model_lineage, named_in_code, trace_columns, with_inlined
-
     catalog = CatalogInfo.load(conn)
-    explicit_masks = load_policies(conn)
-    own = [p for p in explicit_masks if p["origin"] == SIMPLE_VIEW]
-    about_people: set[Key] = set()
-    if own and (simple_view or on_page):
-        nobody = []
-        if on_page:
-            from havn.engine.ai.gate import hidden_from_everybody, is_about_people
+    masks, about_people = _masks_in_force(conn, simple_view, on_page)
+    row_policies = load_row_policies(conn)
+    models = project_models(project_dir)
+    origins = Origins(conn, catalog, models)
+    queries = origins.queries() if row_policies else {}
+    below = Inheritance(masks, row_policies, origins.lineage, models, on_page)
+    below.follow(origins.parents_first())
 
-            nobody = hidden_from_everybody(conn, own)
-            about_people = {key for key in {(p["schema_name"].lower(), p["table_name"].lower()) for p in nobody} if is_about_people(conn, *key)}
-        kept, ids = [] if simple_view else own, {p["id"] for p in nobody}
-        explicit_masks = [p for p in kept if p["id"] not in ids] + [
-            {**p, "exempted_roles": [], "exempted_users": [], "method": STAND_IN if p["method"] == "redact" else p["method"]} for p in nobody
-        ] + [p for p in explicit_masks if p["origin"] != SIMPLE_VIEW]
-    explicit_rows = load_row_policies(conn)
-    persisted = load_model_lineage(conn)
-    models = _project_models(project_dir)
-    column_catalog = with_inlined(fetch_column_catalog(conn), persisted)
-
-    # -- what each relation was made from ---------------------------------
-    lineage: dict[Key, dict] = {}
-    for key, view in catalog.views.items():
-        if view.query is None:
-            lineage[key] = {"columns": {}, "reads": [], "traced": False, "kind": "view"}
-            continue
-        record = trace_columns(view.query, column_catalog) or {"columns": {}, "reads": [], "traced": False}
-        if view.columns:
-            # CREATE VIEW v (a, b): the body's projections are renamed in order.
-            renamed: dict[str, dict] = {}
-            for new, (_old, entry) in zip(view.columns, record["columns"].items()):
-                renamed[new] = entry
-            record["columns"] = renamed
-        record["kind"] = "view"
-        lineage[key] = record
-    # An ephemeral model has no table: its consumers read what is behind it, through its record.
-    inlined = {tuple(name.split(".", 1)) for name, record in persisted.items() if record.get("materialized") == "ephemeral"}
-    for key in sorted(catalog.tables | (inlined - set(catalog.views))):
-        name = f"{key[0]}.{key[1]}"
-        record = persisted.get(name)
-        model = models.get(name)
-        if record is not None and record.get("v") != VERSION:
-            # Written by an older havn, which could miss a column. The model's file says the same only if it is the same.
-            stale, record = record, None
-            if model is None or model.content_hash != stale["content_hash"]:
-                model, record = None, {**stale, "columns": {}, "traced": False}
-        if record is None and model is not None:
-            try:
-                tree = sqlglot.parse_one(model.query, read="duckdb")
-                known = fully_read(model.query, spell_out(tree))
-                catalog.canonicalize(tree, search=("main",))
-                record = trace_columns(tree.sql(dialect="duckdb"), column_catalog, list(model.depends_on)) if known else None
-            except Exception:
-                record = None
-            record = record or {"columns": {}, "traced": False}
-            record["reads"] = sorted(set(record.get("reads", [])) | {d.lower() for d in model.depends_on}
-                                     | named_in_code(model, column_catalog))
-            record["materialized"] = model.materialized
-        if record is not None:
-            record = dict(record)
-            record["kind"] = "table"
-            lineage[key] = record
-
-    for key, record in lineage.items():
-        name = f"{key[0]}.{key[1]}"
-        calls = set(record.get("calls") or []) | (catalog.views[key].macro_calls if key in catalog.views else set())
-        record["_reads_anything"] = bool(calls & READS_ANYTHING) or any(m in catalog.macros and not catalog.macros[m].parsed for m in calls)
-        if record["_reads_anything"]:
-            record["traced"] = False
-        behind = {base for m in calls for base in catalog.macro_closure(m)}
-        if behind:  # a SQL macro that reads a table brings values no column lineage shows
-            record["reads"] = sorted({*record.get("reads", []), *(".".join(b) for b in behind)})
-            record["traced"] = False
-        keys: list[Key] = []
-        for ref in record.get("reads", []):
-            schema, _, table = str(ref).lower().partition(".")
-            if table and (catalog.exists((schema, table)) or (schema, table) in lineage):
-                keys.append((schema, table))
-        record["_reads_keys"] = keys
-        if record.get("traced", True) and key not in inlined:
-            record["columns"] = _as_built(record, [c.lower() for c in column_catalog.get(name, [])], column_catalog)
-
-    queries: dict[Key, str] = {}
-    if explicit_rows:
-        for name, model in models.items():
-            at = (model.schema.lower(), model.name.lower())
-            if at in catalog.tables and (query := _query_as_built(
-                    model, persisted.get(name), lineage, catalog, [c.lower() for c in column_catalog.get(name, [])])):
-                queries[at] = query
-
-    declassified: dict[Key, dict[str, str]] = {}
-    pii_directives: dict[Key, list[str]] = {}
-    for name, model in models.items():
-        schema, _, rel = name.partition(".")
-        if model.declassified:
-            declassified[(schema, rel)] = dict(model.declassified)
-        if model.pii:
-            pii_directives[(schema, rel)] = list(model.pii)
-
-    # -- topological order --------------------------------------------------
-    order: list[Key] = []
-    state: dict[Key, int] = {}
-
-    def visit(key: Key) -> None:
-        if state.get(key) == 2:
-            return
-        if state.get(key) == 1:
-            return  # a cycle (should not happen): break it
-        state[key] = 1
-        for up in lineage.get(key, {}).get("_reads_keys", []):
-            if up != key:
-                visit(up)
-        state[key] = 2
-        order.append(key)
-
-    for key in sorted(set(catalog.tables) | set(catalog.views) | set(lineage)):
-        visit(key)
-
-    explicit_mask_at: dict[tuple[str, str, str], dict] = {}
-    for p in explicit_masks:
-        explicit_mask_at[(p["schema_name"].lower(), p["table_name"].lower(), p["column_name"].lower())] = p
-    eff_mask: dict[tuple[str, str, str], dict] = {}  # column -> effective policy
-    eff_class: dict[tuple[str, str, str], dict] = {}
-    inherited_masks: list[dict] = []
-    rows_at: dict[Key, list[dict]] = {}
-    for p in explicit_rows:
-        rows_at.setdefault((p["schema_name"].lower(), p["table_name"].lower()), []).append(p)
-    inherited_rows: list[dict] = []
-    opaque: dict[Key, str] = {}
-    notes: list[dict] = []
-
-    for (s, t, c), p in explicit_mask_at.items():
-        eff_mask[(s, t, c)] = p
-        eff_class[(s, t, c)] = {
-            "classification": "pii", "source": "policy", "method": p["method"],
-            "from": [], "policy_id": p["id"],
-        }
-
-    for key in order:
-        record = lineage.get(key)
-        declass = declassified.get(key, {})
-        for col in pii_directives.get(key, []):
-            eff_class.setdefault((key[0], key[1], col), {
-                "classification": "pii", "source": "directive", "method": None, "from": [],
-            })
-        if record is None:
-            continue
-        reads = record.get("_reads_keys", [])
-        reads_masked = any(
-            (r[0], r[1]) == (s, t) for r in reads for (s, t, _c) in eff_mask
-        )
-        reads_classified = any(
-            (r[0], r[1]) == (s, t) for r in reads for (s, t, _c) in eff_class
-        )
-        if record.get("_reads_anything"):
-            reads_masked, reads_classified = bool(eff_mask or rows_at), bool(eff_class)
-        if not record.get("traced", True) and "*" not in declass and (reads_masked or reads_classified):
-            if reads_masked:
-                opaque[key] = (
-                    f"the column lineage of {key[0]}.{key[1]} could not be traced, so the "
-                    "masking of the columns it reads cannot follow it"
-                )
-            notes.append({
-                "relation": f"{key[0]}.{key[1]}", "kind": "untraced",
-                "message": "column lineage could not be traced; classifications do not follow it",
-            })
-        unseen = sorted({str(t) for col, entry in (record.get("columns") or {}).items() if col not in declass
-                         for t, _c in entry.get("sources", []) if tuple(str(t).split(".", 1)) in opaque})
-        if unseen and "*" not in declass:
-            opaque.setdefault(key, f"it is made from {unseen[0]}, whose column lineage could not be traced")
-        for col, entry in (record.get("columns") or {}).items():
-            ckey = (key[0], key[1], col)
-            if col in declass or "*" in declass:
-                origin = [s for s in entry.get("sources", []) if (s[0].partition(".")[0], s[0].partition(".")[2], s[1]) in eff_class]
-                if origin:
-                    notes.append({
-                        "relation": f"{key[0]}.{key[1]}", "column": col, "kind": "declassified",
-                        "message": declass.get(col) or declass.get("*") or "",
-                        "from": [f"{a}.{b}" for a, b in origin],
-                    })
-                continue
-            src_masks: list[dict] = []
-            src_classes: list[dict] = []
-            origins: list[list[str]] = []
-            masked_from: list[list[str]] = []
-            # How many people there are is no hidden value. Only the simple view reads it so.
-            tells = not (on_page and entry.get("count"))
-            for table, scol in entry.get("sources", []):
-                skey = (str(table).partition(".")[0], str(table).partition(".")[2], str(scol).lower())
-                if skey in eff_mask and (tells or eff_mask[skey].get("origin") != SIMPLE_VIEW):
-                    src_masks.append(eff_mask[skey])
-                    origins.append([table, scol])
-                    masked_from.append([table, scol])
-                if skey in eff_class:
-                    src_classes.append(eff_class[skey])
-                    if [table, scol] not in origins:
-                        origins.append([table, scol])
-            if ckey not in eff_mask and src_masks:
-                inherited = _merge_masks(src_masks, key, col, masked_from, entry)
-                eff_mask[ckey] = inherited
-                inherited_masks.append(inherited)
-            if ckey not in eff_class and src_classes:
-                eff_class[ckey] = {
-                    "classification": "pii",
-                    "source": "inherited",
-                    "method": eff_mask[ckey]["method"] if ckey in eff_mask else None,
-                    "from": [f"{a}.{b}" for a, b in origins],
-                }
-
-        # Row policies carried from what this relation reads.
-        if "*rows" in declass:
-            if any(rows_at.get(r) for r in reads):
-                notes.append({
-                    "relation": f"{key[0]}.{key[1]}", "kind": "rows_declassified",
-                    "message": declass["*rows"],
-                })
-            continue
-        seen_ids: set[str] = set()
-        for up in reads:
-            for p in rows_at.get(up, []):
-                if not p.get("follow_lineage", True) or p["id"] in seen_ids:
-                    continue
-                seen_ids.add(p["id"])
-                needed = filter_columns(p["filter_sql"])
-                mapping: dict[str, str] = {}
-                for col, entry in (record.get("columns") or {}).items():
-                    through = entry.get("passthrough")
-                    if through and str(through[0]).lower() == f"{up[0]}.{up[1]}" and str(through[1]).lower() in needed:
-                        mapping.setdefault(str(through[1]).lower(), col)
-                base_id = p.get("source_policy_id", p["id"])
-                inherited = {
-                    **p,
-                    "id": f"inherited:{base_id}@{key[0]}.{key[1]}",
-                    "source_policy_id": base_id,
-                    "schema_name": key[0],
-                    "table_name": key[1],
-                    "inherited_from": f"{up[0]}.{up[1]}",
-                }
-                if needed and all(c in mapping for c in needed):
-                    try:
-                        inherited["filter_sql"] = _rename_filter(p["filter_sql"], mapping)
-                        inherited["deny"] = False
-                    except Exception:
-                        inherited["filter_sql"] = "FALSE"
-                        inherited["deny"] = True
-                elif not needed:
-                    # Nothing of the rows is asked, as in a filter that is false: a table that only looks
-                    # something up in the other one has rows left when it is worked out again.
-                    inherited["deny"], inherited["same_for_all"] = bool(p.get("deny")), True
-                else:
-                    missing = sorted(c for c in needed if c not in mapping)
-                    inherited["filter_sql"] = "FALSE"
-                    inherited["deny"] = True
-                    inherited["deny_reason"] = (
-                        f"{key[0]}.{key[1]} reads {up[0]}.{up[1]} but does not pass "
-                        f"{', '.join(missing)} through unchanged"
-                    )
-                rows_at.setdefault(key, []).append(inherited)
-                inherited_rows.append(inherited)
-
-    classifications: dict[Key, dict[str, dict]] = {}
-    for (s, t, c), info in eff_class.items():
-        entry = dict(info)
-        if (s, t, c) in eff_mask:
-            entry["method"] = eff_mask[(s, t, c)]["method"]
-            entry["masked"] = True
-        else:
-            entry["masked"] = False
-        classifications.setdefault((s, t), {})[c] = entry
+    def present(policies: list[dict]) -> list[dict]:
+        return [p for p in policies if catalog.exists((p["schema_name"], p["table_name"]))]
 
     return GovernanceSnapshot(
         catalog=catalog,
-        masks=list(explicit_masks) + [p for p in inherited_masks if catalog.exists((p["schema_name"], p["table_name"]))],
-        row_policies=list(explicit_rows) + [p for p in inherited_rows if catalog.exists((p["schema_name"], p["table_name"]))],
-        classifications=classifications,
-        opaque=opaque,
-        lineage=lineage,
-        declassified=declassified,
-        notes=notes,
+        masks=masks + present(below.inherited_masks),
+        row_policies=list(row_policies) + present(below.inherited_rows),
+        classifications=below.classifications(),
+        opaque=below.opaque,
+        lineage=origins.lineage,
+        declassified=below.declassified,
+        notes=below.notes,
         about_people=about_people,
         queries=queries,
     )

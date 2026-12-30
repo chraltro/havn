@@ -103,7 +103,7 @@ def client_for(project: Path):
     import havn.server.deps as deps
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = False
     try:
@@ -133,9 +133,9 @@ def decisions_of(step):
 
 
 def query(sql, params=None):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     try:
         return cur.execute(sql, params or []).fetchall()
     finally:
@@ -332,9 +332,9 @@ class TestRouting:
 class TestCredentials:
     @pytest.fixture
     def fake_source(self, monkeypatch):
-        from havn.engine.connector import _ensure_connectors_loaded
+        from havn.engine.connector import ensure_connectors_loaded
 
-        _ensure_connectors_loaded()  # before adding to CONNECTORS, or the built-ins never load
+        ensure_connectors_loaded()  # before adding to CONNECTORS, or the built-ins never load
         CONNECTORS["fake_secret"] = SecretConnector
         src = library.SourceDef(
             connector="fake_secret", label={"nb": "Falsk", "en": "Fake"}, description={"nb": "x", "en": "x"},

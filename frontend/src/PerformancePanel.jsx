@@ -1,3 +1,4 @@
+import { duration, short, size } from "./units";
 import { many, noun } from "./plural";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
@@ -15,38 +16,6 @@ import { clockText } from "./timeAgo";
  * (see havn.engine.perf). Plans are DuckDB's own profile of the build
  * statement, rendered with the same ExplainPanel as EXPLAIN ANALYZE.
  */
-
-export function fmtMs(ms) {
-  if (ms == null) return "";
-  const v = Number(ms);
-  if (v >= 60000) return `${(v / 60000).toFixed(1)} min`;
-  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)} s`;
-  return `${Math.round(v)} ms`;
-}
-
-export function fmtRows(n) {
-  if (n == null) return "";
-  const v = Number(n);
-  if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
-  return String(Math.round(v));
-}
-
-function fmtBytes(n) {
-  if (!n) return "";
-  let v = Number(n);
-  for (const u of ["B", "KB", "MB", "GB", "TB"]) {
-    if (v < 1024 || u === "TB") return u === "B" ? `${v} B` : `${v.toFixed(1)} ${u}`;
-    v /= 1024;
-  }
-  return "";
-}
-
-function fmtTime(iso) {
-  if (!iso) return "";
-  return clockText(iso);
-}
 
 const SEVERITY = {
   high: { color: "var(--havn-red)", label: "High" },
@@ -83,7 +52,7 @@ export function Sparkline({ points, width = 120, height = 28 }) {
         width={width}
         height={height}
         role="img"
-        aria-label={`Build time trend, last ${fmtMs(vals[last])}`}
+        aria-label={`Build time trend, last ${duration(vals[last], "")}`}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -96,7 +65,7 @@ export function Sparkline({ points, width = 120, height = 28 }) {
         {hover != null && <line x1={x(h)} x2={x(h)} y1={0} y2={height} stroke="var(--havn-border-light)" strokeWidth="1" />}
         <circle cx={x(h)} cy={y(vals[h])} r="3.5" fill="var(--havn-accent)" stroke="var(--havn-bg)" strokeWidth="2" />
       </svg>
-      <span style={{ ...st.mono, minWidth: 48 }}>{fmtMs(vals[h])}</span>
+      <span style={{ ...st.mono, minWidth: 48 }}>{duration(vals[h], "")}</span>
     </span>
   );
 }
@@ -117,9 +86,9 @@ export function BuildBars({ builds, selectedId, onSelect, height = 120 }) {
       <div style={{ ...st.dim, height: 18 }}>
         {info && (
           <>
-            <span style={st.mono}>{fmtTime(info.finished_at)}</span>
-            {"  "}{fmtMs(info.duration_ms)}
-            {info.rows_out != null && `, ${fmtRows(info.rows_out)} ${noun(info.rows_out, "row")}`}
+            <span style={st.mono}>{clockText(info.finished_at)}</span>
+            {"  "}{duration(info.duration_ms, "")}
+            {info.rows_out != null && `, ${short(info.rows_out, "")} ${noun(info.rows_out, "row")}`}
             {info.status !== "success" && `, ${info.status}`}
             {info.plan_captured ? ", plan captured" : ", no plan"}
           </>
@@ -155,7 +124,7 @@ export function BuildBars({ builds, selectedId, onSelect, height = 120 }) {
                 onMouseEnter={() => setHover(i)}
                 onClick={() => b.plan_captured && b.status === "success" && onSelect && onSelect(b.id)}
               >
-                <title>{`${fmtTime(b.finished_at)}: ${fmtMs(b.duration_ms)}`}</title>
+                <title>{`${clockText(b.finished_at)}: ${duration(b.duration_ms, "")}`}</title>
               </rect>
             </g>
           );
@@ -203,7 +172,7 @@ export function RunGantt({ cp }) {
           return (
             <g key={i}>
               <line x1={xPos} x2={xPos} y1={0} y2={height - 18} stroke="var(--havn-border)" strokeDasharray="2 3" />
-              <text x={xPos} y={height - 4} fontSize="10" fill="var(--havn-text-secondary)" textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"}>{fmtMs(t)}</text>
+              <text x={xPos} y={height - 4} fontSize="10" fill="var(--havn-text-secondary)" textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"}>{duration(t, "")}</text>
             </g>
           );
         })}
@@ -219,8 +188,8 @@ export function RunGantt({ cp }) {
                 {m.model.length > 24 ? m.model.slice(0, 23) + "…" : m.model}
               </text>
               <rect x={xPos} y={yPos + 2} width={w} height={rowH - 8} rx="3" fill={m.status !== "success" ? "var(--havn-red)" : m.on_path ? "var(--havn-accent)" : "var(--havn-text-dim)"} />
-              <text x={Math.min(xPos + w + 6, fullW - valueW + 4)} y={yPos + 12} fontSize="10" fill="var(--havn-text-secondary)">{fmtMs(m.duration_ms)}</text>
-              <title>{`${m.model}: started at +${fmtMs(m.start_offset_ms)}, built in ${fmtMs(m.duration_ms)}, tier ${m.tier}${m.on_path ? ", on the critical path" : ""}`}</title>
+              <text x={Math.min(xPos + w + 6, fullW - valueW + 4)} y={yPos + 12} fontSize="10" fill="var(--havn-text-secondary)">{duration(m.duration_ms, "")}</text>
+              <title>{`${m.model}: started at +${duration(m.start_offset_ms, "")}, built in ${duration(m.duration_ms, "")}, tier ${m.tier}${m.on_path ? ", on the critical path" : ""}`}</title>
             </g>
           );
         })}
@@ -265,7 +234,7 @@ export function AdviceCard({ item, onState, onOpenModel, busy }) {
           <span style={st.mono}>{item.model}</span>
         )}
         {item.status !== "open" && (
-          <span style={st.dim}>{item.status === "snoozed" ? `snoozed until ${fmtTime(item.snoozed_until)}` : "dismissed"}</span>
+          <span style={st.dim}>{item.status === "snoozed" ? `snoozed until ${clockText(item.snoozed_until)}` : "dismissed"}</span>
         )}
       </div>
       <div style={st.cardTitle}>{item.title}</div>
@@ -313,13 +282,13 @@ function PlanDiff({ diff }) {
             {ops.map((o, i) => (
               <tr key={i}>
                 <td style={{ ...st.td, ...st.mono }}>{o.label}</td>
-                <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{fmtMs(o.fast_ms)}</td>
-                <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{fmtMs(o.slow_ms)}</td>
+                <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{duration(o.fast_ms, "")}</td>
+                <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{duration(o.slow_ms, "")}</td>
                 <td style={{ ...st.td, textAlign: "right", color: o.delta_ms > 0 ? "var(--havn-red)" : "var(--havn-green)" }}>
-                  {o.delta_ms > 0 ? "+" : ""}{fmtMs(o.delta_ms)}
+                  {o.delta_ms > 0 ? "+" : ""}{duration(o.delta_ms, "")}
                 </td>
                 <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>
-                  {o.fast_rows === o.slow_rows ? fmtRows(o.slow_rows) : `${fmtRows(o.fast_rows)} → ${fmtRows(o.slow_rows)}`}
+                  {o.fast_rows === o.slow_rows ? short(o.slow_rows, "") : `${short(o.fast_rows, "")} → ${short(o.slow_rows, "")}`}
                 </td>
               </tr>
             ))}
@@ -342,7 +311,7 @@ function Regression({ reg, onOpenModel }) {
           ) : null}
           <div style={st.cardText}>{reg.message}</div>
         </div>
-        <span style={st.dim}>{fmtTime(reg.detected_at)}</span>
+        <span style={st.dim}>{clockText(reg.detected_at)}</span>
       </div>
       {reg.plan_diff && (
         <button style={{ ...st.ghostBtn, marginTop: 4 }} onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -421,17 +390,17 @@ function ModelDetail({ model, onBack, onState, busy }) {
       ) : (
         <>
           <div style={st.stats}>
-            <Stat label="Median build" value={fmtMs(median)} />
-            <Stat label="Last build" value={fmtMs(last?.duration_ms)} />
-            <Stat label="Rows" value={fmtRows(last?.rows_out)} />
-            <Stat label="Rows read" value={fmtRows(last?.rows_scanned ?? last?.rows_in)} />
-            <Stat label="Peak memory" value={fmtBytes(last?.peak_memory_bytes) || "–"} />
-            <Stat label="Spilled" value={fmtBytes(last?.spill_bytes) || "none"} />
+            <Stat label="Median build" value={duration(median, "")} />
+            <Stat label="Last build" value={duration(last?.duration_ms, "")} />
+            <Stat label="Rows" value={short(last?.rows_out, "")} />
+            <Stat label="Rows read" value={short(last?.rows_scanned ?? last?.rows_in, "")} />
+            <Stat label="Peak memory" value={size(last?.peak_memory_bytes || null)} />
+            <Stat label="Spilled" value={size(last?.spill_bytes || null, "none")} />
           </div>
           <Section title={`Builds (${data.history.length})`}>
             <BuildBars builds={data.history} selectedId={selected} onSelect={pick} />
           </Section>
-          <Section title={selBuild ? `Plan of the build at ${fmtTime(selBuild.finished_at)}` : "Plan"}>
+          <Section title={selBuild ? `Plan of the build at ${clockText(selBuild.finished_at)}` : "Plan"}>
             {plan ? (
               <div style={st.planBox}>
                 <ExplainPanel plan={plan} raw={JSON.stringify(plan, null, 2)} isAnalyze />
@@ -577,12 +546,12 @@ export default function PerformancePanel() {
                             <button style={st.linkBtn} onClick={(e) => { e.stopPropagation(); setModel(s.model_path); }}>{s.model_path}</button>
                             <div style={st.dim}>{s.removed && "Removed since · "}{s.materialized} &middot; {s.builds} build{s.builds === 1 ? "" : "s"}</div>
                           </td>
-                          <td style={{ ...st.td, textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtMs(s.median_ms)}</td>
+                          <td style={{ ...st.td, textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>{duration(s.median_ms, "")}</td>
                           <td style={st.td}>
                             <Sparkline points={summary.trend?.[s.model_path]} />
                           </td>
-                          <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{s.materialized === "view" ? "" : fmtRows(s.last_rows)}</td>
-                          <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{fmtBytes(s.peak_memory_bytes)}</td>
+                          <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{s.materialized === "view" ? "" : short(s.last_rows, "")}</td>
+                          <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>{size(s.peak_memory_bytes || null, "")}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -596,7 +565,7 @@ export default function PerformancePanel() {
                   <select aria-label="Run" value={runId || ""} onChange={(e) => setRunId(e.target.value)} style={st.select}>
                     {summary.runs.map((r) => (
                       <option key={r.pipeline_run_id} value={r.pipeline_run_id}>
-                        {fmtTime(r.started_at)} &middot; {many(r.builds, "model")} &middot; {fmtMs(r.wall_ms)}
+                        {clockText(r.started_at)} &middot; {many(r.builds, "model")} &middot; {duration(r.wall_ms, "")}
                       </option>
                     ))}
                   </select>
@@ -607,11 +576,11 @@ export default function PerformancePanel() {
                 ) : (
                   <>
                     <div style={st.cardText}>
-                      The run took <b>{fmtMs(cp.wall_ms)}</b> for {fmtMs(cp.busy_ms)} of builds
+                      The run took <b>{duration(cp.wall_ms, "")}</b> for {duration(cp.busy_ms, "")} of builds
                       {cp.parallelism > 1.05 ? `, ${cp.parallelism}x in parallel` : ""}. It waited on{" "}
                       <b>{cp.path.map((p) => p.model).join(" → ")}</b>
-                      {cp.wait_ms ? `, including ${fmtMs(cp.wait_ms)} between steps` : ""}. No number of workers gets it under{" "}
-                      <b>{fmtMs(cp.longest_chain_ms)}</b>, the longest dependency chain.
+                      {cp.wait_ms ? `, including ${duration(cp.wait_ms, "")} between steps` : ""}. No number of workers gets it under{" "}
+                      <b>{duration(cp.longest_chain_ms, "")}</b>, the longest dependency chain.
                     </div>
                     <div style={{ marginTop: 10 }}><RunGantt cp={cp} /></div>
                   </>

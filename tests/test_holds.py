@@ -93,12 +93,12 @@ def test_the_jobs_that_would_write_it_are_named(project):
 
 def test_over_the_api_and_on_home(project):
     import havn.server.app as server_app
-    from havn.server.deps import _clear_config_cache, reset_shared_conn
+    from havn.server.deps import clear_config_cache, reset_shared_conn
 
     root, conn, run = project
     conn.close()
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = root, False
     api = TestClient(server_app.app)
     assert api.get("/api/rewind/builders/gold.pay").json()[0]["name"] == "nightly"
@@ -173,14 +173,14 @@ def test_the_list_of_runs_counts_what_was_held(project):
     before = server_app.PROJECT_DIR
     server_app.PROJECT_DIR = root
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     try:
         run = TestClient(server_app.app).get("/api/jobs/nightly/history").json()[0]
         assert (run["status"], run["held"]) == ("success", 1)
     finally:
         server_app.PROJECT_DIR = before
         deps.reset_shared_conn()
-        deps._clear_config_cache()
+        deps.clear_config_cache()
 
 
 def test_nothing_to_debug_in_a_model_whose_last_build_was_good(project):

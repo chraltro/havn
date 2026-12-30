@@ -12,8 +12,8 @@ from havn.cli import app
 from havn.config import load_project
 from havn.engine.branches import built_unlike, choose, numbers_from, shared_sentence
 from havn.engine.database import ensure_meta_table
-from havn.engine.pr import build_pr, create_pr
 from havn.engine.transform import run_transform
+from havn.together.pr import build_pr, create_pr
 
 MODEL = "@config materialized=table, schema=gold\n\n{sql}\n"
 

@@ -570,10 +570,11 @@ def test_masking_policy_fires_on_a_deferred_read(project, prod_db, dev_conn):
     catalog part, so deferring cannot be used to read around masking. This
     goes through the same call the /api/query endpoint makes.
     """
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
     from havn.engine.masking_rewriter import rewrite_query_with_masking
 
-    ensure_masking_table(dev_conn)
+    ensure_meta_table(dev_conn)
     create_policy(
         dev_conn,
         schema_name="bronze",

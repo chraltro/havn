@@ -37,7 +37,7 @@ def _normalize_ws(match: re.Match[str]) -> str:
     return " "
 
 
-def _hash_content(content: str) -> str:
+def hash_content(content: str) -> str:
     """Hash SQL content for change detection.
 
     Whitespace is collapsed everywhere except inside quoted spans:
@@ -88,7 +88,7 @@ class ProfileResult:
     # Number column -> {"sum", "avg"}, for the columns that ``summed_columns`` names.
     number_totals: dict[str, dict[str, float]] = field(default_factory=dict)
     # The ``_havn.profile_history`` row this profile was saved as, set by
-    # ``_save_profile``. Anomaly detection leaves that row out of the
+    # ``save_profile``. Anomaly detection leaves that row out of the
     # baseline so a build is never compared against itself. None for a
     # profile that was never saved.
     history_id: str | None = field(default=None, compare=False, repr=False)
@@ -327,7 +327,7 @@ class SQLModel:
         # content_hash moves), and their descendants follow in the same run
         # through _parent_built; folding the fingerprint in transitively made
         # every model downstream of any caller look modified on its own.
-        self.definition_hash = _hash_content("|".join(parts))
+        self.definition_hash = hash_content("|".join(parts))
         # Local helper modules a Python model imports behave like macros: an
         # edit rebuilds the importers (their content_hash moves) and only
         # those, while descendants follow through _parent_built.
@@ -337,7 +337,7 @@ class SQLModel:
                 parts.append(f"macros={self.macro_hash}")
             if helper_hash:
                 parts.append(f"helpers={helper_hash}")
-            self.content_hash = _hash_content("|".join(parts))
+            self.content_hash = hash_content("|".join(parts))
         else:
             self.content_hash = self.definition_hash
 

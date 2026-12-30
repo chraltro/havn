@@ -69,8 +69,8 @@ def test_manual_flush_empties_backlog(client):
     status = client.get("/api/streaming/webhook/status").json()
     assert status["backlog"] == 0
 
-    from havn.server.deps import _get_write_queue
-    rows = _get_write_queue().conn.execute(
+    from havn.server.deps import get_write_queue
+    rows = get_write_queue().conn.execute(
         "SELECT COUNT(*) FROM landing.events"
     ).fetchone()[0]
     assert rows == 3
@@ -80,13 +80,13 @@ def test_manual_flush_empties_backlog(client):
 def test_events_staged_before_a_restart_are_moved(client, tmp_path, staged):
     """The worker starts with the server when there is something to move, and only then."""
     from havn.engine.streaming.webhook import append_event
-    from havn.server.deps import _clear_config_cache, _get_write_queue
+    from havn.server.deps import clear_config_cache, get_write_queue
     from havn.server.routes import streaming as streaming_route
 
     with open(tmp_path / "project.yml", "a") as f:
         f.write("streaming:\n  flush_interval: 0.05\n")
-    _clear_config_cache()
-    conn = _get_write_queue().conn
+    clear_config_cache()
+    conn = get_write_queue().conn
     if staged:
         append_event(conn, "orders", {"id": 1})
     with client:  # runs the server's start-up; no webhook arrives
@@ -96,28 +96,28 @@ def test_events_staged_before_a_restart_are_moved(client, tmp_path, staged):
             assert time.monotonic() < deadline, "the staged event was never moved"
             time.sleep(0.05)
         if staged:
-            assert _get_write_queue().conn.cursor().execute(
+            assert get_write_queue().conn.cursor().execute(
                 "SELECT payload->>'id' FROM landing.orders").fetchall() == [("1",)]
     assert streaming_route._worker is None
 
 
 def test_streaming_section_sets_the_flush_worker(client, tmp_path):
     """Two events with batch_size 1 take two rounds; both land without a manual flush."""
-    from havn.server.deps import _clear_config_cache, _get_write_queue
+    from havn.server.deps import clear_config_cache, get_write_queue
     from havn.server.routes import streaming as streaming_route
 
     (tmp_path / "project.yml").write_text(
         "name: test\ndatabase:\n  backend: duckdb\n  path: wh.duckdb\n"
         "streaming:\n  flush_interval: 0.2\n  batch_size: 1\n"
     )
-    _clear_config_cache()
+    clear_config_cache()
     for i in range(2):
         assert client.post("/api/ingest/webhook/events", json={"i": i}).status_code == 202
     deadline = time.monotonic() + 10  # the default interval is 15 seconds
     while client.get("/api/streaming/webhook/status").json()["backlog"] and time.monotonic() < deadline:
         time.sleep(0.05)
     assert client.get("/api/streaming/webhook/status").json()["backlog"] == 0
-    assert _get_write_queue().conn.execute("SELECT count(*) FROM landing.events").fetchone()[0] == 2
+    assert get_write_queue().conn.execute("SELECT count(*) FROM landing.events").fetchone()[0] == 2
     # The round is counted just after its rows have landed.
     while streaming_route._worker.stats.flushes < 2 and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -127,13 +127,13 @@ def test_streaming_section_sets_the_flush_worker(client, tmp_path):
 def test_streaming_section_sets_ducklake_maintenance(client, tmp_path, monkeypatch):
     """The server hands the configured intervals and retention to its housekeeping thread."""
     from havn.engine.streaming import maintenance
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
     (tmp_path / "project.yml").write_text(
         "name: test\ndatabase:\n  backend: duckdb\n  path: wh.duckdb\n"
         "streaming:\n  maintenance:\n    merge_interval: 60\n    snapshot_retention_days: 30\n"
     )
-    _clear_config_cache()
+    clear_config_cache()
     statements: list[str] = []
     started: list = []
     monkeypatch.setattr(maintenance.MaintenanceScheduler, "start", lambda self: started.append(self))
@@ -174,9 +174,9 @@ def test_no_route_is_defined_twice():
 
 def test_pollers_are_listed_with_their_state(client):
     from havn.engine.cdc import update_watermark
-    from havn.server.deps import _get_write_queue
+    from havn.server.deps import get_write_queue
 
     with client:
-        update_watermark(_get_write_queue().conn, "orders_api", "orders", "high_watermark", watermark_value="42")
+        update_watermark(get_write_queue().conn, "orders_api", "orders", "high_watermark", watermark_value="42")
         [poller] = client.get("/api/streaming/pollers").json()
     assert (poller["connector"], poller["watermark"], poller["status"]) == ("orders_api", "42", "idle")

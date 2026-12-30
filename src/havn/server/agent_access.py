@@ -14,6 +14,10 @@ import re
 import secrets
 import threading
 
+from havn.engine import people
+from havn.engine.people import LOCAL_ADMIN, has_permission
+from havn.engine.wizard.access import is_simple_only
+
 PREFIX = "havn_agent_"
 
 _lock = threading.Lock()
@@ -78,8 +82,6 @@ def is_agent_credential(token: str) -> bool:
 
 def user_for(credential: str) -> dict | None:
     """The user behind a live credential, marked as an agent that may only read; None when it, or their session, has ended."""
-    from havn.engine.auth import has_permission
-    from havn.engine.wizard.access import is_simple_only
     from havn.server import deps
 
     with _lock:
@@ -87,10 +89,10 @@ def user_for(credential: str) -> dict | None:
     if known is None:
         return None
     user_token, username = known
-    if deps._get_auth_enabled():
-        user = deps._cached_validate_token(user_token) if user_token else None
+    if deps.get_auth_enabled():
+        user = people.by_token(user_token) if user_token else None
     else:
-        user = deps.LOCAL_ADMIN
+        user = LOCAL_ADMIN
     if user is None or user.get("username") != username:
         return None
     if not has_permission(user.get("role", ""), "write") or is_simple_only(user):

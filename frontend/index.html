@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
     <title>havn</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script src="/look.js"></script>
@@ -36,6 +36,10 @@
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
       }
+
+      /* Some browsers draw the page behind the phone's clock and beside its camera (viewport-fit above
+         makes all of them say how much). What stands at the top or the bottom keeps clear of it itself. */
+      body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 
       #wait { position: fixed; inset: 0; display: grid; place-items: center; animation: wait 0.2s 0.2s both; }
       #root:not(:empty) ~ #wait { display: none; }

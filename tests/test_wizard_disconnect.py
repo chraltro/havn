@@ -8,7 +8,8 @@ import pytest
 import yaml
 
 from havn.connectors import tripletex_client
-from havn.engine.wizard import answers, library, sessions
+from havn.engine.wizard import library, sessions
+from havn.engine.wizard.saved import answers
 from tests.test_wizard_new_question import connect_sample, relations, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
@@ -263,9 +264,9 @@ def test_it_waits_for_a_run_to_end(project, provider, monkeypatch):  # noqa: F81
 
         def busy():
             go.wait(20)
-            pipeline._finish_operation()
+            pipeline.finish_operation()
 
-        assert pipeline._start_operation("script", "busy", busy, ())["status"] == "started"
+        assert pipeline.start_operation("script", "busy", busy, ())["status"] == "started"
         monkeypatch.setattr("havn.engine.wizard.jobs.GATE_RETRY_S", 0.05)
         body = answer(c, start(c, "remove_source", source="demo_accounting"), "remove").json()
         time.sleep(0.4)
@@ -276,15 +277,15 @@ def test_it_waits_for_a_run_to_end(project, provider, monkeypatch):  # noqa: F81
 
 def test_disconnecting_needs_what_connecting_needs(project, provider, monkeypatch):  # noqa: F811
     import havn.server.app as server_app
-    from havn.engine.auth import create_user
+    from havn.together.auth import create_user
 
     with client_for(project) as c:
         connect_sample(c)
-        from havn.server.deps import _get_shared_conn
+        from havn.server.deps import get_shared_conn
 
-        cur = _get_shared_conn().cursor()
+        cur = get_shared_conn().cursor()
         tokens = {}
-        from havn.engine.auth import authenticate
+        from havn.together.auth import authenticate
 
         for role in ("editor", "viewer"):
             create_user(cur, f"a_{role}", "long-enough-pass-1", role)
@@ -298,9 +299,9 @@ def test_disconnecting_needs_what_connecting_needs(project, provider, monkeypatc
 
 
 def test_every_library_pack_is_known_as_the_wizards(project):  # noqa: F811
-    from havn.engine.wizard.disconnect import _wizard_texts, digest
+    from havn.engine.wizard.sources.disconnect import digest, wizard_texts
 
-    known = _wizard_texts(project)
+    known = wizard_texts(project)
     for src in library.sources().values():
         assert all(digest(f["content"]) in known[f["path"]] for f in src.pack_files)
 

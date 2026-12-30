@@ -7,7 +7,6 @@ import time
 
 import pytest
 
-
 pa = pytest.importorskip("pyarrow")
 flight = pytest.importorskip("pyarrow.flight")
 
@@ -28,7 +27,7 @@ class _StubBackend:
 @pytest.fixture()
 def running_server():
     from havn.engine.resource_manager import reset_resource_manager
-    from havn.server.flight import create_flight_server
+    from havn.together.flight import create_flight_server
 
     reset_resource_manager()
     server = create_flight_server(
@@ -59,7 +58,7 @@ def test_do_get_returns_arrow_table(running_server):
 
 def test_unauthenticated_rejected_when_token_set():
     from havn.engine.resource_manager import reset_resource_manager
-    from havn.server.flight import create_flight_server
+    from havn.together.flight import create_flight_server
 
     reset_resource_manager()
     server = create_flight_server(

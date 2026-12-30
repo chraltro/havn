@@ -20,9 +20,11 @@ so a restart inside the minute does not send twice.
 
 from __future__ import annotations
 
+import base64
 import datetime as _dt
 import json
 import logging
+import os
 import re
 import secrets
 import unicodedata
@@ -32,8 +34,35 @@ from typing import Any
 import duckdb
 
 from havn.clock import stamp
+from havn.config import load_project
+from havn.engine import logo, looks, mail, people
+from havn.engine.alerts import post_slack_payload, slack_text
+from havn.engine.cron import CronError, parse_cron
 from havn.engine.currency import with_currency
-from havn.engine.governed_query import QueryIdentity
+from havn.engine.dashboards import layout
+from havn.engine.dashboards.filter_choices import emptied, starting
+from havn.engine.dashboards.queries import (
+    FilterValueError,
+    kpi_value,
+    load_dashboard,
+    runs_query,
+    validate_viewer_inputs,
+)
+from havn.engine.dashboards.widget import config_of
+from havn.engine.database import ensure_meta_table
+from havn.engine.governed_query import GovernedQueryError, QueryIdentity, default_project_dir
+from havn.engine.report_charts import units_note
+from havn.engine.report_render import (
+    format_number,
+    kpi_display,
+    language,
+    made_line,
+    picture_type,
+    say,
+    table_cells,
+    told_line,
+)
+from havn.engine.wizard.config import WizardConfigError, load_wizard_config
 
 logger = logging.getLogger("havn.engine.reports")
 
@@ -60,13 +89,6 @@ class ReportError(Exception):
 # ---------------------------------------------------------------------------
 # Storage
 # ---------------------------------------------------------------------------
-
-
-def ensure_report_tables(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 _REPORT_COLUMNS = (
@@ -258,16 +280,12 @@ def _is_safe_name(name: str) -> bool:
     return all(c.isalnum() or c in _NAME_PUNCTUATION or unicodedata.category(c)[0] == "M" for c in name)
 
 
-def _header_text(text: str) -> str:
+def header_text(text: str) -> str:
     """One line, without control characters: what a mail header can hold."""
     return "".join(c for c in " ".join(text.split()) if unicodedata.category(c) != "Cc")
 
 
 def _validate_definition(conn: duckdb.DuckDBPyConnection, fields: dict, config) -> dict:
-    from havn.engine.cron import CronError, parse_cron
-    from havn.engine.dashboards.filter_choices import emptied, starting
-    from havn.engine.dashboards.queries import FilterValueError, load_dashboard, runs_query, validate_viewer_inputs
-
     out = dict(fields)
     if "name" in out:
         name = clean_name(out["name"])
@@ -309,7 +327,7 @@ def _validate_definition(conn: duckdb.DuckDBPyConnection, fields: dict, config) 
 
 
 def create_report(conn: duckdb.DuckDBPyConnection, fields: dict, owner: str, config=None) -> dict:
-    ensure_report_tables(conn)
+    ensure_meta_table(conn)
     data = _validate_definition(conn, fields, config)
     if find_report(conn, data["name"]):
         raise ReportError(409, f"A report named '{data['name']}' already exists")
@@ -385,12 +403,12 @@ def public_view(report: dict) -> dict:
     """A report for API responses: Slack webhook URLs reduced to their host (they are secrets)."""
     out = dict(report)
     rec = dict(out.get("recipients") or {})
-    rec["slack"] = [_mask_slack_target(t) for t in rec.get("slack") or []]
+    rec["slack"] = [mask_slack_target(t) for t in rec.get("slack") or []]
     out["recipients"] = rec
     return out
 
 
-def _mask_slack_target(t: str) -> str:
+def mask_slack_target(t: str) -> str:
     if t == "default" or _ENV_REF_RE.match(t):
         return t
     m = re.match(r"^(https?://[^/]+)", t)
@@ -408,12 +426,9 @@ def owner_identity(conn: duckdb.DuckDBPyConnection, owner: str) -> QueryIdentity
     A report created with auth disabled is owned by ``local`` and runs as
     admin, which is what that user was; a deleted owner stops the report.
     """
-    try:
-        row = conn.execute("SELECT role FROM _havn.users WHERE username = ?", [owner]).fetchone()
-    except duckdb.CatalogException:
-        row = None
-    if row:
-        return QueryIdentity(username=owner, role=row[0], source="report")
+    account = people.person(conn, owner)
+    if account:
+        return QueryIdentity(username=owner, role=account["role"], source="report")
     if owner == "local":
         return QueryIdentity(username="local", role="admin", source="report")
     raise ReportError(403, f"The report's owner '{owner}' no longer exists; reassign or delete the report")
@@ -436,16 +451,11 @@ class RenderedReport:
 
 
 def _served_config():
-    from havn.config import load_project
-    from havn.engine.governed_query import _default_project_dir
-
-    return load_project(_default_project_dir())
+    return load_project(default_project_dir())
 
 
 def _language(config) -> str:
     """The language a report is written in: that of the simple view, and English in a project that does not use it."""
-    from havn.engine.wizard.config import WizardConfigError, load_wizard_config
-
     try:
         wizard = load_wizard_config(config)
     except WizardConfigError:
@@ -457,18 +467,7 @@ def collect_report_data(
     conn: duckdb.DuckDBPyConnection, report: dict, identity: QueryIdentity, config=None,
 ) -> dict:
     """Run the report's widgets as ``identity`` and return the data to render."""
-    from havn.engine import looks
-    from havn.engine.dashboards import layout
-    from havn.engine.dashboards.queries import (
-        FilterValueError,
-        load_dashboard,
-        runs_query,
-        validate_viewer_inputs,
-    )
-    from havn.engine.dashboards.filter_choices import emptied
     from havn.engine.dashboards.tiles import DashboardRun
-    from havn.engine.governed_query import GovernedQueryError
-    from havn.engine.report_render import kpi_display
 
     dashboard = load_dashboard(conn, report["dashboard_id"])
     if dashboard is None:
@@ -489,9 +488,6 @@ def collect_report_data(
     cond = report.get("condition") or None
     if cond:
         needed.add(cond.get("widget_id"))
-
-    from havn.engine.report_charts import units_note
-    from havn.engine.report_render import say
 
     config = config or _served_config()
     locale = _language(config)
@@ -550,8 +546,6 @@ def evaluate_condition(condition: dict | None, data: dict) -> tuple[bool, str | 
     """(met, description). No condition means always send."""
     if not condition:
         return True, None
-    from havn.engine.dashboards.queries import kpi_value
-    from havn.engine.report_render import format_number, language, say
 
     w = data["_all_results"].get(condition["widget_id"])
     if w is None:
@@ -565,7 +559,7 @@ def evaluate_condition(condition: dict | None, data: dict) -> tuple[bool, str | 
     if op == "no_rows":
         return w["row_count"] == 0, say(data, "has_none", title=title)
     # Without a column of its own, a condition is about the number the card shows.
-    col, value = kpi_value(w, condition.get("column") or (w.get("config") or {}).get("value_column"))
+    col, value = kpi_value(w, condition.get("column") or config_of(w).get("value_column"))
     try:
         actual = float(value)
     except (TypeError, ValueError):
@@ -597,8 +591,6 @@ def _dashboard_link(conn: duckdb.DuckDBPyConnection, dashboard_id: str, base_url
 
 def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, config=None) -> RenderedReport:
     """Turn collected data into the email/Slack payloads and attachments."""
-    from havn.engine import logo
-    from havn.engine.governed_query import _default_project_dir
     from havn.engine.report_render import (
         charts_available,
         logo_of,
@@ -618,7 +610,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     met, description = evaluate_condition(report.get("condition"), data)
     data["condition"] = {"met": met, "description": description} if description else None
     data["link_url"] = _dashboard_link(conn, report["dashboard_id"], getattr(rcfg, "base_url", None))
-    data["logo"] = logo.load(_default_project_dir())
+    data["logo"] = logo.load(default_project_dir())
     formats = report.get("formats") or []
     notes: list[str] = []
 
@@ -665,7 +657,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     if description and report.get("condition"):
         subject = f"{subject}: {description}" if met else subject
     return RenderedReport(
-        subject=_header_text(subject)[:250],
+        subject=header_text(subject)[:250],
         html=render_html(data, cids),
         text=render_text(data),
         attachments=attachments,
@@ -691,13 +683,10 @@ def _resolve_secret(value: str | None, what: str) -> str | None:
 
 def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
     """Send the rendered report to ``to`` via the project's SMTP settings."""
-    from havn.engine import mail
-
     try:
         msg = mail.new_message(rendered.subject, to, smtp_cfg)
     except mail.MailError as e:
         raise ReportError(400, str(e)) from e
-    from havn.engine.report_render import picture_type
 
     msg.set_content(rendered.text)
     msg.add_alternative(rendered.html, subtype="html")
@@ -717,9 +706,6 @@ def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
 
 def slack_payload(rendered: RenderedReport) -> dict:
     """Slack Block Kit message: title, condition, KPI fields, top rows, link."""
-    from havn.engine.alerts import slack_text
-    from havn.engine.report_render import _made, _told, language, say, table_cells
-
     data = rendered.data
     blocks: list[dict] = [{"type": "header", "text": {"type": "plain_text", "text": rendered.subject[:150]}}]
     cond = data.get("condition")
@@ -737,7 +723,7 @@ def slack_payload(rendered: RenderedReport) -> dict:
         if w.get("error"):
             body = f"_{say(data, 'failed', why=slack_text(w['error'], 200))}_"
         else:
-            lines = [" | ".join(_told(w, language(data)))]
+            lines = [" | ".join(told_line(w, language(data)))]
             lines += [" | ".join(r) for r in table_cells(w, (w.get("rows") or [])[:8], language(data))[0]]
             more = w.get("row_count", 0) - 8
             # Three backticks in a cell would end the block early.
@@ -745,7 +731,7 @@ def slack_payload(rendered: RenderedReport) -> dict:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{slack_text(w.get('title') or say(data, 'untitled'), 200)}*\n{body}"}})
         if len(blocks) > 45:
             break
-    context = f"{say(data, 'report')} \u00b7 {_made(data)}"
+    context = f"{say(data, 'report')} \u00b7 {made_line(data)}"
     blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": context}]})
     if data.get("link_url"):
         blocks.append({
@@ -757,8 +743,6 @@ def slack_payload(rendered: RenderedReport) -> dict:
 
 def resolve_slack_target(target: str, config) -> str:
     """Turn a stored Slack target into a webhook URL."""
-    import os
-
     if target == "default":
         url = getattr(getattr(config, "reports", None), "slack_webhook_url", None) or getattr(
             getattr(config, "alerts", None), "slack_webhook_url", None
@@ -777,8 +761,6 @@ def resolve_slack_target(target: str, config) -> str:
 
 def deliver(rendered: RenderedReport, report: dict, config) -> list[dict]:
     """Send to every recipient; returns one result per channel target."""
-    from havn.engine.alerts import post_slack_payload
-
     results: list[dict] = []
     recipients = report.get("recipients") or {}
     emails = recipients.get("email") or []
@@ -791,7 +773,7 @@ def deliver(rendered: RenderedReport, report: dict, config) -> list[dict]:
             results.append({"channel": "email", "target": ", ".join(emails), "status": "failed", "error": str(e)[:500]})
     payload = None
     for target in recipients.get("slack") or []:
-        shown = _mask_slack_target(target)
+        shown = mask_slack_target(target)
         try:
             payload = payload or slack_payload(rendered)
             post_slack_payload(resolve_slack_target(target, config), payload)
@@ -869,7 +851,7 @@ def run_report(
     "send now" when the user asks for it). Never raises for delivery
     problems; they are recorded on the delivery with status ``failed``.
     """
-    ensure_report_tables(conn)
+    ensure_meta_table(conn)
     started = _now()
     try:
         rendered = prepare_report(conn, report, config)
@@ -934,10 +916,6 @@ def next_run_at(report: dict, config) -> str | None:
 
 def inline_images(html: str, images: dict[str, bytes]) -> str:
     """Swap ``cid:`` references for data URIs so the HTML renders outside a mail client."""
-    import base64
-
-    from havn.engine.report_render import picture_type
-
     for cid, png in images.items():
         html = html.replace(f'src="cid:{cid}"', f'src="data:image/{picture_type(png)};base64,{base64.b64encode(png).decode()}"')
     return html

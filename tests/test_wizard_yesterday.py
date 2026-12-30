@@ -9,8 +9,8 @@ import duckdb
 import pytest
 
 import havn.server.app as server_app
-from havn.engine.wizard import yesterday
-from havn.server.deps import _clear_config_cache, reset_shared_conn
+from havn.engine.wizard.numbers import yesterday
+from havn.server.deps import clear_config_cache, reset_shared_conn
 
 D = dt.date
 TODAY = D(2026, 12, 29)
@@ -98,7 +98,7 @@ def test_one_press_loads_every_source_that_lacks_yesterday_and_says_what_was_sol
     record.write_text(json.dumps({name: {k: v for k, v in entry.items()} for name, entry, _ in SOURCES}))
     duckdb.connect(str(tmp_path / "w.duckdb")).close()
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, False
     from fastapi.testclient import TestClient
 
@@ -121,7 +121,7 @@ def test_one_press_loads_every_source_that_lacks_yesterday_and_says_what_was_sol
 def test_a_source_that_loads_by_itself_is_loaded_once_when_somebody_opens_the_page(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from havn.engine.wizard import loading_times
+    from havn.engine.wizard.sources import loading_times
 
     jobs = {"shop": SimpleNamespace(name="simple-shop", enabled=True, schedules=["0 6 * * *"], cron=None),
             "books": SimpleNamespace(name="simple-books", enabled=True, schedules=[], cron=None)}

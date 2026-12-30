@@ -9,6 +9,9 @@ endpoint is closed to them until someone lists it here.
 
 from __future__ import annotations
 
+from havn.engine.no_python import is_no_python
+from havn.engine.people import has_permission
+
 ATTRIBUTE = "simple_only"
 
 _PATHS = frozenset({
@@ -59,17 +62,11 @@ CONNECT_PERMISSIONS = ("write", "execute", "manage_secrets", "manage_users")
 
 def may_connect(user: dict | None) -> bool:
     """Whether ``user`` may connect systems, and change every source. Others may upload files of their own."""
-    from havn.engine.auth import has_permission
-
-    from havn.engine.no_python import is_no_python
-
     return all(has_permission((user or {}).get("role", ""), p) for p in CONNECT_PERMISSIONS) and not is_no_python(user or {})
 
 
 def is_own_file(entry: dict | None, user: dict | None) -> bool:
     """Whether the source ``entry`` is a file that ``user`` uploaded, and may replace or take away again."""
-    from havn.engine.auth import has_permission
-
     user = user or {}
     return bool(entry) and entry.get("connector") == "spreadsheet" and bool(entry.get("added_by")) and \
         entry["added_by"] == user.get("username") and all(has_permission(user.get("role", ""), p) for p in ("write", "execute"))

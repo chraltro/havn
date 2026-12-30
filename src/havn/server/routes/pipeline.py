@@ -2,31 +2,52 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
+import time as _time
 from contextlib import contextmanager
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from havn.clock import stamp
-from havn.server.deps import (
-    PageLimit,
-    DbConn,
-    DETAILS_KEPT_BACK,
-    _checks_without_details,
-    _counts_withheld,
-    _details_withheld,
-    DbConnReadOnlyOptional,
-    _get_config,
-    _get_project_dir,
-    _is_governed,
-    _require_permission,
-    _without_withheld_counts,
-    ensure_meta_table,
-)
-from havn.engine.run_origin import RUN_KEY, with_origins
+from havn.engine import exports
+from havn.engine.people import has_permission
+from havn.engine.pipeline_engine import RunSpec, Step, stream_spec
+from havn.engine.run_gate import SHARED, GateBusy, gate_for
+from havn.engine.run_origin import RUN_KEY, Origin, started, who, with_origins
+from havn.engine.schedule_cover import standing_still
+from havn.engine.schedule_history import NOT_RUN, read_history
+from havn.engine.scheduler import get_scheduled_streams
+from havn.engine.secrets import mask_output
+from havn.engine.starts import everything_that_starts, zone_text
+from havn.engine.stream_runner import run_stream
 from havn.engine.write_queue import cursor_for
+from havn.server import backups
+from havn.server.deps import (
+    DETAILS_KEPT_BACK,
+    DbConn,
+    DbConnReadOnlyOptional,
+    PageLimit,
+    applies_rules_to,
+    checks_without_details,
+    code_that_starts,
+    counts_withheld_from,
+    details_withheld_from,
+    ensure_meta_table,
+    get_backend,
+    get_config,
+    get_db_path,
+    get_project_dir,
+    get_read_pool,
+    get_shared_conn,
+    require_permission,
+    without_withheld_counts,
+)
+from havn.server.pipeline_runner import run_pipeline
+from havn.server.routes import live
 
 logger = logging.getLogger("havn.server")
 
@@ -67,11 +88,8 @@ def exclusive_run(label: str, *, stoppable: bool = False):
     ``stoppable`` for a run that looks at its operation's ``cancel``
     (:mod:`havn.engine.run_origin`), as a script does.
     """
-    from havn.engine.run_gate import GateBusy, gate_for
-    from havn.engine.run_origin import started
-
     with started() as origin:
-        taken = gate_for(_get_project_dir()).try_exclusive(label, origin=origin, stoppable=stoppable)
+        taken = gate_for(get_project_dir()).try_exclusive(label, origin=origin, stoppable=stoppable)
         if isinstance(taken, GateBusy):
             raise HTTPException(409, taken.message)
         try:
@@ -82,8 +100,6 @@ def exclusive_run(label: str, *, stoppable: bool = False):
 
 def _busy_response(busy) -> dict:
     """The "already running" answer, saying what holds the gate."""
-    from havn.engine.run_gate import SHARED
-
     scheduled = busy.kind == SHARED
     return {
         "status": "already_running",
@@ -108,11 +124,11 @@ def run_script_endpoint(
     Runs for the requesting user: if masking or row policies apply to them,
     the script runs in a governed child process (see engine/governance).
     """
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     from havn.engine.runner import run_script
 
     logger.info("Script run requested: %s", req.script_path)
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     script_path = (project_dir / req.script_path).resolve()
     # Path traversal protection
     if not script_path.is_relative_to(project_dir.resolve()):
@@ -122,10 +138,9 @@ def run_script_endpoint(
     script_type = "ingest" if "ingest" in req.script_path else "export"
     with exclusive_run(f"script '{req.script_path}'", stoppable=True):
         result = run_script(conn, script_path, script_type, force=req.force, run_as=user)
-    from havn.engine.secrets import mask_output
 
     if result.get("log_output"):
-        result["log_output"] = mask_output(result["log_output"], _get_project_dir())
+        result["log_output"] = mask_output(result["log_output"], get_project_dir())
     return result
 
 
@@ -137,10 +152,9 @@ def preview_export_endpoint(request: Request, req: PreviewExportRequest, conn: D
     files are kept in a scratch folder and returned with their first rows, and what it does to the
     warehouse is rolled back.
     """
-    user = _require_permission(request, "execute")
-    from havn.engine import exports
+    user = require_permission(request, "execute")
 
-    project_dir = _get_project_dir().resolve()
+    project_dir = get_project_dir().resolve()
     script_path = (project_dir / req.script_path).resolve()
     if not script_path.is_relative_to(project_dir / "export") or script_path.suffix != ".py":
         raise HTTPException(400, "Only a Python script in export/ can be previewed")
@@ -155,12 +169,11 @@ def preview_export_endpoint(request: Request, req: PreviewExportRequest, conn: D
 @router.get("/api/exports/previews/{token}/{file}")
 def kept_preview_file(token: str, file: str, request: Request):
     """A PDF, picture or web page a preview made, for the person who made the preview."""
-    user = _require_permission(request, "execute")
-    from havn.engine import exports
-    from havn.server.routes.simple_exports import shown
+    user = require_permission(request, "execute")
+    from havn.server.routes.simple.exports import shown
 
     try:
-        return shown(exports.kept_file(_get_project_dir(), token, file, str(user.get("username") or "local")))
+        return shown(exports.kept_file(get_project_dir(), token, file, str(user.get("username") or "local")))
     except KeyError:
         raise HTTPException(404, "The preview is no longer kept") from None
 
@@ -169,9 +182,9 @@ def kept_preview_file(token: str, file: str, request: Request):
 
 import threading
 
-_cancel_flag = threading.Event()
+cancel_flag = threading.Event()
 
-_pipeline_state = {
+pipeline_state = {
     "running": False,
     "operation": None,        # "stream", "transform", "lint", "script", "contracts"
     "operation_label": None,  # Human-readable label
@@ -190,7 +203,7 @@ _STALE_TIMEOUT = 600  # 10 minutes
 _STOPPABLE = {"job", "script", "transform", "pipeline", "stream"}
 
 
-def _start_operation(operation: str, label: str, target_fn, args: tuple, *, gated: bool = True) -> dict:
+def start_operation(operation: str, label: str, target_fn, args: tuple, *, gated: bool = True) -> dict:
     """Start a background operation. Returns status dict.
 
     Atomic check-and-set under a single lock acquisition: returns
@@ -198,37 +211,34 @@ def _start_operation(operation: str, label: str, target_fn, args: tuple, *, gate
     run gate is held by scheduled runs (``"scheduled": true`` and a
     ``message`` saying which); otherwise reserves the slot, takes the gate
     (``gated``: every operation that writes to the warehouse) and starts
-    the worker thread. ``_finish_operation`` gives the gate back.
+    the worker thread. ``finish_operation`` gives the gate back.
     """
-    from havn.engine.run_gate import GateBusy, gate_for
-    from havn.engine.run_origin import Origin, started, who
-
-    origin = Origin(by=who(), cancel=_cancel_flag)
+    origin = Origin(by=who(), cancel=cancel_flag)
     with _pipeline_cond:
-        if _pipeline_state["running"]:
+        if pipeline_state["running"]:
             return {
                 "status": "already_running",
-                "operation": _pipeline_state["operation"],
-                "operation_label": _pipeline_state["operation_label"],
+                "operation": pipeline_state["operation"],
+                "operation_label": pipeline_state["operation_label"],
                 "scheduled": False,
-                "message": f"An operation is already running ({_pipeline_state['operation_label']}).",
+                "message": f"An operation is already running ({pipeline_state['operation_label']}).",
             }
         ticket = None
         if gated:
-            taken = gate_for(_get_project_dir()).try_exclusive(
+            taken = gate_for(get_project_dir()).try_exclusive(
                 f"{operation} '{label.removeprefix('Job: ')}'", origin=origin, stoppable=operation in _STOPPABLE)
             if isinstance(taken, GateBusy):
                 return _busy_response(taken)
             ticket = taken
-        _pipeline_state["gate_ticket"] = ticket
-        _cancel_flag.clear()
-        _pipeline_state["running"] = True
-        _pipeline_state["operation"] = operation
-        _pipeline_state["operation_label"] = label
-        _pipeline_state["stream_name"] = label
-        _pipeline_state["started_at"] = time.time()
-        _pipeline_state["events"] = []
-        _pipeline_state["finished"] = False
+        pipeline_state["gate_ticket"] = ticket
+        cancel_flag.clear()
+        pipeline_state["running"] = True
+        pipeline_state["operation"] = operation
+        pipeline_state["operation_label"] = label
+        pipeline_state["stream_name"] = label
+        pipeline_state["started_at"] = time.time()
+        pipeline_state["events"] = []
+        pipeline_state["finished"] = False
         _pipeline_cond.notify_all()
 
     def run() -> None:
@@ -239,20 +249,20 @@ def _start_operation(operation: str, label: str, target_fn, args: tuple, *, gate
     try:
         t.start()
     except BaseException:
-        _finish_operation()
+        finish_operation()
         raise
     return {"status": "started", "operation": operation, "operation_label": label}
 
 
-def _emit(event_type: str, data: dict):
+def emit_event(event_type: str, data: dict):
     """Append an event to the pipeline event buffer and wake SSE listeners."""
     data["ts"] = time.time()
     with _pipeline_cond:
-        _pipeline_state["events"].append({"event": event_type, "data": data})
+        pipeline_state["events"].append({"event": event_type, "data": data})
         _pipeline_cond.notify_all()
 
 
-def _finish_operation():
+def finish_operation():
     """Mark the current operation as finished.
 
     An operation that held the run gate wrote to the warehouse: it is
@@ -263,16 +273,13 @@ def _finish_operation():
     and nothing else could start meanwhile (measured on DuckDB 1.5 and 2.0).
     """
     with _pipeline_cond:
-        held = _pipeline_state.get("gate_ticket") is not None
+        held = pipeline_state.get("gate_ticket") is not None
     if held:
         try:
-            from havn.engine.write_queue import cursor_for
-            from havn.server.deps import _get_shared_conn
-
             # A cursor, never the shared connection itself: on DuckDB 2.0 a
             # connection another thread is using refuses the call instead of
             # waiting for it.
-            cur = cursor_for(_get_shared_conn())
+            cur = cursor_for(get_shared_conn())
             try:
                 cur.execute("CHECKPOINT")
             finally:
@@ -280,10 +287,10 @@ def _finish_operation():
         except Exception:
             pass
     with _pipeline_cond:
-        ticket = _pipeline_state.get("gate_ticket")
-        _pipeline_state["gate_ticket"] = None
-        _pipeline_state["running"] = False
-        _pipeline_state["finished"] = True
+        ticket = pipeline_state.get("gate_ticket")
+        pipeline_state["gate_ticket"] = None
+        pipeline_state["running"] = False
+        pipeline_state["finished"] = True
         _pipeline_cond.notify_all()
     if ticket is not None:
         ticket.release()
@@ -294,10 +301,8 @@ def _finish_operation():
 
 def _run_lint_thread(fix, project_dir, config):
     """Run SQLFluff lint in background thread."""
-    import time as _time
-
     start = _time.perf_counter()
-    _emit("start", {"operation": "lint", "label": f"Lint{' --fix' if fix else ''}"})
+    emit_event("start", {"operation": "lint", "label": f"Lint{' --fix' if fix else ''}"})
     try:
         from havn.lint.linter import lint
 
@@ -309,26 +314,26 @@ def _run_lint_thread(fix, project_dir, config):
         )
 
         for v in violations:
-            _emit("lint_violation", {
+            emit_event("lint_violation", {
                 "file": v["file"], "line": v["line"], "col": v["col"],
                 "code": v["code"], "description": v["description"],
                 "fixable": v.get("fixable", False),
             })
 
         duration_s = round(_time.perf_counter() - start, 1)
-        _emit("complete", {
+        emit_event("complete", {
             "operation": "lint", "status": "success",
             "duration_seconds": duration_s,
             "count": count, "fixed": fixed, "fix": fix,
         })
     except Exception as e:
         duration_s = round(_time.perf_counter() - start, 1)
-        _emit("complete", {
+        emit_event("complete", {
             "operation": "lint", "status": "failed",
             "duration_seconds": duration_s, "error": str(e),
         })
     finally:
-        _finish_operation()
+        finish_operation()
 
 
 # --- Background thread: Contracts ---
@@ -336,25 +341,20 @@ def _run_lint_thread(fix, project_dir, config):
 
 def _run_contracts_thread(project_dir):
     """Run data contracts in background thread."""
-    import time as _time
-    from havn.server.deps import _get_shared_conn
-
     start = _time.perf_counter()
-    _emit("start", {"operation": "contracts", "label": "Contracts"})
+    emit_event("start", {"operation": "contracts", "label": "Contracts"})
     try:
         from havn.engine.contracts import run_contracts
 
-        from havn.engine.write_queue import cursor_for
-
-        conn = cursor_for(_get_shared_conn())
+        conn = cursor_for(get_shared_conn())
         contracts_dir = project_dir / "contracts"
         try:
-            results = run_contracts(conn, contracts_dir, alert_config=_get_config().alerts)
+            results = run_contracts(conn, contracts_dir, alert_config=get_config().alerts)
         finally:
             conn.close()
 
         for r in results:
-            _emit("contract_result", {
+            emit_event("contract_result", {
                 "contract_name": r.contract_name,
                 "model": r.model,
                 "passed": r.passed,
@@ -366,7 +366,7 @@ def _run_contracts_thread(project_dir):
             })
 
         duration_s = round(_time.perf_counter() - start, 1)
-        _emit("complete", {
+        emit_event("complete", {
             "operation": "contracts", "status": "success",
             "duration_seconds": duration_s,
             "total": len(results),
@@ -375,12 +375,12 @@ def _run_contracts_thread(project_dir):
         })
     except Exception as e:
         duration_s = round(_time.perf_counter() - start, 1)
-        _emit("complete", {
+        emit_event("complete", {
             "operation": "contracts", "status": "failed",
             "duration_seconds": duration_s, "error": str(e),
         })
     finally:
-        _finish_operation()
+        finish_operation()
 
 
 # --- Background thread: Script ---
@@ -388,17 +388,12 @@ def _run_contracts_thread(project_dir):
 
 def _run_script_thread(script_path_str, project_dir, force=False, user=None):
     """Run a single script in background thread."""
-    import time as _time
-    from havn.server.deps import _get_shared_conn
-
     start = _time.perf_counter()
-    _emit("start", {"operation": "script", "label": script_path_str})
+    emit_event("start", {"operation": "script", "label": script_path_str})
     try:
         from havn.engine.runner import run_script
 
-        from havn.engine.write_queue import cursor_for
-
-        conn = cursor_for(_get_shared_conn())
+        conn = cursor_for(get_shared_conn())
         script_path = project_dir / script_path_str
         script_type = "ingest" if "ingest" in script_path_str else "export"
         result = run_script(conn, script_path, script_type, force=force, run_as=user)
@@ -408,16 +403,15 @@ def _run_script_thread(script_path_str, project_dir, force=False, user=None):
             # for the garbage collector.
             conn.close()
 
-        from havn.engine.secrets import mask_output
         log_output = result.get("log_output", "")
         if log_output:
             log_output = mask_output(log_output, project_dir)
             for line in log_output.split("\n"):
                 if line.strip():
-                    _emit("script_output", {"line": line})
+                    emit_event("script_output", {"line": line})
 
         duration_s = round(_time.perf_counter() - start, 1)
-        _emit("complete", {
+        emit_event("complete", {
             "operation": "script", "status": result.get("status", "success"),
             "duration_seconds": duration_s,
             "duration_ms": result.get("duration_ms", 0),
@@ -427,13 +421,13 @@ def _run_script_thread(script_path_str, project_dir, force=False, user=None):
         })
     except Exception as e:
         duration_s = round(_time.perf_counter() - start, 1)
-        _emit("complete", {
+        emit_event("complete", {
             "operation": "script", "status": "error",
             "duration_seconds": duration_s, "error": str(e),
             "script_path": script_path_str,
         })
     finally:
-        _finish_operation()
+        finish_operation()
 
 
 # --- Background threads: transform, stream, selective pipeline ---
@@ -445,18 +439,14 @@ def _run_script_thread(script_path_str, project_dir, force=False, user=None):
 
 
 def _run_spec_thread(spec, project_dir):
-    from havn.server.pipeline_runner import run_pipeline
-
     try:
-        run_pipeline(spec, project_dir, _emit, _cancel_flag)
+        run_pipeline(spec, project_dir, emit_event, cancel_flag)
     finally:
-        _finish_operation()
+        finish_operation()
 
 
 def _run_transform_thread(targets, force, project_dir):
     """Run SQL transforms in background thread."""
-    from havn.engine.pipeline_engine import RunSpec, Step
-
     label = "Transform"
     if targets:
         label += f" ({', '.join(targets)})"
@@ -479,8 +469,6 @@ def _run_transform_thread(targets, force, project_dir):
 
 def _stream_spec(stream_name, stream_config, force, user):
     """The RunSpec for a stream run from the UI: the engine's, plus audit."""
-    from havn.engine.pipeline_engine import stream_spec
-
     spec = stream_spec(stream_name, stream_config, force=force, user=user, trigger="ui")
     spec.audit_resource = stream_name
     spec.audit_detail = "stream completed"
@@ -498,8 +486,6 @@ def _run_selective_pipeline_thread(steps, force, project_dir, user):
     Not a stream: the chosen steps go into one DAG (``ordered=False``), so a
     failed load holds back only the models that read it, plus the exports.
     """
-    from havn.engine.pipeline_engine import RunSpec, Step
-
     step_label = "+".join(steps)
     if force:
         step_label += " --force"
@@ -531,7 +517,7 @@ _VALID_PIPELINE_STEPS = {"ingest", "transform", "export"}
 @router.post("/api/pipeline/start")
 def start_pipeline(request: Request, req: PipelineStartRequest) -> dict:
     """Start a pipeline with selective steps. Returns immediately."""
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
 
     # Validate steps
     invalid = set(req.steps) - _VALID_PIPELINE_STEPS
@@ -549,9 +535,8 @@ def start_pipeline(request: Request, req: PipelineStartRequest) -> dict:
     # Audit pipeline start
     try:
         from havn.engine.audit import log_audit
-        from havn.server.deps import _get_shared_conn
 
-        shared = _get_shared_conn()
+        shared = get_shared_conn()
         audit_cur = cursor_for(shared)
         client_ip = request.client.host if request.client else None
         log_audit(
@@ -566,9 +551,9 @@ def start_pipeline(request: Request, req: PipelineStartRequest) -> dict:
     except Exception:
         logger.debug("Failed to write audit log for pipeline start", exc_info=True)
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
 
-    return _start_operation(
+    return start_operation(
         "pipeline",
         f"Pipeline ({step_label})",
         _run_selective_pipeline_thread,
@@ -582,24 +567,22 @@ def start_pipeline(request: Request, req: PipelineStartRequest) -> dict:
 @router.post("/api/stream/{stream_name}/start")
 def start_stream(request: Request, stream_name: str, force: bool = False) -> dict:
     """Start a pipeline in a background thread. Returns immediately."""
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
 
     logger.info("Stream start requested: %s (force=%s)", stream_name, force)
 
-    config = _get_config()
+    config = get_config()
     if stream_name not in config.streams:
         raise HTTPException(404, f"Stream '{stream_name}' not found")
     stream_config = config.streams[stream_name]
 
-    from havn.server.deps import _get_db_path
-    db_path_str = str(_get_db_path())
-    project_dir = _get_project_dir()
+    db_path_str = str(get_db_path())
+    project_dir = get_project_dir()
 
     try:
         from havn.engine.audit import log_audit
-        from havn.server.deps import _get_shared_conn
 
-        shared = _get_shared_conn()
+        shared = get_shared_conn()
         audit_cur = cursor_for(shared)
         client_ip = request.client.host if request.client else None
         try:
@@ -616,7 +599,7 @@ def start_stream(request: Request, stream_name: str, force: bool = False) -> dic
     except Exception:
         logger.debug("Failed to write audit log for stream start", exc_info=True)
 
-    result = _start_operation(
+    result = start_operation(
         "stream",
         stream_name,
         _run_pipeline_thread,
@@ -625,7 +608,7 @@ def start_stream(request: Request, stream_name: str, force: bool = False) -> dic
     if result.get("status") == "already_running":
         return {
             "status": "already_running",
-            "stream_name": result["operation_label"] if result.get("scheduled") else _pipeline_state["stream_name"],
+            "stream_name": result["operation_label"] if result.get("scheduled") else pipeline_state["stream_name"],
             "scheduled": result.get("scheduled", False),
             "message": result.get("message"),
         }
@@ -643,45 +626,46 @@ class TransformStartRequest(BaseModel):
 @router.post("/api/lint/start")
 def start_lint(request: Request, fix: bool = False) -> dict:
     """Start lint in background thread. Returns immediately."""
-    _require_permission(request, "execute")
-    config = _get_config()
-    project_dir = _get_project_dir()
+    require_permission(request, "execute")
+    config = get_config()
+    project_dir = get_project_dir()
     # Lint reads and fixes SQL files, never the warehouse: no run gate.
-    return _start_operation("lint", f"Lint{' --fix' if fix else ''}", _run_lint_thread,
+    return start_operation("lint", f"Lint{' --fix' if fix else ''}", _run_lint_thread,
                             (fix, project_dir, config), gated=False)
 
 
 @router.post("/api/contracts/run/start")
 def start_contracts(request: Request) -> dict:
     """Start contracts in background thread. Returns immediately."""
-    _require_permission(request, "execute")
-    project_dir = _get_project_dir()
-    return _start_operation("contracts", "Contracts", _run_contracts_thread, (project_dir,))
+    require_permission(request, "execute")
+    project_dir = get_project_dir()
+    return start_operation("contracts", "Contracts", _run_contracts_thread, (project_dir,))
 
 
 @router.post("/api/run/start")
 def start_script(request: Request, req: RunScriptRequest) -> dict:
     """Start a script in background thread. Returns immediately."""
-    user = _require_permission(request, "execute")
-    project_dir = _get_project_dir()
+    user = require_permission(request, "execute")
+    project_dir = get_project_dir()
     script_path = (project_dir / req.script_path).resolve()
     # Path traversal protection
     if not script_path.is_relative_to(project_dir.resolve()):
         raise HTTPException(400, "Invalid script path")
     if not script_path.exists():
         raise HTTPException(404, f"Script not found: {req.script_path}")
-    return _start_operation("script", req.script_path, _run_script_thread, (req.script_path, project_dir, req.force, user))
+    return start_operation("script", req.script_path, _run_script_thread,
+                           (req.script_path, project_dir, req.force, user))
 
 
 @router.post("/api/transform/start")
 def start_transform(request: Request, req: TransformStartRequest) -> dict:
     """Start transform in background thread. Returns immediately."""
-    _require_permission(request, "execute")
-    project_dir = _get_project_dir()
+    require_permission(request, "execute")
+    project_dir = get_project_dir()
     label = "Transform"
     if req.targets:
         label += f" ({', '.join(req.targets)})"
-    return _start_operation("transform", label, _run_transform_thread, (req.targets, req.force, project_dir))
+    return start_operation("transform", label, _run_transform_thread, (req.targets, req.force, project_dir))
 
 
 # --- Stream events (SSE) ---
@@ -696,15 +680,14 @@ def _shown_to(user: dict, events: list[dict]) -> list[dict]:
     """
     if not any(e["event"] in ("model_end", "validation", "contract_result", "complete") for e in events):
         return events
-    from havn.server.deps import _get_backend, _get_read_pool
 
-    if not _get_backend().exists():
+    if not get_backend().exists():
         return events
     # Looked up for each batch: a table the run just made has rules of its own.
-    with _get_read_pool().connection() as conn:
-        withheld = _counts_withheld(user, conn)
-        noted = _details_withheld(user, conn)
-        governed = _is_governed(user, conn)
+    with get_read_pool().connection() as conn:
+        withheld = counts_withheld_from(user, conn)
+        noted = details_withheld_from(user, conn)
+        governed = applies_rules_to(user, conn)
 
     shown = []
     for e in events:
@@ -717,7 +700,7 @@ def _shown_to(user: dict, events: list[dict]) -> list[dict]:
         elif kind == "validation" and data.get("message") and noted(data.get("model")):
             data["message"] = DETAILS_KEPT_BACK
         elif kind == "contract_result":
-            data = _checks_without_details(noted, [data])[0]
+            data = checks_without_details(noted, [data])[0]
         elif kind == "complete":
             if data.get("rows_affected") and withheld(data.get("script_path")):
                 data["rows_affected"] = None
@@ -730,30 +713,28 @@ def _shown_to(user: dict, events: list[dict]) -> list[dict]:
 
 def _follow_events(user: dict, from_event: int = 0):
     """The events of the current run from ``from_event`` on, as server-sent events, until it ends."""
-    import json as _json
-
     last_sent = from_event
 
     while True:
         with _pipeline_cond:
             # Block until there are new events or the pipeline finishes.
             while (
-                last_sent >= len(_pipeline_state["events"])
-                and _pipeline_state["running"]
-                and not _pipeline_state["finished"]
+                last_sent >= len(pipeline_state["events"])
+                and pipeline_state["running"]
+                and not pipeline_state["finished"]
             ):
                 notified = _pipeline_cond.wait(timeout=15.0)
                 if not notified:
                     break
-            events = list(_pipeline_state["events"])
-            finished = _pipeline_state["finished"]
-            running = _pipeline_state["running"]
+            events = list(pipeline_state["events"])
+            finished = pipeline_state["finished"]
+            running = pipeline_state["running"]
 
         if last_sent < len(events):
             batch = events[last_sent:]
             last_sent = len(events)
             for evt in _shown_to(user, batch):
-                payload = _json.dumps(evt["data"])
+                payload = json.dumps(evt["data"])
                 yield f"event: {evt['event']}\ndata: {payload}\n\n"
 
         if finished and last_sent >= len(events):
@@ -772,9 +753,7 @@ async def stream_events_sse(request: Request, from_event: int = 0):
     Replays all events from index `from_event`, then follows live.
     Stops when pipeline is finished and all events have been sent.
     """
-    from fastapi.responses import StreamingResponse
-
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
 
     return StreamingResponse(
         _follow_events(user, from_event),
@@ -789,12 +768,12 @@ async def stream_events_sse(request: Request, from_event: int = 0):
 @router.post("/api/stream/cancel")
 def cancel_stream(request: Request) -> dict:
     """Cancel the currently running stream."""
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     with _pipeline_cond:
-        ticket = _pipeline_state["gate_ticket"]
+        ticket = pipeline_state["gate_ticket"]
     if ticket is not None:
         ticket.origin.stopped_by = user["username"]
-    _cancel_flag.set()
+    cancel_flag.set()
     logger.info("Stream cancellation requested")
     return {"status": "cancelling"}
 
@@ -805,19 +784,19 @@ def cancel_stream(request: Request) -> dict:
 @router.get("/api/stream/active")
 def get_active_stream(request: Request) -> dict:
     """Check if a pipeline is currently running or has finished events."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     with _pipeline_cond:
-        running = _pipeline_state["running"]
-        operation = _pipeline_state["operation"]
-        operation_label = _pipeline_state["operation_label"]
-        stream_name = _pipeline_state["stream_name"]
-        started_at = _pipeline_state["started_at"]
-        total_events = len(_pipeline_state["events"])
-        finished = _pipeline_state["finished"]
+        running = pipeline_state["running"]
+        operation = pipeline_state["operation"]
+        operation_label = pipeline_state["operation_label"]
+        stream_name = pipeline_state["stream_name"]
+        started_at = pipeline_state["started_at"]
+        total_events = len(pipeline_state["events"])
+        finished = pipeline_state["finished"]
         # Extract status and duration from the last complete event if available
         last_status = None
         last_duration = None
-        for evt in reversed(_pipeline_state["events"]):
+        for evt in reversed(pipeline_state["events"]):
             if evt["event"] == "complete":
                 last_status = evt["data"].get("status")
                 last_duration = evt["data"].get("duration_seconds")
@@ -829,8 +808,8 @@ def get_active_stream(request: Request) -> dict:
         if elapsed > _STALE_TIMEOUT:
             logger.warning("Clearing stale active stream (%.0fs old)", elapsed)
             with _pipeline_cond:
-                _pipeline_state["running"] = False
-                _pipeline_state["finished"] = True
+                pipeline_state["running"] = False
+                pipeline_state["finished"] = True
                 _pipeline_cond.notify_all()
             return {"running": False, "operation": operation, "operation_label": operation_label,
                     "stream_name": stream_name, "started_at": started_at,
@@ -862,11 +841,8 @@ async def run_stream_sse(
     Legacy endpoint: starts the pipeline via the new background thread mechanism,
     then streams events via the unified SSE endpoint logic.
     """
-    from fastapi.responses import StreamingResponse
-    from havn.server.deps import _get_db_path
-
-    user = _require_permission(request, "execute")
-    # The cancel flag is cleared by _start_operation, and only when this
+    user = require_permission(request, "execute")
+    # The cancel flag is cleared by start_operation, and only when this
     # run actually starts: clearing it here dropped a cancel aimed at the
     # run already in progress.
     logger.info("Stream SSE requested (legacy): %s (force=%s)", stream_name, force)
@@ -874,9 +850,8 @@ async def run_stream_sse(
     # Audit pipeline start
     try:
         from havn.engine.audit import log_audit
-        from havn.server.deps import _get_shared_conn
 
-        shared = _get_shared_conn()
+        shared = get_shared_conn()
         audit_cur = cursor_for(shared)
         client_ip = request.client.host if request.client else None
         log_audit(
@@ -891,15 +866,15 @@ async def run_stream_sse(
     except Exception:
         logger.debug("Failed to write audit log for stream start", exc_info=True)
 
-    config = _get_config()
+    config = get_config()
     if stream_name not in config.streams:
         raise HTTPException(404, f"Stream '{stream_name}' not found")
     stream_config = config.streams[stream_name]
 
-    db_path_str = str(_get_db_path())
-    project_dir = _get_project_dir()
+    db_path_str = str(get_db_path())
+    project_dir = get_project_dir()
 
-    started = _start_operation(
+    started = start_operation(
         "stream",
         stream_name,
         _run_pipeline_thread,
@@ -929,7 +904,7 @@ def run_stream_endpoint(
     listed order, retries, Rewind, webhook, alerts), on the server's shared
     connection.
     """
-    user = _require_permission(request, "execute")
+    user = require_permission(request, "execute")
     logger.info("Stream run requested: %s (force=%s)", stream_name, force)
 
     # Audit pipeline start
@@ -947,17 +922,14 @@ def run_stream_endpoint(
         )
     except Exception:
         logger.debug("Failed to write audit log for stream start", exc_info=True)
-    config = _get_config()
+    config = get_config()
     if stream_name not in config.streams:
         raise HTTPException(404, f"Stream '{stream_name}' not found")
 
-    from havn.engine.stream_runner import run_stream
-    from havn.server.deps import _get_shared_conn
-
     with exclusive_run(f"stream '{stream_name}'", stoppable=True):
         result = run_stream(
-            config, _get_project_dir(), stream_name, force=force, trigger="ui",
-            conn=_get_shared_conn(), user=user,
+            config, get_project_dir(), stream_name, force=force, trigger="ui",
+            conn=get_shared_conn(), user=user,
         )
 
     return {
@@ -973,8 +945,8 @@ def run_stream_endpoint(
 @router.get("/api/streams")
 def list_streams(request: Request) -> dict:
     """List configured streams."""
-    _require_permission(request, "read")
-    config = _get_config()
+    require_permission(request, "read")
+    config = get_config()
     return {
         name: {
             "description": s.description,
@@ -994,7 +966,7 @@ def list_streams(request: Request) -> dict:
 @router.get("/api/history")
 def get_history(request: Request, conn: DbConn, limit: PageLimit = 50, skipped: bool = True) -> list[dict]:
     """Get run history. ``skipped=false`` leaves out models that were found unchanged."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -1006,7 +978,7 @@ def get_history(request: Request, conn: DbConn, limit: PageLimit = 50, skipped: 
         """,
         [skipped, limit],
     ).fetchall()
-    return _without_withheld_counts(user, conn, [
+    return without_withheld_counts(user, conn, [
         {
             "run_id": r[0],
             "run_type": r[1],
@@ -1035,7 +1007,7 @@ def _run_label(first: str | None, targets: list[str] | None) -> str | None:
 @router.get("/api/history/runs")
 def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> list[dict]:
     """The runs, each with what started it, who, and when it was planned (:mod:`havn.engine.run_origin`)."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         f"""
@@ -1080,7 +1052,7 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> 
         [limit],
     ).fetchall()
 
-    return _without_withheld_counts(user, conn, with_origins(conn, [
+    return without_withheld_counts(user, conn, with_origins(conn, [
         {
             "pipeline_run_id": r[0],
             "run_type": r[1],
@@ -1102,7 +1074,7 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> 
 @router.get("/api/history/runs/{pipeline_run_id}")
 def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn) -> list[dict]:
     """Get individual model entries for a pipeline run."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         f"""
@@ -1114,7 +1086,7 @@ def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn
         [pipeline_run_id],
     ).fetchall()
 
-    return _without_withheld_counts(user, conn, [
+    return without_withheld_counts(user, conn, [
         {
             "run_id": r[0],
             "run_type": r[1],
@@ -1136,7 +1108,7 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
     Comparing with the run just before called a table new, or grown from
     nothing, when that run had failed or had not built it.
     """
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     ensure_meta_table(conn)
 
     # A job loads and builds in one run, so a run has more than one kind of row.
@@ -1236,7 +1208,7 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
                 "is_new": False,
             })
 
-    _without_withheld_counts(user, conn, comparisons, counts=("rows_affected", "prev_rows_affected"))
+    without_withheld_counts(user, conn, comparisons, counts=("rows_affected", "prev_rows_affected"))
     return {"models": comparisons, "previous_run_id": prev_run_id}
 
 
@@ -1246,43 +1218,35 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
 @router.get("/api/scheduler")
 def get_scheduler_status(request: Request) -> dict:
     """Get scheduler status and scheduled streams."""
-    _require_permission(request, "read")
-    from havn.engine.scheduler import get_scheduled_streams
-    from havn.engine.starts import zone_text
+    require_permission(request, "read")
 
-    streams = get_scheduled_streams(_get_project_dir())
-    return {"scheduled_streams": streams, "timezone": zone_text(_get_config().scheduler.timezone)}
+    streams = get_scheduled_streams(get_project_dir())
+    return {"scheduled_streams": streams, "timezone": zone_text(get_config().scheduler.timezone)}
 
 
 @router.get("/api/scheduler/starts")
 def get_everything_that_starts(request: Request, conn: DbConnReadOnlyOptional) -> dict:
     """Everything in the project that starts by itself: streams, jobs, reports, backup, live models."""
-    user = _require_permission(request, "read")
-    from havn.engine.auth import has_permission
-    from havn.engine.schedule_cover import standing_still
+    user = require_permission(request, "read")
 
     found = all_starts(conn, reports=has_permission(user["role"], "write"))
     found.pop("last_runs")
-    return {**found, "standing_still": standing_still(_get_project_dir(), _get_config(), conn)}
+    return {**found, "standing_still": standing_still(get_project_dir(), get_config(), conn)}
 
 
 def all_starts(conn, *, reports: bool, always_next: bool = False) -> dict:
     """``everything_that_starts`` for the code this server's scheduler runs, with what only the server knows."""
-    from havn.engine.starts import everything_that_starts
-    from havn.server import nightly_backup
-    from havn.server.routes import live
 
-    from havn.server.deps import code_that_starts
     from havn.server.routes.branch import what_starts
 
-    runner = live._runner
+    runner = live.live_runner
     runs = what_starts()
     code = code_that_starts() if runs["branch"] else None
     found = everything_that_starts(
-        code.path if code else _get_project_dir(), code.config() if code else _get_config(), conn,
+        code.path if code else get_project_dir(), code.config() if code else get_config(), conn,
         reports=reports,
-        backup=nightly_backup.status(),
-        live=sorted(m.full_name for m in live._models() if m.live),
+        backup=backups.nightly(),
+        live=sorted(m.full_name for m in live.live_models() if m.live),
         live_running=runner is not None and runner.running,
         always_next=always_next,
     )
@@ -1307,13 +1271,11 @@ def get_scheduler_history(
     waiting, skipped, missed or stopped before they started. Reports are included
     for those who may see them (write permission).
     """
-    user = _require_permission(request, "read")
-    from havn.engine.auth import has_permission
-    from havn.engine.schedule_history import NOT_RUN, read_history
+    user = require_permission(request, "read")
 
     reports = has_permission(user["role"], "write")
     history = read_history(conn, limit=limit, name=name, status=status, reports=reports, not_run=not_run)
-    if _is_governed(user, conn):
+    if applies_rules_to(user, conn):
         for fire in history:
             if fire.get("error") and fire["status"] not in NOT_RUN:
                 fire["error"] = DETAILS_KEPT_BACK

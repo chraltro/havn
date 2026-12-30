@@ -61,9 +61,9 @@ LOOKUPS = [{"lookups": [{"why": "Who they are", **r} for r in asked]} for asked 
 
 @pytest.fixture
 def fake_source(monkeypatch):
-    from havn.engine.connector import _ensure_connectors_loaded
+    from havn.engine.connector import ensure_connectors_loaded
 
-    _ensure_connectors_loaded()  # before adding to CONNECTORS, or the built-ins never load
+    ensure_connectors_loaded()  # before adding to CONNECTORS, or the built-ins never load
     CONNECTORS["fake_secret"] = SecretConnector
     src = library.SourceDef(connector="fake_secret", label={"nb": "Falsk", "en": "Fake"},
                             description={"nb": "x", "en": "x"}, default_tables=["fake_things"],

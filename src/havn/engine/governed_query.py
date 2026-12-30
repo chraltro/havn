@@ -27,10 +27,11 @@ with an HTTP-style ``status_code`` so routes can translate them directly.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
-import threading
 import sys
+import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -40,9 +41,16 @@ from typing import Any, Iterator
 
 import duckdb
 
+from havn.engine import people
 from havn.engine.client_gone import gone, stopped_when_gone
+from havn.engine.governance import govern_query
+from havn.engine.listings import spell_out_tables
+from havn.engine.other_dialects import with_hint
 from havn.engine.query_governor import STOPPED, TOO_LONG
-from havn.engine.utils import serialize_value
+from havn.engine.sql_safety import strip_sql_comments_and_strings
+from havn.engine.unbuilt import not_built_yet
+from havn.engine.utils import in_transaction, serialize_value
+from havn.engine.wizard.access import is_simple_only
 
 logger = logging.getLogger("havn.engine.governed_query")
 
@@ -92,8 +100,6 @@ class QueryIdentity:
 
     def sees_internal(self) -> bool:
         """Whether havn's own tables are open: to an admin, not to an agent, not to an account locked to the simple view."""
-        from havn.engine.wizard.access import is_simple_only
-
         return self.role == "admin" and not self.agent and not is_simple_only({"attributes": self.attributes})
 
     def cache_key(self) -> str:
@@ -103,8 +109,6 @@ class QueryIdentity:
         depend on who is asking, so two viewers with the same role can see
         different rows and must not share a cache entry.
         """
-        import json
-
         attrs = json.dumps(self.attributes, sort_keys=True, default=str) if self.attributes else ""
         masks = ("simple" if self.simple_view else "") + ("page" if self.on_page else "") + ("agent" if self.agent else "")
         behalf = f":{self.behalf.cache_key()}" if self.behalf else ""
@@ -114,35 +118,13 @@ class QueryIdentity:
         """The ``{username, role, attributes}`` governance evaluates policies against."""
         attrs = self.attributes
         if attrs is None:
-            attrs = _stored_attributes(conn, self.username)
+            attrs = (people.person(conn, self.username) or {}).get("attributes") or {}
         return {"username": self.username, "role": self.role, "attributes": attrs,
                 "simple_view": self.simple_view, "on_page": self.on_page, "agent": self.agent,
                 **({"behalf": self.behalf.viewer(conn)} if self.behalf else {})}
 
 
-def _stored_attributes(conn: duckdb.DuckDBPyConnection, username: str) -> dict:
-    """A user's attributes from ``_havn.users``; {} for synthetic or missing users."""
-    # Look before reading: a failed statement aborts the caller's transaction
-    # when there is one, so "try it and catch the missing table" is not safe.
-    from havn.engine.database import meta_column_exists
-
-    if not meta_column_exists(conn, "users", "attributes"):
-        return {}
-    try:
-        row = conn.execute(
-            "SELECT attributes FROM _havn.users WHERE username = ?", [username]
-        ).fetchall()
-        row = row[0] if row else None
-    except duckdb.Error:
-        return {}
-    if not row:
-        return {}
-    from havn.engine.auth import _decode_attributes
-
-    return _decode_attributes(row[0])
-
-
-def _default_project_dir() -> Path | None:
+def default_project_dir() -> Path | None:
     """The served project, when this runs inside ``havn serve``.
 
     Governance reads ``@pii`` / ``@declassify`` from the project's model
@@ -193,12 +175,9 @@ def prepare_governed_sql(
     single read-only statement, or reads governed data (masked columns,
     row-filtered tables) in a way governance cannot follow.
     """
-    from havn.engine.governance import govern_query
-    from havn.engine.listings import spell_out_tables
     from havn.engine.masking_rewriter import MaskedColumnAccessError
-    from havn.engine.other_dialects import with_hint
     from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
-    from havn.engine.wizard import small_groups
+    from havn.engine.wizard.numbers import small_groups
 
     sql = spell_out_tables(sql)
     try:
@@ -209,13 +188,13 @@ def prepare_governed_sql(
     try:
         governed = govern_query(
             sql, identity.viewer(conn), conn,
-            project_dir=project_dir or _default_project_dir(),
+            project_dir=project_dir or default_project_dir(),
             params=params,
         )
     except MaskedColumnAccessError as e:  # GovernanceError included
         raise GovernedQueryError(403, str(e)) from e
 
-    if identity.source in small_groups.FEEDS and small_groups.refused_in_feed(conn, project_dir or _default_project_dir(), identity.viewer(conn), sql):
+    if identity.source in small_groups.FEEDS and small_groups.refused_in_feed(conn, project_dir or default_project_dir(), identity.viewer(conn), sql):
         raise GovernedQueryError(403, small_groups.REFUSED)
 
     final_sql = governed.sql
@@ -225,7 +204,8 @@ def prepare_governed_sql(
             validate_read_only_query(final_sql, admin=identity.sees_internal(), conn=conn)
         except ReadOnlyQueryError as e:
             raise GovernedQueryError(e.status_code, str(e)) from e
-    return PreparedQuery(original_sql=sql, sql=final_sql, governed=governed, project_dir=project_dir or _default_project_dir())
+    return PreparedQuery(original_sql=sql, sql=final_sql, governed=governed,
+                         project_dir=project_dir or default_project_dir())
 
 
 def apply_post_query_governance(
@@ -290,9 +270,6 @@ def _own_words(message: str, prepared: PreparedQuery) -> str:
     rewritten SQL: the excerpt shows the row policy's filter or the mask's
     expression, and nothing the user wrote.
     """
-    from havn.engine.other_dialects import with_hint
-    from havn.engine.unbuilt import not_built_yet
-
     message = not_built_yet(message, prepared.original_sql, prepared.project_dir)
     governed = prepared.governed
     if governed is None or not (governed.filtered or governed.masking_rewritten):
@@ -318,7 +295,6 @@ def _wrap_for_paging(sql: str, limit: int | None, offset: int, row_cap: int | No
     tell "exactly that many rows" from "more rows than that" and only report
     ``truncated`` for the second.
     """
-    from havn.engine.sql_safety import strip_sql_comments_and_strings
 
     from havn.engine.governance.rewrite import split_explain
 
@@ -366,8 +342,6 @@ def read_only_execution(conn: duckdb.DuckDBPyConnection) -> Iterator[None]:
     the server's read cursors share that instance with pipeline runs that
     must read and write files. Those are the validator's job.
     """
-    from havn.engine.utils import in_transaction
-
     previous_replacements = None
     try:
         previous_replacements = conn.execute(
@@ -386,14 +360,14 @@ def read_only_execution(conn: duckdb.DuckDBPyConnection) -> Iterator[None]:
         if owns:
             try:
                 conn.execute("ROLLBACK")
-            except Exception:
+            except duckdb.Error:
                 pass
         if previous_replacements is not None:
             try:
                 conn.execute(
                     f"SET python_enable_replacements = {'true' if previous_replacements else 'false'}"
                 )
-            except Exception:
+            except duckdb.Error:
                 pass
 
 

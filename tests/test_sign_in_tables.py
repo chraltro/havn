@@ -5,9 +5,9 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from havn.engine import auth, password_links
 from havn.engine.database import ensure_meta_table
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
+from havn.together import auth, password_links
 
 ADMIN = QueryIdentity(username="henrik", role="admin", attributes={})
 SECRET = ("password_hash", "password_salt", "password_iterations")

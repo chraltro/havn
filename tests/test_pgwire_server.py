@@ -12,10 +12,10 @@ import pytest
 import typer
 from fastapi.testclient import TestClient
 
-from havn.cli.admin import _postgres_settings
 from havn.config import ProjectConfigError, load_project
-from havn.server import pgwire
-from havn.server.pgwire import PgSettings
+from havn.together import pgwire, sign_in
+from havn.together.cli.serve import postgres_settings
+from havn.together.pgwire import PgSettings
 from tests.pgwire_client import Closed, PgClient, ServerError
 
 PROJECT = "name: t\ndatabase:\n  path: warehouse.duckdb\n"
@@ -33,7 +33,7 @@ def write_project(folder: Path, extra: str = "") -> Path:
 def test_the_endpoint_is_off_unless_a_port_is_given(tmp_path):
     write_project(tmp_path)
     assert load_project(tmp_path).server.postgres.port is None
-    assert _postgres_settings(tmp_path, "127.0.0.1", None, None, None, None, None, []) is None
+    assert postgres_settings(tmp_path, "127.0.0.1", None, None, None, None, None, []) is None
 
 
 def test_settings_from_project_yml(tmp_path):
@@ -43,7 +43,7 @@ def test_settings_from_project_yml(tmp_path):
         "    public_host: data.example.com\n    public_port: 5432\n"))
     configured = load_project(tmp_path).server.postgres
     assert (configured.port, configured.host, configured.tls) == (5433, "0.0.0.0", "proxy")
-    settings = _postgres_settings(tmp_path, "127.0.0.1", None, None, None, None, None, ["172.18.0.0/16"])
+    settings = postgres_settings(tmp_path, "127.0.0.1", None, None, None, None, None, ["172.18.0.0/16"])
     assert settings == PgSettings(
         port=5433, host="0.0.0.0", cert=tmp_path / "certs" / "tls.crt", key=Path("/etc/havn/tls.key"),
         tls="proxy", trusted_proxies=["172.18.0.0/16"], public_host="data.example.com", public_port=5432)
@@ -52,7 +52,7 @@ def test_settings_from_project_yml(tmp_path):
 def test_options_win_over_project_yml_and_the_host_follows_the_web_server(tmp_path, monkeypatch):
     write_project(tmp_path, "server:\n  postgres:\n    port: 5433\n    tls: 'off'\n")
     monkeypatch.chdir(tmp_path)
-    settings = _postgres_settings(tmp_path, "0.0.0.0", 6000, None, "mine.crt", "mine.key", "required", [])
+    settings = postgres_settings(tmp_path, "0.0.0.0", 6000, None, "mine.crt", "mine.key", "required", [])
     assert (settings.port, settings.host, settings.tls) == (6000, "0.0.0.0", "required")
     assert settings.cert == (tmp_path / "mine.crt").resolve()
     assert settings.key == (tmp_path / "mine.key").resolve()
@@ -73,7 +73,7 @@ def test_a_setting_that_cannot_be_right_is_refused(tmp_path, extra):
 def test_an_unknown_tls_mode_on_the_command_line_stops_the_server(tmp_path):
     write_project(tmp_path)
     with pytest.raises(typer.Exit):
-        _postgres_settings(tmp_path, "127.0.0.1", 5433, None, None, None, "sometimes", [])
+        postgres_settings(tmp_path, "127.0.0.1", 5433, None, None, None, "sometimes", [])
 
 
 # ---------------------------------------------------------------------------
@@ -93,8 +93,8 @@ def env(tmp_path):
     c.close()
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
     server_app.PROJECT_DIR = tmp_path
     server_app.AUTH_ENABLED = True
@@ -115,7 +115,7 @@ def env(tmp_path):
     yield {"admin": admin, "viewer": viewer, "anon": anon, "dir": tmp_path}
     pgwire.stop_for_serve()
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth
 
 
@@ -159,9 +159,8 @@ def test_sign_ins_and_queries_are_in_the_audit_log(env, endpoint):
 
 
 def test_wrong_passwords_for_one_username_are_limited(env, endpoint):
-    from havn.server import deps
 
-    for _ in range(deps._LOGIN_USER_MAX):
+    for _ in range(sign_in._LOGIN_USER_MAX):
         with pytest.raises(ServerError) as wrong:
             PgClient(endpoint.port, "viewer", "wrong-password")
         assert wrong.value.sqlstate == "28P01"
@@ -173,9 +172,8 @@ def test_wrong_passwords_for_one_username_are_limited(env, endpoint):
 
 
 def test_correct_sign_ins_do_not_use_up_the_limit(env, endpoint):
-    from havn.server import deps
 
-    for _ in range(deps._LOGIN_USER_MAX + 5):
+    for _ in range(sign_in._LOGIN_USER_MAX + 5):
         with PgClient(endpoint.port, "viewer", "viewerpass1") as client:
             assert client.status == "I"
 
@@ -355,7 +353,7 @@ def test_a_changed_password_or_a_removed_account_ends_an_open_connection(env, ch
 
 
 def test_the_account_is_not_looked_up_for_every_statement(env, endpoint, monkeypatch):
-    from havn.server.pgwire.server import HavnBackend
+    from havn.together.pgwire.server import HavnBackend
 
     looked = []
     real = HavnBackend.current_user
@@ -372,9 +370,9 @@ def test_the_account_is_not_looked_up_for_every_statement(env, endpoint, monkeyp
 
 @pytest.fixture
 def switchable(env, monkeypatch):
-    from havn.server.pgwire import server as pg
+    from havn.together.pgwire import server as pg
 
-    setup = pg.ServeSetup(lambda port, cert, key: _postgres_settings(
+    setup = pg.ServeSetup(lambda port, cert, key: postgres_settings(
         env["dir"], "127.0.0.1", port, None, cert, key, None, []))
     monkeypatch.setattr(pg, "serve_setup", setup)
     return setup
@@ -427,7 +425,7 @@ def test_nobody_else_opens_the_port(env, switchable):
 def test_without_sign_in_the_port_is_for_this_machine_only(env, switchable, monkeypatch):
     import havn.server.app as server_app
 
-    switchable.settings = lambda port, cert, key: _postgres_settings(env["dir"], "0.0.0.0", port, None, cert, key, None, [])
+    switchable.settings = lambda port, cert, key: postgres_settings(env["dir"], "0.0.0.0", port, None, cert, key, None, [])
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     refused = env["admin"].put("/api/bi/endpoint", json={"on": True, "port": _free_port()})
     assert refused.status_code == 400 and "sign-in" in refused.json()["detail"]

@@ -68,9 +68,9 @@ def project(tmp_path, monkeypatch):
 
 
 def _query(sql):
-    from havn.server.deps import _get_write_queue
+    from havn.server.deps import get_write_queue
 
-    cur = _get_write_queue().cursor()
+    cur = get_write_queue().cursor()
     try:
         return cur.execute(sql).fetchall()
     finally:
@@ -190,7 +190,7 @@ def test_runner_not_started_without_live_models(tmp_path, monkeypatch):
     reset_shared_conn()
     try:
         with TestClient(server_app.app) as client:
-            assert live_route._runner is None
+            assert live_route.live_runner is None
             body = client.get("/api/live/status").json()
             assert body["models"] == [] and body["runner"]["running"] is False
     finally:

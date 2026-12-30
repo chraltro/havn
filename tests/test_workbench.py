@@ -5,7 +5,7 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-from havn.engine.transform import _evaluate_assertion, failing_rows_sql
+from havn.engine.transform import evaluate_assertion, failing_rows_sql
 from havn.engine.transform.models import SQLModel
 
 
@@ -154,7 +154,7 @@ def test_failing_rows_sql_matches_evaluator(conn, expr, expected):
     rows = conn.execute(sql).fetchall()
     assert len(rows) == expected
     if not expr.startswith("grain"):
-        assert _evaluate_assertion(conn, model, expr).passed is False
+        assert evaluate_assertion(conn, model, expr).passed is False
 
 
 def test_failing_rows_sql_multi_column_grain(conn):

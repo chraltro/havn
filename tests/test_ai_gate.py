@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import json
+from dataclasses import replace
 
 import duckdb
 import pytest
 
 from havn.engine.ai import gate
+from havn.engine.database import ensure_meta_table
 
 
 @pytest.fixture
 def conn(tmp_path):
     db = duckdb.connect(str(tmp_path / "w.duckdb"))
-    gate.ensure_ai_tables(db)
+    ensure_meta_table(db)
     db.execute("CREATE SCHEMA landing")
     db.execute(
         "CREATE TABLE landing.people (id INTEGER, city VARCHAR, email VARCHAR, "
@@ -414,10 +415,10 @@ def test_scrub_text_keeps_what_a_compile_error_says(conn):
 
 
 def test_statistics_follow_the_policies_and_an_enum_keeps_its_members(conn):
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.masking import create_policy
     from havn.engine.row_policies import create_row_policy
 
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     conn.execute("CREATE TABLE landing.emp AS SELECT i AS id, (['Kari Nordmann', 'Ola Hansen'][1 + i % 2])"
                  "::ENUM('Kari Nordmann', 'Ola Hansen') AS who, 500000 + i * 1000 AS salary FROM range(10) t(i)")
     gate.set_visibility(conn, "landing", "emp", {"id": True, "salary": True, "who": False}, "kari")
@@ -466,7 +467,7 @@ def test_tables_on_ducklake(tmp_path):
     )
     conn = create_backend(cfg, project_dir=tmp_path).connect()
     try:
-        gate.ensure_ai_tables(conn)
+        ensure_meta_table(conn)
         conn.execute("CREATE SCHEMA IF NOT EXISTS landing")
         conn.execute("CREATE TABLE landing.t (a INTEGER)")
         gate.set_visibility(conn, "landing", "t", {"a": True}, "kari")

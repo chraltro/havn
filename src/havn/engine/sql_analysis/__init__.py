@@ -8,8 +8,8 @@ complex expressions.
 
 from __future__ import annotations
 
+from .column_refs import ColumnRef, extract_column_references, relation_aliases
 from .directives import (
-    commented_directives,
     ASSERT_PATTERN,
     BATCH_SIZES,
     CDC_DELETE_POLICIES,
@@ -28,6 +28,7 @@ from .directives import (
     PII_PATTERN,
     SNAPSHOT_STRATEGIES,
     SOURCE_FRESHNESS_PATTERN,
+    commented_directives,
     parse_assertion_specs,
     parse_assertions,
     parse_column_docs,
@@ -40,11 +41,46 @@ from .directives import (
     parse_pii,
     parse_source_freshness,
     strip_config_comments,
-    _CONFIG_PAREN as _CONFIG_PAREN,
-    _CONFIG_SPACE as _CONFIG_SPACE,
-    _LEGACY_CONFIG_PATTERN as _LEGACY_CONFIG_PATTERN,
-    _META_PREFIXES as _META_PREFIXES,
-    _parse_duration as _parse_duration,
+)
+from .directives import (
+    CONFIG_PAREN as CONFIG_PAREN,
+)
+from .directives import (
+    CONFIG_SPACE as CONFIG_SPACE,
+)
+from .directives import (
+    LEGACY_CONFIG_PATTERN as LEGACY_CONFIG_PATTERN,
+)
+from .directives import (
+    META_PREFIXES as META_PREFIXES,
+)
+from .directives import (
+    parse_duration as parse_duration,
+)
+from .lineage import (
+    LINEAGE_DIALECT as LINEAGE_DIALECT,
+)
+from .lineage import (
+    clear_lineage_cache,
+    extract_column_lineage,
+)
+from .lineage import (
+    disambiguate as disambiguate,
+)
+from .lineage import (
+    leaf_sources as leaf_sources,
+)
+from .lineage import (
+    mapping_schema as mapping_schema,
+)
+from .lineage import (
+    table_alias_map as table_alias_map,
+)
+from .lineage import (
+    table_fqn as table_fqn,
+)
+from .lineage import (
+    unquote as unquote,
 )
 from .refs import (
     SKIP_SCHEMAS,
@@ -52,18 +88,6 @@ from .refs import (
     fetch_column_catalog,
     parse_sql,
     parse_sql_with_error,
-)
-from .column_refs import ColumnRef, extract_column_references, relation_aliases
-from .lineage import (
-    clear_lineage_cache,
-    extract_column_lineage,
-    _LINEAGE_DIALECT as _LINEAGE_DIALECT,
-    _disambiguate as _disambiguate,
-    _leaf_sources as _leaf_sources,
-    _mapping_schema as _mapping_schema,
-    _table_alias_map as _table_alias_map,
-    _table_fqn as _table_fqn,
-    _unquote as _unquote,
 )
 
 __all__ = [

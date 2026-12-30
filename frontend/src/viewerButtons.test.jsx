@@ -3,6 +3,8 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 
 const listDashboards = vi.fn();
 
+// As one person has it: what is for several is tried where it is.
+vi.mock("./parts", () => ({ together: {} }));
 vi.mock("./api", () => ({
   api: {
     listDashboards: (...a) => listDashboards(...a),
@@ -78,7 +80,7 @@ describe("pages a role cannot use", () => {
     expect(shown.map((s) => s.id)).toEqual(["Overview", "Build", "Data", "Observe", "Configure"]);
     expect(shown.find((s) => s.id === "Build").tabs).toEqual(["Editor"]);
     expect(shown.find((s) => s.id === "Data").tabs).toEqual(["Query", "Ask", "Tables", "DAG", "Docs", "Dashboards"]);
-    expect(shown.find((s) => s.id === "Configure").tabs).toEqual(["Settings", "Governance", "Wiki"]);
+    expect(shown.find((s) => s.id === "Configure").tabs).toEqual(["Settings", "Wiki"]);
     expect(tabAllowed("Ship", reads)).toBe(false);
     expect(sectionsFor(() => true)).toEqual(SECTIONS);
   });

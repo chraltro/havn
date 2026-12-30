@@ -54,7 +54,7 @@ def branch_slug(name: str) -> str:
     return f"{flat}-{digest}"
 
 
-def _abs(project_dir: Path, path: str | Path) -> Path:
+def absolute(project_dir: Path, path: str | Path) -> Path:
     p = Path(path)
     return p if p.is_absolute() else Path(project_dir) / p
 
@@ -170,7 +170,7 @@ def resolve_branch(
     slug = branch_slug(name)
     template = branches.path or ".havn/branches/{branch}.duckdb"
     path = template.replace("{branch}", slug)
-    if _abs(project_dir, path).resolve() == _abs(project_dir, base_path).resolve():
+    if absolute(project_dir, path).resolve() == absolute(project_dir, base_path).resolve():
         raise ValueError(
             f"branches.path resolves to the base warehouse ({base_path}) for branch "
             f"'{name}'; a branch must never write to its base"
@@ -187,28 +187,28 @@ def branch_warehouse_path(config: Any) -> Path | None:
     state = getattr(config, "branch", None)
     if state is None or not state.active or not state.path:
         return None
-    return _abs(config.project_dir, state.path)
+    return absolute(config.project_dir, state.path)
 
 
 def base_warehouse_path(config: Any) -> Path:
     """Absolute path of the base warehouse a branch defers to."""
     state = config.branch
     if state.base_path:
-        return _abs(config.project_dir, state.base_path)
+        return absolute(config.project_dir, state.base_path)
     label, path = _base_location(
         config.branches.base, config.environments, (getattr(config, "_raw", {}) or {}).get("database", {})
     )
-    return _abs(config.project_dir, path)
+    return absolute(config.project_dir, path)
 
 
-def _protected_paths(config: Any) -> set[Path]:
+def protected_paths(config: Any) -> set[Path]:
     """Warehouses no branch operation may ever delete."""
     raw_db = (getattr(config, "_raw", {}) or {}).get("database", {}) or {}
-    out = {_abs(config.project_dir, raw_db.get("path") or "warehouse.duckdb").resolve()}
+    out = {absolute(config.project_dir, raw_db.get("path") or "warehouse.duckdb").resolve()}
     for env_cfg in (config.environments or {}).values():
         p = (env_cfg.database or {}).get("path")
         if p:
-            out.add(_abs(config.project_dir, p).resolve())
+            out.add(absolute(config.project_dir, p).resolve())
     try:
         out.add(base_warehouse_path(config).resolve())
     except Exception:
@@ -216,7 +216,7 @@ def _protected_paths(config: Any) -> set[Path]:
     return out
 
 
-def _record_path(warehouse: Path) -> Path:
+def record_path(warehouse: Path) -> Path:
     return warehouse.with_suffix(".branch.json")
 
 
@@ -231,7 +231,7 @@ def write_branch_record(config: Any) -> None:
     path = branch_warehouse_path(config)
     if path is None:
         return
-    record = _record_path(path)
+    record = record_path(path)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if record.exists():
@@ -242,21 +242,21 @@ def write_branch_record(config: Any) -> None:
             "slug": state.slug,
             "base": state.base,
             "base_path": state.base_path,
-            "created_at": _now(),
+            "created_at": now_utc(),
         }, indent=2) + "\n", encoding="utf-8")
     except OSError as e:
         logger.debug("Could not write the branch record %s: %s", record, e)
 
 
-def _read_record(warehouse: Path) -> dict:
-    record = _record_path(warehouse)
+def read_record(warehouse: Path) -> dict:
+    record = record_path(warehouse)
     try:
         return json.loads(read_project_text(record)) or {}
     except (OSError, ValueError):
         return {}
 
 
-def _now() -> str:
+def now_utc() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 

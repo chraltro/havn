@@ -10,23 +10,24 @@ from __future__ import annotations
 import logging
 import threading
 
+from havn.engine.governance import catalog
+from havn.engine.wizard import library
+
 logger = logging.getLogger(__name__)
 
 
 def warm_up() -> None:
     """Read them. A failure only means the first visitor reads them after all."""
-    from havn.engine.governance import catalog
     from havn.engine.transform import discover_all_models
-    from havn.engine.wizard import library
-    from havn.server.deps import _get_backend, _get_project_dir, get_db_readonly
+    from havn.server.deps import get_backend, get_db_readonly, get_project_dir
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     for read in (library.playbooks, library.sources, lambda: discover_all_models(project_dir)):
         try:
             read()
         except Exception as e:
             logger.debug("Not read ahead: %s", e)
-    if not _get_backend().exists():
+    if not get_backend().exists():
         return
     conns = get_db_readonly()
     try:

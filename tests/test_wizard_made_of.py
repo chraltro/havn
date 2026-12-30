@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from havn.engine.wizard import made_of
+from havn.engine.wizard.numbers import breakdown
 
 COLUMNS = ["order", "quantity", "sales", "cost", "freight", "profit"]
 TYPES = ["VARCHAR", "INTEGER", "DECIMAL(18,2)", "DECIMAL(18,2)", "DOUBLE", "DOUBLE"]
@@ -10,7 +10,7 @@ ROWS = [["a", 5, 1000.0, 700.0, 50.25, 249.75], ["b", 1, 300.0, 350.0, 20.0, -70
 
 
 def parts(rows=ROWS, masked=()):
-    return made_of.by_columns(COLUMNS, rows, "profit", made_of.candidates(COLUMNS, TYPES, "profit", list(masked)))
+    return breakdown.by_columns(COLUMNS, rows, "profit", breakdown.candidates(COLUMNS, TYPES, "profit", list(masked)))
 
 
 def test_a_result_is_its_sales_less_its_costs():
@@ -20,13 +20,13 @@ def test_a_result_is_its_sales_less_its_costs():
 def test_a_result_is_told_from_the_first_amount_and_never_backwards():
     columns = ["sales", "cost", "freight", "contribution", "shared_costs", "result"]
     rows = [[1000.0, 700.0, 50.0, 250.0, 300.0, -50.0], [300.0, 200.0, 20.0, 80.0, 90.0, -10.0], [80.0, 10.0, 5.0, 65.0, 24.0, 41.0]]
-    given = made_of.candidates(columns, ["DOUBLE"] * 6, "result")
-    assert [(p["name"], p["value"]) for p in made_of.by_columns(columns, rows, "result", given)] == [
+    given = breakdown.candidates(columns, ["DOUBLE"] * 6, "result")
+    assert [(p["name"], p["value"]) for p in breakdown.by_columns(columns, rows, "result", given)] == [
         ("sales", 1380.0), ("cost", -910.0), ("freight", -75.0), ("shared_costs", -414.0)]
     # Not "shared costs and result": that is what is left, added to what took it.
     both = [[r[3], r[4], r[5]] for r in rows]
-    assert made_of.by_columns(["contribution", "shared_costs", "result"], both, "contribution", ["shared_costs", "result"]) == []
-    assert [p["value"] for p in made_of.by_columns(["contribution", "shared_costs", "result"], both, "result", ["contribution", "shared_costs"])] == [395.0, -414.0]
+    assert breakdown.by_columns(["contribution", "shared_costs", "result"], both, "contribution", ["shared_costs", "result"]) == []
+    assert [p["value"] for p in breakdown.by_columns(["contribution", "shared_costs", "result"], both, "result", ["contribution", "shared_costs"])] == [395.0, -414.0]
 
 
 def test_nothing_is_said_when_one_row_does_not_add_up_or_a_part_is_hidden():
@@ -38,8 +38,8 @@ def test_nothing_is_said_when_one_row_does_not_add_up_or_a_part_is_hidden():
 def test_a_number_from_the_ledger_is_its_largest_accounts():
     columns = ["account_name", "amount"]
     rows = [["Sales", 900], ["Wages", -300], ["Wages", -100], ["Rent", -80], ["Power", -20], ["Phone", -10], ["Bank", -5]]
-    assert made_of.by_name(columns, rows, "amount") == [
+    assert breakdown.by_name(columns, rows, "amount") == [
         {"label": "Sales", "value": 900.0}, {"label": "Wages", "value": -400.0}, {"label": "Rent", "value": -80.0},
         {"label": "Power", "value": -20.0}, {"rest": 2, "value": -15.0}]
-    assert made_of.by_name(columns, rows, "amount", ["account_name"]) == []
-    assert made_of.by_name(columns, rows[:1], "amount") == []
+    assert breakdown.by_name(columns, rows, "amount", ["account_name"]) == []
+    assert breakdown.by_name(columns, rows[:1], "amount") == []

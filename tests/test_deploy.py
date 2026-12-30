@@ -186,7 +186,7 @@ def test_close_target_releases_the_warehouse_before_the_result_is_saved(project,
     record_conn = duckdb.connect()
     ensure_meta_table(record_conn)
     target_open_at_final_save = []
-    real_save = deploy._save
+    real_save = deploy.save_record
 
     def spy(conn, record):
         if record.get("finished_at"):
@@ -197,7 +197,7 @@ def test_close_target_releases_the_warehouse_before_the_result_is_saved(project,
                 target_open_at_final_save.append(False)
         real_save(conn, record)
 
-    monkeypatch.setattr(deploy, "_save", spy)
+    monkeypatch.setattr(deploy, "save_record", spy)
     rec = run_deploy(project, new_record("prod", "main"), prod, record_conn=record_conn,
                      db_path=str(project / "prod.duckdb"), close_target=True)
     record_conn.close()
@@ -247,12 +247,11 @@ def test_rollback_restores_microbatch_progress_and_blocks(tmp_path):
 
 def test_startup_closes_out_work_a_previous_server_left_running(tmp_path):
     """A restart kills the build/deploy thread; its row must not say running forever."""
-    from havn.engine.deploy import ensure_deploys_table, mark_interrupted_deploys
-    from havn.engine.pr import mark_interrupted_builds
+    from havn.engine.deploy import mark_interrupted_deploys
+    from havn.together.pr import mark_interrupted_builds
 
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
     ensure_meta_table(conn)
-    ensure_deploys_table(conn)
     conn.execute("INSERT INTO _havn.pr_builds (id, pr_id, status) VALUES ('b1', 'pr-1', 'running'), ('b2', 'pr-1', 'success')")
     conn.execute("INSERT INTO _havn.deploys (id, env, ref, status) VALUES ('d1', 'prod', 'main', 'running'), ('d2', 'prod', 'main', 'success')")
 
@@ -433,7 +432,6 @@ def test_a_run_the_check_refused_does_not_block_a_restore(project, prod, monkeyp
 
 
 def test_rollback_keeps_whole_number_totals(tmp_path):
-    from havn.engine.database import ensure_meta_table
     from havn.engine.deploy import _restore, _snapshot
 
     big = 123456789012345678901234567890

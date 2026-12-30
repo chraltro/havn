@@ -16,9 +16,9 @@ LOCK = "/api/simple/settings/locked"
 @pytest.fixture
 def sales(c):  # noqa: F811
     """A cursor on the warehouse. The sales are as they were, and nothing is locked, afterwards."""
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     cur.execute("CREATE OR REPLACE TABLE gold.before AS SELECT * FROM gold.sales")
     yield cur
     ok(c.put(LOCK, json={"month": None}))

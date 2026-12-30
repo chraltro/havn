@@ -12,7 +12,6 @@ from havn.engine.semantic import (
 )
 from havn.engine.sql_safety import validate_read_only_query
 
-
 METRICS_YML = """
 metrics:
   - name: revenue
@@ -237,7 +236,7 @@ def test_api_query_respects_limit(client):
 
 def test_reserved_word_dimensions_are_quoted():
     """Columns called group / order are valid identifiers and reserved words."""
-    from havn.engine.semantic import _parse_metric
+    from havn.engine.semantic import parse_metric
 
     conn = duckdb.connect()
     conn.execute("CREATE SCHEMA gold")
@@ -246,7 +245,7 @@ def test_reserved_word_dimensions_are_quoted():
         "('eu', 'a', 10, TIMESTAMP '2024-01-05'), ('us', 'b', 20, TIMESTAMP '2024-02-05')) "
         't("group", "order", amount, ts)'
     )
-    metric = _parse_metric(
+    metric = parse_metric(
         {
             "name": "revenue",
             "model": "gold.orders",

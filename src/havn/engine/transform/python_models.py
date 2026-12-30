@@ -34,7 +34,10 @@ bounds into SQL text, which a function does not have.
 from __future__ import annotations
 
 import ast
+import copy
+import difflib
 import hashlib
+import importlib.util
 import io
 import logging
 import re
@@ -45,12 +48,15 @@ import traceback
 import types
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import Any, Callable
+
+import duckdb
+
+from havn.engine.script_supervisor import capture_thread_output, run_supervised
+from havn.engine.utils import validate_identifier
+from havn.textio import read_project_text
 
 from .models import PythonModelInfo, SQLModel, ValidationError
-
-if TYPE_CHECKING:
-    import duckdb
 
 logger = logging.getLogger("havn.transform")
 
@@ -229,8 +235,6 @@ def _code_fingerprint(tree: ast.Module, metadata_call_ids: set[int] | None = Non
     (identified by ``id`` in the *original* tree, which is why the copy is
     made by re-walking in step).
     """
-    import copy
-
     clone = copy.deepcopy(tree)
     if metadata_call_ids:
         originals = [n for n in ast.walk(tree)]
@@ -272,8 +276,6 @@ def _helper_fingerprints(
     discovery never mistakes it for a model, though any non-model file
     works. Its fingerprint follows the same rules as the model's own.
     """
-    from havn.textio import read_project_text
-
     found: dict[Path, str] = {}
     todo = [(n, list(search_path)) for n in _local_imports(tree)]
     while todo:
@@ -426,8 +428,6 @@ def build_python_model(
         ValueError: the schema or model name is not a safe identifier, the
             same rule SQL discovery enforces.
     """
-    from havn.engine.utils import validate_identifier
-
     rel = path.relative_to(transform_dir)
     folder_schema = rel.parent.name if rel.parent.name else "public"
     name = path.stem.lower()
@@ -467,8 +467,6 @@ def build_python_model(
 
     for key in config:
         if key not in PYTHON_CONFIG_KEYS:
-            import difflib
-
             close = difflib.get_close_matches(key, sorted(PYTHON_CONFIG_KEYS), n=1, cutoff=0.6)
             hint = f" Did you mean '{close[0]}'?" if close else ""
             errors.append((f"Unknown @model key '{key}'.{hint}", line))
@@ -489,8 +487,6 @@ def build_python_model(
         ))
         materialized = "table"
     elif materialized not in PYTHON_MATERIALIZATIONS:
-        import difflib
-
         close = difflib.get_close_matches(str(materialized).lower(), PYTHON_MATERIALIZATIONS, n=1, cutoff=0.6)
         hint = f" Did you mean '{close[0]}'?" if close else ""
         errors.append((
@@ -638,8 +634,6 @@ def _missing_imports(model: SQLModel) -> list[tuple[str, int | None]]:
     importing it, so validation still never runs the user's code. Only the
     first component of each import is checked: ``import a.b`` needs ``a``.
     """
-    import importlib.util
-
     if model.python is None:
         return []
     try:
@@ -764,8 +758,6 @@ def _load_module(model: SQLModel) -> types.ModuleType:
 
 
 def _quote_ref(name: str) -> str:
-    from havn.engine.utils import validate_identifier
-
     parts = name.split(".")
     for part in parts:
         validate_identifier(part, f"ref name {name!r}")
@@ -837,8 +829,6 @@ def make_ref(
 
 def staging_name(model: SQLModel) -> str:
     """The TEMP table a Python model's result is staged into."""
-    from havn.engine.utils import validate_identifier
-
     validate_identifier(model.name, "staging table name")
     return f"_havn_py_{model.name}"
 
@@ -857,7 +847,6 @@ def _stage_result(conn: duckdb.DuckDBPyConnection, model: SQLModel, result: Any,
     different connection cannot be registered here and is copied through
     arrow instead.
     """
-    import duckdb
 
     if result is None:
         raise PythonModelError(
@@ -956,7 +945,7 @@ def _target_exists(conn: duckdb.DuckDBPyConnection, model: SQLModel) -> bool:
             "AND table_schema = ? AND table_name = ? AND table_type = 'BASE TABLE'",
             [model.schema, model.name],
         ).fetchall()
-    except Exception:
+    except duckdb.Error:
         return False
     return bool(row and row[0][0])
 
@@ -1020,8 +1009,6 @@ def preview_python_model(
     plain Python values (the caller serialises them).
     """
     def head(result: Any) -> dict:
-        import duckdb
-
         if result is None:
             raise PythonModelError(
                 f"Python model {model.full_name}: the function returned None. "
@@ -1083,8 +1070,6 @@ def _invoke(
     a lazy relation evaluated by ``consume`` is covered by the timeout too.
     Returns whatever ``consume`` returned.
     """
-    from havn.engine.script_supervisor import _capture_thread_output, _run_supervised
-
     info = model.python
     if info is None:
         raise ValueError(f"{model.full_name} is not a Python model")
@@ -1121,7 +1106,7 @@ def _invoke(
     stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
 
     def target() -> Any:
-        with _capture_thread_output(stdout_buf, stderr_buf):
+        with capture_thread_output(stdout_buf, stderr_buf):
             module = _load_module(model)
             fn = getattr(module, info.function, None)
             if not callable(fn):
@@ -1135,7 +1120,7 @@ def _invoke(
     if timeout_cap is not None:
         timeout = min(timeout, timeout_cap)
     started = time.perf_counter()
-    sup = _run_supervised(
+    sup = run_supervised(
         conn, f"model:{model.full_name}", target,
         timeout=timeout,
         activity=lambda: (len(stdout_buf.getvalue()), len(stderr_buf.getvalue())),
@@ -1147,8 +1132,6 @@ def _invoke(
         output.append(printed)
 
     if sup["reason"] == "cancelled":
-        import duckdb
-
         raise duckdb.InterruptException(f"Python model {model.full_name} was stopped")
     if sup["reason"] is not None:
         elapsed = int(time.perf_counter() - started)
@@ -1218,5 +1201,5 @@ def staged_model(model: SQLModel, staged: str) -> SQLModel:
 def drop_staged(conn: duckdb.DuckDBPyConnection, staged: str) -> None:
     try:
         conn.execute(f"DROP TABLE IF EXISTS {staged}")
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not drop staged Python result %s: %s", staged, e)

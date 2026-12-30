@@ -18,7 +18,6 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-
 # ---------------------------------------------------------------------------
 # Local SMTP and Slack stand-ins
 # ---------------------------------------------------------------------------
@@ -170,14 +169,15 @@ def project(tmp_path, smtp, slack, monkeypatch):
         "CASE WHEN i % 2 = 0 THEN 'north' ELSE 'south' END AS region, i * 10.0 AS amount "
         "FROM range(1, 11) t(i)"
     )
-    from havn.engine.auth import authenticate, create_user
-    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
+    from havn.together.auth import authenticate, create_user
 
     tokens = {}
     for name, role in (("ada", "admin"), ("eve", "editor"), ("ed2", "editor"), ("vic", "viewer")):
         create_user(conn, name, "pw-" + name, role)
         tokens[name] = authenticate(conn, name, "pw-" + name)
-    ensure_masking_table(conn)
+    ensure_meta_table(conn)
     create_policy(conn, schema_name="landing", table_name="orders", column_name="email",
                   method="redact", exempted_roles=["admin"])
     conn.close()
@@ -188,11 +188,12 @@ def project(tmp_path, smtp, slack, monkeypatch):
 @pytest.fixture
 def client(project):
     import havn.server.app as server_app
-    from havn.server.deps import _clear_config_cache, invalidate_token_cache, reset_shared_conn
+    from havn.server.deps import clear_config_cache, reset_shared_conn
+    from havn.together.sign_in import invalidate_token_cache
 
     reset_shared_conn()
     invalidate_token_cache()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = True
     c = TestClient(server_app.app)
@@ -403,9 +404,9 @@ def test_missing_smtp_secret_is_reported(client, project, dashboard):
     yml = project / "project.yml"
     yml.write_text(yml.read_text(encoding="utf-8") + "    username: bot\n    password: ${NOT_SET_ANYWHERE}\n",
                    encoding="utf-8")
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
-    _clear_config_cache()
+    clear_config_cache()
     rep = _create(client, project, dashboard, recipients={"email": ["boss@example.com"]})
     d = client.post(f"/api/reports/{rep['id']}/send", headers=_h(project, "eve")).json()
     assert d["status"] == "failed" and "NOT_SET_ANYWHERE" in d["error"]
@@ -476,7 +477,7 @@ def _set_scheduler(project, text: str) -> None:
 def _set_row(rep: dict, **values) -> None:
     import havn.server.deps as deps
 
-    cur = deps._get_shared_conn().cursor()
+    cur = deps.get_shared_conn().cursor()
     for column, value in values.items():
         cur.execute(f"UPDATE _havn.reports SET {column} = ? WHERE id = ?", [value, rep["id"]])
     cur.close()
@@ -521,9 +522,9 @@ def test_schedule_is_in_the_workspaces_time_zone(client, project, dashboard, smt
         assert smtp.messages == []
         s.at(dt.datetime(2026, 10, 9, 22, 0, 10, tzinfo=UTC))  # 07:00 in Tokyo
         assert len(smtp.messages) == 1
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
-    _clear_config_cache()
+    clear_config_cache()
     shown = client.get(f"/api/reports/{rep['id']}", headers=_h(project, "eve")).json()
     assert shown["next_run_at"].endswith("T07:00:00+09:00")
 
@@ -650,10 +651,10 @@ def test_names_differing_only_in_how_a_letter_is_encoded_are_the_same(client, pr
     r = client.post("/api/reports", headers=_h(project, "eve"),
                     json={"name": "Ma\u030anedsrapport", "dashboard_id": dashboard["id"], "recipients": BOSS})
     assert r.status_code == 409
-    from havn.engine.reports import find_report
     import havn.server.deps as deps
+    from havn.engine.reports import find_report
 
-    cur = deps._get_shared_conn().cursor()
+    cur = deps.get_shared_conn().cursor()
     assert find_report(cur, "ma\u030anedsrapport")["name"] == "Månedsrapport"
     cur.close()
 
@@ -718,9 +719,9 @@ def test_charts_off_degrades_gracefully(client, project, dashboard, smtp):
     yml = project / "project.yml"
     yml.write_text(yml.read_text(encoding="utf-8").replace("reports:\n", "reports:\n  charts: off\n"),
                    encoding="utf-8")
-    from havn.server.deps import _clear_config_cache
+    from havn.server.deps import clear_config_cache
 
-    _clear_config_cache()
+    clear_config_cache()
     rep = _create(client, project, dashboard, recipients={"email": ["boss@example.com"]})
     p = client.post(f"/api/reports/{rep['id']}/preview", headers=_h(project, "eve")).json()
     assert "data:image/png" not in p["html"]

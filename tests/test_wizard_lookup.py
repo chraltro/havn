@@ -9,10 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from havn.engine.ai import gate
-from havn.engine.wizard import lookup, prompts
+from havn.engine.wizard import prompts
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.jobs import JobCancelled
 from havn.engine.wizard.llm import InvalidModelOutput, columns_sent
+from havn.engine.wizard.plans import lookup
 from tests.test_ai_gate_results import SECRET, project  # noqa: F401 - fixture
 from tests.test_wizard_new_question import (
     ROUTE_BUILD,

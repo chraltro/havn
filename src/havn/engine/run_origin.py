@@ -18,6 +18,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+import duckdb
+
+from havn.clock import stamp
+
 logger = logging.getLogger("havn.runs")
 
 MANUAL = "manual"
@@ -153,7 +157,7 @@ def note_time(conn: Any, run_id: str, duration_ms: int) -> None:
     """Keep how long run ``run_id`` took. Never raises."""
     try:
         conn.execute("UPDATE _havn.runs SET duration_ms = ? WHERE id = ?", [duration_ms, run_id])
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not note how long run %s took: %s", run_id, e)
 
 
@@ -169,8 +173,6 @@ def origins(conn: Any, run_ids: list[str]) -> dict[str, dict]:
     ``status`` is what the job or stream itself ended with, when it was one.
     Runs from before migration 16 have the job and its trigger only.
     """
-    from havn.clock import stamp
-
     if not run_ids:
         return {}
     found: dict[str, dict] = {}

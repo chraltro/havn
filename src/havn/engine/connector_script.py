@@ -13,6 +13,8 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from havn.engine.utils import plain_name
+
 _ENV_REF = re.compile(r"\$\{(.*)\}", re.DOTALL)
 _PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -78,7 +80,6 @@ def tables_code(tables: Sequence[str] | Mapping[str, str], as_written: Callable[
 def landing_names(tables: Sequence[str]) -> dict[str, str]:
     """``{name for the warehouse: name in the source}``: ``Order Lines`` is loaded as order_lines."""
     from havn.engine.connector import validate_identifier
-    from havn.engine.utils import plain_name
 
     names: dict[str, str] = {}
     for table in tables:

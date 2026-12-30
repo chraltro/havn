@@ -9,7 +9,8 @@ import pytest
 import yaml
 
 from havn.engine.wizard import jobs, sessions
-from havn.engine.wizard import plan as plans
+from havn.engine.wizard.plans import plan as plans
+from havn.engine.wizard.plans import plan_check
 from tests.test_connector_tripletex import fake  # noqa: F401 - fixture
 from tests.test_wizard_new_question import (
     ROUTE_BUILD,
@@ -119,7 +120,7 @@ REFUSED = {
 
 @pytest.mark.parametrize("name", list(REFUSED))
 def test_a_plan_is_refused_for(ctx, name):
-    assert plans.check_plan(REFUSED[name], ctx), name
+    assert plan_check.check_plan(REFUSED[name], ctx), name
 
 
 @pytest.mark.parametrize("sql", [
@@ -136,13 +137,13 @@ def test_a_plan_is_refused_for(ctx, name):
     "FROM bronze.acc_invoice GROUP BY customer_id",
 ])
 def test_ordinary_sql_is_not_refused(ctx, sql):
-    assert plans.check_plan(with_control("SELECT sum(amount_ex_vat) AS value FROM bronze.acc_invoice", silver=sql), ctx) == []
+    assert plan_check.check_plan(with_control("SELECT sum(amount_ex_vat) AS value FROM bronze.acc_invoice", silver=sql), ctx) == []
 
 
 def test_severity_does_not_hide_a_required_assertion(ctx):
     for firm in ("row_count > 0, severity=error", "row_count >= 1"):
-        assert plans.check_plan(edited(GOLD, "@assert row_count > 0\n", f"@assert {firm}\n"), ctx) == []
-    assert plans.check_plan(edited(GOLD, "@assert row_count > 0\n", "@assert row_count > 0, severity=warn\n"), ctx)
+        assert plan_check.check_plan(edited(GOLD, "@assert row_count > 0\n", f"@assert {firm}\n"), ctx) == []
+    assert plan_check.check_plan(edited(GOLD, "@assert row_count > 0\n", "@assert row_count > 0, severity=warn\n"), ctx)
 
 
 def test_what_an_ordinary_plan_needs_still_passes(ctx):
@@ -153,7 +154,7 @@ def test_what_an_ordinary_plan_needs_still_passes(ctx):
         "SUM(revenue)", "ROUND(100.0 * SUM(revenue) FILTER (WHERE revenue > 0) / NULLIF(SUM(revenue), 0), 1)")
     # The control adds up an amount, so it says which part of the ratio it checks.
     plan["controls"][0]["of"] = "SUM(revenue)"
-    assert plans.check_plan(plan, ctx) == []
+    assert plan_check.check_plan(plan, ctx) == []
 
 
 # ---------------------------------------------------------------------------
@@ -326,7 +327,7 @@ def test_a_customer_without_a_name_still_adds_up(project, provider):  # noqa: F8
 
 def test_an_answer_cut_at_the_cap_says_so():
     from havn.engine.semantic import MetricDef
-    from havn.engine.wizard.answers import answer_sql
+    from havn.engine.wizard.saved.answers import answer_sql
 
     metrics = {"m": MetricDef(name="m", model="gold.t", measure="SUM(v)", dimensions=["c"])}
     assert "LIMIT" not in answer_sql({"spec": {"metrics": ["m"], "dimensions": ["c"], "limit": 5000}}, metrics)
@@ -339,8 +340,8 @@ def test_an_answer_cut_at_the_cap_says_so():
 
 
 def test_checks_hide_their_figures_from_someone_a_policy_limits(project, provider):  # noqa: F811
-    from havn.engine.wizard.answers import shown_checks, tell_figures
-    from havn.server.deps import _get_shared_conn
+    from havn.engine.wizard.saved.answers import shown_checks, tell_figures
+    from havn.server.deps import get_shared_conn
 
     checks = [{"id": "a", "label": {"nb": "Alle", "en": "All"}, "status": "pass",
                "detail": {"nb": "Kari, 5", "en": "Kari, 5"}, "left": "5", "right": "5", "difference": "0"}]
@@ -351,7 +352,7 @@ def test_checks_hide_their_figures_from_someone_a_policy_limits(project, provide
         # Reads as the simple view's pages do, where only the engineer's policy below limits anyone.
         viewer, admin = {**viewer, "simple_view": True}, {**admin, "simple_view": True}
         a = {"models": ["gold.revenue_by_customer_month"], "sources": [], "controls": [], "drill": None}
-        conn = _get_shared_conn()
+        conn = get_shared_conn()
         assert shown_checks(conn, project, checks, a, viewer, "nb")[0]["detail"] == "Kari, 5"
         twice = [*checks, {**checks[0], "id": "of_another_number"}]
         assert shown_checks(conn, project, twice, a, viewer, "nb") == shown_checks(conn, project, checks, a, viewer, "nb")
@@ -492,7 +493,7 @@ def test_an_unreadable_warehouse_does_not_close_other_paths(project, monkeypatch
 
     with client_for(project):
         monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
-        monkeypatch.setattr(deps, "_get_user", gone)
+        monkeypatch.setattr(deps, "get_user", gone)
         c = TestClient(server_app.app, raise_server_exceptions=False)
         headers = {"Authorization": "Bearer x"}
         assert c.get("/metrics", headers=headers).status_code != 500
@@ -614,7 +615,7 @@ def test_undo_leaves_the_table_of_a_model_someone_rewrote(project, provider):  #
 
 def test_two_sessions_with_the_same_ready_question(project, provider, monkeypatch):  # noqa: F811
     """The second reuses the files of the first: it survives the first's cancel, and its own removes them."""
-    from havn.engine.wizard import reconcile as reconciling
+    from havn.engine.wizard.plans import reconcile as reconciling
 
     def ask(c):
         return step_to(c, start_question(c), "continue", {"selected": ["revenue_per_month"]}, expect="plan_review")

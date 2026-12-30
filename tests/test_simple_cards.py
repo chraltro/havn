@@ -6,12 +6,12 @@ import importlib
 import sys
 import threading
 
-from havn.server.routes.simple import _small
+from havn.server.routes.simple.base import on_a_card
 
 
 def card(rows, **over):
     drawn = {"form": "bars", "grain": None, "order": "desc", "ends": None, "rows": rows, "shown": len(rows), "names": 38, **over}
-    return _small({"periods": [], "period": None, "picture": drawn})[0]["picture"]
+    return on_a_card({"periods": [], "period": None, "picture": drawn})[0]["picture"]
 
 
 def test_a_card_keeps_both_ends_and_loses_no_single_name():

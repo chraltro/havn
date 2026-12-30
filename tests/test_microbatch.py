@@ -13,9 +13,9 @@ from havn.engine.transform import (
     BatchRange,
     MicrobatchError,
     SQLModel,
-    _execute_microbatch,
     compute_batch_windows,
     discover_models,
+    execute_microbatch,
     parse_event_time,
     run_transform,
     shift_batch,
@@ -23,7 +23,6 @@ from havn.engine.transform import (
     truncate_to_batch,
     validate_models,
 )
-
 
 # ---------------------------------------------------------------------------
 # Window computation
@@ -189,7 +188,7 @@ def batch_state(conn: duckdb.DuckDBPyConnection) -> list[tuple]:
 def test_explicit_range_backfill(events):
     model = make_model()
 
-    _, row_count = _execute_microbatch(
+    _, row_count = execute_microbatch(
         events, model,
         batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 6)),
     )
@@ -202,9 +201,9 @@ def test_explicit_range_backfill(events):
 def test_replaying_a_range_does_not_duplicate_rows(events):
     model = make_model()
     window = BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 6))
-    _execute_microbatch(events, model, batch_range=window)
+    execute_microbatch(events, model, batch_range=window)
 
-    _, row_count = _execute_microbatch(events, model, batch_range=window)
+    _, row_count = execute_microbatch(events, model, batch_range=window)
 
     assert row_count == 5
 
@@ -213,12 +212,12 @@ def test_a_window_reflects_rows_added_later(events):
     """Re-running a window replaces it, which is how a late arrival lands."""
     model = make_model()
     window = BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 2))
-    _execute_microbatch(events, model, batch_range=window)
+    execute_microbatch(events, model, batch_range=window)
     events.execute(
         "INSERT INTO landing.events VALUES (99, TIMESTAMP '2024-01-01 18:00:00')"
     )
 
-    _, row_count = _execute_microbatch(events, model, batch_range=window)
+    _, row_count = execute_microbatch(events, model, batch_range=window)
 
     assert row_count == 2
 
@@ -226,7 +225,7 @@ def test_a_window_reflects_rows_added_later(events):
 def test_open_ended_start_falls_back_to_begin(events):
     model = make_model()
 
-    _, row_count = _execute_microbatch(
+    _, row_count = execute_microbatch(
         events, model, batch_range=BatchRange(end=datetime(2024, 1, 4))
     )
 
@@ -242,7 +241,7 @@ def test_initial_run_starts_at_begin(events):
     )
     model = make_model(begin=begin)
 
-    _, row_count = _execute_microbatch(events, model)
+    _, row_count = execute_microbatch(events, model)
 
     assert row_count == 1
     # begin, begin+1 and today: three windows, all recorded. Today's is
@@ -261,7 +260,7 @@ def test_a_window_processed_while_open_is_redone_after_it_closes(events, monkeyp
 
     model = make_model(begin="2024-01-01", lookback=0)
     monkeypatch.setattr(ex, "utc_now", lambda: datetime(2024, 1, 2, 10, 0))
-    _execute_microbatch(events, model)  # 01-01 closed, 01-02 open
+    execute_microbatch(events, model)  # 01-01 closed, 01-02 open
     assert [s for _, s, _ in batch_state(events)] == ["done", "open"]
 
     # A row for 01-02 lands after that run; 01-02's own row (id 1) is at 00:00.
@@ -269,7 +268,7 @@ def test_a_window_processed_while_open_is_redone_after_it_closes(events, monkeyp
         "INSERT INTO landing.events VALUES (50, TIMESTAMP '2024-01-02 15:00:00')"
     )
     monkeypatch.setattr(ex, "utc_now", lambda: datetime(2024, 1, 3, 10, 0))
-    _execute_microbatch(events, model)
+    execute_microbatch(events, model)
 
     ids = events.execute("SELECT list(id ORDER BY id) FROM gold.events").fetchone()[0]
     assert ids == [0, 1, 2, 50]
@@ -279,7 +278,7 @@ def test_a_window_processed_while_open_is_redone_after_it_closes(events, monkeyp
 def test_incremental_run_resumes_with_lookback(events):
     """The second run redoes `lookback` finished windows, then continues."""
     model = make_model(lookback=1)
-    _execute_microbatch(
+    execute_microbatch(
         events, model,
         batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 4)),
     )
@@ -287,7 +286,7 @@ def test_incremental_run_resumes_with_lookback(events):
 
     # Resuming with an end of 2024-01-06: the last done window is 01-03, so
     # with lookback=1 the run starts at 01-03 and reaches 01-05.
-    _execute_microbatch(
+    execute_microbatch(
         events, model, batch_range=BatchRange(datetime(2024, 1, 3), datetime(2024, 1, 6))
     )
 
@@ -305,7 +304,7 @@ def test_resume_start_honours_lookback_and_begin(events):
     from havn.engine.transform.microbatch import _batch_resume_start
 
     model = make_model(lookback=2)
-    _execute_microbatch(
+    execute_microbatch(
         events, model,
         batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 6)),
     )
@@ -326,7 +325,7 @@ def test_resume_returns_to_the_first_window_that_is_not_done(events):
     from havn.engine.transform.microbatch import _batch_resume_start
 
     model = make_model()
-    _execute_microbatch(
+    execute_microbatch(
         events, model,
         batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 6)),
     )
@@ -350,7 +349,7 @@ def test_a_failing_window_leaves_earlier_windows_committed(events):
     )
 
     with pytest.raises(MicrobatchError, match="window 3 of 5"):
-        _execute_microbatch(
+        execute_microbatch(
             events, model,
             batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 6)),
         )
@@ -373,7 +372,7 @@ def test_rerunning_after_a_failure_finishes_the_backfill(events):
         "FROM landing.events WHERE event_at >= {start} AND event_at < {end}"
     )
     with pytest.raises(MicrobatchError):
-        _execute_microbatch(
+        execute_microbatch(
             events, bad,
             batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 6)),
         )
@@ -382,7 +381,7 @@ def test_rerunning_after_a_failure_finishes_the_backfill(events):
         "SELECT id, event_at, 1 AS guard FROM landing.events "
         "WHERE event_at >= {start} AND event_at < {end}"
     )
-    _execute_microbatch(events, fixed)
+    execute_microbatch(events, fixed)
 
     done = [w for w, s, _ in batch_state(events) if s == "done"]
     assert datetime(2024, 1, 3) in done
@@ -391,7 +390,7 @@ def test_rerunning_after_a_failure_finishes_the_backfill(events):
 
 def test_new_column_is_added_mid_backfill(events):
     model = make_model()
-    _execute_microbatch(
+    execute_microbatch(
         events, model,
         batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 3)),
     )
@@ -400,7 +399,7 @@ def test_new_column_is_added_mid_backfill(events):
         "SELECT id, event_at, 'eu' AS region FROM landing.events "
         "WHERE event_at >= {start} AND event_at < {end}"
     )
-    _execute_microbatch(
+    execute_microbatch(
         events, wider,
         batch_range=BatchRange(datetime(2024, 1, 3), datetime(2024, 1, 5)),
     )
@@ -430,7 +429,7 @@ def test_bad_microbatch_config_is_refused_before_any_window(events, kwargs, matc
     model = make_model(**kwargs)
 
     with pytest.raises(MicrobatchError, match=match):
-        _execute_microbatch(events, model)
+        execute_microbatch(events, model)
 
     assert events.execute(
         "SELECT COUNT(*) FROM information_schema.tables "
@@ -669,7 +668,7 @@ def test_a_future_end_does_not_stall_later_runs():
     model = make_model(begin=(now - timedelta(days=2)).strftime("%Y-%m-%d"))
 
     try:
-        _execute_microbatch(
+        execute_microbatch(
             conn, model,
             batch_range=BatchRange(
                 now - timedelta(days=2), now + timedelta(days=4)
@@ -680,7 +679,7 @@ def test_a_future_end_does_not_stall_later_runs():
         assert max(w for w, _, _ in batch_state(conn)) <= now
 
         conn.execute("INSERT INTO landing.events VALUES (2, ?)", [now])
-        _execute_microbatch(conn, model)
+        execute_microbatch(conn, model)
 
         assert conn.execute(
             "SELECT id FROM gold.events ORDER BY id"
@@ -718,7 +717,7 @@ def test_an_outer_transaction_is_refused_before_the_first_window(events):
     events.execute("BEGIN TRANSACTION")
     try:
         with pytest.raises(MicrobatchError, match="transaction is already open"):
-            _execute_microbatch(
+            execute_microbatch(
                 events, model,
                 batch_range=BatchRange(datetime(2024, 1, 1), datetime(2024, 1, 6)),
             )

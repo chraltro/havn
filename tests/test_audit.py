@@ -4,7 +4,6 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -15,10 +14,10 @@ def conn(tmp_path):
     """Provide a fresh DuckDB connection with audit tables."""
     db_path = tmp_path / "test.duckdb"
     c = duckdb.connect(str(db_path))
-    from havn.engine.audit import _ensure_sequence, ensure_audit_table
+    from havn.engine.database import ensure_meta_table
 
-    _ensure_sequence(c)
-    ensure_audit_table(c)
+    ensure_meta_table(c)
+    ensure_meta_table(c)
     yield c
     c.close()
 
@@ -161,7 +160,8 @@ class TestQueryAuditLog:
     """Test audit entries are queryable with filters."""
 
     def test_query_all(self, conn):
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(conn, user="alice", action="query", resource="SELECT 1")
         log_audit(conn, user="bob", action="login", resource="auth")
@@ -173,7 +173,8 @@ class TestQueryAuditLog:
         assert entries[1]["user"] == "alice"
 
     def test_filter_by_user(self, conn):
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(conn, user="alice", action="query", resource="SELECT 1")
         log_audit(conn, user="bob", action="login", resource="auth")
@@ -184,7 +185,8 @@ class TestQueryAuditLog:
         assert all(e["user"] == "alice" for e in entries)
 
     def test_filter_by_action(self, conn):
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(conn, user="alice", action="query", resource="SELECT 1")
         log_audit(conn, user="bob", action="login", resource="auth")
@@ -195,7 +197,8 @@ class TestQueryAuditLog:
         assert all(e["action"] == "query" for e in entries)
 
     def test_filter_by_resource(self, conn):
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(conn, user="alice", action="query", resource="SELECT * FROM users")
         log_audit(conn, user="bob", action="query", resource="SELECT 1")
@@ -205,7 +208,8 @@ class TestQueryAuditLog:
         assert "users" in entries[0]["resource"]
 
     def test_combined_filters(self, conn):
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(conn, user="alice", action="query", resource="SELECT 1")
         log_audit(conn, user="alice", action="login", resource="auth")
@@ -217,7 +221,8 @@ class TestQueryAuditLog:
         assert entries[0]["action"] == "query"
 
     def test_limit(self, conn):
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         for i in range(10):
             log_audit(conn, user="alice", action="query", resource=f"SELECT {i}")
@@ -226,7 +231,8 @@ class TestQueryAuditLog:
         assert len(entries) == 3
 
     def test_entry_fields(self, conn):
-        from havn.engine.audit import log_audit, query_audit_log
+        from havn.engine.audit import log_audit
+        from havn.together.log import query_audit_log
 
         log_audit(
             conn,

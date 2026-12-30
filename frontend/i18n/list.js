@@ -1,5 +1,8 @@
-/* The texts of the engineer view that have no Norwegian yet, and the Norwegian no text uses: node i18n/list.js */
-import { readFileSync, readdirSync } from "node:fs";
+/*
+ * The texts of the engineer view that have no Norwegian yet, and the Norwegian no text uses: node i18n/list.js
+ * What only the pages for several people say is in src/together/words.nb.json, beside them.
+ */
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SERVER, wrap, wrapped } from "./wrap.js";
 import { SERVER_SAYS } from "../src/serverSays.js";
@@ -19,9 +22,23 @@ export function texts() {
   return all;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const nb = JSON.parse(readFileSync(new URL("../src/words.nb.json", import.meta.url), "utf8"));
+const read = (name) => JSON.parse(readFileSync(`${SRC}/${name}`, "utf8"));
+const TOGETHER = "together/words.nb.json";
+
+/** What is missing from the Norwegian, and what is in it for nothing or in the wrong one of the two files. */
+export function differences() {
+  const nb = read("words.nb.json");
+  const brought = existsSync(`${SRC}/${TOGETHER}`) ? read(TOGETHER) : {};
   const all = texts();
-  for (const [t, files] of all) if (!(t in nb)) console.log(JSON.stringify(t), files[0]);
-  for (const t of Object.keys(nb)) if (!all.has(t)) console.log("unused", JSON.stringify(t));
+  const theirs = (t) => all.get(t).every((name) => /^together[\\/]/.test(name));
+  return {
+    missing: [...all].filter(([t]) => !(t in (theirs(t) ? brought : nb))).map(([t, files]) => [t, files[0]]),
+    unused: [...Object.keys(nb).filter((t) => !all.has(t) || theirs(t)), ...Object.keys(brought).filter((t) => !all.has(t) || !theirs(t))],
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { missing, unused } = differences();
+  for (const [t, file] of missing) console.log(JSON.stringify(t), file);
+  for (const t of unused) console.log("unused", JSON.stringify(t));
 }

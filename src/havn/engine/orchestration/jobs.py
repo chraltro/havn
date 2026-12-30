@@ -9,9 +9,12 @@ from pathlib import Path
 
 import yaml
 
+from havn.engine.database import ensure_meta_table
+from havn.engine.pipeline_alerts import CHANNELS
+from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
 from havn.textio import read_project_text
 
-from .plan import _validate_script_target
+from .plan import validate_script_target
 from .schedules import after_problem, after_which, is_valid_schedule, schedule_problem
 
 logger = logging.getLogger("havn.orchestration")
@@ -105,13 +108,6 @@ class JobResult:
 # ---------------------------------------------------------------------------
 
 
-def ensure_job_runs_table(conn) -> None:
-    """Kept for compatibility; the table is defined in :mod:`havn.engine.migrations`."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
-
-
 def mark_stale_runs_failed(conn) -> int:
     """Mark any lingering 'running' rows as failed.
 
@@ -122,7 +118,7 @@ def mark_stale_runs_failed(conn) -> int:
 
     Returns the number of rows updated.
     """
-    ensure_job_runs_table(conn)
+    ensure_meta_table(conn)
     try:
         cursor = conn.execute(
             "UPDATE _havn.job_runs SET status = 'failure', "
@@ -270,7 +266,7 @@ def match_job(jobs: list[Job], name: str) -> Job | None:
     return None
 
 
-def _find_job(project_dir: Path, name: str) -> Job | None:
+def find_job(project_dir: Path, name: str) -> Job | None:
     """Find a job by name (slug match on filename or name field)."""
     return match_job(discover_jobs(project_dir), name)
 
@@ -282,9 +278,6 @@ def _find_job(project_dir: Path, name: str) -> Job | None:
 
 def setting_problem(data: dict) -> str | None:
     """What is wrong with the time zone or the channels in ``data``, or None."""
-    from havn.engine.pipeline_alerts import CHANNELS
-    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
-
     try:
         load_zone(data.get("timezone"))
     except ScheduleTimezoneError as e:
@@ -320,7 +313,7 @@ def save_job(project_dir: Path, job_data: dict) -> Path:
         if ".." in t:
             raise ValueError(f"Invalid target (contains '..'): {t}")
         if t.startswith(("ingest/", "export/")):
-            _validate_script_target(project_dir, t)
+            validate_script_target(project_dir, t)
         if t.startswith("+downstream:"):
             inner = t[len("+downstream:") :]
             if ".." in inner:
@@ -417,7 +410,7 @@ def point_after_at(project_dir: Path, old: str, new: str) -> None:
 
 def delete_job(project_dir: Path, name: str) -> bool:
     """Delete a job YAML file."""
-    job = _find_job(project_dir, name)
+    job = find_job(project_dir, name)
     if job and job.file_path.exists():
         job.file_path.unlink()
         return True

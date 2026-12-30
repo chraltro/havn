@@ -38,8 +38,8 @@ const CSS = `
 .havn-rail-spacer { flex: 1; }
 @media (max-width: 900px) {
   .havn-rail {
-    position: fixed; left: 0; right: 0; bottom: 0; width: auto; height: 58px;
-    flex-direction: row; justify-content: space-around; padding: 0 4px;
+    position: fixed; left: 0; right: 0; bottom: 0; width: auto; height: var(--phone-nav);
+    flex-direction: row; justify-content: space-around; padding: 0 4px var(--phone-under);
     border-right: none; border-top: 1px solid var(--havn-border);
   }
   .havn-rail-logo, .havn-rail-spacer { display: none; }

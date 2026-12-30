@@ -56,7 +56,7 @@ def _boom(*_a, **_k):
 def test_crashed_run_notifies(tmp_path, monkeypatch, where):
     project = _project(tmp_path)
     if where == "planning":
-        monkeypatch.setattr(pipeline_engine, "_plan_run", _boom)
+        monkeypatch.setattr(pipeline_engine, "plan_run", _boom)
     else:
         from havn.engine.transform import orchestration
 

@@ -9,12 +9,17 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from havn.engine.circuit_breaker import default_breaker
+from havn.engine.connector import get_connector
 from havn.engine.ingest_sources import project_sources
-from havn.engine.wizard import failures, jobs, placing, warehouse
+from havn.engine.secrets import mask_output
+from havn.engine.wizard import failures, jobs, library, warehouse
 from havn.engine.wizard.access import is_own_file, may_connect
 from havn.engine.wizard.copy import num
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow, spreadsheet
 from havn.engine.wizard.flows.new_source import source_label
+from havn.engine.wizard.numbers import yesterday
+from havn.engine.wizard.plans import placing
 from havn.engine.wizard.steps import action, make_step
 
 logger = logging.getLogger("havn.wizard")
@@ -32,7 +37,6 @@ def _begin(ctx: Ctx, source: str) -> str:
 def late(ctx: Ctx) -> list[str]:
     """The sources that do not have yesterday yet."""
     from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.wizard import yesterday
 
     with ctx.rt.read_cursor() as cur:
         found = yesterday.missing(cur, ctx.rt.project_dir, workspace_today(ctx.rt.config())) if cur is not None else None
@@ -44,8 +48,6 @@ def _loading_step(ctx: Ctx) -> dict:
 
 
 def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.engine.circuit_breaker import default_breaker
-
     rt = ctx.rt
     known = project_sources(rt.project_dir)
     names = ctx.data.get("sources") or [ctx.data["connection"]]
@@ -76,7 +78,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     built = {x for change in changes for x in placing.behind(ctx, change)[0]}
     if built:
         handle.task("build", "running")
-        models = placing._models(rt.project_dir, rt.config())
+        models = placing.models_here(rt.project_dir, rt.config())
         run = handle.wait_for_gate(lambda: rt.run_transform([models[n].full_name for n in sorted(built)]),
                                    ctx.t("progress.waiting_gate"), "build")
         ctx.data["not_built"] = [] if run.get("status") == "success" else sorted(str(n) for n in run.get("failed") or [])
@@ -90,7 +92,6 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 def _sold(ctx: Ctx, names: list[str]) -> str | None:
     """What was sold on the newest day that came, as this person may see it."""
     from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.wizard import yesterday
 
     try:
         with ctx.rt.read_cursor() as cur:
@@ -102,13 +103,13 @@ def _sold(ctx: Ctx, names: list[str]) -> str | None:
 
 def why(project_dir: Path, name: str, entry: dict, error: str, locale: str) -> str:
     """What stopped a load, in words: the known causes explained, and the rest as it was said, without secrets."""
-    from havn.engine.secrets import mask_output
     from havn.engine.wizard.copy import t
 
     error = mask_output(error, project_dir)
     label = source_label(name, entry, locale)
     return failures.explain(str(entry.get("connector")), error, locale, source=label) or (
-        t("load_source.said", locale, message=placing._scrub(error)[:300]) if error else t("load_source.silent", locale))
+        t("load_source.said", locale,
+          message=placing.scrubbed_error(error)[:300]) if error else t("load_source.silent", locale))
 
 
 def _loaded_step(ctx: Ctx) -> dict:
@@ -149,8 +150,6 @@ def _failed_handle(ctx: Ctx, answer: Answer) -> Go:
 
 def has_login(entry: dict) -> bool:
     """Whether there is something to fill in for this source: a login, an address or a file. The samples have none."""
-    from havn.engine.wizard import library
-
     if entry.get("outside"):
         return False  # changed where it was made
 
@@ -160,9 +159,6 @@ def has_login(entry: dict) -> bool:
 
 def has_tables(entry: dict) -> bool:
     """Whether the source has tables to choose between. An address has the one."""
-    from havn.engine.connector import get_connector
-    from havn.engine.wizard import library
-
     src = library.source(str(entry.get("connector") or ""))
     return bool(src) and (not src.one_table or get_connector(src.connector).keeps_table_names) and (not entry.get("outside") or bool(entry.get("takes")))
 

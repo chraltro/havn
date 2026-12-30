@@ -9,25 +9,20 @@ import { isSimplePath, opensSimple } from "./simple/entry";
 import { applyLook } from "./simple/look";
 import { readFirstPage } from "./simple/early";
 import { readWords } from "./words";
+import { together } from "./parts";
 
-// Published dashboards (/p/<key>) are a separate, chrome-less page: load only
-// what they need, so a phone opening a shared link never downloads the editor.
-const publishedMatch = /^\/p\/[^/]+\/?$/.test(window.location.pathname);
-// So is a shared meeting report (/r/<key>), which has no login either.
-const sharedMatch = /^\/r\/[^/]+\/?$/.test(window.location.pathname);
-// So is the simple view (/simple): it shares the login with the engineer view
-// and nothing else.
+// A page for whoever has the link, with nothing of the app around it.
+const alone = together.standalone?.find((page) => page.at.test(window.location.pathname));
+// The simple view (/simple) shares the login with the engineer view and nothing else.
 const simpleMatch = isSimplePath(window.location.pathname);
 // Asked for now, while the view's own code is still being fetched.
-if (!publishedMatch && !sharedMatch) askEarly();
+if (!alone) askEarly();
 if (simpleMatch) readFirstPage(window.location.pathname);
-const fetchView = publishedMatch
-  ? () => import("./PublishedDashboard")
-  : sharedMatch
-    ? () => import("./simple/SharedReport")
-    : simpleMatch
-      ? () => import("./simple/SimpleApp")
-      : () => readWords().then(() => import("./App"));
+const fetchView = alone
+  ? alone.view
+  : simpleMatch
+    ? () => import("./simple/SimpleApp")
+    : () => readWords().then(() => import("./App"));
 
 /**
  * The view's code, fetched before anything is rendered. Through Suspense
@@ -37,12 +32,10 @@ const fetchView = publishedMatch
  */
 const loadView = () => fetchView().then((m) => m.default, () => lazy(fetchView));
 
-const shareKey = (prefix) => decodeURIComponent(window.location.pathname.replace(prefix, "").replace(/\/$/, ""));
-
 // The simple view and a shared report have their own light and dark, and leave
 // the theme chosen in the engineer view alone.
-const ownLook = simpleMatch || sharedMatch;
-if (ownLook) applyLook(sharedMatch ? "light" : undefined);
+const ownLook = simpleMatch || !!alone?.ownLook;
+if (ownLook) applyLook(alone ? "light" : undefined);
 const Theme = ownLook ? React.Fragment : ThemeProvider;
 
 function render(View) {
@@ -53,10 +46,8 @@ function render(View) {
             well as a crash outside every panel's own boundary. */}
         <ErrorBoundary name="havn" fullScreen>
           <Suspense fallback={null}>
-            {publishedMatch ? (
-              <View shareKey={shareKey(/^\/p\//)} />
-            ) : sharedMatch ? (
-              <View shareKey={shareKey(/^\/r\//)} />
+            {alone ? (
+              <View shareKey={decodeURIComponent(window.location.pathname.match(alone.at)[1])} />
             ) : simpleMatch ? (
               <AuthProvider>
                 <View />
@@ -76,7 +67,7 @@ function render(View) {
 }
 
 // Decided before anything renders, so neither view flashes on the way to the other.
-if (publishedMatch || sharedMatch || simpleMatch) loadView().then(render);
+if (alone || simpleMatch) loadView().then(render);
 else
   opensSimple(window.location.pathname).then((simple) => {
     if (simple) window.location.replace("/simple");

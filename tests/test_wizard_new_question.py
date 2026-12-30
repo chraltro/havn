@@ -11,8 +11,10 @@ import pytest
 import yaml
 
 from havn.engine.ai.providers import LLMProvider, ProviderError
-from havn.engine.wizard import plan as plans
-from havn.engine.wizard import explain, jobs, meeting_text, prompts, sessions, telling, text_check
+from havn.engine.wizard import jobs, prompts, sessions
+from havn.engine.wizard.meetings import meeting_text
+from havn.engine.wizard.plans import plan as plans
+from havn.engine.wizard.texts import explain, replies, text_check
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -39,8 +41,8 @@ PURPOSE_BY_SYSTEM = {
     meeting_text.SYSTEM: "draft_report",
     text_check.SYSTEM: "check_text",
     text_check.MISSING: "check_hidden",
-    telling.SYSTEM: "answer_about",
-    telling.CHECK: "check_text",
+    replies.SYSTEM: "answer_about",
+    replies.CHECK: "check_text",
     prompts.WRITE_EXPORT: "write_export",
 }
 
@@ -190,9 +192,9 @@ def relations(schema: str) -> set[str]:
 
 def add_orders() -> None:
     """A webshop's orders next to the sample company's books."""
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     try:
         load_orders(cur)
     finally:
@@ -626,7 +628,7 @@ class TestBuilt:
 
 class TestRepair:
     def test_the_same_part_failing_for_two_numbers_is_put_right_once(self, project, provider, monkeypatch):
-        from havn.engine.wizard import reconcile
+        from havn.engine.wizard.plans import reconcile
 
         real, times = reconcile.reconcile, []
 
@@ -1044,8 +1046,8 @@ def test_a_hidden_column_is_not_called_missing(monkeypatch):
     from types import SimpleNamespace
 
     from havn.engine.ai import gate
-    from havn.engine.wizard.flows import new_question
     from havn.engine.wizard.flows import WizardProblem
+    from havn.engine.wizard.flows.question import planning
 
     ctx = SimpleNamespace(rt=SimpleNamespace(read_cursor=lambda: nullcontext(object()), project_dir=None))
     pctx = SimpleNamespace(sources=SimpleNamespace(columns={"bronze.payslips": {"pay"}, "bronze.orders": {"id"}, "landing.payslips": {"pay"}}))
@@ -1057,19 +1059,19 @@ def test_a_hidden_column_is_not_called_missing(monkeypatch):
         asked.append(payload)
         return {"sentences": [{"id": s["id"], "why": "bronze.payslips has employer_tax.", "follows": "tax" not in s["text"]} for s in payload["sentences"]]}
 
-    monkeypatch.setattr(new_question, "_call", reads)
-    (said,) = new_question._hidden_called_missing(ctx, plan, pctx)
+    monkeypatch.setattr(planning, "call_model", reads)
+    (said,) = planning._hidden_called_missing(ctx, plan, pctx)
     assert "leave out the employer's tax" in said and "bronze.payslips has employer_tax." in said
     assert asked[0]["hidden"] == {"bronze.payslips": ["employer_tax"]}, "names of columns, and nothing where none is hidden"
 
     def fails(*args):
         raise WizardProblem("no answer")
 
-    monkeypatch.setattr(new_question, "_call", fails)
-    assert new_question._hidden_called_missing(ctx, plan, pctx) == []
+    monkeypatch.setattr(planning, "call_model", fails)
+    assert planning._hidden_called_missing(ctx, plan, pctx) == []
     monkeypatch.setattr(gate, "hidden_columns", lambda *a: set())
-    monkeypatch.setattr(new_question, "_call", lambda *a: 1 / 0)
-    assert new_question._hidden_called_missing(ctx, plan, pctx) == []
+    monkeypatch.setattr(planning, "call_model", lambda *a: 1 / 0)
+    assert planning._hidden_called_missing(ctx, plan, pctx) == []
 
 
 class TestAsked:

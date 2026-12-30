@@ -5,7 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConnReadOnly, _get_config, _get_project_dir, _require_permission
+from havn.engine.dashboards import relation_finder, relations
+from havn.engine.governance.catalog import pinned
+from havn.engine.governed_query import QueryIdentity
+from havn.server.deps import DbConnReadOnly, get_config, get_project_dir, require_permission
 
 router = APIRouter()
 
@@ -24,9 +27,7 @@ class RelationsIn(BaseModel):
 
 
 def _shown() -> dict:
-    from havn.engine.dashboards import relations
-
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     now, problems = relations.load(project_dir)
     return {"relations": [r.to_dict() for r in now.relations], "columns": now.columns, "problems": problems, "file": relations.FILE,
             "stamp": relations.stamp(project_dir)}
@@ -34,17 +35,16 @@ def _shown() -> dict:
 
 @router.get("/api/relations")
 def read_relations(request: Request) -> dict:
-    _require_permission(request, "read")
+    require_permission(request, "read")
     return _shown()
 
 
 @router.put("/api/relations")
 def save_relations(request: Request, req: RelationsIn) -> dict:
     """Write the file. The dashboards follow at once."""
-    _require_permission(request, "write")
-    from havn.engine.dashboards import relations
+    require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     if req.stamp is not None and req.stamp != relations.stamp(project_dir):
         raise HTTPException(409, f"{relations.FILE} was changed somewhere else. Open it again.")
     _, problems = relations.load(project_dir)
@@ -60,11 +60,9 @@ def save_relations(request: Request, req: RelationsIn) -> dict:
 @router.post("/api/relations/suggest")
 def suggest_relations(request: Request, conn: DbConnReadOnly) -> dict:
     """Relations that are not in the file, tried on the data as the one who asks."""
-    user = _require_permission(request, "write")
-    from havn.engine.dashboards import relation_finder, relations
-    from havn.engine.governance.catalog import pinned
-    from havn.engine.governed_query import QueryIdentity
+    user = require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     with pinned():
-        return relation_finder.suggest(conn, project_dir, QueryIdentity.from_user(user), relations.load(project_dir)[0], _get_config())
+        return relation_finder.suggest(conn, project_dir, QueryIdentity.from_user(user),
+                                       relations.load(project_dir)[0], get_config())

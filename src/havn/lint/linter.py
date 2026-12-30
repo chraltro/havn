@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from havn.console import HavnConsole
+import sqlglot
 from rich.table import Table
+from sqlglot import exp
 
-from havn.engine.sql_analysis import _META_PREFIXES, strip_config_comments
+from havn.console import HavnConsole
+from havn.engine.sql_analysis import META_PREFIXES, strip_config_comments
 
 console = HavnConsole()
 logger = logging.getLogger("havn.lint")
@@ -54,7 +56,7 @@ def _header_line_count(lines: list[str]) -> int:
     count = 0
     for line in lines:
         stripped = line.strip()
-        if stripped == "" or any(stripped.startswith(p) for p in _META_PREFIXES):
+        if stripped == "" or any(stripped.startswith(p) for p in META_PREFIXES):
             count += 1
         else:
             break
@@ -222,9 +224,6 @@ def tidied(sql: str, project_dir: Path, dialect: str = "duckdb") -> str:
 
 
 def _same_query(one: str, other: str) -> bool:
-    import sqlglot
-    from sqlglot import exp
-
     def read(sql: str) -> str:
         tree = sqlglot.parse_one(strip_config_comments(sql), dialect="duckdb")
         for name in tree.find_all(exp.Identifier):

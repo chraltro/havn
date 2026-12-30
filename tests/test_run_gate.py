@@ -123,7 +123,7 @@ def test_engine_modules_do_not_import_the_server():
     import havn.engine as engine_pkg
 
     root = Path(engine_pkg.__file__).parent
-    for name in ("pipeline_engine.py", "stream_runner.py", "run_gate.py", "prebuild_gate.py"):
+    for name in ("pipeline_engine.py", "pipeline_phase.py", "stream_runner.py", "run_gate.py", "prebuild_gate.py"):
         tree = ast.parse((root / name).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             mods = []
@@ -236,17 +236,18 @@ def _scheduler(project: Path, clock: Clock, runner=None):
 
 @pytest.fixture
 def client_for():
-    import havn.server.app as server_app
     from fastapi.testclient import TestClient
+
+    import havn.server.app as server_app
     from havn.server.routes import pipeline
 
     def make(project: Path) -> TestClient:
         server_app.PROJECT_DIR = project
         server_app.AUTH_ENABLED = False
         with pipeline._pipeline_cond:
-            pipeline._pipeline_state["running"] = False
-            pipeline._pipeline_state["finished"] = False
-            pipeline._pipeline_state["events"] = []
+            pipeline.pipeline_state["running"] = False
+            pipeline.pipeline_state["finished"] = False
+            pipeline.pipeline_state["events"] = []
         return TestClient(server_app.app)
 
     yield make
@@ -256,7 +257,7 @@ def _wait_ui_idle(timeout: float = 60) -> None:
     from havn.server.routes import pipeline
 
     deadline = time.monotonic() + timeout
-    while pipeline._pipeline_state["running"]:
+    while pipeline.pipeline_state["running"]:
         assert time.monotonic() < deadline, "UI run never finished"
         time.sleep(0.05)
 
@@ -323,10 +324,10 @@ def test_scheduled_run_waits_for_a_ui_run_and_records_the_wait(tmp_path, client_
         try:
             assert ui_release.wait(60)
         finally:
-            pipeline._finish_operation()
+            pipeline.finish_operation()
 
     client_for(project)
-    assert pipeline._start_operation("stream", "manual", ui_op, ())["status"] == "started"
+    assert pipeline.start_operation("stream", "manual", ui_op, ())["status"] == "started"
 
     t._tick(now=dt.datetime(2026, 4, 6, 6, 0, 5, tzinfo=UTC))
     time.sleep(1.0)
@@ -390,16 +391,16 @@ def test_legacy_sse_endpoint_refuses_while_busy_and_keeps_a_pending_cancel(tmp_p
         try:
             assert release.wait(60)
         finally:
-            pipeline._finish_operation()
+            pipeline.finish_operation()
 
-    assert pipeline._start_operation("stream", "manual", ui_op, ())["status"] == "started"
+    assert pipeline.start_operation("stream", "manual", ui_op, ())["status"] == "started"
     try:
         client.post("/api/stream/cancel")                 # aimed at the running op
-        assert pipeline._cancel_flag.is_set()
+        assert pipeline.cancel_flag.is_set()
         r = client.get("/api/stream/manual/events")
         assert r.status_code == 409
         assert "already running" in r.json()["detail"]
-        assert pipeline._cancel_flag.is_set()             # not cleared by the refused request
+        assert pipeline.cancel_flag.is_set()             # not cleared by the refused request
     finally:
         release.set()
         _wait_ui_idle()
@@ -424,15 +425,15 @@ def test_ungated_operation_finishes_without_waiting_for_an_open_transaction(tmp_
     project = _project(tmp_path)
     client_for(project)
     deps.reset_shared_conn()
-    cur = cursor_for(deps._get_shared_conn())
+    cur = cursor_for(deps.get_shared_conn())
     cur.execute("BEGIN")
     cur.execute("CREATE SCHEMA mid_run")
     cur.execute("CREATE TABLE mid_run.x AS SELECT range AS i FROM range(200000)")
     try:
-        r = pipeline._start_operation("lint", "Lint", pipeline._finish_operation, (), gated=False)
+        r = pipeline.start_operation("lint", "Lint", pipeline.finish_operation, (), gated=False)
         assert r["status"] == "started"
         deadline = time.monotonic() + 5
-        while pipeline._pipeline_state["running"]:
+        while pipeline.pipeline_state["running"]:
             assert time.monotonic() < deadline, "lint's end waited for the open transaction"
             time.sleep(0.02)
     finally:

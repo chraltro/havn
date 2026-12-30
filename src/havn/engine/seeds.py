@@ -8,13 +8,14 @@ integration with the transform DAG.
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 
 import duckdb
-from havn.console import HavnConsole
 
+from havn.console import HavnConsole
 from havn.engine.csv_reader import load_csv
-from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.database import ensure_meta_table, is_ducklake_connection, log_run
 
 console = HavnConsole()
 
@@ -53,10 +54,8 @@ def _update_seed_state(
     DuckLake strips the PK at table creation so we fall back to
     DELETE-then-INSERT inside an explicit transaction.
     """
-    from havn.engine.database import _is_ducklake_connection
-
     params = [seed_name, content_hash, duration_ms, row_count]
-    if _is_ducklake_connection(conn):
+    if is_ducklake_connection(conn):
         conn.execute("BEGIN TRANSACTION")
         try:
             conn.execute(
@@ -71,7 +70,7 @@ def _update_seed_state(
                 params,
             )
             conn.execute("COMMIT")
-        except Exception:
+        except duckdb.Error:
             conn.execute("ROLLBACK")
             raise
     else:
@@ -119,8 +118,6 @@ def load_seed(
 
     Returns dict with: name, full_name, status, row_count, duration_ms.
     """
-    import time
-
     name = csv_path.stem
     full_name = f"{schema}.{name}"
     content_hash = _hash_file(csv_path)

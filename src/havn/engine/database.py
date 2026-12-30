@@ -14,11 +14,17 @@ Two entry points into the warehouse:
 
 from __future__ import annotations
 
+import os
+import sys
+import warnings
 from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
 
 import duckdb
+
+from havn.engine.catalog_ddl import catalog_ddl
+from havn.engine.run_origin import current, note_run
 
 
 def meta_column_exists(conn, table: str, column: str | None = None, schema: str = "_havn") -> bool:
@@ -86,7 +92,6 @@ def result_to_arrow(cur):
     to_arrow = getattr(cur, "to_arrow_table", None)
     if to_arrow is None:
         return cur.fetch_arrow_table()
-    import warnings
 
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Arrow output on a DB-API result")
@@ -161,8 +166,6 @@ def connect(
             open (the default), as the backends do. False leaves the file as
             it is, for callers that must not change it (taking a backup).
     """
-    import os
-
     db_path = str(db_path)
     conn = duckdb.connect(db_path, read_only=read_only)
     if not read_only and db_path != ":memory:":
@@ -180,16 +183,16 @@ def connect(
             from havn.engine.migrations import forget_database
 
             forget_database(db_path)
-    if _progress_bar_enabled():
+    if progress_bar_enabled():
         conn.execute("SET enable_progress_bar = true")
     else:
         try:
             conn.execute("SET enable_progress_bar = false")
-        except Exception:
+        except duckdb.Error:
             pass
 
     if memory_limit:
-        resolved = _resolve_memory_limit(memory_limit)
+        resolved = resolve_memory_limit(memory_limit)
         conn.execute(f"SET memory_limit = '{resolved}'")
 
     cpu = os.cpu_count() or 2
@@ -197,7 +200,6 @@ def connect(
     conn.execute(f"SET threads = {max_threads}")
 
     if project_dir is not None:
-        from havn.engine.catalog_ddl import catalog_ddl
         from havn.engine.macros import register_macros
 
         # CREATE OR REPLACE MACRO writes the catalog; two runs connecting at
@@ -207,7 +209,7 @@ def connect(
     return conn
 
 
-def _progress_bar_enabled() -> bool:
+def progress_bar_enabled() -> bool:
     """Decide whether DuckDB's progress bar is safe to enable.
 
     DuckDB renders progress with carriage-return updates that flood non-TTY
@@ -215,9 +217,6 @@ def _progress_bar_enabled() -> bool:
     `HAVN_PROGRESS=1`/`HAVN_PROGRESS=0` override; otherwise enable only when
     stdout is an interactive TTY and TERM is not 'dumb'.
     """
-    import os
-    import sys
-
     override = os.environ.get("HAVN_PROGRESS", "").strip().lower()
     if override in ("1", "true", "yes", "on"):
         return True
@@ -230,7 +229,7 @@ def _progress_bar_enabled() -> bool:
     return True
 
 
-def _resolve_memory_limit(limit: str) -> str:
+def resolve_memory_limit(limit: str) -> str:
     """Resolve a memory limit string. Supports percentage of system RAM."""
     limit = limit.strip()
     if limit.endswith("%"):
@@ -244,7 +243,6 @@ def _resolve_memory_limit(limit: str) -> str:
             # psutil not available — fall back to a conservative estimate
             # or try platform-specific methods
             try:
-                import os
                 if hasattr(os, "sysconf"):
                     pages = os.sysconf("SC_PHYS_PAGES")
                     page_size = os.sysconf("SC_PAGE_SIZE")
@@ -283,7 +281,7 @@ def _resolve_memory_limit(limit: str) -> str:
     return limit
 
 
-def _is_ducklake_connection(conn: duckdb.DuckDBPyConnection) -> bool:
+def is_ducklake_connection(conn: duckdb.DuckDBPyConnection) -> bool:
     """True if this connection has a DuckLake catalog attached.
 
     Answered from the catalog first. Calling ``ducklake_snapshots()`` on a
@@ -296,7 +294,7 @@ def _is_ducklake_connection(conn: duckdb.DuckDBPyConnection) -> bool:
         row = conn.execute(
             "SELECT type FROM duckdb_databases() WHERE database_name = 'warehouse'"
         ).fetchone()
-    except Exception:
+    except duckdb.Error:
         return False
     if row is None:
         return False
@@ -309,7 +307,7 @@ def _is_ducklake_connection(conn: duckdb.DuckDBPyConnection) -> bool:
     try:
         conn.execute("SELECT 1 FROM ducklake_snapshots('warehouse') LIMIT 1").fetchone()
         return True
-    except Exception:
+    except duckdb.Error:
         return False
 
 
@@ -327,11 +325,6 @@ def ensure_meta_table(conn: duckdb.DuckDBPyConnection) -> None:
     from havn.engine.migrations import ensure_migrated
 
     ensure_migrated(conn)
-
-
-def ensure_circuit_state_table(conn: duckdb.DuckDBPyConnection) -> None:
-    """Kept for compatibility; ``_havn.circuit_state`` is created by the migrations."""
-    ensure_meta_table(conn)
 
 
 def log_run(
@@ -360,7 +353,6 @@ def log_run(
     A step of no run belongs to the operation it is part of, if one was started
     (:mod:`havn.engine.run_origin`).
     """
-    from havn.engine.run_origin import current, note_run
     from havn.engine.secrets import redact
 
     origin = current()

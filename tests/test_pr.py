@@ -9,23 +9,23 @@ import duckdb
 import pytest
 
 from havn.engine.database import ensure_meta_table
-from havn.engine.pr import (
-    _compute_lineage_impact,
-    _load_pr,
-    _pr_path,
-    _save_pr,
+from havn.together.pr import (
     add_comment,
     approve_pr,
     build_pr,
     build_review_prompt,
     can_merge,
     close_pr,
+    compute_lineage_impact,
     create_pr,
     get_pr,
     list_prs,
+    load_pr,
     merge_pr,
+    pr_path,
     pr_state_status,
     request_changes,
+    save_pr,
     update_pr,
 )
 
@@ -126,7 +126,7 @@ def test_create_pr(git_project):
     assert pr.title == "Enrich customers"
     assert pr.status == "open"
     assert pr.require_approval is True
-    assert _pr_path(git_project, pr.id).exists()
+    assert pr_path(git_project, pr.id).exists()
 
 
 def test_create_pr_rejects_invalid_branch(git_project):
@@ -190,9 +190,9 @@ def test_close_pr(git_project):
 
 def test_cannot_close_merged_pr(git_project):
     pr = create_pr(git_project, "T", "", "main", "feature/enrich", "a")
-    loaded = _load_pr(git_project, pr.id)
+    loaded = load_pr(git_project, pr.id)
     loaded.status = "merged"
-    _save_pr(git_project, loaded)
+    save_pr(git_project, loaded)
     with pytest.raises(ValueError):
         close_pr(git_project, pr.id, "admin")
 
@@ -245,7 +245,7 @@ def test_compute_lineage_impact(git_project):
     # Checkout the feature branch so the enriched model exists in the DAG we see
     _git(git_project, "checkout", "feature/enrich")
     dag = build_dag(discover_models(git_project / "transform"))
-    impact = _compute_lineage_impact(
+    impact = compute_lineage_impact(
         ["transform/bronze/customers.sql"], dag, git_project
     )
     assert "bronze.customers" in impact["changed"]
@@ -265,7 +265,7 @@ def test_can_merge_clean(git_project):
 
 
 def test_can_merge_rejects_invalid_refs(git_project):
-    from havn.engine.pr import PullRequest
+    from havn.together.pr import PullRequest
 
     pr = PullRequest(
         id="pr-x", title="T", description="", base_ref="main", head_ref="nope",
@@ -356,7 +356,7 @@ def test_build_pr_computes_lineage_impact(git_project, conn):
 
 
 def test_build_pr_missing_branch(git_project, conn):
-    from havn.engine.pr import PullRequest
+    from havn.together.pr import PullRequest
 
     # Create a PR pointing at a non-existent branch by writing the JSON directly
     pr = PullRequest(
@@ -368,7 +368,7 @@ def test_build_pr_missing_branch(git_project, conn):
         author="a",
         created_at="2026-04-05T00:00:00",
     )
-    _save_pr(git_project, pr)
+    save_pr(git_project, pr)
     record = build_pr(git_project, "pr-missing", conn)
     assert record["status"] == "error"
     # Worktree cleanup should still have happened
@@ -424,7 +424,7 @@ def test_pr_state_status(git_project):
 
 def test_is_dirty_ignores_pr_state(git_project):
     from havn.engine.git import is_dirty
-    from havn.engine.pr import MERGE_IGNORED_PATHS
+    from havn.together.pr import MERGE_IGNORED_PATHS
 
     (git_project / ".havn" / "prs" / "pr-123.json").write_text("{}")
     assert is_dirty(git_project) is True
@@ -445,7 +445,7 @@ def test_author_cannot_approve_own_pr(git_project):
 
 def test_merge_ignores_environment_warehouses(git_project):
     from havn.engine.git import is_dirty
-    from havn.engine.pr import merge_ignored_paths
+    from havn.together.pr import merge_ignored_paths
 
     (git_project / "project.yml").write_text(
         "name: test\ndatabase:\n  path: warehouse.duckdb\n"
@@ -466,8 +466,8 @@ def test_lineage_impact_finds_models_only_on_the_pr_branch(tmp_path):
     Matching against the project root alone never matched it, so a PR that
     only added models showed no impact and no metric diff.
     """
-    from havn.engine.pr import _compute_lineage_impact
     from havn.engine.transform.models import SQLModel
+    from havn.together.pr import compute_lineage_impact
 
     project, worktree = tmp_path / "proj", tmp_path / "proj" / ".havn" / "pr-build" / "pr-1"
     (worktree / "transform" / "gold").mkdir(parents=True)
@@ -477,7 +477,7 @@ def test_lineage_impact_finds_models_only_on_the_pr_branch(tmp_path):
                         full_name=f"gold.{name}", sql="", query="", materialized="table", depends_on=deps)
 
     dag = [model(worktree, "new", []), model(worktree, "downstream", ["gold.new"])]
-    impact = _compute_lineage_impact(["transform/gold/new.sql"], dag, project, extra_roots=[worktree])
+    impact = compute_lineage_impact(["transform/gold/new.sql"], dag, project, extra_roots=[worktree])
     assert impact == {"changed": ["gold.new"], "impacted": ["gold.downstream"]}
 
 
@@ -515,7 +515,7 @@ def test_new_code_still_needs_a_new_approval(git_project, conn):
 
 
 def test_a_failed_merge_keeps_the_record_and_the_branch(git_project, conn, monkeypatch):
-    from havn.engine.pr import merge
+    from havn.together.pr import merge
 
     pr = create_pr(git_project, "T", "", "main", "feature/enrich", "alice")
     approve_pr(git_project, pr.id, "bob")
@@ -596,7 +596,7 @@ def test_the_review_reads_the_lines_and_no_data(git_project, conn):
 
 
 def test_the_record_is_committed_with_the_merge_and_with_the_undo(git_project, conn):
-    from havn.engine.pr import undo_merge
+    from havn.together.pr import undo_merge
 
     pr = create_pr(git_project, "T", "", "main", "feature/enrich", "alice")
     approve_pr(git_project, pr.id, "bob")

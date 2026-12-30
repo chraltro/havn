@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { brought } from "../brought";
 import { dashboardPath } from "../../navigation";
 import Waiting from "../../Waiting";
 import { simple } from "../api";
@@ -410,9 +411,11 @@ export default function Home() {
                     {t("exports.title")}
                   </Link>
                 ),
-                <Link key="connect" className="sv-textlink" href="/simple/connect">
-                  {t(data.bi ? "connect.link" : "connect.link_excel")}
-                </Link>,
+                brought().pages?.connect && (
+                  <Link key="connect" className="sv-textlink" href="/simple/connect">
+                    {t(data.bi ? "connect.link" : "connect.link_excel")}
+                  </Link>
+                ),
               ],
             },
           ]}

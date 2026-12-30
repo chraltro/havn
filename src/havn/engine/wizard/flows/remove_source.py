@@ -6,10 +6,11 @@ the source. A source whose script was changed by hand is not removed here.
 
 from __future__ import annotations
 
-from havn.engine.wizard import disconnect, jobs
-from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow, spreadsheet
+from havn.engine.wizard import jobs
 from havn.engine.wizard.access import is_own_file
+from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow, spreadsheet
 from havn.engine.wizard.flows.new_source import connections, may_change, source_label
+from havn.engine.wizard.sources import disconnect
 from havn.engine.wizard.steps import action, make_step
 
 

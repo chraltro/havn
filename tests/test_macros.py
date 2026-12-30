@@ -8,7 +8,6 @@ from pathlib import Path
 import duckdb
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -161,7 +160,7 @@ class TestDiscovery:
         assert len(results) == 0
 
     def test_discover_sql_macros(self, tmp_path: Path) -> None:
-        from havn.engine.macros import _discover_sql_macros
+        from havn.engine.macros import discover_sql_macros
 
         macros_dir = tmp_path / "macros"
         _write_file(
@@ -169,15 +168,15 @@ class TestDiscovery:
             "CREATE MACRO add_one(x) AS x + 1;\n",
         )
 
-        results = _discover_sql_macros(macros_dir)
+        results = discover_sql_macros(macros_dir)
         assert len(results) == 1
         assert "add_one" in results[0]["sql"]
 
     def test_no_macros_dir_returns_empty(self, tmp_path: Path) -> None:
-        from havn.engine.macros import _discover_python_macros, _discover_sql_macros
+        from havn.engine.macros import _discover_python_macros, discover_sql_macros
 
         assert _discover_python_macros(tmp_path / "macros") == []
-        assert _discover_sql_macros(tmp_path / "macros") == []
+        assert discover_sql_macros(tmp_path / "macros") == []
 
     def test_multiple_macros_in_one_file(self, tmp_path: Path) -> None:
         from havn.engine.macros import _discover_python_macros
@@ -663,6 +662,7 @@ class TestTableMacroRegistration:
 
     def test_missing_schema_skipped_with_warning(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         import logging
+
         from havn.engine.macros import register_macros
 
         macros_dir = tmp_path / "macros"

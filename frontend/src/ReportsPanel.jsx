@@ -1,3 +1,4 @@
+import { dateAndTime } from "./units";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
 import { api, Kept } from "./api";
@@ -60,12 +61,6 @@ const STATUS = {
   partial: { color: "var(--havn-yellow)", label: "Partly sent" },
   failed: { color: "var(--havn-red)", label: "Failed" },
 };
-
-function fmtWhen(iso) {
-  if (!iso) return "–";
-  const d = new Date(iso);
-  return isNaN(d) ? iso : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-}
 
 function emptyDraft(dashboardId = "") {
   return {
@@ -273,7 +268,7 @@ export default function ReportsPanel({ showConfirm, onNavigate }) {
                   <div style={st.cardMeta}>
                     <span>{r.dashboard_name || "Deleted dashboard"}{r.widget_id ? " · one widget" : ""}</span>
                     <span>{describeCron(r.schedule)}</span>
-                    {r.next_run_at && <span>next {fmtWhen(r.next_run_at)}</span>}
+                    {r.next_run_at && <span>next {dateAndTime(r.next_run_at, "–", { year: false })}</span>}
                     <span>owner {r.owner}</span>
                   </div>
                   <div style={st.recipients} title={recipients.join(", ")}>
@@ -283,7 +278,7 @@ export default function ReportsPanel({ showConfirm, onNavigate }) {
                 <div style={st.cardSide}>
                   <button style={st.statusBtn} onClick={() => setExpanded(expanded === r.id ? null : r.id)} aria-expanded={expanded === r.id}>
                     <span style={{ ...st.dot, background: status?.color || "var(--havn-border)" }} />
-                    {status ? `${status.label} ${fmtWhen(r.last_run_at)}` : "Not run yet"}
+                    {status ? `${status.label} ${dateAndTime(r.last_run_at, "–", { year: false })}` : "Not run yet"}
                   </button>
                   {mine && (
                     <div style={st.actions}>
@@ -333,7 +328,7 @@ function DeliveryHistory({ reportId }) {
         <tbody>
           {rows.map(d => (
             <tr key={d.id}>
-              <td style={st.td}>{fmtWhen(d.started_at)}</td>
+              <td style={st.td}>{dateAndTime(d.started_at, "–", { year: false })}</td>
               <td style={st.td}>{d.trigger}</td>
               <td style={st.td}>
                 <span style={{ color: STATUS[d.status]?.color }}>{STATUS[d.status]?.label || d.status}</span>

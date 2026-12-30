@@ -61,6 +61,11 @@ class QuerySpec:
     order_by: list[OrderTerm] = field(default_factory=list)
     limit: int | None = None
 
+    @property
+    def metric(self) -> str:
+        """The metric the answer is about: the first of them, or an empty text."""
+        return self.metrics[0] if self.metrics else ""
+
     def to_dict(self) -> dict:
         return {
             "metrics": list(self.metrics),
@@ -82,6 +87,14 @@ class QuerySpec:
         """
         if not isinstance(raw, dict):
             raise SpecError(["spec must be a JSON object"])
+        spec, errors = cls._read(raw)
+        if errors:
+            raise SpecError(errors)
+        return spec
+
+    @classmethod
+    def _read(cls, raw: dict) -> tuple[QuerySpec, list[str]]:
+        """What can be read of ``raw``, and what is wrong with the rest."""
         errors: list[str] = []
 
         metrics = raw.get("metrics")
@@ -134,9 +147,7 @@ class QuerySpec:
 
         start = _opt_str(raw.get("start"))
         end = _opt_str(raw.get("end"))
-        if errors:
-            raise SpecError(errors)
-        return cls(
+        spec = cls(
             metrics=metrics,
             dimensions=dims,
             grain=grain,
@@ -146,6 +157,13 @@ class QuerySpec:
             order_by=order,
             limit=limit,
         )
+        return spec, errors
+
+
+def spec_of(answer: dict | None) -> QuerySpec:
+    """What an answer asks for, to look at. A part that is missing or that nobody can read is empty."""
+    raw = (answer or {}).get("spec")
+    return QuerySpec._read(raw)[0] if isinstance(raw, dict) else QuerySpec([])
 
 
 def _opt_str(value: Any) -> str | None:

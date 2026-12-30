@@ -35,7 +35,9 @@ import duckdb
 
 from havn.engine.utils import quote_list, validate_identifier
 
+from .build_helpers import begin_unless_open, table_columns, temp_columns
 from .models import SQLModel
+from .schema_change import apply_schema_plan, plan_schema_change
 
 logger = logging.getLogger("havn.transform")
 
@@ -60,9 +62,6 @@ def execute_cdc(
     actions: list[str] | None = None,
 ) -> None:
     """Apply the change events ``query`` returns to ``model``'s table."""
-    from .build_helpers import _begin_transaction, _table_columns, _temp_columns
-    from .schema_change import _apply_schema_plan, _plan_schema_change
-
     op, seq = model.cdc_op or "", model.cdc_seq or ""
     validate_identifier(op, "cdc_op column")
     validate_identifier(seq, "cdc_seq column")
@@ -86,7 +85,7 @@ def execute_cdc(
     key_cols = quote_list(keys)
 
     conn.execute(f"CREATE OR REPLACE TEMP TABLE {raw} AS\n{query}")
-    raw_cols = {c.lower() for c, _ in _temp_columns(conn, raw)}
+    raw_cols = {c.lower() for c, _ in temp_columns(conn, raw)}
     for col, label in ((op, "cdc_op"), (seq, "cdc_seq"), *((k, "unique_key") for k in keys)):
         if col.lower() not in raw_cols:
             raise ValueError(
@@ -106,7 +105,7 @@ def execute_cdc(
     )
     conn.execute(f"DROP TABLE IF EXISTS {raw}")
 
-    owns_tx = _begin_transaction(conn)
+    owns_tx = begin_unless_open(conn)
     try:
         if not exists:
             where = "" if soft else f"WHERE NOT {is_del_stg}"
@@ -119,13 +118,13 @@ def execute_cdc(
                     f"FROM {staging} AS staging WHERE {is_del_stg}"
                 )
         else:
-            plan = _plan_schema_change(
+            plan = plan_schema_change(
                 model,
-                _table_columns(conn, model.schema, model.name),
-                _temp_columns(conn, staging),
+                table_columns(conn, model.schema, model.name),
+                temp_columns(conn, staging),
                 keys,
             )
-            _apply_schema_plan(conn, model, plan)
+            apply_schema_plan(conn, model, plan)
             if actions is not None:
                 actions.extend(plan.describe())
             # 2. Stale or duplicate: the target already holds this key at the
@@ -172,6 +171,6 @@ def execute_cdc(
         if owns_tx:
             try:
                 conn.execute("ROLLBACK")
-            except Exception as rb_err:
+            except duckdb.Error as rb_err:
                 logger.debug("Rollback after failed CDC apply failed: %s", rb_err)
         raise

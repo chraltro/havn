@@ -7,10 +7,11 @@ import datetime as dt
 import duckdb
 import pytest
 
-from havn.engine.dashboards.tiles import Reader, _beside
+from havn.engine.dashboards.figure import beside
+from havn.engine.dashboards.reader import Reader
 from havn.engine.dashboards.windows import Range
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import missing
+from havn.engine.wizard.numbers import missing_budget
 
 ADMIN = {"username": "a", "role": "admin"}
 YEAR = Range(dt.date(2026, 1, 1), dt.date(2027, 1, 1))
@@ -34,9 +35,9 @@ def test_the_budget_stops_where_there_is_none():
 
     rows = picture(r, "combo", YEAR)["rows"]
     assert rows[-1] == [dt.date(2026, 12, 1), 10, None] and rows[0][1:] == [10, 5]
-    (got,) = _beside(r, YEAR)
+    (got,) = beside(r, YEAR)
     assert (got["value"], got["own"], got["when"]) == (55, 110, (dt.date(2026, 1, 1), dt.date(2026, 11, 1)))
-    assert missing.when_text(got["when"], "month", "nb") == "januar til november 2026"
+    assert missing_budget.when_text(got["when"], "month", "nb") == "januar til november 2026"
 
 
 @pytest.mark.parametrize("budget,want", [
@@ -49,14 +50,14 @@ def test_the_budget_stops_where_there_is_none():
 ])
 def test_two_numbers_are_of_the_same_months(budget, want):
     r = reader([(m, 10 if m < 4 else None, b) for m, b in enumerate(budget, 1)])
-    (got,) = _beside(r, YEAR)
+    (got,) = beside(r, YEAR)
     assert {k: got[k] for k in got if k not in ("metric", "unit", "of")} == want
 
 
 def test_only_a_planned_amount_is_missing_when_it_is_nought():
     answer = {**ANSWER, "spec": {"metrics": ["sales", "budget", "share"], "grain": "month"}}
     got = {"columns": ["month", "sales", "budget", "share"], "rows": [["2026-12-01", 0, 0, 0]]}
-    assert missing.blank(answer, METRICS, got)["rows"] == [["2026-12-01", 0, None, 0]]
+    assert missing_budget.blank(answer, METRICS, got)["rows"] == [["2026-12-01", 0, None, 0]]
 
 
 @pytest.mark.parametrize("sql,found", [
@@ -66,4 +67,4 @@ def test_only_a_planned_amount_is_missing_when_it_is_nought():
     ("SELECT COALESCE(budget_nok, 0) AS budget FROM landing.budget", []),
 ])
 def test_a_plan_that_fills_a_budget_with_nought_is_sent_back(sql, found):
-    assert missing.fills_with_nought(sql) == found
+    assert missing_budget.fills_with_nought(sql) == found

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import duckdb
 
 from havn.config import DatabaseConfig
 from havn.engine.backends.base import BackendStatus, migrate_or_close
+from havn.engine.database import progress_bar_enabled, resolve_memory_limit
+from havn.engine.macros import register_macros
 
 
 class DuckDBBackend:
@@ -24,21 +27,18 @@ class DuckDBBackend:
         self._db_path = path
 
     def connect(self, read_only: bool = False) -> duckdb.DuckDBPyConnection:
-        from havn.engine.database import _progress_bar_enabled, _resolve_memory_limit
-
         if not read_only and not self._db_path.parent.exists():
             # A branch warehouse lives under .havn/branches/, which does not
             # exist until the first branch is opened.
             self._db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = duckdb.connect(str(self._db_path), read_only=read_only)
-        progress = "true" if _progress_bar_enabled() else "false"
+        progress = "true" if progress_bar_enabled() else "false"
         conn.execute(f"SET enable_progress_bar = {progress}")
 
         if self._config.memory_limit:
-            resolved = _resolve_memory_limit(self._config.memory_limit)
+            resolved = resolve_memory_limit(self._config.memory_limit)
             conn.execute(f"SET memory_limit = '{resolved}'")
 
-        import os
         threads = self._config.threads
         cpu = os.cpu_count() or 2
         max_threads = threads if (threads is not None and threads > 0) else max(1, cpu // 2)
@@ -47,7 +47,6 @@ class DuckDBBackend:
             migrate_or_close(conn)
 
         if self._project_dir is not None:
-            from havn.engine.macros import register_macros
             register_macros(conn, self._project_dir)
 
         return conn

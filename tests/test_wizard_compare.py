@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from havn.engine.wizard import compare
+from havn.engine.wizard.numbers import compare
 from tests.wizard_plans import WHY_OCTOBER
 
 COLUMNS = ["month_start", "revenue", "wages", "other_costs"]
@@ -230,7 +230,7 @@ def ledger(tmp_path):
     import duckdb
 
     from havn.engine.migrations import apply_migrations
-    from havn.engine.semantic import _parse_metric
+    from havn.engine.semantic import parse_metric
 
     (tmp_path / "project.yml").write_text("name: t\n")
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
@@ -238,7 +238,7 @@ def ledger(tmp_path):
     conn.execute("CREATE SCHEMA gold")
     conn.execute("CREATE TABLE gold.result AS SELECT m::DATE AS month, 100 AS sales, CASE WHEN m < DATE '2026-01-01' THEN 40 ELSE 50 END AS wages "
                  "FROM range(DATE '2024-12-01', DATE '2026-12-01', INTERVAL 1 MONTH) t(m)")
-    metrics = {"result": _parse_metric({"name": "result", "model": "gold.result", "measure": "SUM(sales - wages)", "time_dimension": "month"},
+    metrics = {"result": parse_metric({"name": "result", "model": "gold.result", "measure": "SUM(sales - wages)", "time_dimension": "month"},
                                        tmp_path / "m.yml")}
     yield conn, metrics, tmp_path
     conn.close()
@@ -272,7 +272,8 @@ def test_what_cannot_be_cut_is_not_compared(ledger):
 @pytest.mark.parametrize("comparison", [WHY_THIS_YEAR, None])
 def test_the_page_and_what_is_sent_have_the_same_figures(ledger, comparison):
     from havn.engine.ai import gate
-    from havn.engine.wizard import answers, explain
+    from havn.engine.wizard.saved import answers
+    from havn.engine.wizard.texts import explain
 
     conn, metrics, root = ledger
     gate.set_visibility(conn, "gold", "result", {"month": True, "sales": True, "wages": True}, "kari", project_dir=root)

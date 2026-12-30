@@ -147,6 +147,8 @@ export function MorningList({ manages }: { manages?: boolean }) {
       setProblem(why(e));
     }
   };
+  // Whoever gets none and cannot set it up has nothing to read here.
+  if (!mail.length && !can.set_up && !manages) return null;
   return (
     <section className="sv-section">
       <h2>{t("morning.title")}</h2>

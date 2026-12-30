@@ -19,7 +19,7 @@ from havn.engine.database import ensure_meta_table
 from havn.engine.transform import SQLModel, run_transform
 from havn.engine.transform.models import ModelResult, ProfileResult
 from havn.engine.transform.orchestration import _blocked_walker, _report_worker_result
-from havn.engine.transform.quality import _save_profile
+from havn.engine.transform.quality import save_profile
 
 
 @pytest.fixture
@@ -117,7 +117,7 @@ def _model(name: str = "silver.m", depends_on: list[str] | None = None) -> SQLMo
 
 def _seed(conn, model: SQLModel, counts: list[int]) -> None:
     for n in counts:
-        _save_profile(conn, model, ProfileResult(row_count=n, column_count=1))
+        save_profile(conn, model, ProfileResult(row_count=n, column_count=1))
 
 
 @pytest.mark.parametrize("history", [[100, 102, 98], [100, 102, 98, 101], [100, 102, 98, 101, 99]])
@@ -126,7 +126,7 @@ def test_saved_profile_is_not_its_own_baseline(project, history):
     model = _model()
     _seed(conn, model, history)
     current = ProfileResult(row_count=1000, column_count=1)
-    _save_profile(conn, model, current)
+    save_profile(conn, model, current)
     assert current.history_id is not None
 
     (rc,) = [r for r in detect_anomalies(conn, model.full_name, current) if r.metric == "row_count"]
@@ -141,7 +141,7 @@ def test_baseline_does_not_depend_on_distinct_timestamps(project):
     conn.execute("BEGIN")
     _seed(conn, model, [100, 102, 98])
     current = ProfileResult(row_count=1000, column_count=1)
-    _save_profile(conn, model, current)
+    save_profile(conn, model, current)
     conn.execute("COMMIT")
     assert len(set(conn.execute(
         "SELECT profiled_at FROM _havn.profile_history"
@@ -169,7 +169,7 @@ def test_saved_profile_with_too_little_history_is_skipped(project):
     model = _model()
     _seed(conn, model, [100, 102])
     current = ProfileResult(row_count=1000, column_count=1)
-    _save_profile(conn, model, current)
+    save_profile(conn, model, current)
     assert detect_anomalies(conn, model.full_name, current) == []
 
 

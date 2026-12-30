@@ -38,10 +38,10 @@ def test_create_app_sets_factory():
 
 
 def test_get_backend_prefers_factory(tmp_path):
-    """When a factory is installed, deps._get_backend uses it."""
+    """When a factory is installed, deps.get_backend uses it."""
     from havn.server import deps
 
-    # Seed a project so _get_config works
+    # Seed a project so get_config works
     (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
 
     called = {"count": 0}
@@ -54,7 +54,7 @@ def test_get_backend_prefers_factory(tmp_path):
     server_app.create_app(backend_factory=factory)
 
     try:
-        b = deps._get_backend()
+        b = deps.get_backend()
         assert called["count"] == 1
         # Factory-returned backend is used
         assert b._db_path.name == "custom.duckdb"

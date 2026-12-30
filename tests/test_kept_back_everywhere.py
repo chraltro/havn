@@ -11,7 +11,6 @@ import json
 import re
 
 import pytest
-
 from test_counts_withheld import env  # noqa: F401
 
 TABLE = "gold.v_people"
@@ -91,7 +90,7 @@ def make_what_the_rows_are_about(project) -> None:
     """A pull request on a branch and a job, so the pages about them answer."""
     import subprocess
 
-    from havn.engine.pr.store import PullRequest, _save_pr
+    from havn.together.pr.store import PullRequest, save_pr
 
     (project / "orchestration").mkdir()
     (project / "orchestration" / "planted.yml").write_text("name: planted\ntarget: gold.plain\n", encoding="utf-8")
@@ -99,17 +98,17 @@ def make_what_the_rows_are_about(project) -> None:
     for args in (["init", "-q", "-b", "main"], ["add", "transform", "project.yml"], ["commit", "-q", "-m", "one"],
                  ["branch", "change"]):
         subprocess.run([*git, *args], cwd=project, check=True, capture_output=True)
-    _save_pr(project, PullRequest(id="planted", title="t", description="", base_ref="main", head_ref="change",
+    save_pr(project, PullRequest(id="planted", title="t", description="", base_ref="main", head_ref="change",
                                   author="admin"))
 
 
 def test_no_address_tells_a_filtered_reader_what_is_kept_back(env):  # noqa: F811
     import havn.server.app as server_app
-    from havn.server.deps import _get_write_queue
+    from havn.server.deps import get_write_queue
 
     make_what_the_rows_are_about(server_app.PROJECT_DIR)
     env["admin"].get("/api/overview")
-    done = plant(_get_write_queue().conn)
+    done = plant(get_write_queue().conn)
     assert {"job_runs", "alert_log", "deploys", "pr_builds", "schedule_history", "cdc_state", "live_sources",
             "perf_regressions", "contract_results", "version_history", "run_log"} <= done
 

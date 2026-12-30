@@ -12,7 +12,6 @@ from havn.engine.notebook.sandbox import (
     validate_ast,
 )
 
-
 # ---------------------------------------------------------------------------
 # AST validation tests
 # ---------------------------------------------------------------------------
@@ -29,7 +28,7 @@ class TestASTValidation:
 
     def test_import_havn_auth_blocked(self):
         with pytest.raises(SandboxViolation, match="havn server internals"):
-            validate_ast("from havn.engine.auth import validate_token")
+            validate_ast("from havn.together.auth import validate_token")
 
     def test_import_havn_secrets_blocked(self):
         with pytest.raises(SandboxViolation, match="havn server internals"):
@@ -222,7 +221,7 @@ class TestSandboxedExecution:
         assert any("Sandbox" in o.get("text", "") for o in result["outputs"])
 
     def test_import_havn_auth_blocked(self):
-        result = execute_cell(self.conn, "from havn.engine.auth import validate_token")
+        result = execute_cell(self.conn, "from havn.together.auth import validate_token")
         assert any(o["type"] == "error" for o in result["outputs"])
 
     # --- Blocked: dunder escapes ---

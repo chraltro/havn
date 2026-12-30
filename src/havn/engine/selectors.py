@@ -420,17 +420,17 @@ def _match_core(
     return (set(), f"Unknown selector method '{method}'.")
 
 
-def _changed_models(conn: Any, models: list[SQLModel]) -> dict[str, bool]:
-    """Which models ``_has_changed`` reports as modified, keyed by full name.
+def changed_models(conn: Any, models: list[SQLModel]) -> dict[str, bool]:
+    """Which models ``has_changed`` reports as modified, keyed by full name.
 
     Upstream hashes are computed over the whole list first, exactly as a
     transform run does, so a model whose parent changed is reported modified
     rather than compared against an empty upstream hash.
     """
     from havn.engine.transform.discovery import (
-        _compute_upstream_hash,
-        _has_changed,
         build_dag,
+        compute_upstream_hash,
+        has_changed,
     )
 
     try:
@@ -439,11 +439,11 @@ def _changed_models(conn: Any, models: list[SQLModel]) -> dict[str, bool]:
         ordered = models
     model_map = {m.full_name: m for m in ordered}
     for model in ordered:
-        model.upstream_hash = _compute_upstream_hash(model, model_map)
+        model.upstream_hash = compute_upstream_hash(model, model_map)
     out: dict[str, bool] = {}
     for model in ordered:
         try:
-            out[model.full_name] = _has_changed(conn, model)
+            out[model.full_name] = has_changed(conn, model)
         except Exception:
             # No _havn.model_state yet: nothing has ever been built, so
             # everything counts as modified.
@@ -584,7 +584,7 @@ def select_models(
 
         changed_cache: dict[str, bool] = {}
         if conn is not None and any("state:" in s for s in ordered_selectors):
-            changed_cache = _changed_models(conn, models)
+            changed_cache = changed_models(conn, models)
 
         graph = _Graph(models)
         chosen = set()

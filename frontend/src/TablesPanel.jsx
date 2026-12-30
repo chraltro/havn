@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef } from "react";
+import { many } from "./plural";
+import { size, whole } from "./units";
+import React, { Suspense, useState, useEffect, useRef } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
@@ -7,8 +9,10 @@ import { useHintTriggerFn } from "./HintSystem";
 import LoadError from "./LoadError";
 import usePhone from "./usePhone";
 import { clockText } from "./timeAgo";
-import BiConnectDialog from "./BiConnectDialog";
+import { together } from "./parts";
 import { isSystemSchema, schemaCompare } from "./schemaOrder";
+
+const { BiConnectDialog } = together;
 
 // Split a qualified name into [schema, table] on the LAST dot, so
 // catalog-qualified names (e.g. DuckLake "__ducklake.foo.orders") keep the
@@ -19,10 +23,10 @@ function splitTableName(qualified) {
   return [qualified.slice(0, lastDot), qualified.slice(lastDot + 1)];
 }
 
-const count = (n) => (n == null ? "" : Number(n).toLocaleString());
+const count = (n) => whole(n, "");
 const money = (n) => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // A table smaller than a block takes a whole one, so nothing under a megabyte is given as a number.
-const bytes = (n) => (n == null ? "" : n < 1024 ** 2 ? "under 1 MB" : n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
+const bytes = (n) => (n == null ? "" : n < 1024 ** 2 ? "under 1 MB" : size(n));
 const COLS = [
   ["Rows", (c) => count(c.rows), true],
   ["Columns", (c) => count(c.columns), true],
@@ -324,7 +328,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
               {ownTables} table{ownTables !== 1 ? "s" : ""} across {ownSchemas.length} schema{ownSchemas.length !== 1 ? "s" : ""}
             </div>
           </div>
-          <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>
+          {BiConnectDialog && <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>}
         </div>
         {shownSchemas.map(schema => (
           <div key={schema} style={{ marginBottom: 20 }}>
@@ -357,7 +361,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
             {showSystem ? "Hide system tables" : `Show system tables (${systemTables})`}
           </button>
         )}
-        {connecting && <BiConnectDialog tables={tables} onClose={() => setConnecting(false)} />}
+        {connecting && <Suspense fallback={null}><BiConnectDialog tables={tables} onClose={() => setConnecting(false)} /></Suspense>}
       </div>
     );
   }
@@ -374,11 +378,6 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
     );
   }
 
-  function formatCount(n) {
-    if (n == null) return "";
-    return `${n.toLocaleString()} row${n !== 1 ? "s" : ""}`;
-  }
-
   return (
     <div className="havn-table-page" style={st.container}>
       {phone && onShowAll && <button className="havn-back" type="button" onClick={onShowAll}>All tables</button>}
@@ -390,13 +389,13 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
         </div>
         <div style={st.metaBadges}>
           <span style={st.metaBadge}>{columns.length} col{columns.length !== 1 ? "s" : ""}</span>
-          {rowCount != null && <span style={st.metaBadge}>{formatCount(rowCount)}</span>}
+          {rowCount != null && <span style={st.metaBadge}>{many(rowCount, "row")}</span>}
         </div>
         <div className="havn-table-actions" style={st.headerActions}>
           {onQueryTable && (
             <button onClick={handleQueryTable} style={st.actionBtnPrimary}>Query this table</button>
           )}
-          <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>
+          {BiConnectDialog && <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>}
           <button onClick={loadStats} disabled={statsLoading} style={st.actionBtn}>
             {stats ? "Refresh stats" : "Show stats"}
           </button>
@@ -523,7 +522,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
           />
         </div>
       )}
-      {connecting && <BiConnectDialog table={selectedTable} tables={tables || []} onClose={() => setConnecting(false)} />}
+      {connecting && <Suspense fallback={null}><BiConnectDialog table={selectedTable} tables={tables || []} onClose={() => setConnecting(false)} /></Suspense>}
     </div>
   );
 }

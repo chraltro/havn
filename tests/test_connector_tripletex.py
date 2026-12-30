@@ -354,7 +354,7 @@ def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
     """Through the generated script and the pack, whichever sign credit notes come with."""
     from havn.engine.ai.spec import QuerySpec, compile_spec
     from havn.engine.semantic import compile_metric, load_metrics
-    from havn.engine.wizard.reconcile import reconcile
+    from havn.engine.wizard.plans.reconcile import reconcile
 
     fake.data = books(credit_sign)
     root = _scaffold(tmp_path)
@@ -624,9 +624,9 @@ def test_one_connected_from_the_command_line_gets_the_wizards_steps(project, pro
         assert query("SELECT count(*) FROM information_schema.tables WHERE table_name = 'tripletex_customer'") == [(1,)]
 
         # Asked about the table again, it remembers who sees the names.
-        from havn.server.deps import _get_shared_conn
+        from havn.server.deps import get_shared_conn
 
-        _get_shared_conn().cursor().execute("DELETE FROM _havn.ai_column_visibility WHERE table_name = 'tripletex_customer' AND column_name = 'website'")
+        get_shared_conn().cursor().execute("DELETE FROM _havn.ai_column_visibility WHERE table_name = 'tripletex_customer' AND column_name = 'website'")
         body = settle(c, start("source_tables").json())
         body = settle(c, answer(c, body, "continue", {"selected": list(TABLES)}).json())
         assert body["step"]["state"] == "column_review", body["step"]

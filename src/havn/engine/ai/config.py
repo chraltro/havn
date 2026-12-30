@@ -25,9 +25,13 @@ variable (loaded from ``.env``) that holds it. Parsed here rather than in
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
+
+from havn.config import load_project
 
 PROVIDERS = ("anthropic", "openai", "agent")
 # Agent CLIs Ask can use, in the order the automatic default tries them.
@@ -54,8 +58,6 @@ DEFAULT_KEY_ENV = {
 
 def available_agent_cli() -> str | None:
     """The first agent CLI on PATH, or None."""
-    import shutil
-
     return next((name for name in AGENT_CLIS if shutil.which(name)), None)
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0")
@@ -91,8 +93,6 @@ class AIConfig:
     @property
     def is_local(self) -> bool:
         """True when requests go to this machine (a local model server)."""
-        from urllib.parse import urlparse
-
         if self.provider == "agent":
             return False  # the CLI sends the prompt to its own vendor
         host = (urlparse(self.base_url).hostname or "").lower()
@@ -181,8 +181,6 @@ def load_ai_config(project_dir: Path | str | None = None, config: Any = None) ->
     where the API key comes from.
     """
     if config is None:
-        from havn.config import load_project
-
         config = load_project(Path(project_dir) if project_dir else None)
     raw = getattr(config, "_raw", None) or {}
     return parse_ai_config(raw.get("ai"))

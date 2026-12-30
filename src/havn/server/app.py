@@ -12,19 +12,36 @@ import errno
 import logging
 import re
 import time
-
+from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from contextlib import asynccontextmanager
-
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 
-from havn import setup_logging
+from havn import parts, setup_logging
 from havn.config import ProjectConfigError
+from havn.engine import people
 from havn.engine.clash import Clash
-from havn.engine.pr.store import InvalidPrId
+from havn.engine.embed import frame_ancestors_policy
+from havn.engine.local_state import ensure_ignored
+from havn.engine.resource_manager import get_resource_manager
+from havn.engine.run_gate import EXCLUSIVE, gate_for
+from havn.engine.utils import NotThere
+from havn.engine.wizard.access import is_simple_only, simple_only_may_open
+from havn.server import agent_access, disconnect, setup_guard, warm
+from havn.server.deps import (
+    checkpoint_finished,
+    checkpoint_started,
+    request_finished,
+    request_started,
+    shutdown_shared_conn,
+    sync_branch_warehouse,
+)
+from havn.server.static_files import CACHE_IMMUTABLE, CACHE_REVALIDATE, CACHE_SHORT, file_response, looks_like_asset
+from havn.server.tracing import request_tracer, traced_request
 
 setup_logging()
 
@@ -49,22 +66,19 @@ logger = logging.getLogger("havn.server")
 
 
 def _close_out_interrupted_work() -> None:
-    """Mark builds and deploys a previous server left "running" as interrupted."""
+    """Mark deploys, and what the parts run, that a previous server left "running" as interrupted."""
     try:
         from havn.engine.deploy import mark_interrupted_deploys
-        from havn.engine.pr import mark_interrupted_builds
         from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_shared_conn
+        from havn.server.deps import get_shared_conn
 
-        cur = cursor_for(_get_shared_conn())
+        cur = cursor_for(get_shared_conn())
         try:
-            builds, deploys = mark_interrupted_builds(cur), mark_interrupted_deploys(cur)
+            stopped = {"deploy": mark_interrupted_deploys(cur), **{k: n for close in parts.brought("interrupted") for k, n in close(cur).items()}}
         finally:
             cur.close()
-        if builds or deploys:
-            logger.warning(
-                "Marked %d build(s) and %d deploy(s) as interrupted by the last shutdown", builds, deploys
-            )
+        if any(stopped.values()):
+            logger.warning("Marked as interrupted by the last shutdown: %s", ", ".join(f"{n} {what}(s)" for what, n in stopped.items() if n))
     except Exception as e:
         # No warehouse yet, or read-only: nothing to close out.
         logger.debug("Skipped closing out interrupted work: %s", e)
@@ -75,9 +89,6 @@ def _stop_what_people_started(seconds: float = 10.0) -> None:
 
     Scheduled runs are left to the scheduler, which lets them finish first.
     """
-    from havn.engine.resource_manager import get_resource_manager
-    from havn.engine.run_gate import EXCLUSIVE, gate_for
-
     manager = get_resource_manager()
     for task in manager.active_tasks():
         if task.category == "query":
@@ -106,28 +117,26 @@ async def _lifespan(app: FastAPI):
     maintenance loop, then close the warehouse connection: they all use it.
     """
     global _maintenance
-    from havn.server import disconnect, setup_guard
 
     disconnect.when_asked_to_stop(asyncio.get_running_loop())
     setup_guard.configure(PROJECT_DIR)
     _close_out_interrupted_work()
-    from havn.engine.local_state import ensure_ignored
 
     ensure_ignored(PROJECT_DIR)
     try:
         from havn.engine.streaming.maintenance import MaintenanceConfig, MaintenanceScheduler
         from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_backend, _get_config, _get_shared_conn
+        from havn.server.deps import get_backend, get_config, get_shared_conn
 
-        backend = _get_backend()
-        schedule = _get_config().streaming.maintenance
+        backend = get_backend()
+        schedule = get_config().streaming.maintenance
         # Reuse the shared write connection: DuckLake with a local-file
         # catalog rejects a second ATTACH from the same process, so a
         # fresh backend.connect() inside the scheduler thread fails. The
         # maintenance ops are catalog writes; running them on a cursor of
         # the shared write conn is both correct and conflict-free.
         _maintenance = MaintenanceScheduler(
-            connection_factory=lambda: cursor_for(_get_shared_conn()),
+            connection_factory=lambda: cursor_for(get_shared_conn()),
             backend_name=backend.name,
             config=MaintenanceConfig(
                 flush_interval_s=schedule.flush_interval,
@@ -158,15 +167,13 @@ async def _lifespan(app: FastAPI):
         logger.warning("Webhook flush worker not started: %s", e)
 
     try:
-        from havn.engine.wizard import written_for
+        from havn.engine.wizard.saved import written_for
 
         written_for.remember(PROJECT_DIR)
     except Exception as e:
         logger.warning("What the saved answers calculate was not kept: %s", e)
 
     if getattr(app.state, "warm_up", False):
-        from havn.server import warm
-
         warm.start()
 
     yield
@@ -188,7 +195,6 @@ async def _lifespan(app: FastAPI):
             _maintenance.stop()
         except Exception:
             pass
-    from havn.server.deps import shutdown_shared_conn
 
     shutdown_shared_conn()
 
@@ -204,8 +210,6 @@ def _config_answer(e: Exception) -> Response:
     With sign-in on nobody can be recognised yet, so the reason stays in the
     log: it quotes the setting that is wrong.
     """
-    from starlette.responses import JSONResponse
-
     said = "project.yml cannot be read. The server's log says why." if AUTH_ENABLED else str(e)
     return JSONResponse(status_code=500, content={"detail": said})
 
@@ -216,25 +220,24 @@ def _config_unreadable(request: Request, e: ProjectConfigError) -> Response:
     return _config_answer(e)
 
 
-@app.exception_handler(InvalidPrId)
-def _no_such_pr(request: Request, e: InvalidPrId) -> Response:
-    from starlette.responses import JSONResponse
+@app.exception_handler(NotThere)
+def _not_there(request: Request, e: NotThere) -> Response:
+    return JSONResponse(status_code=404, content={"detail": str(e)})
 
-    return JSONResponse(status_code=404, content={"detail": "There is no such pull request"})
+
+@app.exception_handler(people.NotForOnePerson)
+def _has_accounts(request: Request, e: people.NotForOnePerson) -> Response:
+    return JSONResponse(status_code=403, content={"detail": str(e)})
 
 
 @app.exception_handler(Clash)
 def _saved_by_somebody_else(request: Request, e: Clash) -> Response:
-    from starlette.responses import JSONResponse
-
     return JSONResponse(status_code=409, content=e.payload())
 
 
 @app.exception_handler(OSError)
 def _name_too_long(request: Request, e: OSError) -> Response:
     """A name in the request that no file can have is the request's mistake."""
-    from starlette.responses import JSONResponse
-
     if e.errno != errno.ENAMETOOLONG:
         raise e
     return JSONResponse(status_code=400, content={"detail": "That name is too long"})
@@ -243,8 +246,6 @@ def _name_too_long(request: Request, e: OSError) -> Response:
 @app.exception_handler(ValueError)
 def _null_in_name(request: Request, e: ValueError) -> Response:
     """The same for a name with a null character in it."""
-    from starlette.responses import JSONResponse
-
     if "embedded null" not in str(e):
         raise e
     return JSONResponse(status_code=400, content={"detail": "That name cannot be used"})
@@ -285,25 +286,21 @@ async def simple_only_lock(request, call_next):
     And the sidebar's agent everywhere but the addresses it may read
     (agent_access.py). Its user's own lock is checked with the credential.
     """
-    from starlette.responses import JSONResponse
 
-    from havn.engine.wizard.access import is_simple_only, simple_only_may_open
-    from havn.server import agent_access, view_as
-    from havn.server.deps import _get_auth_enabled, _get_user
+    from havn.server.deps import get_auth_enabled, get_user
 
     path = request.scope["path"]
-    if view_as.asked(request) and path.startswith("/api/") and not view_as.may_open(request.method, path):
-        return JSONResponse(status_code=403, content={"detail": view_as.CLOSED})
+    if (why := people.closed(request)) is not None:
+        return JSONResponse(status_code=403, content={"detail": why})
     if agent_access.bearer(request) and not agent_access.may_open(request.method, path):
         return JSONResponse(status_code=403, content={
             "detail": "The assistant cannot open this address. It can read tables, models, metrics, lineage and "
                       "runs; anything else is for the person to do in havn."})
-    if simple_only_may_open(path) or not _get_auth_enabled() or "authorization" not in request.headers:
+    if simple_only_may_open(path) or not get_auth_enabled() or "authorization" not in request.headers:
         return await call_next(request)
-    from starlette.concurrency import run_in_threadpool
 
     try:
-        user = await run_in_threadpool(_get_user, request)
+        user = await run_in_threadpool(get_user, request)
     except ProjectConfigError as e:
         logger.error("%s", e)
         return _config_answer(e)
@@ -362,12 +359,10 @@ _SHARED_REPORT_POLICY = (
 
 def _published_frame_policy() -> str:
     """CSP frame-ancestors for published pages from sharing.embed.allowed_origins."""
-    from havn.engine.embed import frame_ancestors_policy
-
     try:
-        from havn.server.deps import _get_config
+        from havn.server.deps import get_config
 
-        origins = _get_config().sharing.embed.allowed_origins
+        origins = get_config().sharing.embed.allowed_origins
     except Exception:
         origins = []
     return frame_ancestors_policy(origins)
@@ -378,8 +373,6 @@ def _published_frame_policy() -> str:
 
 @app.middleware("http")
 async def otel_request_spans(request, call_next):
-    from havn.server.tracing import request_tracer, traced_request
-
     tracer = request_tracer()
     if tracer is None:
         return await call_next(request)
@@ -389,8 +382,8 @@ async def otel_request_spans(request, call_next):
 # Memory management: periodic checkpoint to release DuckDB buffers
 # ---------------------------------------------------------------------------
 
-import time as _time
 import threading as _threading
+import time as _time
 
 _last_checkpoint = _time.time()
 _checkpoint_lock = _threading.Lock()
@@ -421,7 +414,6 @@ def _checkpoint_when_idle() -> None:
 def _run_checkpoint() -> None:
     """Thread body; the caller has already counted it as in flight."""
     global _checkpoint_running
-    from havn.server.deps import checkpoint_finished
 
     try:
         _checkpoint_when_idle()
@@ -442,7 +434,6 @@ def _maybe_start_checkpoint() -> bool:
     and a branch switch would see an idle warehouse mid-checkpoint.
     """
     global _last_checkpoint, _checkpoint_running
-    from havn.server.deps import checkpoint_finished, checkpoint_started
 
     now = _time.time()
     with _checkpoint_lock:
@@ -501,9 +492,6 @@ async def branch_switch_middleware(request, call_next):
     """
     if not _tracks_warehouse(request.url.path):
         return await call_next(request)
-    from starlette.concurrency import run_in_threadpool
-
-    from havn.server.deps import request_finished, request_started, sync_branch_warehouse
 
     request_started()
     try:
@@ -530,72 +518,65 @@ app.add_middleware(StopReadsWhenClientLeaves)
 # Include all route modules
 # ---------------------------------------------------------------------------
 
-from havn.server.routes.auth import router as auth_router  # noqa: E402
-from havn.server.routes.files import router as files_router  # noqa: E402
-from havn.server.routes.models import router as models_router  # noqa: E402
-from havn.server.routes.dag import router as dag_router  # noqa: E402
-from havn.server.routes.query import router as query_router  # noqa: E402
-from havn.server.routes.notebooks import router as notebooks_router  # noqa: E402
-from havn.server.routes.connectors import router as connectors_router  # noqa: E402
-from havn.server.routes.pipeline import router as pipeline_router  # noqa: E402
-from havn.server.routes.quality import router as quality_router  # noqa: E402
-from havn.server.routes.catalog import router as catalog_router  # noqa: E402
-from havn.server.routes.home import router as home_router  # noqa: E402
-from havn.server.routes.deploy import router as deploy_router  # noqa: E402
-from havn.server.routes.collaboration import (  # noqa: E402
-    register_websocket,
-    router as collaboration_router,
-)
-from havn.server.routes.lint import router as lint_router  # noqa: E402
-from havn.server.routes.masking import router as masking_router  # noqa: E402
-from havn.server.routes.governance import router as governance_router  # noqa: E402
-from havn.server.routes.wiki import router as wiki_router  # noqa: E402
-from havn.server.routes.rewind import router as rewind_router  # noqa: E402
-from havn.server.routes.sentinel import router as sentinel_router  # noqa: E402
-from havn.server.routes.metrics import router as metrics_router  # noqa: E402
-from havn.server.routes.audit import router as audit_router  # noqa: E402
 from havn.server.routes.agent import (  # noqa: E402
     register_agent_websocket,
+)
+from havn.server.routes.agent import (
     router as agent_router,
 )
-from havn.server.routes.circuits import router as circuits_router  # noqa: E402
-from havn.server.routes.git import router as git_router  # noqa: E402
-from havn.server.routes.macros import router as macros_router  # noqa: E402
-from havn.server.routes.packages import router as packages_router  # noqa: E402
-from havn.server.routes.dashboards import router as dashboards_router  # noqa: E402
-from havn.server.routes.jobs import router as jobs_router  # noqa: E402
-from havn.server.routes.pr import router as pr_router  # noqa: E402
-from havn.server.routes.backup import router as backup_router  # noqa: E402
-from havn.server.routes.branch import router as branch_router  # noqa: E402
-from havn.server.routes.prometheus import router as prometheus_router  # noqa: E402
-from havn.server.routes.resources import router as resources_router  # noqa: E402
-from havn.server.routes.semantic import router as semantic_router  # noqa: E402
-from havn.server.routes.sql_api import router as sql_api_router  # noqa: E402
-from havn.server.routes.export import router as export_router  # noqa: E402
-from havn.server.routes.streaming import router as streaming_router  # noqa: E402
-from havn.server.routes.live import router as live_router  # noqa: E402
-from havn.server.routes.unit_tests import router as unit_tests_router  # noqa: E402
-from havn.server.routes.bind import router as bind_router  # noqa: E402
-from havn.server.routes.rename import router as rename_router  # noqa: E402
-from havn.server.routes.perf import router as perf_router  # noqa: E402
-from havn.server.routes.sharing import router as sharing_router  # noqa: E402
-from havn.server.routes.reports import router as reports_router  # noqa: E402
 from havn.server.routes.ask import router as ask_router  # noqa: E402
+from havn.server.routes.backup import router as backup_router  # noqa: E402
+from havn.server.routes.bind import router as bind_router  # noqa: E402
+from havn.server.routes.branch import router as branch_router  # noqa: E402
+from havn.server.routes.catalog import router as catalog_router  # noqa: E402
 from havn.server.routes.changesets import router as changesets_router  # noqa: E402
-from havn.server.routes.wizard import router as wizard_router  # noqa: E402
-from havn.server.routes.simple import router as simple_router  # noqa: E402
-from havn.server.routes.simple_dashboards import router as simple_dashboards_router  # noqa: E402
-from havn.server.routes.simple_exports import router as simple_exports_router  # noqa: E402
-from havn.server.routes.simple_links import router as simple_links_router  # noqa: E402
-from havn.server.routes.looks import router as looks_router  # noqa: E402
-from havn.server.routes.relations import router as relations_router  # noqa: E402
-from havn.server.routes.simple_moved import router as simple_moved_router  # noqa: E402
-from havn.server.routes.simple_reports import router as simple_reports_router  # noqa: E402
-from havn.server.routes.bi import router as bi_router  # noqa: E402
-from havn.server.routes.odata import router as odata_router  # noqa: E402
+from havn.server.routes.circuits import router as circuits_router  # noqa: E402
+from havn.server.routes.collaboration import (  # noqa: E402
+    register_websocket,
+)
+from havn.server.routes.collaboration import (
+    router as collaboration_router,
+)
 from havn.server.routes.command_line import router as command_line_router  # noqa: E402
+from havn.server.routes.connectors import router as connectors_router  # noqa: E402
+from havn.server.routes.dag import router as dag_router  # noqa: E402
+from havn.server.routes.dashboards import router as dashboards_router  # noqa: E402
+from havn.server.routes.deploy import router as deploy_router  # noqa: E402
+from havn.server.routes.export import router as export_router  # noqa: E402
+from havn.server.routes.files import router as files_router  # noqa: E402
+from havn.server.routes.git import router as git_router  # noqa: E402
+from havn.server.routes.home import router as home_router  # noqa: E402
+from havn.server.routes.jobs import router as jobs_router  # noqa: E402
+from havn.server.routes.lint import router as lint_router  # noqa: E402
+from havn.server.routes.live import router as live_router  # noqa: E402
+from havn.server.routes.looks import router as looks_router  # noqa: E402
+from havn.server.routes.macros import router as macros_router  # noqa: E402
+from havn.server.routes.masking import router as masking_router  # noqa: E402
+from havn.server.routes.metrics import router as metrics_router  # noqa: E402
+from havn.server.routes.models import router as models_router  # noqa: E402
+from havn.server.routes.notebooks import router as notebooks_router  # noqa: E402
+from havn.server.routes.packages import router as packages_router  # noqa: E402
+from havn.server.routes.perf import router as perf_router  # noqa: E402
+from havn.server.routes.pipeline import router as pipeline_router  # noqa: E402
+from havn.server.routes.prometheus import router as prometheus_router  # noqa: E402
+from havn.server.routes.quality import router as quality_router  # noqa: E402
+from havn.server.routes.query import router as query_router  # noqa: E402
+from havn.server.routes.relations import router as relations_router  # noqa: E402
+from havn.server.routes.rename import router as rename_router  # noqa: E402
+from havn.server.routes.reports import router as reports_router  # noqa: E402
+from havn.server.routes.resources import router as resources_router  # noqa: E402
+from havn.server.routes.rewind import router as rewind_router  # noqa: E402
+from havn.server.routes.secrets import router as secrets_router  # noqa: E402
+from havn.server.routes.semantic import router as semantic_router  # noqa: E402
+from havn.server.routes.sentinel import router as sentinel_router  # noqa: E402
+from havn.server.routes.simple import router as simple_router  # noqa: E402
+from havn.server.routes.sql_api import router as sql_api_router  # noqa: E402
+from havn.server.routes.streaming import router as streaming_router  # noqa: E402
+from havn.server.routes.unit_tests import router as unit_tests_router  # noqa: E402
+from havn.server.routes.who import router as who_router  # noqa: E402
+from havn.server.routes.wiki import router as wiki_router  # noqa: E402
+from havn.server.routes.wizard import router as wizard_router  # noqa: E402
 
-app.include_router(auth_router)
 app.include_router(command_line_router)
 app.include_router(files_router)
 app.include_router(models_router)
@@ -613,20 +594,17 @@ app.include_router(deploy_router)
 app.include_router(collaboration_router)
 app.include_router(lint_router)
 app.include_router(masking_router)
-app.include_router(governance_router)
 app.include_router(wiki_router)
 app.include_router(rewind_router)
 app.include_router(sentinel_router)
 app.include_router(metrics_router)
 app.include_router(agent_router)
-app.include_router(audit_router)
 app.include_router(circuits_router)
 app.include_router(git_router)
 app.include_router(macros_router)
 app.include_router(packages_router)
 app.include_router(dashboards_router)
 app.include_router(jobs_router)
-app.include_router(pr_router)
 app.include_router(backup_router)
 app.include_router(branch_router)
 app.include_router(prometheus_router)
@@ -638,21 +616,17 @@ app.include_router(streaming_router)
 app.include_router(live_router)
 app.include_router(unit_tests_router)
 app.include_router(perf_router)
-app.include_router(sharing_router)
 app.include_router(reports_router)
 app.include_router(ask_router)
 app.include_router(changesets_router)
 app.include_router(wizard_router)
 app.include_router(simple_router)
-app.include_router(simple_dashboards_router)
-app.include_router(simple_exports_router)
-app.include_router(simple_links_router)
 app.include_router(looks_router)
 app.include_router(relations_router)
-app.include_router(simple_moved_router)
-app.include_router(simple_reports_router)
-app.include_router(bi_router)
-app.include_router(odata_router)
+app.include_router(secrets_router)
+app.include_router(who_router)
+for added in parts.brought("routes"):
+    app.include_router(added)
 
 # Register WebSocket endpoints (can't use APIRouter for WebSocket)
 register_websocket(app)
@@ -662,7 +636,7 @@ register_agent_websocket(app)
 # Backward compatibility — expose helpers used by tests
 # ---------------------------------------------------------------------------
 
-from havn.server.routes.notebooks import _resolve_notebook  # noqa: E402, F401
+from havn.server.routes.notebooks import resolve_notebook  # noqa: E402, F401
 
 # ---------------------------------------------------------------------------
 # Serve frontend
@@ -670,6 +644,8 @@ from havn.server.routes.notebooks import _resolve_notebook  # noqa: E402, F401
 
 def _find_frontend_dir() -> Path:
     """Resolve the frontend static directory from the installed package."""
+    if (built := parts.the("pages")) is not None:
+        return built()
     # 1. Check inside the installed package (pip install havn)
     pkg_static = Path(__file__).resolve().parent.parent / "static"
     if pkg_static.is_dir():
@@ -715,16 +691,6 @@ def serve_frontend(request: Request, path: str = "") -> Response:
     revalidated by ETag so a new release is picked up; other root files get
     a short max-age. See havn.server.static_files for types and compression.
     """
-    from fastapi import HTTPException
-
-    from havn.server.static_files import (
-        CACHE_IMMUTABLE,
-        CACHE_REVALIDATE,
-        CACHE_SHORT,
-        file_response,
-        looks_like_asset,
-    )
-
     if path in _RESERVED_PATHS:
         raise HTTPException(404, "Not found")
 
@@ -794,7 +760,7 @@ def serve_frontend(request: Request, path: str = "") -> Response:
 # Cloud hook: allow havn-cloud to inject a per-tenant backend factory.
 # OSS keeps using `uvicorn havn.server.app:app` — the module-level `app`
 # object is unchanged. Cloud calls create_app(backend_factory=...) after
-# import to set the factory, which deps._get_backend() consults first.
+# import to set the factory, which deps.get_backend() consults first.
 # ---------------------------------------------------------------------------
 
 
@@ -803,7 +769,7 @@ def create_app(backend_factory=None) -> FastAPI:
 
     Args:
         backend_factory: Optional callable ``(project_dir, config) -> WarehouseBackend``.
-            When provided, :func:`havn.server.deps._get_backend` uses it
+            When provided, :func:`havn.server.deps.get_backend` uses it
             instead of the ``project.yml``-driven default. Used by
             havn-cloud for per-tenant backend resolution.
     """

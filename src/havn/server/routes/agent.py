@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import asyncio
 import json
 import logging
@@ -16,6 +14,7 @@ from fastapi import APIRouter, Request
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from havn import wiki
+from havn.engine.agents import get_adapter
 from havn.engine.agents.launch import (
     Launch,
     agent_env,
@@ -24,13 +23,24 @@ from havn.engine.agents.launch import (
     file_rules,
     make_project_dirs,
 )
+from havn.engine.agents.registry import list_available_agents
+from havn.engine.changesets import ChangeSetError, create_change_set, revise_change_set
+from havn.engine.changesets.overlay import AgentWorkspace
+from havn.engine.changesets.service import verify_and_store
+from havn.engine.changesets.store import proposed_files
+from havn.engine.server_client import base_url
 from havn.server import agent_access
 from havn.server.deps import (
     WS_SESSION_ENDED,
-    _authenticate_websocket,
-    _require_permission,
-    _revalidate_websocket,
+    authenticate_websocket,
+    get_backend,
+    get_config,
+    get_project_dir,
+    get_read_pool,
+    require_permission,
+    revalidate_websocket,
 )
+from havn.textio import read_project_text
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -215,8 +225,7 @@ def _build_system_prompt(project_path: str, navigation: object = None) -> str:
 @router.get("/api/agents")
 def list_agents(request: Request) -> list[dict]:
     """List available coding agents and their installation status."""
-    _require_permission(request, "read")
-    from havn.engine.agents.registry import list_available_agents
+    require_permission(request, "read")
 
     return list_available_agents()
 
@@ -251,7 +260,7 @@ def register_agent_websocket(app) -> None:
             import havn.server.app as server_app
 
             # Authenticate before accepting the connection
-            ws_user = _authenticate_websocket(websocket)
+            ws_user = authenticate_websocket(websocket)
             if ws_user is None:
                 await websocket.close(code=4001, reason="Authentication required")
                 return
@@ -261,7 +270,7 @@ def register_agent_websocket(app) -> None:
             # write files and run shell commands. Authentication alone would let
             # any viewer token do that, so require "write" as every other
             # mutating surface does.
-            from havn.engine.auth import has_permission
+            from havn.engine.people import has_permission
             if not has_permission(ws_user.get("role", ""), "write"):
                 await _refuse(websocket, "Your role can read, and the agent is for those who may change files")
                 return
@@ -280,10 +289,10 @@ def register_agent_websocket(app) -> None:
             # A mask made in the simple view does not take the sidebar from an
             # administrator, who can remove it.
             try:
-                from havn.server.deps import _get_read_pool, _is_governed
+                from havn.server.deps import applies_rules_to, get_read_pool
 
-                with _get_read_pool().connection() as cur:
-                    governed = _is_governed({**ws_user, "simple_view": ws_user.get("role") == "admin"}, cur)
+                with get_read_pool().connection() as cur:
+                    governed = applies_rules_to({**ws_user, "simple_view": ws_user.get("role") == "admin"}, cur)
             except Exception:
                 governed = ws_user.get("role") != "admin"
             if governed:
@@ -306,7 +315,7 @@ def register_agent_websocket(app) -> None:
                     # The token was checked at connect; a password change or
                     # user deletion since must end this socket too, and a
                     # demotion below "write" ends the agent's access.
-                    current = _revalidate_websocket(websocket, ws_user)
+                    current = revalidate_websocket(websocket, ws_user)
                     if (current is None or not has_permission(current.get("role", ""), "write")
                             or is_simple_only(current) or is_no_python(current)):
                         await websocket.close(code=WS_SESSION_ENDED, reason="Session ended")
@@ -366,8 +375,6 @@ async def _handle_start(
     websocket: WebSocket, ws_id: int, data: dict, project_dir: Path
 ) -> None:
     """Handle agent:start — spawn the adapter and start a session."""
-    from havn.engine.agents import get_adapter
-
     agent_name = data.get("agent", "claude")
     # Always use server-side project dir — never trust client-provided paths.
     project_path = str(project_dir)
@@ -413,8 +420,6 @@ async def _handle_start(
     workspace = None
     agent_path = project_path
     if permission_mode == "review":
-        from havn.engine.changesets.overlay import AgentWorkspace
-
         workspace = AgentWorkspace(project_dir)
         workspace.sync()
         agent_path = str(workspace.root)
@@ -543,8 +548,6 @@ async def _handle_message(websocket: WebSocket, ws_id: int, data: dict) -> None:
 
 def _server_url(websocket: WebSocket) -> str:
     """This server's own address: the one the browser's socket came in on, seen from this machine."""
-    from havn.engine.server_client import base_url
-
     host, port = (tuple(websocket.scope.get("server") or ()) + (None, None))[:2]
     return base_url(host or "127.0.0.1", port or 3000)
 
@@ -552,7 +555,6 @@ def _server_url(websocket: WebSocket) -> str:
 def _prepare_launch(session: dict, url: str, credential: str):
     """``(launch, folders made for it)`` for one answer: environment, credential and file rules."""
     import havn.server.app as server_app
-    from havn.server.deps import _get_config
 
     project_dir = Path(server_app.PROJECT_DIR)
     temp_dir = Path(session["temp_dir"])
@@ -563,7 +565,7 @@ def _prepare_launch(session: dict, url: str, credential: str):
     made = make_project_dirs(project_dir) if writes_project else []
     workspace = session.get("workspace")
     rules = file_rules(
-        project_dir, _get_config(), writes_project=writes_project,
+        project_dir, get_config(), writes_project=writes_project,
         open_dirs=[temp_dir] + ([Path(workspace.root)] if workspace is not None else []),
     )
     return Launch(env=env, rules=rules), made
@@ -705,8 +707,6 @@ def _open_change_set(session: dict):
 
 def _sync_workspace(session: dict) -> None:
     """Make the workspace match the project plus the session's open proposal."""
-    from havn.engine.changesets.store import proposed_files
-
     cs = _open_change_set(session)
     session["workspace"].sync(proposed_files(cs) if cs else None)
 
@@ -714,7 +714,6 @@ def _sync_workspace(session: dict) -> None:
 async def _collect_change_set(websocket: WebSocket, session: dict, message: str) -> None:
     """Turn what the agent changed in its workspace into a verified change set."""
     import havn.server.app as server_app
-    from havn.engine.changesets import ChangeSetError, create_change_set, revise_change_set
 
     project_dir = server_app.PROJECT_DIR
     proposals, ignored = await asyncio.to_thread(session["workspace"].diff)
@@ -771,11 +770,8 @@ async def _verify_and_notify(websocket: WebSocket, cs_id: str, role: str) -> Non
 
 def verify_with_server_connection(cs_id: str, role: str):
     """Verify on a read cursor from the server's pool (None without a warehouse)."""
-    from havn.engine.changesets.service import verify_and_store
-    from havn.server.deps import _get_backend, _get_config, _get_project_dir, _get_read_pool
-
-    project_dir = _get_project_dir()
-    if not _get_backend().exists():
-        return verify_and_store(project_dir, cs_id, conn=None, config=_get_config(), role=role)
-    with _get_read_pool().connection() as cursor:
-        return verify_and_store(project_dir, cs_id, conn=cursor, config=_get_config(), role=role)
+    project_dir = get_project_dir()
+    if not get_backend().exists():
+        return verify_and_store(project_dir, cs_id, conn=None, config=get_config(), role=role)
+    with get_read_pool().connection() as cursor:
+        return verify_and_store(project_dir, cs_id, conn=cursor, config=get_config(), role=role)

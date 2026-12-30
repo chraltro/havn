@@ -16,7 +16,10 @@ import json
 import logging
 from typing import Any, Callable
 
+import duckdb
+
 from havn.engine.ai.providers import LLMProvider, ProviderError
+from havn.engine.wizard.warehouse import month_start
 
 logger = logging.getLogger("havn.ai")
 
@@ -57,10 +60,6 @@ def ask_month_tokens(conn) -> int:
 
     Works on a read-only connection; 0 when nothing was ever metered.
     """
-    import duckdb
-
-    from havn.engine.wizard.warehouse import month_start
-
     try:
         rows = conn.execute(
             "SELECT coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) "

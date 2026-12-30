@@ -16,13 +16,19 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from typing import Any
 
 from havn.engine import account_names
+from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards import numbered
+from havn.engine.dashboards.chart_rows import READ
 from havn.engine.dashboards.forms import SPLITS, default_form, metrics_of
+from havn.engine.dashboards.widget import config_of
 from havn.engine.rounding import rounded
 from havn.engine.wizard.copy import t
+from havn.engine.wizard.plans.definitions import concept
+from havn.engine.wizard.plans.plan import column_labels
 
 logger = logging.getLogger("havn.engine.dashboards")
 
@@ -96,12 +102,12 @@ SCHEMA = {
 # ---------------------------------------------------------------------------
 
 
-def _rgb(hexed: str) -> tuple[int, int, int]:
+def rgb(hexed: str) -> tuple[int, int, int]:
     return int(hexed[1:3], 16), int(hexed[3:5], 16), int(hexed[5:7], 16)
 
 
 def _light(hexed: str) -> float:
-    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in _rgb(hexed)))
+    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in rgb(hexed)))
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
@@ -114,9 +120,9 @@ def on_page(page: str, hexed: str, least: float = UNSEEN) -> str:
     """``hexed`` where it can be seen on ``page``, else the same colour as far from the page as it takes."""
     if contrast(hexed, page) >= least:
         return hexed
-    away = _rgb("#000000" if _light(page) > 0.5 else "#ffffff")
+    away = rgb("#000000" if _light(page) > 0.5 else "#ffffff")
     for share in range(5, 101, 5):
-        mixed = "#" + "".join(f"{round(c + (a - c) * share / 100):02x}" for c, a in zip(_rgb(hexed), away))
+        mixed = "#" + "".join(f"{round(c + (a - c) * share / 100):02x}" for c, a in zip(rgb(hexed), away))
         if contrast(mixed, page) >= SEEN:
             break
     return mixed
@@ -167,8 +173,6 @@ def on_paper(setting: Any) -> str | None:
 
 def _names(shape: dict) -> dict[str, str]:
     """Every word an answer has for its numbers, lower case, with the metric it is for."""
-    from havn.engine.wizard.plan import column_labels
-
     metrics = metrics_of(shape)
     out = {word: m for m in metrics for word in (m.lower(), m.lower().replace("_", " "))}
     for locale in ("nb", "en"):
@@ -213,8 +217,6 @@ def _metric_called(name: str, shape: dict) -> str | None:
 
 def _alike(asked: str, shape: dict) -> str | None:
     """The only one of the answer's numbers that ``asked`` can be: "sales" for "Sales (NOK thousand)"."""
-    from havn.engine.wizard.definitions import concept
-
     called: dict[str, list[str]] = {}
     for word, metric in _names(shape).items():
         if word.replace(" ", "_") != metric.lower():
@@ -247,10 +249,8 @@ def _number(value: Any) -> Any:
 
 def _column(word: str, shape: dict) -> str:
     """The column of ``shape`` whose heading, in either language, is ``word``; else the word as it was said."""
-    from havn.engine.wizard.plan import column_labels
-
     headed = {str(label).lower(): name for locale in ("en", "nb") for name, label in column_labels(shape, locale).items()}
-    return next((d for d in (shape.get("spec") or {}).get("dimensions") or [] if str(d).lower() == headed.get(word.lower(), word.lower())), word)
+    return next((d for d in spec_of(shape).dimensions if str(d).lower() == headed.get(word.lower(), word.lower())), word)
 
 
 def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
@@ -275,7 +275,7 @@ def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
         found = colour_of(c.get("color"))
         of = _line(c.get("of"))
         # With one number and no names in the chart, whatever it was called is that number.
-        whole = not of or (len(metrics_of(shape)) == 1 and not (shape.get("spec") or {}).get("dimensions"))
+        whole = not of or (len(metrics_of(shape)) == 1 and not spec_of(shape).dimensions)
         own = next(iter(metrics_of(shape)), None) if whole else (
             known.get(of.lower()) or _metric_called(of, shape) or of)
         if found and own:
@@ -410,7 +410,7 @@ def details_of(config: dict | None, kind: str, form: str | None = None, chart: s
 
 def _splits(form: str | None, shape: dict) -> bool:
     """Whether ``form`` gives each name in the data a colour of its own."""
-    return form == "pie" or (form in SPLITS and bool((shape.get("spec") or {}).get("dimensions")))
+    return form == "pie" or (form in SPLITS and bool(spec_of(shape).dimensions))
 
 
 def spread(settings: dict, form: str | None, shape: dict) -> dict:
@@ -436,8 +436,6 @@ def spread(settings: dict, form: str | None, shape: dict) -> dict:
 
 def _page_look(widgets: list[dict]) -> tuple[str, list[str], str | None]:
     """What the widgets of a dashboard have in common: ``(background, the colours of its charts, "thousand" or "million")``."""
-    from collections import Counter
-
     def drawn(config: dict) -> list[str]:
         palette = config.get("palette")
         return list(dict.fromkeys(str(c) for c in [*(config.get("seriesColors") or {}).values(), *(palette if isinstance(palette, list) else [])] if c))
@@ -448,8 +446,8 @@ def _page_look(widgets: list[dict]) -> tuple[str, list[str], str | None]:
         by = {how: any(re.search(rf"[0#]{commas}(\s|$|\")", str(f or "").split(";")[0]) for f in written) for how, commas in (("thousand", ","), ("million", ",,"))}
         return next((how for how in by if config.get("amounts") == how or by[how]), None)
 
-    configs = [w.get("config") or {} for w in widgets if w.get("widget_type") in ("chart", "kpi", "table")]
-    charts = [colours for w in widgets if w.get("widget_type") == "chart" and (colours := drawn(w.get("config") or {}))]
+    configs = [config_of(w) for w in widgets if w.get("widget_type") in ("chart", "kpi", "table")]
+    charts = [colours for w in widgets if w.get("widget_type") == "chart" and (colours := drawn(config_of(w)))]
     # One colour per name is that chart's own, until another chart wears one of them too.
     worn = Counter(c for colours in charts for c in colours)
     charts = [colours for colours in charts if len(colours) == 1 or len(charts) > 1 and any(worn[c] > 1 for c in colours)]
@@ -467,7 +465,7 @@ def _page_look(widgets: list[dict]) -> tuple[str, list[str], str | None]:
 def of_page(widgets: list[dict]) -> dict:
     """What a new widget made by hand begins with, in the words of the editor: background, colours and number format."""
     background, colours, size = _page_look(widgets)
-    formats = [f for w in widgets if (f := (w.get("config") or {}).get("numberFormat"))]
+    formats = [f for w in widgets if (f := config_of(w).get("numberFormat"))]
     return {**({"bgColor": background} if background else {}), **({"palette": colours} if colours else {}),
             **({"numberFormat": max(set(formats), key=formats.count)} if size and formats else {})}
 
@@ -557,12 +555,11 @@ def absent(reader, settings: dict) -> list[str]:
     asked = [n for n in settings.get("seriesColors") or {} if n not in (ALL, *metrics_of(reader.answer))]
     if not asked:
         return []
-    from havn.engine.dashboards.pictures import READ
 
     # The pieces that are put together have a name of their own, and a year can be one too.
     held = {"andre", "other"}
     try:
-        for dim in reader.spec.get("dimensions") or []:
+        for dim in reader.spec.dimensions:
             got = [row[0] for row in reader.rows(reader.sql(dimensions=[dim], grain=None, order_by=[]), limit=READ)["rows"]]
             shown = numbered.names(got, dim in (reader.answer.get("numbered") or []), reader.locale, dim)
             held |= {str(name).strip().lower() for v in got for name in (v, shown.get(v, v), account_names.in_english(v, account=True))}
@@ -594,8 +591,6 @@ def _amount(value: Any, locale: str) -> str:
 
 def said(settings: dict, shape: dict, locale: str) -> list[str]:
     """``settings`` in plain words, one short sentence each."""
-    from havn.engine.wizard.plan import column_labels
-
     labels, metrics, out = column_labels(shape, locale), metrics_of(shape), []
     for key, value in settings.items():
         word = _WORDS[key]
@@ -679,7 +674,7 @@ def settle(raw: Any, shape: dict, form: str | None, title: str, locale: str, rea
         names = absent(reader, settings)
     else:
         # An answer with no names in it has only its numbers to give a colour.
-        own = (ALL, *metrics_of(shape)) if metrics_of(shape) and not (shape.get("spec") or {}).get("dimensions") else None
+        own = (ALL, *metrics_of(shape)) if metrics_of(shape) and not spec_of(shape).dimensions else None
         names = [n for n in settings.get("seriesColors") or {} if own and n not in own and not re.fullmatch(r"\d{4}", n)]
     return without(settings, words, names), [*less, *refused(words, names, unread, title, form, locale)]
 

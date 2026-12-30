@@ -13,7 +13,7 @@ Builds reach all of this through :mod:`havn.engine.instrumentation`, which
 
 from __future__ import annotations
 
-from .advice import AdviceItem, RULES, compute_advice, set_advice_state
+from .advice import RULES, AdviceItem, compute_advice, set_advice_state
 from .capture import BuildCapture, activate, compact_plan, run_build_statement, top_operators
 from .critical_path import critical_path
 from .regression import (
@@ -27,7 +27,6 @@ from .regression import (
 )
 from .store import (
     BuildRecord,
-    ensure_perf_tables,
     get_build,
     latest_builds,
     model_history,
@@ -53,7 +52,6 @@ __all__ = [
     "critical_path",
     "detect_run_regressions",
     "diff_plans",
-    "ensure_perf_tables",
     "get_build",
     "latest_builds",
     "list_regressions",

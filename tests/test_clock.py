@@ -10,11 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 import havn.server.app as server_app
-from havn.config import load_project
 from havn.clock import said, stamp, to_store
+from havn.config import load_project
 from havn.engine.database import open_warehouse
 from havn.engine.transform import run_transform
-from havn.server.deps import _clear_config_cache, reset_shared_conn
+from havn.server.deps import clear_config_cache, reset_shared_conn
 
 #: Where a page takes a time from.
 ROUTES = ("/api/home", "/api/history", "/api/dag", "/api/freshness", "/api/profiles", "/api/assertions", "/api/alerts",
@@ -59,7 +59,7 @@ def test_no_route_gives_a_time_without_an_offset(tmp_path, oslo):
     (tmp_path / "transform/gold").mkdir(parents=True)
     (tmp_path / "transform/gold/a.sql").write_text("@config materialized=table, schema=gold\n@assert row_count > 0\nSELECT 1 AS id\n")
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     conn = open_warehouse(load_project(tmp_path), tmp_path)
     conn.execute("SET TimeZone = 'Asia/Tokyo'")
     run_transform(conn, tmp_path / "transform")

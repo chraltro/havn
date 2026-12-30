@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from havn.connectors.demo_accounting import carries_generator, sample_script
+from havn.connectors.demo_accounting_data import build_shop
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -53,8 +54,6 @@ class DemoWebshopConnector(BaseConnector):
         return {"success": True}
 
     def discover(self, config: dict[str, Any]) -> list[DiscoveredResource]:
-        from havn.connectors.demo_accounting_data import build_shop
-
         rows = build_shop()
         return [DiscoveredResource(name=n, schema="landing", description=d, rows=len(rows[n.removeprefix("demo_shop_")]))
                 for n, d in _DESCRIPTIONS.items()]

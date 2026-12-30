@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { amountColumn, categoryColumn, periodColumn, tablesBySchema, usualAggregation } from "./widgetPresets";
-import { buildSQL, namesInResult, resultNames } from "./WidgetEditor";
+import { buildSQL, namesInResult, resultNames } from "./widgetEditor/query";
 import { builtLabel, readable } from "./charts/columns";
 import { displayNames } from "./charts/SavedChart";
 

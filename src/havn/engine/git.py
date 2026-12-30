@@ -6,16 +6,22 @@ Every function returns None/empty gracefully if not a git repo or git is not ins
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
+
+from havn.engine.local_state import complete_gitignore
+
+logger = logging.getLogger("havn.git")
 
 # Pattern for validating branch names (reject shell metacharacters and git-unsafe chars)
 _SAFE_BRANCH_RE = re.compile(r"^[\w./#+\-]+$")
 
 
-def _validate_branch_name(name: str) -> bool:
+def validate_branch_name(name: str) -> bool:
     """Validate that a branch name is safe (no shell injection)."""
     if not name or len(name) > 250:
         return False
@@ -24,7 +30,7 @@ def _validate_branch_name(name: str) -> bool:
     return bool(_SAFE_BRANCH_RE.match(name))
 
 
-def _validate_file_path(path: str) -> bool:
+def validate_file_path(path: str) -> bool:
     """Validate that a file path is safe (no shell injection)."""
     if not path or len(path) > 500:
         return False
@@ -36,7 +42,7 @@ def _validate_file_path(path: str) -> bool:
     return True
 
 
-def _git_root(project_dir: Path) -> Path:
+def git_root(project_dir: Path) -> Path:
     """Resolve the git repository root for a project directory.
 
     When a havn project lives in a subdirectory of a git repo (e.g.
@@ -59,9 +65,9 @@ def _git_root(project_dir: Path) -> Path:
     return project_dir
 
 
-def _run_git(project_dir: Path, *args: str, timeout: int = 10, here: bool = False) -> subprocess.CompletedProcess:
+def run_git(project_dir: Path, *args: str, timeout: int = 10, here: bool = False) -> subprocess.CompletedProcess:
     """Run a git command from the repository root, or from the project with ``here``."""
-    root = project_dir if here else _git_root(project_dir)
+    root = project_dir if here else git_root(project_dir)
     try:
         return subprocess.run(
             ["git", *args],
@@ -78,13 +84,13 @@ def _run_git(project_dir: Path, *args: str, timeout: int = 10, here: bool = Fals
 def project_prefix(project_dir: Path) -> str:
     """Where the project is in its repository, ending in a slash; empty when it is the repository."""
     try:
-        inside = project_dir.resolve().relative_to(_git_root(project_dir).resolve()).as_posix()
+        inside = project_dir.resolve().relative_to(git_root(project_dir).resolve()).as_posix()
     except ValueError:
         return ""
     return "" if inside == "." else f"{inside}/"
 
 
-def _listed(project_dir: Path, output: str) -> list[str]:
+def listed_files(project_dir: Path, output: str) -> list[str]:
     """The files of a ``-z`` listing, relative to the project.
 
     Git lists from the root of the repository, and the project may be a folder
@@ -92,7 +98,7 @@ def _listed(project_dir: Path, output: str) -> list[str]:
     git writes a name such as ``kjøp.sql`` with its letters escaped.
     """
     names = [n for n in output.split("\0") if n]
-    root, here = _git_root(project_dir).resolve(), project_dir.resolve()
+    root, here = git_root(project_dir).resolve(), project_dir.resolve()
     if root == here:
         return names
     return [Path(os.path.relpath(root / n, here)).as_posix() for n in names]
@@ -100,7 +106,7 @@ def _listed(project_dir: Path, output: str) -> list[str]:
 
 def is_git_repo(project_dir: Path) -> bool:
     """Check if the directory is inside a git repository."""
-    result = _run_git(project_dir, "rev-parse", "--is-inside-work-tree")
+    result = run_git(project_dir, "rev-parse", "--is-inside-work-tree")
     return result.returncode == 0 and result.stdout.strip() == "true"
 
 
@@ -108,7 +114,7 @@ def current_branch(project_dir: Path) -> str | None:
     """Get the current branch name."""
     if not is_git_repo(project_dir):
         return None
-    result = _run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
+    result = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
     if result.returncode != 0:
         return None
     branch = result.stdout.strip()
@@ -126,7 +132,7 @@ def is_dirty(project_dir: Path, ignore: tuple[str, ...] = ()) -> bool:
     # -uall lists untracked files one by one; without it git collapses a new
     # directory to "?? .havn/", which no prefix below .havn/ would match.
     args = ["status", "--porcelain"] + (["--untracked-files=all"] if ignore else [])
-    result = _run_git(project_dir, *args)
+    result = run_git(project_dir, *args)
     for line in result.stdout.splitlines():
         if not line.strip():
             continue
@@ -149,9 +155,9 @@ def changed_files(project_dir: Path, ref: str = "HEAD") -> list[str]:
         ("diff", "--cached", "--name-only", "-z"),                # staged
         ("ls-files", "--others", "--exclude-standard", "-z"),     # untracked
     ):
-        result = _run_git(project_dir, *args)
+        result = run_git(project_dir, *args)
         if result.returncode == 0:
-            files.update(_listed(project_dir, result.stdout))
+            files.update(listed_files(project_dir, result.stdout))
 
     return sorted(files)
 
@@ -160,7 +166,7 @@ def last_commit_hash(project_dir: Path) -> str | None:
     """Get the last commit hash."""
     if not is_git_repo(project_dir):
         return None
-    result = _run_git(project_dir, "rev-parse", "HEAD")
+    result = run_git(project_dir, "rev-parse", "HEAD")
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
@@ -170,7 +176,7 @@ def last_commit_message(project_dir: Path) -> str | None:
     """Get the last commit message."""
     if not is_git_repo(project_dir):
         return None
-    result = _run_git(project_dir, "log", "-1", "--format=%s")
+    result = run_git(project_dir, "log", "-1", "--format=%s")
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
@@ -180,13 +186,13 @@ def diff_files_between(project_dir: Path, base_ref: str, head_ref: str) -> list[
     """Get files changed between two refs."""
     if not is_git_repo(project_dir):
         return []
-    result = _run_git(project_dir, "diff", "--name-only", "-z", f"{base_ref}...{head_ref}")
+    result = run_git(project_dir, "diff", "--name-only", "-z", f"{base_ref}...{head_ref}")
     if result.returncode != 0:
         # Fall back to two-dot diff
-        result = _run_git(project_dir, "diff", "--name-only", "-z", base_ref, head_ref)
+        result = run_git(project_dir, "diff", "--name-only", "-z", base_ref, head_ref)
         if result.returncode != 0:
             return []
-    return _listed(project_dir, result.stdout)
+    return listed_files(project_dir, result.stdout)
 
 
 # ---------------------------------------------------------------------------
@@ -201,7 +207,7 @@ def git_log(project_dir: Path, limit: int = 20) -> list[dict]:
     limit = max(1, min(limit, 500))
     sep = "---GIT_LOG_SEP---"
     fmt = f"%H{sep}%h{sep}%s{sep}%an{sep}%aI"
-    result = _run_git(project_dir, "log", f"-{limit}", f"--format={fmt}")
+    result = run_git(project_dir, "log", f"-{limit}", f"--format={fmt}")
     if result.returncode != 0:
         return []
     entries = []
@@ -223,9 +229,9 @@ def git_log(project_dir: Path, limit: int = 20) -> list[dict]:
 
 def file_log(project_dir: Path, path: str, limit: int = 50) -> list[dict]:
     """The commits that changed ``path``, a file of the project, newest first."""
-    if not is_git_repo(project_dir) or not _validate_file_path(path):
+    if not is_git_repo(project_dir) or not validate_file_path(path):
         return []
-    told = _run_git(project_dir, "log", f"-{max(1, min(limit, 500))}", "--format=%H%x00%s%x00%an%x00%aI", "--",
+    told = run_git(project_dir, "log", f"-{max(1, min(limit, 500))}", "--format=%H%x00%s%x00%an%x00%aI", "--",
                     f":(top,literal){project_prefix(project_dir)}{path}")
     entries = [line.split("\0") for line in told.stdout.splitlines()] if told.returncode == 0 else []
     return [dict(zip(("hash", "message", "author", "date"), e)) for e in entries if len(e) == 4]
@@ -233,9 +239,9 @@ def file_log(project_dir: Path, path: str, limit: int = 50) -> list[dict]:
 
 def file_at(project_dir: Path, path: str, commit: str) -> str | None:
     """What ``path`` held at ``commit``; None when it was not there."""
-    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not is_git_repo(project_dir) or not _validate_file_path(path):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not is_git_repo(project_dir) or not validate_file_path(path):
         return None
-    told = _run_git(project_dir, "show", f"{commit}:{project_prefix(project_dir)}{path}")
+    told = run_git(project_dir, "show", f"{commit}:{project_prefix(project_dir)}{path}")
     return told.stdout if told.returncode == 0 else None
 
 
@@ -247,11 +253,11 @@ def git_diff(project_dir: Path, file: str | None = None, staged: bool = False) -
     if staged:
         args.append("--cached")
     if file is not None:
-        if not _validate_file_path(file):
+        if not validate_file_path(file):
             return ""
         args.append("--")
         args.append(file)
-    result = _run_git(project_dir, *args, here=file is not None)
+    result = run_git(project_dir, *args, here=file is not None)
     if result.returncode != 0:
         return ""
     return result.stdout
@@ -264,9 +270,9 @@ def git_stage(project_dir: Path, files: list[str]) -> bool:
     if not files:
         return False
     for f in files:
-        if not _validate_file_path(f):
+        if not validate_file_path(f):
             return False
-    result = _run_git(project_dir, "add", "--", *files, here=True)
+    result = run_git(project_dir, "add", "--", *files, here=True)
     return result.returncode == 0
 
 
@@ -277,15 +283,15 @@ def git_unstage(project_dir: Path, files: list[str]) -> bool:
     if not files:
         return False
     for f in files:
-        if not _validate_file_path(f):
+        if not validate_file_path(f):
             return False
-    result = _run_git(project_dir, "reset", "HEAD", "--", *files, here=True)
+    result = run_git(project_dir, "reset", "HEAD", "--", *files, here=True)
     return result.returncode == 0
 
 
-def _identity(project_dir: Path, author: str | None) -> list[str]:
+def git_identity(project_dir: Path, author: str | None) -> list[str]:
     """What git needs to commit where nobody has told it who they are."""
-    if _run_git(project_dir, "var", "GIT_COMMITTER_IDENT").returncode == 0:
+    if run_git(project_dir, "var", "GIT_COMMITTER_IDENT").returncode == 0:
         return []
     return ["-c", f"user.name={author or 'havn'}", "-c", "user.email=havn@localhost"]
 
@@ -293,7 +299,8 @@ def _identity(project_dir: Path, author: str | None) -> list[str]:
 def signed_by(project_dir: Path, author: str | None) -> list[str]:
     """Git options that put ``author`` on a commit made by a command without ``--author``, such as a merge."""
     name = _plain_name(author)
-    return _identity(project_dir, name) + (["-c", f"author.name={name}", "-c", "author.email=havn@localhost"] if name else [])
+    return git_identity(project_dir,
+                        name) + (["-c", f"author.name={name}", "-c", "author.email=havn@localhost"] if name else [])
 
 
 def _plain_name(author: str | None) -> str:
@@ -303,7 +310,7 @@ def _plain_name(author: str | None) -> str:
 def default_branch(project_dir: Path) -> str:
     """The branch changes are merged into: main, master, or the one that is checked out."""
     for ref in ("main", "master"):
-        if _run_git(project_dir, "rev-parse", "--verify", "--quiet", f"refs/heads/{ref}").returncode == 0:
+        if run_git(project_dir, "rev-parse", "--verify", "--quiet", f"refs/heads/{ref}").returncode == 0:
             return ref
     return current_branch(project_dir) or "main"
 
@@ -320,11 +327,11 @@ def git_commit(project_dir: Path, message: str, author: str | None = None) -> di
         return None
     name = _plain_name(author)
     signed = [f"--author={name} <havn@localhost>"] if name else []
-    result = _run_git(project_dir, *_identity(project_dir, name), "commit", *signed, "-m", message)
+    result = run_git(project_dir, *git_identity(project_dir, name), "commit", *signed, "-m", message)
     if result.returncode != 0:
         return None
     # Get the hash of the new commit
-    hash_result = _run_git(project_dir, "rev-parse", "HEAD")
+    hash_result = run_git(project_dir, "rev-parse", "HEAD")
     if hash_result.returncode != 0:
         return None
     return {
@@ -339,16 +346,17 @@ def commit_files(project_dir: Path, files: list[str], message: str, author: str 
     Returns the hash. None when there is nothing in them to commit, when git leaves them out, or when no branch is checked out, such as in
     the middle of a rebase or a merge.
     """
-    if not files or not all(map(_validate_file_path, files)) or current_branch(project_dir) in (None, "HEAD"):
+    if not files or not all(map(validate_file_path, files)) or current_branch(project_dir) in (None, "HEAD"):
         return None
-    ignored = set(_run_git(project_dir, "check-ignore", "--", *files, here=True).stdout.splitlines())
+    ignored = set(run_git(project_dir, "check-ignore", "--", *files, here=True).stdout.splitlines())
     changed = set(changed_files(project_dir) if last_commit_hash(project_dir) else files)
     files = [f for f in files if f in changed and f not in ignored]
     if not files or not git_stage(project_dir, files):
         return None
     name = _plain_name(author)
     signed = [f"--author={name} <havn@localhost>"] if name else []
-    done = _run_git(project_dir, *_identity(project_dir, name), "commit", "--only", *signed, "-m", message, "--", *files, here=True)
+    done = run_git(project_dir, *git_identity(project_dir, name), "commit", "--only", *signed, "-m", message, "--",
+                   *files, here=True)
     if done.returncode != 0:
         git_unstage(project_dir, files)
         return None
@@ -359,18 +367,18 @@ def git_pull(project_dir: Path, remote: str = "origin", branch: str | None = Non
     """Pull from remote. Returns {success, output, error, commits}."""
     if not is_git_repo(project_dir):
         return {"success": False, "output": "", "error": "Not a git repository"}
-    if not _validate_branch_name(remote):
+    if not validate_branch_name(remote):
         return {"success": False, "output": "", "error": "Invalid remote name"}
     args = ["pull", remote]
     if branch is not None:
-        if not _validate_branch_name(branch):
+        if not validate_branch_name(branch):
             return {"success": False, "output": "", "error": "Invalid branch name"}
         args.append(branch)
     before = last_commit_hash(project_dir)
     # Git asks how to put two histories together where nobody has chosen. Answers saved here are commits the remote does not have.
-    chosen = any(_run_git(project_dir, "config", "--get", key).returncode == 0 for key in ("pull.rebase", "pull.ff"))
+    chosen = any(run_git(project_dir, "config", "--get", key).returncode == 0 for key in ("pull.rebase", "pull.ff"))
     how = [] if chosen else ["-c", "pull.rebase=false"]
-    result = _run_git(project_dir, *signed_by(project_dir, author), *how, *args, timeout=30)
+    result = run_git(project_dir, *signed_by(project_dir, author), *how, *args, timeout=30)
     return {
         "success": result.returncode == 0,
         "output": result.stdout.strip(),
@@ -383,15 +391,15 @@ def git_push(project_dir: Path, remote: str = "origin", branch: str | None = Non
     """Push to remote. Returns {success, output, error, commits}."""
     if not is_git_repo(project_dir):
         return {"success": False, "output": "", "error": "Not a git repository"}
-    if not _validate_branch_name(remote):
+    if not validate_branch_name(remote):
         return {"success": False, "output": "", "error": "Invalid remote name"}
     waiting = _count(project_dir, "@{u}..HEAD")
     args = ["push", remote]
     if branch is not None:
-        if not _validate_branch_name(branch):
+        if not validate_branch_name(branch):
             return {"success": False, "output": "", "error": "Invalid branch name"}
         args.append(branch)
-    result = _run_git(project_dir, *args, timeout=30)
+    result = run_git(project_dir, *args, timeout=30)
     return {
         "success": result.returncode == 0,
         "output": result.stdout.strip(),
@@ -402,7 +410,7 @@ def git_push(project_dir: Path, remote: str = "origin", branch: str | None = Non
 
 def _count(project_dir: Path, commits: str) -> int | None:
     """How many commits a range such as ``@{u}..HEAD`` holds; None where one end of it does not exist."""
-    result = _run_git(project_dir, "rev-list", "--count", commits)
+    result = run_git(project_dir, "rev-list", "--count", commits)
     return int(result.stdout) if result.returncode == 0 and result.stdout.strip().isdigit() else None
 
 
@@ -410,7 +418,7 @@ def git_branches(project_dir: Path) -> list[dict]:
     """List branches. Returns list of {name, is_current, is_remote, is_default}."""
     if not is_git_repo(project_dir):
         return []
-    result = _run_git(project_dir, "branch", "-a", "--no-color")
+    result = run_git(project_dir, "branch", "-a", "--no-color")
     if result.returncode != 0:
         return []
     branches = []
@@ -440,12 +448,12 @@ def git_create_branch(project_dir: Path, name: str, checkout: bool = True) -> bo
     """Create a new branch. Optionally check it out. Returns True on success."""
     if not is_git_repo(project_dir):
         return False
-    if not _validate_branch_name(name):
+    if not validate_branch_name(name):
         return False
     if checkout:
-        result = _run_git(project_dir, "checkout", "-b", name)
+        result = run_git(project_dir, "checkout", "-b", name)
     else:
-        result = _run_git(project_dir, "branch", name)
+        result = run_git(project_dir, "branch", name)
     return result.returncode == 0
 
 
@@ -453,9 +461,9 @@ def git_checkout_branch(project_dir: Path, name: str) -> dict:
     """Checkout a branch. Returns {success, error}."""
     if not is_git_repo(project_dir):
         return {"success": False, "error": "Not a git repository"}
-    if not _validate_branch_name(name):
+    if not validate_branch_name(name):
         return {"success": False, "error": "Invalid branch name"}
-    result = _run_git(project_dir, "checkout", name)
+    result = run_git(project_dir, "checkout", name)
     return {
         "success": result.returncode == 0,
         "error": result.stderr.strip() if result.returncode != 0 else "",
@@ -466,9 +474,9 @@ def git_delete_branch(project_dir: Path, name: str) -> dict:
     """Delete a branch. Returns {success, error}."""
     if not is_git_repo(project_dir):
         return {"success": False, "error": "Not a git repository"}
-    if not _validate_branch_name(name):
+    if not validate_branch_name(name):
         return {"success": False, "error": "Invalid branch name"}
-    result = _run_git(project_dir, "branch", "-d", name)
+    result = run_git(project_dir, "branch", "-d", name)
     return {
         "success": result.returncode == 0,
         "error": result.stderr.strip() if result.returncode != 0 else "",
@@ -482,7 +490,7 @@ def git_stash(project_dir: Path, message: str | None = None) -> dict:
     args = ["stash", "push"]
     if message:
         args.extend(["-m", message])
-    result = _run_git(project_dir, *args)
+    result = run_git(project_dir, *args)
     return {
         "success": result.returncode == 0,
         "output": result.stdout.strip(),
@@ -493,7 +501,7 @@ def git_stash_pop(project_dir: Path) -> dict:
     """Pop the latest stash. Returns {success, output, error}."""
     if not is_git_repo(project_dir):
         return {"success": False, "output": "", "error": "Not a git repository"}
-    result = _run_git(project_dir, "stash", "pop")
+    result = run_git(project_dir, "stash", "pop")
     return {
         "success": result.returncode == 0,
         "output": result.stdout.strip(),
@@ -505,7 +513,7 @@ def git_stash_list(project_dir: Path) -> list[dict]:
     """List stashes. Returns list of {index, message}."""
     if not is_git_repo(project_dir):
         return []
-    result = _run_git(project_dir, "stash", "list")
+    result = run_git(project_dir, "stash", "list")
     if result.returncode != 0:
         return []
     stashes = []
@@ -529,9 +537,9 @@ def git_discard_changes(project_dir: Path, files: list[str]) -> bool:
     if not files:
         return False
     for f in files:
-        if not _validate_file_path(f):
+        if not validate_file_path(f):
             return False
-    result = _run_git(project_dir, "checkout", "--", *files, here=True)
+    result = run_git(project_dir, "checkout", "--", *files, here=True)
     return result.returncode == 0
 
 
@@ -539,7 +547,7 @@ def git_remote_url(project_dir: Path) -> str | None:
     """Get the origin remote URL."""
     if not is_git_repo(project_dir):
         return None
-    result = _run_git(project_dir, "remote", "get-url", "origin")
+    result = run_git(project_dir, "remote", "get-url", "origin")
     if result.returncode != 0:
         return None
     url = result.stdout.strip()
@@ -554,7 +562,7 @@ def git_init(project_dir: Path, initial_branch: str = "main") -> dict:
     """
     if is_git_repo(project_dir):
         return {"success": False, "error": "Already a git repository"}
-    if not _validate_branch_name(initial_branch):
+    if not validate_branch_name(initial_branch):
         return {"success": False, "error": "Invalid initial branch name"}
     # Use -b only on git >= 2.28; fall back to init + rename on older versions
     result = subprocess.run(
@@ -579,7 +587,7 @@ def git_init(project_dir: Path, initial_branch: str = "main") -> dict:
                 "error": result.stderr.strip() or "git init failed",
             }
         # Rename default branch if the old init created "master"
-        _run_git(project_dir, "symbolic-ref", "HEAD", f"refs/heads/{initial_branch}")
+        run_git(project_dir, "symbolic-ref", "HEAD", f"refs/heads/{initial_branch}")
     return {"success": True, "output": result.stdout.strip()}
 
 
@@ -600,8 +608,6 @@ def start_history(project_dir: Path, author: str | None = None, initial_branch: 
     ``.gitignore`` first. Returns ``{success, error, committed}``; git missing or
     a project already in a repository is an answer, not an exception.
     """
-    from havn.engine.local_state import complete_gitignore
-
     project_dir = Path(project_dir)
     if is_git_repo(project_dir):
         return {"success": False, "error": "Already a git repository"}
@@ -612,7 +618,7 @@ def start_history(project_dir: Path, author: str | None = None, initial_branch: 
         return {"success": False, "error": "Git is not installed on the machine havn runs on"}
     if not started["success"]:
         return started
-    found = _run_git(project_dir, "ls-files", "--others", "--exclude-standard", "-z", here=True, timeout=60)
+    found = run_git(project_dir, "ls-files", "--others", "--exclude-standard", "-z", here=True, timeout=60)
     own = [
         name for name in found.stdout.split("\0")
         if name and ("/" not in name or name.startswith(tuple(f"{f}/" for f in _OWN_FOLDERS)) or name in _OWN_FOLDERS)
@@ -620,7 +626,7 @@ def start_history(project_dir: Path, author: str | None = None, initial_branch: 
     ]
     # In parts, for the length a command line may have.
     for at in range(0, len(own), 200):
-        _run_git(project_dir, "add", "--", *own[at:at + 200], here=True, timeout=60)
+        run_git(project_dir, "add", "--", *own[at:at + 200], here=True, timeout=60)
     done = git_commit(project_dir, "The project as it was when its history started", author) if own else None
     return {**started, "committed": len(own) if done else 0}
 
@@ -644,7 +650,7 @@ def git_status_detailed(project_dir: Path) -> list[dict]:
     """
     if not is_git_repo(project_dir):
         return []
-    result = _run_git(project_dir, "status", "--porcelain", "-u", "-z")
+    result = run_git(project_dir, "status", "--porcelain", "-u", "-z")
     if result.returncode != 0:
         return []
     files: list[dict] = []
@@ -655,7 +661,7 @@ def git_status_detailed(project_dir: Path) -> list[dict]:
             continue
         index_status = line[0]
         work_status = line[1]
-        path = _listed(project_dir, line[3:])[0]
+        path = listed_files(project_dir, line[3:])[0]
         if index_status in "RC" or work_status in "RC":
             next(entries, None)  # the name it had before
         # Staged changes
@@ -677,3 +683,30 @@ def git_status_detailed(project_dir: Path) -> list[dict]:
                 seen.add(key)
                 files.append({"path": path, "status": "U", "staged": False})
     return files
+
+
+def worktree_cleanup(project_dir: Path, worktree_path: Path) -> None:
+    """Best-effort cleanup of a worktree. Safe to call even if nothing exists."""
+    try:
+        if worktree_path.exists():
+            run_git(
+                project_dir,
+                "worktree",
+                "remove",
+                "--force",
+                str(worktree_path),
+                timeout=30,
+            )
+    except Exception as e:
+        logger.debug("Worktree cleanup raised: %s", e)
+    # If git still thinks the worktree exists but the path is gone, prune it
+    try:
+        run_git(project_dir, "worktree", "prune", timeout=10)
+    except Exception:
+        pass
+    # Final belt-and-braces: rm -rf the directory if git left it behind
+    if worktree_path.exists():
+        try:
+            shutil.rmtree(worktree_path, ignore_errors=True)
+        except Exception:
+            pass

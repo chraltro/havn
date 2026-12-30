@@ -17,6 +17,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
 from havn.engine.utils import quote_identifier, quote_list, quote_relation
 
 logger = logging.getLogger("havn.engine.dashboards.upstream")
@@ -56,8 +59,6 @@ class Models:
 
 def _is_clock(select: Any) -> bool:
     """``SELECT max(date) FROM ...``: what the latest date is, over all rows."""
-    from sqlglot import exp
-
     if select.args.get("group") or not select.expressions:
         return False
     return all(e.find(exp.Max, exp.Min) and not e.find(exp.Sum, exp.Count, exp.Avg, exp.Window) for e in select.expressions)
@@ -68,9 +69,6 @@ def opened(table: str, models: Models, asked: Callable[[str], str | None], depth
 
     Raises CannotOpen for a model whose query is not known.
     """
-    import sqlglot
-    from sqlglot import exp
-
     if table not in models.queries or depth > DEEPEST:
         raise CannotOpen("summed")
     try:
@@ -133,9 +131,6 @@ def opened(table: str, models: Models, asked: Callable[[str], str | None], depth
 
 def read_from(sql: str, table: str, columns: Mapping[str, str]) -> set[str]:
     """The columns of ``table`` that ``sql`` may read. All of them when it asks for ``*``."""
-    import sqlglot
-    from sqlglot import exp
-
     tree = sqlglot.parse_one(sql, read="duckdb")
     if any(not isinstance(s.parent, exp.Count) for s in tree.find_all(exp.Star)):
         return set(columns)
@@ -144,9 +139,6 @@ def read_from(sql: str, table: str, columns: Mapping[str, str]) -> set[str]:
 
 
 def counts_rows(sql: str) -> bool:
-    import sqlglot
-    from sqlglot import exp
-
     return sqlglot.parse_one(sql, read="duckdb").find(exp.Count) is not None
 
 

@@ -320,7 +320,7 @@ class TestEphemeralState:
         assert run_transform(db, transform_dir)["gold.report"] == "skipped"
 
         # Editing the ephemeral must invalidate the consumer through
-        # _compute_upstream_hash, and the new value must land.
+        # compute_upstream_hash, and the new value must land.
         _write(transform_dir, "silver", "base", """\
             @config materialized=ephemeral, schema=silver
             @depends_on landing.raw

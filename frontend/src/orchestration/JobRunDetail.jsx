@@ -1,3 +1,4 @@
+import { duration } from "../units";
 import { clockText } from "../timeAgo";
 import { many } from "../plural";
 import { useState, useEffect } from "react";
@@ -6,7 +7,7 @@ import { api } from "../api";
 import { mayBuildHere } from "../sharedBuild";
 import { clickable } from "../a11y";
 import { s } from "./styles";
-import { MID_DOT, formatDuration } from "./format";
+import { MID_DOT } from "./format";
 import { StatusBadge, TypeBadge } from "./badges";
 
 export function JobRunDetail({ run: initialRun, onBack, onRerun }) {
@@ -74,7 +75,7 @@ export function JobRunDetail({ run: initialRun, onBack, onRerun }) {
         <div style={{ textAlign: "right" }}>
           <StatusBadge status={run.status} />
           <div style={{ fontSize: 12, color: "var(--havn-text-dim)", marginTop: 4 }}>
-            {formatDuration(run.duration_ms)}
+            {duration(run.duration_ms)}
           </div>
         </div>
       </div>
@@ -194,7 +195,7 @@ function StepDetailRow({ step }) {
         <code style={{ ...s.codeSm, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={step.target}>{step.target}</code>
         <span style={{ width: 72, flexShrink: 0, textAlign: "center", marginLeft: 8 }}><StatusBadge status={step.status} /></span>
         <span style={{ width: 64, flexShrink: 0, textAlign: "right", fontSize: 11, color: "var(--havn-text-dim)", marginLeft: 8 }}>
-          {step.duration_ms != null ? formatDuration(step.duration_ms) : ""}
+          {step.duration_ms != null ? duration(step.duration_ms) : ""}
         </span>
         <span style={{ width: 100, flexShrink: 0, textAlign: "right", fontSize: 11, color: "var(--havn-text-dim)", marginLeft: 8, display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
           {rows != null && (rows > 0 || (isTransform && step.status === "success")) && <span>{many(rows, "row")}</span>}

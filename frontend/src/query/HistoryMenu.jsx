@@ -5,7 +5,7 @@ import RunningNow from "../RunningNow";
 import { saveHistory } from "./session";
 import { st } from "./styles";
 import { timeAgo } from "../timeAgo";
-import { formatElapsed } from "./format";
+import { duration } from "../units";
 import { inWindow } from "../a11y";
 
 export function HistoryMenu({
@@ -96,7 +96,7 @@ export function HistoryMenu({
                   {h.status === "failed" && <span style={st.historyFailed}>Failed{h.error ? `: ${h.error.split("\n")[0]}` : ""}</span>}
                   {h.status === "stopped" && <span style={{ ...st.historyFailed, color: "var(--havn-text-dim)" }}>{/^The query was stopped/.test(h.error || "") ? h.error : "Query cancelled"}</span>}
                   {h.status === "ok" && h.rows != null && (
-                    <span style={{ ...st.historyTime, marginLeft: 0 }}>{h.rows.toLocaleString()} row{h.rows === 1 ? "" : "s"}{h.duration_ms != null ? ` · ${formatElapsed(h.duration_ms)}` : ""}</span>
+                    <span style={{ ...st.historyTime, marginLeft: 0 }}>{h.rows.toLocaleString()} row{h.rows === 1 ? "" : "s"}{h.duration_ms != null ? ` · ${duration(h.duration_ms)}` : ""}</span>
                   )}
                   {h.ts && <span style={st.historyTime}>{timeAgo(h.ts)}</span>}
                 </span>

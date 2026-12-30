@@ -8,18 +8,19 @@ import time
 import duckdb
 import pytest
 
-from havn.engine.wizard import twice
-from tests.test_wizard_new_question import (
+from havn.engine.wizard.plans import already_built
+from tests.test_wizard_new_question import (  # noqa: F401 - fixtures
     ROUTE_BUILD,
     Scripted,
     ask_typed,
     built_plan,
     client_for,
     connect_sample,
+    project,
+    provider,
     relations,
     step_to,
 )
-from tests.test_wizard_new_question import project, provider  # noqa: F401 - fixtures
 
 
 def as_view_of(table: str) -> dict:
@@ -129,16 +130,16 @@ def conn():
 def test_a_table_with_more_months_and_rounded_numbers_is_nearly_the_same(conn):
     conn.execute("CREATE TABLE gold.old AS SELECT CAST(month AS DATE) AS m, upper(grp) AS product_group, round(sales, 1) AS actual, 1 AS budget FROM gold.new "
                  "UNION ALL SELECT DATE '2025-12-01', 'TOOLS', 9, 1")
-    assert twice.find(conn, PLAN, ["gold.old"]) == {"table": "gold.old", "exact": False}
+    assert already_built.find(conn, PLAN, ["gold.old"]) == {"table": "gold.old", "exact": False}
     conn.execute("CREATE VIEW silver.twin AS SELECT * FROM gold.new")
-    assert twice.find(conn, PLAN, ["gold.old", "silver.twin"]) == {"table": "silver.twin", "exact": True}
+    assert already_built.find(conn, PLAN, ["gold.old", "silver.twin"]) == {"table": "silver.twin", "exact": True}
 
 
 def test_a_share_is_told_by_the_numbers_it_is_worked_out_from(conn):
     conn.execute("ALTER TABLE gold.new ADD COLUMN cost DOUBLE; UPDATE gold.new SET cost = sales * 0.6 + 3; CREATE TABLE gold.old AS SELECT * FROM gold.new")
     plan = copy.deepcopy(PLAN)
     plan["files"][1]["content"] = plan["files"][1]["content"].replace("SUM(sales)", "'100 * (SUM(sales) - SUM(cost)) / SUM(sales)'")
-    assert twice.find(conn, plan, ["gold.old"]) == {"table": "gold.old", "exact": True, "parts": True}
+    assert already_built.find(conn, plan, ["gold.old"]) == {"table": "gold.old", "exact": True, "parts": True}
 
 
 @pytest.mark.parametrize("sql", [
@@ -150,7 +151,7 @@ def test_a_share_is_told_by_the_numbers_it_is_worked_out_from(conn):
 ])
 def test_what_is_not_the_same_number_is_left_alone(conn, sql):
     conn.execute(f"CREATE TABLE gold.old AS {sql}")
-    assert twice.find(conn, PLAN, ["gold.old", "gold.gone"]) is None
+    assert already_built.find(conn, PLAN, ["gold.old", "gold.gone"]) is None
 
 
 def test_a_table_about_the_same_with_another_number_is_named(conn):
@@ -162,11 +163,11 @@ def test_a_table_about_the_same_with_another_number_is_named(conn):
     conn.execute("CREATE TABLE gold.payroll_share_of_revenue AS SELECT CAST(month AS DATE) AS month, share * 8 AS payroll_share, 1000 AS revenue FROM gold.payroll_cost_share_by_month")
     conn.execute("CREATE TABLE gold.payroll_by_department AS SELECT month, share AS pay FROM gold.payroll_cost_share_by_month")
     others = ["gold.payroll_by_department", "gold.payroll_share_of_revenue", "gold.new"]
-    assert twice.find(conn, plan, others[1:]) is None
-    found = twice.another_number(conn, plan, others)
+    assert already_built.find(conn, plan, others[1:]) is None
+    found = already_built.another_number(conn, plan, others)
     assert found == {"table": "gold.payroll_share_of_revenue", "column": "payroll_share", "key": "month"}
-    assert [float(r[1]) for r in conn.execute(twice.newest_rows(found)).fetchall()] == [268.0, 260.0]
-    assert twice.another_number(conn, PLAN, others) is None, "a name that is about nothing the two share"
+    assert [float(r[1]) for r in conn.execute(already_built.newest_rows(found)).fetchall()] == [268.0, 260.0]
+    assert already_built.another_number(conn, PLAN, others) is None, "a name that is about nothing the two share"
 
 
 def test_two_numbers_split_the_same_way_are_not_about_the_same(conn):
@@ -178,13 +179,13 @@ def test_two_numbers_split_the_same_way_are_not_about_the_same(conn):
     conn.execute("CREATE TABLE gold.overtime_by_department_day AS SELECT CAST(month AS DATE) AS day, grp AS department, sales AS overtime_hours FROM gold.new")
     for name, number in (("stops_by_department_day", "stops"), ("overtime_cost_by_department_day", "overtime_cost")):
         conn.execute(f"CREATE TABLE gold.{name} AS SELECT day, department, overtime_hours * 3 AS {number} FROM gold.overtime_by_department_day")
-    assert twice.another_number(conn, plan, ["gold.stops_by_department_day"]) is None
-    assert twice.another_number(conn, plan, ["gold.overtime_cost_by_department_day"])["column"] == "overtime_cost"
+    assert already_built.another_number(conn, plan, ["gold.stops_by_department_day"]) is None
+    assert already_built.another_number(conn, plan, ["gold.overtime_cost_by_department_day"])["column"] == "overtime_cost"
 
 
 def test_numbers_that_are_all_alike_say_nothing(conn):
     conn.execute("UPDATE gold.new SET sales = 0; CREATE TABLE gold.old AS SELECT * FROM gold.new")
-    assert twice.find(conn, copy.deepcopy(PLAN), ["gold.old"]) is None
+    assert already_built.find(conn, copy.deepcopy(PLAN), ["gold.old"]) is None
 
 
 @pytest.mark.parametrize("choice", ["o1", "o2"])

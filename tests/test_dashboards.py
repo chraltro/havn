@@ -486,8 +486,8 @@ def test_widget_query_cache_actually_caches(client):
     assert r1.json()["rows"] == [[100]]
 
     # Change the underlying data; a cache hit still returns the old count.
-    from havn.server.deps import _get_shared_conn
-    cur = _get_shared_conn().cursor()
+    from havn.server.deps import get_shared_conn
+    cur = get_shared_conn().cursor()
     try:
         cur.execute("DELETE FROM landing.sales WHERE id > 50")
     finally:
@@ -521,8 +521,8 @@ def test_batch_query_uses_cache(client):
     assert r1.status_code == 200
     assert r1.json()["results"][wid]["rows"] == [[100]]
 
-    from havn.server.deps import _get_shared_conn
-    cur = _get_shared_conn().cursor()
+    from havn.server.deps import get_shared_conn
+    cur = get_shared_conn().cursor()
     try:
         cur.execute("DELETE FROM landing.sales")
     finally:

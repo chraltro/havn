@@ -11,6 +11,7 @@ from havn.engine.governance.authoring import check_models
 from havn.engine.governance.catalog import clear_cache
 from havn.engine.masking import create_policy
 from havn.engine.transform import run_transform
+from havn.together import sign_in
 
 EDITOR = {"username": "lise", "role": "editor"}
 ADMIN = {"username": "root", "role": "admin"}
@@ -174,10 +175,10 @@ def _forget():
     from havn.server import deps
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
-    with deps._login_attempts_lock:
-        deps._login_attempts.clear()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
+    with sign_in._login_attempts_lock:
+        sign_in._login_attempts.clear()
 
 
 @pytest.fixture
@@ -186,7 +187,7 @@ def api(project):
     from fastapi.testclient import TestClient
 
     import havn.server.app as server_app
-    from havn.engine.auth import create_user
+    from havn.together.auth import create_user
 
     root, conn = project
     (root / "project.yml").write_text("name: p\ndatabase:\n  path: w.duckdb\n")

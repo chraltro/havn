@@ -36,8 +36,11 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.database import ensure_meta_table
+from havn.engine.pipeline_alerts import alerts_configured
+
 from .capture import iter_nodes
-from .store import ensure_perf_tables, get_build, local_now
+from .store import LIGHT_COLUMNS, fetch, get_build, local_now
 
 logger = logging.getLogger("havn.perf")
 
@@ -103,17 +106,15 @@ def _baseline(conn: duckdb.DuckDBPyConnection, current: dict, lookback: int) -> 
     reload (first build, ``--force``) against full reloads, an ordinary
     incremental run against incremental runs. A table always rebuilds fully.
     """
-    from .store import _LIGHT_COLUMNS, _fetch
-
     where = "model_path = ? AND status = 'success' AND id <> ? AND finished_at <= ?"
     params: list = [current["model_path"], current["id"], current.get("finished_at")]
     if current.get("materialized") in ("incremental", "snapshot") and current.get("full_refresh") is not None:
         where += " AND full_refresh IS NOT DISTINCT FROM ?"
         params.append(bool(current["full_refresh"]))
     params.append(int(lookback))
-    return _fetch(
+    return fetch(
         conn,
-        f"SELECT {_LIGHT_COLUMNS} FROM _havn.model_perf WHERE {where} "
+        f"SELECT {LIGHT_COLUMNS} FROM _havn.model_perf WHERE {where} "
         "ORDER BY finished_at DESC LIMIT ?",
         params,
     )
@@ -358,7 +359,7 @@ def diff_plans(fast: dict, slow: dict) -> dict:
 
 
 def save_regression(conn: duckdb.DuckDBPyConnection, reg: Regression) -> None:
-    ensure_perf_tables(conn)
+    ensure_meta_table(conn)
     conn.execute(
         """
         INSERT INTO _havn.perf_regressions (
@@ -408,7 +409,6 @@ def alert_regressions(
     if not regressions or alerts_config is None:
         return 0
     from havn.engine.alerts import Alert, delivery, send_alert
-    from havn.engine.pipeline_alerts import alerts_configured
 
     if not alerts_configured(alerts_config):
         return 0
@@ -444,15 +444,13 @@ def list_regressions(
     limit: int = 50,
 ) -> list[dict]:
     """Recorded regressions, newest first."""
-    from .store import _fetch
-
     where = "detected_at >= current_timestamp - to_days(CAST(? AS INTEGER))"
     params: list = [int(days)]
     if model:
         where += " AND model_path = ?"
         params.append(model.lower())
     params.append(int(limit))
-    return _fetch(
+    return fetch(
         conn,
         f"""
         SELECT id, model_path, pipeline_run_id, perf_id, baseline_perf_id, detected_at,

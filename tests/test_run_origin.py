@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from havn.engine import resource_manager as rm
 from havn.engine.database import connect, ensure_meta_table, log_run
 from havn.engine.run_origin import CATCHUP, Origin, origins, started
+from havn.together import sign_in
 
 HEAVY = "SELECT count(*) FROM range(600000) a, range(4000000) b WHERE a.range * b.range % 7 = 3"
 JOB = "name: night\ntargets: [ingest/slow.py, gold.a]\nschedules: ['0 6 * * *']\n"
@@ -41,8 +42,8 @@ def people(tmp_path, monkeypatch):
     monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
     monkeypatch.setattr(server_app, "ACTIVE_ENV", None)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     rm.reset_resource_manager()
     duckdb.connect(str(tmp_path / "warehouse.duckdb")).close()
 
@@ -99,7 +100,7 @@ def test_a_run_says_which_job_it_was_and_who_started_it(people):
 def test_a_load_from_before_runs_had_an_id_is_listed(people):
     from havn.server import deps
 
-    conn = deps._get_shared_conn().cursor()
+    conn = deps.get_shared_conn().cursor()
     ensure_meta_table(conn)
     log_run(conn, "ingest", "old.py", "success")
     log_run(conn, "live", "gold.a", "success")
@@ -219,7 +220,7 @@ def test_what_the_simple_view_builds_is_the_language_models_work(monkeypatch):
     from havn.server.wizard_runtime import ServerRuntime
 
     seen = {}
-    monkeypatch.setattr(pipeline, "_start_operation", lambda *a: seen.update(origin=run_origin.current()) or {"status": "busy"})
+    monkeypatch.setattr(pipeline, "start_operation", lambda *a: seen.update(origin=run_origin.current()) or {"status": "busy"})
     run_origin.asked_by("jonas")
     try:
         runtime = ServerRuntime.__new__(ServerRuntime)

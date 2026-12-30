@@ -1,6 +1,9 @@
+import { Suspense } from "react";
 import { useAuth } from "./AuthContext";
-import LoginPage from "./LoginPage";
+import { together } from "./parts";
 import ClashDialog from "./simple/clash";
+
+const { SignIn } = together;
 
 /**
  * The app behind the login page.
@@ -10,12 +13,12 @@ import ClashDialog from "./simple/clash";
  */
 export default function SessionGate({ children }) {
   const { authRequired, currentUser, needsSetup, handleLogin, left } = useAuth();
-  if (authRequired && !currentUser) return <LoginPage onLogin={handleLogin} needsSetup={needsSetup} left={left} />;
+  if (authRequired && !currentUser) return <Suspense fallback={null}><SignIn onLogin={handleLogin} needsSetup={needsSetup} left={left} /></Suspense>;
   return (
     <>
       {authRequired && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20000, overflow: "auto" }}>
-          <LoginPage onLogin={handleLogin} endedFor={currentUser.username} />
+          <Suspense fallback={null}><SignIn onLogin={handleLogin} endedFor={currentUser.username} /></Suspense>
         </div>
       )}
       <div style={{ display: "contents" }} inert={authRequired}>{children}<ClashDialog /></div>

@@ -22,6 +22,11 @@ after this one", and this module turns wall-clock minutes into instants.
 from __future__ import annotations
 
 import datetime
+import os
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from havn.engine.cron import next_cron_fire
 
 UTC = datetime.timezone.utc
 
@@ -49,7 +54,6 @@ def load_zone(name: str | None):
     text = str(name).strip()
     if not text or text.lower() == "local":
         return None
-    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
     try:
         return ZoneInfo(text)
@@ -64,9 +68,6 @@ def load_zone(name: str | None):
 
 def local_zone_name() -> str:
     """What the server's own zone is called: ``Europe/Oslo``, or ``UTC+01:00`` where the machine does not say its name."""
-    import os
-    from pathlib import Path
-
     now = datetime.datetime.now().astimezone()
     names = [os.environ.get("TZ", "").lstrip(":")]
     try:
@@ -138,8 +139,6 @@ def next_fire(expr: str, after: datetime.datetime, tz) -> datetime.datetime | No
     Returns an aware UTC instant, or ``None`` for an invalid expression or
     one that never fires.
     """
-    from havn.engine.cron import next_cron_fire
-
     after = as_instant(after)
     wall = to_local(after, tz)
     for _ in range(_MAX_SKIPS):

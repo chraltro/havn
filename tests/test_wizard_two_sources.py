@@ -146,8 +146,8 @@ def test_jobs_that_come_to_build_the_same_become_one(tmp_path):
     from types import SimpleNamespace
 
     from havn.engine.orchestration import discover_jobs, save_job
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.flows import new_question
+    from havn.engine.wizard.flows.question import schedule
+    from havn.engine.wizard.saved import answers
 
     (tmp_path / "ingest").mkdir()
     for s in "abcd":
@@ -166,7 +166,7 @@ def test_jobs_that_come_to_build_the_same_become_one(tmp_path):
     (tmp_path / "simple/answers/two.yml").write_text("slug: two\ntitle: Two\njob: simple-b\n")
     # The new answer stands on a and b, and has just been put in a's job.
     job("simple-a", "ingest/a.py", "ingest/b.py", "gold.one", "gold.both")
-    new_question._gather(SimpleNamespace(rt=SimpleNamespace(project_dir=tmp_path)), "simple-a", ["gold.both"])
+    schedule._gather(SimpleNamespace(rt=SimpleNamespace(project_dir=tmp_path)), "simple-a", ["gold.both"])
 
     left = {j.name: (j.targets, j.schedules) for j in discover_jobs(tmp_path)}
     assert set(left) == {"simple-a", "simple-c", "simple-report-x", "mine", "last"}

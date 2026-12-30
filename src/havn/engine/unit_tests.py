@@ -64,14 +64,17 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable
 
 import duckdb
 import sqlglot
 import yaml
+from sqlglot import exp
 
-from havn.engine.diff import _row_hash_expr
+from havn.engine.diff import row_hash_expr
+from havn.engine.macros import register_macros
 from havn.engine.sql_rewrite import SQLRewriteError, rewrite_table_refs
 from havn.engine.utils import quote_identifier, quote_list, validate_identifier
 
@@ -738,7 +741,7 @@ def catalog_from_connection(conn: duckdb.DuckDBPyConnection) -> dict[str, list[t
     """
     try:
         rows = conn.execute(CATALOG_SQL).fetchall()
-    except Exception as e:  # a locked or missing warehouse must not fail the run
+    except duckdb.Error as e:  # a locked or missing warehouse must not fail the run
         logger.debug("Could not read catalog for unit tests: %s", e)
         return {}
     return catalog_from_rows(rows)
@@ -906,7 +909,7 @@ def _run_case(
                 f"SELECT row_number() OVER () AS {_POS_COLUMN}, * "
                 f"FROM ({rewritten}) AS _havn_ut_sub"
             )
-        except Exception as e:
+        except duckdb.Error as e:
             return finish("error", f"model SQL failed: {e}")
 
         actual_columns = _table_columns(conn, _ACTUAL_TABLE)
@@ -974,19 +977,17 @@ def _prepare_connection(conn: duckdb.DuckDBPyConnection, project_dir: Path) -> N
     Everything that needs the outside world therefore has to happen before the
     last two statements.
     """
-    from havn.engine.macros import register_macros
-
     # Single-threaded with insertion order preserved: `ordered: true` compares
     # positionally, so the model's output order has to be reproducible.
     for setting in ("SET threads = 1", "SET preserve_insertion_order = true"):
         try:
             conn.execute(setting)
-        except Exception:  # pragma: no cover - defensive
+        except duckdb.Error:  # pragma: no cover - defensive
             pass
     for ext in _TEST_EXTENSIONS:
         try:
             conn.execute(f"LOAD {ext}")
-        except Exception:
+        except duckdb.Error:
             logger.debug("Extension %s not available for unit tests", ext)
     register_macros(conn, project_dir)
     conn.execute("SET enable_external_access = false")
@@ -1000,8 +1001,6 @@ def _selects_star(sql: str) -> bool:
     columns the source happens to have, which is what makes a narrow mock
     misleading.
     """
-    from sqlglot import exp
-
     try:
         tree = sqlglot.parse_one(sql, read="duckdb")
     except Exception:
@@ -1237,8 +1236,6 @@ def _lossy_expected_values(
     Any expected number that does not survive the cast is therefore reported:
     the model's output cannot hold the value the test expects.
     """
-    from decimal import Decimal, InvalidOperation
-
     checked = [
         i for i, (_, col_type) in enumerate(actual_columns)
         if col_type.upper() in _EXACT_NUMERIC_TYPES or col_type.upper().startswith("DECIMAL")
@@ -1281,7 +1278,7 @@ def _compare_unordered(
     sample_limit: int,
 ) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
     """Multiset comparison: duplicates count, order does not."""
-    hash_expr = _row_hash_expr(columns)
+    hash_expr = row_hash_expr(columns)
     select_cols = quote_list(columns)
     for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
         conn.execute(
@@ -1314,7 +1311,7 @@ def _compare_ordered(
     sample_limit: int,
 ) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
     """Positional comparison: row N of the output must equal row N of expect."""
-    hash_expr = _row_hash_expr(columns)
+    hash_expr = row_hash_expr(columns)
     select_cols = quote_list(columns)
     for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
         conn.execute(

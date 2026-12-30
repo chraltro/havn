@@ -9,8 +9,6 @@ directly otherwise.
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import json
 import time
 from pathlib import Path
@@ -21,8 +19,9 @@ from rich.console import Group
 from rich.table import Table
 from rich.text import Text
 
-from havn.cli import _load_config, _resolve_project, app, console
+from havn.cli import app, console, load_config, resolve_project
 from havn.clock import took
+from havn.textio import read_project_text
 
 live_app = typer.Typer(
     name="live",
@@ -57,7 +56,7 @@ def _server(project_dir: Path) -> str | None:
 
 
 def _foreground_runner_pid(project_dir: Path) -> int | None:
-    from havn.cli.query import _pid_alive
+    from havn.cli.query import pid_alive
 
     path = project_dir / ".havn" / "live.json"
     if not path.exists():
@@ -66,7 +65,7 @@ def _foreground_runner_pid(project_dir: Path) -> int | None:
         pid = int(json.loads(read_project_text(path)).get("pid"))
     except Exception:
         return None
-    return pid if _pid_alive(pid) else None
+    return pid if pid_alive(pid) else None
 
 
 def _http(project_dir: Path, server: str, method: str, path: str) -> dict:
@@ -197,7 +196,7 @@ def live_main(
     from havn.engine.live.settings import LiveSettings
     from havn.engine.write_queue import WriteQueue
 
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     if _server(project_dir) is not None:
         console.print(
             "[yellow]havn serve is running for this project and already runs the live "
@@ -205,7 +204,7 @@ def live_main(
         )
         raise typer.Exit(1)
     _refuse_if_held(project_dir)
-    config = _load_config(project_dir, env)
+    config = load_config(project_dir, env)
     try:
         settings = LiveSettings.from_raw(config.live)
     except ValueError as e:
@@ -276,7 +275,7 @@ def live_status_cmd(
     project_dir: _ProjectOpt = None,
 ) -> None:
     """Show live models: status, lag, events per second, last refresh."""
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     server = _server(project_dir)
     if server is not None:
         status = _http(project_dir, server, "GET", "/api/live/status")
@@ -287,7 +286,7 @@ def live_status_cmd(
         from havn.engine.live.status import live_status
         from havn.engine.transform.discovery import discover_all_models
 
-        config = _load_config(project_dir, env)
+        config = load_config(project_dir, env)
         models = discover_all_models(project_dir)
         try:
             conn = open_warehouse(config, project_dir, read_only=True)
@@ -318,7 +317,7 @@ def live_status_cmd(
 
 
 def _set_paused(model: str, paused: bool, env: str | None, project_dir: Path | None) -> None:
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     verb = "pause" if paused else "resume"
     server = _server(project_dir)
     if server is not None:
@@ -333,7 +332,7 @@ def _set_paused(model: str, paused: bool, env: str | None, project_dir: Path | N
         if model.lower() not in LiveGraph.build(discover_all_models(project_dir)).order:
             console.print(f"[red]{model} is not a live model[/red]")
             raise typer.Exit(1)
-        conn = open_warehouse(_load_config(project_dir, env), project_dir)
+        conn = open_warehouse(load_config(project_dir, env), project_dir)
         try:
             set_paused(conn, model.lower(), paused)
         finally:
@@ -368,7 +367,7 @@ def live_advance(
     project_dir: _ProjectOpt = None,
 ) -> None:
     """Stamp rows committed to a landing table and announce them to live models."""
-    project_dir = _resolve_project(project_dir)
+    project_dir = resolve_project(project_dir)
     server = _server(project_dir)
     if server is not None:
         result = _http(project_dir, server, "POST", f"/api/live/sources/{source}/advance")
@@ -378,7 +377,7 @@ def live_advance(
         from havn.engine.database import open_warehouse
         from havn.engine.live.sources import advance_source
 
-        conn = open_warehouse(_load_config(project_dir, env), project_dir)
+        conn = open_warehouse(load_config(project_dir, env), project_dir)
         try:
             adv = advance_source(conn, source)
         except ValueError as e:

@@ -10,13 +10,13 @@ from havn.engine.utils import serialize_value
 logger = logging.getLogger("havn.notebook")
 
 
-def _format_result(result: Any) -> dict:
+def format_result(result: Any) -> dict:
     """Format a cell result for display."""
     # DuckDB result
     if hasattr(result, "fetchdf"):
         try:
             df = result.fetchdf()
-            return _format_dataframe(df)
+            return format_dataframe(df)
         except Exception:
             return {"type": "text", "text": str(result)}
 
@@ -24,9 +24,9 @@ def _format_result(result: Any) -> dict:
     try:
         import pandas as pd
         if isinstance(result, pd.DataFrame):
-            return _format_dataframe(result)
+            return format_dataframe(result)
         if isinstance(result, pd.Series):
-            return _format_dataframe(result.to_frame())
+            return format_dataframe(result.to_frame())
     except ImportError:
         pass
 
@@ -49,7 +49,7 @@ def _format_result(result: Any) -> dict:
     return {"type": "text", "text": repr(result)}
 
 
-def _format_dataframe(df) -> dict:
+def format_dataframe(df) -> dict:
     """Format a pandas DataFrame for display."""
     columns = list(df.columns)
     rows = []

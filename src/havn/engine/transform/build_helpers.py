@@ -7,17 +7,19 @@ from typing import Callable
 
 import duckdb
 
+from havn.engine.utils import begin_transaction
+
 from .models import SQLModel
 
 logger = logging.getLogger("havn.transform")
 
 
-def _begin_transaction(conn: duckdb.DuckDBPyConnection) -> bool:
+def begin_unless_open(conn: duckdb.DuckDBPyConnection) -> bool:
     """Open a transaction on ``conn``, returning True when we opened it.
 
     DuckDB refuses a nested ``BEGIN TRANSACTION``. Connections are shared with
     the parallel runner (one connection per worker) and with the DuckLake
-    ``_update_state`` path, which opens its own transaction, so an outer
+    ``update_state`` path, which opens its own transaction, so an outer
     transaction may already be active. In that case we join it instead of
     starting a second one, and the caller must not commit or roll back work
     that it does not own.
@@ -26,15 +28,13 @@ def _begin_transaction(conn: duckdb.DuckDBPyConnection) -> bool:
     with an error that also aborts the outer transaction, so "try BEGIN and
     join on failure" left the outer one unusable.
     """
-    from havn.engine.utils import begin_transaction
-
     owns = begin_transaction(conn)
     if not owns:
         logger.debug("Transaction already active, joining the outer one")
     return owns
 
 
-def _table_columns(
+def table_columns(
     conn: duckdb.DuckDBPyConnection, schema: str, name: str
 ) -> list[tuple[str, str]]:
     """``(name, type)`` for a catalog table, in ordinal order."""
@@ -49,7 +49,7 @@ def _table_columns(
     ]
 
 
-def _temp_columns(
+def temp_columns(
     conn: duckdb.DuckDBPyConnection, name: str
 ) -> list[tuple[str, str]]:
     """``(name, type)`` for a TEMP table, isolated from same-named catalog tables."""
@@ -93,7 +93,7 @@ def resolve_query(
     return query_rewriter(query) if query_rewriter is not None else query
 
 
-def _drop_conflicting(
+def drop_conflicting(
     conn: duckdb.DuckDBPyConnection,
     schema: str,
     name: str,

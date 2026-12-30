@@ -111,10 +111,11 @@ def _reset_server_singletons():
     """
     yield
     import havn.server.deps as deps
+    from havn.together import sign_in
 
-    with deps._login_attempts_lock:
-        deps._login_attempts.clear()
-        deps._login_known.clear()
+    with sign_in._login_attempts_lock:
+        sign_in._login_attempts.clear()
+        sign_in._login_known.clear()
 
     if (
         deps._backend is not None
@@ -136,7 +137,7 @@ def _fast_password_hashing(request, monkeypatch):
     if "real_pbkdf2" in request.keywords:
         yield
         return
-    import havn.engine.auth as auth
+    import havn.together.auth as auth
 
     monkeypatch.setattr(auth, "PBKDF2_ITERATIONS", 1_000)
     yield

@@ -6,8 +6,12 @@ import logging
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from havn.engine.changesets.store import ChangeSet, get_change_set, set_status
+from havn.engine.changesets.store import ChangeSet, get_change_set, proposed_files, set_status
+from havn.engine.changesets.verify import DEFAULT_TIMEOUT, verify_change_set
+from havn.engine.database import open_warehouse
 from havn.engine.diff_words import say_changed
+from havn.engine.governance import GovernanceError, viewer_policies
+from havn.engine.masking import apply_masking
 
 logger = logging.getLogger("havn.changesets")
 
@@ -20,7 +24,6 @@ def _kept_from(role: str, conn: Any, project_dir: Path | None, files: Iterable[A
     What a changed model makes of a masked column has no lineage yet, so
     reading a table with a policy is enough.
     """
-    from havn.engine.governance import viewer_policies
     from havn.engine.governance.lineage import relations_named
 
     vp = viewer_policies(conn, {"username": "", "role": role}, project_dir)
@@ -45,7 +48,6 @@ def mask_report(report: dict, role: str, conn: Any, project_dir: Path | None = N
     """
     if conn is None or not report:
         return report
-    from havn.engine.masking import apply_masking
 
     try:
         kept = _kept_from(role, conn, project_dir, files)
@@ -78,8 +80,6 @@ def mask_report(report: dict, role: str, conn: Any, project_dir: Path | None = N
 
 def _check_masks(report: dict, role: str, conn: Any, project_dir: Path, cs: ChangeSet) -> None:
     """A change that would tell ``role`` of a masked column fails, whoever or whatever wrote it."""
-    from havn.engine.changesets.store import proposed_files
-    from havn.engine.governance import GovernanceError
     from havn.engine.governance.authoring import check_models
 
     if role == "admin" or conn is None:
@@ -106,8 +106,6 @@ def verify_and_store(
 
     ``role`` is the requesting user's: data diff samples are masked for it.
     """
-    from havn.engine.changesets.verify import DEFAULT_TIMEOUT, verify_change_set
-
     cs = set_status(project_dir, cs_id, "verifying")
     if cs.status != "verifying":
         return cs  # applied or discarded meanwhile
@@ -137,7 +135,6 @@ def verify_locally(project_dir: Path, cs_id: str, *, env: str | None = None) -> 
     """Verify without a server: open the warehouse read-only in this process."""
     from havn.config import load_project
     from havn.engine.backends import create_backend
-    from havn.engine.database import open_warehouse
 
     project_dir = Path(project_dir)
     config = load_project(project_dir, env=env)

@@ -42,10 +42,14 @@ environment's warehouse, or not a branch warehouse at all.
 
 from __future__ import annotations
 
+from .diff import diff_branch, diff_has_changes
 from .git_head import GitHead, detect_main_branches, read_git_head
+from .listing import clean_branches, list_branch_warehouses, remove_branch_warehouse
+from .markdown import MARKDOWN_LIMIT, MARKDOWN_MARKER, format_markdown
+from .origin import built_unlike, choose, numbers_from, on_its_own, shared_sentence
 from .paths import (
-    BranchError,
     ENV_VAR,
+    BranchError,
     base_warehouse_path,
     branch_slug,
     branch_warehouse_path,
@@ -54,10 +58,6 @@ from .paths import (
     resolve_branch,
     write_branch_record,
 )
-from .diff import diff_branch, diff_has_changes
-from .markdown import MARKDOWN_LIMIT, MARKDOWN_MARKER, format_markdown
-from .origin import built_unlike, choose, numbers_from, on_its_own, shared_sentence
-from .listing import clean_branches, list_branch_warehouses, remove_branch_warehouse
 from .status import (
     base_attached,
     branch_status,

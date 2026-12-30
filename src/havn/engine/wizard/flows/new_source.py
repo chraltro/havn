@@ -20,11 +20,34 @@ import re
 from pathlib import Path
 from typing import Callable
 
+from havn.config import read_raw_project
 from havn.connectors.google_sheets import sheet_in
-from havn.engine.connector import names_here
-from havn.engine.wizard import jobs, library, placing
-from havn.engine.wizard.config import model_name
+from havn.engine.ai.gate import (
+    detect_columns,
+    forget_visibility,
+    get_visibility,
+    people_columns,
+    people_may_see,
+    scrub_text,
+    set_visibility,
+    treated_alike,
+)
+from havn.engine.connector import (
+    get_connector,
+    names_here,
+    sanitize_name,
+    setup_connector,
+    test_connector,
+    validate_connector_config,
+)
+from havn.engine.database import log_run
+from havn.engine.row_policies import delete_row_policy, load_row_policies
+from havn.engine.secrets import delete_secret, load_env, set_secret
+from havn.engine.wizard import asked_for, failures, jobs, library, llm, prompts, registry, warehouse
+from havn.engine.wizard.access import is_own_file, may_connect
+from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import num, pick
+from havn.engine.wizard.copy import t as tr
 from havn.engine.wizard.flows import (
     Answer,
     Ctx,
@@ -33,10 +56,15 @@ from havn.engine.wizard.flows import (
     State,
     WizardProblem,
     register_flow,
+    spreadsheet,
 )
-from havn.engine.wizard.access import is_own_file, may_connect
-from havn.engine.wizard.flows import spreadsheet
+from havn.engine.wizard.plans import placing
+from havn.engine.wizard.saved import answers
+from havn.engine.wizard.sources import disconnect, loading_times, who_sees
+from havn.engine.wizard.sources.disconnect import digest, wizard_texts
+from havn.engine.wizard.sources.tables import plain_name
 from havn.engine.wizard.steps import action, make_step
+from havn.textio import read_project_text
 
 _REF_RE = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
 
@@ -54,9 +82,9 @@ _GENERIC = (spreadsheet.CONNECTOR, "rest_api")
 
 def _offered() -> list[library.SourceDef]:
     """Library sources whose connector is installed, the ones on the first list first."""
-    from havn.engine.connector import CONNECTORS, _ensure_connectors_loaded
+    from havn.engine.connector import CONNECTORS, ensure_connectors_loaded
 
-    _ensure_connectors_loaded()
+    ensure_connectors_loaded()
     found = [s for s in library.sources().values() if s.connector in CONNECTORS]
     return sorted(found, key=lambda s: (_FIRST.index(s.connector) if s.connector in _FIRST else len(_FIRST), s.connector))
 
@@ -70,8 +98,6 @@ def named(text: str | None) -> str | None:
 
 
 def _connector(name: str):
-    from havn.engine.connector import get_connector
-
     return get_connector(name)
 
 
@@ -95,8 +121,6 @@ def _on_test_server(connector: str) -> bool:
 
 def _showcase(ctx: Ctx) -> bool:
     """Whether havn is being shown to others (``simple_view.showcase``): nothing on the screen says sample or test server."""
-    from havn.engine.wizard.config import load_wizard_config
-
     return load_wizard_config(ctx.rt.config()).showcase
 
 
@@ -108,8 +132,6 @@ def _connected(ctx: Ctx, connector: str) -> str | None:
     job kept putting them back. There is one per source: connecting again
     changes it. One an engineer made is left alone.
     """
-    from havn.engine.connector import _sanitize_name
-
     names = [n for n, e in connections(ctx.rt.project_dir).items() if e.get("connector") == connector]
     if names:
         return names[0]
@@ -117,7 +139,7 @@ def _connected(ctx: Ctx, connector: str) -> str | None:
         if getattr(conn, "type", None) != connector:
             continue
         # Without its script nothing loads through it, and it is free to use.
-        if not (ctx.rt.project_dir / "ingest" / f"connector_{_sanitize_name(name)}.py").exists():
+        if not (ctx.rt.project_dir / "ingest" / f"connector_{sanitize_name(name)}.py").exists():
             return name
         raise WizardProblem(ctx.t("choose_source.engineer_made", source=pick(library.source(connector).label, ctx.locale)))
     return None
@@ -125,13 +147,11 @@ def _connected(ctx: Ctx, connector: str) -> str | None:
 
 def _connection_name(ctx: Ctx, connector: str) -> str:
     """The connection the source has, else the connector's name, or ``<name>_2``, ``_3`` when another has it."""
-    from havn.engine.connector import _sanitize_name
-
     existing = _connected(ctx, connector)
     if existing:
         return existing
     taken = set(getattr(ctx.rt.config(), "connections", {}) or {})
-    base = _sanitize_name(connector)
+    base = sanitize_name(connector)
     name, n = base, 1
     while name in taken:
         n += 1
@@ -139,11 +159,9 @@ def _connection_name(ctx: Ctx, connector: str) -> str:
     return name
 
 
-def _secret_key(connection: str, param: str) -> str:
+def secret_key(connection: str, param: str) -> str:
     """The .env key ``setup_connector`` writes a secret param under."""
-    from havn.engine.connector import _sanitize_name
-
-    return f"{_sanitize_name(connection).upper()}_{param.upper()}"
+    return f"{sanitize_name(connection).upper()}_{param.upper()}"
 
 
 def pending_key(key: str) -> str:
@@ -158,7 +176,6 @@ def source_label(name: str, entry: dict, locale: str) -> str:
     src = library.source(entry.get("connector") or "")
     if src:
         return pick(src.label, locale)
-    from havn.engine.wizard.tables import plain_name
 
     return plain_name(name)
 
@@ -237,9 +254,7 @@ def _pick_source(ctx: Ctx, connector: str, connection: str | None = None) -> Go:
 
 def _saved_config(project_dir: Path, connection: str, connector: str) -> dict:
     """The connection in project.yml, with what somebody has changed in the script it made."""
-    from havn.textio import read_project_text
-
-    raw = spreadsheet._raw_connection(project_dir, connection)
+    raw = spreadsheet.raw_connection(project_dir, connection)
     script = Path(project_dir) / str((connections(project_dir).get(connection) or {}).get("script") or "")
     return {**raw, **_connector(connector).carried_over(read_project_text(script))} if raw and script.is_file() else raw
 
@@ -327,10 +342,10 @@ def _providers(project_dir: Path) -> dict:
 
 
 def _record_provider(project_dir: Path, shape: str, entry: dict) -> None:
-    _write_json(_providers_path(project_dir), {**_providers(project_dir), shape: entry})
+    write_json(_providers_path(project_dir), {**_providers(project_dir), shape: entry})
 
 
-def _write_json(path: Path, data: dict) -> None:
+def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -358,12 +373,11 @@ def connections(project_dir: Path) -> dict:
 
 
 def _record_connection(project_dir: Path, name: str, entry: dict) -> None:
-    _write_json(_connections_path(project_dir), {**connections(project_dir), name: entry})
+    write_json(_connections_path(project_dir), {**connections(project_dir), name: entry})
 
 
 def rename_connection(project_dir: Path, name: str, label: str, locale: str) -> str | None:
     """Call the source ``label`` from now on, or by its own name when that is empty. Returns what is wrong with it."""
-    from havn.engine.wizard import answers
     from havn.engine.wizard.copy import t
 
     known = connections(project_dir)
@@ -387,8 +401,8 @@ def forget_connection(project_dir: Path, name: str) -> None:
     connector = (recorded.pop(name, None) or {}).get("connector")
     left = {shape: e for shape, e in _providers(project_dir).items()
             if e.get("connection") != name and (e.get("connection") or e.get("connector") != connector)}
-    _write_json(_providers_path(project_dir), left)
-    _write_json(_connections_path(project_dir), recorded)
+    write_json(_providers_path(project_dir), left)
+    write_json(_connections_path(project_dir), recorded)
 
 
 # ---------------------------------------------------------------------------
@@ -413,9 +427,7 @@ def _options(ctx: Ctx, wanted: Callable[[library.SourceDef], bool]) -> list[dict
 
 
 def _ask_admin_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard import asked
-
-    names = asked.administrators(ctx.rt)
+    names = asked_for.administrators(ctx.rt)
     return make_step(
         "ask_admin", "form", ctx.t("ask_admin.title"), body=ctx.t("ask_admin.body" if names else "ask_admin.body_nobody", names=names),
         props={"fields": [{"name": "what", "label": ctx.t("ask_admin.what"), "type": "text", "required": True,
@@ -424,18 +436,14 @@ def _ask_admin_step(ctx: Ctx) -> dict:
 
 
 def _ask_admin_handle(ctx: Ctx, answer: Answer) -> Go:
-    from havn.engine.wizard import asked
-
     if answer.action == "back":
         return Go("choose_source")
-    ctx.data["typed"] = asked.add(ctx.rt.project_dir, ctx.user, answer.values["fields"]["what"])
+    ctx.data["typed"] = asked_for.add(ctx.rt.project_dir, ctx.user, answer.values["fields"]["what"])
     return Go("asked_admin")
 
 
 def _asked_admin_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard import asked
-
-    names = asked.administrators(ctx.rt)
+    names = asked_for.administrators(ctx.rt)
     return make_step(
         "asked_admin", "message", ctx.t("asked_admin.title"),
         props={"tone": "success", "text": ctx.t("asked_admin.text" if names else "asked_admin.text_nobody", names=names)},
@@ -515,8 +523,6 @@ def _choose_more_handle(ctx: Ctx, answer: Answer) -> Go:
 
 
 def _slot_taken_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard import disconnect
-
     project_dir = ctx.rt.project_dir
     holder = _slot_holder(project_dir, library.source(ctx.data["source"])) or {}
     source, back = _source_label(ctx), _back(ctx)
@@ -565,9 +571,6 @@ def _identify_step(ctx: Ctx) -> dict:
 
 
 def _identify_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.engine.wizard import llm, prompts, registry
-    from havn.engine.wizard.config import load_wizard_config
-
     handle.task("identify", "running")
     offered = _offered()
     payload = {
@@ -709,8 +712,6 @@ def _credentials_step(ctx: Ctx) -> dict:
 
 
 def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
-    from havn.engine.ai.gate import scrub_text
-
     if answer.action == "back":
         return Go("choose_source")
     connector, src = _connector(ctx.data["source"]), library.source(ctx.data["source"])
@@ -766,8 +767,6 @@ def _login(ctx: Ctx, values: dict) -> dict:
     With ``company`` and ``clients`` from one that can tell whose books it
     opens, and with ``config`` from one that works out its own settings.
     """
-    from havn.engine.connector import test_connector, validate_connector_config
-
     connector = _connector(ctx.data["source"])
     ask = getattr(connector, "account", None) or getattr(connector, "inspect", None)
     if ask is None or validate_connector_config(connector, values):
@@ -783,9 +782,6 @@ def _without_secrets(message: str, values: dict, secret_names) -> str:
 
 
 def _login_error(ctx: Ctx, result: dict, values: dict) -> str:
-    from havn.engine.ai.gate import scrub_text
-    from havn.engine.wizard import failures
-
     secret_names = {p.name for p in _connector(ctx.data["source"]).params if p.secret}
     message = _without_secrets(str(result.get("error") or ""), values, secret_names)
     known = failures.explain(ctx.data["source"], message, ctx.locale, source=_source_label(ctx), code=result.get("code"))
@@ -800,15 +796,13 @@ def _store_login(ctx: Ctx, values: dict, secret_names) -> None:
     A connection that already loads keeps its own login until the new one has
     been set up: the user can still say no, and its schedule runs meanwhile.
     """
-    from havn.engine.secrets import set_secret
-
     again = ctx.data["connection"] in connections(ctx.rt.project_dir)
     config, unfinished, fresh = {}, [], []
     for name, value in values.items():
         if name not in secret_names:
             config[name] = value
             continue
-        key = _secret_key(ctx.data["connection"], name)
+        key = secret_key(ctx.data["connection"], name)
         if again:
             key = pending_key(key)
             unfinished.append(key)
@@ -822,8 +816,6 @@ def _store_login(ctx: Ctx, values: dict, secret_names) -> None:
 
 
 def _drop_secrets(ctx: Ctx, keys) -> None:
-    from havn.engine.secrets import delete_secret
-
     for key in keys:
         delete_secret(ctx.rt.project_dir, key)
 
@@ -869,8 +861,6 @@ def _company_key(company: dict) -> str:
 
 def company_text(company: dict | None, locale: str) -> str | None:
     """``Name (org. no. 123 456 789)``, or None for a company without a name."""
-    from havn.engine.wizard.copy import t as tr
-
     if not company or not company.get("name"):
         return None
     number = str(company.get("org_number") or "")
@@ -945,19 +935,17 @@ SUGGEST_ALL = 20
 
 def _loadable(connector, name: str) -> bool:
     """Whether the connector can load a table of that name. Most write their own scripts around any name."""
-    from havn.engine.connector import _sanitize_name
-
-    return connector.keeps_table_names or _sanitize_name(name) == name.lower()
+    return connector.keeps_table_names or sanitize_name(name) == name.lower()
 
 
-def _table_label(src: library.SourceDef | None, name: str, locale: str) -> str:
+def label_of_table(src: library.SourceDef | None, name: str, locale: str) -> str:
     given = (src.tables if src else {}).get(name) or (_known_tables(src.connector).get(name) if src else None) or {}
     return pick(given.get("label"), locale) or name
 
 
 def _table_labels(ctx: Ctx, names: list[str]) -> str:
     sheets = {p["table"]: p["label"] for p in ctx.data.get("parts") or []}
-    return ", ".join(sheets.get(n) or _table_label(library.source(ctx.data["source"]), n, ctx.locale) for n in names)
+    return ", ".join(sheets.get(n) or label_of_table(library.source(ctx.data["source"]), n, ctx.locale) for n in names)
 
 
 @functools.cache
@@ -984,7 +972,7 @@ def _choose_tables_step(ctx: Ctx) -> dict:
     beside = [s for e in connections(ctx.rt.project_dir).values() if (s := library.source(str(e.get("connector") or "")))]
     options = []
     for r in found:
-        option = {"id": r["name"], "label": _table_label(src, r["name"], ctx.locale)}
+        option = {"id": r["name"], "label": label_of_table(src, r["name"], ctx.locale)}
         if src and src.one_table:
             option["label"] = _source_label(ctx) if len(found) == 1 else sheet_in(r["name"])
         known = _known_tables(ctx.data["source"]).get(r["name"]) or {}
@@ -1023,8 +1011,6 @@ def _choose_tables_handle(ctx: Ctx, answer: Answer) -> Go:
 
 def _taken(ctx: Ctx, tables: list[str]) -> str | None:
     """Why ``tables`` cannot be loaded: another source or an engineer has one of that name, and it would be replaced."""
-    from havn.engine.wizard import warehouse
-
     recorded, mine = connections(ctx.rt.project_dir), ctx.data["connection"]
     wanted = {t.lower() for t in tables}
     for name, entry in recorded.items():
@@ -1049,8 +1035,6 @@ def _loading_step(ctx: Ctx) -> dict:
 
 def _resolve(config: dict, project_dir: Path) -> dict:
     """``${KEY}`` references to their values, in memory only."""
-    from havn.engine.secrets import load_env
-
     env = load_env(project_dir)
     out = {}
     for k, v in config.items():
@@ -1060,10 +1044,7 @@ def _resolve(config: dict, project_dir: Path) -> dict:
 
 
 def _stream_schedule(project_dir: Path, connection: str) -> str | None:
-    from havn.config import read_raw_project
-    from havn.engine.connector import _sanitize_name
-
-    stream = (read_raw_project(Path(project_dir) / "project.yml").get("streams") or {}).get(f"sync-{_sanitize_name(connection)}")
+    stream = (read_raw_project(Path(project_dir) / "project.yml").get("streams") or {}).get(f"sync-{sanitize_name(connection)}")
     return stream.get("schedule") if isinstance(stream, dict) else None
 
 
@@ -1071,22 +1052,19 @@ def _only_on_request(project_dir: Path, connection: str, had: str | None = None)
     """Take the connector's own schedule off the stream ``setup_connector`` wrote.
 
     In the simple view a job says how often the data is loaded
-    (:mod:`havn.engine.wizard.loading_times`). The stream's schedule would
+    (:mod:`havn.engine.wizard.sources.loading_times`). The stream's schedule would
     load it every night next to the job, also for "Only when I ask". One that
     an engineer has given it (``had``) stays.
     """
     from havn import yamlio
-    from havn.engine.connector import _sanitize_name
 
     with yamlio.edit_yaml(Path(project_dir) / "project.yml") as raw:
-        stream = (raw.get("streams") or {}).get(f"sync-{_sanitize_name(connection)}")
+        stream = (raw.get("streams") or {}).get(f"sync-{sanitize_name(connection)}")
         if stream is not None and stream.get("schedule") != had:
             yamlio.set_value(stream, "schedule", had)
 
 
 def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.engine.wizard import failures
-
     connector = _connector(ctx.data["source"])
     handle.task("load", "running")
     handle.checkpoint(staged=True)
@@ -1100,7 +1078,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     except placing.LoadFailed as e:
         message = _without_secrets(str(e), _resolve(config, ctx.rt.project_dir), {p.name for p in connector.params if p.secret})
         raise WizardProblem(failures.explain(connector.name, message, ctx.locale, source=_source_label(ctx))
-                            or ctx.t("problem.run_failed", message=placing._scrub(message)))
+                            or ctx.t("problem.run_failed", message=placing.scrubbed_error(message)))
     handle.check()
     refused = ctx.data.get("refused") or []
     if not loaded and refused:
@@ -1121,13 +1099,12 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 
 def _connections_raw(ctx: Ctx) -> dict:
-    return spreadsheet._raw_connection(ctx.rt.project_dir, ctx.data["connection"])
+    return spreadsheet.raw_connection(ctx.rt.project_dir, ctx.data["connection"])
 
 
 def _drop_left_out(ctx: Ctx) -> None:
     """Take the columns nobody wants out of the staged file. The script never writes them again."""
     from havn.engine.database import connect
-    from havn.engine.wizard import warehouse
 
     away = {t["name"]: ctx.data["leave_out"].get(t["name"].lower()) or [] for t in ctx.data["loaded"]}
     if not any(away.values()):
@@ -1162,8 +1139,6 @@ def _after_columns(ctx: Ctx) -> str:
 
 def _change(ctx: Ctx) -> placing.Change:
     """What the staged tables do to the project when they are put in place."""
-    from havn.engine.wizard.disconnect import _wizard_texts, digest
-
     project_dir, name = ctx.rt.project_dir, ctx.data["connection"]
     recorded, src = connections(project_dir), library.source(ctx.data["source"])
     entry, going = recorded.get(name) or {}, [n for n in ctx.data.get("replaces") or [] if n in recorded]
@@ -1172,7 +1147,7 @@ def _change(ctx: Ctx) -> placing.Change:
     out: dict[str, str | None] = {f["path"]: f["content"] for f in files}
 
     # A view whose tables are not loaded any more goes, unless somebody has made it theirs.
-    made = _wizard_texts(project_dir)
+    made = wizard_texts(project_dir)
     before = [f"transform/bronze/{str(v).split('.')[1]}.sql" for v in entry.get("views") or []]
     for other in [ctx.data["source"], *(str(recorded[n].get("connector")) for n in going[:1])]:
         before += [f["path"] for f in library.source(other).pack_files] if library.source(other) else []
@@ -1261,9 +1236,6 @@ def column_review_tables(cur, loaded: list[dict], locale: str, entry: dict | Non
     ``cur`` reads the staged file, which has none of its own, and ``seen`` the
     hidden columns that people see all the same.
     """
-    from havn.engine.ai.gate import detect_columns, get_visibility, people_columns, people_may_see, treated_alike
-    from havn.engine.wizard.copy import t as tr
-
     parts = {p["table"].lower(): p for p in spreadsheet.parts_of(entry or {})}
     src, tables = library.source(str((entry or {}).get("connector") or "")), []
     choices = {t["name"]: get_visibility(cur, t["schema"], t["name"]) if decided is None else decided.get(t["name"], {}) for t in loaded}
@@ -1295,15 +1267,13 @@ def column_review_tables(cur, loaded: list[dict], locale: str, entry: dict | Non
                 col["reason_code"] = c["reason"]
             columns.append(col)
         tables.append({"schema": t["schema"], "name": t["name"],
-                       "label": part.get("label") or (src and src.one_table and entry.get("label")) or _table_label(src, t["name"], locale),
+                       "label": part.get("label") or (src and src.one_table and entry.get("label")) or label_of_table(src, t["name"], locale),
                        "row_count": t["row_count"], "columns": columns})
     return tables
 
 
 def _mark_empty(conn, tables: list[dict]) -> None:
     """``empty`` on the columns that have no value in any row. A service has many that a company never fills in."""
-    from havn.engine.wizard import warehouse
-
     for t in tables:
         if t["row_count"] and t["columns"]:
             filled = warehouse.filled(conn, t["schema"], t["name"], [c["name"] for c in t["columns"]])
@@ -1314,7 +1284,6 @@ def _mark_empty(conn, tables: list[dict]) -> None:
 
 def _to_decide(ctx: Ctx, loaded: list[dict]) -> list[dict]:
     """The loaded tables that have a column nobody has decided on. Nobody is asked twice about the others."""
-    from havn.engine.ai.gate import get_visibility, people_columns
     from havn.engine.database import connect
 
     with ctx.rt.read_cursor() as cur:
@@ -1367,8 +1336,6 @@ def _column_review_handle(ctx: Ctx, answer: Answer) -> Go:
 
 def _save_decisions(ctx: Ctx, src: library.SourceDef | None, username: str) -> None:
     """What was chosen for the loaded columns, and the same for the views made of them."""
-    from havn.engine.ai.gate import set_visibility
-
     with ctx.rt.write_cursor() as cur:
         for key, decisions in (ctx.data.get("decisions") or {}).items():
             schema, table = key.split(".", 1)
@@ -1400,8 +1367,6 @@ def _preparing_tasks(ctx: Ctx) -> list[tuple[str, str]]:
 
 
 def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.engine.wizard import disconnect, loading_times, warehouse
-
     rt, name = ctx.rt, ctx.data["connection"]
     username = str(ctx.user.get("username") or "local")
     src, before = library.source(ctx.data["source"]), connections(rt.project_dir).get(name) or {}
@@ -1431,8 +1396,6 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         disconnect.remove_quietly(ctx, other)
     own = [t for t in before.get("tables") or [] if t in change.gone]
     if own:
-        from havn.engine.ai.gate import forget_visibility
-
         views = [f"bronze.{Path(p).stem}" for p, text in change.files.items() if text is None]
         with rt.write_cursor() as cur:
             for relation in [*views, *(f"landing.{t}" for t in own)]:
@@ -1470,10 +1433,6 @@ def _check_slot(ctx: Ctx, src: library.SourceDef | None) -> None:
 
 def _record(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef | None, before: dict) -> None:
     """Write the connection, its script and its login, and remember what the wizard needs to know about it."""
-    from havn.engine.connector import setup_connector
-    from havn.engine.database import log_run
-    from havn.engine.wizard.disconnect import digest
-
     handle.task("finish", "running")
     rt, name = ctx.rt, ctx.data["connection"]
     is_sheet = ctx.data["source"] == spreadsheet.CONNECTOR
@@ -1486,7 +1445,7 @@ def _record(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef | None, bef
                              leave_out=ctx.data.get("leave_out"))
     if result.get("status") != "success":
         message = _without_secrets(str(result.get("error") or ""), config, secret)
-        raise WizardProblem(ctx.t("problem.run_failed", message=placing._scrub(message)))
+        raise WizardProblem(ctx.t("problem.run_failed", message=placing.scrubbed_error(message)))
     _only_on_request(rt.project_dir, name, had)
     script = str(result["script_path"])
     entry = {"connector": ctx.data["source"], "script": script, "tables": tables,
@@ -1526,7 +1485,7 @@ def _build(ctx: Ctx, handle: jobs.JobHandle, change: placing.Change, tried: dict
         first = not change.gone and not _is_connected(ctx)
         _apply_files(ctx, handle, change.files, _source_label(ctx), username, verify=first)
     built, reads = placing.behind(ctx, change)
-    models = placing._models(ctx.rt.project_dir, ctx.rt.config())
+    models = placing.models_here(ctx.rt.project_dir, ctx.rt.config())
     targets = [models[n].full_name for n in sorted(built - set(tried.get("failed") or []))]
     if not targets:
         return
@@ -1537,7 +1496,8 @@ def _build(ctx: Ctx, handle: jobs.JobHandle, change: placing.Change, tried: dict
         ours = {f"bronze.{Path(p).stem}" for p in change.files} | {str(m).lower() for a in reads for m in a.get("models") or []}
         # A model an engineer has left broken is not a reason to keep the source out.
         if not failed or failed & ours:
-            raise WizardProblem(ctx.t("problem.run_failed", message=placing._scrub(run.get("error") or ", ".join(sorted(failed)))))
+            raise WizardProblem(ctx.t("problem.run_failed",
+                                      message=placing.scrubbed_error(run.get("error") or ", ".join(sorted(failed)))))
     handle.task("pack_build", "done")
 
 
@@ -1560,13 +1520,13 @@ def _apply_files(ctx: Ctx, handle: jobs.JobHandle, files: dict[str, str | None],
         try:
             cs = create_change_set(rt.project_dir, proposals, source="wizard", title=title)
         except ChangeSetError as e:
-            raise WizardProblem(placing._scrub(e))
+            raise WizardProblem(placing.scrubbed_error(e))
         ctx.data["pack_change_set"] = cs.id
         if verify:
             cs = rt.verify(cs.id, str(ctx.user.get("role") or "admin"))
             report = cs.report or {}
             if not report.get("ok"):
-                failed = "; ".join(placing._scrub(c.get("summary") or c.get("name")) for c in report.get("checks") or []
+                failed = "; ".join(placing.scrubbed_error(c.get("summary") or c.get("name")) for c in report.get("checks") or []
                                    if c.get("status") == "fail")
                 raise WizardProblem(ctx.t("problem.run_failed", message=failed))
         apply_change_set(rt.project_dir, cs.id, force=not verify, user=username)
@@ -1576,8 +1536,6 @@ def _apply_files(ctx: Ctx, handle: jobs.JobHandle, files: dict[str, str | None],
 
 def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
     """Bronze visibility from the landing decisions the pack's columns come from."""
-    from havn.engine.ai.gate import get_visibility, set_visibility
-
     landing: dict[str, dict[str, bool]] = {}
     for cols in src.pack_visibility.values():
         for origins in cols.values():
@@ -1600,9 +1558,6 @@ def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
 
 def _close(ctx: Ctx, tables: list[str], username: str) -> None:
     """Before anything is made from the new tables, they are closed to the people who are limited elsewhere."""
-    from havn.engine.row_policies import load_row_policies
-    from havn.engine.wizard import who_sees
-
     _open_again(ctx)
     with ctx.rt.write_cursor() as cur:
         had = {p["id"] for p in load_row_policies(cur)}
@@ -1613,8 +1568,6 @@ def _close(ctx: Ctx, tables: list[str], username: str) -> None:
 
 def _open_again(ctx: Ctx) -> None:
     """Takes back what :func:`_close` wrote, for tables that were not put in place after all."""
-    from havn.engine.row_policies import delete_row_policy
-
     if made := ctx.data.pop("closed", None):
         with ctx.rt.write_cursor() as cur:
             for policy in made:
@@ -1643,8 +1596,7 @@ def _files_done(ctx: Ctx, batch: dict) -> str:
 
 
 def _source_done_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard import answers, loading_times
-    from havn.engine.wizard.meeting_schedule import scheduler_runs
+    from havn.engine.wizard.meetings.meeting_schedule import scheduler_runs
 
     loaded = ctx.data.get("loaded") or []
     text = ctx.t("source_done.sheet" if ctx.data["source"] == spreadsheet.CONNECTOR else "source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),

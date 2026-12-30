@@ -12,7 +12,7 @@ class TestIncrementalMerge:
 
     def test_merge_first_run_creates_table(self, tmp_path: Path):
         from havn.engine.database import ensure_meta_table
-        from havn.engine.transform import SQLModel, _execute_incremental
+        from havn.engine.transform import SQLModel, execute_incremental
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
@@ -32,7 +32,7 @@ class TestIncrementalMerge:
             incremental_strategy="merge",
         )
 
-        duration_ms, row_count = _execute_incremental(conn, model)
+        duration_ms, row_count = execute_incremental(conn, model)
         assert row_count == 1
         row = conn.execute("SELECT name FROM gold.dest WHERE id = 1").fetchone()
         assert row[0] == "Alice"
@@ -40,7 +40,7 @@ class TestIncrementalMerge:
 
     def test_merge_updates_existing_and_inserts_new(self, tmp_path: Path):
         from havn.engine.database import ensure_meta_table
-        from havn.engine.transform import SQLModel, _execute_incremental
+        from havn.engine.transform import SQLModel, execute_incremental
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
@@ -70,7 +70,7 @@ class TestIncrementalMerge:
             incremental_strategy="merge",
         )
 
-        duration_ms, row_count = _execute_incremental(conn, model)
+        duration_ms, row_count = execute_incremental(conn, model)
         assert row_count == 2
 
         # Check Alice was updated
@@ -104,7 +104,7 @@ class TestIncrementalWatermark:
         """With a unique_key, rows tying the max watermark must be re-read on
         the next run (not permanently dropped) and upserted, not duplicated."""
         from havn.engine.database import ensure_meta_table
-        from havn.engine.transform import _execute_incremental
+        from havn.engine.transform import execute_incremental
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
         ensure_meta_table(conn)
@@ -118,7 +118,7 @@ class TestIncrementalWatermark:
         model = self._model(
             tmp_path, unique_key="id", incremental_strategy="merge", watermark="ts"
         )
-        _execute_incremental(conn, model)
+        execute_incremental(conn, model)
         assert conn.execute("SELECT count(*) FROM gold.dest").fetchone()[0] == 2
 
         # A late row arrives with the SAME watermark value (ts=100).
@@ -128,7 +128,7 @@ class TestIncrementalWatermark:
             "UNION ALL SELECT 2, 100 "
             "UNION ALL SELECT 3, 100"
         )
-        _execute_incremental(conn, model)
+        execute_incremental(conn, model)
 
         # The tied late row must now be present, and no duplicates of 1/2.
         rows = conn.execute("SELECT id FROM gold.dest ORDER BY id").fetchall()
@@ -139,7 +139,7 @@ class TestIncrementalWatermark:
         """An integer watermark must not blow up on a NULL/empty-target compare
         (the old '1900-01-01' sentinel forced a string comparison)."""
         from havn.engine.database import ensure_meta_table
-        from havn.engine.transform import _execute_incremental
+        from havn.engine.transform import execute_incremental
 
         conn = duckdb.connect(str(tmp_path / "test.duckdb"))
         ensure_meta_table(conn)
@@ -151,14 +151,14 @@ class TestIncrementalWatermark:
         model = self._model(
             tmp_path, unique_key="id", incremental_strategy="delete+insert", watermark="ts"
         )
-        _execute_incremental(conn, model)
+        execute_incremental(conn, model)
         assert conn.execute("SELECT count(*) FROM gold.dest").fetchone()[0] == 2
 
         # Next run with a higher watermark row only picks up the new one.
         conn.execute(
             "CREATE OR REPLACE TABLE landing.src AS SELECT 3 AS id, 30 AS ts"
         )
-        _execute_incremental(conn, model)
+        execute_incremental(conn, model)
         rows = conn.execute("SELECT id FROM gold.dest ORDER BY id").fetchall()
         assert [r[0] for r in rows] == [1, 2, 3]
         conn.close()
@@ -169,7 +169,7 @@ class TestIncrementalPartition:
 
     def test_partition_deletes_affected_partitions(self, tmp_path: Path):
         from havn.engine.database import ensure_meta_table
-        from havn.engine.transform import SQLModel, _execute_incremental
+        from havn.engine.transform import SQLModel, execute_incremental
 
         db_path = tmp_path / "test.duckdb"
         conn = duckdb.connect(str(db_path))
@@ -205,7 +205,7 @@ class TestIncrementalPartition:
             partition_by="event_date",
         )
 
-        _execute_incremental(conn, model)
+        execute_incremental(conn, model)
 
         rows = conn.execute(
             "SELECT id, name, event_date FROM gold.events ORDER BY id"

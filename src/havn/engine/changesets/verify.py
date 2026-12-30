@@ -42,6 +42,8 @@ import duckdb
 
 from havn.engine.changesets.overlay import overlay_project
 from havn.engine.changesets.store import ChangeSet, proposed_files
+from havn.engine.contracts import discover_contracts, evaluate_contract
+from havn.engine.diff import diff_model, model_key
 
 logger = logging.getLogger("havn.changesets")
 
@@ -211,9 +213,9 @@ def verify_change_set(
         report["removed_models"] = removed
 
         from havn.engine.transform import validate_models
-        from havn.engine.transform.orchestration import _evaluate_deny_rules
+        from havn.engine.transform.orchestration import evaluate_deny_rules
 
-        denied = _evaluate_deny_rules(ordered, project_dir)
+        denied = evaluate_deny_rules(ordered, project_dir)
         try:
             v_errors = validate_models(
                 conn, ordered, bind=False, project_dir=overlay,
@@ -267,8 +269,8 @@ def verify_change_set(
 
 
 def _bind_check(conn, ordered, affected, unsafe_models, overlay) -> dict:
-    from havn.engine.transform.validation import _bind_errors
     from havn.engine.transform.bind import ancestor_closure
+    from havn.engine.transform.validation import bind_errors_of
 
     targets = [m.full_name for m in ordered if m.full_name in affected and m.full_name not in unsafe_models]
     if not targets:
@@ -278,7 +280,7 @@ def _bind_check(conn, ordered, affected, unsafe_models, overlay) -> dict:
     )
     bind_conn = conn if conn is not None else duckdb.connect(":memory:")
     try:
-        errors = _bind_errors(bind_conn, chain, overlay)
+        errors = bind_errors_of(bind_conn, chain, overlay)
     except Exception as e:
         return _check("bind", "warn", f"The bind pass could not run: {e}")
     finally:
@@ -345,8 +347,6 @@ def _scratch_checks(
     conn, cs, ordered, affected, unsafe_models, denied, changed, removed,
     overlay, files, config, report, timeout,
 ) -> None:
-    from havn.engine.contracts import discover_contracts, evaluate_contract
-    from havn.engine.diff import diff_model, model_key
     from havn.engine.sql_rewrite import rewrite_table_refs
     from havn.engine.transform import resolve_query, run_assertions, substitute_batch_window
 
@@ -365,7 +365,7 @@ def _scratch_checks(
 
     try:
         conn.execute(f"ATTACH '{scratch_path}' AS {alias} (READ_WRITE)")
-    except Exception as e:
+    except duckdb.Error as e:
         deadline.cancel()
         shutil.rmtree(scratch_dir, ignore_errors=True)
         for name in ("build", "assertions", "contracts", "data_diff"):
@@ -563,6 +563,6 @@ def _scratch_checks(
         deadline.cancel()
         try:
             conn.execute(f"DETACH {alias}")
-        except Exception as e:
+        except duckdb.Error as e:
             logger.warning("Could not detach scratch database %s: %s", alias, e)
         shutil.rmtree(scratch_dir, ignore_errors=True)

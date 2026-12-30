@@ -19,13 +19,13 @@ import duckdb
 import pytest
 from typer.testing import CliRunner
 
+from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, next_fire, to_instant
 from havn.engine.scheduler import (
     SchedulerConfigError,
     SchedulerThread,
     check_schedules,
     collect_schedules,
 )
-from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, next_fire, to_instant
 
 UTC = dt.timezone.utc
 
@@ -395,11 +395,12 @@ def test_fires_passed_during_a_suspended_loop_are_recorded_missed(tmp_path):
 
 
 def test_retention_drops_old_rows_at_startup(tmp_path):
-    from havn.engine.schedule_history import HistoryStore, WarehouseLease, ensure_schedule_tables
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.schedule_history import HistoryStore, WarehouseLease
 
     project = _project(tmp_path, TWO_STREAMS.replace("timezone: UTC", "timezone: UTC\n      history_days: 7"))
     conn = duckdb.connect(str(project / "warehouse.duckdb"))
-    ensure_schedule_tables(conn)
+    ensure_meta_table(conn)
     conn.close()
     store = HistoryStore(WarehouseLease(lambda: duckdb.connect(str(project / "warehouse.duckdb"))), "old-process")
     base = {"schedule_kind": "stream", "schedule_name": "slow", "cron_expr": "*/5 * * * *",
@@ -806,7 +807,6 @@ def test_schedule_history_cli_and_api(tmp_path, monkeypatch):
     assert "slow" in result.output and "success" in result.output
 
     import havn.server.app as server_app
-
     from havn.server import deps
 
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)
@@ -907,7 +907,7 @@ def test_scheduler_under_serve_builds_the_servers_environment(tmp_path, monkeypa
         (captured,) = _Captured.instances
         loader = captured.kwargs["config_loader"]
         assert loader().database.path == "prod.duckdb"
-        assert project / loader().database.path == deps._get_db_path()
+        assert project / loader().database.path == deps.get_db_path()
 
         # And a real scheduler with that loader runs into prod, not dev.
         clock = Clock(utc(2026, 4, 6, 5, 0, 30))

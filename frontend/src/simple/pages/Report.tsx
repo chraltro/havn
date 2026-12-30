@@ -13,7 +13,7 @@ import Disclosure from "../parts/Disclosure";
 import DrillPanel, { type DrillAt } from "../parts/DrillPanel";
 import ReportBody, { SUMMARY, reportName, type Opens, type Writer } from "../parts/ReportBody";
 import ReportSchedule from "../parts/ReportSchedule";
-import ReportShare, { SHARE_ID } from "../parts/ReportShare";
+import { brought } from "../brought";
 import { reducedMotion } from "../motion";
 import { fileName, saveFile } from "../download";
 import { numbersMoved, ofReport } from "../numbersMoved";
@@ -25,6 +25,8 @@ import type { DrillParams, Report as ReportData, ReportWords } from "../types";
 import { useSaving } from "../useSaving";
 import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
+
+const SHARE_ID = "sv-share";
 
 type Words = Record<string, ReportWords & { text: string }>;
 
@@ -69,6 +71,7 @@ function useEarlier(id: string, data: ReportData | null, locale: "nb" | "en"): R
 }
 
 export default function Report({ id, version }: { id: string; version?: number }) {
+  const { ReportShare } = brought();
   useZoom();
   const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<ReportData>(
@@ -284,7 +287,7 @@ export default function Report({ id, version }: { id: string; version?: number }
         </ReportBody>
         {opened && <DrillPanel at={opened.at} load={loadDrill} onClose={() => setOpened(null)} />}
       </LocaleContext.Provider>
-      {!version && edit && (!draft || data.links.length > 0) && <ReportShare report={data} onChange={reload} />}
+      {ReportShare && !version && edit && (!draft || data.links.length > 0) && <ReportShare id={SHARE_ID} report={data} onChange={reload} />}
       {!version && data.can.schedule && <ReportSchedule report={data} onChange={reload} />}
       {!version && earlier.length > 0 && (
         <section className="sv-section sv-noprint">
@@ -359,7 +362,7 @@ export default function Report({ id, version }: { id: string; version?: number }
                     {t("report.excel")}
                   </button>
                 )}
-                {!draft && data.sharing.enabled && (
+                {ReportShare && !draft && data.sharing.enabled && (
                   <button type="button" className="sv-textlink" onClick={toShare}>
                     {t("share.title")}
                   </button>

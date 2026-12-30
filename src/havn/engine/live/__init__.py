@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .settings import LiveSettings
+
 __all__ = ["advance_source", "LiveRunner", "LiveSettings", "SourceAdvanced", "subscribe"]
 
 
@@ -29,8 +31,6 @@ def __getattr__(name: str) -> Any:
 
         return LiveRunner
     if name == "LiveSettings":
-        from .settings import LiveSettings
-
         return LiveSettings
     if name in ("SourceAdvanced", "subscribe"):
         from . import events

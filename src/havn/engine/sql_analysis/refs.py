@@ -6,6 +6,7 @@ import logging
 import re
 from typing import Any
 
+import duckdb
 import sqlglot
 from sqlglot import exp
 
@@ -143,7 +144,7 @@ def fetch_column_catalog(conn: Any) -> dict[str, list[str]]:
             "WHERE table_catalog = current_database() "
             "ORDER BY table_schema, table_name, ordinal_position"
         ).fetchall()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.debug("Could not read the column catalog: %s", e)
         return catalog
     for table_fqn, col_name in rows:

@@ -26,6 +26,11 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
 from sqlglot import exp
+from sqlglot.optimizer import build_scope, qualify
+from sqlglot.optimizer.scope import walk_in_scope
+
+from havn.engine.sql_analysis import mapping_schema
+from havn.engine.sql_safety import parse_tree
 
 logger = logging.getLogger("havn.governance")
 
@@ -164,8 +169,6 @@ def fully_read(sql: str, tree: exp.Expression) -> bool:
     True as well when DuckDB does not write its tree out (a statement other
     than SELECT): there is nothing to compare with then.
     """
-    from havn.engine.sql_safety import parse_tree
-
     try:
         found = parse_tree(sql)
     except RecursionError:
@@ -209,17 +212,13 @@ def resolve(tree: exp.Expression, columns: dict[str, list[str]], reads: Iterable
 
     ``columns`` is ``{"schema.table": [column, ...]}``.
     """
-    from sqlglot.optimizer import build_scope, qualify
-
-    from havn.engine.sql_analysis import _mapping_schema
-
     if not isinstance(tree, exp.Query) or tree.find(exp.Pivot, exp.Columns, exp.Command, exp.Summarize):
         return None
     tree = spell_out(tree.copy())
     _bind_comprehensions(tree)
     try:
         qualified = qualify.qualify(
-            tree, dialect="duckdb", schema=_mapping_schema(tree, list(reads), columns, None), infer_schema=True,
+            tree, dialect="duckdb", schema=mapping_schema(tree, list(reads), columns, None), infer_schema=True,
             validate_qualify_columns=False, quote_identifiers=False, identify=False)
         _line_up(qualified)
         _own_names(qualified)
@@ -274,8 +273,6 @@ def _own_names(tree: exp.Expression) -> None:
 
 def joins_of(select: exp.Expression) -> list[exp.Join]:
     """The joins of a query, also those in brackets: ``FROM (a JOIN b ON ...)``."""
-    from sqlglot.optimizer.scope import walk_in_scope
-
     return [part for part in walk_in_scope(select) if isinstance(part, exp.Join)]
 
 
@@ -432,8 +429,6 @@ class Tracer:
 
     def expression(self, scope: Any, node: exp.Expression) -> Origin:
         """Everything ``node`` is made of, with the queries inside it."""
-        from sqlglot.optimizer.scope import walk_in_scope
-
         parts: list[Origin] = []
         known, constant = True, False
         nested = {id(s.expression): s for s in scope.subquery_scopes if s is not None}

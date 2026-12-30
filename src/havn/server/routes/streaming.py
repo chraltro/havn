@@ -21,13 +21,21 @@ import threading
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from havn.engine.streaming.webhook import STAGING_TABLE, FlushWorker, append_event
+from havn.config import load_project
+from havn.engine.streaming.api_poll import APIPollConsumer
+from havn.engine.streaming.webhook import STAGING_TABLE, FlushWorker, WebhookFlushError, WebhookStaging, append_event
 from havn.engine.utils import validate_identifier
+from havn.engine.write_queue import cursor_for
 from havn.server.deps import (
+    DETAILS_KEPT_BACK,
     DbConnAutoCreate,
-    _get_project_dir,
-    _require_permission,
-    _validate_identifier,
+    applies_rules_to,
+    get_config,
+    get_project_dir,
+    get_shared_conn,
+    get_write_queue,
+    identifier_or_400,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server")
@@ -50,10 +58,8 @@ def _get_flush_worker() -> FlushWorker:
         return _worker
     with _worker_lock:
         if _worker is None:
-            from havn.server.deps import _get_config, _get_write_queue
-
-            wq = _get_write_queue()
-            settings = _get_config().streaming
+            wq = get_write_queue()
+            settings = get_config().streaming
             _worker = FlushWorker(
                 shared_conn=wq.conn,
                 flush_interval=settings.flush_interval,
@@ -69,10 +75,7 @@ def start_flush_worker_if_staged() -> None:
     Otherwise the first webhook starts it. Events that have been moved count
     too: the worker is also what deletes them.
     """
-    from havn.engine.write_queue import cursor_for
-    from havn.server.deps import _get_shared_conn
-
-    cur = cursor_for(_get_shared_conn())
+    cur = cursor_for(get_shared_conn())
     try:
         staged = cur.execute(f"SELECT 1 FROM {STAGING_TABLE} LIMIT 1").fetchone()
     finally:
@@ -106,7 +109,7 @@ async def ingest_webhook(
     The background flush worker moves it to ``landing.<source>`` within
     ``streaming.flush_interval`` seconds (default 15s).
     """
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     try:
         validate_identifier(source, "source")
     except ValueError as e:
@@ -131,16 +134,14 @@ async def ingest_webhook(
 
 @router.get("/api/streaming/webhook/status")
 def webhook_status(request: Request) -> dict:
-    user = _require_permission(request, "read")
-    from havn.engine.streaming.webhook import WebhookStaging
-    from havn.server.deps import DETAILS_KEPT_BACK, _get_write_queue, _is_governed
+    user = require_permission(request, "read")
 
-    conn = _get_write_queue().conn
+    conn = get_write_queue().conn
     WebhookStaging.ensure(conn)
     backlog = WebhookStaging.backlog(conn)
     worker = _worker
     last_error = worker.stats.last_error if worker else None
-    if last_error and _is_governed(user, conn):
+    if last_error and applies_rules_to(user, conn):
         last_error = DETAILS_KEPT_BACK
     return {
         "backlog": backlog,
@@ -157,9 +158,8 @@ def webhook_status(request: Request) -> dict:
 @router.post("/api/streaming/webhook/flush")
 def webhook_flush_now(request: Request) -> dict:
     """Manual flush trigger — bypasses the polling interval."""
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     worker = _get_flush_worker()
-    from havn.engine.streaming.webhook import WebhookFlushError
 
     try:
         count = worker.flush_once()
@@ -180,13 +180,10 @@ def trigger_poll_once(
     conn: DbConnAutoCreate,
 ) -> dict:
     """One-shot synchronous poll of the named connector."""
-    _require_permission(request, "execute")
-    _validate_identifier(connector_name, "connector_name")
+    require_permission(request, "execute")
+    identifier_or_400(connector_name, "connector_name")
 
-    project_dir = _get_project_dir()
-
-    from havn.config import load_project
-    from havn.engine.streaming.api_poll import APIPollConsumer
+    project_dir = get_project_dir()
 
     config = load_project(project_dir)
     connections = config.connections or {}

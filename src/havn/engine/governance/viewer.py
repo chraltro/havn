@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Any
+
+from havn.engine.wizard.access import is_simple_only
 
 
 @dataclass(frozen=True)
@@ -38,8 +41,6 @@ class Viewer:
     def sees_internal(self) -> bool:
         """Whether a query may read havn's own tables. An account locked to the simple view may not:
         its lock keeps it to the simple view's pages, and a door for outside tools must not give it more."""
-        from havn.engine.wizard.access import is_simple_only
-
         return self.is_admin and not is_simple_only({"attributes": self.attributes})
 
     def cache_key(self) -> tuple:
@@ -73,8 +74,6 @@ AGENT_HEADER = "X-Havn-Agent"
 
 
 def run_by_agent() -> bool:
-    import os
-
     return bool(os.environ.get(AGENT_ENV))
 
 

@@ -19,6 +19,8 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.schedule_time import as_instant
+
 logger = logging.getLogger("havn.health")
 
 UTC = datetime.timezone.utc
@@ -62,7 +64,6 @@ def _last_seen(conn) -> datetime.datetime | None:
 
 def schedule_states(conn, project_dir: Path, config) -> list[dict]:
     """The last outcome of everything that is scheduled now."""
-    from havn.engine.schedule_time import as_instant
     from havn.engine.scheduler import collect_schedules, report_schedules
 
     specs, _, _ = collect_schedules(project_dir, config)

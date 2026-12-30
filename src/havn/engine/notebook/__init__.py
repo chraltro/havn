@@ -13,22 +13,8 @@ This package re-exports all public symbols so existing imports continue to work:
 
 from __future__ import annotations
 
-# I/O
-from .io import create_notebook, load_notebook, save_notebook
-
 # Cell execution
 from .code_cell import execute_cell
-from .ingest_cell import _resolve_path as _resolve_path, execute_ingest_cell
-from .sql_cell import _split_sql_statements as _split_sql_statements, execute_sql_cell
-
-# Formatting
-from .formatting import (
-    _format_dataframe as _format_dataframe,
-    _format_result as _format_result,
-)
-
-# Runner
-from .runner import run_notebook
 
 # Conversion
 from .conversion import model_to_notebook, promote_sql_to_model
@@ -36,8 +22,26 @@ from .conversion import model_to_notebook, promote_sql_to_model
 # Debug
 from .debug import generate_debug_notebook
 
+# Formatting
+from .formatting import (
+    format_dataframe as format_dataframe,
+)
+from .formatting import (
+    format_result as format_result,
+)
+from .ingest_cell import execute_ingest_cell
+from .ingest_cell import resolve_path as resolve_path
+
+# I/O
+from .io import create_notebook, load_notebook, save_notebook
+
 # Outputs
 from .outputs import extract_notebook_outputs
+
+# Runner
+from .runner import run_notebook
+from .sql_cell import execute_sql_cell
+from .sql_cell import split_sql_statements as split_sql_statements
 
 __all__ = [
     # I/O

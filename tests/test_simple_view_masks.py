@@ -8,6 +8,7 @@ import duckdb
 import pytest
 
 from havn.engine.ai import gate
+from havn.engine.database import ensure_meta_table
 from havn.engine.governance.catalog import clear_cache
 from havn.engine.masking import create_policy, delete_policy, load_policies, update_policy
 from tests.test_simple_api import serve
@@ -33,7 +34,7 @@ def project(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
     db = duckdb.connect(str(tmp_path / "w.duckdb"))
-    gate.ensure_ai_tables(db)
+    ensure_meta_table(db)
     db.execute("CREATE SCHEMA landing")
     db.execute(f"CREATE TABLE landing.people AS SELECT i AS id, '{SECRET}' || i AS name, 'Oslo' AS city, "
                "700000 + i AS salary FROM range(1, 4) t(i)")

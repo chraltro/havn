@@ -13,12 +13,12 @@ import duckdb
 import pytest
 
 from havn.engine.transform import (
-    SQLModel,
     SnapshotError,
     SnapshotSettings,
-    _execute_snapshot,
+    SQLModel,
     discover_models,
     execute_model,
+    execute_snapshot,
     run_transform,
     validate_models,
 )
@@ -26,7 +26,6 @@ from havn.engine.transform.execution import (
     SchemaChangeError,
     snapshot_settings_from_config,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures and helpers
@@ -95,7 +94,7 @@ def test_initial_load_creates_meta_columns(customers):
     seed(customers, [(1, "Ann", "gold"), (2, "Bo", "silver")])
     model = make_model(BASE_QUERY)
 
-    _, row_count = _execute_snapshot(customers, model)
+    _, row_count = execute_snapshot(customers, model)
 
     assert row_count == 2
     cols = [
@@ -124,7 +123,7 @@ def test_initial_load_with_new_record_adds_is_deleted(customers):
     seed(customers, [(1, "Ann", "gold")])
     model = make_model(BASE_QUERY, hard_deletes="new_record")
 
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     assert customers.execute(
         "SELECT is_deleted FROM silver.dim_customer"
@@ -140,11 +139,11 @@ def test_initial_load_with_new_record_adds_is_deleted(customers):
 def test_change_and_new_key_are_versioned(customers, policy):
     model = make_model(BASE_QUERY, hard_deletes=policy)
     seed(customers, [(1, "Ann", "gold"), (2, "Bo", "silver")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     # Ann unchanged, Bo upgraded, Dee new.
     seed(customers, [(1, "Ann", "gold"), (2, "Bo", "gold"), (4, "Dee", "bronze")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     rows = history(customers)
     assert rows == [
@@ -158,10 +157,10 @@ def test_change_and_new_key_are_versioned(customers, policy):
 def test_hard_delete_ignore_leaves_the_row_current(customers):
     model = make_model(BASE_QUERY, hard_deletes="ignore")
     seed(customers, [(1, "Ann", "gold"), (3, "Cy", "bronze")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     assert history(customers) == [
         (1, "Ann", "gold", True),
@@ -172,10 +171,10 @@ def test_hard_delete_ignore_leaves_the_row_current(customers):
 def test_hard_delete_invalidate_closes_the_row(customers):
     model = make_model(BASE_QUERY, hard_deletes="invalidate")
     seed(customers, [(1, "Ann", "gold"), (3, "Cy", "bronze")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     assert history(customers) == [
         (1, "Ann", "gold", True),
@@ -190,10 +189,10 @@ def test_hard_delete_invalidate_closes_the_row(customers):
 def test_hard_delete_new_record_appends_a_tombstone(customers):
     model = make_model(BASE_QUERY, hard_deletes="new_record")
     seed(customers, [(1, "Ann", "gold"), (3, "Cy", "bronze")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     assert history(customers, "is_deleted") == [
         (1, "Ann", "gold", True, False),
@@ -206,13 +205,13 @@ def test_new_record_tombstone_is_not_re_emitted(customers):
     """A key that stays gone must not grow a tombstone per run."""
     model = make_model(BASE_QUERY, hard_deletes="new_record")
     seed(customers, [(1, "Ann", "gold"), (3, "Cy", "bronze")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
     before = history(customers, "is_deleted")
 
-    _execute_snapshot(customers, model)
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     assert history(customers, "is_deleted") == before
 
@@ -220,11 +219,11 @@ def test_new_record_tombstone_is_not_re_emitted(customers):
 def test_new_record_revives_a_returning_key(customers):
     model = make_model(BASE_QUERY, hard_deletes="new_record")
     seed(customers, [(3, "Cy", "bronze")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
     seed(customers, [])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
     seed(customers, [(3, "Cy", "bronze")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     rows = history(customers, "is_deleted")
     assert rows == [
@@ -243,13 +242,13 @@ def test_new_record_revives_a_returning_key(customers):
 def test_identical_replay_is_a_no_op(customers, policy):
     model = make_model(BASE_QUERY, hard_deletes=policy)
     seed(customers, [(1, "Ann", "gold"), (2, "Bo", "silver")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
     seed(customers, [(1, "Ann", "gold"), (2, "Bo", "gold")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
     before = history(customers)
 
-    _execute_snapshot(customers, model)
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     assert history(customers) == before
 
@@ -258,7 +257,7 @@ def test_a_to_b_to_a_produces_three_versions(customers):
     model = make_model(BASE_QUERY)
     for tier in ("gold", "silver", "gold"):
         seed(customers, [(1, "Ann", tier)])
-        _execute_snapshot(customers, model)
+        execute_snapshot(customers, model)
 
     assert history(customers) == [
         (1, "Ann", "gold", False),
@@ -285,16 +284,16 @@ def test_timestamp_strategy_dates_versions_from_the_source_clock(conn):
         strategy="timestamp",
         updated_at="changed_at",
     )
-    _execute_snapshot(conn, model)
+    execute_snapshot(conn, model)
     # Same updated_at: no new version, even though the run is later.
-    _execute_snapshot(conn, model)
+    execute_snapshot(conn, model)
     assert conn.execute("SELECT count(*) FROM silver.dim_customer").fetchone() == (1,)
 
     conn.execute(
         "UPDATE landing.customers SET tier = 'plat', "
         "changed_at = TIMESTAMP '2024-02-01'"
     )
-    _execute_snapshot(conn, model)
+    execute_snapshot(conn, model)
 
     assert conn.execute(
         "SELECT tier, valid_from, valid_to, is_current FROM silver.dim_customer "
@@ -322,14 +321,14 @@ def test_check_cols_subset_ignores_untracked_columns(conn):
         "SELECT customer_id, tier, note FROM landing.customers",
         check_cols="tier",
     )
-    _execute_snapshot(conn, model)
+    execute_snapshot(conn, model)
 
     conn.execute("UPDATE landing.customers SET note = 'second'")
-    _execute_snapshot(conn, model)
+    execute_snapshot(conn, model)
     assert conn.execute("SELECT count(*) FROM silver.dim_customer").fetchone() == (1,)
 
     conn.execute("UPDATE landing.customers SET tier = 'plat'")
-    _execute_snapshot(conn, model)
+    execute_snapshot(conn, model)
     assert conn.execute("SELECT count(*) FROM silver.dim_customer").fetchone() == (2,)
 
 
@@ -338,7 +337,7 @@ def test_check_cols_naming_a_missing_column_is_refused(customers):
     model = make_model(BASE_QUERY, check_cols="nope")
 
     with pytest.raises(SnapshotError, match="check_cols names column"):
-        _execute_snapshot(customers, model)
+        execute_snapshot(customers, model)
 
 
 # ---------------------------------------------------------------------------
@@ -349,12 +348,12 @@ def test_check_cols_naming_a_missing_column_is_refused(customers):
 def test_duplicate_key_is_refused_and_target_is_untouched(customers):
     model = make_model(BASE_QUERY)
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
     before = history(customers)
 
     customers.execute("INSERT INTO landing.customers VALUES (1, 'Ann', 'plat')")
     with pytest.raises(SnapshotError, match="is not unique"):
-        _execute_snapshot(customers, model)
+        execute_snapshot(customers, model)
 
     assert history(customers) == before
 
@@ -364,7 +363,7 @@ def test_duplicate_key_on_the_first_run_creates_nothing(customers):
     model = make_model(BASE_QUERY)
 
     with pytest.raises(SnapshotError, match="is not unique"):
-        _execute_snapshot(customers, model)
+        execute_snapshot(customers, model)
 
     assert customers.execute(
         "SELECT COUNT(*) FROM information_schema.tables "
@@ -375,8 +374,8 @@ def test_duplicate_key_on_the_first_run_creates_nothing(customers):
 def test_null_key_is_matched_against_its_own_history(customers):
     model = make_model(BASE_QUERY)
     seed(customers, [(None, "Ann", "gold")])
-    _execute_snapshot(customers, model)
-    _execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
+    execute_snapshot(customers, model)
 
     assert customers.execute(
         "SELECT count(*) FROM silver.dim_customer"
@@ -401,9 +400,9 @@ DBT_SETTINGS = SnapshotSettings(
 def test_custom_meta_columns_and_sentinel(customers):
     model = make_model(BASE_QUERY)
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, model, settings=DBT_SETTINGS)
+    execute_snapshot(customers, model, settings=DBT_SETTINGS)
     seed(customers, [(1, "Ann", "plat")])
-    _execute_snapshot(customers, model, settings=DBT_SETTINGS)
+    execute_snapshot(customers, model, settings=DBT_SETTINGS)
 
     rows = customers.execute(
         "SELECT tier, dbt_valid_to, dbt_is_current FROM silver.dim_customer "
@@ -419,12 +418,12 @@ def test_custom_meta_columns_and_sentinel(customers):
 def test_sentinel_snapshot_is_still_idempotent(customers):
     model = make_model(BASE_QUERY, hard_deletes="new_record")
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, model, settings=DBT_SETTINGS)
+    execute_snapshot(customers, model, settings=DBT_SETTINGS)
     before = customers.execute(
         "SELECT count(*) FROM silver.dim_customer"
     ).fetchone()
 
-    _execute_snapshot(customers, model, settings=DBT_SETTINGS)
+    execute_snapshot(customers, model, settings=DBT_SETTINGS)
 
     assert customers.execute(
         "SELECT count(*) FROM silver.dim_customer"
@@ -439,7 +438,7 @@ def test_a_query_column_clashing_with_a_meta_column_is_refused(conn):
     model = make_model("SELECT customer_id, is_current FROM landing.customers")
 
     with pytest.raises(SnapshotError, match="collide with the snapshot"):
-        _execute_snapshot(conn, model)
+        execute_snapshot(conn, model)
 
 
 def test_snapshot_settings_from_project_config(tmp_path):
@@ -493,10 +492,10 @@ def test_new_source_column_is_appended_with_null_history(conn):
     )
     conn.execute("INSERT INTO landing.customers VALUES (1, 'gold', 'eu')")
     narrow = make_model("SELECT customer_id, tier FROM landing.customers")
-    _execute_snapshot(conn, narrow)
+    execute_snapshot(conn, narrow)
 
     wide = make_model("SELECT customer_id, tier, region FROM landing.customers")
-    _execute_snapshot(conn, wide)
+    execute_snapshot(conn, wide)
 
     assert conn.execute(
         "SELECT tier, region, is_current FROM silver.dim_customer "
@@ -514,12 +513,12 @@ def test_removed_source_column_is_refused(conn):
     )
     conn.execute("INSERT INTO landing.customers VALUES (1, 'gold', 'eu')")
     wide = make_model("SELECT customer_id, tier, region FROM landing.customers")
-    _execute_snapshot(conn, wide)
+    execute_snapshot(conn, wide)
     before = conn.execute("SELECT count(*) FROM silver.dim_customer").fetchone()
 
     narrow = make_model("SELECT customer_id, tier FROM landing.customers")
     with pytest.raises(SchemaChangeError, match="region"):
-        _execute_snapshot(conn, narrow)
+        execute_snapshot(conn, narrow)
 
     assert conn.execute(
         "SELECT count(*) FROM silver.dim_customer"
@@ -530,13 +529,13 @@ def test_retyped_source_column_is_refused(conn):
     conn.execute("CREATE TABLE landing.customers (customer_id INTEGER, tier VARCHAR)")
     conn.execute("INSERT INTO landing.customers VALUES (1, 'gold')")
     model = make_model("SELECT customer_id, tier FROM landing.customers")
-    _execute_snapshot(conn, model)
+    execute_snapshot(conn, model)
 
     retyped = make_model(
         "SELECT customer_id, CAST(1 AS INTEGER) AS tier FROM landing.customers"
     )
     with pytest.raises(SchemaChangeError, match="tier"):
-        _execute_snapshot(conn, retyped)
+        execute_snapshot(conn, retyped)
 
 
 # ---------------------------------------------------------------------------
@@ -717,7 +716,7 @@ def test_a_view_at_the_target_name_is_replaced_by_the_history_table(customers):
     customers.execute("CREATE VIEW silver.dim_customer AS SELECT 1 AS x")
     seed(customers, [(1, "Ann", "gold")])
 
-    _execute_snapshot(customers, make_model(BASE_QUERY))
+    execute_snapshot(customers, make_model(BASE_QUERY))
 
     assert customers.execute(
         "SELECT table_type FROM information_schema.tables "
@@ -798,13 +797,13 @@ def test_switching_to_new_record_adds_the_is_deleted_column(customers):
     every run after it.
     """
     seed(customers, [(1, "Ann", "gold"), (3, "Cy", "bronze")])
-    _execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="ignore"))
+    execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="ignore"))
     assert "is_deleted" not in [
         r[0] for r in customers.execute("DESCRIBE silver.dim_customer").fetchall()
     ]
 
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="new_record"))
+    execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="new_record"))
 
     assert history(customers, "is_deleted") == [
         (1, "Ann", "gold", True, False),
@@ -815,10 +814,10 @@ def test_switching_to_new_record_adds_the_is_deleted_column(customers):
 
 def test_switching_to_new_record_backfills_existing_rows_to_false(customers):
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="ignore"))
+    execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="ignore"))
     seed(customers, [(1, "Ann", "platinum")])
 
-    _execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="new_record"))
+    execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="new_record"))
 
     assert customers.execute(
         "SELECT count(*) FROM silver.dim_customer WHERE is_deleted IS NULL"
@@ -834,12 +833,12 @@ def test_switching_to_new_record_names_the_configured_meta_column(customers):
 
     settings = SnapshotSettings(is_deleted="deleted_flag")
     seed(customers, [(1, "Ann", "gold"), (3, "Cy", "bronze")])
-    _execute_snapshot(
+    execute_snapshot(
         customers, make_model(BASE_QUERY, hard_deletes="ignore"), settings=settings
     )
 
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(
+    execute_snapshot(
         customers,
         make_model(BASE_QUERY, hard_deletes="new_record"),
         settings=settings,
@@ -853,10 +852,10 @@ def test_switching_to_new_record_names_the_configured_meta_column(customers):
 def test_switching_away_from_new_record_leaves_the_column_in_place(customers):
     """is_deleted must not read as a user column the query dropped."""
     seed(customers, [(1, "Ann", "gold")])
-    _execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="new_record"))
+    execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="new_record"))
 
     seed(customers, [(1, "Ann", "platinum")])
-    _execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="ignore"))
+    execute_snapshot(customers, make_model(BASE_QUERY, hard_deletes="ignore"))
 
     assert "is_deleted" in [
         r[0] for r in customers.execute("DESCRIBE silver.dim_customer").fetchall()
@@ -876,4 +875,4 @@ def test_timestamp_strategy_refuses_null_updated_at(conn):
         strategy="timestamp", updated_at="changed",
     )
     with pytest.raises(SnapshotError, match="NULL updated_at"):
-        _execute_snapshot(conn, model)
+        execute_snapshot(conn, model)

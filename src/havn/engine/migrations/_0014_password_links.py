@@ -1,4 +1,4 @@
-"""Migration 14: links that let somebody choose a new password, once (:mod:`havn.engine.password_links`)."""
+"""Migration 14: links that let somebody choose a new password, once (:mod:`havn.together.password_links`)."""
 
 from __future__ import annotations
 

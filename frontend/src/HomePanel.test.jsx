@@ -7,7 +7,7 @@ const takeBackup = vi.fn();
 const dismissAttention = vi.fn();
 vi.mock("./api", () => ({ api: { takeBackup: () => takeBackup(), dismissAttention: (...a) => dismissAttention(...a), getHome: (...a) => getHome(...a), restoreDeploy: (...a) => restoreDeploy(...a) } }));
 
-const { default: HomePanel, fmtDuration, fmtBytes } = await import("./HomePanel");
+const { default: HomePanel } = await import("./HomePanel");
 const { runName } = await import("./runOrigin");
 
 const HOME = {
@@ -67,12 +67,6 @@ describe("HomePanel", () => {
     const h = renderHome();
     fireEvent.click(await screen.findByText("Start fresh"));
     expect(h.onClearSample).toHaveBeenCalled();
-  });
-
-  it("formats durations and sizes", () => {
-    expect(fmtDuration(38)).toBe("38 ms");
-    expect(fmtDuration(108000)).toBe("1m 48s");
-    expect(fmtBytes(1932735283)).toEqual({ value: "1.8", unit: "GB" });
   });
 
   it("renders tiles and reports the error count", async () => {

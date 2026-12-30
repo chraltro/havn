@@ -199,11 +199,11 @@ def test_paths_and_values():
 def used(tmp_path):
     import duckdb
 
-    from havn.engine.ai.gate import ensure_ai_tables
+    from havn.engine.database import ensure_meta_table
 
     project = scaffold(tmp_path / "p")
     conn = duckdb.connect(str(project / "warehouse.duckdb"))
-    ensure_ai_tables(conn)
+    ensure_meta_table(conn)
     for i, (at, model, tin, tout, est) in enumerate([
         ("2026-11-30 23:59", "small", 9, 9, False),
         ("2026-12-01 00:00", "small", 1000, 10, False),
@@ -250,7 +250,7 @@ def test_usage_reads_through_a_running_server(used, monkeypatch):
         seen.append(body)
         return body["columns"], body["rows"], "here", False
 
-    monkeypatch.setattr("havn.cli.query._fetch_via_server", fetch)
+    monkeypatch.setattr("havn.cli.query.fetch_via_server", fetch)
     out = run(cli, ["ai", "usage", "-m", "2026-12", "-p", str(used), "--csv"]).output
     assert seen, json.dumps(seen)
     assert "2026-12-01,small,2,1500,15,false" in out

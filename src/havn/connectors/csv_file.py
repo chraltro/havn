@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from havn.connectors.loading import DATA_ENDINGS as _ENDINGS
+from havn.connectors.loading import file_rows
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -16,8 +17,8 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.utils import plain_name
-
+from havn.engine.csv_reader import csv_problem
+from havn.engine.utils import plain_name, serialize_value
 
 _MOST = 200
 #: ``DECIMAL(18, 2)``, ``TIMESTAMP WITH TIME ZONE``
@@ -150,10 +151,6 @@ class CSVConnector(BaseConnector):
 
     def preview(self, config: dict[str, Any], table: str) -> dict[str, Any]:
         import duckdb
-
-        from havn.connectors.loading import file_rows
-        from havn.engine.csv_reader import csv_problem
-        from havn.engine.utils import serialize_value
 
         file = self._files(config).get(table)
         if file is None:

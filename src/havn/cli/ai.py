@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import app, console, load_config, resolve_project, warehouse_exists
 
 ai_app = typer.Typer(name="ai", help="Token use of the language model, in the simple view and in Ask.", no_args_is_help=True)
 app.add_typer(ai_app)
@@ -27,23 +27,23 @@ def usage(
     """Print tokens per day and model, for the simple view and for Ask."""
     import duckdb
 
-    from havn.cli.query import _fetch_via_server
+    from havn.cli.query import fetch_via_server
     from havn.engine.database import open_warehouse
     from havn.engine.wizard import warehouse
 
-    project_dir = _resolve_project(project_dir)
-    config = _load_config(project_dir)
+    project_dir = resolve_project(project_dir)
+    config = load_config(project_dir)
     try:
         sql = warehouse.usage_sql(month, by_day=True)
     except ValueError:
         console.print("[red]--month must be YYYY-MM, such as 2026-12.[/red]")
         raise typer.Exit(1)
     # A running server holds the warehouse file, so it is asked first.
-    fetched = _fetch_via_server(project_dir, sql)
+    fetched = fetch_via_server(project_dir, sql)
     rows: list = []
     if fetched is not None:
         rows = fetched[1]
-    elif _warehouse_exists(config, project_dir):
+    elif warehouse_exists(config, project_dir):
         conn = open_warehouse(config, project_dir, read_only=True)
         try:
             rows = conn.execute(sql).fetchall()

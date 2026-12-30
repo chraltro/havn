@@ -5,7 +5,6 @@ import pytest
 
 from havn.config import load_project
 
-
 # --- Environment management tests ---
 
 
@@ -603,13 +602,13 @@ def test_server_environment_endpoints_survive_stale_havn_env(tmp_path):
     from fastapi.testclient import TestClient
 
     import havn.server.app as server_app
-    from havn.server.deps import _clear_config_cache, reset_shared_conn
+    from havn.server.deps import clear_config_cache, reset_shared_conn
 
     (tmp_path / "project.yml").write_text(_TWO_ENVS)
     (tmp_path / ".havn-env").write_text("staging\n")
     old_dir, old_env = server_app.PROJECT_DIR, server_app.ACTIVE_ENV
     server_app.PROJECT_DIR, server_app.ACTIVE_ENV = tmp_path, None
-    _clear_config_cache()
+    clear_config_cache()
     reset_shared_conn()
     try:
         client = TestClient(server_app.app)
@@ -622,5 +621,5 @@ def test_server_environment_endpoints_survive_stale_havn_env(tmp_path):
         assert r.json()["database_path"] == "prod.duckdb"
     finally:
         server_app.PROJECT_DIR, server_app.ACTIVE_ENV = old_dir, old_env
-        _clear_config_cache()
+        clear_config_cache()
         reset_shared_conn()

@@ -42,15 +42,35 @@ Column and table names are always sent; the visibility screen says so.
 
 from __future__ import annotations
 
+import builtins
+import decimal
+import hashlib
+import hmac
+import json
 import logging
 import re
+import sys
 from dataclasses import dataclass, field, replace
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from typing import Any, Iterable
 
 import duckdb
+import sqlglot
 
-from havn.engine.governed_query import QueryIdentity
+from havn.engine import people
+from havn.engine.audit import log_audit
+from havn.engine.connector import get_connector, list_connectors
+from havn.engine.database import ensure_meta_table
+from havn.engine.governance import origins
+from havn.engine.governance.catalog import get_snapshot, project_models
+from havn.engine.governance.relations import called_functions
+from havn.engine.governance.trace import fully_read, spell_out
+from havn.engine.governance.viewer import Viewer, viewer_from_user
+from havn.engine.governed_query import QueryIdentity, default_project_dir
+from havn.engine.masking import SIMPLE_VIEW, create_policy, delete_policy, get_policy, load_policies, update_policy
+from havn.engine.read_path import run_read_query
+from havn.engine.sql_analysis import fetch_column_catalog
 from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger("havn.ai.gate")
@@ -79,13 +99,6 @@ _NUMERIC_TYPES = (
     "UINTEGER", "UBIGINT", "UHUGEINT", "FLOAT", "DOUBLE", "REAL", "DECIMAL", "NUMERIC",
 )
 _DATE_TYPES = ("DATE", "TIMESTAMP", "TIME")
-
-
-def ensure_ai_tables(conn: duckdb.DuckDBPyConnection) -> None:
-    """The tables are defined in :mod:`havn.engine.migrations` (migration 3)."""
-    from havn.engine.database import ensure_meta_table
-
-    ensure_meta_table(conn)
 
 
 def _relation(schema: str, table: str) -> str:
@@ -126,16 +139,12 @@ def _decisions(conn: duckdb.DuckDBPyConnection, project_dir) -> dict[str, dict[s
 
 def _masked(conn: duckdb.DuckDBPyConnection, project_dir) -> set[tuple[str, str]]:
     """``(schema.table, column)`` for every column a policy masks in all its rows, its own or an inherited one."""
-    from havn.engine.governance.catalog import get_snapshot
-
     return {(f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower())
             for p in get_snapshot(conn, _project_dir(project_dir)).masks if not p.get("condition_column")}
 
 
 def _project_dir(given):
-    from havn.engine.governed_query import _default_project_dir
-
-    return given or _default_project_dir()
+    return given or default_project_dir()
 
 
 def _visibility_table_ready(conn: duckdb.DuckDBPyConnection) -> bool:
@@ -152,8 +161,6 @@ def forget_visibility(conn: duckdb.DuckDBPyConnection, tables: list[tuple[str, s
     """Delete the decisions for ``(schema, table)`` pairs that no longer exist, and the masks made from them."""
     if not _visibility_table_ready(conn):
         return
-    from havn.engine.audit import log_audit
-    from havn.engine.masking import delete_policy
 
     for schema, table in tables:
         for policy_id in _own_masks(conn, schema.lower(), table.lower()).values():
@@ -183,7 +190,7 @@ def set_visibility(
     view's pages. Left out, a column keeps what was chosen for it before, and
     a new one gets what :func:`people_may_see` suggests.
     """
-    ensure_ai_tables(conn)
+    ensure_meta_table(conn)
     schema_l, table_l = schema.lower(), table.lower()
     reasons = reasons or {}
     for column, visible in decisions.items():
@@ -203,8 +210,6 @@ def set_visibility(
     _set_masks(conn, schema_l, table_l, {str(c).lower(): bool(v) for c, v in decisions.items()}, project_dir,
                None if people is None else {str(c).lower() for c in people})
     try:
-        from havn.engine.audit import log_audit
-
         shown = sorted(c for c, v in decisions.items() if v)
         hidden = sorted(c for c, v in decisions.items() if not v)
         log_audit(
@@ -221,8 +226,6 @@ def set_visibility(
 
 def _own_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> dict[str, str]:
     """``{column: policy id}`` for the masks that turning a column off in this table made."""
-    from havn.engine.masking import SIMPLE_VIEW, load_policies
-
     return {p["column_name"].lower(): p["id"] for p in load_policies(conn)
             if p["origin"] == SIMPLE_VIEW and (p["schema_name"].lower(), p["table_name"].lower()) == (schema, table)}
 
@@ -233,8 +236,6 @@ def _set_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str, decisio
 
     A policy somebody has changed on the Masking page is left as it is, apart from who may see the column here.
     """
-    from havn.engine.masking import SIMPLE_VIEW, create_policy, delete_policy, get_policy, update_policy
-
     own = _own_masks(conn, schema, table)
     for column, visible in decisions.items():
         if visible and column in own:
@@ -347,8 +348,6 @@ def hidden_from_everybody(conn: duckdb.DuckDBPyConnection, policies: list[dict])
 
 def people_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> set[str]:
     """The columns of a table that are hidden from the model only."""
-    from havn.engine.masking import SIMPLE_VIEW, load_policies
-
     own = [p for p in load_policies(conn)
            if p["origin"] == SIMPLE_VIEW and (p["schema_name"].lower(), p["table_name"].lower()) == (schema.lower(), table.lower())]
     shown = seen_by_people(conn, own)
@@ -357,10 +356,7 @@ def people_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
 
 def _exempted_roles() -> list[str]:
     """As the Masking page has it: administrators, or nobody on a server without accounts, where everyone is one."""
-    import sys
-
-    server = sys.modules.get("havn.server.app")
-    return [] if server is not None and not server.AUTH_ENABLED else ["admin"]
+    return [] if "havn.server.app" in sys.modules and not people.signs_in() else ["admin"]
 
 
 def hidden_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str, project_dir=None) -> dict[str, str]:
@@ -563,8 +559,6 @@ def _has_person(table: str, columns: list[str]) -> bool:
 @lru_cache(maxsize=1)
 def _connectors_say() -> dict[str, bool]:
     """``{table: whether its rows are about persons}`` for the tables a connector knows that of."""
-    from havn.engine.connector import get_connector, list_connectors
-
     return {name.lower(): said["persons"] for c in list_connectors()
             for name, said in get_connector(c["name"]).known_tables().items() if "persons" in said}
 
@@ -757,8 +751,6 @@ def _json_keys(value: Any, found: set[str], depth: int = 0) -> None:
 
 def _parsed(values: list[str]) -> list[Any]:
     """The values that are JSON objects or lists."""
-    import json
-
     out = []
     for v in values:
         if v.lstrip()[:1] in ("{", "["):
@@ -913,8 +905,6 @@ def _is_date(col_type: str) -> bool:
 
 
 def _plain(value: Any) -> Any:
-    import decimal
-
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, decimal.Decimal):
@@ -1012,9 +1002,6 @@ def _list_values(conn, rel: str, columns: list[dict], filled: dict[str, int], pr
 
 def _limited(conn, schema: str, table: str, project_dir, identity: QueryIdentity) -> bool:
     """Whether a policy keeps rows of the table from the one it is read for."""
-    from havn.engine.governance.catalog import get_snapshot
-    from havn.engine.governance.viewer import viewer_from_user
-
     found = get_snapshot(conn, _project_dir(project_dir), simple_view=True).for_viewer(viewer_from_user(identity.viewer(conn)))
     behind = {(schema.lower(), table.lower()), *found.snapshot.catalog.closure((schema.lower(), table.lower()))}
     return any(p.get("read_for") for key in behind for p in found.rows.get(key, ()))
@@ -1048,9 +1035,7 @@ def table_context(
     name the visible columns one by one and are read as :data:`AI_IDENTITY`;
     with no visible column no sample query runs.
     """
-    from havn.engine.governance.catalog import get_snapshot
     from havn.engine.governed_query import GovernedQueryError, run_governed_query
-    from havn.engine.masking import SIMPLE_VIEW
 
     rel = _relation(schema, table)
     hidden = hidden_columns(conn, schema, table, project_dir)
@@ -1152,9 +1137,6 @@ class StandIns:
 
 
 def _mark(salt: str, value: str) -> str:
-    import hashlib
-    import hmac
-
     return hmac.new(salt.encode(), value.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -1236,8 +1218,6 @@ class ResultRows:
 
 
 def _is_number(value: Any) -> bool:
-    import decimal
-
     return isinstance(value, (int, float, decimal.Decimal)) and not isinstance(value, bool)
 
 
@@ -1270,9 +1250,6 @@ class _Sees:
     """
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, project_dir) -> None:
-        from havn.engine.governance.catalog import _project_models, get_snapshot
-        from havn.engine.sql_analysis import fetch_column_catalog
-
         project_dir = _project_dir(project_dir)
         self.snapshot = get_snapshot(conn, project_dir, simple_view=True)
         self.catalog = self.snapshot.catalog
@@ -1281,7 +1258,7 @@ class _Sees:
         self.decided = _decisions(conn, project_dir)
         # A SQL macro that reads a table brings values no column lineage shows.
         self.reading_macros = {m for m in self.catalog.macros if self.catalog.macro_closure(m)}
-        self.models = _project_models(project_dir) if self.reading_macros else {}
+        self.models = project_models(project_dir) if self.reading_macros else {}
         self._why: dict[tuple[str, str], str | None] = {}
         self._rows: dict[str, bool] = {}
 
@@ -1325,8 +1302,6 @@ class _Sees:
         return any(self.why(r, c) for r in relations for c in self.columns.get(r, []))
 
     def _read_by_macros(self, relation: str) -> set[str]:
-        from havn.engine.governance import origins
-
         if not self.reading_macros:
             return set()
         view, model = self.catalog.views.get(tuple(relation.split(".", 1))), self.models.get(relation)
@@ -1344,8 +1319,6 @@ class _Sees:
 
     def row_policy(self, reads: Iterable[str]) -> bool:
         """Whether a row policy keeps some of the rows from the role ``ai``."""
-        from havn.engine.governance.viewer import Viewer
-
         limited = set(self.snapshot.for_viewer(Viewer(username=AI_IDENTITY.username, role=AI_IDENTITY.role)).rows)
         keys = {tuple(r.split(".", 1)) for r in reads}
         return bool(limited & (keys | {base for k in keys for base in self.catalog.closure(k)}))
@@ -1355,12 +1328,6 @@ class _Query:
     """One query, followed to the tables it reads. ``withheld`` when nothing of its result may be sent."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, sql: str, sees: _Sees, asked: bool) -> None:
-        import sqlglot
-
-        from havn.engine.governance import origins
-        from havn.engine.governance.catalog import called_functions
-        from havn.engine.governance.trace import fully_read, spell_out
-
         self.sees, self.withheld = sees, None
         self.traced = origins.Origins(known=False)
         self.reads: set[str] = set()
@@ -1455,10 +1422,8 @@ def result_rows(conn: duckdb.DuckDBPyConnection, sql: str, user: dict, *, projec
     the same stand-in for the same customer: what they cover is hidden here.
     The rows are those the pages show, also for a locked month or a day that is past.
     """
-    from decimal import Decimal, InvalidOperation
 
-    from havn.engine.read_path import run_read_query
-    from havn.engine.wizard.answers import holding
+    from havn.engine.wizard.saved.answers import holding
 
     query = _Query(conn, sql, _Sees(conn, project_dir), asked)
     outputs = query.traced.outputs
@@ -1509,8 +1474,6 @@ _RUN_ERRORS = ("Conversion", "Invalid Input", "InvalidInput", "Out of Range", "O
 
 def _run_error(text: str) -> tuple[int, str] | None:
     """Where the first error raised while rows were read stands in ``text``, and what to call it."""
-    import builtins
-
     for m in _ERROR_CLASS_RE.finditer(text):
         word = m.group(1)
         if word.lower() in _COMPILE_ERRORS or hasattr(builtins, word + m.group(2)):

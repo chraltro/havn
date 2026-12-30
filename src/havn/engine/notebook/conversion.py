@@ -8,12 +8,14 @@ import duckdb
 
 from havn.engine.sql_analysis import (
     extract_table_refs,
-    parse_config as parse_sql_config,
     strip_config_comments,
 )
-from havn.engine.utils import validate_identifier as _validate_identifier
+from havn.engine.sql_analysis import (
+    parse_config as parse_sql_config,
+)
+from havn.engine.utils import validate_identifier
 
-from .io import _make_cell_id
+from .io import make_cell_id
 
 
 def promote_sql_to_model(
@@ -41,8 +43,8 @@ def promote_sql_to_model(
         Path to the created .sql file
     """
     # Validate identifiers to prevent path traversal and SQL injection
-    _validate_identifier(model_name, "model_name")
-    _validate_identifier(schema, "schema")
+    validate_identifier(model_name, "model_name")
+    validate_identifier(schema, "schema")
 
     # Parse existing config from SQL if present
     existing_config = parse_sql_config(sql_source)
@@ -51,7 +53,7 @@ def promote_sql_to_model(
     # Use existing config values or defaults
     materialized = existing_config.get("materialized", "table")
     target_schema = existing_config.get("schema", schema)
-    _validate_identifier(target_schema, "target schema from config")
+    validate_identifier(target_schema, "target schema from config")
 
     # Infer dependencies from the SQL
     refs = extract_table_refs(query)
@@ -95,7 +97,7 @@ def promote_sql_to_model(
     return model_path
 
 
-def _model_cell(target) -> dict:
+def model_cell(target) -> dict:
     """The cell holding the model itself: its SQL, or for a Python model a
     code cell that defines and runs its function."""
     if getattr(target, "is_python", False):
@@ -141,7 +143,7 @@ def model_to_notebook(
 
     # Title cell
     cells.append({
-        "id": _make_cell_id(),
+        "id": make_cell_id(),
         "type": "markdown",
         "source": (
             f"# Debug: {model_full_name}\n\n"
@@ -154,12 +156,12 @@ def model_to_notebook(
     # Upstream data cells
     for dep in target.depends_on:
         cells.append({
-            "id": _make_cell_id(),
+            "id": make_cell_id(),
             "type": "markdown",
             "source": f"### Upstream: `{dep}`",
         })
         cells.append({
-            "id": _make_cell_id(),
+            "id": make_cell_id(),
             "type": "sql",
             "source": f"SELECT * FROM {dep} LIMIT 100",
             "outputs": [],
@@ -167,20 +169,20 @@ def model_to_notebook(
 
     # The model SQL itself
     cells.append({
-        "id": _make_cell_id(),
+        "id": make_cell_id(),
         "type": "markdown",
         "source": f"### Model SQL: `{model_full_name}`\n\nEdit and re-run to test changes:",
     })
-    cells.append({"id": _make_cell_id(), **_model_cell(target)})
+    cells.append({"id": make_cell_id(), **model_cell(target)})
 
     # Current output (if table exists)
     cells.append({
-        "id": _make_cell_id(),
+        "id": make_cell_id(),
         "type": "markdown",
         "source": f"### Current output of `{model_full_name}`",
     })
     cells.append({
-        "id": _make_cell_id(),
+        "id": make_cell_id(),
         "type": "sql",
         "source": f"SELECT * FROM {model_full_name} LIMIT 100",
         "outputs": [],

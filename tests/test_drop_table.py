@@ -10,9 +10,9 @@ from tests.test_no_python import api  # noqa: F401 - fixture
 
 @pytest.fixture
 def people(api):  # noqa: F811
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
-    _get_shared_conn().cursor().execute(
+    get_shared_conn().cursor().execute(
         "CREATE SCHEMA scratch; CREATE TABLE scratch.try_1 AS SELECT 1 AS a; CREATE VIEW scratch.look AS SELECT 1 AS a")
     folder = api["root"] / "transform/gold"
     folder.mkdir(parents=True)

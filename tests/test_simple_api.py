@@ -12,6 +12,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from havn.engine.wizard import sessions
+from havn.together import sign_in
 from tests.test_wizard_new_question import connect_sample, start_question, step_to
 from tests.test_wizard_new_source import query
 
@@ -24,8 +25,8 @@ def serve(project: Path, auth: bool = True):
     import havn.server.deps as deps
 
     deps.reset_shared_conn()
-    deps._clear_config_cache()
-    deps.invalidate_token_cache()
+    deps.clear_config_cache()
+    sign_in.invalidate_token_cache()
     server_app.PROJECT_DIR = project
     server_app.AUTH_ENABLED = auth
     try:
@@ -48,7 +49,6 @@ def scaffold(root: Path) -> Path:
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
     """A workspace with the sample company, one confirmed answer with a job, and three users."""
-    import havn.server.deps as deps
 
     base = tmp_path_factory.mktemp("simple")
     saved = {k: os.environ.get(k) for k in ("HAVN_DEMO_END_MONTH", "HAVN_REGISTRY_DIR")}
@@ -74,7 +74,7 @@ def world(tmp_path_factory):
         body = step_to(c, body, "build", expect="result")
         step_to(c, body, "confirm", expect="question_done")
     # These logins are not the ones a test makes, also when it is the first to run.
-    deps._login_attempts.clear()
+    sign_in._login_attempts.clear()
     yield {"project": project, "tokens": tokens}
     for k, v in saved.items():
         if v is None:
@@ -280,7 +280,7 @@ def test_the_page_says_that_a_year_in_the_text_has_passed(world):
 
 
 def test_what_moved_since_a_reader_last_looked(world):
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     with serve(world["project"]) as c:
         def look(who, **more):
@@ -289,10 +289,10 @@ def test_what_moved_since_a_reader_last_looked(world):
             return r.json()["moved"]
 
         assert look("vi") == [] and look("vi", new=True) == []
-        before = _get_shared_conn().cursor().execute(
+        before = get_shared_conn().cursor().execute(
             "SELECT customer_name, invoice_month, revenue FROM gold.revenue_by_customer_month ORDER BY 2, 1 LIMIT 1").fetchone()
         change = "UPDATE gold.revenue_by_customer_month SET revenue = revenue + ? WHERE customer_name = ? AND invoice_month = ?"
-        _get_shared_conn().cursor().execute(change, [1000, before[0], before[1]])
+        get_shared_conn().cursor().execute(change, [1000, before[0], before[1]])
         try:
             (found,) = look("vi", new=True)
             (row,) = found["rows"]
@@ -302,18 +302,18 @@ def test_what_moved_since_a_reader_last_looked(world):
             assert look("vi", new=True) == [] and look("vi") == [found]
             assert look("ed") == [], "it was not there before"
         finally:
-            _get_shared_conn().cursor().execute(change, [-1000, before[0], before[1]])
+            get_shared_conn().cursor().execute(change, [-1000, before[0], before[1]])
         assert c.get("/api/simple/moved", params={"answer": SLUG}).status_code == 401
 
 
 def test_what_was_seen_goes_with_the_answer(world):
     """A new answer can get the name of one that was deleted, and nobody has seen that one."""
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     folder = world["project"] / "simple" / "answers"
     (folder / "copy-of-it.yml").write_text((folder / f"{SLUG}.yml").read_text(encoding="utf-8"), encoding="utf-8")
     with serve(world["project"]) as c:
-        run = _get_shared_conn().cursor().execute
+        run = get_shared_conn().cursor().execute
         seen = lambda: {r[0] for r in run("SELECT slug FROM _havn.numbers_seen").fetchall()}  # noqa: E731
         c.get("/api/simple/moved", params={"answer": [SLUG, "copy-of-it"]}, headers=h(world, "ed"))
         assert {SLUG, "copy-of-it"} <= seen()
@@ -327,8 +327,8 @@ def test_what_was_seen_goes_with_the_answer(world):
 
 def test_an_administrator_sees_a_page_as_its_reader_does(world):
     """With the reader's rows, and with nothing that can be changed on the way."""
-    from havn.server import view_as
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
+    from havn.together import view_as
 
     def seen_as(who, said):
         return {**h(world, who), view_as.HEADER: said}
@@ -356,11 +356,11 @@ def test_an_administrator_sees_a_page_as_its_reader_does(world):
 
         # What a person saw last is theirs, and stays as it was.
         kept = "SELECT * FROM _havn.numbers_seen WHERE username = 'vi' ORDER BY ALL"
-        before = _get_shared_conn().cursor().execute(kept).fetchall()
-        _get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue + 7")
+        before = get_shared_conn().cursor().execute(kept).fetchall()
+        get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue + 7")
         assert c.get("/api/simple/moved", params={"answer": SLUG}, headers=seen_as("admin", "user:vi")).json() == {"moved": []}
-        _get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue - 7")
-        assert _get_shared_conn().cursor().execute(kept).fetchall() == before
+        get_shared_conn().cursor().execute("UPDATE gold.revenue_by_customer_month SET revenue = revenue - 7")
+        assert get_shared_conn().cursor().execute(kept).fetchall() == before
 
         logged = c.get("/api/audit", params={"action": "view_as"}, headers=h(world, "admin")).json()
         entries = logged["entries"] if isinstance(logged, dict) else logged
@@ -373,7 +373,7 @@ def test_an_administrator_sees_a_page_as_its_reader_does(world):
     ("GET", "/api/secrets"), ("GET", "/api/simple/exports"), ("POST", "/api/wizard/sessions"),
 ])
 def test_nothing_else_is_open_while_looking_as_somebody_else(world, method, path):
-    from havn.server import view_as
+    from havn.together import view_as
 
     with serve(world["project"]) as c:
         r = c.request(method, path, json={}, headers={**h(world, "admin"), view_as.HEADER: "user:ed"})
@@ -383,7 +383,7 @@ def test_nothing_else_is_open_while_looking_as_somebody_else(world, method, path
 def test_only_an_administrator_looks_as_somebody_else(world):
     """The header can take away and never give."""
     from havn.engine.governance.viewer import AGENT_HEADER
-    from havn.server import view_as
+    from havn.together import view_as
 
     page = f"/api/simple/answers/{SLUG}"
     with serve(world["project"]) as c:
@@ -489,11 +489,11 @@ def test_drill(world):
 
 def test_viewer_sees_masked_values(world):
     from havn.engine.masking import create_policy
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     with serve(world["project"]) as c:
         row = _first_row(c, world)
-        cur = _get_shared_conn().cursor()
+        cur = get_shared_conn().cursor()
         try:
             # The drill filters on customer_name and sorts on the invoice number and date,
             # which a masked column refuses (tested below), so its masked column is is_credit_note.
@@ -522,7 +522,7 @@ def test_viewer_sees_masked_values(world):
             assert row["customer_name"] in {r[1] for r in admin["table"]["rows"]}
             assert not any(col.get("hidden") for col in admin["table"]["columns"])
 
-            create_policy(cur := _get_shared_conn().cursor(), schema_name="silver", table_name="sales_invoices",
+            create_policy(cur := get_shared_conn().cursor(), schema_name="silver", table_name="sales_invoices",
                           column_name="customer_name", method="redact", exempted_roles=["admin"])
             cur.close()
             r = c.get(f"/api/simple/answers/{SLUG}/drill", headers=h(world, "vi"),
@@ -582,7 +582,7 @@ def settled() -> None:
     from havn.server.routes import pipeline
 
     for _ in range(600):
-        if not pipeline._pipeline_state["running"]:
+        if not pipeline.pipeline_state["running"]:
             break
         time.sleep(0.05)
 
@@ -776,9 +776,9 @@ def test_delete_keeps_the_models(world):
 
 
 def test_each_number_of_an_answer_has_its_line_of_sql(monkeypatch):
-    from havn.server.routes import simple
+    from havn.server.routes.simple import answers
 
-    monkeypatch.setattr(simple, "_line", lambda a, m: {"stops": "COUNT(*)", "wait": "AVG(wait)"}.get(m))
-    assert simple._lines({"spec": {"metrics": ["stops"]}}) == "COUNT(*)"
-    assert simple._lines({"spec": {"metrics": ["stops", "wait"], "order_by": ["wait desc"]}}) == "AVG(wait) AS wait\nCOUNT(*) AS stops"
-    assert simple._lines({"spec": {"metrics": []}}) is None
+    monkeypatch.setattr(answers, "line_of", lambda a, m: {"stops": "COUNT(*)", "wait": "AVG(wait)"}.get(m))
+    assert answers._lines({"spec": {"metrics": ["stops"]}}) == "COUNT(*)"
+    assert answers._lines({"spec": {"metrics": ["stops", "wait"], "order_by": ["wait desc"]}}) == "AVG(wait) AS wait\nCOUNT(*) AS stops"
+    assert answers._lines({"spec": {"metrics": []}}) is None

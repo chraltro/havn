@@ -21,8 +21,8 @@ from typing import Any, Iterator
 
 import duckdb
 
-from havn.engine import clash
-from havn.engine.dashboards import layout, store
+from havn.engine import clash, people
+from havn.engine.dashboards import layout, look, store
 
 #: Steps kept for one dashboard.
 MOST_STEPS = 100
@@ -60,8 +60,6 @@ def _snapshot(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> dict:
 
 
 def _colours(d: dict) -> list[str]:
-    from havn.engine.dashboards import look
-
     own = d["settings"].get(OWN_COLOURS)
     return list(dict.fromkeys([*(c for w in d["widgets"].values() for c in look.own_colours(w["config"])),
                                *(str(c) for c in (own if isinstance(own, list) else []))]))
@@ -188,7 +186,7 @@ def _refuse_a_clash(conn: duckdb.DuckDBPyConnection, dashboard_id: str, was: dic
     step, at = max((theirs[k] for k in both), key=lambda s: s[1])
     changes = [{"what": field, "of": _called(was, now, widget), "theirs": _shown(mine[(part, widget, field)][0]),
                 "yours": _shown(mine[(part, widget, field)][1])} for part, widget, field in both]
-    raise clash.Clash(changes, called(conn, step["who"]), at.astimezone(), token)
+    raise clash.Clash(changes, people.name_of(conn, step["who"]), at.astimezone(), token)
 
 
 def _shown(value: Any) -> Any:
@@ -262,12 +260,6 @@ def words(step: dict, locale: str, titles: dict[str, str] | None = None) -> str:
     return t(f"step.{kind}_named", locale, title=name) if name and kind in ("added", "removed", "changed", "renamed", "moved", "resized") else t(f"step.{kind}", locale)
 
 
-def called(conn: duckdb.DuckDBPyConnection, username: str) -> str:
-    """The name ``username`` goes by on the pages of others."""
-    row = conn.execute("SELECT display_name FROM _havn.users WHERE username = ?", [username]).fetchone()
-    return (row[0] if row else None) or username
-
-
 def left(conn: duckdb.DuckDBPyConnection, dashboard_id: str, locale: str = "en", titles: dict[str, str] | None = None,
          asking: clash.Page | None = None) -> dict:
     """``{"undo", "redo"}``, how many steps there are each way, and in words what the next one is.
@@ -284,7 +276,8 @@ def left(conn: duckdb.DuckDBPyConnection, dashboard_id: str, locale: str = "en",
         out["redo_what"] = words(step, locale, titles)
     if others := _since(conn, dashboard_id, asking):
         step, undone, _ = others[-1]
-        out["others"] = {"who": called(conn, step["who"]), "what": words(step, locale, titles), "undone": undone}
+        out["others"] = {"who": people.name_of(conn, step["who"]), "what": words(step, locale, titles),
+                         "undone": undone}
     return out
 
 

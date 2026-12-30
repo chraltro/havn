@@ -10,14 +10,14 @@ from fastapi.testclient import TestClient
 import havn.server.app as server_app
 from havn.engine.currency import project_currency, with_currency
 from havn.engine.report_charts import format_number
-from havn.server.deps import _clear_config_cache, reset_shared_conn
+from havn.server.deps import clear_config_cache, reset_shared_conn
 
 
 @pytest.fixture
 def project(tmp_path):
     (tmp_path / "project.yml").write_text("name: t # mine\ndatabase:\n  path: w.duckdb\n")
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = tmp_path, False
     return tmp_path
 

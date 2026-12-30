@@ -77,7 +77,7 @@ def test_the_watcher_and_the_api_are_recorded(project, monkeypatch):
     monkeypatch.setattr(server_app, "PROJECT_DIR", project)
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     write(project, 3)
     assert TestClient(server_app.app).post("/api/transform", json={}).json()["results"]["gold.a"] == "built"
     deps.reset_shared_conn()

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 import havn.server.app as server_app
 from havn.engine.database import ensure_meta_table, log_run
 from havn.engine.transform import run_transform
-from havn.server.deps import _clear_config_cache, reset_shared_conn
+from havn.server.deps import clear_config_cache, reset_shared_conn
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ def test_a_run_is_compared_with_the_last_build_that_succeeded(project):
     conn.execute("UPDATE _havn.run_log SET started_at = TIMESTAMP '2026-01-01' + INTERVAL (pipeline_run_id[2:]::INT) HOUR")
     conn.close()
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = root, False
     out = TestClient(server_app.app).get("/api/history/runs/r4/comparison").json()["models"]
     by = {m["target"]: m for m in out}
@@ -63,7 +63,7 @@ def test_a_job_that_loads_first_is_compared_too(project):
     conn.execute("UPDATE _havn.run_log SET started_at = TIMESTAMP '2026-01-01' + INTERVAL (pipeline_run_id[2:]::INT) HOUR")
     conn.close()
     reset_shared_conn()
-    _clear_config_cache()
+    clear_config_cache()
     server_app.PROJECT_DIR, server_app.AUTH_ENABLED = root, False
     got = TestClient(server_app.app).get("/api/history/runs/r2/comparison").json()
     assert got["previous_run_id"] == "r1"

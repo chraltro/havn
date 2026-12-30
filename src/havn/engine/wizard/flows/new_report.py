@@ -16,27 +16,25 @@ import datetime as _dt
 import logging
 from typing import Any
 
-from havn.engine.wizard import dashboard_sets, jobs, meeting, periods
-
-from havn.engine.wizard.flows import (
-    Answer,
-    Ctx,
-    Flow,
-    Go,
-    State,
-    WizardProblem,
-    new_dashboard,
-    new_question,
-    register_flow,
-)
+from havn.engine import meeting_store as store
+from havn.engine.ai.spec import spec_of
+from havn.engine.wizard import jobs, prompts
+from havn.engine.wizard.dashboards import dashboard_sets
+from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, WizardProblem, new_dashboard, register_flow
+from havn.engine.wizard.flows.draft_report import draft
 from havn.engine.wizard.flows.new_dashboard import SAVED
+from havn.engine.wizard.flows.question import asking, files, planning, shared
+from havn.engine.wizard.llm import CapReached
+from havn.engine.wizard.meetings import meeting, meeting_text
+from havn.engine.wizard.meetings.meeting_text import period_words
+from havn.engine.wizard.numbers import periods
 from havn.engine.wizard.steps import action, make_step
 
 logger = logging.getLogger("havn.wizard")
 
 
 def _describe_step(ctx: Ctx) -> dict:
-    if not new_question._workspace(ctx) and not new_question._model_columns(ctx, ""):
+    if not shared.columns_by_relation(ctx) and not planning.model_columns(ctx, ""):
         return make_step(
             "describe", "message", ctx.t("report.describe"), props={"tone": "info", "text": ctx.t("report.nothing")},
             actions=[action("connect", ctx.t("goal.connect"), "primary"),
@@ -67,8 +65,8 @@ def _describe_handle(ctx: Ctx, answer: Answer) -> Go:
 
 
 def _offered(ctx: Ctx) -> dict[str, dict]:
-    """The items of :func:`new_dashboard._offered`, without the shapes a dashboard shows them in."""
-    return new_dashboard._offered(ctx)
+    """The items of :func:`new_dashboard.offered_tiles`, without the shapes a dashboard shows them in."""
+    return new_dashboard.offered_tiles(ctx)
 
 
 def _progress_step(state: str):
@@ -76,12 +74,10 @@ def _progress_step(state: str):
 
 
 def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.engine.wizard import meeting_text, prompts
-    from havn.engine.wizard.llm import CapReached
-
     handle.task("propose_report", "running")
-    offered, columns = new_dashboard.reusable(ctx, _offered(ctx), str(ctx.data.get("typed") or "")), new_question._workspace(ctx)
-    known = new_question._sources(ctx, columns)
+    offered, columns = new_dashboard.reusable(ctx, _offered(ctx),
+                                              str(ctx.data.get("typed") or "")), shared.columns_by_relation(ctx)
+    known = shared.sources_behind(ctx, columns)
     today = meeting.workspace_today(ctx.rt.config())
     choices = {p.id: p for p in periods.period_choices(today)}
     payload = {
@@ -90,12 +86,13 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         "today": today.isoformat(),
         "periods": [{"id": k, "is": meeting_text.period_words(p, ctx.locale)} for k, p in choices.items()],
         "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
-                   for t in sorted(columns)] + new_question._model_columns(ctx, str(ctx.data.get("typed") or "")),
+                   for t in sorted(columns)] + planning.model_columns(ctx, str(ctx.data.get("typed") or "")),
         "items": [{"id": k, "title": v["title"], "description": v["description"], "unit": v["unit"], "per": next(iter(v["steps"]), None)}
                   for k, v in offered.items()],
     }
     try:
-        raw = new_question._call(ctx, "plan_report", prompts.PLAN_REPORT, payload, prompts.PLAN_REPORT_SCHEMA, "builder")
+        raw = shared.call_model(ctx, "plan_report", prompts.PLAN_REPORT, payload, prompts.PLAN_REPORT_SCHEMA,
+                                      "builder")
     except WizardProblem as e:
         ctx.data["notice"] = ctx.t("report.cap" if isinstance(e, CapReached) else "report.no_model")
         return "describe"
@@ -121,12 +118,13 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 
 def _plan_new(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    new_dashboard.write_plans(ctx, handle, new_question._workspace(ctx))
+    new_dashboard.write_plans(ctx, handle, shared.columns_by_relation(ctx))
     if asked := next((i["ask"] for i in ctx.data["items"] if i.get("ask")), None):
         ctx.data["pending_question"] = asked
         return "clarify"
     if all(i.get("why") for i in ctx.data["items"]):
-        ctx.data["notice"] = " ".join([ctx.t("report.cannot"), *(new_dashboard._named(i) for i in ctx.data["items"])])
+        ctx.data["notice"] = " ".join([ctx.t("report.cannot"),
+                                       *(new_dashboard.named_tile(i) for i in ctx.data["items"])])
         return "describe"
     return "setup"
 
@@ -146,8 +144,9 @@ def _setup_step(ctx: Ctx) -> dict:
             a = saved[i["id"]]
             rows.append({**a, "slug": i["id"], "selected": not a["failed"]})
         elif i.get("plan"):
-            timed = bool((i["plan"]["answer"].get("spec") or {}).get("grain"))
-            rows.append(_row(i["id"], i["title"], timed, new_dashboard._how(ctx, i).removeprefix(f"{i['title']}: ")))
+            timed = bool(spec_of(i["plan"]["answer"]).grain)
+            rows.append(_row(i["id"], i["title"], timed,
+                             new_dashboard.how_measured(ctx, i).removeprefix(f"{i['title']}: ")))
         elif i["id"] in offered:
             o = offered[i["id"]]
             rows.append(_row(i["id"], o["title"], bool(o["steps"]), o["description"]))
@@ -161,7 +160,7 @@ def _setup_step(ctx: Ctx) -> dict:
             "periods": [p.to_dict() for p in choices], "answers": rows, "asked": ctx.data.get("typed"),
             "period_note": _period_note(ctx),
             "notes": [ctx.t("report.no_room", question=q) for q in ctx.data.get("no_room") or []],
-            "cannot": [{"title": i["title"], "why": new_question._sentence(i["why"])}
+            "cannot": [{"title": i["title"], "why": shared.as_sentence(i["why"])}
                        for i in ctx.data["items"] if i.get("why")],
         },
         actions=[action("create", ctx.t("report.make"), "primary"),
@@ -175,8 +174,6 @@ def _row(item: str, title: str, timed: bool, how: str) -> dict:
 
 
 def _period_note(ctx: Ctx) -> str | None:
-    from havn.engine.wizard.meeting_text import period_words
-
     if not ctx.data.get("period_note"):
         return None
     period = period_words(periods.parse_period(ctx.data["period"]), ctx.locale)
@@ -221,9 +218,6 @@ def _building_step(ctx: Ctx) -> dict:
 
 def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     """Build what is missing, create the report with everything that stands, and have its texts drafted."""
-    from havn.engine import meeting_store as store
-    from havn.engine.wizard import meeting_text
-
     drafting = meeting_text.available(ctx.rt.config())
     items, failed = new_dashboard.build_missing(
         ctx, handle, {"report": "task.report", **({"draft": "task.draft"} if drafting else {})})
@@ -239,7 +233,7 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         with ctx.rt.write_cursor() as cur:
             made = store.create_report(
                 cur, title=ctx.data["title"], company=ctx.data["company"], period_kind=p.kind, period_start=p.start,
-                period_end=p.end, answers=[i["id"].removeprefix(SAVED) for i in items], created_by=new_question._username(ctx))
+                period_end=p.end, answers=[i["id"].removeprefix(SAVED) for i in items], created_by=shared.user_of(ctx))
             # What the texts are to be about, now and when they are written again.
             store.change_drafts(cur, made["id"], lambda d: {**d, "asked": ctx.data.get("typed") or ""})
         ctx.data.update({"report": made["id"], "failed": failed})
@@ -252,8 +246,6 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 def _draft(ctx: Ctx, handle: jobs.JobHandle, report_id: str) -> None:
     """The report stands without its texts, so nothing that goes wrong with them is a problem of the report."""
-    from havn.engine.wizard.flows.draft_report import draft
-
     handle.task("draft", "running")
     try:
         written = draft(ctx, report_id, None, handle.check)
@@ -288,13 +280,13 @@ FLOW = register_flow(Flow(
     total=3,
     permissions=("write", "execute"),
     forbidden_key="needs_editor",
-    identifiers=new_question._identifiers,
-    abandon=new_question.undo_build,
+    identifiers=shared.known_identifiers,
+    abandon=files.undo_build,
     states={
         "describe": State("describe", _describe_step, _describe_handle, index=1),
         "proposing": State("proposing", _progress_step("proposing"), job=_proposing_job,
                            tasks=lambda ctx: [("propose_report", "task.propose_report")], index=2),
-        "clarify": State("clarify", new_question._clarify_step, new_dashboard._clarify_handle, index=2),
+        "clarify": State("clarify", asking.clarify_step, new_dashboard.clarify_handle, index=2),
         "planning": State("planning", _progress_step("planning"), job=_planning_job, index=2),
         "setup": State("setup", _setup_step, _setup_handle, index=2),
         "building": State("building", _building_step, job=_building_job, index=3),

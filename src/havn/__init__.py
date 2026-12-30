@@ -22,7 +22,8 @@ __all__ = ["macro", "table_macro", "model", "setup_logging"]
 
 
 def _read_version() -> str:
-    from importlib.metadata import PackageNotFoundError, version as _pkg_version
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _pkg_version
 
     try:
         return _pkg_version("havn")

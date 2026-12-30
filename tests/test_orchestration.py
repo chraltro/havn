@@ -9,11 +9,10 @@ from havn.engine.cron import cron_matches
 from havn.engine.database import ensure_meta_table
 from havn.engine.orchestration import (
     Job,
-    _find_job,
     delete_job,
     discover_jobs,
-    ensure_job_runs_table,
     execute_job,
+    find_job,
     get_next_run,
     mark_stale_runs_failed,
     preview_plan,
@@ -59,7 +58,6 @@ def project(tmp_path):
 def conn(project):
     c = duckdb.connect(str(project / "warehouse.duckdb"))
     ensure_meta_table(c)
-    ensure_job_runs_table(c)
     c.execute("CREATE SCHEMA IF NOT EXISTS landing")
     c.execute(
         "CREATE TABLE IF NOT EXISTS landing.raw_orders AS SELECT 1 AS id, 'test' AS name"
@@ -341,7 +339,7 @@ def test_get_earliest_next_run_empty():
 
 
 def test_parse_interval():
-    from havn.engine.orchestration import parse_interval, is_interval_schedule
+    from havn.engine.orchestration import is_interval_schedule, parse_interval
 
     assert is_interval_schedule("every 2 weeks")
     assert is_interval_schedule("every 3 days")
@@ -407,8 +405,9 @@ def test_save_job_rejects_invalid_interval(project):
 
 def test_get_next_run_interval_no_last_fire():
     """Without a last_fire, interval next-run is now + interval."""
-    from havn.engine.orchestration import get_next_run
     import datetime
+
+    from havn.engine.orchestration import get_next_run
     before = datetime.datetime.now()
     result = get_next_run("every 1 hour")
     assert result is not None
@@ -498,14 +497,14 @@ def test_selector_wildcard_with_downstream(project, conn):
 
 
 def test_parse_selector_helper():
-    from havn.engine.orchestration import _parse_selector
+    from havn.engine.orchestration import parse_selector
 
-    assert _parse_selector("foo") == (False, False, "foo")
-    assert _parse_selector("+foo") == (True, False, "foo")
-    assert _parse_selector("foo+") == (False, True, "foo")
-    assert _parse_selector("+foo+") == (True, True, "foo")
+    assert parse_selector("foo") == (False, False, "foo")
+    assert parse_selector("+foo") == (True, False, "foo")
+    assert parse_selector("foo+") == (False, True, "foo")
+    assert parse_selector("+foo+") == (True, True, "foo")
     # legacy
-    assert _parse_selector("+downstream:foo") == (False, True, "foo")
+    assert parse_selector("+downstream:foo") == (False, True, "foo")
 
 
 def test_ingest_detection_works_for_non_landing_schema(tmp_path):
@@ -637,7 +636,7 @@ def test_save_and_delete_job(project):
 
 def test_find_job(project):
     _write_job(project, name="findable-job")
-    job = _find_job(project, "findable-job")
+    job = find_job(project, "findable-job")
     assert job is not None
     assert job.name == "findable-job"
 
@@ -760,8 +759,9 @@ def test_save_job_rejects_traversal(project):
 
 
 def test_resolve_rejects_traversal_target(project):
-    from havn.engine.transform.discovery import build_dag, discover_models
     import pytest as _pytest
+
+    from havn.engine.transform.discovery import build_dag, discover_models
 
     dag = build_dag(discover_models(project / "transform"))
     with _pytest.raises(ValueError):
@@ -869,7 +869,6 @@ def api_project(project):
     _write_job(project)
     c = duckdb.connect(str(project / "warehouse.duckdb"))
     ensure_meta_table(c)
-    ensure_job_runs_table(c)
     c.execute("CREATE SCHEMA IF NOT EXISTS landing")
     c.execute("CREATE TABLE IF NOT EXISTS landing.raw_orders AS SELECT 1 AS id")
     c.close()
@@ -878,9 +877,9 @@ def api_project(project):
 
 @pytest.fixture
 def client(api_project):
-    import havn.server.app as server_app
     from fastapi.testclient import TestClient
 
+    import havn.server.app as server_app
     from havn.server.deps import reset_shared_conn
 
     reset_shared_conn()
@@ -960,7 +959,7 @@ def test_scheduler_runs_a_job_once_per_fire(project):
     import datetime
 
     from havn.engine.schedule_time import as_instant
-    from havn.engine.scheduler import ScheduleSpec, SchedulerThread
+    from havn.engine.scheduler import SchedulerThread, ScheduleSpec
 
     thread = SchedulerThread(project)
     dispatched = []
@@ -982,7 +981,7 @@ def test_scheduler_cron_zero_step_is_safe(project):
     import datetime
 
     from havn.engine.schedule_time import as_instant
-    from havn.engine.scheduler import ScheduleSpec, SchedulerThread
+    from havn.engine.scheduler import SchedulerThread, ScheduleSpec
 
     thread = SchedulerThread(project)
     dispatched = []
@@ -1123,7 +1122,7 @@ def test_what_a_file_says_already_stays_in_it(project):
     save_job(project, {"name": "own", "targets": ["bronze.orders"], "timeout_minutes": 60, "schedules": ["0 7 * * *"]})
     text = path.read_text()
     assert "# as agreed" in text and "cron" not in text and "target:" not in text
-    assert _find_job(project, "own").schedules == ["0 7 * * *"]
+    assert find_job(project, "own").schedules == ["0 7 * * *"]
 
 
 def test_the_unit_tests_are_a_step_of_the_run(project, conn):
@@ -1134,7 +1133,7 @@ def test_the_unit_tests_are_a_step_of_the_run(project, conn):
     (tests / "orders.yml").write_text(
         "model: bronze.orders\ntests:\n- name: counts\n  given:\n    landing.raw_orders:\n      rows:\n      - {id: 1}\n  expect:\n  - {id: 1}\n")
     path = save_job(project, {"name": "tested", "targets": ["bronze.orders"], "resolve": "none"})
-    job = _find_job(project, path.stem)
+    job = find_job(project, path.stem)
     plan = resolve_execution_plan("bronze.orders", build_dag(discover_models(project / "transform")), project, conn=conn)
     result = execute_job(job, plan, conn, project)
     first = result.step_details[0]

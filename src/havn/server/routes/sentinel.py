@@ -4,16 +4,28 @@ from __future__ import annotations
 
 import logging
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine.sentinel import (
+    SentinelConfig,
+    apply_rename_fix,
+    get_impacts_for_diff,
+    get_recent_diffs,
+    get_schema_history,
+    get_source_names_from_models,
+    last_checks,
+    resolve_impact,
+    run_sentinel_check,
+)
 from havn.server.deps import (
-    PageLimit,
     DbConn,
     DbConnReadOnly,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
+    PageLimit,
+    get_config,
+    get_project_dir,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server.sentinel")
@@ -44,16 +56,10 @@ def run_check(request: Request, conn: DbConn) -> dict:
 
     Returns any schema diffs detected with their impact analysis.
     """
-    _require_permission(request, "read")
-    from havn.engine.sentinel import (
-        SentinelConfig,
-        get_impacts_for_diff,
-        get_source_names_from_models,
-        run_sentinel_check,
-    )
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
-    config = _get_config()
+    project_dir = get_project_dir()
+    config = get_config()
 
     source_names = get_source_names_from_models(project_dir)
 
@@ -108,40 +114,36 @@ def run_check(request: Request, conn: DbConn) -> dict:
 @router.get("/api/sentinel/diffs")
 def get_diffs(request: Request, limit: PageLimit = 50) -> list[dict]:
     """Get recent schema diffs."""
-    _require_permission(request, "read")
-    from havn.engine.sentinel import get_recent_diffs
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     return get_recent_diffs(project_dir, limit=limit)
 
 
 @router.get("/api/sentinel/impacts/{diff_id}")
 def get_impacts(request: Request, diff_id: str) -> list[dict]:
     """Get impact analysis for a specific diff."""
-    _require_permission(request, "read")
-    from havn.engine.sentinel import get_impacts_for_diff
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     return get_impacts_for_diff(project_dir, diff_id)
 
 
 @router.get("/api/sentinel/history/{source_name:path}")
 def get_history(request: Request, source_name: str, limit: PageLimit = 20) -> list[dict]:
     """Get schema snapshot history for a source."""
-    _require_permission(request, "read")
-    from havn.engine.sentinel import get_schema_history
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     return get_schema_history(project_dir, source_name, limit=limit)
 
 
 @router.get("/api/sentinel/sources")
 def get_sources(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """Get all source tables tracked by sentinel."""
-    _require_permission(request, "read")
-    from havn.engine.sentinel import get_source_names_from_models, last_checks
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     never = {"checked_at": None, "changes": 0, "breaking": False}
     checked = last_checks(project_dir)
     source_names = get_source_names_from_models(project_dir)
@@ -158,7 +160,7 @@ def get_sources(request: Request, conn: DbConnReadOnly) -> list[dict]:
                     "AND table_schema = ? AND table_name = ?",
                     [parts[0], parts[1]],
                 ).fetchone()[0])
-            except Exception:
+            except duckdb.Error:
                 pass
         sources.append({"name": sn, "exists": exists, **checked.get(sn, never)})
 
@@ -168,10 +170,9 @@ def get_sources(request: Request, conn: DbConnReadOnly) -> list[dict]:
 @router.post("/api/sentinel/apply-fix")
 def apply_fix(request: Request, req: ApplyFixRequest) -> dict:
     """Apply a rename fix to a model SQL file."""
-    _require_permission(request, "write")
-    from havn.engine.sentinel import apply_rename_fix
+    require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     result = apply_rename_fix(project_dir, req.model_path, req.old_name, req.new_name)
     if result["status"] == "error":
         raise HTTPException(400, result["message"])
@@ -181,10 +182,9 @@ def apply_fix(request: Request, req: ApplyFixRequest) -> dict:
 @router.post("/api/sentinel/resolve")
 def resolve(request: Request, req: ResolveRequest) -> dict:
     """Mark an impact as resolved/dismissed."""
-    _require_permission(request, "write")
-    from havn.engine.sentinel import resolve_impact
+    require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     ok = resolve_impact(project_dir, req.diff_id, req.model_name)
     if not ok:
         raise HTTPException(400, "Failed to resolve impact")

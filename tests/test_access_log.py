@@ -76,8 +76,8 @@ def test_an_invitation_has_a_password_that_works_and_the_limit_it_was_given(clie
 
 
 def test_the_command_line_leaves_the_same_trace(project):
-    from havn.engine.audit import query_audit_log
     from havn.engine.database import connect
+    from havn.together.log import query_audit_log
 
     run = CliRunner()
     at = ["--project", str(project)]

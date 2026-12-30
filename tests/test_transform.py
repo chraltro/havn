@@ -9,7 +9,11 @@ import pytest
 from havn.engine.database import ensure_meta_table
 from havn.engine.sql_analysis import (
     parse_config as _parse_config,
+)
+from havn.engine.sql_analysis import (
     parse_depends as _parse_depends,
+)
+from havn.engine.sql_analysis import (
     strip_config_comments as _strip_config_comments,
 )
 from havn.engine.transform import (
@@ -300,7 +304,7 @@ def test_targeted_run_preserves_upstream_hash(tmp_path):
     """A targeted run must hash against the whole DAG, not the selection.
 
     Filtering the model list before building the DAG left
-    ``_compute_upstream_hash`` with no upstreams to hash, so it stored
+    ``compute_upstream_hash`` with no upstreams to hash, so it stored
     sha256("") and the next full run rebuilt an unchanged model.
     """
     conn, transform_dir, _ = _chain_project(tmp_path)
@@ -515,12 +519,12 @@ def test_depends_on_is_case_insensitive(tmp_path):
 
 
 def test_whitespace_inside_a_literal_changes_the_hash():
-    from havn.engine.transform.models import _hash_content
+    from havn.engine.transform.models import hash_content
 
-    assert _hash_content("SELECT 'a  b' AS v") != _hash_content("SELECT 'a b' AS v")
-    assert _hash_content('SELECT 1 AS "my  col"') != _hash_content('SELECT 1 AS "my col"')
+    assert hash_content("SELECT 'a  b' AS v") != hash_content("SELECT 'a b' AS v")
+    assert hash_content('SELECT 1 AS "my  col"') != hash_content('SELECT 1 AS "my col"')
     # Outside quotes (comments included) whitespace still does not matter.
-    assert _hash_content("SELECT  1\n\tFROM t -- it's  x\n") == _hash_content("SELECT 1 FROM t -- it's x")
+    assert hash_content("SELECT  1\n\tFROM t -- it's  x\n") == hash_content("SELECT 1 FROM t -- it's x")
 
 
 @pytest.mark.parametrize("sql", [
@@ -534,10 +538,10 @@ def test_hash_is_unchanged_for_queries_without_whitespace_runs_in_literals(sql):
     import hashlib
     import re
 
-    from havn.engine.transform.models import _hash_content
+    from havn.engine.transform.models import hash_content
 
     old = hashlib.sha256(re.sub(r"\s+", " ", sql.strip()).encode()).hexdigest()[:16]
-    assert _hash_content(sql) == old
+    assert hash_content(sql) == old
 
 
 def test_literal_whitespace_edit_rebuilds(tmp_path):
@@ -585,7 +589,7 @@ def test_macro_fingerprint_is_per_function_and_not_transitive(tmp_path):
     are not marked modified (they follow in the same run via _parent_built),
     and a model calling a different macro in the same file is untouched."""
     from havn.engine.transform import discover_all_models
-    from havn.engine.transform.discovery import _compute_upstream_hash
+    from havn.engine.transform.discovery import compute_upstream_hash
 
     (tmp_path / "project.yml").write_text("name: t\n")
     (tmp_path / "macros").mkdir()
@@ -607,7 +611,7 @@ def test_macro_fingerprint_is_per_function_and_not_transitive(tmp_path):
         models = build_dag(discover_all_models(tmp_path))
         by_name = {m.full_name: m for m in models}
         for m in models:
-            m.upstream_hash = _compute_upstream_hash(m, by_name)
+            m.upstream_hash = compute_upstream_hash(m, by_name)
         return {m.full_name: (m.content_hash, m.upstream_hash) for m in models}
 
     before = hashes()

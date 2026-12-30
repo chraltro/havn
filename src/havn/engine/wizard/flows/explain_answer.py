@@ -9,22 +9,23 @@ from __future__ import annotations
 
 import logging
 
-from havn.engine.wizard import answers, jobs
+from havn.engine.ai.config import AIConfigError
+from havn.engine.semantic import load_metrics
+from havn.engine.wizard import jobs
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Ctx, Flow, State, WizardProblem, register_flow
+from havn.engine.wizard.plans.plan import caveat, scope
+from havn.engine.wizard.saved import answers
 from havn.engine.wizard.steps import action, make_step
+from havn.engine.wizard.texts import explain
 
 logger = logging.getLogger("havn.wizard.explain")
 
 
 def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict | None:
     """The language model's text about ``answer``, or None. A number stands without one, so nothing here is a failure."""
-    from havn.engine.ai.config import AIConfigError
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import explain
-    from havn.engine.wizard.config import load_wizard_config, model_name
     from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.wizard.plan import caveat, scope
+    from havn.engine.wizard.config import load_wizard_config, model_name
 
     wizard = load_wizard_config(ctx.rt.config())
     if not wizard.share_results:

@@ -2,33 +2,52 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import logging
 import re
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
+from functools import partial
 
 import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from havn.engine import query_store
 from havn.clock import stamp
+from havn.engine import people, query_store
+from havn.engine.audit import log_audit
+from havn.engine.database import ensure_meta_table
+from havn.engine.drop_table import about, drop
+from havn.engine.explain import enrich_plan_dict, explain_analyze_query, plan_to_dict
+from havn.engine.governance.source import type_label
+from havn.engine.governed_query import GovernedQueryError, read_only_execution, watched
+from havn.engine.ingest_sources import script_tables
+from havn.engine.masking import create_policy, delete_policy, get_policy, list_policies, split_exempt
 from havn.engine.utils import quote_identifier
+from havn.engine.wizard import warehouse
+from havn.engine.wizard.saved import answers
+from havn.engine.wizard.sources.what_came_in import table_contents
+from havn.engine.write_queue import cursor_for
 from havn.server.deps import (
-    PageLimit,
     DbConn,
     DbConnReadOnly,
-    _get_config,
-    _get_project_dir,
-    _govern,
-    _require_permission,
-    _serialize,
-    _validate_identifier,
+    PageLimit,
+    counts_withheld_from,
+    discover_models_cached,
+    get_config,
+    get_project_dir,
+    get_shared_conn,
+    govern,
+    identifier_or_400,
+    require_permission,
+    serialize_cell,
+    validate_schema_label,
 )
-from havn.engine.masking import list_policies, create_policy, delete_policy, get_policy
 from havn.server.routes.masking import MANAGE_MASKING_PERMISSION
+from havn.server.routes.pipeline import exclusive_run
 
 logger = logging.getLogger("havn.server")
 
@@ -51,7 +70,7 @@ from havn.engine.sql_safety import (  # noqa: E402
 )
 
 
-def _validate_query_sql(sql: str, conn=None, user: dict | None = None) -> None:
+def validate_query_sql(sql: str, conn=None, user: dict | None = None) -> None:
     """Reject SQL that is not a safe read-only query (HTTP flavour).
 
     See :func:`havn.engine.sql_safety.validate_read_only_query` for the rules.
@@ -110,15 +129,15 @@ def _plannable(governed) -> str:
 @router.post("/api/query/explain")
 def explain_endpoint(request: Request, req: ExplainRequest, conn: DbConnReadOnly) -> dict:
     """Run EXPLAIN on a SQL query and return structured plan + raw text."""
-    user = _require_permission(request, "read")
-    _validate_query_sql(req.sql, conn, user)
+    user = require_permission(request, "read")
+    validate_query_sql(req.sql, conn, user)
     # A plan carries row estimates (and, analysed, actual counts) of what it
     # reads, so it is planned for the governed query, not the raw one.
-    sql = _plannable(_govern(req.sql, user, conn, params=req.params))
+    sql = _plannable(govern(req.sql, user, conn, params=req.params))
     try:
-        from havn.engine.explain import explain_query as _explain_query, plan_to_dict
+        from havn.engine.explain import explain_query
 
-        plan_node, raw = _explain_query(conn, sql, params=req.params)
+        plan_node, raw = explain_query(conn, sql, params=req.params)
         return {"plan": plan_to_dict(plan_node), "raw": raw}
     except Exception as e:
         logger.warning("EXPLAIN failed: %s", e)
@@ -128,11 +147,9 @@ def explain_endpoint(request: Request, req: ExplainRequest, conn: DbConnReadOnly
 @router.post("/api/query/explain-analyze")
 def explain_analyze_endpoint(request: Request, req: ExplainRequest, conn: DbConnReadOnly) -> dict:
     """Run EXPLAIN ANALYZE on a SQL query and return structured plan + raw text."""
-    user = _require_permission(request, "read")
-    _validate_query_sql(req.sql, conn, user)
-    sql = _plannable(_govern(req.sql, user, conn, params=req.params))
-    from havn.engine.explain import enrich_plan_dict, explain_analyze_query, plan_to_dict
-    from havn.engine.governed_query import GovernedQueryError, read_only_execution, watched
+    user = require_permission(request, "read")
+    validate_query_sql(req.sql, conn, user)
+    sql = _plannable(govern(req.sql, user, conn, params=req.params))
 
     try:
         # EXPLAIN ANALYZE runs the query: same read-only transaction, time limit and Stop as /api/query.
@@ -161,11 +178,10 @@ def get_slow_queries(request: Request, conn: DbConnReadOnly, limit: PageLimit = 
 
     For an administrator: the list is of everybody's queries, with the values they typed.
     """
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     if user.get("role") != "admin":
         return []
     try:
-        from havn.engine.database import ensure_meta_table
         ensure_meta_table(conn)
         rows = conn.execute(
             "SELECT query_text, duration_ms, row_count, executed_at "
@@ -192,7 +208,7 @@ def get_slow_queries(request: Request, conn: DbConnReadOnly, limit: PageLimit = 
 @router.post("/api/query")
 def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict:
     """Run an ad-hoc SQL query with a timeout."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     if not req.remember or user.get("agent"):
         return _run_query(request, req, conn, user)
     started = time.perf_counter()
@@ -209,7 +225,7 @@ def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict
     finally:
         entry["duration_ms"] = round((time.perf_counter() - started) * 1000)
         try:
-            query_store.remember(_get_project_dir(), _person(user), [entry])
+            query_store.remember(get_project_dir(), _person(user), [entry])
         except (OSError, TypeError, ValueError):
             logger.warning("The query history could not be written", exc_info=True)
 
@@ -240,54 +256,53 @@ class SaveQueryRequest(BaseModel):
 @router.get("/api/query/history")
 def get_query_history(request: Request) -> dict:
     """What you ran in the last days, failed or not, and the queries you have saved. Nobody else's."""
-    return query_store.load(_get_project_dir(), _person(_require_permission(request, "read")))
+    return query_store.load(get_project_dir(), _person(require_permission(request, "read")))
 
 
 @router.get("/api/query/history/everybody")
 def get_everybodys_history(request: Request, conn: DbConnReadOnly) -> dict:
     """What everybody ran in the last days, with who. For administrators, who have the same in the audit log."""
-    user = _require_permission(request, "manage_users")
+    user = require_permission(request, "manage_users")
     if user.get("agent"):
         raise HTTPException(403, "An agent does not read what others have run.")
-    from havn.engine.auth import list_users
 
-    names = {str(u["username"]) for u in list_users(conn)} | {_person(user)}
-    return {"history": query_store.of_everybody(_get_project_dir(), sorted(names)), "days": query_store.KEEP_DAYS}
+    names = {str(u["username"]) for u in people.everybody(conn)} | {_person(user)}
+    return {"history": query_store.of_everybody(get_project_dir(), sorted(names)), "days": query_store.KEEP_DAYS}
 
 
 @router.post("/api/query/history")
 def keep_queries(request: Request, req: KeepRequest) -> dict:
     """Put text that was not run here in your history: an unrun draft, or what a browser kept before."""
-    person = _person(_require_permission(request, "read"))
+    person = _person(require_permission(request, "read"))
     now = datetime.now(timezone.utc)
-    query_store.remember(_get_project_dir(), person, [
+    query_store.remember(get_project_dir(), person, [
         {"sql": q.sql, "params": q.params,
          "ts": min(q.ts.astimezone(timezone.utc), now).isoformat(timespec="milliseconds") if q.ts else None}
         for q in req.queries
     ])
-    return query_store.load(_get_project_dir(), person)
+    return query_store.load(get_project_dir(), person)
 
 
 @router.delete("/api/query/history")
 def clear_query_history(request: Request) -> dict:
     """Empty your own history. Saved queries stay."""
-    query_store.clear(_get_project_dir(), _person(_require_permission(request, "read")))
+    query_store.clear(get_project_dir(), _person(require_permission(request, "read")))
     return {"status": "cleared"}
 
 
 @router.post("/api/query/saved")
 def save_query(request: Request, req: SaveQueryRequest) -> dict:
     """Keep a query under a name, for yourself."""
-    person = _person(_require_permission(request, "read"))
+    person = _person(require_permission(request, "read"))
     try:
-        return query_store.save(_get_project_dir(), person, req.name, req.sql, replace=req.replace)
+        return query_store.save(get_project_dir(), person, req.name, req.sql, replace=req.replace)
     except ValueError as e:
         raise HTTPException(409 if "already" in str(e) else 400, str(e)) from e
 
 
 @router.delete("/api/query/saved")
 def delete_saved_query(request: Request, name: str) -> dict:
-    if not query_store.forget(_get_project_dir(), _person(_require_permission(request, "read")), name):
+    if not query_store.forget(get_project_dir(), _person(require_permission(request, "read")), name):
         raise HTTPException(404, f"There is no query named {name}")
     return {"status": "deleted", "name": name}
 
@@ -316,12 +331,9 @@ def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
 
     # SHOW MASKING POLICIES
     if re.match(r'^\s*SHOW\s+MASKING\s+POLIC', sql_stripped, re.IGNORECASE | re.DOTALL):
-        from havn.engine.masking import ensure_masking_table
-        from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_shared_conn
-        conn_rw = cursor_for(_get_shared_conn())
+        conn_rw = cursor_for(get_shared_conn())
         try:
-            ensure_masking_table(conn_rw)
+            ensure_meta_table(conn_rw)
             policies = list_policies(conn_rw)
             columns = ["id", "schema_name", "table_name", "column_name", "method", "method_config", "condition_column", "condition_value", "exempted_roles", "exempted_users", "created_at", "created_by"]
             rows = []
@@ -337,18 +349,15 @@ def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
     )
     if create_match:
         # Same gate as the /api/masking/policies endpoints (admin only).
-        _require_permission(request, MANAGE_MASKING_PERMISSION)
+        require_permission(request, MANAGE_MASKING_PERMISSION)
         schema, table, column, method, exempt_str = create_match.groups()
         method = method.lower()
         if method not in ('hash', 'redact', 'null', 'partial'):
             raise HTTPException(400, "Invalid masking method. Use: hash, redact, null, partial")
-        from havn.engine.masking import ensure_masking_table, split_exempt
         exempted, people = split_exempt(exempt_str) if exempt_str else (['admin'], [])
-        from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_shared_conn
-        conn_rw = cursor_for(_get_shared_conn())
+        conn_rw = cursor_for(get_shared_conn())
         try:
-            ensure_masking_table(conn_rw)
+            ensure_meta_table(conn_rw)
             try:
                 policy = create_policy(conn_rw, schema_name=schema, table_name=table, column_name=column, method=method,
                                        exempted_roles=exempted, exempted_users=people)
@@ -362,14 +371,11 @@ def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
 
     drop_match = re.match(r'^\s*DROP\s+MASKING\s+POLICY\s+([\w-]+)\s*$', sql_stripped, re.IGNORECASE | re.DOTALL)
     if drop_match:
-        _require_permission(request, MANAGE_MASKING_PERMISSION)
+        require_permission(request, MANAGE_MASKING_PERMISSION)
         policy_id = drop_match.group(1)
-        from havn.engine.masking import ensure_masking_table
-        from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_shared_conn
-        conn_rw = cursor_for(_get_shared_conn())
+        conn_rw = cursor_for(get_shared_conn())
         try:
-            ensure_masking_table(conn_rw)
+            ensure_meta_table(conn_rw)
             before = get_policy(conn_rw, policy_id)
             deleted = delete_policy(conn_rw, policy_id)
             if deleted:
@@ -409,10 +415,7 @@ def _run_query(request: Request, req: QueryRequest, conn, user: dict) -> dict:
     # Log slow queries
     if duration_ms >= _SLOW_QUERY_THRESHOLD_MS:
         try:
-            from havn.engine.database import ensure_meta_table
-            from havn.engine.write_queue import cursor_for
-            from havn.server.deps import _get_shared_conn
-            conn_rw = cursor_for(_get_shared_conn())
+            conn_rw = cursor_for(get_shared_conn())
             try:
                 ensure_meta_table(conn_rw)
                 conn_rw.execute(
@@ -444,7 +447,7 @@ def list_tables(
     a SELECT generated from the click handler is correctly qualified
     (``SELECT * FROM __ducklake_metadata_warehouse.main.ducklake_column``).
     """
-    _require_permission(request, "read")
+    require_permission(request, "read")
     # information_schema views don't list themselves in
     # information_schema.tables (chicken-and-egg with the SQL spec), so we
     # UNION in their rows from duckdb_views() to make them browseable.
@@ -458,7 +461,7 @@ def list_tables(
         WHERE schema_name = 'information_schema'
     """
     if schema:
-        _validate_identifier(schema, "schema")
+        identifier_or_400(schema, "schema")
         rows = conn.execute(
             f"SELECT * FROM ({base_sql}) WHERE schema_label = ? ORDER BY 1, 2",
             [schema],
@@ -471,23 +474,18 @@ def list_tables(
 @router.get("/api/tables/contents")
 def list_table_contents(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """How much is in each of the project's own tables: rows, columns, first and last date, vouchers, and when it was built."""
-    user = _require_permission(request, "read")
-    from functools import partial
+    user = require_permission(request, "read")
 
-    from havn.engine.ingest_sources import script_tables
-    from havn.engine.wizard import answers, warehouse
-    from havn.engine.wizard.contents import table_contents
     from havn.engine.wizard.flows.new_source import connections
-    from havn.server.deps import _counts_withheld, _discover_models_cached
 
-    withheld, out = _counts_withheld(user, conn), []
-    recorded = connections(_get_project_dir())
+    withheld, out = counts_withheld_from(user, conn), []
+    recorded = connections(get_project_dir())
     scripts = {f"landing.{t}".lower(): str(e.get("script") or "") for e in recorded.values() for t in e.get("tables") or []}
     # A script somebody wrote or set up in Data Sources loads its tables just as well.
-    for path, tables in script_tables(_get_project_dir()).items():
+    for path, tables in script_tables(get_project_dir()).items():
         for table in tables:
             scripts.setdefault(table, path)
-    models = {m.full_name.lower(): _file_of(m) for m in _discover_models_cached(_get_project_dir() / "transform")}
+    models = {m.full_name.lower(): _file_of(m) for m in discover_models_cached(get_project_dir() / "transform")}
     found = conn.execute(
         "SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = current_database() "
         "AND table_schema NOT IN ('_havn', 'information_schema', 'pg_catalog') AND table_schema NOT LIKE '\\_\\_%' ESCAPE '\\' "
@@ -508,7 +506,7 @@ def list_table_contents(request: Request, conn: DbConnReadOnly) -> list[dict]:
 
 def _file_of(model) -> str | None:
     try:
-        return model.path.relative_to(_get_project_dir()).as_posix()
+        return model.path.relative_to(get_project_dir()).as_posix()
     except ValueError:
         return f"havn_packages/{model.package}" if getattr(model, "package", None) else None
 
@@ -528,8 +526,6 @@ def _bytes(conn, schema: str, name: str) -> int | None:
 
 def _shown_type(user: dict, kind: str) -> str:
     """A type as somebody may see it. An ENUM lists the values of the column, which may be masked."""
-    from havn.engine.governance.source import type_label
-
     return kind if user.get("role") == "admin" and not user.get("agent") else type_label(kind)
 
 
@@ -538,11 +534,9 @@ def describe_table(
     request: Request, schema: str, table: str, conn: DbConnReadOnly
 ) -> dict:
     """Get column info for a table."""
-    from havn.server.deps import _validate_schema_label
-
-    user = _require_permission(request, "read")
-    catalog, schema_name = _validate_schema_label(schema)
-    _validate_identifier(table, "table")
+    user = require_permission(request, "read")
+    catalog, schema_name = validate_schema_label(schema)
+    identifier_or_400(table, "table")
     if catalog is None:
         cols = conn.execute(
             """
@@ -589,13 +583,11 @@ def describe_table(
 
 def _to_drop(request: Request, conn, schema: str, table: str) -> tuple[dict, dict]:
     """``(user, what goes)`` for an administrator who is about to drop a table."""
-    from havn.engine.drop_table import about
-
-    user = _require_permission(request, "manage_users")
+    user = require_permission(request, "manage_users")
     if user.get("agent"):
         raise HTTPException(403, "An agent cannot drop a table")
     try:
-        return user, about(conn, _get_project_dir(), _get_config(), schema, table)
+        return user, about(conn, get_project_dir(), get_config(), schema, table)
     except LookupError as e:
         raise HTTPException(404, e.args[0])
     except ValueError as e:
@@ -611,10 +603,6 @@ def about_dropping(request: Request, schema: str, table: str, conn: DbConnReadOn
 @router.delete("/api/tables/{schema}/{table}")
 def drop_table(request: Request, schema: str, table: str, conn: DbConn) -> dict:
     """Drop a table or view. Administrators only. Its masking and row policies are kept for a table of the same name."""
-    from havn.engine.audit import log_audit
-    from havn.engine.drop_table import drop
-    from havn.server.routes.pipeline import exclusive_run
-
     user, found = _to_drop(request, conn, schema, table)
     name = f"{found['schema']}.{found['name']}"
     with exclusive_run(f"drop {name}"):
@@ -634,11 +622,9 @@ def sample_table(
     offset: int = 0,
 ) -> dict:
     """Get sample rows from a table with pagination."""
-    from havn.server.deps import _validate_schema_label
-
-    user = _require_permission(request, "read")
-    catalog, schema_name = _validate_schema_label(schema)
-    _validate_identifier(table, "table")
+    user = require_permission(request, "read")
+    catalog, schema_name = validate_schema_label(schema)
+    identifier_or_400(table, "table")
     limit = max(1, min(limit, 100_000))
     offset = max(0, offset)
     try:
@@ -646,10 +632,10 @@ def sample_table(
             f"{quote_identifier(catalog)}.{quote_identifier(schema_name)}.{quote_identifier(table)}" if catalog
             else f"{quote_identifier(schema_name)}.{quote_identifier(table)}"
         )
-        governed = _govern(f"SELECT * FROM {quoted} LIMIT {limit} OFFSET {offset}", user, conn)
+        governed = govern(f"SELECT * FROM {quoted} LIMIT {limit} OFFSET {offset}", user, conn)
         result = conn.execute(governed.sql)
         columns = [desc[0] for desc in result.description]
-        rows = [[_serialize(v) for v in row] for row in result.fetchall()]
+        rows = [[serialize_cell(v) for v in row] for row in result.fetchall()]
         rows = governed.post_mask(columns, rows, conn)
         return {
             "schema": schema,
@@ -672,11 +658,9 @@ def profile_table(
     request: Request, schema: str, table: str, conn: DbConnReadOnly
 ) -> dict:
     """Get column-level statistics for a table."""
-    from havn.server.deps import _validate_schema_label
-
-    user = _require_permission(request, "read")
-    catalog, schema_name = _validate_schema_label(schema)
-    _validate_identifier(table, "table")
+    user = require_permission(request, "read")
+    catalog, schema_name = validate_schema_label(schema)
+    identifier_or_400(table, "table")
     try:
         quoted = (
             f"{quote_identifier(catalog)}.{quote_identifier(schema_name)}.{quote_identifier(table)}" if catalog
@@ -709,7 +693,7 @@ def profile_table(
         # one it cannot (a by-name post-query policy) gets no min/max/avg
         # and masked samples.
         select_list = ", ".join(quote_identifier(c) for c, _t in cols) if cols else "*"
-        governed = _govern(f"SELECT {select_list} FROM {quoted}", user, conn)
+        governed = govern(f"SELECT {select_list} FROM {quoted}", user, conn)
         source = f"({governed.sql}) AS _g"
         residual = {
             p["column_name"].lower() for p in governed.masks
@@ -751,8 +735,8 @@ def profile_table(
                 num = conn.execute(
                     f"SELECT MIN({qcol}), MAX({qcol}), AVG(TRY_CAST({qcol} AS DOUBLE)) FROM {source}"
                 ).fetchone()
-                stats["min"] = _serialize(num[0])
-                stats["max"] = _serialize(num[1])
+                stats["min"] = serialize_cell(num[0])
+                stats["max"] = serialize_cell(num[1])
                 stats["avg"] = round(num[2], 4) if num[2] is not None else None
             else:
                 minmax = conn.execute(
@@ -790,7 +774,7 @@ def profile_table(
 @router.get("/api/autocomplete")
 def get_autocomplete(request: Request, conn: DbConnReadOnly) -> dict:
     """Get table and column names for query autocomplete."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     tables = conn.execute(
         """
         SELECT table_schema, table_name
@@ -846,18 +830,16 @@ class ExportRequest(BaseModel):
 @router.post("/api/query/export-csv")
 def export_csv(request: Request, req: ExportRequest):
     """Stream query results as CSV download. No row limit."""
-    user = _require_permission(request, "read")
-    import csv
-    import io
+    user = require_permission(request, "read")
 
     # Validate the SQL is a safe read-only query
-    _validate_query_sql(req.sql)
+    validate_query_sql(req.sql)
 
     # FastAPI (0.106+) closes yield-dependency cursors before a StreamingResponse body runs, so manage the read cursor manually and release it when the stream ends
-    from havn.server.deps import _get_backend, _get_read_pool, _require_db
+    from havn.server.deps import get_backend, get_read_pool, require_db
 
-    _require_db(_get_backend())
-    pool_ctx = _get_read_pool().connection()
+    require_db(get_backend())
+    pool_ctx = get_read_pool().connection()
     conn = pool_ctx.__enter__()
 
     def _release():
@@ -912,7 +894,7 @@ def export_csv(request: Request, req: ExportRequest):
                 batch = result.fetchmany(5000)
                 if not batch:
                     break
-                serialized = [[_serialize(v) for v in row] for row in batch]
+                serialized = [[serialize_cell(v) for v in row] for row in batch]
                 serialized = apply_post_query_governance(
                     csv_prepared, columns, serialized, csv_identity, conn,
                 )

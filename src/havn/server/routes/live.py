@@ -24,28 +24,37 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from havn.engine.live.graph import LiveGraph
+from havn.engine.live.runner import LiveRunner
+from havn.engine.live.settings import LiveSettings
+from havn.engine.live.sources import advance_source, split_source
+from havn.engine.live.state import set_paused
+from havn.engine.live.status import live_status
+from havn.engine.transform.discovery import discover_all_models
+from havn.engine.write_queue import cursor_for
 from havn.server.deps import (
-    code_that_starts,
     DbConnReadOnlyOptional,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
-    _without_withheld_counts,
+    code_that_starts,
+    get_backend,
+    get_config,
+    get_project_dir,
+    get_read_pool,
+    get_write_queue,
+    require_permission,
+    without_withheld_counts,
 )
 
 logger = logging.getLogger("havn.server")
 
 router = APIRouter()
 
-_runner = None
+live_runner = None
 _runner_lock = threading.Lock()
 
 
 def _settings():
-    from havn.engine.live.settings import LiveSettings
-
     try:
-        return LiveSettings.from_raw(getattr(_get_config(), "live", {}) or {})
+        return LiveSettings.from_raw(getattr(get_config(), "live", {}) or {})
     except ValueError as e:
         logger.warning("live: bad live: settings in project.yml, using defaults: %s", e)
         return LiveSettings()
@@ -55,10 +64,8 @@ def _code_dir():
     return code_that_starts().path
 
 
-def _models():
-    from havn.engine.transform.discovery import discover_all_models
-
-    runner = _runner
+def live_models():
+    runner = live_runner
     if runner is not None and runner.running and runner.models:
         return runner.models
     try:
@@ -70,33 +77,31 @@ def _models():
 
 def start_live_runner(*, only_if_live: bool = True):
     """Start the runner (once). Returns it, or None when there is nothing to run."""
-    global _runner
+    global live_runner
     with _runner_lock:
-        if _runner is not None and _runner.running:
-            return _runner
+        if live_runner is not None and live_runner.running:
+            return live_runner
         settings = _settings()
         if only_if_live and not settings.enabled:
             return None
-        models = _models()
+        models = live_models()
         if only_if_live and not any(m.live for m in models):
             return None
-        from havn.engine.live.runner import LiveRunner
-        from havn.server.deps import _get_write_queue
 
         runner = LiveRunner(
-            _get_project_dir(), _get_write_queue(),
-            settings=settings, alerts=_get_config().alerts, code=_code_dir,
+            get_project_dir(), get_write_queue(),
+            settings=settings, alerts=get_config().alerts, code=_code_dir,
         )
         runner.start()
-        _runner = runner
+        live_runner = runner
         logger.info("Live runner started (%d live models)", len(runner.graph.order))
         return runner
 
 
 def stop_live_runner() -> None:
-    global _runner
+    global live_runner
     with _runner_lock:
-        runner, _runner = _runner, None
+        runner, live_runner = live_runner, None
     if runner is not None:
         try:
             runner.stop()
@@ -106,15 +111,12 @@ def stop_live_runner() -> None:
 
 @router.get("/api/live/status")
 def live_status_endpoint(request: Request, conn: DbConnReadOnlyOptional) -> dict:
-    user = _require_permission(request, "read")
-    from havn.engine.live.status import live_status
+    user = require_permission(request, "read")
 
-    runner = _runner
+    runner = live_runner
     snap = runner.snapshot() if runner is not None else {"running": False}
-    models = _models()
+    models = live_models()
     if conn is None:
-        from havn.engine.live.graph import LiveGraph
-
         graph = LiveGraph.build(models)
         return {
             "runner": {k: v for k, v in snap.items() if k != "models"},
@@ -125,25 +127,23 @@ def live_status_endpoint(request: Request, conn: DbConnReadOnlyOptional) -> dict
             "max_lag_seconds": 0,
         }
     status = live_status(conn, models, runner=snap, settings=runner.settings if runner else _settings())
-    _without_withheld_counts(user, conn, status["models"], name="model", counts=("rows_total",),
+    without_withheld_counts(user, conn, status["models"], name="model", counts=("rows_total",),
                              details=("last_error",))
     for entries in (status["sources"], *(m["inputs"] for m in status["models"])):
-        _without_withheld_counts(user, conn, entries, name="source",
+        without_withheld_counts(user, conn, entries, name="source",
                                  counts=("rows_total", "watermark", "consumed", "behind"), details=())
     return status
 
 
 def _events_shown_to(user: dict, batch: list[dict]) -> list[dict]:
     """The runner's events by the rules of the status page. The events themselves are shared, so a copy is changed."""
-    from havn.server.deps import _get_backend, _get_read_pool
-
-    if not _get_backend().exists() or all(evt["type"] not in ("advance", "refresh") for evt in batch):
+    if not get_backend().exists() or all(evt["type"] not in ("advance", "refresh") for evt in batch):
         return batch
     batch = [{**evt, "data": dict(evt["data"])} for evt in batch]
-    with _get_read_pool().connection() as conn:
-        _without_withheld_counts(user, conn, [e["data"] for e in batch if e["type"] == "advance"], name="source",
+    with get_read_pool().connection() as conn:
+        without_withheld_counts(user, conn, [e["data"] for e in batch if e["type"] == "advance"], name="source",
                                  counts=("rows", "watermark"), details=())
-        _without_withheld_counts(user, conn, [e["data"] for e in batch if e["type"] == "refresh"], name="model",
+        without_withheld_counts(user, conn, [e["data"] for e in batch if e["type"] == "refresh"], name="model",
                                  counts=("events",), details=("error", "reason"))
     return batch
 
@@ -151,14 +151,14 @@ def _events_shown_to(user: dict, batch: list[dict]) -> list[dict]:
 @router.get("/api/live/events")
 def live_events(request: Request, after: int = 0, max_idle: float = 0.0):
     """Server-sent events from the runner. ``max_idle`` > 0 closes after that long quiet."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
 
     def _generate():
         last = after
         idle_since = time.monotonic()
-        yield f"event: hello\ndata: {json.dumps({'running': bool(_runner and _runner.running)})}\n\n"
+        yield f"event: hello\ndata: {json.dumps({'running': bool(live_runner and live_runner.running)})}\n\n"
         while True:
-            runner = _runner
+            runner = live_runner
             if runner is None:
                 time.sleep(min(1.0, max_idle or 1.0))
                 batch = []
@@ -185,22 +185,19 @@ def live_events(request: Request, after: int = 0, max_idle: float = 0.0):
 
 @router.post("/api/live/start")
 def live_start(request: Request) -> dict:
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     runner = start_live_runner(only_if_live=False)
     return {"running": bool(runner and runner.running)}
 
 
 @router.post("/api/live/stop")
 def live_stop(request: Request) -> dict:
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     stop_live_runner()
     return {"running": False}
 
 
 def _submit(func):
-    from havn.engine.write_queue import cursor_for
-    from havn.server.deps import _get_write_queue
-
     def _job(conn):
         cur = cursor_for(conn)
         try:
@@ -208,41 +205,39 @@ def _submit(func):
         finally:
             cur.close()
 
-    return _get_write_queue().submit(_job).result(timeout=60)
+    return get_write_queue().submit(_job).result(timeout=60)
 
 
 def _set_paused(model: str, paused: bool) -> dict:
     model = model.lower()
-    runner = _runner
+    runner = live_runner
     if runner is not None and runner.running:
         try:
             return runner.pause(model) if paused else runner.resume(model)
         except KeyError as e:
             raise HTTPException(404, str(e))
-    from havn.engine.live.graph import LiveGraph
-    from havn.engine.live.state import set_paused
 
-    if model not in LiveGraph.build(_models()).order:
+    if model not in LiveGraph.build(live_models()).order:
         raise HTTPException(404, f"{model} is not a live model")
     return _submit(lambda cur: set_paused(cur, model, paused)).to_dict()
 
 
 @router.post("/api/live/models/{model}/pause")
 def live_pause(request: Request, model: str) -> dict:
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     return _set_paused(model, True)
 
 
 @router.post("/api/live/models/{model}/resume")
 def live_resume(request: Request, model: str) -> dict:
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     return _set_paused(model, False)
 
 
 @router.post("/api/live/models/{model}/refresh")
 def live_refresh(request: Request, model: str) -> dict:
-    _require_permission(request, "execute")
-    runner = _runner
+    require_permission(request, "execute")
+    runner = live_runner
     if runner is None or not runner.running:
         raise HTTPException(409, "the live runner is not running")
     try:
@@ -254,8 +249,7 @@ def live_refresh(request: Request, model: str) -> dict:
 
 @router.post("/api/live/sources/{source}/advance")
 def live_advance(request: Request, source: str) -> dict:
-    _require_permission(request, "execute")
-    from havn.engine.live.sources import advance_source, split_source
+    require_permission(request, "execute")
 
     try:
         split_source(source)

@@ -28,20 +28,14 @@ from typing import Callable
 
 import duckdb
 
+from havn.engine.database import ensure_meta_table
 from havn.engine.transform.models import SQLModel
+from havn.engine.utils import begin_transaction
 
 from . import events
 from .graph import WATERMARK_RE, placeholder_text, resolve_placeholder_source, tracked_sources
 from .sources import SEQ_COLUMN
-from .state import (
-    consumed_watermarks,
-    ensure_live_tables,
-    oldest_origin,
-    record_advance,
-    source_watermarks,
-    utcnow,
-    write_consumed,
-)
+from .state import consumed_watermarks, oldest_origin, record_advance, source_watermarks, utcnow, write_consumed
 
 logger = logging.getLogger("havn.live")
 
@@ -140,11 +134,9 @@ def build_live(
     ``build`` is the ordinary incremental execution, given the placeholder
     values to substitute. Returns whatever it returns.
     """
-    from havn.engine.utils import begin_transaction
-
     owns_tx = begin_transaction(conn)
     try:
-        ensure_live_tables(conn)
+        ensure_meta_table(conn)
         sources = tracked_sources(model, model_map or {})
         exists = _relation_exists(conn, model)
         current = source_watermarks(conn, sources)
@@ -178,7 +170,7 @@ def build_live(
         if owns_tx:
             try:
                 conn.execute("ROLLBACK")
-            except Exception:
+            except duckdb.Error:
                 pass
         raise
     _last_results[model.full_name] = result

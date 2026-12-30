@@ -9,6 +9,8 @@ import duckdb
 
 from havn.clock import stamp
 
+from .presence import presence
+
 logger = logging.getLogger("havn.transform")
 
 
@@ -45,7 +47,7 @@ def check_freshness(
             ORDER BY last_run_at ASC
             """
         ).fetchall()
-    except Exception as e:
+    except duckdb.Error as e:
         logger.warning("Failed to check freshness: %s", e)
         return []
 
@@ -145,7 +147,6 @@ def check_freshness(
     if project_dir is None:
         return results
     from .discovery import discover_all_models
-    from .presence import presence
 
     kinds = presence(conn, project_dir, [r["model"] for r in results])
     results = [{**r, "kind": kinds[r["model"]]} for r in results if r["model"] in kinds]

@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
-import { fmtBytes } from "./HomePanel";
+import { size } from "./units";
 import { clockText } from "./timeAgo";
 import { WENT_BACK_EVENT } from "./useWentBack";
 import WideTable from "./WideTable";
-
-const size = (n) => {
-  const s = fmtBytes(n);
-  return typeof s === "string" ? s : `${s.value} ${s.unit}`;
-};
 
 /** The nightly backup, a button for one now, and the backups there are, each to go back to. */
 export default function BackupsSection({ sec, showConfirm }) {

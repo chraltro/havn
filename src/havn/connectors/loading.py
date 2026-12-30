@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from havn.engine.csv_reader import csv_problem, csv_rows, engine_errors
+from havn.engine.csv_reader import csv_problem, csv_rows
 from havn.engine.secrets import redact
-from havn.engine.utils import quote_text
+from havn.engine.utils import engine_errors, quote_text
 
 _NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
             "UHUGEINT", "DECIMAL", "FLOAT", "DOUBLE")
@@ -67,7 +67,7 @@ def in_schema(name: str, schema: str, quote: str = '"') -> str:
     return f"{quoted(where if dot else schema, quote)}.{quoted(table if dot else name, quote)}"
 
 
-def _positions() -> Any:
+def position_store() -> Any:
     """Where connectors keep how far they came."""
     try:
         from havn.engine import cdc
@@ -119,7 +119,7 @@ def columns_of(db: Any, schema: str, table: str) -> dict[str, str]:
 
 
 @contextmanager
-def _transaction(db: Any) -> Iterator[None]:
+def transaction(db: Any) -> Iterator[None]:
     db.execute("BEGIN TRANSACTION")
     try:
         yield
@@ -138,7 +138,7 @@ def _wide_enough(db: Any, have: str, comes: str) -> str:
             f"SELECT column_type FROM (DESCRIBE SELECT NULL::{have} AS x UNION ALL SELECT NULL::{comes})"
         ).fetchone()
         return both[0]
-    except Exception:
+    except engine_errors():
         return "VARCHAR"
 
 
@@ -186,10 +186,11 @@ def write_rows(
     if the rows are. Returns how many rows came.
     """
     db.execute(f"CREATE SCHEMA IF NOT EXISTS {quoted(schema)}")
-    with _transaction(db):
+    with transaction(db):
         rows = _write(db, query, schema, table, append=append, key=key)
         if synced:
-            _positions().update_watermark(db, synced[0], f"{schema}.{table}", "high_watermark", synced[1], rows_synced=rows)
+            position_store().update_watermark(db, synced[0], f"{schema}.{table}", "high_watermark", synced[1],
+                                              rows_synced=rows)
         if then:
             db.execute(then)
     return rows
@@ -246,7 +247,7 @@ def last_sync(db: Any, connector: str, schema: str, table: str) -> str | None:
 
     That is also so when somebody dropped the table: only the new rows would come back.
     """
-    positions = _positions()
+    positions = position_store()
     return positions.get_watermark(db, connector, f"{schema}.{table}") if columns_of(db, schema, table) else None
 
 
@@ -287,7 +288,7 @@ def _sync_table(
         db.register("havn_fetched", given)
         query = "SELECT * FROM havn_fetched"
     try:
-        with _transaction(db):
+        with transaction(db):
             rows = _write(db, query, schema, table, append=bool(where), cdc_column=cdc_column)
             if cdc_column:
                 if cdc_column.lower() not in {n.lower() for n in columns_of(db, schema, table)}:
@@ -296,7 +297,8 @@ def _sync_table(
                     f"SELECT MAX({quoted(cdc_column)})::VARCHAR FROM {quoted(schema)}.{quoted(table)}"
                 ).fetchone()[0]
                 if top is not None:
-                    _positions().update_watermark(db, connector, f"{schema}.{table}", "high_watermark", top, rows_synced=rows)
+                    position_store().update_watermark(db, connector, f"{schema}.{table}", "high_watermark", top,
+                                                      rows_synced=rows)
     finally:
         if handed_over:
             db.unregister("havn_fetched")

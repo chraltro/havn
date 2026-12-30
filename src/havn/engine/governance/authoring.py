@@ -28,17 +28,23 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Iterable
 
 import duckdb
 import sqlglot
+import yaml
 from sqlglot import exp
 from sqlglot.optimizer.scope import walk_in_scope
 
 from havn.engine.masking import SIMPLE_VIEW
 from havn.engine.no_python import is_no_python
+from havn.engine.sql_analysis import fetch_column_catalog
+from havn.textio import read_project_text
 
-from .origins import _OUTSIDE, _Tracer, _sets, reaches_outside
+from .lineage import load_model_lineage, trace_columns, with_inlined
+from .origins import OUTSIDE, OriginTracer, reaches_outside, sets
+from .relations import is_cte_reference
 from .rewrite import GovernanceError, viewer_policies
 from .trace import Origin, function_name, joins_of, resolve
 from .viewer import Viewer, viewer_from_user
@@ -52,7 +58,7 @@ _SOMETHING = "a column havn cannot follow"
 _ACTS = re.compile(r"\b(?:over|order|select|unnest|error|query|query_table)\b|\(\s*from\b", re.IGNORECASE)
 
 
-class _Deciding(_Tracer):
+class _Deciding(OriginTracer):
     """What decides which rows a query has, and in which order: everything the query page refuses a masked column in."""
 
     #: Whether what decides which rows end up together counts too.
@@ -87,7 +93,7 @@ class _Deciding(_Tracer):
                 if join.args.get("using"):
                     yield Origin(known=False)
             if group := node.args.get("group"):
-                plain = list(group.find_all(exp.Column)) if _sets(group) else list(group.expressions)
+                plain = list(group.find_all(exp.Column)) if sets(group) else list(group.expressions)
                 if group.args.get("all"):
                     plain += [s for s in node.selects if not s.find(exp.AggFunc)]
                 held += [g for g in plain if self.together or not self.keeps(scope, g)]
@@ -146,10 +152,6 @@ class _Project:
     """The SQL models of a project as their files are, and which of their columns a viewer sees masked."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, vp: Any, models: dict[str, Any]) -> None:
-        from havn.engine.sql_analysis import fetch_column_catalog
-
-        from .lineage import load_model_lineage, with_inlined
-
         self.vp, self.models, self.catalog = vp, models, vp.snapshot.catalog
         self.columns = with_inlined(fetch_column_catalog(conn), load_model_lineage(conn))
         self.masked: set[Column] = {
@@ -171,7 +173,7 @@ class _Project:
         from havn.engine.ai.gate import built_in_functions
 
         name = function_name(node)
-        if name in _OUTSIDE:
+        if name in OUTSIDE:
             return False
         if name in self.catalog.macros:
             return self.catalog.macros[name].parsed and not self.catalog.macro_closure(name)
@@ -179,8 +181,6 @@ class _Project:
 
     def read(self, name: str) -> None:
         """Take ``name`` as its file has it: its columns, and which of them are made of a masked one."""
-        from .lineage import trace_columns
-
         model = self.models.get(name)
         if model is None or name in self.seen:
             return
@@ -350,8 +350,6 @@ def _acting(conn: duckdb.DuckDBPyConnection) -> frozenset[str]:
 
 def reads_outside(tree: exp.Expression, catalog: Any, registered: frozenset[str] = frozenset()) -> bool:
     """Whether ``tree`` reads something that is not in this database: a file, an address, a setting."""
-    from .catalog import is_cte_reference
-
     if reaches_outside(tree, catalog.macros):
         return True
     for table in tree.find_all(exp.Table):
@@ -367,8 +365,7 @@ def reads_outside(tree: exp.Expression, catalog: Any, registered: frozenset[str]
 
 def _models(project_dir: Path, changes: dict[Path, str | None]) -> dict[str, Any]:
     """The SQL models of the project with ``changes`` made, a file at a time: one that is broken hides no other."""
-    from havn.engine.transform.discovery import _sql_model
-    from havn.textio import read_project_text
+    from havn.engine.transform.discovery import sql_model
 
     root = (project_dir / "transform").resolve()
     files = {f.resolve() for f in root.rglob("*.sql")} | {f for f in changes if f.suffix == ".sql" and f.is_relative_to(root)}
@@ -377,7 +374,7 @@ def _models(project_dir: Path, changes: dict[Path, str | None]) -> dict[str, Any
         try:
             text = changes[file] if file in changes else read_project_text(file)
             if text is not None:
-                model = _sql_model(file, text, root)
+                model = sql_model(file, text, root)
                 models[model.full_name.lower()] = model
         except Exception as e:  # noqa: BLE001 - it cannot be built either
             logger.debug("%s is not a model: %s", file, e)
@@ -509,8 +506,6 @@ def _check_macros(conn: duckdb.DuckDBPyConnection, project_dir: Path, file: Path
 
 
 def _check_contracts(project: _Project, text: str) -> None:
-    import yaml
-
     try:
         contracts = (yaml.safe_load(text) or {}).get("contracts") or []
         checks = [(str(c.get("model") or "").lower(), [str(a) for a in c.get("assertions") or []]) for c in contracts]
@@ -536,8 +531,6 @@ def _below(models: dict[str, Any], changed: set[str]) -> set[str]:
 
 def check_view(conn: duckdb.DuckDBPyConnection, vp: Any, tree: exp.Expression) -> None:
     """The same rule for a view somebody makes with SQL: it too is read without its filter being looked at again."""
-    from types import SimpleNamespace
-
     if not vp.masks:
         return
     reads = [".".join(k) for k in vp.snapshot.catalog.reference_counts(tree)]

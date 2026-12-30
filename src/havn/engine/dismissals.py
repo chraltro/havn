@@ -14,7 +14,6 @@ import threading
 from pathlib import Path
 from typing import Any
 
-
 KINDS = ("build", "assertion", "contract", "freshness", "anomaly", "answer")
 _lock = threading.Lock()
 

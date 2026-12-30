@@ -45,7 +45,6 @@ def warehouse(path):
     (path / "project.yml").write_text("name: x\ndatabase:\n  path: w.duckdb\n", encoding="utf-8")
     db = duckdb.connect(str(path / "w.duckdb"))
     ensure_meta_table(db)
-    gate.ensure_ai_tables(db)
     db.execute(f"""
         CREATE SCHEMA landing;
         CREATE TABLE landing.people AS

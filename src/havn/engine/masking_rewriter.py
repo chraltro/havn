@@ -9,6 +9,7 @@ as a filter on a masked column.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from typing import Any
 
@@ -16,7 +17,10 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
+from havn.engine.governance.relations import is_cte_reference
+from havn.engine.governance.source import mask_sources
 from havn.engine.masking import STAND_IN, is_exempt, load_policies
+from havn.engine.sql_safety import strip_sql_comments_and_strings
 from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger(__name__)
@@ -638,7 +642,7 @@ class _Scope:
             try:
                 rows = self.conn.execute(sql, params).fetchall()
                 self._catalog[key] = {r[0].lower() for r in rows} if rows else None
-            except Exception:
+            except duckdb.Error:
                 self._catalog[key] = None
         return self._catalog[key]
 
@@ -749,10 +753,6 @@ class _Scope:
 def _mentions_policied_table(sql: str, policied: set[tuple[str, str]]) -> bool:
     """Textual fallback for SQL sqlglot cannot analyse: does any identifier
     outside strings and comments name a policied table?"""
-    import re
-
-    from havn.engine.sql_safety import strip_sql_comments_and_strings
-
     names = {t for (_s, t) in policied}
     cleaned = strip_sql_comments_and_strings(sql)
     for ident in re.findall(r'"([^"]*)"|([A-Za-z_][A-Za-z0-9_$]*)', cleaned):
@@ -833,9 +833,6 @@ def rewrite_query_with_masking(
     _check_masked_column_access(parsed, alias_map, cte_names, lookup)
     if _references_policied_table(parsed, cte_names, policied):
         _check_whole_row_access(parsed, _Scope(parsed, conn, lookup))
-
-    from havn.engine.governance.catalog import is_cte_reference
-    from havn.engine.governance.source import mask_sources
 
     def policy_of(table: exp.Table) -> dict[str, dict]:
         # Without a schema (the search path decides), any table of that name

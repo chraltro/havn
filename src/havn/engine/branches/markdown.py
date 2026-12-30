@@ -6,7 +6,6 @@ from typing import Any
 
 from havn.engine.diff_words import before_and_after, say_changed
 
-
 MARKDOWN_MARKER = "<!-- havn-data-diff -->"
 # GitHub rejects issue comments over 65,536 characters.
 MARKDOWN_LIMIT = 60_000

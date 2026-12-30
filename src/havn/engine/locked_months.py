@@ -24,7 +24,10 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.ai.spec import spec_of
 from havn.engine.utils import quote_identifier
+from havn.engine.wizard.numbers.figures import say, say_period
+from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
 
 logger = logging.getLogger("havn.locked_months")
 
@@ -47,8 +50,6 @@ def until(conn: duckdb.DuckDBPyConnection) -> _dt.date | None:
 
 def described(conn: duckdb.DuckDBPyConnection, today: _dt.date) -> dict[str, Any]:
     """The last locked month, who locked it, and the months that can be chosen, newest first. All of them are over."""
-    from havn.engine.wizard.periods import add_months
-
     row = None
     if until(conn):
         row = conn.execute("SELECT until, locked_by, locked_at FROM _havn.locked_months ORDER BY locked_at DESC LIMIT 1").fetchone()
@@ -73,15 +74,15 @@ def still_open(conn: duckdb.DuckDBPyConnection, period: dict, today: _dt.date) -
 
 def _models(project_dir: Path, metrics: dict) -> dict[str, tuple[str, set[str]]]:
     """``{relation: (time column, grains)}`` of the models the saved answers read their numbers from."""
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     out: dict[str, tuple[str, set[str]]] = {}
     for answer in answers.list_answers(project_dir):
-        spec = answer.get("spec") or {}
-        for name in spec.get("metrics") or []:
+        spec = spec_of(answer)
+        for name in spec.metrics:
             m = metrics.get(name)
             if m is not None and m.time_dimension and "." in m.model:
-                out.setdefault(m.model.lower(), (m.time_dimension, set()))[1].add(str(spec.get("grain") or ""))
+                out.setdefault(m.model.lower(), (m.time_dimension, set()))[1].add(str(spec.grain or ""))
     return out
 
 
@@ -109,8 +110,6 @@ def _exists(conn, relation: str) -> bool:
 
 def _hold(conn, relation: str, column: str, unit: str, end: _dt.date, had: tuple | None) -> None:
     """Keeps the rows of ``relation`` up to ``end``, whole quarters and years only. What is kept already stays as it is."""
-    from havn.engine.wizard.periods import MONTHS_IN, add_months
-
     end = add_months(end, -((end.month - 1) % MONTHS_IN[unit]))
     copy = "locked_" + hashlib.sha256(relation.encode()).hexdigest()[:16]
     day, now = f"CAST({quote_identifier(column)} AS DATE)", _content(conn, relation)
@@ -145,8 +144,6 @@ def _apply(conn, project_dir: Path, metrics: dict, end: _dt.date | None, *, only
 
 def lock(conn: duckdb.DuckDBPyConnection, project_dir: Path, metrics: dict, month: str | None, user: str) -> None:
     """Lock every month up to and including ``month`` (YYYY-MM), or none."""
-    from havn.engine.wizard.periods import add_months
-
     end = add_months(_dt.date.fromisoformat(f"{month}-01"), 1) if month else None
     conn.execute("BEGIN")
     try:
@@ -216,8 +213,8 @@ def later_postings(conn, answer: dict, metrics: dict, user: dict, locale: str,
                    start: _dt.date | None = None, end: _dt.date | None = None) -> str | None:
     """What was posted in the answer's locked months after they were locked, or None. Up to, not including, ``end``."""
     held = _held(conn)
-    spec = answer.get("spec") or {}
-    metric = metrics.get(str((spec.get("metrics") or [""])[0]))
+    spec = spec_of(answer)
+    metric = metrics.get(spec.metric)
     if metric is None or metric.model.lower() not in held or not metric.time_dimension:
         return None
     try:
@@ -230,10 +227,10 @@ def later_postings(conn, answer: dict, metrics: dict, user: dict, locale: str,
 def _said(conn, answer: dict, metrics: dict, user: dict, locale: str, cut: _dt.date, step: str,
           start: _dt.date | None, end: _dt.date | None) -> str | None:
     from havn.engine.ai.spec import QuerySpec, compile_spec
-    from havn.engine.wizard import answers, small_groups
     from havn.engine.wizard.copy import t
-    from havn.engine.wizard.figures import say, say_period
-    from havn.engine.wizard.plan import unit
+    from havn.engine.wizard.numbers import small_groups
+    from havn.engine.wizard.plans.plan import unit
+    from havn.engine.wizard.saved import answers
 
     own = answer["spec"]
     spec = QuerySpec.from_dict({**own, "metrics": own["metrics"][:1], "dimensions": [], "order_by": [], "limit": None,

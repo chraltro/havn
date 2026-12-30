@@ -11,7 +11,8 @@ from havn.engine.governance.viewer import on_page, unmasked
 from havn.engine.governed_query import QueryIdentity, run_governed_query
 from havn.engine.masking import load_policies, update_policy
 from havn.engine.masking_rewriter import MaskedColumnAccessError
-from havn.engine.wizard import answers, hidden
+from havn.engine.wizard.numbers import hidden
+from havn.engine.wizard.saved import answers
 from tests.test_simple_view_masks import serve
 
 ADMIN = {"username": "kari", "role": "admin", "attributes": {}}

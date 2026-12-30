@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from havn.engine.dashboards.forms import GRID_COLUMNS, WIDTH
+from havn.engine.dashboards.forms import GRID_COLUMNS, WIDTH, size_of
+from havn.engine.dashboards.widget import config_of
 
 #: In a dashboard's settings: whether somebody has arranged it. Left out on the ones made before it was written.
 ARRANGED = "arranged"
@@ -55,7 +56,7 @@ def pages_of(d: dict) -> list[dict]:
 
 def page_of(widget: dict, pages: list[dict]) -> str | None:
     """The page ``widget`` stands on: the first when it names none, and None when the one it names is gone."""
-    named = str((widget.get("config") or {}).get("page_id") or "") or pages[0]["id"]
+    named = str(config_of(widget).get("page_id") or "") or pages[0]["id"]
     return named if any(p["id"] == named for p in pages) else None
 
 
@@ -137,8 +138,6 @@ def as_shown(widgets: list[dict], pages: list[dict]) -> dict[str, dict]:
 
 
 def _size(widget: dict) -> str:
-    from havn.engine.dashboards.forms import size_of
-
     size = size_of(widget.get("position"))
     # A text needs more than a third to be read.
     return "wide" if size == "small" and widget.get("widget_type") == "text" else size
@@ -146,7 +145,7 @@ def _size(widget: dict) -> str:
 
 def _height(widget: dict) -> int:
     """How many rows high it is; ``height`` in its config is what somebody chose before the dashboard was arranged."""
-    return HEIGHTS.get((widget.get("config") or {}).get("height") or None, number(widget["position"], "h", 5))
+    return HEIGHTS.get(config_of(widget).get("height") or None, number(widget["position"], "h", 5))
 
 
 def _meet(a: dict, b: dict) -> bool:

@@ -27,18 +27,21 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse, urlunparse, parse_qs
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from urllib.request import Request
 
 import duckdb
 
 from havn.connectors.web import open_url
-from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
+from havn.engine.cdc import get_watermark, update_watermark
+from havn.engine.database import ensure_meta_table, open_warehouse
 from havn.engine.utils import quote_identifier, validate_identifier
 
 logger = logging.getLogger("havn.streaming.api_poll")
@@ -206,9 +209,6 @@ def _upsert_rows(
     Writes rows to a temp JSON file and uses DuckDB's ``read_json_auto`` to
     infer schema and load data.  Returns the number of rows inserted.
     """
-    import os
-    import tempfile
-
     if not rows:
         return 0
 
@@ -279,7 +279,6 @@ class APIPollConsumer:
 
     def _open_conn(self) -> duckdb.DuckDBPyConnection:
         from havn.config import load_project
-        from havn.engine.database import open_warehouse
 
         config = load_project(self.project_dir)
         return open_warehouse(config, self.project_dir)
@@ -310,7 +309,7 @@ class APIPollConsumer:
 
         try:
             conn = self._open_conn()
-            ensure_cdc_table(conn)
+            ensure_meta_table(conn)
 
             # ---- 1. watermark -------------------------------------------
             watermark_field: str | None = self.config.get("watermark_field")

@@ -10,8 +10,9 @@ import sys
 from pathlib import Path
 
 import typer
-from havn.console import HavnConsole
 from rich.markup import escape
+
+from havn.console import HavnConsole
 
 # Force UTF-8 for stdout/stderr so non-ASCII data (Norwegian, German, Asian
 # scripts, emoji) renders correctly on Windows consoles where the default is
@@ -37,7 +38,7 @@ class _HavnTyper(typer.Typer):
     """Typer that reports a mistyped environment or an unreadable project.yml
     as an error message instead of a traceback.
 
-    Most commands go through ``_load_config``, which already does; this
+    Most commands go through ``load_config``, which already does; this
     catches the ones that call ``load_project`` themselves.
     """
 
@@ -105,7 +106,7 @@ def _main(
 _active_env: str | None = None
 
 
-def _resolve_project(project_dir: Path | None = None) -> Path:
+def resolve_project(project_dir: Path | None = None) -> Path:
     project_dir = project_dir or Path.cwd()
     if not (project_dir / "project.yml").exists():
         console.print(f"[red]No project.yml found in {project_dir}[/red]")
@@ -114,16 +115,16 @@ def _resolve_project(project_dir: Path | None = None) -> Path:
     return project_dir
 
 
-def _load_config(project_dir: Path, env: str | None = None):
+def load_config(project_dir: Path, env: str | None = None):
     """Load project config with optional environment override."""
     from havn.cli.through_server import in_server
     from havn.config import ProjectConfigError, UnknownEnvironmentError, load_project
     if in_server() and not env:
         from havn.engine.branches import on_its_own
-        from havn.server.deps import _get_config
+        from havn.server.deps import get_config
 
         # A server with sign-in keeps to one warehouse. A command does what it would without the server.
-        return on_its_own(_get_config())
+        return on_its_own(get_config())
     try:
         # The CLI is strict about a stale .havn-env: the user is right there
         # to fix it, and a silent fallback would build into another warehouse.
@@ -145,7 +146,7 @@ def _load_config(project_dir: Path, env: str | None = None):
         raise typer.Exit(1)
 
 
-def _say_where_it_builds(config) -> None:
+def say_where_it_builds(config) -> None:
     """On a branch: which tables the command writes to."""
     from havn.engine.branches import numbers_from, shared_sentence
 
@@ -159,7 +160,7 @@ def _say_where_it_builds(config) -> None:
         console.print(f"[yellow]{escape(said)}[/yellow]")
 
 
-def _exit_model_not_found(name: str, models) -> None:
+def exit_model_not_found(name: str, models) -> None:
     """Print ``Model 'name' not found`` with the known models, then exit 1."""
     console.print(f"[red]Model '{escape(name)}' not found.[/red]")
     if models:
@@ -167,12 +168,12 @@ def _exit_model_not_found(name: str, models) -> None:
     raise typer.Exit(1)
 
 
-def _selected(targets: list[str], models, config, project_dir: Path, conn=None) -> list:
+def pick_models(targets: list[str], models, config, project_dir: Path, conn=None) -> list:
     """The models ``targets`` picks, with the selectors of ``havn transform``. A name there is no model for ends the command."""
     from havn.engine.selectors import select_models, unknown_names
 
     opened = None
-    if conn is None and any("state:" in t for t in targets) and _warehouse_exists(config, project_dir):
+    if conn is None and any("state:" in t for t in targets) and warehouse_exists(config, project_dir):
         from havn.engine.database import open_warehouse
 
         conn = opened = open_warehouse(config, project_dir)
@@ -183,12 +184,12 @@ def _selected(targets: list[str], models, config, project_dir: Path, conn=None) 
             opened.close()
     # A bracket is more often a slip than a wildcard, so one that matches nothing is said like a name.
     for name in [*unknown_names(chosen), *(t for t, found in chosen.matched.items() if "[" in t and not found)]:
-        _exit_model_not_found(name, models)
+        exit_model_not_found(name, models)
     picked = set(chosen.selected)
     return [m for m in models if m.full_name in picked]
 
 
-def _warehouse_exists(config, project_dir: Path) -> bool:
+def warehouse_exists(config, project_dir: Path) -> bool:
     """Return True if the configured warehouse has been initialized.
 
     Backend-aware replacement for checking `db_path.exists()`.
@@ -199,41 +200,41 @@ def _warehouse_exists(config, project_dir: Path) -> bool:
 
 # Import submodules so they register their commands on `app`.
 # Order doesn't matter for registration, but keep alphabetical for clarity.
+import havn.cli.access  # noqa: E402, F401
 import havn.cli.admin  # noqa: E402, F401
 import havn.cli.ai  # noqa: E402, F401
-import havn.cli.branch  # noqa: E402, F401
 import havn.cli.ask  # noqa: E402, F401
+import havn.cli.branch  # noqa: E402, F401
 import havn.cli.connectors  # noqa: E402, F401
+import havn.cli.deploy  # noqa: E402, F401
 import havn.cli.diff  # noqa: E402, F401
 import havn.cli.env  # noqa: E402, F401
-from havn.cli.flight import app as flight_app  # noqa: E402
-import havn.cli.deploy  # noqa: E402, F401
+import havn.cli.governance  # noqa: E402, F401
 import havn.cli.jobs  # noqa: E402, F401
 import havn.cli.live  # noqa: E402, F401
 import havn.cli.macros  # noqa: E402, F401
+import havn.cli.masking  # noqa: E402, F401
 import havn.cli.mcp  # noqa: E402, F401
-from havn.cli.metrics import metrics_app  # noqa: E402
 import havn.cli.migrate  # noqa: E402, F401
 import havn.cli.models  # noqa: E402, F401
 import havn.cli.packages  # noqa: E402, F401
 import havn.cli.perf  # noqa: E402, F401
 import havn.cli.pipeline  # noqa: E402, F401
-import havn.cli.pr  # noqa: E402, F401
 import havn.cli.project  # noqa: E402, F401
 import havn.cli.quality  # noqa: E402, F401
 import havn.cli.query  # noqa: E402, F401
 import havn.cli.registry  # noqa: E402, F401
 import havn.cli.rename  # noqa: E402, F401
 import havn.cli.reports  # noqa: E402, F401
-import havn.cli.shell  # noqa: E402, F401
-import havn.cli.masking  # noqa: E402, F401
-import havn.cli.governance  # noqa: E402, F401
-import havn.cli.access  # noqa: E402, F401
 import havn.cli.rewind  # noqa: E402, F401
 import havn.cli.sentinel  # noqa: E402, F401
+import havn.cli.serve  # noqa: E402, F401
+import havn.cli.shell  # noqa: E402, F401
 import havn.cli.streaming  # noqa: E402, F401
 import havn.cli.unit_tests  # noqa: E402, F401
 import havn.cli.version  # noqa: E402, F401
+from havn import parts  # noqa: E402
+from havn.cli.metrics import metrics_app  # noqa: E402
 
-app.add_typer(flight_app, name="flight")
 app.add_typer(metrics_app, name="metrics")
+parts.add_commands()

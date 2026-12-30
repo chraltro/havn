@@ -9,55 +9,77 @@ from typing import Callable
 
 import duckdb
 
-from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.database import ensure_meta_table, log_run, open_warehouse
 from havn.engine.holds import held
 from havn.engine.other_dialects import with_hint
-from havn.engine.unbuilt import not_built_yet
 from havn.engine.perf.capture import run_build_statement
 from havn.engine.run_origin import interrupting
 from havn.engine.sign_in_tables import mentions
+from havn.engine.unbuilt import not_built_yet
 from havn.engine.utils import quote_identifier, quote_list, validate_identifier
 
 from .bind import with_file_line
 from .build_helpers import (
-    _begin_transaction,
-    _drop_conflicting,
-    _table_columns,
-    _temp_columns,
+    begin_unless_open,
+    drop_conflicting,
     resolve_query,
+    table_columns,
+    temp_columns,
 )
 from .config_checks import check_config_values
 from .discovery import (
-    _clear_block,
-    _compute_upstream_hash,
-    _invalidate_state,
-    _needs_build,
-    _update_state,
+    clear_block,
+    compute_upstream_hash,
+    invalidate_state,
+    needs_build,
+    update_state,
 )
+from .locks import model_lock
 from .microbatch import (
     BATCH_SIZES as BATCH_SIZES,
+)
+from .microbatch import (
     BatchRange,
-    MicrobatchError as MicrobatchError,
-    _execute_microbatch,
-    compute_batch_windows as compute_batch_windows,
-    parse_event_time as parse_event_time,
-    shift_batch as shift_batch,
+    execute_microbatch,
     substitute_batch_window,
+)
+from .microbatch import (
+    MicrobatchError as MicrobatchError,
+)
+from .microbatch import (
+    compute_batch_windows as compute_batch_windows,
+)
+from .microbatch import (
+    parse_event_time as parse_event_time,
+)
+from .microbatch import (
+    shift_batch as shift_batch,
+)
+from .microbatch import (
     truncate_to_batch as truncate_to_batch,
 )
 from .models import AssertionResult, ModelResult, ProfileResult, SQLModel
-from .quality import _save_assertions, _save_profile, profile_model, run_assertions, tested
+from .python_models import drop_staged, run_python_model, staged_model
+from .quality import profile_model, run_assertions, save_assertions, save_profile, tested
 from .schema_change import (
     SchemaChangeError as SchemaChangeError,
-    _apply_schema_plan,
-    _plan_schema_change,
+)
+from .schema_change import (
+    apply_schema_plan,
+    plan_schema_change,
 )
 from .snapshot_model import (
     SNAPSHOT_META_ROLES as SNAPSHOT_META_ROLES,
+)
+from .snapshot_model import (
     SnapshotError as SnapshotError,
+)
+from .snapshot_model import (
     SnapshotSettings,
-    _execute_snapshot,
+    execute_snapshot,
     snapshot_settings_for,
+)
+from .snapshot_model import (
     snapshot_settings_from_config as snapshot_settings_from_config,
 )
 
@@ -73,7 +95,7 @@ def _substitute(sql: str | None, placeholders: dict[str, str] | None) -> str | N
     return sql
 
 
-def _execute_incremental(
+def execute_incremental(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     actions: list[str] | None = None,
@@ -102,7 +124,7 @@ def _execute_incremental(
     Supports partition_by for partition-based pruning (deletes affected partitions before insert).
     """
     if model.incremental_strategy == "microbatch":
-        return _execute_microbatch(
+        return execute_microbatch(
             conn, model, actions, model_map,
             batch_range=batch_range, force=force, run_id=run_id,
             query_rewriter=query_rewriter,
@@ -116,7 +138,7 @@ def _execute_incremental(
     # information_schema.tables counts views too, so without the type filter the
     # probe reported "exists" and every run failed with
     # "Binder Error: Can only delete from base table".
-    _drop_conflicting(conn, model.schema, model.name, "incremental")
+    drop_conflicting(conn, model.schema, model.name, "incremental")
     exists = conn.execute(
         "SELECT COUNT(*) FROM information_schema.tables "
         "WHERE table_catalog = current_database() "
@@ -202,16 +224,16 @@ def _execute_incremental(
         run_build_statement(
             conn, f"CREATE OR REPLACE TEMP TABLE {staging_name} AS\n{query}", full_refresh=False
         )
-        plan = _plan_schema_change(
+        plan = plan_schema_change(
             model,
-            _table_columns(conn, model.schema, model.name),
-            _temp_columns(conn, staging_name),
+            table_columns(conn, model.schema, model.name),
+            temp_columns(conn, staging_name),
             [],
         )
         cols = quote_list(plan.columns)
-        owns_tx = _begin_transaction(conn)
+        owns_tx = begin_unless_open(conn)
         try:
-            _apply_schema_plan(conn, model, plan)
+            apply_schema_plan(conn, model, plan)
             if actions is not None:
                 actions.extend(plan.describe())
             conn.execute(
@@ -225,7 +247,7 @@ def _execute_incremental(
             if owns_tx:
                 try:
                     conn.execute("ROLLBACK")
-                except Exception as rb_err:
+                except duckdb.Error as rb_err:
                     logger.debug(
                         "Rollback after failed append insert failed: %s", rb_err
                     )
@@ -273,7 +295,7 @@ def _execute_incremental(
             [staging_name],
         ).fetchall()
 
-        plan = _plan_schema_change(model, target_cols, staging_cols, keys)
+        plan = plan_schema_change(model, target_cols, staging_cols, keys)
 
         # The column list the INSERT/UPDATE writes. Under `ignore` this is the
         # intersection of staging and target; otherwise every staging column,
@@ -295,9 +317,9 @@ def _execute_incremental(
         # it, an INSERT that failed to bind (e.g. a column retyped to VARCHAR
         # holding non-numeric values) landed after an already-committed
         # DELETE and the model lost every row it was supposed to keep.
-        owns_tx = _begin_transaction(conn)
+        owns_tx = begin_unless_open(conn)
         try:
-            _apply_schema_plan(conn, model, plan)
+            apply_schema_plan(conn, model, plan)
             if actions is not None:
                 actions.extend(plan.describe())
 
@@ -349,7 +371,7 @@ def _execute_incremental(
             if owns_tx:
                 try:
                     conn.execute("ROLLBACK")
-                except Exception as rb_err:
+                except duckdb.Error as rb_err:
                     logger.debug(
                         "Rollback after failed incremental write failed: %s", rb_err
                     )
@@ -410,10 +432,8 @@ def execute_model(
     if model.materialized == "ephemeral":
         # Nothing to build: consumers carry the query as a CTE. The only work
         # is clearing whatever an earlier materialization left behind.
-        _drop_conflicting(conn, model.schema, model.name, "ephemeral")
+        drop_conflicting(conn, model.schema, model.name, "ephemeral")
         return 0, 0
-
-    from .locks import model_lock
 
     manager = get_resource_manager()
     # One build per model at a time across batch runs, jobs and the live
@@ -440,20 +460,20 @@ def execute_model(
 
             duration_ms, row_count = build_live(
                 conn, model, model_map,
-                lambda placeholders: _execute_incremental(
+                lambda placeholders: execute_incremental(
                     conn, model, actions, model_map,
                     batch_range=batch_range, force=force, run_id=run_id,
                     query_rewriter=query_rewriter, placeholders=placeholders,
                 ),
             )
         elif model.materialized == "incremental":
-            duration_ms, row_count = _execute_incremental(
+            duration_ms, row_count = execute_incremental(
                 conn, model, actions, model_map,
                 batch_range=batch_range, force=force, run_id=run_id,
                 query_rewriter=query_rewriter,
             )
         elif model.materialized == "snapshot":
-            duration_ms, row_count = _execute_snapshot(
+            duration_ms, row_count = execute_snapshot(
                 conn, model, actions, model_map, snapshot_settings,
                 query_rewriter=query_rewriter,
             )
@@ -473,7 +493,7 @@ def execute_model(
                 logger.info(
                     "defer: %s reads the defer target, so it is built as a table", model.full_name
                 )
-            _drop_conflicting(conn, model.schema, model.name, kind)
+            drop_conflicting(conn, model.schema, model.name, kind)
 
             if kind == "view":
                 ddl = f"CREATE OR REPLACE VIEW {model.full_name} AS\n{query}"
@@ -517,8 +537,6 @@ def _execute_python(
     Ephemeral inlining and defer redirects apply inside ``ref()`` rather
     than to the stand-in, whose only input is the staged table.
     """
-    from .python_models import drop_staged, run_python_model, staged_model
-
     start = time.perf_counter()
     conn.execute(f"CREATE SCHEMA IF NOT EXISTS {model.schema}")
     staged = run_python_model(
@@ -528,11 +546,11 @@ def _execute_python(
     try:
         stand_in = staged_model(model, staged)
         if model.materialized == "incremental":
-            _execute_incremental(conn, stand_in, actions)
+            execute_incremental(conn, stand_in, actions)
         elif model.materialized == "snapshot":
-            _execute_snapshot(conn, stand_in, actions, None, snapshot_settings)
+            execute_snapshot(conn, stand_in, actions, None, snapshot_settings)
         else:
-            _drop_conflicting(conn, model.schema, model.name, "table")
+            drop_conflicting(conn, model.schema, model.name, "table")
             conn.execute(f"CREATE OR REPLACE TABLE {model.full_name} AS\n{stand_in.query}")
     finally:
         drop_staged(conn, staged)
@@ -551,14 +569,14 @@ def manager_task_register_cancel(manager, conn: duckdb.DuckDBPyConnection) -> No
     manager.register_cancel(task.task_id, conn.interrupt)
 
 
-def _stopped(e: BaseException, cancel: threading.Event | None) -> bool:
+def raise_if_stopped(e: BaseException, cancel: threading.Event | None) -> bool:
     """Whether a build broke off because somebody stopped it, and not over a fault of its own."""
     if isinstance(e, duckdb.InterruptException) or isinstance(e.__cause__, duckdb.InterruptException):
         return True
     return cancel is not None and cancel.is_set() and "INTERRUPT Error" in str(e)
 
 
-def _checked(
+def checked_result(
     conn: duckdb.DuckDBPyConnection, model: SQLModel, cancel: threading.Event | None,
 ) -> list[AssertionResult]:
     """Run ``model``'s assertions. Stopped meanwhile, the model stays unchecked, so the next run builds it again."""
@@ -567,12 +585,12 @@ def _checked(
     with interrupting(conn, cancel):
         results = run_assertions(conn, model)
     if cancel is not None and cancel.is_set() and any("INTERRUPT Error" in (ar.detail or "") for ar in results):
-        _invalidate_state(conn, model)
+        invalidate_state(conn, model)
         raise duckdb.InterruptException("Stopped before its checks had run")
     return tested(conn, model, results)
 
 
-def _profiled(
+def profiled(
     conn: duckdb.DuckDBPyConnection, model: SQLModel, cancel: threading.Event | None,
 ) -> ProfileResult | None:
     """Profile ``model``, unless the run is stopped meanwhile: the table is good without a profile."""
@@ -583,7 +601,7 @@ def _profiled(
         return None
     if cancel is not None and cancel.is_set():
         return None
-    _save_profile(conn, model, profile)
+    save_profile(conn, model, profile)
     return profile
 
 
@@ -591,7 +609,7 @@ def _profiled(
 STOPPED = "Stopped before it was done. What was there before is kept."
 
 
-def _record_ephemeral(
+def record_ephemeral(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     pipeline_run_id: str | None = None,
@@ -603,12 +621,12 @@ def _record_ephemeral(
     has no table at all, and saying "skipped" would read as the former.
 
     A ``model_state`` row is written on every run, with ``materialized_as``
-    "ephemeral" and a row count of zero. Without it ``_has_changed`` would
+    "ephemeral" and a row count of zero. Without it ``has_changed`` would
     answer True for this model forever, and the row would also be the last
     thing a reader saw from when the model was still a table.
     """
     execute_model(conn, model)
-    _update_state(conn, model, 0, 0)
+    update_state(conn, model, 0, 0)
     try:
         log_run(
             conn, "transform", model.full_name, "inlined", 0, 0,
@@ -619,7 +637,7 @@ def _record_ephemeral(
     return ModelResult(status="inlined")
 
 
-def _log_build(
+def log_build(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
     duration_ms: int,
@@ -666,7 +684,7 @@ def _join_output(schema_changes: list[str], output: str | None) -> str | None:
     return "\n".join(parts) or None
 
 
-def _execute_single_model(
+def execute_single_model(
     db_path: str,
     model: SQLModel,
     force: bool,
@@ -693,7 +711,6 @@ def _execute_single_model(
     Returns (model_full_name, ModelResult).
     """
     if db_config is not None:
-        from havn.engine.database import open_warehouse
         conn = open_warehouse(db_config, project_dir)
     else:
         conn = duckdb.connect(db_path)
@@ -705,14 +722,14 @@ def _execute_single_model(
         # Before change detection: a model built before its typo was refused
         # would otherwise be skipped as unchanged.
         check_config_values(model)
-        model.upstream_hash = _compute_upstream_hash(model, model_map)
+        model.upstream_hash = compute_upstream_hash(model, model_map)
 
         if model.materialized == "ephemeral":
-            return model.full_name, _record_ephemeral(
+            return model.full_name, record_ephemeral(
                 conn, model, pipeline_run_id
             )
 
-        changed = force or upstream_built or _needs_build(conn, model)
+        changed = force or upstream_built or needs_build(conn, model)
 
         kept = held(conn, model.full_name)
         if kept:
@@ -747,15 +764,15 @@ def _execute_single_model(
                 cancel=cancel,
             )
             probe.done(duration_ms, row_count)
-        _update_state(conn, model, duration_ms, row_count)
+        update_state(conn, model, duration_ms, row_count)
 
         # Run assertions (and the synthesised @grain check, if any). A
         # severity=error failure must surface as "assertion_failed" so the
         # orchestrator blocks descendants — same contract as the sequential path.
-        assertion_results = _checked(conn, model, cancel)
+        assertion_results = checked_result(conn, model, cancel)
         if assertion_results:
-            _save_assertions(conn, model, assertion_results)
-        _log_build(
+            save_assertions(conn, model, assertion_results)
+        log_build(
             conn, model, duration_ms, row_count, schema_changes,
             assertion_results, pipeline_run_id, output="".join(py_output),
         )
@@ -765,7 +782,7 @@ def _execute_single_model(
                 if not ar.passed and (ar.severity or "error") == "error"
             ]
             if failed_error:
-                _invalidate_state(conn, model)
+                invalidate_state(conn, model)
                 return model.full_name, ModelResult(
                     status="assertion_failed",
                     duration_ms=duration_ms,
@@ -775,12 +792,12 @@ def _execute_single_model(
                     output="".join(py_output),
                 )
 
-        _clear_block(conn, model)
+        clear_block(conn, model)
 
         # Auto-profile
         profile: ProfileResult | None = None
         if model.materialized in ("table", "incremental", "snapshot"):
-            profile = _profiled(conn, model, cancel)
+            profile = profiled(conn, model, cancel)
 
         return model.full_name, ModelResult(
             status="built",
@@ -794,7 +811,7 @@ def _execute_single_model(
 
     except Exception as e:
         printed = "".join(py_output)
-        if _stopped(e, cancel):
+        if raise_if_stopped(e, cancel):
             log_run(conn, "transform", model.full_name, "cancelled", error=STOPPED,
                     log_output=printed or None, pipeline_run_id=pipeline_run_id)
             return model.full_name, ModelResult(status="cancelled", error=STOPPED, output=printed)

@@ -70,7 +70,7 @@ def test_a_renamed_file_has_its_new_name(project):
 
 
 def test_a_pull_request_builds_the_project_in_the_branch(project):
-    from havn.engine.pr import build_pr, create_pr
+    from havn.together.pr import build_pr, create_pr
 
     conn = duckdb.connect(str(project / "w.duckdb"))
     ensure_meta_table(conn)

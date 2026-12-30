@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from havn.engine.sql_safety import strip_sql_comments_and_strings
+
 _TABLES = (
     'SELECT table_schema AS "schema", table_name AS "name", '
     "CASE table_type WHEN 'VIEW' THEN 'view' ELSE 'table' END AS \"type\" "
@@ -21,6 +23,5 @@ def spell_out_tables(sql: str) -> str:
     """``SHOW TABLES`` as a SELECT of the tables in every schema; any other text as it is."""
     if len(sql) > 10_000 or "show" not in sql.lower():
         return sql
-    from havn.engine.sql_safety import strip_sql_comments_and_strings
 
     return _TABLES if _WORDS.fullmatch(strip_sql_comments_and_strings(sql)) else sql

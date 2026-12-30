@@ -1,3 +1,4 @@
+import { duration } from "../units";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
@@ -6,7 +7,6 @@ import { clickable } from "../a11y";
 import { JobRunDetail } from "./JobRunDetail";
 import { s } from "./styles";
 import { StatusBadge } from "./badges";
-import { formatDuration } from "./format";
 import { timeAgoSeconds } from "../timeAgo";
 import WideTable from "../WideTable";
 
@@ -165,7 +165,7 @@ export function JobResultsTab({ showConfirm }) {
                     </span>
                   )}
                 </td>
-                <td style={s.td}>{formatDuration(run.duration_ms)}</td>
+                <td style={s.td}>{duration(run.duration_ms)}</td>
                 <td style={s.td}>{run.trigger || "-"}</td>
                 <td style={s.td}>
                   <div style={{ fontSize: 11 }}>{timeAgoSeconds(run.started_at)}</div>

@@ -236,3 +236,9 @@ export function useSignInOn(): boolean {
 export function useCan(): AuthState["can"] {
   return useContext(AuthContext)?.can ?? everything;
 }
+
+/** Whether the person here can see pages as somebody else: an administrator, where people sign in. */
+export function useMayViewAs(): boolean {
+  const signIn = useSignInOn();
+  return useMe()?.role === "admin" && signIn;
+}

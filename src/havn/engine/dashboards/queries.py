@@ -21,17 +21,21 @@ from functools import lru_cache
 from typing import Any, Callable
 
 import duckdb
+import sqlglot
+from sqlglot import exp
 
 from havn.clock import stamp
 from havn.engine.dashboards import placed, totals
+from havn.engine.dashboards.widget import config_of
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
 from havn.engine.utils import quote_relation
+from havn.engine.wizard.plans.parts import adds
 
 logger = logging.getLogger("havn.engine.dashboards.queries")
 
-_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
-_PARAM_RE = re.compile(r"\$\{(\w+)\}")
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$")
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+PARAM_RE = re.compile(r"\$\{(\w+)\}")
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$")
 
 # Filter types the dashboard filter bar offers (DashboardFilterBar.jsx).
 FILTER_TYPES = {"dropdown", "multi_select", "date_range", "text", "number_range", "toggle"}
@@ -142,7 +146,7 @@ def declared_filter_types(dashboard_filters: list | None) -> dict[str, str]:
         if not isinstance(f, dict):
             continue
         col = f.get("column")
-        if isinstance(col, str) and _IDENT_RE.match(col):
+        if isinstance(col, str) and IDENT_RE.match(col):
             ftype = f.get("type") if f.get("type") in FILTER_TYPES else "dropdown"
             out[col] = ftype
     return out
@@ -185,7 +189,7 @@ def _number(value: Any, what: str) -> float | int | None:
 def _date(value: Any, what: str) -> str | None:
     if value is None or value == "":
         return None
-    if isinstance(value, str) and _DATE_RE.match(value.strip()):
+    if isinstance(value, str) and ISO_DATE_RE.match(value.strip()):
         return value.strip()
     raise FilterValueError(f"{what} must be a date (YYYY-MM-DD)")
 
@@ -233,7 +237,7 @@ def normalize_filter_value(ftype: str, value: Any, column: str = "filter") -> An
     return _scalar(value, what)
 
 
-def _infer_type(value: Any) -> str:
+def infer_type(value: Any) -> str:
     if isinstance(value, list):
         return "multi_select"
     if isinstance(value, dict):
@@ -246,13 +250,13 @@ def _infer_type(value: Any) -> str:
     return "dropdown"
 
 
-def _quote_column(col: str) -> str:
-    # Callers have already checked _IDENT_RE, so no quote can appear inside.
+def quote_column(col: str) -> str:
+    # Callers have already checked IDENT_RE, so no quote can appear inside.
     return quote_relation(col)
 
 
 def _filter_condition(col: str, ftype: str, value: Any, idx: int, params: dict) -> str | None:
-    qcol = _quote_column(col)
+    qcol = quote_column(col)
     key = f"f{idx}"
     if ftype == "multi_select":
         names = []
@@ -268,7 +272,7 @@ def _filter_condition(col: str, ftype: str, value: Any, idx: int, params: dict) 
             parts.append(f"{qcol} >= ${key}_lo")
         if value.get(hi_key) is not None:
             params[f"{key}_hi"] = value[hi_key]
-            if ftype == "date_range" and _DATE_RE.match(str(value[hi_key])) and len(str(value[hi_key])) == 10:
+            if ftype == "date_range" and ISO_DATE_RE.match(str(value[hi_key])) and len(str(value[hi_key])) == 10:
                 # A date "to" includes the whole day for timestamp columns.
                 parts.append(f"{qcol} < CAST(${key}_hi AS DATE) + INTERVAL 1 DAY")
             else:
@@ -320,16 +324,16 @@ def build_widget_sql(
         unresolved.append(name)
         return "NULL"
 
-    base = _PARAM_RE.sub(_param, base)
+    base = PARAM_RE.sub(_param, base)
     if unresolved:
         logger.debug("Dashboard query had unresolved parameters: %s", unresolved)
 
     conditions: list[str] = []
     outside: list[str] = []
     for idx, (col, raw_value) in enumerate(filters.items()):
-        if not isinstance(col, str) or not _IDENT_RE.match(col):
+        if not isinstance(col, str) or not IDENT_RE.match(col):
             continue
-        ftype = filter_types.get(col) or _infer_type(raw_value)
+        ftype = filter_types.get(col) or infer_type(raw_value)
         value = normalize_filter_value(ftype, raw_value, col)
         if value is None:
             continue
@@ -353,9 +357,6 @@ def _where(base: str, conditions: list[str]) -> str:
     """``base`` with ``conditions`` on its outermost SELECT."""
     predicate = _all(conditions)
     try:
-        import sqlglot
-        from sqlglot import exp
-
         parsed = sqlglot.parse_one(base, read="duckdb")
         if isinstance(parsed, exp.Select):
             return parsed.where(predicate, dialect="duckdb", copy=True).sql(dialect="duckdb")
@@ -397,11 +398,6 @@ def where_filters_fit(
 @lru_cache(maxsize=512)
 def _sums(sql: str) -> tuple[bool, ...]:
     """For each column of ``sql``, whether its rows are parts of one sum, so that a row can be said as a share of it."""
-    import sqlglot
-    from sqlglot import exp
-
-    from havn.engine.wizard.parts import adds
-
     try:
         tree = sqlglot.parse_one(placed.marked(sql), read="duckdb")
     except sqlglot.errors.SqlglotError:
@@ -474,20 +470,17 @@ def run_widget_query(
 def period_column(widget: dict) -> str | None:
     """The column a widget's own SQL names for the dashboard's period (``config.periodColumn``, or the first that
     stands with ``{{period ...}}`` in the query), or None."""
-    column = (widget.get("config") or {}).get("periodColumn")
-    own = column if isinstance(column, str) and _IDENT_RE.match(column) else None
+    column = config_of(widget).get("periodColumn")
+    own = column if isinstance(column, str) and IDENT_RE.match(column) else None
     return next(iter(placed.columns_in(widget.get("sql_query"), own) or []), own)
 
 
 def _step_with_dates(sql: str, column: str) -> tuple[str, str]:
     """``(query, column)``: the step of ``sql`` that places the period, with the steps it can read; else ``sql`` as it is."""
-    import sqlglot
-    from sqlglot import exp
-
     if placed.columns_in(sql) is None:
         return sql, column
     try:
-        tree = sqlglot.parse_one(placed.marked(_PARAM_RE.sub(r"$_\1", sql)), read="duckdb")
+        tree = sqlglot.parse_one(placed.marked(PARAM_RE.sub(r"$_\1", sql)), read="duckdb")
     except Exception:
         return sql, column
     mark = next((n for n in tree.find_all(exp.Anonymous) if n.name.upper() == "HAVN_PERIOD"), None)
@@ -519,9 +512,6 @@ def months_with_rows(
     SELECT: its date column is not known to be in reach. A step that says
     ``{{period}}`` itself is read in place of the whole.
     """
-    import sqlglot
-    from sqlglot import exp
-
     sql, column = _step_with_dates(sql, column)
     base, params = build_widget_sql(sql, None, parameters)
     try:
@@ -534,7 +524,7 @@ def months_with_rows(
     for part in ("group", "having", "order", "limit", "offset", "qualify", "distinct"):
         parsed.set(part, None)
     parsed.set("expressions", [])
-    quoted = _quote_column(column)
+    quoted = quote_column(column)
     months = (parsed.select(f"DATE_TRUNC('month', {quoted}) AS month", dialect="duckdb")
               .where(f"{quoted} IS NOT NULL", dialect="duckdb").distinct().sql(dialect="duckdb"))
     got = run_governed_query(conn, months, identity, params=params or None, timeout_s=DEFAULT_WIDGET_TIMEOUT_S,
@@ -565,7 +555,7 @@ def widget_table_refs(sql: str) -> list[str]:
     try:
         from havn.engine.sql_analysis import extract_table_refs
 
-        return [r.lower() for r in extract_table_refs(_PARAM_RE.sub("NULL", placed.marked(sql)))]
+        return [r.lower() for r in extract_table_refs(PARAM_RE.sub("NULL", placed.marked(sql)))]
     except Exception:
         return []
 
@@ -596,7 +586,7 @@ def dashboard_freshness(conn: duckdb.DuckDBPyConnection, widgets: list[dict], re
             sorted(refs),
         ).fetchall():
             built[name] = last_run
-    except Exception:
+    except duckdb.Error:
         logger.debug("model_state lookup failed", exc_info=True)
     models = [
         {"name": name, "last_built_at": _iso(built[name])}

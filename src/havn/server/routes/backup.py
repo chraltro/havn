@@ -8,9 +8,28 @@ from pathlib import Path
 
 import duckdb
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from havn.server.deps import _get_db_path, _get_project_dir, _require_permission
+from havn.clock import stamp
+from havn.engine.backup import BackupError, cleanup_backups, list_backups, verify_backup
+from havn.engine.database import log_run
+from havn.engine.put_back import put_back
+from havn.engine.run_gate import GateBusy, gate_for
+from havn.engine.run_origin import started
+from havn.server import backups
+from havn.server.deps import (
+    WarehouseBusy,
+    cursor_for,
+    get_backend,
+    get_config,
+    get_db_path,
+    get_project_dir,
+    get_read_pool,
+    get_shared_conn,
+    log_audit_shared,
+    require_permission,
+    warehouse_closed,
+)
 
 logger = logging.getLogger("havn.server")
 
@@ -65,14 +84,11 @@ def create_backup_endpoint(request: Request, req: BackupRequest) -> dict:
     Runs on a cursor of the server's own connection, so it includes
     everything committed up to the moment it is taken.
     """
-    _require_permission(request, "write")
+    require_permission(request, "write")
 
-    from havn.engine.backup import BackupError
-    from havn.server import nightly_backup
-
-    if not nightly_backup.supported():
+    if not backups.supported():
         raise HTTPException(400, "Backups are only supported on the 'duckdb' backend")
-    db_path = _get_db_path()
+    db_path = get_db_path()
     if req.db_path is not None and Path(req.db_path).resolve() != db_path.resolve():
         raise HTTPException(
             409, f"The running server has another warehouse open: {db_path}",
@@ -81,71 +97,26 @@ def create_backup_endpoint(request: Request, req: BackupRequest) -> dict:
         raise HTTPException(400, f"Database not found: {db_path}")
 
     try:
-        return _public_entry(nightly_backup.take(note=req.note, verify=req.verify))
+        return _public_entry(backups.take(note=req.note, verify=req.verify))
     except BackupError as e:
         raise HTTPException(400, str(e))
-
-
-class NightlySettings(BaseModel):
-    nightly: bool
-    at: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    keep: int = Field(ge=1, le=365)
-
-
-@router.get("/api/backup/nightly")
-def nightly_status(request: Request) -> dict:
-    """The nightly backup: on or off, when, how many are kept, and why the last one was skipped."""
-    _require_permission(request, "read")
-    from havn.server import nightly_backup
-
-    return nightly_backup.status()
-
-
-@router.put("/api/backup/nightly")
-def set_nightly(request: Request, body: NightlySettings) -> dict:
-    """Change the nightly backup, in ``backup:`` in project.yml. Administrators."""
-    user = _require_permission(request, "manage_users")
-    if user.get("agent"):
-        raise HTTPException(403, "An administrator changes this")
-    from havn import yamlio
-    from havn.server import nightly_backup
-    from havn.server.deps import _clear_config_cache, log_audit_shared
-
-    try:
-        with yamlio.edit_yaml(_get_project_dir() / "project.yml") as raw:
-            section = yamlio.ensure_map(raw, "backup")
-            for name, value in body.model_dump().items():
-                yamlio.set_value(section, name, value)
-    except yamlio.YamlLoadError as e:
-        raise HTTPException(400, f"project.yml cannot be read, so nothing was changed: {e}")
-    _clear_config_cache()
-    log_audit_shared(
-        user=user["username"], action="config_change", resource="backup",
-        detail=f"nightly at {body.at}, {body.keep} kept" if body.nightly else "nightly off",
-        ip_address=request.client.host if request.client else None,
-    )
-    return nightly_backup.status()
 
 
 @router.get("/api/backups")
 def list_backups_endpoint(request: Request) -> list[dict]:
     """List all tracked backups."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
 
-    from havn.engine.backup import list_backups
-
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     return [_public_entry(e) for e in list_backups(project_dir)]
 
 
 @router.post("/api/backup/verify")
 def verify_backup_endpoint(request: Request, path: str) -> dict:
     """Verify a backup file's integrity."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
 
-    from havn.engine.backup import BackupError, verify_backup
-
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     safe_path = _validate_backup_path(path, project_dir)
     try:
         return verify_backup(safe_path, project_dir=project_dir)
@@ -163,24 +134,19 @@ def restore_backup_endpoint(request: Request, req: RestoreRequest) -> dict:
     while something runs. Everybody is told: on every page, in the list of
     runs, in the audit log and on the project's alert channels.
     """
-    user = _require_permission(request, "manage_users")
+    user = require_permission(request, "manage_users")
     if user.get("agent"):
         raise HTTPException(403, "An administrator does this")
-    from havn.engine.backup import BackupError
-    from havn.engine.put_back import put_back
-    from havn.engine.run_gate import GateBusy, gate_for
-    from havn.server import nightly_backup
-    from havn.server.deps import WarehouseBusy, warehouse_closed
 
-    if not nightly_backup.supported():
+    if not backups.supported():
         raise HTTPException(400, "Backups are only supported on the 'duckdb' backend")
-    project_dir, db_path = _get_project_dir(), _get_db_path()
+    project_dir, db_path = get_project_dir(), get_db_path()
     safe_path = _validate_backup_path(req.backup_path, project_dir)
     if safe_path == db_path.resolve():
         raise HTTPException(400, "That is the warehouse itself, not a backup of it")
     if not safe_path.exists():
         raise HTTPException(404, f"There is no backup at {req.backup_path}")
-    problem = nightly_backup.room_problem(project_dir, db_path) if db_path.exists() else None
+    problem = backups.room_problem(project_dir, db_path) if db_path.exists() else None
     if problem:
         raise HTTPException(400, f"{problem} The warehouse as it is now is kept first.")
     ticket = gate_for(project_dir).try_exclusive("going back to a backup")
@@ -205,19 +171,16 @@ def restore_backup_endpoint(request: Request, req: RestoreRequest) -> dict:
 def _tell(username: str, backup: Path, took: int, ip: str | None) -> dict:
     """Say everywhere that the tables went back in time."""
     from havn.engine.alerts import Alert, delivery, send_alert
-    from havn.engine.database import log_run
-    from havn.engine.run_origin import started
-    from havn.server.deps import _get_config, _get_shared_conn, cursor_for, log_audit_shared
 
     taken = _when(backup)
     log_audit_shared(user=username, action="backup_restore", resource=backup.name,
                      detail=f"taken {taken}" if taken else None, ip_address=ip)
     message = f"{username} went back to the backup {backup.name}" + (f", taken {taken}" if taken else "") + ". Every table is as it was then."
-    cur = cursor_for(_get_shared_conn())
+    cur = cursor_for(get_shared_conn())
     try:
         with started(by=username, name="Back to a backup"):
             log_run(cur, RESTORE, backup.name, "success", took, None, None, message)
-        sent = send_alert(Alert(RESTORE, backup.name, message), delivery(_get_config().alerts), cur)
+        sent = send_alert(Alert(RESTORE, backup.name, message), delivery(get_config().alerts), cur)
     finally:
         cur.close()
     return {"taken": taken, "alerted": [r["channel"] for r in sent if r["status"] == "sent"]}
@@ -229,25 +192,20 @@ def _when(backup: Path) -> str | None:
 
 
 def _taken(backup: Path) -> str | None:
-    from havn.engine.backup import list_backups
-
-    return next((e["timestamp"] for e in list_backups(_get_project_dir()) if Path(e["path"]).name == backup.name), None)
+    return next((e["timestamp"] for e in list_backups(get_project_dir()) if Path(e["path"]).name == backup.name), None)
 
 
 @router.get("/api/backup/restored")
 def last_restore(request: Request) -> dict:
     """The last time somebody went back to a backup, within three days: ``{at, by, backup, taken}``, or all None."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     return went_back(agent=bool(user.get("agent"))) or {"at": None, "by": None, "backup": None, "taken": None}
 
 
 def went_back(*, agent: bool = False) -> dict | None:
-    from havn.clock import stamp
-    from havn.server.deps import _get_backend, _get_read_pool
-
-    if not _get_backend().exists():
+    if not get_backend().exists():
         return None
-    with _get_read_pool().connection() as cur:
+    with get_read_pool().connection() as cur:
         try:
             row = cur.execute(
                 "SELECT l.started_at, r.started_by, l.target FROM _havn.run_log l LEFT JOIN _havn.runs r ON r.id = l.pipeline_run_id "
@@ -264,12 +222,10 @@ def went_back(*, agent: bool = False) -> dict | None:
 @router.post("/api/backup/cleanup")
 def cleanup_backups_endpoint(request: Request, keep: int = 10) -> dict:
     """Remove old backups, keeping the N most recent."""
-    _require_permission(request, "write")
+    require_permission(request, "write")
     if keep < 1:
         raise HTTPException(400, "keep must be at least 1")
 
-    from havn.engine.backup import cleanup_backups
-
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     removed = cleanup_backups(project_dir, keep=keep)
     return {"removed": len(removed), "entries": [_public_entry(e) for e in removed]}

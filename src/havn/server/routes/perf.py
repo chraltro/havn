@@ -2,23 +2,38 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine.explain import enrich_plan_dict
+from havn.engine.perf import (
+    compute_advice,
+    critical_path,
+    diff_plans,
+    get_build,
+    list_regressions,
+    model_history,
+    recent_runs,
+    run_builds,
+    set_advice_state,
+    slowest_models,
+    trend,
+)
 from havn.server.deps import (
-    PageLimit,
+    DETAILS_KEPT_BACK,
     DbConn,
     DbConnReadOnlyOptional,
-    DETAILS_KEPT_BACK,
-    _counts_withheld,
-    _details_withheld,
-    _discover_models_cached,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
-    _without_withheld_counts,
+    PageLimit,
+    counts_withheld_from,
+    details_withheld_from,
+    discover_models_cached,
+    get_config,
+    get_project_dir,
+    require_permission,
+    without_withheld_counts,
 )
 
 logger = logging.getLogger("havn.server")
@@ -37,8 +52,8 @@ class AdviceStateRequest(BaseModel):
 def _perf_shown_to(user: dict, conn, *, slowest: list | None = None, regressions: list | None = None,
                    advice: list | None = None) -> None:
     """Leave out what says how large a table is, or quotes the values of a query plan, where a policy applies."""
-    _without_withheld_counts(user, conn, slowest or [], name="model_path", counts=("last_rows",), details=())
-    noted = _details_withheld(user, conn)
+    without_withheld_counts(user, conn, slowest or [], name="model_path", counts=("last_rows",), details=())
+    noted = details_withheld_from(user, conn)
     for found in regressions or []:
         if noted(found["model_path"]):
             found.update(message=DETAILS_KEPT_BACK, plan_diff=None)
@@ -47,7 +62,7 @@ def _perf_shown_to(user: dict, conn, *, slowest: list | None = None, regressions
 
 
 def _trend_shown_to(user: dict, conn, points: dict) -> dict:
-    withheld = _counts_withheld(user, conn)
+    withheld = counts_withheld_from(user, conn)
     for model, builds in points.items():
         if withheld(model):
             for build in builds:
@@ -57,7 +72,7 @@ def _trend_shown_to(user: dict, conn, points: dict) -> dict:
 
 def _perf_config():
     try:
-        return _get_config().performance
+        return get_config().performance
     except Exception:
         from havn.config import PerformanceConfig
 
@@ -66,7 +81,7 @@ def _perf_config():
 
 def _models():
     try:
-        return list(_discover_models_cached(_get_project_dir() / "transform"))
+        return list(discover_models_cached(get_project_dir() / "transform"))
     except Exception as e:
         logger.debug("Model discovery for perf failed: %s", e)
         return []
@@ -77,7 +92,7 @@ def _all_models():
     try:
         from havn.engine.transform.discovery import discover_all_models
 
-        return discover_all_models(_get_project_dir())
+        return discover_all_models(get_project_dir())
     except Exception as e:
         logger.debug("Model discovery for perf failed: %s", e)
         return _models()
@@ -85,7 +100,7 @@ def _all_models():
 
 def _exposures():
     try:
-        return list(_get_config().exposures)
+        return list(get_config().exposures)
     except Exception:
         return []
 
@@ -105,9 +120,6 @@ def _settings_summary(cfg) -> dict:
 def _enriched(plan: dict | None) -> dict | None:
     if not plan:
         return None
-    import copy
-
-    from havn.engine.explain import enrich_plan_dict
 
     return enrich_plan_dict(copy.deepcopy(plan))
 
@@ -115,7 +127,7 @@ def _enriched(plan: dict | None) -> dict | None:
 @router.get("/api/perf/summary")
 def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit = 7) -> dict:
     """Everything the Performance page opens with."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     cfg = _perf_config()
     empty = {
         "slowest": [], "regressions": [], "advice": [], "runs": [], "trend": {},
@@ -123,7 +135,6 @@ def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit
     }
     if conn is None:
         return empty
-    from havn.engine.perf import compute_advice, list_regressions, recent_runs, slowest_models, trend
 
     days = max(1, min(int(days), 365))
     slowest = slowest_models(conn, days=days, limit=15)
@@ -131,7 +142,7 @@ def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit
     advice = []
     try:
         advice = [a.to_dict() for a in compute_advice(
-            conn, _get_project_dir(), cfg.advice, models=_all_models(), exposures=_exposures(),
+            conn, get_project_dir(), cfg.advice, models=_all_models(), exposures=_exposures(),
         )]
     except Exception as e:
         logger.debug("Advice failed: %s", e)
@@ -152,10 +163,9 @@ def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit
 
 @router.get("/api/perf/slowest")
 def perf_slowest(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit = 7, limit: PageLimit = 20) -> list[dict]:
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     if conn is None:
         return []
-    from havn.engine.perf import slowest_models
 
     slowest = slowest_models(conn, days=max(1, min(days, 365)), limit=max(1, min(limit, 500)))
     _perf_shown_to(user, conn, slowest=slowest)
@@ -164,10 +174,9 @@ def perf_slowest(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit
 
 @router.get("/api/perf/trend")
 def perf_trend(request: Request, conn: DbConnReadOnlyOptional, models: str = "", days: PageLimit = 30) -> dict:
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     if conn is None:
         return {}
-    from havn.engine.perf import trend
 
     names = [m.strip() for m in models.split(",") if m.strip()][:20]
     return _trend_shown_to(user, conn, trend(conn, names, days=max(1, min(days, 365))))
@@ -177,10 +186,9 @@ def perf_trend(request: Request, conn: DbConnReadOnlyOptional, models: str = "",
 def perf_regressions(
     request: Request, conn: DbConnReadOnlyOptional, days: PageLimit = 7, model: str | None = None,
 ) -> list[dict]:
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     if conn is None:
         return []
-    from havn.engine.perf import list_regressions
 
     regressions = list_regressions(conn, days=max(1, min(days, 365)), model=model)
     _perf_shown_to(user, conn, regressions=regressions)
@@ -195,13 +203,12 @@ def perf_advice(
     include_dismissed: bool = False,
 ) -> list[dict]:
     """Advice items, most severe first. Dismissed / snoozed ones only on request."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     if conn is None:
         return []
-    from havn.engine.perf import compute_advice
 
     items = compute_advice(
-        conn, _get_project_dir(), _perf_config().advice,
+        conn, get_project_dir(), _perf_config().advice,
         model=model, include_dismissed=include_dismissed,
         models=_all_models(), exposures=_exposures(),
     )
@@ -213,8 +220,7 @@ def perf_advice(
 @router.post("/api/perf/advice/state")
 def perf_advice_state(request: Request, req: AdviceStateRequest, conn: DbConn) -> dict:
     """Dismiss, snooze (``days``) or reopen one advice item."""
-    user = _require_permission(request, "write")
-    from havn.engine.perf import set_advice_state
+    user = require_permission(request, "write")
 
     try:
         return set_advice_state(
@@ -228,27 +234,24 @@ def perf_advice_state(request: Request, req: AdviceStateRequest, conn: DbConn) -
 @router.get("/api/perf/models/{model}")
 def perf_model(request: Request, model: str, conn: DbConnReadOnlyOptional, limit: PageLimit = 60) -> dict:
     """One model: build history, its latest captured plan, regressions and advice."""
-    _require_permission(request, "write")  # plans and build errors carry literal values
+    require_permission(request, "write")  # plans and build errors carry literal values
     model = model.lower()
     out: dict = {"model": model, "history": [], "plan": None, "plan_build": None,
                  "regressions": [], "advice": []}
     if conn is None:
         return out
-    from havn.engine.perf import compute_advice, list_regressions, model_history
 
     history = model_history(conn, model, limit=max(1, min(limit, 500)), status=None)
     out["history"] = history
     with_plan = next((h for h in history if h.get("plan_captured") and h.get("status") == "success"), None)
     if with_plan is not None:
-        from havn.engine.perf import get_build
-
         full = get_build(conn, with_plan["id"]) or {}
         out["plan"] = _enriched(full.get("plan"))
         out["plan_build"] = {k: v for k, v in full.items() if k != "plan"}
     out["regressions"] = list_regressions(conn, days=365, model=model, limit=20)
     try:
         out["advice"] = [a.to_dict() for a in compute_advice(
-            conn, _get_project_dir(), _perf_config().advice, model=model, include_dismissed=True,
+            conn, get_project_dir(), _perf_config().advice, model=model, include_dismissed=True,
             models=_all_models(), exposures=_exposures(),
         )]
     except Exception as e:
@@ -259,10 +262,9 @@ def perf_model(request: Request, model: str, conn: DbConnReadOnlyOptional, limit
 @router.get("/api/perf/builds/{build_id}")
 def perf_build(request: Request, build_id: str, conn: DbConnReadOnlyOptional) -> dict:
     """One recorded build with its plan (enriched with per-operator time shares)."""
-    _require_permission(request, "write")  # plans and build errors carry literal values
+    require_permission(request, "write")  # plans and build errors carry literal values
     if conn is None:
         raise HTTPException(404, "No warehouse")
-    from havn.engine.perf import get_build
 
     build = get_build(conn, build_id)
     if build is None:
@@ -274,10 +276,9 @@ def perf_build(request: Request, build_id: str, conn: DbConnReadOnlyOptional) ->
 @router.get("/api/perf/diff")
 def perf_diff(request: Request, fast: str, slow: str, conn: DbConnReadOnlyOptional) -> dict:
     """Plan diff between two recorded builds of the same model."""
-    _require_permission(request, "write")  # plans and build errors carry literal values
+    require_permission(request, "write")  # plans and build errors carry literal values
     if conn is None:
         raise HTTPException(404, "No warehouse")
-    from havn.engine.perf import diff_plans, get_build
 
     a, b = get_build(conn, fast), get_build(conn, slow)
     if a is None or b is None:
@@ -293,10 +294,9 @@ def perf_diff(request: Request, fast: str, slow: str, conn: DbConnReadOnlyOption
 
 @router.get("/api/perf/runs")
 def perf_runs(request: Request, conn: DbConnReadOnlyOptional, limit: PageLimit = 20) -> list[dict]:
-    _require_permission(request, "write")  # plans and build errors carry literal values
+    require_permission(request, "write")  # plans and build errors carry literal values
     if conn is None:
         return []
-    from havn.engine.perf import recent_runs
 
     return recent_runs(conn, limit=max(1, min(limit, 200)))
 
@@ -304,10 +304,9 @@ def perf_runs(request: Request, conn: DbConnReadOnlyOptional, limit: PageLimit =
 @router.get("/api/perf/runs/{run_id}/critical-path")
 def perf_critical_path(request: Request, run_id: str, conn: DbConnReadOnlyOptional) -> dict:
     """Which chain of models set this run's length, and the floor more workers cannot beat."""
-    _require_permission(request, "read")
+    require_permission(request, "read")
     if conn is None:
         raise HTTPException(404, "No warehouse")
-    from havn.engine.perf import critical_path, run_builds
 
     builds = run_builds(conn, run_id)
     if not builds:

@@ -2,31 +2,58 @@
 
 from __future__ import annotations
 
-from havn.clock import stamp
-from havn.engine.utils import quote_identifier
-from havn.textio import read_project_text
-
 import logging
 
+import duckdb
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from havn.clock import stamp
+from havn.engine.contracts import discover_contracts, evaluate_contract
+from havn.engine.diff import diff_models
+from havn.engine.docs import generate_docs, generate_structured_docs
+from havn.engine.explain import enrich_plan_dict, explain_analyze_query, explain_query, plan_to_dict
+from havn.engine.governance.report import governance_warnings
+from havn.engine.people import has_permission
+from havn.engine.seeds import discover_seeds
+from havn.engine.selectors import select_models
+from havn.engine.selectors import select_models as _select_models
+from havn.engine.snapshots import rewind_run
+from havn.engine.sql_analysis import fetch_column_catalog
+from havn.engine.transform import (
+    BatchRange,
+    discover_all_models,
+    extract_column_lineage,
+    failing_rows_sql,
+    impact_analysis,
+    parse_event_time,
+    run_assertions,
+    validate_models,
+)
+from havn.engine.transform.columns import load_model_columns
+from havn.engine.transform.python_models import PythonModelError, build_python_model, preview_python_model
+from havn.engine.used_by import used_by
+from havn.engine.utils import quote_identifier
 from havn.server.deps import (
+    DETAILS_KEPT_BACK,
     DbConn,
     DbConnReadOnly,
     DbConnReadOnlyOptional,
-    DETAILS_KEPT_BACK,
-    _checks_without_details,
-    _counts_withheld,
-    _details_withheld,
-    _discover_models_cached,
-    _get_config,
-    _get_project_dir,
-    _require_permission,
-    _serialize,
+    checks_without_details,
+    counts_withheld_from,
+    details_withheld_from,
+    discover_models_cached,
     ensure_meta_table,
+    get_config,
+    get_project_dir,
+    relation_is_governed,
+    require_permission,
     run_transform,
+    serialize_cell,
 )
+from havn.server.routes.files import check_authoring
+from havn.server.routes.pipeline import exclusive_run
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.server")
 
@@ -122,13 +149,11 @@ def list_models(
     ),
 ) -> list[dict]:
     """List SQL transformation models, optionally filtered by a graph selector."""
-    _require_permission(request, "read")
-    project_dir = _get_project_dir()
+    require_permission(request, "read")
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
-    models = _discover_models_cached(transform_dir)
+    models = discover_models_cached(transform_dir)
     if select:
-        from havn.engine.selectors import select_models as _select_models
-
         # No connection is passed: ``state:`` needs write-ish access to the
         # warehouse and this is a read-only listing endpoint.
         chosen = set(
@@ -166,12 +191,11 @@ def run_transform_endpoint(
     ``gold.fct_*``, ``tag:daily``, ``state:modified`` and so on). Body is
     optional: POSTing with no body runs all models without --force.
     """
-    _require_permission(request, "execute")
+    require_permission(request, "execute")
     logger.info(
         "Transform requested: targets=%s exclude=%s force=%s",
         req.targets, req.exclude, req.force,
     )
-    from havn.engine.transform import BatchRange, parse_event_time
 
     batch_range = None
     if req.event_time_start or req.event_time_end:
@@ -192,7 +216,7 @@ def run_transform_endpoint(
 
     try:
         defer_spec = resolve_defer(
-            _get_config(), _get_project_dir(),
+            get_config(), get_project_dir(),
             enabled=req.defer, snapshot=req.defer_snapshot,
         )
     except DeferError as e:
@@ -211,20 +235,17 @@ def run_transform_endpoint(
             else "No models matched the given selectors.",
         )
 
-    from havn.engine.snapshots import rewind_run
-    from havn.server.routes.pipeline import exclusive_run
-
     try:
-        with exclusive_run("transform"), rewind_run(_get_project_dir(), _get_config().rewind, "ui") as rewind:
+        with exclusive_run("transform"), rewind_run(get_project_dir(), get_config().rewind, "ui") as rewind:
             results = run_transform(
                 conn,
-                _get_project_dir() / "transform",
+                get_project_dir() / "transform",
                 targets=req.targets,
                 exclude=req.exclude,
                 force=req.force,
                 batch_range=batch_range,
                 defer=defer_spec,
-                project_dir=_get_project_dir(),
+                project_dir=get_project_dir(),
                 rewind_config=rewind.config,
                 run_id=rewind.run_id,
             )
@@ -255,11 +276,10 @@ def _selection_warnings(conn, req: TransformRequest) -> dict | None:
         return None
     if req.targets and list(req.targets) == ["all"]:
         return None
-    from havn.engine.selectors import select_models
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     try:
-        models = _discover_models_cached(project_dir / "transform")
+        models = discover_models_cached(project_dir / "transform")
         selection = select_models(
             req.targets or ["all"],
             models,
@@ -288,23 +308,21 @@ def run_diff_endpoint(request: Request, req: DiffRequest, conn: DbConn) -> list[
     row policies apply to on that model, and the counts are of every row, so
     they are withheld where a row policy applies.
     """
-    user = _require_permission(request, "read")
-    from havn.engine.diff import diff_models
-    from havn.server.deps import _governed_relation
+    user = require_permission(request, "read")
 
-    config = _get_config()
+    config = get_config()
     try:
         ensure_meta_table(conn)
         results = diff_models(
             conn,
-            _get_project_dir() / "transform",
+            get_project_dir() / "transform",
             targets=req.targets,
             target_schema=req.target_schema,
             project_config=config,
             full=req.full,
             mode=req.mode,
         )
-        uncounted = _counts_withheld(user, conn)
+        uncounted = counts_withheld_from(user, conn)
         return [
             {
                 "model": r.model,
@@ -338,14 +356,14 @@ def run_diff_endpoint(request: Request, req: DiffRequest, conn: DbConn) -> list[
                 "old_inputs": r.old_inputs,
             }
             for r in results
-            for withheld in [_samples_withheld(user, conn, r.model, _governed_relation)]
+            for withheld in [samples_withheld_from(user, conn, r.model, relation_is_governed)]
         ]
     except Exception as e:
         logger.exception("Diff failed")
         raise HTTPException(400, f"Diff failed: {e}")
 
 
-def _samples_withheld(user: dict, conn, model: str, governed_relation) -> bool:
+def samples_withheld_from(user: dict, conn, model: str, governed_relation) -> bool:
     schema, _, name = (model or "").partition(".")
     if not name:
         return user.get("role") != "admin"
@@ -363,11 +381,10 @@ def get_lineage(
     request: Request, model_name: str, conn: DbConnReadOnlyOptional = None
 ) -> dict:
     """Get column-level lineage for a model (AST-based via sqlglot)."""
-    _require_permission(request, "read")
-    from havn.engine.transform import extract_column_lineage
+    require_permission(request, "read")
 
-    transform_dir = _get_project_dir() / "transform"
-    models = _discover_models_cached(transform_dir)
+    transform_dir = get_project_dir() / "transform"
+    models = discover_models_cached(transform_dir)
     model_map = {m.full_name: m for m in models}
 
     target = model_map.get(model_name.lower())
@@ -391,12 +408,10 @@ def get_all_lineage(
     request: Request, conn: DbConnReadOnlyOptional = None
 ) -> list[dict]:
     """Get column-level lineage for all models."""
-    _require_permission(request, "read")
-    from havn.engine.sql_analysis import fetch_column_catalog
-    from havn.engine.transform import extract_column_lineage
+    require_permission(request, "read")
 
-    transform_dir = _get_project_dir() / "transform"
-    models = _discover_models_cached(transform_dir)
+    transform_dir = get_project_dir() / "transform"
+    models = discover_models_cached(transform_dir)
 
     # Read the column catalog once for the whole project rather than once per
     # model (and, before that, once per dependency of every model).
@@ -426,10 +441,9 @@ def get_impact(
     column: str | None = None,
 ) -> dict:
     """Analyze downstream impact of changing a model or column."""
-    user = _require_permission(request, "read")
-    from havn.engine.transform import discover_all_models, impact_analysis
+    user = require_permission(request, "read")
 
-    models = discover_all_models(_get_project_dir())
+    models = discover_all_models(get_project_dir())
     model_map = {m.full_name: m for m in models}
 
     if model_name not in model_map:
@@ -443,11 +457,8 @@ def get_impact(
 
 
 def _uses(user: dict, conn, tables: list[str], models: list | None = None) -> dict:
-    from havn.engine.auth import has_permission
-    from havn.engine.used_by import used_by
-
     # Reports are listed only for those who may change them.
-    return used_by(_get_project_dir(), _get_config(), conn, tables, models=models,
+    return used_by(get_project_dir(), get_config(), conn, tables, models=models,
                    reports=has_permission(user.get("role", ""), "write"))
 
 
@@ -458,7 +469,7 @@ def get_used_by(
     table: list[str] = Query(..., max_length=500, description="A model or table, `schema.name`. Can be given several times"),
 ) -> dict:
     """The dashboards, reports, answers, metrics and exports that change when a table does."""
-    return _uses(_require_permission(request, "read"), conn, table)
+    return _uses(require_permission(request, "read"), conn, table)
 
 
 # --- Explain ---
@@ -476,16 +487,9 @@ def get_explain(
     With ``?analyze=true`` the query actually executes and per-node
     timings are surfaced (so this is treated as ``execute`` permission).
     """
-    _require_permission(request, "execute" if analyze else "read")
-    from havn.engine.explain import (
-        enrich_plan_dict,
-        explain_analyze_query,
-        explain_query,
-        plan_to_dict,
-    )
-    from havn.engine.transform import discover_all_models
+    require_permission(request, "execute" if analyze else "read")
 
-    models = discover_all_models(_get_project_dir())
+    models = discover_all_models(get_project_dir())
 
     target = next((m for m in models if m.full_name == model_name.lower()), None) or next(
         (m for m in models if m.name == model_name), None
@@ -518,16 +522,15 @@ def get_explain(
 @router.get("/api/docs/markdown")
 def get_docs_markdown(request: Request, conn: DbConnReadOnly) -> dict:
     """Generate markdown documentation."""
-    user = _require_permission(request, "read")
-    from havn.engine.docs import generate_docs
+    user = require_permission(request, "read")
 
-    config = _get_config()
+    config = get_config()
     md = generate_docs(
         conn,
-        _get_project_dir() / "transform",
+        get_project_dir() / "transform",
         sources=config.sources,
         exposures=config.exposures,
-        count_withheld=_counts_withheld(user, conn),
+        count_withheld=counts_withheld_from(user, conn),
     )
     return {"markdown": md}
 
@@ -535,10 +538,9 @@ def get_docs_markdown(request: Request, conn: DbConnReadOnly) -> dict:
 @router.get("/api/docs/structured")
 def get_docs_structured(request: Request, conn: DbConnReadOnly) -> dict:
     """Generate structured documentation for two-pane UI."""
-    user = _require_permission(request, "read")
-    from havn.engine.docs import generate_structured_docs
+    user = require_permission(request, "read")
 
-    return generate_structured_docs(conn, _get_project_dir() / "transform", _counts_withheld(user, conn))
+    return generate_structured_docs(conn, get_project_dir() / "transform", counts_withheld_from(user, conn))
 
 
 # --- Model notebook view ---
@@ -549,11 +551,10 @@ def get_model_notebook_view(
     request: Request, model_name: str, conn: DbConnReadOnlyOptional = None
 ) -> dict:
     """Get a notebook-style view for a SQL model."""
-    user = _require_permission(request, "read")
-    from havn.engine.transform import extract_column_lineage
+    user = require_permission(request, "read")
 
-    transform_dir = _get_project_dir() / "transform"
-    models = _discover_models_cached(transform_dir)
+    transform_dir = get_project_dir() / "transform"
+    models = discover_models_cached(transform_dir)
     model_map = {m.full_name: m for m in models}
 
     target = model_map.get(model_name.lower())
@@ -565,18 +566,18 @@ def get_model_notebook_view(
             raise HTTPException(404, f"Model '{model_name}' not found")
 
     sql_source = read_project_text(target.path)
-    rel_path = target.path.relative_to(_get_project_dir()).as_posix()
+    rel_path = target.path.relative_to(get_project_dir()).as_posix()
 
     sample_data = None
     if conn:
         try:
-            from havn.server.deps import _govern
+            from havn.server.deps import govern
 
             quoted = f"{quote_identifier(target.schema)}.{quote_identifier(target.name)}"
-            governed = _govern(f"SELECT * FROM {quoted} LIMIT 50", user, conn)
+            governed = govern(f"SELECT * FROM {quoted} LIMIT 50", user, conn)
             result = conn.execute(governed.sql)
             columns = [desc[0] for desc in result.description]
-            rows = [[_serialize(v) for v in row] for row in result.fetchall()]
+            rows = [[serialize_cell(v) for v in row] for row in result.fetchall()]
             sample_data = {
                 "columns": columns,
                 "rows": governed.post_mask(columns, rows, conn),
@@ -623,12 +624,10 @@ def get_model_workbench(
     ``path`` is the project-relative file path the editor has open. It is only
     compared against discovered models, never read from disk directly.
     """
-    user = _require_permission(request, "read")
-    from havn.engine.transform import failing_rows_sql
-    from havn.engine.transform.columns import load_model_columns
+    user = require_permission(request, "read")
 
-    project_dir = _get_project_dir()
-    models = _discover_models_cached(project_dir / "transform")
+    project_dir = get_project_dir()
+    models = discover_models_cached(project_dir / "transform")
 
     def rel(m) -> str | None:
         try:
@@ -697,8 +696,8 @@ def get_model_workbench(
 
     if conn is not None:
         ensure_meta_table(conn)
-        counts_withheld = _counts_withheld(user, conn)(target.full_name)
-        details_withheld = _details_withheld(user, conn)(target.full_name)
+        counts_withheld = counts_withheld_from(user, conn)(target.full_name)
+        details_withheld = details_withheld_from(user, conn)(target.full_name)
         row = conn.execute(
             "SELECT content_hash, last_run_at, row_count, run_duration_ms "
             "FROM _havn.model_state WHERE model_path = ?",
@@ -761,7 +760,7 @@ def get_model_workbench(
                         [target.schema, target.name],
                     ).fetchall()
                 ]
-            except Exception:
+            except duckdb.Error:
                 columns = []
 
     # Documented columns the warehouse has not seen yet still get a row, so
@@ -836,15 +835,10 @@ def preview_python_model_endpoint(
     a read-pool cursor, which is a cursor of the server's write connection:
     the preview itself writes nothing, but the function's own code could.
     """
-    _require_permission(request, "write")
-    _require_permission(request, "execute")
-    from havn.engine.transform.python_models import (
-        PythonModelError,
-        build_python_model,
-        preview_python_model,
-    )
+    require_permission(request, "write")
+    require_permission(request, "execute")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
     full_path = (project_dir / req.path.replace("\\", "/")).resolve()
     if full_path.suffix != ".py" or not full_path.is_relative_to(transform_dir.resolve()):
@@ -863,7 +857,7 @@ def preview_python_model_endpoint(
         raise HTTPException(
             400, "No model function in this file: decorate one with @model or name it model"
         )
-    models = _discover_models_cached(transform_dir)
+    models = discover_models_cached(transform_dir)
     model_map = {m.full_name: m for m in models}
     try:
         data = preview_python_model(conn, model, model_map=model_map, limit=req.limit)
@@ -872,7 +866,7 @@ def preview_python_model_endpoint(
     return {
         "model": model.full_name,
         "columns": data["columns"],
-        "rows": [[_serialize(v) for v in row] for row in data["rows"]],
+        "rows": [[serialize_cell(v) for v in row] for row in data["rows"]],
         "truncated": data["truncated"],
         "output": data["output"],
     }
@@ -884,10 +878,9 @@ def preview_python_model_endpoint(
 @router.post("/api/models/create")
 def create_model_endpoint(request: Request, req: CreateModelRequest) -> dict:
     """Create a new SQL model file."""
-    user = _require_permission(request, "write")
-    from havn.server.routes.files import check_authoring
+    user = require_permission(request, "write")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
     schema_dir = transform_dir / req.schema_name
 
@@ -954,13 +947,11 @@ def run_validate(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> d
 
     Returns validation errors and warnings as JSON. Does not execute any SQL.
     """
-    _require_permission(request, "read")
-    from havn.engine.seeds import discover_seeds
-    from havn.engine.transform import discover_all_models, validate_models
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     models = discover_all_models(project_dir)
-    config = _get_config()
+    config = get_config()
 
     known_tables: set[str] = set()
     seeds = discover_seeds(project_dir / "seeds")
@@ -987,8 +978,6 @@ def run_validate(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> d
         landing_schemas=landing_schemas,
     )
     if conn_opt is not None:
-        from havn.engine.governance.report import governance_warnings
-
         errors = list(errors) + governance_warnings(conn_opt, project_dir, config, models)
 
     error_count = sum(1 for e in errors if e.severity == "error")
@@ -1009,13 +998,11 @@ def run_validate(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> d
 @router.post("/api/check")
 def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict:
     """Validate SQL models, run inline assertions, and run YAML contracts."""
-    _require_permission(request, "read")
-    from havn.engine.seeds import discover_seeds
-    from havn.engine.transform import discover_all_models, run_assertions, validate_models
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     models = discover_all_models(project_dir)
-    config = _get_config()
+    config = get_config()
 
     known_tables: set[str] = set()
     seeds = discover_seeds(project_dir / "seeds")
@@ -1032,16 +1019,13 @@ def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict
             source_columns[full] = {c.name for c in t.columns}
 
     conn = conn_opt
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     errors = validate_models(
         conn, models, known_tables=known_tables, source_columns=source_columns,
         deny_rules=config.policies.deny,
     )
     if conn is not None:
-        from havn.engine.governance.report import governance_warnings
-
         errors = list(errors) + governance_warnings(conn, project_dir, config, models)
-    from havn.server.deps import _governed_relation
 
     # Run inline assertions (-- assert: comments) against live data
     assertion_results: list[dict] = []
@@ -1050,7 +1034,7 @@ def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict
             if model.assertions:
                 try:
                     results = run_assertions(conn, model)
-                    withheld = _samples_withheld(user, conn, model.full_name, _governed_relation)
+                    withheld = samples_withheld_from(user, conn, model.full_name, relation_is_governed)
                     for ar in results:
                         assertion_results.append({
                             "model": model.full_name,
@@ -1067,15 +1051,13 @@ def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict
                         "expression": "(all)",
                         "passed": False,
                         "detail": DETAILS_KEPT_BACK
-                        if _samples_withheld(user, conn, model.full_name, _governed_relation) else str(e),
+                        if samples_withheld_from(user, conn, model.full_name, relation_is_governed) else str(e),
                     })
 
     # Run YAML contracts from contracts/ directory
     contract_results: list[dict] = []
     contracts_dir = project_dir / "contracts"
     if conn and contracts_dir.exists():
-        from havn.engine.contracts import discover_contracts, evaluate_contract
-
         contracts = discover_contracts(contracts_dir)
         for contract in contracts:
             try:
@@ -1099,7 +1081,7 @@ def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict
                     "error": str(e),
                     "assertions": [],
                 })
-        contract_results = _checks_without_details(_details_withheld(user, conn), contract_results)
+        contract_results = checks_without_details(details_withheld_from(user, conn), contract_results)
 
     validation_passed = not any(e.severity == "error" for e in errors)
     assertions_passed = all(ar["passed"] for ar in assertion_results)

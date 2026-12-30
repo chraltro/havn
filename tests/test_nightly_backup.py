@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 from havn.config import load_project
 from havn.engine.backup import create_backup, list_backups, verify_backup
-from havn.server import nightly_backup
+from havn.server import backups
+from havn.together import nightly_backup, sign_in
 
 DAY = dt.timedelta(days=1)
 
@@ -36,11 +37,11 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
     monkeypatch.setattr(server_app, "ACTIVE_ENV", None)
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
     yield tmp_path
     nightly_backup._running = None
     deps.reset_shared_conn()
-    deps._clear_config_cache()
+    deps.clear_config_cache()
 
 
 @pytest.fixture
@@ -106,7 +107,7 @@ def test_its_own_clock_can_be_compared_with_the_backups_there_are(project, setti
 def test_too_little_room_removes_nothing_and_says_so(project, night, monkeypatch):
     clock, worker = night
     clock.now += dt.timedelta(minutes=11)
-    monkeypatch.setattr(nightly_backup.shutil, "disk_usage", lambda _: type("U", (), {"free": 100 * 1024**2})())
+    monkeypatch.setattr(backups.shutil, "disk_usage", lambda _: type("U", (), {"free": 100 * 1024**2})())
     assert not worker.tick()
     assert list_backups(project) == []
     import havn.server.app as server_app
@@ -144,10 +145,9 @@ def test_it_can_be_turned_off_and_taken_by_hand(project, night):
 
 def test_only_an_administrator_changes_it(project, monkeypatch):
     import havn.server.app as server_app
-    from havn.server import deps
 
     monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
-    deps.invalidate_token_cache()
+    sign_in.invalidate_token_cache()
     anon = TestClient(server_app.app)
     boss = {"Authorization": "Bearer " + anon.post(
         "/api/auth/setup", json={"username": "admin", "password": "adminpass1"}).json()["token"]}

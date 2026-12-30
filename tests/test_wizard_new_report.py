@@ -8,7 +8,9 @@ import json
 import pytest
 
 from havn.engine.ai.providers import LLMProvider, ProviderError
-from havn.engine.wizard import meeting_text, prompts, text_check
+from havn.engine.wizard import prompts
+from havn.engine.wizard.meetings import meeting_text
+from havn.engine.wizard.texts import text_check
 from tests.test_wizard_new_dashboard import asked
 from tests.test_wizard_new_question import built_plan, connect_sample, follows, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
@@ -60,7 +62,7 @@ def ready(question: str) -> dict:
 def december(monkeypatch):
     import datetime as dt
 
-    from havn.engine.wizard import meeting
+    from havn.engine.wizard.meetings import meeting
 
     monkeypatch.setattr(meeting, "workspace_today", lambda config: dt.date(2026, 12, 25))
 

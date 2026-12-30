@@ -4,9 +4,9 @@ import { useEffect, useRef } from "react";
 const SLACK = 12;
 
 /**
- * Says `data-away` on the element while somebody reads downwards, so that the
- * top line and the bar can slide out of the way. They are back on the way up,
- * at the end of the page, and when the keyboard is in them.
+ * Says `data-away` on the element while somebody reads downwards, so that the bar at
+ * the bottom can slide out of the way on a phone on its side. It is back on the way up,
+ * at the end of the page, and when the keyboard is in it. The top line never moves.
  */
 export function useAway<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -21,7 +21,7 @@ export function useAway<T extends HTMLElement>() {
       const now = window.scrollY;
       if (!el || Math.abs(now - last) < SLACK) return;
       const end = document.documentElement.scrollHeight - window.innerHeight - now < 80;
-      const held = el.querySelector(":scope > :is(.sv-top, .sv-bar) :focus-visible, :scope > .sv-top [aria-expanded=true]");
+      const held = el.querySelector(":scope > .sv-bar :focus-visible");
       if (now > last && now > 80 && !end && !held) el.setAttribute("data-away", "");
       else el.removeAttribute("data-away");
       last = now;

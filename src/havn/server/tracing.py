@@ -15,6 +15,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from havn.engine.telemetry.otel import end_span, start_span
+
 logger = logging.getLogger("havn.server")
 
 
@@ -22,9 +24,9 @@ def request_tracer() -> Any:
     try:
         from havn.engine.instrumentation import project_settings
         from havn.engine.telemetry.otel import get_tracer
-        from havn.server.deps import _get_project_dir
+        from havn.server.deps import get_project_dir
 
-        cfg = project_settings(_get_project_dir()).telemetry.opentelemetry
+        cfg = project_settings(get_project_dir()).telemetry.opentelemetry
         if not cfg.enabled or not cfg.trace_api:
             return None
         return get_tracer(cfg)
@@ -40,8 +42,6 @@ def _route_template(request: Any) -> str:
 
 
 async def traced_request(tracer: Any, request: Any, call_next: Any) -> Any:
-    from havn.engine.telemetry.otel import end_span, start_span
-
     span = start_span(
         tracer,
         f"{request.method} {request.url.path}",

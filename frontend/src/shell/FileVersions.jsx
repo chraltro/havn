@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import FocusTrap from "../FocusTrap";
-import { formatAbsolute } from "../orchestration/format";
+import { dateAndTime } from "../units";
 import Waiting from "../Waiting";
 import { dcStyles } from "./styles";
 
@@ -56,7 +56,7 @@ export default function FileVersions({ path, mine, language, canWrite, onPutBack
                   <button key={v.id} type="button" role="option" aria-selected={picked?.id === v.id} disabled={!open} onClick={open}
                           title={v.withheld ? "It held a password or a token, so the text was not kept" : saidOf(v)}
                           style={{ ...st.version, ...(picked?.id === v.id ? st.picked : null), cursor: open ? "pointer" : "default" }}>
-                    <span style={{ color: open ? "var(--havn-text)" : "var(--havn-text-dim)" }}>{formatAbsolute(v.at)}{v.current ? ", now" : ""}</span>
+                    <span style={{ color: open ? "var(--havn-text)" : "var(--havn-text-dim)" }}>{dateAndTime(v.at)}{v.current ? ", now" : ""}</span>
                     <span style={st.what}>{v.by ? `${v.by}. ` : ""}{v.withheld ? "Held a password, not kept" : saidOf(v)}</span>
                   </button>
                 );
@@ -65,14 +65,14 @@ export default function FileVersions({ path, mine, language, canWrite, onPutBack
             <div style={{ flex: "1 1 480px", minWidth: 0 }}>
               {picked && text !== null && (text === mine
                 ? <div style={dcStyles.body}>The same text as in the editor.</div>
-                : <Suspense fallback={null}><FileCompare key={picked.id} disk={text} mine={mine} language={language} names={[formatAbsolute(picked.at), "In the editor now"]} /></Suspense>)}
+                : <Suspense fallback={null}><FileCompare key={picked.id} disk={text} mine={mine} language={language} names={[dateAndTime(picked.at), "In the editor now"]} /></Suspense>)}
             </div>
           </div>
         )}
         <div style={{ ...dcStyles.footer, marginTop: 14 }}>
           <button onClick={onClose} style={dcStyles.btnCancel}>Close</button>
           {canWrite && others.length > 0 && (
-            <button disabled={text === null || text === mine} onClick={() => { onPutBack(text, formatAbsolute(picked.at)); onClose(); }} style={dcStyles.btnSecondary}>Put this back</button>
+            <button disabled={text === null || text === mine} onClick={() => { onPutBack(text, dateAndTime(picked.at)); onClose(); }} style={dcStyles.btnSecondary}>Put this back</button>
           )}
         </div>
       </div>

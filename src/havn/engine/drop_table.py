@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from havn.engine.ingest_sources import script_tables
 from havn.engine.utils import validate_identifier
 
 #: havn's own, and what the database keeps about itself.
@@ -13,7 +14,6 @@ _NOT_THESE = frozenset({"_havn", "information_schema", "pg_catalog"})
 
 def about(conn: Any, project_dir: Path, config: Any, schema: str, table: str) -> dict:
     """What goes if ``schema.table`` is dropped. Raises ``LookupError`` when it is not there, ``ValueError`` when it may not go."""
-    from havn.engine.ingest_sources import script_tables
     from havn.engine.transform.discovery import discover_all_models
 
     validate_identifier(schema, "schema")
@@ -42,5 +42,5 @@ def about(conn: Any, project_dir: Path, config: Any, schema: str, table: str) ->
 
 
 def drop(conn: Any, found: dict) -> None:
-    """Drop what :func:`about` found."""
+    """Drop what :func:`.row_details` found."""
     conn.execute(f'DROP {"VIEW" if found["is_view"] else "TABLE"} "{found["schema"]}"."{found["name"]}"')

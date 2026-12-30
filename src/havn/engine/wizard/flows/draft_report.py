@@ -7,17 +7,16 @@ report when it has ended; nobody is shown its steps.
 
 from __future__ import annotations
 
+from havn.engine import meeting_store as store
+from havn.engine.semantic import load_metrics
 from havn.engine.wizard import jobs
 from havn.engine.wizard.flows import Ctx, Flow, State, register_flow
+from havn.engine.wizard.meetings import meeting_text
 from havn.engine.wizard.steps import action, make_step
 
 
 def draft(ctx: Ctx, report_id: str, boxes: list[str] | None = None, check=lambda: None) -> bool:
     """Write the drafts of one report. True when there is a new one."""
-    from havn.engine import meeting_store as store
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import meeting_text
-
     with ctx.rt.read_cursor() as cur:
         report = store.get_report(cur, report_id)
     if report is None or report["state"] != store.DRAFT:

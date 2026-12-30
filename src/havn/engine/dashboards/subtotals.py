@@ -11,6 +11,8 @@ from typing import Any
 
 from havn.engine import differences
 from havn.engine.differences import number
+from havn.engine.report_charts import SHARE
+from havn.engine.report_render import is_code
 
 #: In a widget's settings: the column to have a sum for each value of.
 BY = "subtotalBy"
@@ -82,12 +84,9 @@ def settled(columns: list[str], labels: list[str | None], rows: list[list], numb
 def ways(columns: list[str], numbers: list[Any], asked: dict) -> list[str]:
     """How each column of a table is added up: as somebody has asked for, and not at all for shares and codes. ``numbers``
     has None for a column that holds none."""
-    from havn.engine.report_charts import SHARE
-    from havn.engine.report_render import _is_code
-
     out = []
     for name, known in zip(columns, numbers):
         own = (asked.get(name) or {}).get("how")
         plain = [n for n in known or [] if n is not None]
-        out.append(own if own else "sum" if plain and not SHARE.search(name) and not _is_code(name, plain) else "none")
+        out.append(own if own else "sum" if plain and not SHARE.search(name) and not is_code(name, plain) else "none")
     return out

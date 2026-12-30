@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import yaml
 
-from havn.engine.wizard import answer_file, answers
+from havn.engine.wizard.saved import answer_file, answers
 
 BOOKS = "FROM bronze.acc_ledger_posting p WHERE p.account_number BETWEEN 3000 AND 4999 AND date_trunc('month', p.posting_date) = $period"
 ANSWER = {

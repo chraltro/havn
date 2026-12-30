@@ -7,11 +7,11 @@ import io
 
 import duckdb
 import pytest
+from test_ask import SECRET_VALUE, FakeProvider, _query, _unanswerable, client, fake, project  # noqa: F401
 from typer.testing import CliRunner
 
 from havn.engine.ai.config import AIConfigError, parse_ai_config
 from havn.engine.ai.providers import ProviderError
-from test_ask import SECRET_VALUE, FakeProvider, _query, _unanswerable, client, fake, project  # noqa: F401
 
 REVENUE = {"metrics": ["revenue"]}
 
@@ -107,11 +107,11 @@ def test_an_answer_does_not_depend_on_being_recorded(project, fake, monkeypatch)
 
 def test_ask_does_not_use_up_the_wizards_cap(client, fake, project):
     from havn.engine.wizard import warehouse
-    from havn.server.deps import _get_shared_conn
+    from havn.server.deps import get_shared_conn
 
     fake["provider"] = Billed(_query(REVENUE))
     client.post("/api/ask", json={"question": "revenue"})
-    cur = _get_shared_conn().cursor()
+    cur = get_shared_conn().cursor()
     assert warehouse.month_tokens(cur) == 0
     assert warehouse.usage_by(cur) == []
 

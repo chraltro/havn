@@ -11,7 +11,8 @@ import yaml
 
 from havn.engine.dashboards.windows import Range
 from havn.engine.semantic import MetricDef
-from havn.engine.wizard import definitions, written_for
+from havn.engine.wizard.plans import definitions
+from havn.engine.wizard.saved import written_for
 
 ADMIN = {"username": "a", "role": "admin"}
 OCTOBER = Range(date(2026, 10, 1), date(2026, 11, 1))
@@ -55,13 +56,13 @@ def db(tmp_path, monkeypatch):
         conn.execute(f"CREATE TABLE {name} AS {sql}")
     found = SimpleNamespace(queries=QUERIES, source_of={"bronze.shop_order_line": "shop", "bronze.acc_ledger_posting": "acc"},
                             names={"shop": {"nb": "Nettbutikken"}, "acc": {"nb": "Tripletex"}})
-    monkeypatch.setattr("havn.engine.wizard.parts.sources_now", lambda *a, **k: found)
+    monkeypatch.setattr("havn.engine.wizard.plans.parts.sources_now", lambda *a, **k: found)
     yield conn
     conn.close()
 
 
 def elsewhere(db, tmp_path, monkeypatch, own, *saved):
-    monkeypatch.setattr("havn.engine.wizard.answers.list_answers", lambda p: [own, *saved])
+    monkeypatch.setattr("havn.engine.wizard.saved.answers.list_answers", lambda p: [own, *saved])
     return definitions.elsewhere(db, tmp_path, own, METRICS, ADMIN, "nb", OCTOBER)
 
 
@@ -100,7 +101,7 @@ def test_a_report_says_it_in_the_later_section(db, tmp_path):
 
 
 def test_an_answer_knows_that_its_model_was_changed(tmp_path):
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     path = tmp_path / "transform" / "gold" / "books.sql"
     path.parent.mkdir(parents=True)
@@ -118,7 +119,7 @@ def test_an_answer_knows_that_its_model_was_changed(tmp_path):
 
 
 def test_an_answer_from_before_the_text_was_stamped_is_told_of_from_now_on(tmp_path):
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     path = tmp_path / "transform" / "gold" / "books.sql"
     path.parent.mkdir(parents=True)
@@ -156,7 +157,7 @@ def test_a_year_in_the_text_grows_old_when_the_data_goes_into_the_next(tmp_path,
 
 
 def test_a_changed_measure_is_told_as_that_and_not_as_an_error(tmp_path):
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     (tmp_path / "metrics").mkdir()
     path = tmp_path / "metrics" / "m.yml"
@@ -180,7 +181,7 @@ def test_a_changed_measure_is_told_as_that_and_not_as_an_error(tmp_path):
 def test_an_answer_made_with_a_dashboard_knows_what_its_words_were_written_for(tmp_path):
     """Several answers of one session, from before each kept it itself: only its change set has the files as they were."""
     from havn.engine.changesets import apply_change_set, create_change_set
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     model, sql = "transform/silver/books.sql", "SELECT month, SUM(amount) AS cost FROM bronze.ledger WHERE account BETWEEN 4000 AND 4999 GROUP BY 1\n"
     cs = create_change_set(tmp_path, [{"path": model, "content": sql}], source="wizard", title="Margin", session="ws_1")
@@ -195,7 +196,7 @@ def test_an_answer_made_with_a_dashboard_knows_what_its_words_were_written_for(t
 
 
 def test_a_table_is_told_by_the_answers_that_show_it(tmp_path):
-    from havn.engine.wizard import answers
+    from havn.engine.wizard.saved import answers
 
     (tmp_path / "metrics").mkdir()
     (tmp_path / "metrics" / "m.yml").write_text("metrics:\n  - {name: margin, model: gold.Books, measure: SUM(profit)}\n", encoding="utf-8")

@@ -7,17 +7,29 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine.audit import log_audit
+from havn.engine.governance import viewer_policies
+from havn.engine.holds import held_models, jobs_that_build, release
+from havn.engine.snapshots import (
+    RewindConfig,
+    get_downstream_models,
+    get_runs,
+    get_snapshot_sample,
+    restore_snapshot,
+    restore_with_cascade,
+    run_gc,
+)
 from havn.server.deps import (
     DETAILS_KEPT_BACK,
-    PageLimit,
     DbConn,
     DbConnReadOnlyOptional,
-    _counts_withheld,
-    _details_withheld,
-    _get_config,
-    _get_project_dir,
-    _governed_relation,
-    _require_permission,
+    PageLimit,
+    counts_withheld_from,
+    details_withheld_from,
+    get_config,
+    get_project_dir,
+    relation_is_governed,
+    require_permission,
 )
 
 logger = logging.getLogger("havn.server.rewind")
@@ -41,10 +53,8 @@ def _rows_withheld(user: dict, conn, model_name: str) -> bool:
     A snapshot is the table as it was built, before any mask or row policy,
     and it is read from its file, not through the governed query path.
     """
-    from havn.engine.governance import viewer_policies
-
     try:
-        vp = viewer_policies(conn, user, _get_project_dir())
+        vp = viewer_policies(conn, user, get_project_dir())
     except Exception:
         return user.get("role") != "admin"
     if vp.unrestricted:
@@ -52,7 +62,7 @@ def _rows_withheld(user: dict, conn, model_name: str) -> bool:
     schema, _, name = (model_name or "").partition(".")
     if not name or not vp.snapshot.catalog.exists((schema.lower(), name.lower())):
         return True  # a model that is gone: nothing says which of its columns were masked
-    return _governed_relation(user, conn, schema, name)
+    return relation_is_governed(user, conn, schema, name)
 
 
 # --- Endpoints ---
@@ -61,10 +71,9 @@ def _rows_withheld(user: dict, conn, model_name: str) -> bool:
 @router.get("/api/rewind/runs")
 def get_rewind_runs(request: Request, limit: PageLimit = 100) -> list[dict]:
     """Get pipeline runs for the rewind slider."""
-    _require_permission(request, "read")
-    from havn.engine.snapshots import get_runs
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     runs = get_runs(project_dir, limit=limit)
     return [
         {
@@ -82,7 +91,8 @@ def get_rewind_runs(request: Request, limit: PageLimit = 100) -> list[dict]:
 def _shown_snapshots(user: dict, conn, snapshots: list) -> list[dict]:
     """Snapshots as ``user`` is shown them: how many rows one holds, and how large it is, say how
     many rows the table had, the ones a row policy filters for this reader too."""
-    withheld = _counts_withheld(user, conn) if conn is not None else (lambda _name=None: user.get("role") != "admin")
+    withheld = counts_withheld_from(user,
+                                    conn) if conn is not None else (lambda _name=None: user.get("role") != "admin")
     return [
         {
             "run_id": s.run_id,
@@ -105,20 +115,20 @@ def get_rewind_snapshots(request: Request, limit: PageLimit = 5000, conn: DbConn
 
     Returns all snapshots in one batch for fast client-side rendering.
     """
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     from havn.engine.snapshots import get_all_snapshots
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     return _shown_snapshots(user, conn, get_all_snapshots(project_dir, limit=limit))
 
 
 @router.get("/api/rewind/snapshots/{run_id}")
 def get_run_snapshots(request: Request, run_id: str, conn: DbConnReadOnlyOptional = None) -> list[dict]:
     """Get snapshots for a specific run."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     from havn.engine.snapshots import get_snapshots_for_run
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     return _shown_snapshots(user, conn, get_snapshots_for_run(project_dir, run_id))
 
 
@@ -128,16 +138,15 @@ def get_snapshot_sample_endpoint(
     conn: DbConnReadOnlyOptional = None,
 ) -> dict:
     """Preview data from a snapshot."""
-    user = _require_permission(request, "read")
+    user = require_permission(request, "read")
     if _rows_withheld(user, conn, model_name):
         raise HTTPException(
             403,
             f"Masking or row policies apply to you on {model_name}, and a snapshot holds the table "
             "as it was built. Query the table to see what it holds for you.",
         )
-    from havn.engine.snapshots import get_snapshot_sample
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     result = get_snapshot_sample(project_dir, run_id, model_name, limit=limit)
     if result.get("error"):
         raise HTTPException(404, result["error"])
@@ -147,11 +156,10 @@ def get_snapshot_sample_endpoint(
 @router.post("/api/rewind/restore")
 def restore_endpoint(request: Request, req: RestoreRequest, conn: DbConn) -> dict:
     """Restore a model from a snapshot, optionally with downstream cascade."""
-    user = _require_permission(request, "execute")
-    from havn.engine.snapshots import restore_snapshot, restore_with_cascade
+    user = require_permission(request, "execute")
 
-    project_dir = _get_project_dir()
-    config = _get_config()
+    project_dir = get_project_dir()
+    config = get_config()
     transform_dir = project_dir / "transform"
 
     hold_for = (user.get("username") or "local") if req.hold else None
@@ -167,8 +175,6 @@ def restore_endpoint(request: Request, req: RestoreRequest, conn: DbConn) -> dic
         raise HTTPException(400, result["message"])
 
     try:
-        from havn.engine.audit import log_audit
-
         client_ip = request.client.host if request.client else None
         log_audit(
             conn,
@@ -187,10 +193,9 @@ def restore_endpoint(request: Request, req: RestoreRequest, conn: DbConn) -> dic
 @router.get("/api/rewind/downstream/{model_name:path}")
 def get_downstream_endpoint(request: Request, model_name: str) -> dict:
     """Get downstream models for a given model."""
-    _require_permission(request, "read")
-    from havn.engine.snapshots import get_downstream_models
+    require_permission(request, "read")
 
-    project_dir = _get_project_dir()
+    project_dir = get_project_dir()
     transform_dir = project_dir / "transform"
     downstream = get_downstream_models(model_name, transform_dir)
     return {"model": model_name, "downstream": downstream}
@@ -199,22 +204,20 @@ def get_downstream_endpoint(request: Request, model_name: str) -> dict:
 @router.get("/api/rewind/holds")
 def list_holds(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
     """The tables builds leave alone, and who put them back."""
-    user = _require_permission(request, "read")
-    from havn.engine.holds import held_models
+    user = require_permission(request, "read")
 
     if conn is None:
         return {}
-    noted = _details_withheld(user, conn)
+    noted = details_withheld_from(user, conn)
     return {name: {**h, "reason": DETAILS_KEPT_BACK} if noted(name) else h for name, h in held_models(conn).items()}
 
 
 @router.get("/api/rewind/builders/{model_name:path}")
 def list_builders(request: Request, model_name: str, conn: DbConnReadOnlyOptional = None) -> list[dict]:
     """The scheduled jobs that build a model, the next to run first."""
-    _require_permission(request, "read")
-    from havn.engine.holds import jobs_that_build
+    require_permission(request, "read")
 
-    return jobs_that_build(_get_project_dir(), model_name, conn)
+    return jobs_that_build(get_project_dir(), model_name, conn)
 
 
 class ReleaseRequest(BaseModel):
@@ -224,9 +227,7 @@ class ReleaseRequest(BaseModel):
 @router.post("/api/rewind/release")
 def release_endpoint(request: Request, req: ReleaseRequest, conn: DbConn) -> dict:
     """Let builds write a restored table again."""
-    user = _require_permission(request, "execute")
-    from havn.engine.audit import log_audit
-    from havn.engine.holds import release
+    user = require_permission(request, "execute")
 
     if not release(conn, req.model_name):
         raise HTTPException(404, f"{req.model_name} is not held")
@@ -238,11 +239,10 @@ def release_endpoint(request: Request, req: ReleaseRequest, conn: DbConn) -> dic
 @router.post("/api/rewind/gc")
 def run_gc_endpoint(request: Request) -> dict:
     """Run garbage collection on expired snapshots."""
-    _require_permission(request, "execute")
-    from havn.engine.snapshots import RewindConfig, run_gc
+    require_permission(request, "execute")
 
-    project_dir = _get_project_dir()
-    config = _get_config()
+    project_dir = get_project_dir()
+    config = get_config()
     rw_cfg = RewindConfig(
         enabled=config.rewind.enabled,
         retention=config.rewind.retention,

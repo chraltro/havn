@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from havn.engine.wizard import code
+from havn.engine.wizard.saved import sql_line
 
 
 def model(name, query, python=None):
@@ -32,15 +32,15 @@ def model(name, query, python=None):
 def test_the_line_is_where_the_number_is_worked_out(measure, gold, line):
     known = [model("gold.it", gold), model("silver.cities", "SELECT city, LENGTH(city) AS n FROM landing.customer"),
              model("silver.star", "SELECT city, LENGTH(city) AS letters FROM landing.customer")]
-    assert code.line(measure, "gold.it", known) == line
+    assert sql_line.line(measure, "gold.it", known) == line
 
 
 def test_a_table_in_python_or_none_leaves_the_measure_as_it_is():
-    assert code.line("SUM(a)", "gold.it", [model("gold.it", "", python=object())]) == "SUM(a)"
-    assert code.line("SUM(a)", "gold.it", []) == "SUM(a)"
-    assert code.line("SUM(a", "gold.it", []) == "SUM(a"
+    assert sql_line.line("SUM(a)", "gold.it", [model("gold.it", "", python=object())]) == "SUM(a)"
+    assert sql_line.line("SUM(a)", "gold.it", []) == "SUM(a)"
+    assert sql_line.line("SUM(a", "gold.it", []) == "SUM(a"
 
 
 def test_tables_that_read_each_other_do_not_go_on_for_ever():
     known = [model("gold.it", "SELECT a FROM gold.that"), model("gold.that", "SELECT a FROM gold.it")]
-    assert code.line("SUM(a)", "gold.it", known) == "SUM(a)"
+    assert sql_line.line("SUM(a)", "gold.it", known) == "SUM(a)"

@@ -11,9 +11,18 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+
+import sqlglot
+import yaml
+from sqlglot import exp
+
+from havn.engine.ai.gate import scrub_text
+from havn.engine.wizard.library import LibraryError, parse_playbook, playbooks
+from havn.engine.wizard.plans.plan import sql_body
 
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,119}")
 _append_lock = threading.Lock()
@@ -31,8 +40,6 @@ def requests_path(project_dir: Path) -> Path:
 
 def append_request(project_dir: Path, kind: str, text: str | None) -> None:
     """One line in ``inbox/requests.jsonl``: what someone asked for that we could not do."""
-    from havn.engine.ai.gate import scrub_text
-
     line = {
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "kind": kind,
@@ -58,10 +65,6 @@ def candidates_dir(project_dir: Path) -> Path:
 
 def _load_dir(folder: Path) -> dict:
     """Every readable playbook in ``folder``; a broken file is skipped, never fatal."""
-    import yaml
-
-    from havn.engine.wizard.library import LibraryError, parse_playbook
-
     out = {}
     if not folder.is_dir():
         return out
@@ -90,8 +93,6 @@ def candidates(project_dir: Path) -> dict:
 
 def entry(project_dir: Path, playbook_id: str) -> tuple[str, dict]:
     """A registry file as ``("candidate" | "approved", its contents)``; KeyError when there is none."""
-    import yaml
-
     for state, folder in (("candidate", candidates_dir(project_dir)), ("approved", playbooks_dir(project_dir))):
         path = _find(folder, playbook_id)
         if path:
@@ -115,10 +116,9 @@ def requests(project_dir: Path) -> list[dict]:
 
 def problems_elsewhere(raw: dict) -> list[str]:
     """Why a candidate would not build in a workspace that has only the data it requires."""
-    import tempfile
 
-    from havn.engine.wizard.library import LibraryError, parse_playbook
-    from havn.engine.wizard.plan import PlanContext, check_plan
+    from havn.engine.wizard.plans.plan import PlanContext
+    from havn.engine.wizard.plans.plan_check import check_plan
 
     try:
         pb = parse_playbook(raw, f"{raw.get('id')}.yml", "the candidate")
@@ -136,8 +136,6 @@ class NotApproved(Exception):
 
 def approve(project_dir: Path, playbook_id: str, *, reviewed: bool = False) -> Path:
     """Move a candidate into ``playbooks/``, where every workspace that has its data is offered it."""
-    import yaml
-
     path = _find(candidates_dir(project_dir), playbook_id)
     if path is None:
         raise KeyError(playbook_id)
@@ -170,8 +168,6 @@ def approved_playbooks(project_dir: Path) -> dict:
 
 def all_playbooks(project_dir: Path) -> dict:
     """The built-in playbooks and the approved ones; on an id clash the registry wins."""
-    from havn.engine.wizard.library import playbooks
-
     out = dict(playbooks())
     out.update(approved_playbooks(project_dir))
     return out
@@ -187,8 +183,6 @@ _LONG_NUMBER_RE = re.compile(r"\d{5,}")
 
 
 def _plan_sql(plan: dict) -> list[str]:
-    from havn.engine.wizard.plan import sql_body
-
     out = [sql_body(str(f.get("content") or "")) for f in plan.get("files") or []
            if str(f.get("path") or "").endswith(".sql")]
     if (plan.get("drill") or {}).get("sql"):
@@ -205,9 +199,6 @@ def derive_requires(plan: dict, columns: dict[str, set[str]]) -> list[dict]:
     ``columns`` maps ``schema.table`` to the columns the warehouse has; a
     column counts when the SQL names it and the table it reads has it.
     """
-    import sqlglot
-    from sqlglot import exp
-
     found: dict[str, set[str]] = {}
     for sql in _plan_sql(plan):
         try:
@@ -234,9 +225,6 @@ def review_items(plan: dict) -> list[str]:
     A literal may be one customer's data; a person reads each before the
     candidate is offered to anyone else.
     """
-    import sqlglot
-    from sqlglot import exp
-
     items: list[str] = []
     for sql in _plan_sql(plan):
         try:
@@ -293,7 +281,7 @@ def with_models_it_reads(plan: dict, models: list, project_dir: Path) -> dict:
     does not have that model, so the candidate brings it along. A bronze table
     is not copied: it is in ``requires``.
     """
-    from havn.engine.wizard.plan import model_name, sql_body, table_refs
+    from havn.engine.wizard.plans.plan import model_name, sql_body, table_refs
 
     by_name = {m.full_name.lower(): m for m in models if not getattr(m, "is_python", False)}
     files = list(plan.get("files") or [])
@@ -330,10 +318,6 @@ def write_candidate(project_dir: Path, plan: dict, *, goal: str, locale: str, se
     requires, the goal as its example and the review list: no rows, samples,
     secrets, workspace or user name.
     """
-    import yaml
-
-    from havn.engine.ai.gate import scrub_text
-
     slug = str((plan.get("answer") or {}).get("slug") or "answer")
     slug = re.sub(r"[^a-z0-9-]+", "-", slug.lower()).strip("-")[:60] or "answer"
     cid = f"{slug}-{session_id}".replace("_", "-")

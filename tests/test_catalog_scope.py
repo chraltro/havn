@@ -83,7 +83,7 @@ def test_profile_model_reports_only_local_columns(two_warehouses):
 
 def test_row_count_pseudo_column_is_not_shadowed_by_the_other_catalog(tmp_path):
     """The ``row_count`` probe must not see the other warehouse's column."""
-    from havn.engine.transform.quality import _evaluate_assertion
+    from havn.engine.transform.quality import evaluate_assertion
 
     other = tmp_path / "other.duckdb"
     conn = duckdb.connect(str(other))
@@ -98,7 +98,7 @@ def test_row_count_pseudo_column_is_not_shadowed_by_the_other_catalog(tmp_path):
     try:
         # Compound, so it goes through the substitution probe rather than the
         # dedicated bare-`row_count` branch.
-        result = _evaluate_assertion(
+        result = evaluate_assertion(
             local, _orders_model(), "row_count > 1 AND id > 0"
         )
         assert result.passed, result.detail

@@ -14,6 +14,9 @@ from typing import Any
 
 import duckdb
 
+from havn.engine import people
+from havn.engine.masking import load_policies
+
 logger = logging.getLogger("havn.holding")
 
 #: What the detectors must find. A name or an e-mail address is private too, and is what most lists are for.
@@ -32,18 +35,10 @@ def _columns(conn: Any) -> set[tuple[str, str, str]]:
         "AND table_schema NOT IN ('_havn', 'information_schema', 'pg_catalog')").fetchall()}
 
 
-def _has_accounts(conn: Any) -> bool:
-    """Without accounts everybody is the administrator, and there is nobody to hold anything back from."""
-    try:
-        return conn.execute("SELECT count(*) FROM _havn.users").fetchall()[0][0] > 0
-    except duckdb.Error:
-        return False
-
-
 def columns_before(conn: Any) -> set[tuple[str, str, str]] | None:
     """What :func:`hold_new` compares with, taken before a load. None when there is nobody to hold anything back from."""
     try:
-        return _columns(conn) if _has_accounts(conn) else None
+        return _columns(conn) if people.any_in(conn) else None
     except duckdb.Error:
         logger.debug("The columns before a load could not be listed", exc_info=True)
         return None
@@ -65,12 +60,12 @@ def hold_new(conn: Any, before: set[tuple[str, str, str]] | None) -> list[dict]:
 
 
 def _hold(conn: Any, new: set[tuple[str, str, str]]) -> list[dict]:
-    from havn.engine.ai.gate import detect_columns, ensure_ai_tables, set_visibility
-    from havn.engine.masking import load_policies
+    from havn.engine.ai.gate import detect_columns, set_visibility
+    from havn.engine.database import ensure_meta_table
 
     if not new:
         return []
-    ensure_ai_tables(conn)
+    ensure_meta_table(conn)
 
     tables: dict[tuple[str, str], set[str]] = {}
     for schema, table, column in new:

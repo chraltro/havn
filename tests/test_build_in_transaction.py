@@ -19,7 +19,6 @@ from havn.engine.live.runner import LiveRunner
 from havn.engine.live.sources import advance_source
 from havn.engine.transform.models import AssertionResult, ProfileResult
 from havn.engine.transform.quality import run_assertions
-
 from tests.test_live import FAST, open_queue, q, write_project
 
 
@@ -83,8 +82,8 @@ def test_row_count_compound_on_an_empty_table_inside_a_transaction(conn):
 
 def test_metadata_writes_on_an_old_warehouse_inside_a_transaction(conn):
     """Tables or columns an older warehouse lacks are looked up, not tried."""
-    from havn.engine.transform.discovery import _clear_block, _is_blocked, blocked_models
-    from havn.engine.transform.quality import _save_assertions, _save_profile, _save_source_freshness
+    from havn.engine.transform.discovery import blocked_models, clear_block, is_blocked
+    from havn.engine.transform.quality import save_assertions, save_profile, save_source_freshness
 
     conn.execute("CREATE SCHEMA _havn")
     # Legacy shapes: no model_blocked, profile_history or source_freshness;
@@ -99,14 +98,14 @@ def test_metadata_writes_on_an_old_warehouse_inside_a_transaction(conn):
     )
     model = _model()
     conn.execute("BEGIN")
-    _clear_block(conn, model)
-    assert _is_blocked(conn, model) is False
+    clear_block(conn, model)
+    assert is_blocked(conn, model) is False
     assert blocked_models(conn) == set()
-    _save_assertions(conn, model, [AssertionResult(expression="x", passed=True, detail="ok")])
+    save_assertions(conn, model, [AssertionResult(expression="x", passed=True, detail="ok")])
     profile = ProfileResult(row_count=2, column_count=2, null_percentages={}, distinct_counts={})
-    _save_profile(conn, model, profile)
+    save_profile(conn, model, profile)
     assert profile.history_id is None
-    _save_source_freshness(conn, model, [{"table": "landing.x", "is_stale": False}])
+    save_source_freshness(conn, model, [{"table": "landing.x", "is_stale": False}])
     conn.execute("COMMIT")
     assert conn.execute("SELECT count(*) FROM _havn.assertion_results").fetchone() == (1,)
     assert conn.execute("SELECT count(*) FROM _havn.model_profiles").fetchone() == (1,)

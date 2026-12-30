@@ -1093,11 +1093,11 @@ def test_batch_file_write_saves_both_files(client, project):
 @pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
 def test_atomic_write_keeps_the_file_line_endings(tmp_path, ending):
     """Text-mode writes turned LF files into CRLF on Windows: a whole-file diff."""
-    from havn.engine.rename import _atomic_write
+    from havn.engine.rename import atomic_write
 
     path = tmp_path / "m.sql"
     path.write_bytes(b"SELECT a" + ending + b"FROM t" + ending)
-    _atomic_write(path, "SELECT b\nFROM t\n")
+    atomic_write(path, "SELECT b\nFROM t\n")
     assert path.read_bytes() == b"SELECT b" + ending + b"FROM t" + ending
 
 

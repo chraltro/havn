@@ -39,10 +39,11 @@ from datetime import datetime
 
 import duckdb
 
+from havn.engine.database import ensure_meta_table
 from havn.engine.utils import begin_transaction, validate_identifier
 
 from . import events
-from .state import ensure_live_tables, record_advance, source_watermarks, utcnow
+from .state import record_advance, source_watermarks, utcnow
 
 logger = logging.getLogger("havn.live")
 
@@ -139,7 +140,7 @@ def advance_source(
             raise ValueError(f"live source {source} does not exist")
         owns_tx = begin_transaction(conn)
         try:
-            ensure_live_tables(conn)
+            ensure_meta_table(conn)
             ensure_seq_column(conn, schema, table)
             wm_from = source_watermarks(conn, [source]).get(source, 0)
             result = conn.execute(
@@ -165,7 +166,7 @@ def advance_source(
             if owns_tx:
                 try:
                     conn.execute("ROLLBACK")
-                except Exception:
+                except duckdb.Error:
                     pass
             raise
     if not rows:

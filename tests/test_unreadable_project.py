@@ -16,7 +16,7 @@ GOOD = "name: harbour\ndatabase:\n  path: warehouse.duckdb\n"
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     import havn.server.app as server_app
-    from havn.server.deps import _clear_config_cache, _config_good, reset_shared_conn
+    from havn.server.deps import _config_good, clear_config_cache, reset_shared_conn
 
     (tmp_path / "project.yml").write_text(GOOD)
     (tmp_path / "transform" / "bronze").mkdir(parents=True)
@@ -27,7 +27,7 @@ def project(tmp_path, monkeypatch):
 
     def forget():
         reset_shared_conn()
-        _clear_config_cache()
+        clear_config_cache()
         _config_good.update(config=None, path=None, problem=None)
 
     forget()

@@ -1,3 +1,4 @@
+import { duration, sizeParts } from "./units";
 import { $said, $t } from "./words";
 import { many } from "./plural";
 import { useState, useEffect, useCallback } from "react";
@@ -5,7 +6,7 @@ import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";
 import { runName, startedText } from "./runOrigin";
-import { clockText } from "./timeAgo";
+import { clockText, timeAgo } from "./timeAgo";
 import { useCan } from "./AuthContext";
 import Name from "./Name";
 import { runLabel, runSays } from "./runSteps";
@@ -17,34 +18,6 @@ import { whileSeen } from "./whileSeen";
  * of runs, and every model per layer with its status. One GET /api/home.
  * Before the warehouse has any data it shows the first-run panel instead.
  */
-
-export function timeAgo(dateStr) {
-  if (!dateStr) return "";
-  const d = new Date(/[TZ]/.test(dateStr) ? dateStr : dateStr.replace(" ", "T"));
-  const s = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (Number.isNaN(s)) return "";
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
-
-export function fmtDuration(ms) {
-  if (ms == null) return "–";
-  if (ms < 1000) return `${ms} ms`;
-  const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(1)}s`;
-  return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
-}
-
-export function fmtBytes(n) {
-  if (n == null) return "–";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  let v = n;
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return { value: v >= 10 || i === 0 ? v.toFixed(0) : v.toFixed(1), unit: units[i] };
-}
 
 const STATUS = {
   failing: { color: "var(--havn-red)", label: $t("failing") },
@@ -176,7 +149,7 @@ export default function HomePanel({
   const t = data.tiles;
   const last = t.last_run;
   const totalChecks = t.checks.passed + t.checks.failed + t.checks.warned + (t.checks.not_run || 0);
-  const size = fmtBytes(t.warehouse.size_bytes);
+  const size = t.warehouse.size_bytes == null ? null : sizeParts(t.warehouse.size_bytes);
 
   return (
     <div className="havn-page" style={s.page}>
@@ -241,7 +214,7 @@ export default function HomePanel({
         />
         <Tile
           label="Last run"
-          value={last ? fmtDuration(last.duration_ms) : "–"}
+          value={last ? duration(last.duration_ms) : "–"}
           detail={last
             ? <>
                 <span style={last.status === "success" ? s.ok : s.bad}>
@@ -254,8 +227,8 @@ export default function HomePanel({
         />
         <Tile
           label="Warehouse"
-          value={typeof size === "string" ? size : size.value}
-          unit={typeof size === "string" ? null : ` ${size.unit}`}
+          value={size ? size.value : "–"}
+          unit={size && ` ${size.unit}`}
           detail={t.warehouse.last_backup
             ? <>last backup {timeAgo(t.warehouse.last_backup.timestamp)} · {t.warehouse.last_backup.verified
                 ? <span style={s.ok}>verified</span> : <span style={s.warn}>unverified</span>}</>
@@ -420,7 +393,7 @@ function RunsChart({ runs, onNavigate }) {
           <div style={s.dim}>No pipeline runs in the last 24 hours.</div>
         ) : (
           <>
-            <div style={s.unit}>How long each run took. The tallest bar is {fmtDuration(max)}.</div>
+            <div style={s.unit}>How long each run took. The tallest bar is {duration(max)}.</div>
             <div style={s.chartWrap}>
               <div style={s.bars} role="img"
                    aria-label={`${many(runs.length, "run")}, ${runs.filter((r) => r.status !== "success").length} failed. Bar height is duration.`}
@@ -444,7 +417,7 @@ function RunsChart({ runs, onNavigate }) {
                 <div style={{ ...s.tooltip, left: `${((hover + 0.5) / runs.length) * 100}%` }} role="status">
                   <b>{runName(runs[hover])}</b>
                   <div>{outcomeText(runs[hover])}</div>
-                  <div>{fmtDuration(runs[hover].duration_ms)} · {runs[hover].model_count} step{runs[hover].model_count === 1 ? "" : "s"}</div>
+                  <div>{duration(runs[hover].duration_ms)} · {runs[hover].model_count} step{runs[hover].model_count === 1 ? "" : "s"}</div>
                   <div style={{ color: "var(--havn-text-dim)" }}>{[clockText(runs[hover].started_at, true), startedText(runs[hover])].filter(Boolean).join(" · ")}</div>
                 </div>
               )}
@@ -461,7 +434,7 @@ function RunsChart({ runs, onNavigate }) {
               <b style={{ fontWeight: 500, color: "var(--havn-text)" }}>{runName(r)}</b> · <span title={timeAgo(r.started_at)}>{clockText(r.started_at).slice(11)}</span>{startedText(r) && ` · ${startedText(r)}`}
             </span>
             <span style={r.status === "success" ? s.ok : s.bad}>
-              {r.status === "success" ? `✓ ${fmtDuration(r.duration_ms)}` : outcomeText(r)}
+              {r.status === "success" ? `✓ ${duration(r.duration_ms)}` : outcomeText(r)}
             </span>
           </div>
         ))}

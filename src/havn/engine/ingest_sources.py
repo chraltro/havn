@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from havn.engine.connector import is_as_made, sanitize_name, tables_in
+from havn.engine.wizard import library
 from havn.textio import read_project_text
 
 _TABLE = re.compile(
@@ -34,10 +36,8 @@ def script_tables(project_dir: Path, suffixes: tuple[str, ...] = (".py", ".dpnb"
             continue
         tables = dict.fromkeys(m.group(1).lower() for m in _TABLE.finditer(text))
         if not tables and script.name.startswith("connector_"):
-            from havn.engine.connector import _tables_in
-
             # One that lists its tables and lets havn fill them.
-            named, schema = _tables_in(text, here=True)
+            named, schema = tables_in(text, here=True)
             tables = dict.fromkeys(f"{schema}.{t}".lower() for t in named)
         if tables:
             out[script.relative_to(project_dir).as_posix()] = list(tables)
@@ -45,7 +45,7 @@ def script_tables(project_dir: Path, suffixes: tuple[str, ...] = (".py", ".dpnb"
 
 
 def _label(script: str) -> str:
-    from havn.engine.wizard.tables import plain_name
+    from havn.engine.wizard.sources.tables import plain_name
 
     return plain_name(Path(script).stem.removeprefix("connector_"))
 
@@ -53,15 +53,13 @@ def _label(script: str) -> str:
 def _connectors(project_dir: Path) -> dict[str, tuple[str, str]]:
     """``{the name in the script's file name: (connector, connection)}`` for the connections in ``project.yml`` that havn knows the tables of."""
     from havn.config import read_raw_project
-    from havn.engine.connector import _sanitize_name
-    from havn.engine.wizard import library
 
     file = Path(project_dir) / "project.yml"
     try:
         raw = read_raw_project(file) if file.is_file() else {}
     except Exception:  # noqa: BLE001 - the file is told of where it is edited
         return {}
-    return {_sanitize_name(str(name)): (str(c["type"]), str(name)) for name, c in (raw.get("connections") or {}).items()
+    return {sanitize_name(str(name)): (str(c["type"]), str(name)) for name, c in (raw.get("connections") or {}).items()
             if isinstance(c, dict) and library.source(str(c.get("type") or ""))}
 
 
@@ -75,7 +73,6 @@ def project_sources(project_dir: Path) -> dict[str, dict]:
     it was made, until somebody chooses its tables in the simple view: with
     ``takes`` that can be done, and from then on it is one connected there.
     """
-    from havn.engine.connector import is_as_made
     from havn.engine.wizard.flows.new_source import connections
 
     recorded = connections(project_dir)

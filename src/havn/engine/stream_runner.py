@@ -35,7 +35,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from havn.engine.pipeline_engine import send_stream_webhook  # noqa: F401 - re-exported
+from havn.engine.database import open_warehouse
+from havn.engine.pipeline_engine import (
+    run_pipeline,
+    send_stream_webhook,  # noqa: F401 - re-exported
+)
+from havn.engine.pipeline_plan import stream_spec
+from havn.engine.run_origin import current
 
 logger = logging.getLogger("havn.stream")
 
@@ -121,10 +127,6 @@ def run_stream(
     [count] before the run and ``finished`` [ok, duration_s, error] when it
     ends; ``step_start`` / ``step_end`` / ``retry`` carry ``action``.
     """
-    from havn.engine.pipeline_engine import run_pipeline
-    from havn.engine.pipeline_plan import stream_spec
-    from havn.engine.run_origin import current
-
     stream_config = config.streams.get(name)
     if stream_config is None:
         raise StreamNotFound(name)
@@ -145,16 +147,13 @@ def run_stream(
 
     own_conn = conn is None
     if own_conn:
-        from havn.engine.database import open_warehouse
-
         conn = open_warehouse(config, home or project_dir)
 
     try:
         if own_conn and (project_dir / "macros").is_dir():
             try:
-                from havn.engine.macros import register_macros
-
                 from havn.engine.catalog_ddl import catalog_ddl
+                from havn.engine.macros import register_macros
 
                 # CREATE MACRO statements: catalog writes two runs may race.
                 n_macros = catalog_ddl(register_macros, conn, project_dir)

@@ -12,7 +12,7 @@ ready set never calls a model.
 
 Started for a dashboard (``target``), the same steps change that one. The model
 is told what stands on it and says what is to be different, the user sees each
-difference, and :mod:`~havn.engine.wizard.dashboard_change` carries them out.
+difference, and :mod:`~havn.engine.wizard.dashboards.dashboard_change` carries them out.
 Nothing on it changes before all of that has gone well: a new number that
 cannot be made brings the user back to the proposal, without it.
 """
@@ -26,11 +26,17 @@ import threading
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Any
 
+from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards import forms, history, look, store
-from havn.engine.dashboards.tiles import Reader
+from havn.engine.dashboards.naming import metric_label
+from havn.engine.dashboards.pictures import picture
+from havn.engine.dashboards.public import published_run_as_rank, role_rank
+from havn.engine.dashboards.reader import Reader
 from havn.engine.dashboards.windows import ROLLING, resolve, valid_period, workspace_today
-from havn.engine.wizard import dashboard_change, dashboard_sets, jobs
+from havn.engine.semantic import load_metrics
+from havn.engine.wizard import jobs, prompts
 from havn.engine.wizard.copy import pick
+from havn.engine.wizard.dashboards import dashboard_change, dashboard_sets
 from havn.engine.wizard.flows import (
     Answer,
     Ctx,
@@ -39,12 +45,19 @@ from havn.engine.wizard.flows import (
     Go,
     State,
     WizardProblem,
-    _cancelled_step,
-    new_question,
+    cancelled_step,
     problem,
     register_flow,
 )
+from havn.engine.wizard.flows.question import asking, building, files, planning, schedule, shared
+from havn.engine.wizard.flows.question import result as question_result
+from havn.engine.wizard.llm import CapReached
+from havn.engine.wizard.numbers import coverage
+from havn.engine.wizard.plans import plan as plans
+from havn.engine.wizard.plans.fixed_dates import without_the_year
+from havn.engine.wizard.plans.plan import first_metric, unit
 from havn.engine.wizard.runtime import GateBusyError
+from havn.engine.wizard.saved import answers
 from havn.engine.wizard.steps import action, make_step
 
 logger = logging.getLogger("havn.wizard")
@@ -79,7 +92,7 @@ def _begin(ctx: Ctx, dashboard_id: str) -> str:
 
 def _at_once(ctx: Ctx) -> str:
     """The answers there are, filled up from the first ready dashboard while they are few. The choice when there is nothing."""
-    offered = _offered(ctx)
+    offered = offered_tiles(ctx)
     own = [{"id": k, "form": v["form"], "size": "small" if v["form"] == "figure" else "wide"} for k, v in offered.items() if k.startswith(SAVED)]
     # "Heiser med flest stopp 2" is the same question asked again: the newest one stands for them.
     seen: set[str] = set()
@@ -97,8 +110,6 @@ def _at_once(ctx: Ctx) -> str:
 
 def _target(ctx: Ctx) -> dict:
     """The dashboard as it is now. A problem when it is gone, or runs as someone who sees more than this user."""
-    from havn.engine.sharing import published_run_as_rank, role_rank
-
     with ctx.rt.write_cursor() as cur:
         d = store.in_simple_view(store.load_dashboard(cur, ctx.data["target"]))
         if d is None:
@@ -115,8 +126,6 @@ def _target(ctx: Ctx) -> dict:
 
 def _saved_by_question(ctx: Ctx) -> dict[str, dict]:
     """The answer each ready question already has here, by the question's id."""
-    from havn.engine.wizard import answers
-
     out: dict[str, dict] = {}
     for a in answers.list_answers(ctx.rt.project_dir):
         kind, _, question = str(a.get("origin") or "").partition(":")
@@ -125,11 +134,8 @@ def _saved_by_question(ctx: Ctx) -> dict[str, dict]:
     return out
 
 
-def _offered(ctx: Ctx) -> dict[str, dict]:
+def offered_tiles(ctx: Ctx) -> dict[str, dict]:
     """Everything a dashboard can hold, by id: saved answers, and ready questions without an answer yet."""
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.plan import unit
-
     out: dict[str, dict] = {}
     for a in answers.list_answers(ctx.rt.project_dir):
         if not isinstance(a.get("spec"), dict):
@@ -139,7 +145,7 @@ def _offered(ctx: Ctx) -> dict[str, dict]:
                                   "forms": forms.forms_for(a), "form": forms.default_form(a),
                                   "steps": forms.steps_for(a), "numbers": _numbers(a, ctx.locale), "unit": unit(a, ctx.locale), "shape": a}
     saved = _saved_by_question(ctx)
-    for pb in new_question._eligible(ctx, new_question._workspace(ctx)):
+    for pb in shared.eligible_playbooks(ctx, shared.columns_by_relation(ctx)):
         if pb.id not in saved:
             shape = pb.plan["answer"]
             out[READY + pb.id] = {"title": pick(pb.plan.get("title"), ctx.locale),
@@ -165,10 +171,7 @@ def reusable(ctx: Ctx, offered: dict[str, dict], text: str) -> dict[str, dict]:
 
 def _reaches(ctx: Ctx, answer: dict, first: Any, last: Any) -> bool:
     """Whether a saved answer has numbers from ``first`` to ``last``, as far as the data behind it goes."""
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import coverage
-
-    grain = (answer.get("spec") or {}).get("grain")
+    grain = spec_of(answer).grain
     if not answer.get("slug") or not grain:
         return True
     metrics, _ = load_metrics(ctx.rt.project_dir)
@@ -182,15 +185,13 @@ def _reaches(ctx: Ctx, answer: dict, first: Any, last: Any) -> bool:
         return True
     if not days or cover is None:
         return bool(days)
-    start, end = days[0], coverage._next(days[-1], str(grain))
+    start, end = days[0], coverage.next_period(days[-1], str(grain))
     return not ((first and first < start and not start <= cover.first)
                 or (last and last >= end and cover.last >= end))
 
 
 def _numbers(shape: dict, locale: str) -> list[str]:
     """What the answer calls each of its numbers."""
-    from havn.engine.dashboards.pictures import metric_label
-
     return [metric_label(m, shape, locale) for m in forms.metrics_of(shape)]
 
 
@@ -219,8 +220,8 @@ def _pick_step(ctx: Ctx) -> dict:
             free_text={"enabled": True, "placeholder": ctx.t("change.placeholder")},
             error=ctx.data.pop("notice", None),
         )
-    offered = _offered(ctx)
-    if not offered and not new_question._workspace(ctx) and not new_question._model_columns(ctx, ""):
+    offered = offered_tiles(ctx)
+    if not offered and not shared.columns_by_relation(ctx) and not planning.model_columns(ctx, ""):
         return make_step(
             "pick", "message", ctx.t("dashboard.title"),
             props={"tone": "info", "text": ctx.t("dashboard.nothing")},
@@ -274,7 +275,7 @@ def _pick_handle(ctx: Ctx, answer: Answer) -> Go:
     selected = answer.values.get("selected") or []
     if not selected:
         return Go("proposing")
-    for s, items in _set_items(ctx, _offered(ctx)):
+    for s, items in _set_items(ctx, offered_tiles(ctx)):
         if s.id == selected[0]:
             ctx.data.update({"title": pick(s.title, ctx.locale), "items": items, "suggestions": []})
             return Go("building")
@@ -309,20 +310,17 @@ def _proposing_step(ctx: Ctx) -> dict:
 
 def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     """What the dashboard is to show, then a plan for each number that is not there yet."""
-    from havn.engine.wizard import prompts
-    from havn.engine.wizard.fixed_dates import without_the_year
-    from havn.engine.wizard.llm import CapReached
-
     handle.task("propose", "running")
     d = _target(ctx) if ctx.data.get("target") else None
-    offered, columns = reusable(ctx, _offered(ctx), str(ctx.data.get("typed") or "")), new_question._workspace(ctx)
-    known = new_question._sources(ctx, columns)
+    offered, columns = reusable(ctx, offered_tiles(ctx),
+                                str(ctx.data.get("typed") or "")), shared.columns_by_relation(ctx)
+    known = shared.sources_behind(ctx, columns)
     payload = {
         "text": ctx.data.get("typed") or "",
         "locale": ctx.locale,
         "today": workspace_today(ctx.rt.config()).isoformat(),
         "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
-                   for t in sorted(columns)] + new_question._model_columns(ctx, str(ctx.data.get("typed") or "")),
+                   for t in sorted(columns)] + planning.model_columns(ctx, str(ctx.data.get("typed") or "")),
         "items": [{"id": k, **{f: v[f] for f in ("title", "description", "numbers", "unit", "forms", "steps")}} for k, v in offered.items()],
     }
     system, schema, tiles = prompts.PLAN_DASHBOARD, prompts.PLAN_DASHBOARD_SCHEMA, {}
@@ -331,7 +329,7 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         payload["dashboard"] = dashboard_change.told(d, tiles)
         system, schema = prompts.CHANGE_DASHBOARD, prompts.CHANGE_DASHBOARD_SCHEMA
     try:
-        raw = new_question._call(ctx, "plan_dashboard", system, payload, schema, "builder")
+        raw = shared.call_model(ctx, "plan_dashboard", system, payload, schema, "builder")
     except WizardProblem as e:
         why = "cap" if isinstance(e, CapReached) else "no_model"
         ctx.data["notice"] = ctx.t(f"{'change' if d else 'dashboard'}.{why}")
@@ -375,9 +373,6 @@ def _dated(ctx: Ctx, raw: dict) -> None:
 
 def _look(ctx: Ctx, raw: Any, of: dict, form: str | None, slug: str | None) -> tuple[dict, list[str]]:
     """What was said of a chart's look as settings, and why some of it is not done. ``of`` has its title and its shape."""
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers
-
     if not raw:
         return {}, []
     try:
@@ -437,8 +432,8 @@ def write_plans(ctx: Ctx, handle: jobs.JobHandle, columns: dict[str, set[str]]) 
         handle.task(item["id"], "waiting", label=item["title"])
     if todo:
         _in_parallel(handle, [lambda i=item: _plan_one(ctx, handle, i, columns) for item in todo])
-    new_question._remember_names(ctx, columns, None)
-    offered = _offered(ctx)
+    shared.remember_names(ctx, columns, None)
+    offered = offered_tiles(ctx)
     for item in _standing(ctx, offered):
         item["settings"], item["looks"] = _look_of(ctx, item, offered)
     shown = {i["id"] for i in ctx.data["items"]}
@@ -475,19 +470,19 @@ def _in_parallel(handle: jobs.JobHandle, work: list) -> None:
 def _plan_one(ctx: Ctx, handle: jobs.JobHandle, item: dict, columns: dict[str, set[str]]) -> None:
     """Puts a checked plan in ``item``, or ``ask``: what the user has to say first, or ``why`` there is none."""
     part = _Part(ctx, item)
-    new_question._remember_names(part, columns, None)
+    shared.remember_names(part, columns, None)
     handle.task(item["id"], "running")
     try:
         part.handle = _OneAnswer(handle, ctx, item["id"])
-        plan = new_question._model_plan(part, part.handle, columns)
-        if new_question._ask_about_overlap(part, plan, columns):
+        plan = planning.plan_from_model(part, part.handle, columns)
+        if asking.ask_about_overlap(part, plan, columns):
             item["ask"] = part.data["pending_question"]
         else:
             shape, metrics = plan["answer"], _metrics_in(plan)
             title = pick(plan.get("title"), ctx.locale) or item["title"]
             form = forms.fit_form(shape, item["form"], metrics)
             item.update(plan=plan, title=title, form=form, form_note=_not_as(ctx, title, item["form"], form, shape, metrics))
-    except new_question.CannotAnswer as e:
+    except shared.CannotAnswer as e:
         item.update(why=e.reason, instead=e.alternatives)
     except jobs.JobCancelled:
         raise
@@ -498,8 +493,6 @@ def _plan_one(ctx: Ctx, handle: jobs.JobHandle, item: dict, columns: dict[str, s
 
 def _metrics_in(plan: dict) -> dict:
     """The definition of the number a plan is about, which says whether its parts can be added up."""
-    from havn.engine.wizard.plan import first_metric
-
     metric = first_metric(plan)
     return {metric.name: metric} if metric else {}
 
@@ -519,7 +512,7 @@ def _next_state(ctx: Ctx) -> str:
         return "clarify"
     if any(not i.get("why") for i in items) or (change and dashboard_change.does_something(change)):
         return "proposal"
-    said = [ctx.t("dashboard.cannot"), *(_named(i) for i in items)] if items else [ctx.t("change.none")]
+    said = [ctx.t("dashboard.cannot"), *(named_tile(i) for i in items)] if items else [ctx.t("change.none")]
     if change:
         refused = change["refused"] and ctx.t("change.refused", titles=", ".join(change["refused"]))
         why = [change["note"], refused, *(change.get("looks") or [])]
@@ -528,11 +521,11 @@ def _next_state(ctx: Ctx) -> str:
     return "pick"
 
 
-def _named(item: dict) -> str:
-    return f"{item['title']}: {new_question._sentence(item['why'])}"
+def named_tile(item: dict) -> str:
+    return f"{item['title']}: {shared.as_sentence(item['why'])}"
 
 
-def _clarify_handle(ctx: Ctx, answer: Answer) -> Go:
+def clarify_handle(ctx: Ctx, answer: Answer) -> Go:
     """One answer goes to every number that waits for the same question."""
     q = ctx.data.get("pending_question") or {}
     selected = answer.values.get("selected") or []
@@ -559,7 +552,7 @@ def _which(ctx: Ctx, q: dict, reply: str) -> Go:
         return Go("clarify", error=ctx.t("dashboard.which_one"))
     items = ctx.data["items"]
     at = next(i for i, item in enumerate(items) if item.get("ask") == q)
-    item, known = items[at], _offered(ctx).get(q["about"])
+    item, known = items[at], offered_tiles(ctx).get(q["about"])
     item.pop("ask")
     if known and reply != q["options"][0]:
         other = {**item, "id": q["about"], "form": item["form"] if item["form"] in known["forms"] else known["form"],
@@ -573,7 +566,7 @@ def _planning_step(ctx: Ctx) -> dict:
 
 
 def _planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    return _plan_new(ctx, handle, new_question._workspace(ctx))
+    return _plan_new(ctx, handle, shared.columns_by_relation(ctx))
 
 
 # ---------------------------------------------------------------------------
@@ -591,7 +584,7 @@ def _title_of(ctx: Ctx, item: dict, offered: dict[str, dict]) -> str:
 
 
 def _proposal_step(ctx: Ctx) -> dict:
-    offered, change = _offered(ctx), ctx.data.get("change")
+    offered, change = offered_tiles(ctx), ctx.data.get("change")
     items = _standing(ctx, offered)
     missing = any(not i["id"].startswith(SAVED) for i in items)
     children: list[dict] = []
@@ -611,10 +604,10 @@ def _proposal_step(ctx: Ctx) -> dict:
             "dashboard.period", period=dashboard_change.period_words(period, ctx.locale))})
     if new := [i for i in items if _is_new(i)]:
         children.append({"kind": "text", "value": ctx.t("dashboard.how")})
-        children += [{"kind": "note", "tone": "info", "value": _how(ctx, i)} for i in new]
+        children += [{"kind": "note", "tone": "info", "value": how_measured(ctx, i)} for i in new]
     if gone := [i for i in ctx.data["items"] if i.get("why")]:
         children.append({"kind": "text", "value": ctx.t("dashboard.cannot")})
-        children += [{"kind": "note", "tone": "warn", "value": _named(i)} for i in gone]
+        children += [{"kind": "note", "tone": "warn", "value": named_tile(i)} for i in gone]
     if refused := (change or {}).get("refused"):
         children.append({"kind": "note", "tone": "warn", "value": ctx.t("change.refused", titles=", ".join(refused))})
     for why in dict.fromkeys([*((change or {}).get("looks") or []), *(w for i in items for w in i.get("looks") or [])]):
@@ -678,12 +671,10 @@ def _ref(item: dict) -> str:
     return item.get("ref") or item["id"]
 
 
-def _how(ctx: Ctx, item: dict) -> str:
-    from havn.engine.wizard import plan as plans
-
+def how_measured(ctx: Ctx, item: dict) -> str:
     plan = item["plan"]
     said = [pick(plan.get("summary"), ctx.locale), plans.caveat(plan["answer"], ctx.locale)]
-    return f"{item['title']}: " + " ".join(new_question._sentence(x) for x in said if x)
+    return f"{item['title']}: " + " ".join(shared.as_sentence(x) for x in said if x)
 
 
 def _proposal_handle(ctx: Ctx, answer: Answer) -> Go:
@@ -725,7 +716,7 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     known = sum(1 for i in ctx.data["items"] if i.get("why"))
     _note_saved(ctx)
     if change and not dashboard_change.has_room(_target(ctx), change, sum(
-            _ref(i) not in change.get("instead", {}) for i in _standing(ctx, _offered(ctx)))):
+            _ref(i) not in change.get("instead", {}) for i in _standing(ctx, offered_tiles(ctx)))):
         raise WizardProblem(ctx.t("change.no_room", most=store.MAX_ANSWER_TILES), final=True)
     items, failed = build_missing(ctx, handle, {"arrange": "change.arrange" if change else "task.arrange"})
     if any(i.get("ask") for i in ctx.data["items"]) or (change and len(failed) > known):
@@ -753,9 +744,6 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 def _tiles(ctx: Ctx, items: list[dict]) -> list[dict]:
     """What to put on the dashboard, each with its saved answer."""
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers
-
     out, late = [], []
     metrics = load_metrics(ctx.rt.project_dir)[0]
     for i in items:
@@ -778,8 +766,6 @@ def _tiles(ctx: Ctx, items: list[dict]) -> list[dict]:
 
 def _below_zero(ctx: Ctx, title: str, form: str, saved: dict, metrics: dict) -> str | None:
     """A pie with a loss in it is drawn as bars, which is only known when the numbers are there."""
-    from havn.engine.dashboards.pictures import picture
-
     if form != "pie":
         return None
     try:
@@ -793,11 +779,9 @@ def _below_zero(ctx: Ctx, title: str, form: str, saved: dict, metrics: dict) -> 
 
 def _about_this_year(ctx: Ctx, tiles: list[dict]) -> bool:
     """Whether a tile is of this year alone, or holds it against the one before."""
-    from havn.engine.semantic import load_metrics
-
     metrics, year = load_metrics(ctx.rt.project_dir)[0], workspace_today(ctx.rt.config()).year
     for tile in tiles:
-        grain = (tile["answer"].get("spec") or {}).get("grain")
+        grain = spec_of(tile["answer"]).grain
         if not grain or grain == "year":
             continue
         if look.has_year_before(tile["answer"]):
@@ -824,7 +808,8 @@ def _make_dashboard(ctx: Ctx, tiles: list[dict]) -> None:
     widgets = [store.answer_widget(i["answer"], i["form"], i["size"], step=i["step"], rows=i["rows"], settings=i["look"]) for i in tiles]
     widgets = [store.text_line(text) for text in ctx.data.get("texts") or []] + widgets
     with ctx.rt.write_cursor() as cur:
-        made = store.create_from_answers(cur, ctx.data["title"], widgets, user=new_question._username(ctx), settings=settings)
+        made = store.create_from_answers(cur, ctx.data["title"], widgets, user=shared.user_of(ctx),
+                                         settings=settings)
     ctx.data["dashboard"] = made
 
 
@@ -833,9 +818,9 @@ def _change_dashboard(ctx: Ctx, change: dict, tiles: list[dict]) -> None:
     asked = [i["asked"] for i in ctx.data["items"] if i.get("asked") and not i.get("why")]
     try:
         with ctx.rt.write_cursor() as cur:
-            with history.step(cur, d["id"], new_question._username(ctx)):
+            with history.step(cur, d["id"], shared.user_of(ctx)):
                 gone = dashboard_change.carry_out(cur, ctx.rt.project_dir, d["id"], change, tiles, asked=asked,
-                                                  ideas=ctx.data.get("suggestions") or [], user=new_question._username(ctx))
+                                                  ideas=ctx.data.get("suggestions") or [], user=shared.user_of(ctx))
     except KeyError:
         raise WizardProblem(ctx.t("change.gone"), final=True) from None
     except store.DashboardError:
@@ -860,9 +845,9 @@ def build_missing(ctx: Ctx, handle: jobs.JobHandle, after: dict[str, str]) -> tu
     ``after`` are the tasks that follow and their labels, shown as waiting
     meanwhile.
     """
-    new_question.undo_build(ctx)
+    files.undo_build(ctx)
     _note_saved(ctx)
-    offered = _offered(ctx)
+    offered = offered_tiles(ctx)
     items = _standing(ctx, offered)
     # ``lacks``: the data does not hold it, so another try would say the same.
     failed = [{"title": i["title"], "why": i["why"], "item": i["id"], "lacks": bool(i.get("instead"))}
@@ -890,7 +875,7 @@ def build_missing(ctx: Ctx, handle: jobs.JobHandle, after: dict[str, str]) -> tu
             why = _why(ctx, e)
             failed.append({"title": title, "why": why, "item": item["id"]})
             handle.task(line, "failed", why)
-            new_question.undo_build(ctx)
+            files.undo_build(ctx)
         else:
             item.pop("plan", None)
             item.pop("question", None)
@@ -905,8 +890,8 @@ def build_missing(ctx: Ctx, handle: jobs.JobHandle, after: dict[str, str]) -> tu
 def _build_new(ctx: Ctx, handle: jobs.JobHandle, item: dict) -> str:
     """Build, check and save a number planned for this dashboard, repaired as a question's plan is; returns the slug."""
     ctx.data.update({"build": None, "pending_question": None, **_question_data(item)})
-    new_question._remember_names(ctx, new_question._workspace(ctx), item["plan"])
-    if new_question._building_job(ctx, handle, confirmed=False) != "result":
+    shared.remember_names(ctx, shared.columns_by_relation(ctx), item["plan"])
+    if building.building_job(ctx, handle, confirmed=False) != "result":
         asked = ctx.data.get("pending_question") or {}
         if asked.get("about") in ("overlap", "twice"):
             raise _Asks(asked)
@@ -919,32 +904,32 @@ def _build_one(ctx: Ctx, handle: jobs.JobHandle, item: dict) -> str:
     # What was asked, answered and put right for the number built before this one is not about this one.
     ctx.data.update({"playbook_id": item["id"].removeprefix(READY), "plan_source": "playbook", "plan": None,
                      "goal": "", "clarifications": [], "feedback": [], "put_right": None})
-    columns = new_question._workspace(ctx)
-    new_question._remember_names(ctx, columns, None)
-    plan, source = new_question.ready_plan(ctx, handle, columns)
+    columns = shared.columns_by_relation(ctx)
+    shared.remember_names(ctx, columns, None)
+    plan, source = asking.ready_plan(ctx, handle, columns)
     if source == "model":
         # From here on it is a number of its own, and is asked about and repaired as any other.
         new = dashboard_sets.new_item(ctx.data["goal"], set())
         item.update(question=new["question"], name=new["name"], title=pick(plan.get("title"), ctx.locale), plan=plan)
-        if new_question._ask_about_overlap(ctx, plan, columns):
+        if asking.ask_about_overlap(ctx, plan, columns):
             raise _Asks(ctx.data["pending_question"])
         return _build_new(ctx, handle, item)
-    new_question._remember_names(ctx, columns, plan)
+    shared.remember_names(ctx, columns, plan)
     ctx.data["plan"] = plan
-    result = new_question._attempt(ctx, handle, plan)
+    result = building.attempt_plan(ctx, handle, plan)
     if not result["ok"]:
-        raise WizardProblem(new_question._fail_message(ctx, "problem.build_failed", result["failures"]))
+        raise WizardProblem(shared.fail_message(ctx, "problem.build_failed", result["failures"]))
     ctx.data["checks"] = result["checks"]
     return _save(ctx)
 
 
 def _save(ctx: Ctx) -> str:
     """Save the answer that was just built and put it on a schedule."""
-    new_question._confirm(ctx)
+    question_result.confirm_answer(ctx)
     slug = str(ctx.data["answer_slug"])
     try:
         # Every morning, unless the source already has a schedule someone chose.
-        new_question.save_jobs(ctx, new_question.SCHEDULES[0][2], keep=True)
+        schedule.save_jobs(ctx, shared.SCHEDULES[0][2], keep=True)
     except Exception:  # noqa: BLE001 - the answer stands; it is updated by hand until it has a job
         logger.warning("No job for answer %s", slug, exc_info=True)
     return slug
@@ -956,7 +941,7 @@ def _why(ctx: Ctx, e: Exception) -> str:
     if isinstance(e, GateBusyError):
         return ctx.t("problem.gate_timeout")
     logger.error("An answer for a dashboard could not be built", exc_info=e)
-    return new_question._scrub(ctx, f"{type(e).__name__}: {e}") or ctx.t("problem.unexpected")
+    return shared.scrub_for(ctx, f"{type(e).__name__}: {e}") or ctx.t("problem.unexpected")
 
 
 # ---------------------------------------------------------------------------
@@ -993,7 +978,7 @@ def _can_retry(f: dict) -> bool:
 
 def _retry(ctx: Ctx) -> Go:
     """Have new plans written for what could not be made, as an addition to the dashboard there is now."""
-    offered = _offered(ctx)
+    offered = offered_tiles(ctx)
     ctx.data["target"] = ctx.data["dashboard"]
     try:
         d = _target(ctx)
@@ -1014,7 +999,8 @@ def _retry(ctx: Ctx) -> Go:
         elif w := here.get(i["id"].removeprefix(SAVED)):
             order.append(w)
     change = dashboard_change.unchanged(d, dashboard_change.tiles_of(d, ctx.rt.project_dir, ctx.locale))
-    ctx.data.update({"title": d["name"], "typed": " ".join(new_question._sentence(i["question"]) for i in items), "items": items,
+    ctx.data.update({"title": d["name"], "typed": " ".join(shared.as_sentence(i["question"]) for i in items),
+                     "items": items,
                      "suggestions": [], "failed": [], "looks": [],
                      "change": {**change, "order": [*order, *(w for w in change["order"] if w not in order)]}})
     return Go("planning")
@@ -1028,7 +1014,7 @@ def _done_handle(ctx: Ctx, answer: Answer) -> Go:
 def _stopped_step(ctx: Ctx) -> dict:
     """Cancelled: back to the dashboard that was to be changed, which is as it was."""
     if not ctx.data.get("target"):
-        return _cancelled_step(ctx)
+        return cancelled_step(ctx)
     href = f"/simple/d/{ctx.data['target']}"
     return make_step("cancelled", "message", ctx.t("cancelled.title"),
                      props={"tone": "info", "text": ctx.t("change.left"), "forward": href},
@@ -1041,14 +1027,14 @@ FLOW = register_flow(Flow(
     total=3,
     permissions=("write", "execute"),
     forbidden_key="needs_editor",
-    identifiers=new_question._identifiers,
+    identifiers=shared.known_identifiers,
     begin=_begin,
-    abandon=new_question.undo_build,
+    abandon=files.undo_build,
     states={
         "pick": State("pick", _pick_step, _pick_handle, index=1),
         "proposing": State("proposing", _proposing_step, job=_proposing_job,
                            tasks=lambda ctx: [("propose", "task.change" if ctx.data.get("target") else "task.propose")], index=2),
-        "clarify": State("clarify", new_question._clarify_step, _clarify_handle, index=2),
+        "clarify": State("clarify", asking.clarify_step, clarify_handle, index=2),
         "planning": State("planning", _planning_step, job=_planning_job, index=2),
         "proposal": State("proposal", _proposal_step, _proposal_handle, index=2),
         "building": State("building", _building_step, job=_building_job, index=3),
