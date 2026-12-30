@@ -13,6 +13,8 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -24,6 +26,9 @@ from havn.engine.utils import engine_errors, quote_text
 _NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
             "UHUGEINT", "DECIMAL", "FLOAT", "DOUBLE")
 _INCOMING = "havn_incoming_rows"
+_FETCHED = "havn_fetched_rows"
+#: A row can get its time before it can be read, so a load by key begins this long before the last one ended.
+_LOOK_BACK_DAYS = 1
 DATA_ENDINGS = {"csv": (".csv", ".tsv", ".txt"), "parquet": (".parquet", ".pq"), "json": (".json", ".jsonl", ".ndjson")}
 
 
@@ -142,7 +147,7 @@ def _wide_enough(db: Any, have: str, comes: str) -> str:
         return "VARCHAR"
 
 
-def _append(db: Any, query: str, schema: str, table: str, key: str) -> int:
+def _append(db: Any, query: str, schema: str, table: str, key: tuple[str, ...], *, only_changed: bool = False) -> int:
     target = f"{quoted(schema)}.{quoted(table)}"
     db.execute(f"CREATE OR REPLACE TEMP TABLE {_INCOMING} AS {query}")
     comes = {name: kind for name, kind, *_ in db.execute(f"DESCRIBE {_INCOMING}").fetchall()}
@@ -154,10 +159,14 @@ def _append(db: Any, query: str, schema: str, table: str, key: str) -> int:
         wide = _wide_enough(db, have[name.lower()], kind)
         if wide != have[name.lower()]:
             db.execute(f"ALTER TABLE {target} ALTER COLUMN {quoted(name)} TYPE {wide}")
-    if key and key.lower() in have and key.lower() in {name.lower() for name in comes}:
-        name = quoted(key)
+    if only_changed:
+        names = ", ".join(quoted(name) for name in comes)
+        db.execute(f"CREATE OR REPLACE TEMP TABLE {_INCOMING} AS "
+                   f"SELECT {names} FROM {_INCOMING} EXCEPT SELECT {names} FROM {target}")
+    if key and {k.lower() for k in key} <= have.keys() & {name.lower() for name in comes}:
         # As text, since one side may just have become a wider type than the other.
-        db.execute(f"DELETE FROM {target} WHERE {name}::VARCHAR IN (SELECT {name}::VARCHAR FROM {_INCOMING})")
+        names = ", ".join(f"{quoted(k)}::VARCHAR" for k in key)
+        db.execute(f"DELETE FROM {target} WHERE ({names}) IN (SELECT ({names}) FROM {_INCOMING})")
     db.execute(f"INSERT INTO {target} BY NAME SELECT * FROM {_INCOMING}")
     rows = db.execute(f"SELECT COUNT(*) FROM {_INCOMING}").fetchone()[0]
     db.execute(f"DROP TABLE {_INCOMING}")
@@ -167,7 +176,7 @@ def _append(db: Any, query: str, schema: str, table: str, key: str) -> int:
 def _write(db: Any, query: str, schema: str, table: str, *, append: bool, key: str = "", cdc_column: str = "") -> int:
     query = _kept(db, query, table, (key, cdc_column))
     if append and columns_of(db, schema, table):
-        return _append(db, query, schema, table, key)
+        return _append(db, query, schema, table, (key,) if key else ())
     target = f"{quoted(schema)}.{quoted(table)}"
     db.execute(f"CREATE OR REPLACE TABLE {target} AS {query}")
     return db.execute(f"SELECT COUNT(*) FROM {target}").fetchone()[0]
@@ -264,64 +273,145 @@ def json_rows(records: list) -> Iterator[str]:
 
 
 def _newer_than(name: str, kind: str, mark: str, quote: str) -> str:
-    return f" WHERE {quoted(name, quote)} > {mark if kind.startswith(_NUMBERS) else quote_text(mark)}"
+    return f" WHERE {quoted(name, quote)} > {_literal(kind, mark)}"
+
+
+def _now() -> datetime:
+    """This moment, in UTC and without a zone, as the warehouse keeps it."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _literal(kind: str, mark: str) -> str:
+    return mark if kind.startswith(_NUMBERS) else quote_text(mark)
+
+
+def _since(db: Any, name: str, kind: str, mark: str, quote: str) -> str:
+    """The rows from the last value on, and for a time from a day before it. Those without a value always come."""
+    if kind.startswith(("TIMESTAMP", "DATE")):
+        earlier = f"({quote_text(mark)}::{kind} - INTERVAL {_LOOK_BACK_DAYS} DAY)::{kind}"
+        # All of the result, since rows cannot be handed over while one is half read.
+        mark = db.execute(f"SELECT {earlier}::VARCHAR").fetchall()[0][0]
+    return f" WHERE ({quoted(name, quote)} >= {_literal(kind, mark)} OR {quoted(name, quote)} IS NULL)"
+
+
+def _tells_apart(db: Any, query: str, key: tuple[str, ...]) -> None:
+    """Refuse rows that ``key`` cannot tell apart, since one would take the place of another."""
+    have = {name.lower() for name, *_ in db.execute(f"SELECT * FROM ({query}) LIMIT 0").description}
+    missing = [k for k in key if k.lower() not in have]
+    if missing:
+        raise ValueError(f"it has no column {', '.join(missing)}")
+    names, said = ", ".join(quoted(k) for k in key), " and ".join(key)
+    empty = " OR ".join(f"{quoted(k)} IS NULL" for k in key)
+    if db.execute(f"SELECT 1 FROM ({query}) WHERE {empty} LIMIT 1").fetchone():
+        raise ValueError(f"it has rows without {said}, so {said} does not tell the rows apart")
+    if db.execute(f"SELECT 1 FROM ({query}) GROUP BY {names} HAVING COUNT(*) > 1 LIMIT 1").fetchone():
+        raise ValueError(f"it has several rows with the same {said}, so {said} does not tell the rows apart")
+
+
+@contextmanager
+def _as_query(db: Any, given: Any) -> Iterator[str]:
+    """What a read gave, as a query."""
+    if isinstance(given, str):
+        yield given
+        return
+    db.register("havn_fetched", given)
+    try:
+        yield "SELECT * FROM havn_fetched"
+    finally:
+        db.unregister("havn_fetched")
+
+
+@dataclass(frozen=True)
+class _Sync:
+    """How the tables of one connection are kept up to date."""
+
+    connector: str
+    cdc_column: str
+    key: tuple[str, ...]
+    compare_days: int
+    quote: str
+
+    def rows_wanted(self, db: Any, schema: str, table: str) -> str:
+        """The WHERE clause for what is new, or nothing when all of the table is to be fetched."""
+        mark = last_sync(db, self.connector, schema, table) if self.cdc_column else None
+        # The name as the source writes it, which some of them insist on.
+        found = [(n, k) for n, k in columns_of(db, schema, table).items() if n.lower() == self.cdc_column.lower()]
+        if not (mark and found):
+            return ""
+        if not self.key:
+            return _newer_than(*found[0], mark, self.quote)
+        compared = position_store().compared_at(db, self.connector, f"{schema}.{table}")
+        if compared is None or (self.compare_days and (_now().date() - compared.date()).days >= self.compare_days):
+            return ""
+        return _since(db, *found[0], mark, self.quote)
+
+    def write(self, db: Any, query: str, schema: str, table: str, where: str) -> int:
+        """The rows, and how far the connection came, in one transaction. Returns how many rows were written."""
+        name = f"{schema}.{table}"
+        compared = None
+        if self.cdc_column and self.key:
+            # Once, since the source may change between one read and the next.
+            db.execute(f"CREATE OR REPLACE TEMP TABLE {_FETCHED} AS {query}")
+            query = f"SELECT * FROM {_FETCHED}"
+            _tells_apart(db, query, self.key)
+            compared = position_store().compared_at(db, self.connector, name) if where else _now()
+        with transaction(db):
+            if where and self.key:
+                kept = _kept(db, query, table, (*self.key, self.cdc_column))
+                rows = _append(db, kept, schema, table, self.key, only_changed=True)
+            else:
+                rows = _write(db, query, schema, table, append=bool(where), cdc_column=self.cdc_column)
+            if not self.cdc_column:
+                return rows
+            if self.cdc_column.lower() not in {n.lower() for n in columns_of(db, schema, table)}:
+                raise ValueError(f"it has no column {self.cdc_column}")
+            top = db.execute(
+                f"SELECT MAX({quoted(self.cdc_column)})::VARCHAR FROM {quoted(schema)}.{quoted(table)}"
+            ).fetchone()[0]
+            if top is not None:
+                position_store().update_watermark(db, self.connector, name, "high_watermark", top,
+                                                  rows_synced=rows, compared_at=compared)
+        db.execute(f"DROP TABLE IF EXISTS {_FETCHED}")
+        return rows
 
 
 def _sync_table(
-    db: Any, source: str, schema: str, table: str, read: Callable[[str, str], Any],
-    connector: str, cdc_column: str, quote: str,
+    db: Any, source: str, schema: str, table: str, read: Callable[[str, str], Any], how: _Sync,
 ) -> str:
-    where, mark = "", None
-    if cdc_column:
-        mark = last_sync(db, connector, schema, table)
-        # The name as the source writes it, which some of them insist on.
-        found = [(n, k) for n, k in columns_of(db, schema, table).items() if n.lower() == cdc_column.lower()]
-        if mark and found:
-            where = _newer_than(*found[0], mark, quote)
+    where = how.rows_wanted(db, schema, table)
     given = read(source, where)
+    said = "" if not where else "new or changed " if how.key else "new "
     if given is None:  # some drivers say this instead of an empty table
         if not where and columns_of(db, schema, table):
             db.execute(f"DELETE FROM {quoted(schema)}.{quoted(table)}")
-        return "0 new rows" if where else "0 rows"
-    query, handed_over = given, not isinstance(given, str)
-    if handed_over:
-        db.register("havn_fetched", given)
-        query = "SELECT * FROM havn_fetched"
-    try:
-        with transaction(db):
-            rows = _write(db, query, schema, table, append=bool(where), cdc_column=cdc_column)
-            if cdc_column:
-                if cdc_column.lower() not in {n.lower() for n in columns_of(db, schema, table)}:
-                    raise ValueError(f"it has no column {cdc_column}")
-                top = db.execute(
-                    f"SELECT MAX({quoted(cdc_column)})::VARCHAR FROM {quoted(schema)}.{quoted(table)}"
-                ).fetchone()[0]
-                if top is not None:
-                    position_store().update_watermark(db, connector, f"{schema}.{table}", "high_watermark", top,
-                                                      rows_synced=rows)
-    finally:
-        if handed_over:
-            db.unregister("havn_fetched")
-    return f"{rows} new rows" if where else f"{rows} rows"
+        return f"0 {said}rows"
+    with _as_query(db, given) as query:
+        return f"{how.write(db, query, schema, table, where)} {said}rows"
 
 
 def sync_tables(
     db: Any, tables: Mapping[str, str], schema: str, read: Callable[[str, str], Any], *,
-    connector: str, cdc_column: str = "", quote: str = '"',
+    connector: str, cdc_column: str = "", key: tuple[str, ...] = (), compare_days: int = 7, quote: str = '"',
 ) -> None:
     """Load each of ``tables``, named ``{name here: name in the source}``.
 
     ``read(name, where)`` gives the rows as a query or an Arrow table; ``where``
     is empty or a whole WHERE clause. Without a ``cdc_column`` every table is
     replaced. With one, only rows with a higher value than last time are fetched
-    and added. A table that fails does not stop the others; the run fails at the end.
+    and added.
+
+    With a ``key`` too, a row that changed takes the place of the one that is
+    here, and a load begins a day before the last one ended, for the rows that
+    came late. Neither shows that a row was deleted, so every ``compare_days``
+    days (0 for never) the whole table is fetched and put in place of this one.
+
+    A table that fails does not stop the others; the run fails at the end.
     """
     db.execute(f"CREATE SCHEMA IF NOT EXISTS {quoted(schema)}")
-    failed = []
+    how, failed = _Sync(connector, cdc_column, key, compare_days, quote), []
     for table, source in tables.items():
         try:
-            told = _sync_table(db, source, schema, table, read, connector, cdc_column, quote)
-            print(f"Loaded {told} into {schema}.{table}")
+            print(f"Loaded {_sync_table(db, source, schema, table, read, how)} into {schema}.{table}")
         except Exception as e:
             print(f"  ERROR loading {source}: {redact(str(e))}")
             failed.append(source)

@@ -19,6 +19,8 @@ import duckdb
 import pytest
 
 from havn.engine.cdc import get_watermark
+from havn.engine.live.sources import source_watermarks
+from havn.engine.streaming import api_poll
 from havn.engine.streaming.api_poll import (
     APIPollConsumer,
     PollResult,
@@ -258,6 +260,123 @@ def test_poll_once_pagination(project: Path, stub_server: _StubServer) -> None:
     count = conn.execute("SELECT COUNT(*) FROM landing.paged_api").fetchone()[0]
     conn.close()
     assert count == 2
+
+
+def _saved(project: Path, table: str) -> tuple[list[int], str | None, int]:
+    """The ids, the watermark and the live position a new connection sees."""
+    conn = duckdb.connect(str(project / "warehouse.duckdb"))
+    try:
+        there = conn.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = ?", [table]).fetchone()[0]
+        ids = [r[0] for r in conn.execute(f"SELECT id FROM landing.{table} ORDER BY id").fetchall()] if there else []
+        live = source_watermarks(conn, [f"landing.{table}"]).get(f"landing.{table}", 0)
+        return ids, get_watermark(conn, table, table), live
+    finally:
+        conn.close()
+
+
+def _poller(project: Path, server: _StubServer, **more: Any) -> APIPollConsumer:
+    config = {
+        "url": _server_url(server), "json_path": "items", "pagination_key": "next", "watermark_field": "at", **more,
+    }
+    return APIPollConsumer("tickets", config, project)
+
+
+def test_more_pages_than_the_limit_saves_nothing(project: Path, stub_server: _StubServer) -> None:
+    stub_server.enqueue({"items": [{"id": 1, "at": "2026-01-01"}]})
+    assert _poller(project, stub_server).poll_once().error is None
+    before = _saved(project, "tickets")
+    assert before == ([1], "2026-01-01", 1)
+
+    stub_server.enqueue({"items": [{"id": 2, "at": "2026-01-02"}], "next": _server_url(stub_server, "/page2")})
+    result = _poller(project, stub_server, max_pages_per_poll=1).poll_once()
+    assert "max_pages_per_poll (1)" in result.error
+    assert result.rows_inserted == 0
+    assert _saved(project, "tickets") == before
+
+
+def test_as_many_pages_as_the_limit_is_fine(project: Path, stub_server: _StubServer) -> None:
+    stub_server.enqueue({"items": [{"id": 1, "at": "a"}], "next": "/page2"})
+    stub_server.enqueue({"items": [{"id": 2, "at": "b"}], "next": None})
+    assert _poller(project, stub_server, max_pages_per_poll=2).poll_once().error is None
+    assert _saved(project, "tickets") == ([1, 2], "b", 2)
+    assert stub_server.requests == ["/data", "/page2"]
+
+
+@pytest.mark.parametrize("key", ["links.next.href", "header:Link"])
+def test_the_next_page_is_found_where_the_connector_says(project: Path, stub_server: _StubServer, key: str) -> None:
+    nested = {"links": {"next": {"href": "/page2"}}} if key != "header:Link" else {}
+    link = {"Link": '</data>; rel="self", </page2>; rel="next"'} if key == "header:Link" else {}
+    stub_server.enqueue({"items": [{"id": 1, "at": "a"}], **nested}, headers=link)
+    stub_server.enqueue({"items": [{"id": 2, "at": "b"}]})
+    assert _poller(project, stub_server, pagination_key=key).poll_once().error is None
+    assert _saved(project, "tickets")[0] == [1, 2]
+
+
+def test_a_next_page_that_is_no_address_is_an_error(project: Path, stub_server: _StubServer) -> None:
+    stub_server.enqueue({"items": [{"id": 1, "at": "a"}], "next": True})
+    assert "not the address of the next page" in _poller(project, stub_server).poll_once().error
+    assert _saved(project, "tickets") == ([], None, 0)
+
+
+def test_a_page_that_names_itself_is_the_last(project: Path, stub_server: _StubServer) -> None:
+    stub_server.enqueue({"items": [{"id": 1, "at": "a"}], "next": "/data"})
+    assert _poller(project, stub_server).poll_once().error is None
+    assert _saved(project, "tickets")[0] == [1]
+
+
+def test_the_key_is_not_sent_to_another_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = []
+
+    def fetch(url: str, method: str, headers: dict, timeout: int):
+        sent.append((url, headers))
+        return {"items": [{"id": 1}], "next": "https://other.test/2" if len(sent) == 1 else None}, {}
+
+    monkeypatch.setattr(api_poll, "_fetch_once", fetch)
+    headers = {"X-Key": "k", "Accept": "json"}
+    api_poll._fetch_pages("https://own.test/1", "GET", headers, 5, "items", "next", 10, "X-Key")
+    assert sent == [("https://own.test/1", headers), ("https://other.test/2", {"Accept": "json"})]
+
+
+@pytest.mark.parametrize("stops_at", ["update_watermark", "advance_source"])
+def test_a_poll_that_stops_on_the_way_leaves_nothing(
+    project: Path, stub_server: _StubServer, monkeypatch: pytest.MonkeyPatch, stops_at: str
+) -> None:
+    answer = {"items": [{"id": 1, "at": "a"}]}
+    heard: list = []
+    monkeypatch.setattr(api_poll.events, "publish", heard.append)
+
+    def stop(*_: Any, **__: Any) -> None:
+        raise RuntimeError("stopped here")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(api_poll, stops_at, stop)
+        stub_server.enqueue(answer)
+        assert _poller(project, stub_server).poll_once().error == "stopped here"
+    assert _saved(project, "tickets") == ([], None, 0)
+    assert heard == []
+
+    stub_server.enqueue(answer)
+    assert _poller(project, stub_server).poll_once().error is None
+    assert _saved(project, "tickets") == ([1], "a", 1)
+    assert [(e.source, e.watermark, e.rows) for e in heard] == [("landing.tickets", 1, 1)]
+
+
+def test_a_poll_that_was_overtaken_saves_nothing(
+    project: Path, stub_server: _StubServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetch = api_poll._fetch_pages
+
+    def slow(*args: Any) -> list[dict]:
+        rows = fetch(*args)
+        monkeypatch.setattr(api_poll, "_fetch_pages", fetch)
+        stub_server.enqueue({"items": [{"id": 1, "at": "a"}]})
+        assert _poller(project, stub_server).poll_once().error is None
+        return rows
+
+    monkeypatch.setattr(api_poll, "_fetch_pages", slow)
+    stub_server.enqueue({"items": [{"id": 1, "at": "a"}]})
+    assert "Another poll saved newer rows" in _poller(project, stub_server).poll_once().error
+    assert _saved(project, "tickets") == ([1], "a", 1)
 
 
 def test_poll_once_http_error_retries(project: Path, stub_server: _StubServer) -> None:

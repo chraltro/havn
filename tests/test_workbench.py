@@ -73,9 +73,9 @@ def test_workbench_after_build(client):
     data = client.get(
         "/api/models/workbench", params={"path": "transform/silver/enriched.sql"}
     ).json()
-    assert data["state"]["built"] is True
-    assert data["state"]["changed_since_build"] is False
-    assert data["state"]["row_count"] == 4
+    # Its first build did not get past its checks, so there is no table.
+    assert data["state"]["rejected"] is True
+    assert data["state"]["built"] is False
 
     checks = {c["expression"]: c for c in data["checks"]}
     assert checks["no_nulls(customer_id)"]["passed"] is False
@@ -83,8 +83,6 @@ def test_workbench_after_build(client):
 
     cols = {c["name"]: c for c in data["columns"]}
     assert cols["order_id"]["description"] == "Primary key"
-    assert cols["order_id"]["type"]
-    assert cols["customer_id"]["description"] == ""
 
     # A failed severity=error check makes the build an error in the run log.
     assert data["runs"][0]["status"] == "error"
@@ -101,11 +99,14 @@ def test_workbench_after_build(client):
 def test_workbench_flags_edit_since_build(client, project):
     client.post("/api/transform", json={"force": True})
     f = project / "transform" / "silver" / "enriched.sql"
-    f.write_text(f.read_text().replace("FROM bronze.orders", "FROM bronze.orders WHERE order_id < 4"))
+    f.write_text(f.read_text().replace("FROM bronze.orders", "FROM bronze.orders WHERE customer_id IS NOT NULL"))
+    client.post("/api/transform", json={})
+    f.write_text(f.read_text().replace("IS NOT NULL", "IS NOT NULL AND order_id < 4"))
     data = client.get(
         "/api/models/workbench", params={"path": "transform/silver/enriched.sql"}
     ).json()
     assert data["state"]["changed_since_build"] is True
+    assert {c["name"]: c["type"] for c in data["columns"]} == {"order_id": "INTEGER", "customer_id": "INTEGER", "future_col": None}
 
 
 def test_workbench_unknown_path_is_404(client):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from havn.connectors.databases import sync_options, sync_params
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -34,7 +35,7 @@ class DatabricksConnector(BaseConnector):
         ParamSpec("access_token", "Personal access token or service principal token", secret=True),
         ParamSpec("catalog", "Unity Catalog name", required=False, default="hive_metastore", example="main"),
         ParamSpec("schema", "Schema to import from", required=False, default="default", example="default"),
-        ParamSpec("cdc_column", "Column for incremental sync (e.g. updated_at)", required=False, example="updated_at"),
+        *sync_params(),
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
@@ -113,10 +114,6 @@ class DatabricksConnector(BaseConnector):
         src_schema = config.get("schema", "default")
         validate_identifier(src_schema, "source schema")
 
-        cdc_column = config.get("cdc_column", "")
-        if cdc_column:
-            validate_identifier(cdc_column, "cdc_column")
-
         # Access token comes from .env via the connector framework.
         # setup_connector passes ${CONN_NAME_ACCESS_TOKEN} so we extract the env var name.
         token_line = "access_token = " + from_env(config.get("access_token"), "DATABRICKS_ACCESS_TOKEN")
@@ -174,7 +171,7 @@ def _read(table, where):
 
 dbx = with_retries(_connect)
 try:
-    sync_tables(db, tables, "{target_schema}", _read, connector="databricks_sync", cdc_column="{cdc_column}", quote="`")
+    sync_tables(db, tables, "{target_schema}", _read, connector="databricks_sync", {sync_options(config)}, quote="`")
 finally:
     dbx.close()
 '''

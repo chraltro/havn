@@ -22,6 +22,7 @@ from havn.engine.holds import held_models
 from havn.engine.schedule_cover import standing_still
 from havn.engine.semantic import load_metrics
 from havn.engine.transform import failing_rows_sql
+from havn.engine.transform.discovery import blocked_models
 from havn.engine.transform.presence import tables_in
 from havn.engine.transform.quality import checks_not_run, current_assertion_results
 from havn.engine.wizard.copy import pick
@@ -124,6 +125,7 @@ class Attention:
             not_run = checks_not_run(self.conn, self.models)
         except duckdb.Error:
             not_run = {}
+        rejected = blocked_models(self.conn)
         self.checks["not_run"] = len(not_run)
         for model_path, expr, passed, detail, severity, checked_at in current:
             if passed:
@@ -136,7 +138,8 @@ class Attention:
                 self.failing_models.add(model_path)
             self.add("assertion", sev, f"Check failed in {model_path}", model_path,
                      f"{expr} · {detail}" if detail else expr, at=stamp(checked_at), path=self._path(model_path),
-                     sql=failing_rows_sql(self.by_name[model_path], expr))
+                     sql=failing_rows_sql(
+                         self.by_name[model_path], expr, rejected=model_path in rejected, model_map=self.by_name))
 
     def _builds(self) -> None:
         """Builds and scripts whose latest run failed."""

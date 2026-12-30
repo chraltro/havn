@@ -25,6 +25,7 @@ from havn.engine.selectors import select_models
 from havn.engine.unbuilt import not_built_yet
 from havn.engine.unit_tests import failing_before_build
 
+from .accept import build_and_check
 from .bind import with_file_line
 from .config_checks import ConfigValueError, check_config_values
 from .deny import violated_rules
@@ -32,17 +33,13 @@ from .discovery import (
     blocked_models,
     build_dag,
     build_dag_tiers,
-    clear_block,
     compute_upstream_hash,
     discover_all_models,
     discover_models,
-    invalidate_state,
     needs_build,
-    update_state,
 )
 from .execution import (
     STOPPED,
-    checked_result,
     execute_model,
     execute_single_model,
     log_build,
@@ -52,7 +49,7 @@ from .execution import (
 )
 from .microbatch import BatchRange
 from .models import ModelResult, SQLModel
-from .quality import check_source_freshness, save_assertions, save_source_freshness
+from .quality import check_source_freshness, save_source_freshness, waits_for_checks
 from .snapshot_model import snapshot_settings_for
 
 console = HavnConsole()
@@ -553,29 +550,51 @@ def build_one_model(
         with instrument_build(
             conn, model, project_dir=project_dir, pipeline_run_id=pipeline_run_id,
         ) as probe:
-            duration_ms, row_count = execute_model(
-                conn, model, schema_changes, model_map,
-                snapshot_settings=(
-                    snapshot_settings_for(project_dir)
-                    if model.materialized == "snapshot"
-                    else None
+            build = build_and_check(
+                conn, model,
+                lambda begin: execute_model(
+                    conn, model, schema_changes, model_map,
+                    snapshot_settings=(
+                        snapshot_settings_for(project_dir)
+                        if model.materialized == "snapshot"
+                        else None
+                    ),
+                    batch_range=batch_range,
+                    force=force,
+                    run_id=pipeline_run_id,
+                    query_rewriter=query_rewriter,
+                    python_output=py_output,
+                    cancel=cancel,
+                    before_write=begin,
                 ),
-                batch_range=batch_range,
-                force=force,
-                run_id=pipeline_run_id,
-                query_rewriter=query_rewriter,
-                python_output=py_output,
-                cancel=cancel,
+                check=assertions, cancel=cancel,
             )
-            probe.done(duration_ms, row_count)
-        update_state(conn, model, duration_ms, row_count)
+            probe.done(build.duration_ms, build.row_count, build.rejection)
+        if log_runs:
+            log_build(conn, model, build, schema_changes, pipeline_run_id, output="".join(py_output))
 
-        suffix = f" ({row_count:,} rows, {duration_ms}ms)" if row_count else f" ({duration_ms}ms)"
-        say(f"  [green]done[/green]  {label}{suffix}")
+        took = f"{build.row_count:,} rows, {build.duration_ms}ms" if build.row_count else f"{build.duration_ms}ms"
+        if build.rejected_by:
+            say(f"  [red]fail[/red]  {label} ({took}): {_what_readers_see(model)}")
+        else:
+            say(f"  [green]done[/green]  {label} ({took})")
         for change in schema_changes:
             say(f"         [cyan]schema[/cyan]  {escape(change)}")
         if echo:
             _print_python_output(py_output)
+        _print_assertions(say, build.assertions)
+
+        if build.rejected_by:
+            # Its descendants wait too, so the rejected rows go nowhere.
+            results[model.full_name] = "assertion_failed"
+            blocked.add(model.full_name)
+            if assertion_alerts:
+                send_assertion_alert(project_dir, model.full_name, build.rejected_by, conn)
+            return ModelOutcome(
+                "assertion_failed", build.duration_ms, build.row_count,
+                error="; ".join(f"assert {ar.expression}: {ar.detail}" for ar in build.rejected_by),
+                assertion_results=build.assertions,
+            )
 
         # Capture snapshot for Pipeline Rewind
         if project_dir and run_id:
@@ -591,39 +610,9 @@ def build_one_model(
                         exclude=getattr(rewind_config, "exclude", []),
                     )
                 with SNAPSHOT_CAPTURE_LOCK:
-                    capture_snapshot(project_dir, conn, model.full_name, run_id, row_count, rw_cfg)
+                    capture_snapshot(project_dir, conn, model.full_name, run_id, build.row_count, rw_cfg)
             except Exception as snap_err:
                 logger.warning("Snapshot capture failed for %s: %s", model.full_name, snap_err)
-
-        # Run data quality assertions (and the synthesised @grain check
-        # if model.grain is set — both are evaluated by run_assertions).
-        assertion_results = []
-        if assertions and (model.assertions or model.grain):
-            assertion_results = checked_result(conn, model, cancel)
-            save_assertions(conn, model, assertion_results)
-        if log_runs:
-            log_build(
-                conn, model, duration_ms, row_count, schema_changes,
-                assertion_results, pipeline_run_id, output="".join(py_output),
-            )
-        if assertion_results:
-            _print_assertions(say, assertion_results)
-
-            failed_error = [ar for ar in assertion_results if not ar.passed and (ar.severity or "error") == "error"]
-            if failed_error:
-                # Severity=error assertions halt this model AND its
-                # descendants — keeping bad data from cascading downstream.
-                results[model.full_name] = "assertion_failed"
-                blocked.add(model.full_name)
-                invalidate_state(conn, model)
-                if assertion_alerts:
-                    send_assertion_alert(project_dir, model.full_name, failed_error, conn)
-                return ModelOutcome(
-                    "assertion_failed", duration_ms, row_count,
-                    error="; ".join(f"assert {ar.expression}: {ar.detail}" for ar in failed_error),
-                    assertion_results=assertion_results,
-                )
-        clear_block(conn, model)
 
         # Auto-profile for tables
         if profile and model.materialized in ("table", "incremental", "snapshot"):
@@ -634,10 +623,16 @@ def build_one_model(
                 _print_null_warning(say, prof)
 
         results[model.full_name] = "built"
-        return ModelOutcome("built", duration_ms, row_count, assertion_results=assertion_results)
+        return ModelOutcome("built", build.duration_ms, build.row_count, assertion_results=build.assertions)
 
     except Exception as e:
         return failed(e)
+
+
+def _what_readers_see(model: SQLModel) -> str:
+    if waits_for_checks(model):
+        return "a check failed, so this build was taken back"
+    return "a check failed"
 
 
 def _print_refused(name: str, status: str, reason: str) -> None:

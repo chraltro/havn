@@ -204,6 +204,8 @@ def test_openlineage_events_over_http(tmp_path, lineage_server):
         "telemetry:\n  openlineage:\n    enabled: true\n"
         f"    url: {url}\n    api_key: ol-key\n    namespace: analytics\n",
     )
+    revenue = project / "transform" / "silver" / "revenue.sql"
+    revenue.write_text(revenue.read_text(encoding="utf-8").replace("> 100", "> 1"), encoding="utf-8")
     _build(project)   # run end flushes the queue
     events = handler.events
     by = {(e["job"]["name"], e["eventType"]) for e in events}
@@ -249,9 +251,11 @@ def test_openlineage_fail_event_to_a_file(tmp_path):
     _build(project)
     lines = (project / "lineage" / "events.jsonl").read_text(encoding="utf-8").splitlines()
     events = [json.loads(line) for line in lines]
-    fail = [e for e in events if e["eventType"] == "FAIL"]
-    assert [e["job"]["name"] for e in fail] == ["silver.broken"]
-    assert "not_there" in fail[0]["run"]["facets"]["errorMessage"]["message"]
+    said = {e["job"]["name"]: e["run"]["facets"]["errorMessage"]["message"] for e in events if e["eventType"] == "FAIL"}
+    assert set(said) == {"silver.broken", "silver.revenue"}
+    assert "not_there" in said["silver.broken"]
+    # A build its checks took back is no completed one.
+    assert said["silver.revenue"].startswith("assertion failed: row_count > 100")
 
 
 def test_openlineage_down_does_not_fail_the_build(tmp_path):

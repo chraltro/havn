@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from havn.connectors.databases import sync_options, sync_params
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -16,7 +17,16 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import comment, dsn, dsn_from_env, env_name, fstring, literal, sql_text, tables_code
+from havn.engine.connector_script import (
+    comment,
+    dsn,
+    dsn_from_env,
+    env_name,
+    fstring,
+    literal,
+    sql_text,
+    tables_code,
+)
 from havn.engine.secrets import redact
 
 
@@ -44,7 +54,7 @@ class RedshiftConnector(BaseConnector):
         ParamSpec("user", "Username", example="admin"),
         ParamSpec("password", "Password", secret=True),
         ParamSpec("schema", "Schema to import from", required=False, default="public", example="public"),
-        ParamSpec("cdc_column", "Column for incremental sync (e.g. updated_at)", required=False, example="updated_at"),
+        *sync_params(),
     ]
 
     def _conn_string(self, config: dict[str, Any]) -> str:
@@ -106,10 +116,6 @@ class RedshiftConnector(BaseConnector):
         src_schema = config.get("schema", "public")
         validate_identifier(src_schema, "source schema")
 
-        cdc_column = config.get("cdc_column", "")
-        if cdc_column:
-            validate_identifier(cdc_column, "cdc_column")
-
         # Resolve env var references for secrets
         user = config.get("user", "")
         user_line = "user = " + (
@@ -144,6 +150,6 @@ with attached(db, "postgres", conn_str) as src:
     sync_tables(
         db, tables, "{target_schema}",
         lambda table, where: f'SELECT * FROM {{src}}.{{in_schema(table, "{src_schema}")}}{{where}}',
-        connector="redshift_sync", cdc_column="{cdc_column}",
+        connector="redshift_sync", {sync_options(config)},
     )
 '''

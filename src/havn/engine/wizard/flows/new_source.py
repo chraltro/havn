@@ -1120,7 +1120,8 @@ def _drop_left_out(ctx: Ctx) -> None:
 def _needed_columns(ctx: Ctx, src: library.SourceDef | None, table: str) -> set[str]:
     """The columns of ``table`` that something havn makes reads, or that tell its rows apart. They cannot be left out."""
     config = ctx.data.get("config") or {}
-    needed = {"id", *(str(config.get(k) or "").lower() for k in ("key", "cdc_column", "incremental_field")), *_connector(ctx.data["source"]).needs(table)}
+    named = ",".join(str(config.get(k) or "") for k in ("key", "key_column", "cdc_column", "incremental_field"))
+    needed = {"id", *(name.strip() for name in named.lower().split(",")), *_connector(ctx.data["source"]).needs(table)}
     for f in src.pack_files if src else []:
         if re.search(rf"\blanding\.{re.escape(table.lower())}\b", f["content"].lower()):
             needed |= set(re.findall(r"\w+", f["content"].lower()))

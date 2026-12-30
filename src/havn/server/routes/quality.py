@@ -19,6 +19,7 @@ from havn.engine.pipeline_alerts import who_is_told
 from havn.engine.reports import ReportError, validate_recipients
 from havn.engine.secrets import delete_secret, set_secret
 from havn.engine.transform import check_freshness
+from havn.engine.transform.discovery import blocked_models
 from havn.engine.transform.presence import presence
 from havn.engine.transform.quality import checks_not_run, current_assertion_results, failing_rows_sql, summed_columns
 from havn.server.deps import (
@@ -242,13 +243,16 @@ def get_assertions(
     rows.sort(key=lambda r: str(r[5] or ""), reverse=True)
     noted = details_withheld_from(user, conn)
     by_name = {m.full_name: m for m in models}
+    rejected = blocked_models(conn)
     return [
         {
             "model": r[0],
             "expression": r[1],
             # Where a failed check is put right, and what shows the rows it is about: the same as on Home.
             "file": _in_project(by_name[r[0]].path) if r[0] in by_name else None,
-            "sql": failing_rows_sql(by_name[r[0]], r[1]) if r[2] is False and r[0] in by_name and not noted(r[0]) else None,
+            "sql": failing_rows_sql(
+                by_name[r[0]], r[1], rejected=r[0] in rejected, model_map=by_name,
+            ) if r[2] is False and r[0] in by_name and not noted(r[0]) else None,
             # Null for a check that says nothing about today's model, and ``not_run`` says why.
             "passed": None if (r[0], r[1]) in not_run else r[2],
             "not_run": not_run.get((r[0], r[1])),

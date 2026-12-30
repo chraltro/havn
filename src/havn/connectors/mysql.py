@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from havn.connectors.databases import sync_options, sync_params
 from havn.connectors.loading import quoted
 from havn.engine.connector import (
     BaseConnector,
@@ -32,7 +33,7 @@ class MySQLConnector(BaseConnector):
         ParamSpec("database", "Database name", example="myapp"),
         ParamSpec("user", "Username", default="root", example="root"),
         ParamSpec("password", "Password", secret=True),
-        ParamSpec("cdc_column", "Column for incremental sync (e.g. updated_at)", required=False, example="updated_at"),
+        *sync_params(),
     ]
 
     def _conn_string(self, config: dict[str, Any]) -> str:
@@ -93,10 +94,6 @@ class MySQLConnector(BaseConnector):
         database = config.get("database", "")
         user = config.get("user", "root")
 
-        cdc_column = config.get("cdc_column", "")
-        if cdc_column:
-            validate_identifier(cdc_column, "cdc_column")
-
         password_line = "password = " + dsn_from_env(config.get("password"), "MYSQL_PASSWORD", '"')
         conn_str = fstring(
             dsn('"', host=host, port=port, database=database, user=user) + ' password="', "password", '"',
@@ -123,6 +120,6 @@ with attached(db, "mysql", conn_str) as src:
     sync_tables(
         db, tables, "{target_schema}",
         lambda table, where: {source},
-        connector="mysql_sync", cdc_column="{cdc_column}",
+        connector="mysql_sync", {sync_options(config)},
     )
 '''

@@ -119,7 +119,7 @@ havn connectors remove prod_postgres       # delete the script, the connection a
 
 ## Loading Only New Rows
 
-The database connectors take a `cdc_column`, such as `updated_at`. The script then fetches only the rows with a higher value than last time. See [Change Data Capture](cdc.md).
+The database connectors take a `cdc_column`, such as `updated_at`. The script then fetches only the rows with a higher value than last time. Give them a `key_column` too, such as `id`, when rows change or are deleted in the source. See [Change Data Capture](cdc.md).
 
 ```bash
 havn connect postgres --name crm --host db.example.com --database crm --user ro --password secret \

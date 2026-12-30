@@ -87,7 +87,10 @@ def test_a_rejected_model_needs_a_build_but_is_not_reported_as_edited(setup):
     )
 
     conn, transform_dir, db_path = setup
+    conn.execute("CREATE OR REPLACE TABLE landing.src AS SELECT 1 AS id")
     run_transform(conn, transform_dir, parallel=False, db_path=str(db_path))
+    conn.execute("INSERT INTO landing.src VALUES (1)")
+    run_transform(conn, transform_dir, force=True, parallel=False, db_path=str(db_path))
 
     models = {m.full_name: m for m in discover_models(transform_dir)}
     ids = models["bronze.ids"]

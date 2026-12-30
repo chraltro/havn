@@ -55,6 +55,8 @@ havn poll stop --connector tickets
 
 Rows land in `landing.tickets`. With a `watermark_field`, havn remembers the highest value it has seen and asks only for newer rows. Without one it fetches everything each time. Fetched rows are always added to the table, so remove duplicates in the bronze model.
 
+The rows of a poll and the highest value are saved together. A poll that is interrupted saves neither, and the next one fetches the same rows again.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `url` | required | The address to fetch |
@@ -65,8 +67,8 @@ Rows land in `landing.tickets`. With a `watermark_field`, havn remembers the hig
 | `timeout` | 30 | Seconds to wait for the answer |
 | `watermark_field` | | The field whose highest value is remembered |
 | `watermark_param` | `watermark_field` | The query parameter that carries it |
-| `pagination_key` | | The field with the address of the next page |
-| `max_pages_per_poll` | 10 | Pages to fetch in one poll |
+| `pagination_key` | | The field with the address of the next page. `links.next.href` for a nested one, `header:Link` for the `Link` header |
+| `max_pages_per_poll` | 10 | The most pages one poll may fetch. When there are more, the poll fails and saves nothing, so no rows are skipped |
 | `poll_interval_seconds` | 60 | Seconds between polls |
 
 `GET /api/streaming/pollers` lists the pollers with their last value, and `POST /api/streaming/pollers/{connector_name}/poll-once` polls once.

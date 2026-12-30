@@ -156,7 +156,12 @@ Defines data-quality assertions evaluated after the model builds. Repeat one lin
 @assert no_nulls(email), severity=warn
 ```
 
-An assertion fails the build by default. Add `, severity=warn` to log a failure without blocking downstream models.
+An assertion fails the build by default. The build is then taken back: the table keeps the rows of the last build that passed, and a model that has never passed has no table. Downstream models wait, and the next run builds and checks the model again. Add `, severity=warn` to log a failure and let the build through.
+
+Nobody reads the new rows before the checks are done, because the build and its checks are one transaction. This holds for one model at a time, with two exceptions:
+
+- A microbatch model commits each window as it goes, so rows a check rejects stay in the table.
+- A view reads its inputs live. When its check fails you keep the previous definition, over the rows the inputs hold now.
 
 See [Quality](quality.md) for the full assertion reference.
 
@@ -211,7 +216,7 @@ havn uses SHA256 hashing to detect when a model's SQL has changed. Each model's 
 On each `havn transform` run a model is **rebuilt** when any of these holds, and **skipped** otherwise:
 
 - its SQL, or the SQL of anything upstream of it, changed;
-- its last build was rejected by an error-severity `@assert` (it stays blocked until a build passes);
+- its last build was taken back because an error-severity `@assert` failed (it stays blocked until a build passes);
 - it is a snapshot, or an incremental that is safe to re-run (`merge`, `delete+insert`, `microbatch`, or `append` with an `incremental_filter`);
 - a parent was rebuilt earlier in the same run;
 - it is a `table` whose inputs hold newer data than its last build: an input model was built after it (say, by `havn transform silver.x` on its own), or it reads a raw source such as `landing.*` and a successful ingest, import, connector sync or seed was logged since.

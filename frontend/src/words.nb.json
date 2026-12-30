@@ -155,6 +155,8 @@
 "A ${VAR} from .env or a webhook URL, one per line. Saved URLs are shown shortened.": "En ${VAR} fra .env eller en webhook-URL, én per linje. Lagrede URL-er vises forkortet.",
 "A backup is a checked copy of the warehouse in the folder {0}. Copy it to another machine as well: a backup on the same disk goes when the disk goes.": "En sikkerhetskopi er en kontrollert kopi av datavarehuset i mappen {0}. Kopier den også til en annen maskin: En sikkerhetskopi på samme disk forsvinner når disken forsvinner.",
 "A changed file": "En endret fil",
+"A check stopped the first build · there is no table yet": "En kontroll stoppet det første bygget · det finnes ingen tabell ennå",
+"A check stopped the last build · the table is from {0}{1}": "En kontroll stoppet siste bygg · tabellen er fra {0}{1}",
 "A check stops a model": "En kontroll stopper en modell",
 "A dropdown": "En nedtrekksliste",
 "A field": "Et felt",

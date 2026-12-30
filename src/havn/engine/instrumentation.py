@@ -329,9 +329,12 @@ class BuildProbe:
     def __init__(self) -> None:
         self.duration_ms: int | None = None
         self.row_count: int | None = None
+        self.rejection: str | None = None
 
-    def done(self, duration_ms: int, row_count: int | None) -> None:
+    def done(self, duration_ms: int, row_count: int | None, rejection: str | None = None) -> None:
+        """The build ran. ``rejection`` is why its checks did not let it through."""
         self.duration_ms = int(duration_ms)
+        self.rejection = rejection
         self.row_count = None if row_count is None else int(row_count)
 
 
@@ -562,7 +565,7 @@ class _Build:
                     except Exception:
                         pass
                     self.side = None
-        if error:
+        if error and not self.probe.rejection:  # one that ran is counted where it ran
             try:
                 from havn.engine.observability import TRANSFORM_DURATION
 
@@ -692,6 +695,6 @@ def instrument_build(
                 logger.debug("Build instrumentation failed: %s", fin_err)
             raise
     try:
-        build.finish(conn)
+        build.finish(conn, error=build.probe.rejection)
     except Exception as e:
         logger.debug("Build instrumentation failed: %s", e)

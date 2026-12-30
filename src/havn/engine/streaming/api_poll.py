@@ -17,24 +17,29 @@ Config keys (all optional except those marked required):
                                    watermark (omit for full-refresh each poll)
     watermark_param       (str) — query-param name sent on incremental polls;
                                    defaults to watermark_field when omitted
-    pagination_key        (str) — response key holding the next-page URL
-    max_pages_per_poll    (int) — page-fetch cap per poll cycle, default 10
+    pagination_key        (str) — response key holding the next-page URL,
+                                   "links.next.href" for a nested one and
+                                   "header:Link" for the Link header
+    max_pages_per_poll    (int) — page-fetch cap per poll cycle, default 10.
+                                   A poll with more pages than that saves nothing
     poll_interval_seconds (int) — seconds between polls (default 60); used by
                                    run() when no explicit interval given
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import tempfile
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 from urllib.request import Request
 
 import duckdb
@@ -42,7 +47,9 @@ import duckdb
 from havn.connectors.web import open_url
 from havn.engine.cdc import get_watermark, update_watermark
 from havn.engine.database import ensure_meta_table, open_warehouse
-from havn.engine.utils import quote_identifier, quote_path, validate_identifier
+from havn.engine.live import events
+from havn.engine.live.sources import Advance, advance_source
+from havn.engine.utils import begin_transaction, quote_identifier, quote_path, validate_identifier
 
 logger = logging.getLogger("havn.streaming.api_poll")
 
@@ -110,8 +117,10 @@ def _build_headers(config: dict) -> dict:
     return headers
 
 
-def _fetch_once(url: str, method: str, headers: dict, timeout: int) -> object:
+def _fetch_once(url: str, method: str, headers: dict, timeout: int) -> tuple[object, Mapping[str, str]]:
     """Make one HTTP request with exponential backoff on transient errors.
+
+    Returns the answer and its headers.
 
     Raises the final exception when all retries are exhausted.
     """
@@ -121,7 +130,7 @@ def _fetch_once(url: str, method: str, headers: dict, timeout: int) -> object:
             req = Request(url, method=method, headers=headers)
             with open_url(req, timeout=timeout) as resp:
                 raw = resp.read()
-                return json.loads(raw)
+                return json.loads(raw), resp.headers
         except HTTPError as exc:
             if exc.code == 429 or exc.code >= 500:
                 wait = _RETRY_BASE_SECONDS * (2 ** attempt)
@@ -153,6 +162,30 @@ def _fetch_once(url: str, method: str, headers: dict, timeout: int) -> object:
     ) from last_exc
 
 
+def _next_page(data: object, answer_headers: Mapping[str, str], key: str, current: str) -> str | None:
+    """The address of the page after ``current``, or None on the last one.
+
+    Reads ``key`` as the script of the REST connector does.
+    """
+    found: object
+    if key == "header:Link":
+        found = None
+        for part in (answer_headers.get("Link") or "").split(","):
+            if 'rel="next"' in part and "<" in part:
+                found = part.split("<")[1].split(">")[0]
+    elif isinstance(data, dict) and key in data:
+        found = data[key]
+    else:
+        found = data
+        for part in key.split("."):
+            found = found.get(part) if isinstance(found, dict) else None
+    if not found:
+        return None
+    if not isinstance(found, str):
+        raise ValueError(f"pagination_key {key!r} holds {type(found).__name__}, not the address of the next page")
+    return urljoin(current, found)
+
+
 def _fetch_pages(
     start_url: str,
     method: str,
@@ -161,28 +194,31 @@ def _fetch_pages(
     json_path: str,
     pagination_key: str | None,
     max_pages: int,
+    key_header: str = "Authorization",
 ) -> list[dict]:
-    """Fetch one or more pages and return all extracted rows."""
+    """Fetch every page and return the rows of all of them.
+
+    Raises when there are more than ``max_pages``: the rows of some of them
+    would move the watermark past those that were never fetched.
+    """
     all_rows: list[dict] = []
-    url = start_url
-    for page_num in range(max_pages):
-        data = _fetch_once(url, method, headers, timeout)
+    seen: set[str] = set()
+    url: str | None = start_url
+    while url and url not in seen:
+        if len(seen) >= max_pages:
+            raise ValueError(
+                f"There are more pages than max_pages_per_poll ({max_pages}). "
+                "Nothing from this poll was saved. Set max_pages_per_poll higher."
+            )
+        seen.add(url)
+        # The key belongs to the address it was given for, and goes nowhere else.
+        own_host = urlparse(url).netloc == urlparse(start_url).netloc
+        send = headers if own_host else {k: v for k, v in headers.items() if k != key_header}
+        data, answer_headers = _fetch_once(url, method, send, timeout)
         rows = _extract_json_path(data, json_path)
         all_rows.extend(rows)
-
-        if not pagination_key:
-            break
-        if not isinstance(data, dict):
-            break
-        next_url = data.get(pagination_key)
-        if not next_url or not isinstance(next_url, str):
-            break
-        url = next_url
-
-        if page_num == max_pages - 1:
-            logger.warning(
-                "Reached max_pages_per_poll (%d); additional pages skipped", max_pages
-            )
+        # Some APIs name a next page for ever, and the ones past the end are empty.
+        url = _next_page(data, answer_headers, pagination_key, url) if pagination_key and rows else None
 
     return all_rows
 
@@ -291,6 +327,34 @@ class APIPollConsumer:
             url = _append_watermark_param(url, watermark_param, watermark)
         return url
 
+    def _save(
+        self, conn: duckdb.DuckDBPyConnection, rows: list[dict], started_from: str | None
+    ) -> tuple[int, str | None, Advance | None]:
+        """Save a finished fetch. Returns the row count, the watermark and what live models should hear."""
+        name = self.connector_name
+        watermark_field: str | None = self.config.get("watermark_field")
+        begin_transaction(conn)
+        try:
+            if watermark_field and get_watermark(conn, name, name) != started_from:
+                raise RuntimeError(
+                    "Another poll saved newer rows while this one was fetching. Nothing was saved twice."
+                )
+            inserted = _upsert_rows(conn, "landing", name, rows)
+            advance = advance_source(conn, f"landing.{name}") if inserted else None
+            watermark = (_max_field_value(rows, watermark_field) if watermark_field else None) or started_from
+            update_watermark(
+                conn, name, name,
+                cdc_mode="high_watermark" if watermark_field else "full_refresh",
+                watermark_value=watermark,
+                rows_synced=inserted,
+            )
+            conn.execute("COMMIT")
+        except BaseException:
+            with contextlib.suppress(duckdb.Error):
+                conn.execute("ROLLBACK")
+            raise
+        return inserted, watermark, advance
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -303,6 +367,9 @@ class APIPollConsumer:
         3. Insert rows into ``landing.{connector_name}``.
         4. Compute new watermark from ``watermark_field``.
         5. Persist new watermark.
+
+        Steps 3 to 5 are one transaction. A poll that stops on the way leaves
+        nothing behind, and the next one fetches the same rows again.
         """
         start = time.perf_counter()
         conn: duckdb.DuckDBPyConnection | None = None
@@ -329,34 +396,19 @@ class APIPollConsumer:
             max_pages: int = int(self.config.get("max_pages_per_poll", 10))
 
             rows = _fetch_pages(
-                url, method, headers, timeout, json_path, pagination_key, max_pages
+                url, method, headers, timeout, json_path, pagination_key, max_pages,
+                self.config.get("key_header") or "Authorization",
             )
 
-            # ---- 3. insert ----------------------------------------------
-            rows_inserted = _upsert_rows(conn, "landing", self.connector_name, rows)
-            if rows_inserted:
-                # A poll that landed rows is a live source commit.
-                try:
-                    from havn.engine.live.sources import advance_source
-
-                    advance_source(conn, f"landing.{self.connector_name}")
-                except Exception as e:
-                    logger.warning("live advance for landing.%s failed: %s", self.connector_name, e)
-
-            # ---- 4 & 5. watermark update --------------------------------
-            new_watermark: str | None = None
-            if watermark_field and rows:
-                new_watermark = _max_field_value(rows, watermark_field)
-
-            persisted_watermark = new_watermark or current_watermark
-            update_watermark(
-                conn,
-                self.connector_name,
-                self.connector_name,
-                cdc_mode="high_watermark" if watermark_field else "full_refresh",
-                watermark_value=persisted_watermark,
-                rows_synced=rows_inserted,
-            )
+            # ---- 3 to 5. rows, live position and watermark, all or none ----
+            rows_inserted, persisted_watermark, advance = self._save(conn, rows, current_watermark)
+            if advance:
+                events.publish(
+                    events.SourceAdvanced(
+                        source=advance.source, watermark=advance.wm_to,
+                        rows=advance.rows, advanced_at=advance.advanced_at,
+                    )
+                )
 
             duration_ms = int((time.perf_counter() - start) * 1000)
             logger.info(

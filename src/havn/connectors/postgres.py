@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from havn.connectors.databases import sync_options, sync_params
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -34,7 +35,7 @@ class PostgresConnector(BaseConnector):
         ParamSpec("password", "Password", secret=True),
         ParamSpec("schema", "Schema to import from", required=False, default="public", example="public"),
         ParamSpec("sslmode", "SSL mode for connection", required=False, param_type="enum", enum_values=["disable", "require", "verify-ca", "verify-full", "prefer"], example="prefer"),
-        ParamSpec("cdc_column", "Column for incremental sync (e.g. updated_at)", required=False, example="updated_at"),
+        *sync_params(),
     ]
 
     def _conn_string(self, config: dict[str, Any]) -> str:
@@ -97,10 +98,6 @@ class PostgresConnector(BaseConnector):
         src_schema = config.get("schema", "public")
         validate_identifier(src_schema, "source schema")
 
-        cdc_column = config.get("cdc_column", "")
-        if cdc_column:
-            validate_identifier(cdc_column, "cdc_column")
-
         # Password comes from .env via the connector framework
         extra = {"sslmode": config["sslmode"]} if config.get("sslmode") else {}
         password_line = "password = " + dsn_from_env(config.get("password"), "POSTGRES_PASSWORD", "'")
@@ -128,6 +125,6 @@ with attached(db, "postgres", conn_str) as src:
     sync_tables(
         db, tables, "{target_schema}",
         lambda table, where: f'SELECT * FROM {{src}}.{{in_schema(table, "{src_schema}")}}{{where}}',
-        connector="postgres_sync", cdc_column="{cdc_column}",
+        connector="postgres_sync", {sync_options(config)},
     )
 '''

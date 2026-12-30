@@ -114,6 +114,10 @@ describe("workbench helpers", () => {
     expect(buildStatus({ ...built, materialized: "table" }, false).text).toMatch(/0 rows$/);
     expect(buildStatus({ ...DATA, state: { built: false } }, false).text).toMatch(/^Not built yet/);
     expect(buildStatus({ ...DATA, state: { ...DATA.state, changed_since_build: true } }, false).tone).toBe("warn");
+    expect(buildStatus({ ...DATA, state: { ...DATA.state, rejected: true } }, false)).toMatchObject({
+      tone: "bad", text: expect.stringMatching(/^A check stopped the last build · the table is from .* 4 rows$/),
+    });
+    expect(buildStatus({ ...DATA, state: { built: false, rejected: true } }, false).text).toMatch(/there is no table yet$/);
     expect(buildStatus(DATA, false)).toMatchObject({ tone: "warn" });
     expect(buildStatus(DATA, false).text).toMatch(/4 rows · 1 check failing$/);
     const passing = { ...DATA, checks: [DATA.checks[1]] };

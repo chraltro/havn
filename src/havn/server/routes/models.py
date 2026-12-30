@@ -31,7 +31,9 @@ from havn.engine.transform import (
     validate_models,
 )
 from havn.engine.transform.columns import load_model_columns
+from havn.engine.transform.discovery import blocked_models
 from havn.engine.transform.python_models import PythonModelError, build_python_model, preview_python_model
+from havn.engine.transform.quality import waits_for_checks
 from havn.engine.used_by import used_by
 from havn.engine.utils import quote_identifier
 from havn.server.deps import (
@@ -690,6 +692,7 @@ def get_model_workbench(
         "row_count": None,
         "run_duration_ms": None,
         "changed_since_build": None,
+        "rejected": False,  # the checks took the last build back, and the rest is about the one before it
     }
     latest: dict[str, dict] = {}
     runs: list[dict] = []
@@ -711,6 +714,7 @@ def get_model_workbench(
                 "run_duration_ms": row[3],
                 "changed_since_build": row[0] != target.content_hash,
             }
+        state["rejected"] = waits_for_checks(target) and target.full_name in blocked_models(conn)
 
         for r in conn.execute(
             """
@@ -787,7 +791,7 @@ def get_model_workbench(
                 "passed": result.get("passed"),
                 "detail": result.get("detail"),
                 "checked_at": result.get("checked_at"),
-                "failing_sql": failing_rows_sql(target, expr),
+                "failing_sql": failing_rows_sql(target, expr, rejected=state["rejected"], model_map=by_name),
             }
         )
 

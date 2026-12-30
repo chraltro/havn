@@ -8,12 +8,14 @@ import re
 import sys
 import types
 from contextlib import contextmanager
+from datetime import timedelta
 from urllib.error import HTTPError
 
 import duckdb
 import pytest
 
 from havn.connectors import loading, web
+from havn.engine import cdc
 from havn.engine import connector as framework
 from havn.engine.connector import ensure_connectors_loaded, get_connector
 
@@ -164,6 +166,107 @@ def test_a_number_can_mark_how_far_the_sync_came(name, db, source):
     assert rows(db, "landing.orders") == [(9,), (10,), (11,), (100,)]
     if source.asked:
         assert source.asked[-1].endswith("> 10")
+
+
+KEYED = {"cdc_column": "changed", "key_column": "id"}
+
+
+def _five_days(source):
+    """Late, changed and deleted rows after a first load: the case the look back and the comparison are for."""
+    source("DELETE FROM public.orders WHERE id = 1",
+           "INSERT INTO public.orders VALUES (3, '2026-01-03', 'same time'), (4, '2026-01-02', 'late'), "
+           "(5, '2026-01-04', 'new'), (6, NULL, 'no time')",
+           "UPDATE public.orders SET changed = '2026-01-05', note = 'changed' WHERE id = 2")
+
+
+@pytest.fixture
+def orders(source):
+    source("CREATE TABLE public.orders (id INTEGER, changed TIMESTAMP, note VARCHAR)",
+           "INSERT INTO public.orders VALUES (1, '2026-01-01', 'a'), (2, '2026-01-03', 'b')")
+    return source
+
+
+@pytest.mark.parametrize("name", DATABASES)
+def test_late_and_changed_rows_come_with_a_key(name, db, orders, capsys):
+    config = {**DATABASES[name], **KEYED}
+    run(db, name, config, ["orders"])
+    _five_days(orders)
+    run(db, name, config, ["orders"])
+    assert rows(db, "landing.orders", "id, note") == [
+        (1, "a"), (2, "changed"), (3, "same time"), (4, "late"), (5, "new"), (6, "no time")]
+    capsys.readouterr()
+    run(db, name, config, ["orders"])  # the same rows again are no change
+    assert "Loaded 0 new or changed rows into landing.orders" in capsys.readouterr().out
+    assert len(rows(db, "landing.orders")) == 6
+
+
+@pytest.mark.parametrize("days, gone", [(6, False), (7, True)])
+def test_deleted_rows_go_when_everything_is_compared(days, gone, db, orders, monkeypatch):
+    config = {**DATABASES["postgres"], **KEYED}
+    run(db, "postgres", config, ["orders"])
+    _five_days(orders)
+    later = loading._now() + timedelta(days=days)
+    monkeypatch.setattr(loading, "_now", lambda: later)
+    run(db, "postgres", config, ["orders"])
+    assert ((1,) not in rows(db, "landing.orders", "id")) == gone
+    never = {**config, "compare_days": 0}
+    orders("DELETE FROM public.orders WHERE id = 5")
+    monkeypatch.setattr(loading, "_now", lambda: later + timedelta(days=300))
+    run(db, "postgres", never, ["orders"])
+    assert (5,) in rows(db, "landing.orders", "id")
+
+
+def test_a_key_on_a_table_that_was_added_to_begins_with_everything(db, orders):
+    old = {**DATABASES["postgres"], "cdc_column": "changed"}
+    run(db, "postgres", old, ["orders"])
+    _five_days(orders)
+    run(db, "postgres", old, ["orders"])
+    assert rows(db, "landing.orders", "id") == [(1,), (2,), (2,), (5,)]  # what adding cannot see
+    run(db, "postgres", {**old, "key_column": "id"}, ["orders"])
+    assert rows(db, "landing.orders", "id") == [(2,), (3,), (4,), (5,), (6,)]
+
+
+@pytest.mark.parametrize("change, said", [
+    ("INSERT INTO public.orders VALUES (2, '2026-01-04', 'x')", "several rows with the same id"),
+    ("INSERT INTO public.orders VALUES (NULL, '2026-01-04', 'x')", "rows without id"),
+    ("ALTER TABLE public.orders DROP COLUMN id", "no column id"),
+])
+def test_a_key_that_does_not_tell_rows_apart_changes_nothing(change, said, db, orders, capsys):
+    config = {**DATABASES["postgres"], **KEYED}
+    run(db, "postgres", config, ["orders"])
+    orders(change)
+    with pytest.raises(RuntimeError):
+        run(db, "postgres", config, ["orders"])
+    assert said in capsys.readouterr().out
+    assert rows(db, "landing.orders", "id") == [(1,), (2,)]
+
+
+def test_a_load_by_key_that_is_broken_off_keeps_rows_and_position_together(db, orders, monkeypatch):
+    config = {**DATABASES["postgres"], **KEYED}
+    run(db, "postgres", config, ["orders"])
+    _five_days(orders)
+    with monkeypatch.context() as broken:
+        broken.setattr(cdc, "update_watermark", lambda *a, **k: 1 / 0)
+        with pytest.raises(RuntimeError):
+            run(db, "postgres", config, ["orders"])
+    assert rows(db, "landing.orders", "id") == [(1,), (2,)]
+    assert cdc.get_watermark(db, "postgres_sync", "landing.orders").startswith("2026-01-03")
+    run(db, "postgres", config, ["orders"])
+    assert len(rows(db, "landing.orders")) == 6
+
+
+def test_two_columns_can_tell_rows_apart(db, source):
+    config = {**DATABASES["postgres"], "cdc_column": "n", "key_column": "doc, line"}
+    source("CREATE TABLE public.lines AS SELECT * FROM (VALUES (1, 1, 10), (1, 2, 11)) t(doc, line, n)")
+    run(db, "postgres", config, ["lines"])
+    source("UPDATE public.lines SET n = 12 WHERE line = 1")
+    run(db, "postgres", config, ["lines"])
+    assert rows(db, "landing.lines", "line, n, doc") == [(1, 12, 1), (2, 11, 1)]
+
+
+def test_a_key_needs_a_column_to_sync_by():
+    with pytest.raises(ValueError, match="only used together"):
+        get_connector("postgres").generate_script({**DATABASES["postgres"], "key_column": "id"}, ["a"], "landing")
 
 
 def test_a_dropped_table_is_fetched_whole_again(db, source):

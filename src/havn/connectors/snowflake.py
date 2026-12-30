@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from havn.connectors.databases import sync_options, sync_params
 from havn.connectors.loading import quoted
 from havn.engine.connector import (
     BaseConnector,
@@ -13,7 +14,15 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import comment, env_name, from_env, fstring, literal, sql_name, tables_code
+from havn.engine.connector_script import (
+    comment,
+    env_name,
+    from_env,
+    fstring,
+    literal,
+    sql_name,
+    tables_code,
+)
 
 
 @register_connector
@@ -34,7 +43,7 @@ class SnowflakeConnector(BaseConnector):
         ParamSpec("database", "Database name", example="ANALYTICS"),
         ParamSpec("schema", "Schema name", required=False, default="PUBLIC", example="PUBLIC"),
         ParamSpec("role", "Role to use", required=False, example="ANALYST"),
-        ParamSpec("cdc_column", "Column for incremental sync (e.g. UPDATED_AT)", required=False, example="UPDATED_AT"),
+        *sync_params("UPDATED_AT", "ID"),
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
@@ -117,10 +126,6 @@ class SnowflakeConnector(BaseConnector):
         validate_identifier(src_schema, "source schema")
         role = config.get("role", "")
 
-        cdc_column = config.get("cdc_column", "")
-        if cdc_column:
-            validate_identifier(cdc_column, "cdc_column")
-
         # Resolve secret env vars
         user = config.get("user", "")
         user_line = "user = " + (literal(user) if env_name(user) is None else from_env(user, ""))
@@ -184,7 +189,7 @@ def _read(table, where):
 
 sf = with_retries(_connect)
 try:
-    sync_tables(db, tables, "{target_schema}", _read, connector="snowflake_sync", cdc_column="{cdc_column}")
+    sync_tables(db, tables, "{target_schema}", _read, connector="snowflake_sync", {sync_options(config)})
 finally:
     sf.close()
 '''

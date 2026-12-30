@@ -96,10 +96,12 @@ export function buildStatus(data, dirty) {
   if (dirty) return { tone: "warn", text: `Unsaved changes${blast}` };
   if (!data) return { tone: "dim", text: "" };
   const st = data.state || {};
+  if (st.rejected && !st.built) return { tone: "bad", text: "A check stopped the first build · there is no table yet" };
   if (!st.built) return { tone: "dim", text: `Not built yet${blast}` };
-  if (st.changed_since_build) return { tone: "warn", text: `Changed since last build${blast}` };
   // A view holds no rows of its own, so the count kept for it is always 0.
   const rows = st.row_count != null && data.materialized !== "view" ? ` · ${many(st.row_count, "row")}` : "";
+  if (st.rejected) return { tone: "bad", text: `A check stopped the last build · the table is from ${timeAgo(st.last_run_at)}${rows}` };
+  if (st.changed_since_build) return { tone: "warn", text: `Changed since last build${blast}` };
   const failing = (data.checks || []).filter((c) => c.passed === false);
   if (failing.length) {
     const hard = failing.some((c) => c.severity !== "warn");
@@ -553,7 +555,7 @@ function ChecksTab({ checks, content, built, onShowRows, onGoTo, onNewTest }) {
   }
   return (
     <div>
-      {!built && <div style={{ ...s.dim, padding: "4px 0 8px" }}>Not built yet. Results appear after the first build.</div>}
+      {!built && checks.every((c) => c.passed == null) && <div style={{ ...s.dim, padding: "4px 0 8px" }}>Not built yet. Results appear after the first build.</div>}
       {checks.map((c) => {
         const icon = c.passed === true ? "✓" : c.passed === false ? (c.severity === "warn" ? "!" : "✗") : "○";
         const color = c.passed === true ? "var(--havn-green)" : c.passed === false

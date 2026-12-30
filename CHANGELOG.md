@@ -4,6 +4,18 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- The database connectors take a `key_column`. A row that changed in the source then replaces the one you have, a row that was saved late is found, and rows deleted in the source go when the whole table is fetched, every seventh day unless `compare_days` says otherwise.
+
+### Changed
+- A model whose check fails keeps the rows of the last build that passed. Until now the rejected rows replaced them, and dashboards and exports read them. The editor says when a table is from an earlier build, and "Show rows" reads the rejected rows from the model's query. Microbatch models still commit window by window.
+
+### Fixed
+- An API with more pages than `max_pages_per_poll` is refused. The first pages were saved as if they were everything, and the rest never came.
+- The next page of an API is found where `pagination_key` says, also in a `Link` header, inside another field or as a relative address. The key is only sent to the API's own host.
+- A poll that is broken off saves nothing. It could save the rows and lose its place, and the next poll saved the same rows again.
+- An assertion with a macro that adds up rows works inside a live refresh.
+
 ## [0.9.0] - 2026-12-30
 
 havn is for the one person at the computer from this version. What several people need is no longer in it.

@@ -18,6 +18,7 @@ from havn.engine.sign_in_tables import mentions
 from havn.engine.unbuilt import not_built_yet
 from havn.engine.utils import quote_identifier, quote_list, validate_identifier
 
+from .accept import Build, build_and_check
 from .bind import with_file_line
 from .build_helpers import (
     begin_unless_open,
@@ -28,9 +29,7 @@ from .build_helpers import (
 )
 from .config_checks import check_config_values
 from .discovery import (
-    clear_block,
     compute_upstream_hash,
-    invalidate_state,
     needs_build,
     update_state,
 )
@@ -58,9 +57,9 @@ from .microbatch import (
 from .microbatch import (
     truncate_to_batch as truncate_to_batch,
 )
-from .models import AssertionResult, ModelResult, ProfileResult, SQLModel
+from .models import ModelResult, ProfileResult, SQLModel
 from .python_models import drop_staged, run_python_model, staged_model
-from .quality import profile_model, run_assertions, save_assertions, save_profile, tested
+from .quality import profile_model, save_profile
 from .schema_change import (
     SchemaChangeError as SchemaChangeError,
 )
@@ -398,6 +397,7 @@ def execute_model(
     query_rewriter: Callable[[str], str] | None = None,
     python_output: list[str] | None = None,
     cancel: threading.Event | None = None,
+    before_write: Callable[[], None] = lambda: None,
 ) -> tuple[int, int]:
     """Execute a single model. Returns (duration_ms, row_count); the count is None for a view.
 
@@ -422,6 +422,10 @@ def execute_model(
 
     ``cancel`` breaks the build off: the statement in flight is rolled back
     and ``duckdb.InterruptException`` raised.
+
+    ``before_write`` is called once, before the first statement that changes
+    the warehouse: when it is this model's turn, and for a Python model when
+    its function has returned.
     """
     from havn.engine.observability import ROWS_PROCESSED, TRANSFORM_DURATION
     from havn.engine.resource_manager import get_resource_manager
@@ -444,6 +448,8 @@ def execute_model(
     ), interrupting(conn, cancel):
         manager_task_register_cancel(manager, conn)
 
+        if not model.is_python:
+            before_write()
         if model.is_python:
             duration_ms, row_count = _execute_python(
                 conn, model, actions, model_map,
@@ -451,6 +457,7 @@ def execute_model(
                 query_rewriter=query_rewriter,
                 python_output=python_output,
                 cancel=cancel,
+                before_write=before_write,
             )
         elif model.materialized == "incremental" and model.live:
             # A live model consumes source watermarks. Every builder -- this
@@ -528,7 +535,8 @@ def _execute_python(
     snapshot_settings: SnapshotSettings | None,
     query_rewriter: Callable[[str], str] | None,
     python_output: list[str] | None,
-    cancel: threading.Event | None = None,
+    cancel: threading.Event | None,
+    before_write: Callable[[], None],
 ) -> tuple[int, int]:
     """Build a Python model: run its function, then write the result as SQL.
 
@@ -545,6 +553,7 @@ def _execute_python(
         output=python_output, cancel=cancel,
     )
     try:
+        before_write()
         stand_in = staged_model(model, staged)
         if model.materialized == "incremental":
             execute_incremental(conn, stand_in, actions)
@@ -575,20 +584,6 @@ def raise_if_stopped(e: BaseException, cancel: threading.Event | None) -> bool:
     if isinstance(e, duckdb.InterruptException) or isinstance(e.__cause__, duckdb.InterruptException):
         return True
     return cancel is not None and cancel.is_set() and "INTERRUPT Error" in str(e)
-
-
-def checked_result(
-    conn: duckdb.DuckDBPyConnection, model: SQLModel, cancel: threading.Event | None,
-) -> list[AssertionResult]:
-    """Run ``model``'s assertions. Stopped meanwhile, the model stays unchecked, so the next run builds it again."""
-    if not (model.assertions or model.grain):
-        return []
-    with interrupting(conn, cancel):
-        results = run_assertions(conn, model)
-    if cancel is not None and cancel.is_set() and any("INTERRUPT Error" in (ar.detail or "") for ar in results):
-        invalidate_state(conn, model)
-        raise duckdb.InterruptException("Stopped before its checks had run")
-    return tested(conn, model, results)
 
 
 def profiled(
@@ -641,10 +636,8 @@ def record_ephemeral(
 def log_build(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
-    duration_ms: int,
-    row_count: int | None,
+    build: Build,
     schema_changes: list[str],
-    assertion_results: list[AssertionResult],
     pipeline_run_id: str | None = None,
     output: str | None = None,
 ) -> None:
@@ -658,20 +651,10 @@ def log_build(
     of the run). Warnings leave it a success. The build's duration and row
     count are kept either way.
     """
-    failed = [
-        ar for ar in assertion_results
-        if not ar.passed and (ar.severity or "error") == "error"
-    ]
-    error = None
-    if failed:
-        error = "assertion failed: " + "; ".join(
-            f"{ar.expression} ({ar.detail})" if ar.detail else ar.expression
-            for ar in failed
-        )
     log_run(
-        conn, "transform", model.full_name, "error" if failed else "success",
-        duration_ms, row_count,
-        error=error,
+        conn, "transform", model.full_name, "error" if build.rejection else "success",
+        build.duration_ms, build.row_count,
+        error=build.rejection,
         log_output=_join_output(schema_changes, output),
         pipeline_run_id=pipeline_run_id,
     )
@@ -747,50 +730,38 @@ def execute_single_model(
         with instrument_build(
             conn, model, project_dir=project_dir, pipeline_run_id=pipeline_run_id,
         ) as probe:
-            duration_ms, row_count = execute_model(
-                conn, model, schema_changes, model_map,
-                snapshot_settings=(
-                    snapshot_settings_for(project_dir)
-                    if model.materialized == "snapshot"
-                    else None
+            build = build_and_check(
+                conn, model,
+                lambda begin: execute_model(
+                    conn, model, schema_changes, model_map,
+                    snapshot_settings=(
+                        snapshot_settings_for(project_dir)
+                        if model.materialized == "snapshot"
+                        else None
+                    ),
+                    batch_range=batch_range,
+                    force=force,
+                    run_id=pipeline_run_id,
+                    query_rewriter=query_rewriter,
+                    python_output=py_output,
+                    cancel=cancel,
+                    before_write=begin,
                 ),
-                batch_range=batch_range,
-                force=force,
-                run_id=pipeline_run_id,
-                query_rewriter=query_rewriter,
-                python_output=py_output,
                 cancel=cancel,
             )
-            probe.done(duration_ms, row_count)
-        update_state(conn, model, duration_ms, row_count)
+            probe.done(build.duration_ms, build.row_count, build.rejection)
 
-        # Run assertions (and the synthesised @grain check, if any). A
-        # severity=error failure must surface as "assertion_failed" so the
-        # orchestrator blocks descendants — same contract as the sequential path.
-        assertion_results = checked_result(conn, model, cancel)
-        if assertion_results:
-            save_assertions(conn, model, assertion_results)
-        log_build(
-            conn, model, duration_ms, row_count, schema_changes,
-            assertion_results, pipeline_run_id, output="".join(py_output),
-        )
-        if assertion_results:
-            failed_error = [
-                ar for ar in assertion_results
-                if not ar.passed and (ar.severity or "error") == "error"
-            ]
-            if failed_error:
-                invalidate_state(conn, model)
-                return model.full_name, ModelResult(
-                    status="assertion_failed",
-                    duration_ms=duration_ms,
-                    row_count=row_count,
-                    assertions=assertion_results,
-                    schema_changes=schema_changes,
-                    output="".join(py_output),
-                )
-
-        clear_block(conn, model)
+        log_build(conn, model, build, schema_changes, pipeline_run_id, output="".join(py_output))
+        if build.rejected_by:
+            # Same contract as the sequential path: the orchestrator blocks descendants.
+            return model.full_name, ModelResult(
+                status="assertion_failed",
+                duration_ms=build.duration_ms,
+                row_count=build.row_count,
+                assertions=build.assertions,
+                schema_changes=schema_changes,
+                output="".join(py_output),
+            )
 
         # Auto-profile
         profile: ProfileResult | None = None
@@ -799,9 +770,9 @@ def execute_single_model(
 
         return model.full_name, ModelResult(
             status="built",
-            duration_ms=duration_ms,
-            row_count=row_count,
-            assertions=assertion_results,
+            duration_ms=build.duration_ms,
+            row_count=build.row_count,
+            assertions=build.assertions,
             profile=profile,
             schema_changes=schema_changes,
             output="".join(py_output),

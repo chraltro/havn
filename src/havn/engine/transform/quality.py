@@ -7,6 +7,7 @@ import logging
 import math
 import re
 from pathlib import Path
+from typing import Callable
 
 import duckdb
 
@@ -17,14 +18,24 @@ from havn.engine.diff import model_key
 from havn.engine.holds import held_models
 from havn.engine.utils import quote_identifier, quote_list
 
+from .build_helpers import resolve_query
 from .models import AssertionResult, ProfileResult, SQLModel
 
 logger = logging.getLogger("havn.transform")
 
 
+class CheckCannotRun(Exception):
+    """A check broke off the transaction it ran in; ``result`` is what to say about it."""
+
+    def __init__(self, result: AssertionResult) -> None:
+        super().__init__(result.detail)
+        self.result = result
+
+
 def run_assertions(
     conn: duckdb.DuckDBPyConnection,
     model: SQLModel,
+    cannot_run: dict[str, AssertionResult] | None = None,
 ) -> list[AssertionResult]:
     """Run data quality assertions against a built model.
 
@@ -34,6 +45,11 @@ def run_assertions(
         -- assert: unique(column_name)
         -- assert: accepted_values(column, ['a', 'b', 'c'])
         -- assert: expression_that_returns_true
+
+    ``cannot_run`` is for a caller whose transaction holds the build. DuckDB
+    ends a transaction on the first error, so a check that raises one stops
+    everything with :class:`CheckCannotRun`, and is not tried again once it is
+    in ``cannot_run``.
     """
     results: list[AssertionResult] = []
     # Prefer parsed (expr, severity) tuples when present so per-assertion
@@ -51,34 +67,29 @@ def run_assertions(
     # @grain (no @assert lines) still needs the synthesised grain check
     # to run, which happens below the spec loop.
 
-    for expr, severity in specs:
-        try:
-            result = evaluate_assertion(conn, model, expr)
-            result.severity = severity
-            result.owner = model.owner
-            results.append(result)
-        except Exception as e:
-            results.append(AssertionResult(
-                expression=expr,
-                passed=False,
-                detail=f"Assertion error: {e}",
-                severity=severity,
-                owner=model.owner,
-            ))
-
-    # Auto-grain assertion: synthesised after parsed assertions so it
-    # always shows up next to user-declared @asserts in the results.
+    checks = [(expr, severity, "Assertion error", lambda expr=expr: evaluate_assertion(conn, model, expr))
+              for expr, severity in specs]
+    # Synthesised after the declared checks so it always shows up next to
+    # them in the results.
     if model.grain:
+        checks.append((
+            f"grain({', '.join(model.grain)})", "error", "Grain check failed", lambda: _evaluate_grain(conn, model),
+        ))
+
+    for expr, severity, broke, evaluate in checks:
+        if cannot_run and expr in cannot_run:
+            results.append(cannot_run[expr])
+            continue
         try:
-            results.append(_evaluate_grain(conn, model))
+            result = evaluate()
         except Exception as e:
-            results.append(AssertionResult(
-                expression=f"grain({', '.join(model.grain)})",
-                passed=False,
-                detail=f"Grain check failed: {e}",
-                severity="error",
-                owner=model.owner,
-            ))
+            result = AssertionResult(expression=expr, passed=False, detail=f"{broke}: {e}")
+            if cannot_run is not None:
+                result.severity, result.owner = severity, model.owner
+                raise CheckCannotRun(result) from e
+        result.severity = severity
+        result.owner = model.owner
+        results.append(result)
 
     return results
 
@@ -430,12 +441,14 @@ def _aggregate_function_names(conn: duckdb.DuckDBPyConnection) -> set[str]:
     """Names DuckDB knows as aggregate functions on ``conn`` (extensions included)."""
     try:
         rows = conn.execute(
-            "SELECT DISTINCT lower(function_name) FROM duckdb_functions() "
-            "WHERE function_type = 'aggregate'"
+            "SELECT DISTINCT lower(function_name), macro_definition FROM duckdb_functions() "
+            "WHERE function_type = 'aggregate' OR (function_type = 'macro' AND NOT internal)"
         ).fetchall()
     except duckdb.Error:
         return set()
-    return {r[0] for r in rows}
+    names = {name for name, macro in rows if macro is None}
+    # The project's own macros, which aggregate when what they stand for does.
+    return names | {name for name, macro in rows if macro and _aggregates(macro, lambda: names)}
 
 
 def _is_aggregate_expression(conn: duckdb.DuckDBPyConnection, expr: str) -> bool:
@@ -448,6 +461,10 @@ def _is_aggregate_expression(conn: duckdb.DuckDBPyConnection, expr: str) -> bool
     under a window (``OVER``) or inside a subquery of its own, and either
     sqlglot knows it as one or DuckDB lists it as an aggregate function.
     """
+    return _aggregates(expr, lambda: _aggregate_function_names(conn))
+
+
+def _aggregates(expr: str, known: Callable[[], set[str]]) -> bool:
     import sqlglot
     from sqlglot import exp
 
@@ -457,7 +474,7 @@ def _is_aggregate_expression(conn: duckdb.DuckDBPyConnection, expr: str) -> bool
         tree = None
     if tree is None:
         names = {n.lower() for n in _FUNC_NAME_RE.findall(expr)}
-        return bool(names & _aggregate_function_names(conn))
+        return bool(names & known())
 
     agg_names: set[str] | None = None
     for node in tree.find_all(exp.Func):
@@ -474,7 +491,7 @@ def _is_aggregate_expression(conn: duckdb.DuckDBPyConnection, expr: str) -> bool
             return True
         if isinstance(node, exp.Anonymous):
             if agg_names is None:
-                agg_names = _aggregate_function_names(conn)
+                agg_names = known()
             if str(node.name).lower() in agg_names:
                 return True
     return False
@@ -489,7 +506,15 @@ def _evaluate_aggregate(conn: duckdb.DuckDBPyConnection, table: str, expr: str) 
     return AssertionResult(expression=expr, passed=passed, detail=detail)
 
 
-def failing_rows_sql(model: SQLModel, expr: str) -> str | None:
+def waits_for_checks(model: SQLModel) -> bool:
+    """Whether a build of ``model`` stays out of sight until its checks have passed."""
+    microbatch = model.materialized == "incremental" and model.incremental_strategy == "microbatch"
+    return bool(model.assertions or model.grain) and not microbatch
+
+
+def failing_rows_sql(
+    model: SQLModel, expr: str, *, rejected: bool = False, model_map: dict[str, SQLModel] | None = None,
+) -> str | None:
     """SQL that returns the rows of ``model`` violating assertion ``expr``.
 
     Mirrors the branches of ``evaluate_assertion`` so "show failing rows" in
@@ -497,8 +522,22 @@ def failing_rows_sql(model: SQLModel, expr: str) -> str | None:
     table-level checks (``row_count``) that have no offending rows to show.
     A generic expression that turns out to be an aggregate is still returned;
     it fails when run, the same way the evaluator's counting form does.
+
+    The table of a ``rejected`` build holds the version before it, where the
+    rows are not to be found. They are read from the model's own query
+    instead. None where that query alone does not give what was rejected: an
+    incremental, a snapshot or a Python model.
     """
-    table = model.full_name
+    if not (rejected and waits_for_checks(model)):
+        return _failing_rows(model.full_name, expr)
+    if model.is_python or model.materialized not in ("table", "view"):
+        return None
+    found = _failing_rows("rejected_build", expr)
+    query = resolve_query(model, model_map).strip().rstrip(";")
+    return found and f"WITH rejected_build AS (\n{query}\n)\n{found}"
+
+
+def _failing_rows(table: str, expr: str) -> str | None:
     expr = expr.strip()
 
     if re.search(r"\brow_count\b", expr):

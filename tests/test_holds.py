@@ -143,6 +143,8 @@ def test_the_checks_run_again_when_a_table_is_put_back(tmp_path):
     capture_snapshot(tmp_path, conn, "gold.pay", good, 1)
     (tmp_path / "transform/gold/pay.sql").write_text(pay.format(999))
     run_transform(conn, tmp_path / "transform", project_dir=tmp_path)
+    # A snapshot from before the check was written. A build that fails one is never captured.
+    conn.execute("CREATE OR REPLACE TABLE gold.pay AS SELECT 999 AS amount")
     bad = start_run(tmp_path, trigger="manual")
     capture_snapshot(tmp_path, conn, "gold.pay", bad, 1)
     models = discover_all_models(tmp_path)

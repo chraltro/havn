@@ -119,7 +119,9 @@ def test_home_after_build(client, project):
     }
     failed_check = data["attention"][1]
     assert failed_check["path"] == "transform/silver/enriched.sql"
-    assert failed_check["sql"] == 'SELECT * FROM silver.enriched WHERE "customer_id" IS NULL'
+    # The table is not there: the build was taken back, and its rows are read from the model's query.
+    assert failed_check["sql"].startswith("WITH rejected_build AS (")
+    assert failed_check["sql"].endswith('SELECT * FROM rejected_build WHERE "customer_id" IS NULL')
     contract = data["attention"][2]
     assert contract["detail"] == "n > 5 got 3"
     fresh = next(a for a in data["attention"] if a["kind"] == "freshness")

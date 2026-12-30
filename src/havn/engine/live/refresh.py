@@ -174,12 +174,19 @@ def build_live(
                 pass
         raise
     _last_results[model.full_name] = result
-    if owns_tx and result.published is not None:
-        events.publish(events.SourceAdvanced(
-            source=model.full_name, watermark=result.published, rows=result.events,
-            advanced_at=now, kind="model",
-        ))
+    if owns_tx:
+        announce(model.full_name)
     return duration_ms, row_count
+
+
+def announce(model: str) -> None:
+    """Say that ``model``'s last build moved its own watermark. For whoever committed that build."""
+    result = _last_results.get(model)
+    if result is not None and result.published is not None:
+        events.publish(events.SourceAdvanced(
+            source=model, watermark=result.published, rows=result.events,
+            advanced_at=result.committed_at, kind="model",
+        ))
 
 
 def _publish_own_watermark(

@@ -114,10 +114,9 @@ def test_a_python_model_stops_too(project, conn, body):
 def test_a_model_stopped_during_its_checks_is_not_taken_for_checked(project, conn):
     _model(project, "big", f"@assert (SELECT n FROM ({ENDLESS})) >= 0\n\nSELECT 5 AS n")
     assert _build(project, conn, stop_after=1.5).status == "cancelled"
-    assert conn.execute("SELECT model_path FROM _havn.model_blocked").fetchall() == [("gold.big",)]
+    assert not conn.execute("SELECT 1 FROM information_schema.tables WHERE table_schema = 'gold' AND table_name = 'big'").fetchall()
     _model(project, "big", "@assert n > 0\n\nSELECT 5 AS n")
     assert _build(project, conn).status == "success"
-    assert conn.execute("SELECT count(*) FROM _havn.model_blocked").fetchone() == (0,)
 
 
 @pytest.mark.parametrize("parallel", [False, True])

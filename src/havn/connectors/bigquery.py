@@ -8,6 +8,7 @@ import logging
 import re
 from typing import Any
 
+from havn.connectors.databases import sync_options, sync_params
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -36,7 +37,7 @@ class BigQueryConnector(BaseConnector):
         ParamSpec("dataset", "BigQuery dataset name", example="analytics"),
         ParamSpec("credentials_json", "Service account JSON key (base64-encoded)", secret=True),
         ParamSpec("location", "Dataset location", required=False, default="US", example="EU"),
-        ParamSpec("cdc_column", "Column for incremental sync (e.g. updated_at)", required=False, example="updated_at"),
+        *sync_params(),
     ]
 
     def _get_client(self, config: dict[str, Any]) -> Any:
@@ -129,10 +130,6 @@ class BigQueryConnector(BaseConnector):
         validate_identifier(dataset, "dataset")
         location = config.get("location", "US")
 
-        cdc_column = config.get("cdc_column", "")
-        if cdc_column:
-            validate_identifier(cdc_column, "cdc_column")
-
         # Credentials env var
         creds_line = "credentials_b64 = " + from_env(config.get("credentials_json"), "BIGQUERY_CREDENTIALS_JSON")
 
@@ -187,7 +184,7 @@ def _read(table, where):
 
 bq = _get_client()
 try:
-    sync_tables(db, tables, "{target_schema}", _read, connector="bigquery_sync", cdc_column="{cdc_column}", quote="`")
+    sync_tables(db, tables, "{target_schema}", _read, connector="bigquery_sync", {sync_options(config)}, quote="`")
 finally:
     bq.close()
 '''

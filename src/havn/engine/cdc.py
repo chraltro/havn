@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -87,6 +88,15 @@ def get_watermark(
     return row[0] if row else None
 
 
+def compared_at(conn: duckdb.DuckDBPyConnection, connector_name: str, table_name: str) -> datetime | None:
+    """When all of a table that is loaded by key was last fetched, or None when it never was."""
+    found = conn.execute(
+        "SELECT compared_at FROM _havn.cdc_state WHERE connector_name = ? AND table_name = ?",
+        [connector_name, table_name],
+    ).fetchall()
+    return found[0][0] if found else None
+
+
 def update_watermark(
     conn: duckdb.DuckDBPyConnection,
     connector_name: str,
@@ -95,6 +105,7 @@ def update_watermark(
     watermark_value: str | None = None,
     file_mtime: float | None = None,
     rows_synced: int = 0,
+    compared_at: datetime | None = None,
 ) -> None:
     """Update the CDC state after a successful sync."""
     ensure_meta_table(conn)
@@ -105,10 +116,11 @@ def update_watermark(
     conn.execute(
         """
         INSERT INTO _havn.cdc_state
-            (connector_name, table_name, cdc_mode, watermark_value, file_mtime, last_sync_at, rows_synced)
-        VALUES (?, ?, ?, ?, ?, current_timestamp, ?)
+            (connector_name, table_name, cdc_mode, watermark_value, file_mtime, last_sync_at, rows_synced,
+             compared_at)
+        VALUES (?, ?, ?, ?, ?, current_timestamp, ?, ?)
         """,
-        [connector_name, table_name, cdc_mode, watermark_value, file_mtime, rows_synced],
+        [connector_name, table_name, cdc_mode, watermark_value, file_mtime, rows_synced, compared_at],
     )
 
 

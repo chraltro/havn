@@ -347,9 +347,12 @@ class TestTransformAssertions:
     """Test transform assertion behavior in the pipeline."""
 
     def test_assertion_failure_recorded(self, project, db):
-        """Failed assertions should be recorded but model still built."""
+        """Failed assertions are recorded, and the table keeps what it had."""
         run_seeds(db, project / "seeds", force=True)
         run_scripts_in_dir(db, project / "ingest", "ingest")
+
+        run_transform(db, project / "transform", force=True)
+        before = db.execute("SELECT * FROM gold.event_summary ORDER BY ALL").fetchall()
 
         # Override gold model with an assertion that will fail
         (project / "transform" / "gold" / "event_summary.sql").write_text(textwrap.dedent("""\
@@ -364,12 +367,8 @@ class TestTransformAssertions:
 
         results = run_transform(db, project / "transform", force=True)
 
-        # Model should be built but marked as assertion_failed
         assert results["gold.event_summary"] == "assertion_failed"
-
-        # Data should still be there
-        rows = db.execute("SELECT COUNT(*) FROM gold.event_summary").fetchone()[0]
-        assert rows == 3
+        assert db.execute("SELECT * FROM gold.event_summary ORDER BY ALL").fetchall() == before
 
     def test_all_assertions_pass(self, project, db):
         """All assertions should pass in the default pipeline."""
