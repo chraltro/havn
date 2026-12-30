@@ -23,7 +23,6 @@ the history is readable whichever environment was deployed to.
 
 from __future__ import annotations
 
-import datetime
 import json
 import logging
 import threading
@@ -35,6 +34,7 @@ from typing import Any
 
 import duckdb
 
+from havn.clock import now_utc
 from havn.engine import run_origin
 from havn.engine.database import ensure_meta_table
 from havn.engine.git import is_git_repo, project_prefix, run_git, validate_branch_name
@@ -42,7 +42,7 @@ from havn.engine.macros import register_macros
 from havn.engine.parquet_copy import select_copy
 from havn.engine.selectors import select_models
 from havn.engine.snapshots import rewind_run
-from havn.engine.utils import quote_identifier
+from havn.engine.utils import quote_identifier, quote_path
 from havn.engine.versioning import create_version, get_version
 
 logger = logging.getLogger("havn.deploy")
@@ -66,10 +66,6 @@ deploy_lock = threading.Lock()
 
 class DeployError(RuntimeError):
     pass
-
-
-def _now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
 # ---------------------------------------------------------------------------
@@ -104,10 +100,10 @@ def mark_interrupted_deploys(conn: duckdb.DuckDBPyConnection) -> int:
             + ("Restore it to how it was before this deploy, or deploy again."
                if restorable else "Deploy again to bring it to a known state.")
         )
-        # Same timestamp format as every other record (_now(): ISO 8601 UTC).
+        # Same timestamp format as every other record (now_utc("auto"): ISO 8601 UTC).
         conn.execute(
             "UPDATE _havn.deploys SET status = 'error', error = ?, finished_at = ? WHERE id = ?",
-            [message, _now(), deploy_id],
+            [message, now_utc("auto"), deploy_id],
         )
     return len(rows)
 
@@ -408,7 +404,7 @@ def _restore_objects(conn, project_dir: Path, snap: dict) -> list[str]:
     restored = []
     for full, before in snap["objects"].items():
         schema, name = full.split(".", 1)
-        q = f"{quote_identifier(schema)}.{quote_identifier(name)}"
+        q = f"{quote_path(schema, name)}"
         now = _object_kind(conn, schema, name)
         if now == "VIEW":
             conn.execute(f"DROP VIEW IF EXISTS {q}")
@@ -416,10 +412,10 @@ def _restore_objects(conn, project_dir: Path, snap: dict) -> list[str]:
             conn.execute(f"DROP TABLE IF EXISTS {q}")
         if before["kind"] == "BASE TABLE":
             select = select_copy(conn, (project_dir / snap["parquet"][full]).resolve())
-            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+            conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}')
             conn.execute(f"CREATE TABLE {q} AS {select}")
         elif before["kind"] == "VIEW" and before.get("sql"):
-            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+            conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}')
             conn.execute(before["sql"])
         restored.append(full)
 
@@ -553,7 +549,7 @@ def restore_interrupted_deploy(
 def new_record(env: str, ref: str, *, pr_id: str | None = None, deployed_by: str | None = None) -> dict:
     return {
         "id": f"deploy-{uuid.uuid4().hex[:8]}", "env": env, "ref": ref, "commit": None,
-        "pr_id": pr_id, "deployed_by": deployed_by, "status": "running", "started_at": _now(),
+        "pr_id": pr_id, "deployed_by": deployed_by, "status": "running", "started_at": now_utc("auto"),
         "finished_at": None, "duration_ms": None, "models": None, "results": None,
         "failed": None, "version_id": None, "restored": None, "error": None,
     }
@@ -623,7 +619,7 @@ def run_deploy(
     if not deploy_lock.acquire(blocking=False):
         if close_target:
             _close_quietly(conn, record["id"])
-        record.update(status="error", error="Another deploy is running", finished_at=_now())
+        record.update(status="error", error="Another deploy is running", finished_at=now_utc("auto"))
         save_record(record_conn, record)
         return record
     snap = None
@@ -704,7 +700,7 @@ def run_deploy(
             # in the CLI) and "error" that its own rollback failed; in both
             # the snapshot stays so the target can still be restored.
             record.pop("rollback", None)
-        record["finished_at"] = _now()
+        record["finished_at"] = now_utc("auto")
         record["duration_ms"] = int((time.perf_counter() - start) * 1000)
         try:
             save_record(record_conn, record)

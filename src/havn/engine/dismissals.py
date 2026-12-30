@@ -6,13 +6,14 @@ failed and when, or, for a saved answer, by which of its checks do not hold.
 
 from __future__ import annotations
 
-import datetime as _dt
 import hashlib
 import json
 import os
 import threading
 from pathlib import Path
 from typing import Any
+
+from havn.clock import now_utc
 
 KINDS = ("build", "assertion", "contract", "freshness", "anomaly", "answer")
 _lock = threading.Lock()
@@ -44,7 +45,7 @@ def set_dismissed(project_dir: Path, which: str, by: str | None, away: bool, cur
     with _lock:
         kept = {k: v for k, v in dismissed(project_dir).items() if k in current and k != which}
         if away:
-            kept[which] = {"by": by, "at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")}
+            kept[which] = {"by": by, "at": now_utc()}
         path = _file(project_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_name(f".{path.name}.{os.getpid()}.partial")

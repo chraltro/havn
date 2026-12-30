@@ -6,6 +6,8 @@ WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm install
 COPY frontend/ .
+# The rules the charts here share with those of a report.
+COPY src/havn/engine/report_charts/rules.json ../src/havn/engine/report_charts/rules.json
 RUN npm run build
 
 # --- Stage 2: Python runtime ---

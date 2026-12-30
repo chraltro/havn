@@ -31,7 +31,7 @@ from havn.clock import stamp
 from havn.engine.csv_reader import csv_problem, csv_reader
 from havn.engine.database import ensure_meta_table
 from havn.engine.secrets import redact
-from havn.engine.utils import quote_identifier, validate_identifier
+from havn.engine.utils import quote_identifier, quote_path, validate_identifier
 
 logger = logging.getLogger("havn.cdc")
 
@@ -188,7 +188,7 @@ def sync_table_high_watermark(
 
         try:
             # Build query with watermark filter
-            base_query = table_config.source_query or f'SELECT * FROM {attach_alias}."{table_name}"'
+            base_query = table_config.source_query or f'SELECT * FROM {attach_alias}.{quote_identifier(table_name)}'
             if watermark_before:
                 # Use parameterized comparison via a subquery to avoid string interpolation
                 # of the watermark value directly into SQL
@@ -198,8 +198,8 @@ def sync_table_high_watermark(
                 query = base_query
 
             # Create target table if it doesn't exist
-            target_table = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
-            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
+            target_table = f"{quote_path(target_schema, table_name)}"
+            conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(target_schema)}')
 
             exists = conn.execute(
                 "SELECT COUNT(*) FROM information_schema.tables "
@@ -220,7 +220,7 @@ def sync_table_high_watermark(
                 conn.execute(f"INSERT INTO {target_table} BY NAME {query}")
 
             new_watermark_row = conn.execute(
-                f'SELECT MAX("{cdc_column}")::VARCHAR FROM {target_table}'
+                f'SELECT MAX({quote_identifier(cdc_column)})::VARCHAR FROM {target_table}'
             ).fetchone()
             watermark_after = new_watermark_row[0] if new_watermark_row else watermark_before
 
@@ -316,8 +316,8 @@ def sync_table_file(
         )
 
     try:
-        conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
-        target_table = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
+        conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(target_schema)}')
+        target_table = f"{quote_path(target_schema, table_name)}"
 
         # Determine reader based on file extension — escape single quotes in path
         ext = file_path.suffix.lower()

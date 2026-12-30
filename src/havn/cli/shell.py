@@ -18,7 +18,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import app, console, load_config, resolve_project, warehouse_exists
+from havn.cli.base import app, console, load_config, resolve_project, warehouse_exists
 
 # --- shell config ---
 

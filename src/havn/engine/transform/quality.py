@@ -254,9 +254,9 @@ def evaluate_assertion(
     # no_nulls(column)
     m = re.match(r"no_nulls\((\w+)\)\s*$", expr)
     if m:
-        col = m.group(1)
+        col = quote_identifier(m.group(1))
         row = conn.execute(
-            f'SELECT COUNT(*) FILTER (WHERE "{col}" IS NULL), COUNT(*) FROM {table}'
+            f'SELECT COUNT(*) FILTER (WHERE {col} IS NULL), COUNT(*) FROM {table}'
         ).fetchone()
         null_count, total = row[0], row[1]
         passed = null_count == 0
@@ -270,9 +270,9 @@ def evaluate_assertion(
     # unique(column)
     m = re.match(r"unique\((\w+)\)\s*$", expr)
     if m:
-        col = m.group(1)
+        col = quote_identifier(m.group(1))
         row = conn.execute(
-            f'SELECT COUNT(*) - COUNT(DISTINCT "{col}"), COUNT(*), COUNT(DISTINCT "{col}") FROM {table}'
+            f'SELECT COUNT(*) - COUNT(DISTINCT {col}), COUNT(*), COUNT(DISTINCT {col}) FROM {table}'
         ).fetchone()
         dup_count, total, distinct = row[0], row[1], row[2]
         passed = dup_count == 0
@@ -303,14 +303,14 @@ def evaluate_assertion(
     # accepted_values(column, ['val1', 'val2'])
     m = re.match(r"accepted_values\((\w+),\s*\[(.+)\]\)\s*$", expr)
     if m:
-        col = m.group(1)
+        col = quote_identifier(m.group(1))
         raw_values = m.group(2)
         values = [v.strip().strip("'\"") for v in raw_values.split(",")]
         # Escape embedded single quotes -- otherwise a value like O'Brien closes
         # the literal and the rest of it is parsed as SQL.
         placeholders = ", ".join("'" + v.replace("'", "''") + "'" for v in values)
         bad_count = conn.execute(
-            f'SELECT COUNT(*) FROM {table} WHERE "{col}" IS NOT NULL AND "{col}"::VARCHAR NOT IN ({placeholders})'
+            f'SELECT COUNT(*) FROM {table} WHERE {col} IS NOT NULL AND {col}::VARCHAR NOT IN ({placeholders})'
         ).fetchone()[0]
         passed = bad_count == 0
         if passed:
@@ -318,8 +318,8 @@ def evaluate_assertion(
         else:
             # Fetch sample unexpected values
             sample = conn.execute(
-                f'SELECT DISTINCT "{col}"::VARCHAR FROM {table} '
-                f'WHERE "{col}" IS NOT NULL AND "{col}"::VARCHAR NOT IN ({placeholders}) LIMIT 5'
+                f'SELECT DISTINCT {col}::VARCHAR FROM {table} '
+                f'WHERE {col} IS NOT NULL AND {col}::VARCHAR NOT IN ({placeholders}) LIMIT 5'
             ).fetchall()
             sample_vals = [str(r[0]) for r in sample]
             detail = f"{bad_count:,} row(s) with unexpected values: {', '.join(sample_vals)}"
@@ -506,25 +506,25 @@ def failing_rows_sql(model: SQLModel, expr: str) -> str | None:
 
     m = re.match(r"no_nulls\((\w+)\)\s*$", expr)
     if m:
-        return f'SELECT * FROM {table} WHERE "{m.group(1)}" IS NULL'
+        return f'SELECT * FROM {table} WHERE {quote_identifier(m.group(1))} IS NULL'
 
     m = re.match(r"unique\((\w+)\)\s*$", expr)
     if m:
-        col = m.group(1)
+        col = quote_identifier(m.group(1))
         return (
-            f'SELECT * FROM {table} WHERE "{col}" IN ('
-            f'SELECT "{col}" FROM {table} GROUP BY "{col}" HAVING COUNT(*) > 1'
-            f') ORDER BY "{col}"'
+            f'SELECT * FROM {table} WHERE {col} IN ('
+            f'SELECT {col} FROM {table} GROUP BY {col} HAVING COUNT(*) > 1'
+            f') ORDER BY {col}'
         )
 
     m = re.match(r"accepted_values\((\w+),\s*\[(.+)\]\)\s*$", expr)
     if m:
-        col = m.group(1)
+        col = quote_identifier(m.group(1))
         values = [v.strip().strip("'\"") for v in m.group(2).split(",")]
         placeholders = ", ".join("'" + v.replace("'", "''") + "'" for v in values)
         return (
-            f'SELECT * FROM {table} WHERE "{col}" IS NOT NULL '
-            f'AND "{col}"::VARCHAR NOT IN ({placeholders})'
+            f'SELECT * FROM {table} WHERE {col} IS NOT NULL '
+            f'AND {col}::VARCHAR NOT IN ({placeholders})'
         )
 
     # Mirrors the evaluator's rejection of the multi-column spelling: the

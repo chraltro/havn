@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import app, console, resolve_project
+from havn.cli.base import app, console, resolve_project
 
 _MIGRATE_SCHEMAS = ["landing", "bronze", "silver", "gold", "seeds", "_havn"]
 
@@ -89,7 +89,7 @@ def migrate(
     console.print(f"[bold]Migrating:[/bold] {src_config.backend} -> {to}")
 
     from havn.engine.migrations import MigrationError, migration_status
-    from havn.engine.utils import quote_identifier
+    from havn.engine.utils import quote_path
 
     # Bring the source's metadata schema up to date before copying it. The
     # destination is created at the current version and records every
@@ -154,7 +154,7 @@ def migrate(
                     # The destination records its own migrations; copying
                     # the source's rows would only ever make it lie.
                     continue
-                fq = f"{quote_identifier(schema)}.{quote_identifier(table_name)}"
+                fq = f"{quote_path(schema, table_name)}"
                 pq_path = stage_dir / f"{schema}__{table_name}.parquet"
                 try:
                     src_count = src_conn.execute(f"SELECT count(*) FROM {fq}").fetchone()[0]

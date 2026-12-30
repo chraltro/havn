@@ -45,7 +45,6 @@ from __future__ import annotations
 import random
 import re
 import time
-from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
 from statistics import median
@@ -841,21 +840,3 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, alw
 def failures(checks: list[dict]) -> list[dict]:
     """What a repair call may see: id, status and the (already scrubbed) summary."""
     return [{"check": c["id"], "summary": c["summary"]} for c in checks if c["status"] == "fail"]
-
-
-def read_books(conn, sql: str, params: list | None = None) -> list[tuple]:
-    """The ledger and the invoices as they stood on a day, read as the system: totals to hold against each other, never shown as they are."""
-    return conn.execute(sql, params or []).fetchall()
-
-
-class Rewritten:
-    """A connection that sends every statement through ``change`` first."""
-
-    def __init__(self, conn, change: Callable[[str], str]) -> None:
-        self._conn, self._change = conn, change
-
-    def execute(self, sql: str, *params: Any):
-        return self._conn.execute(self._change(sql), *params)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._conn, name)

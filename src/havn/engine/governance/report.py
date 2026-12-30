@@ -30,7 +30,7 @@ def exported_relations(project_dir: Path | None, config: Any, known: set[Key]) -
             for path in sorted(list(export_dir.glob("*.py")) + list(export_dir.glob("*.dpnb"))):
                 try:
                     text = read_project_text(path)
-                except Exception:
+                except (OSError, UnicodeDecodeError):
                     continue
                 for schema, name in _REF_RE.findall(text):
                     key = (schema.lower(), name.lower())

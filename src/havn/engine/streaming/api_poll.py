@@ -42,7 +42,7 @@ import duckdb
 from havn.connectors.web import open_url
 from havn.engine.cdc import get_watermark, update_watermark
 from havn.engine.database import ensure_meta_table, open_warehouse
-from havn.engine.utils import quote_identifier, validate_identifier
+from havn.engine.utils import quote_identifier, quote_path, validate_identifier
 
 logger = logging.getLogger("havn.streaming.api_poll")
 
@@ -212,8 +212,8 @@ def _upsert_rows(
     if not rows:
         return 0
 
-    conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-    target = f"{quote_identifier(schema)}.{quote_identifier(table)}"
+    conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}')
+    target = f"{quote_path(schema, table)}"
 
     exists = conn.execute(
         "SELECT COUNT(*) FROM information_schema.tables "

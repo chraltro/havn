@@ -9,6 +9,7 @@ demand via ``pytest tests/ --runslow``.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -18,6 +19,10 @@ from fastapi.testclient import TestClient
 
 from havn import parts
 from havn.engine.database import ensure_meta_table
+
+# What a CI runner says about itself: a service, and a terminal that knows colours.
+for told in ("INVOCATION_ID", "TTY_COMPATIBLE", "FORCE_COLOR"):
+    os.environ.pop(told, None)
 
 if not parts.every():
     # Somebody else than the one person havn is for: see tests/people.py.

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
+import duckdb
 from fastapi import APIRouter, Request
 
 from havn.clock import stamp
@@ -19,6 +21,8 @@ from havn.server.deps import (
     require_permission,
 )
 from havn.textio import read_project_text
+
+logger = logging.getLogger("havn.server")
 
 router = APIRouter()
 
@@ -165,7 +169,7 @@ def _scan_export_sources(project_dir: Path, model_fqns: set[str]) -> dict[str, l
             continue
         try:
             text = read_project_text(script_file)
-        except Exception:
+        except (OSError, UnicodeDecodeError):
             continue
         refs: list[str] = []
         for fqn in model_fqns:
@@ -213,8 +217,8 @@ def get_orchestration_dag(request: Request) -> dict:
                         "row_count": None if withheld(r[0]) else r[2],
                         "duration_ms": r[3],
                     }
-            except Exception:
-                pass
+            except duckdb.Error:
+                logger.debug("When models were built could not be read", exc_info=True)
             finally:
                 cur.close()
     except Exception:

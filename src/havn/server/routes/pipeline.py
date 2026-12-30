@@ -285,7 +285,7 @@ def finish_operation():
             finally:
                 cur.close()
         except Exception:
-            pass
+            logger.warning("A checkpoint after the build failed", exc_info=True)
     with _pipeline_cond:
         ticket = pipeline_state.get("gate_ticket")
         pipeline_state["gate_ticket"] = None

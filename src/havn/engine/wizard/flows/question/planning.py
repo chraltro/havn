@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
 from functools import partial
 
+from havn.clock import now_utc
 from havn.engine.ai.gate import table_context
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard import jobs, prompts, rules, warehouse
@@ -320,7 +320,7 @@ def _until_it_holds(ctx: Ctx, handle: jobs.JobHandle, purpose: str, payload: dic
 def _note_refused(ctx: Ctx, at: str, failures: list[dict]) -> None:
     """Keeps why a plan was sent back. The page says that it was; only this says for what."""
     if failures:
-        ctx.data["refused"] = [*(ctx.data.get("refused") or []), {"at": at, "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        ctx.data["refused"] = [*(ctx.data.get("refused") or []), {"at": at, "when": now_utc(),
                                                                  "why": failures_for_model(failures)}][-12:]
 
 

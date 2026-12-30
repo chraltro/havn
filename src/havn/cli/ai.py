@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import app, console, load_config, resolve_project, warehouse_exists
+from havn.cli.base import app, console, load_config, resolve_project, warehouse_exists
 
 ai_app = typer.Typer(name="ai", help="Token use of the language model, in the simple view and in Ask.", no_args_is_help=True)
 app.add_typer(ai_app)

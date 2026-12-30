@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import console, load_config, resolve_project, warehouse_exists
+from havn.cli.base import console, load_config, resolve_project, warehouse_exists
 from havn.console import plain
 
 metrics_app = typer.Typer(

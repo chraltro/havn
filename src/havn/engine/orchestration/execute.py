@@ -305,7 +305,7 @@ class _JobRun:
         return done
 
     def _first_try(self, step, done: dict) -> None:
-        from havn.engine.database import log_run
+        from havn.engine.database import try_log_run
 
         started = time.perf_counter()
         rows_before = self._rows_before(step)
@@ -317,10 +317,7 @@ class _JobRun:
             done.update(status="error", error=str(e), log_output=str(e), duration_ms=_ms_since(started))
             _print_failure(step.target, str(e))
             if step.type == "transform":
-                try:
-                    log_run(self.conn, "transform", step.target, "error", error=str(e), pipeline_run_id=self.run_id)
-                except Exception:
-                    pass
+                try_log_run(self.conn, "transform", step.target, "error", error=str(e), pipeline_run_id=self.run_id)
 
     def _rows_before(self, step) -> int | None:
         if step.type != "transform" or step.target not in self.model_map:

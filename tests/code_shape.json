@@ -1,9 +1,9 @@
 {
   "long lines": 3197,
   "long functions": 174,
-  "branchy functions": 508,
-  "lines too many": 10322,
-  "imports inside": 1566,
-  "catches all": 816,
+  "branchy functions": 507,
+  "lines too many": 9224,
+  "imports inside": 1560,
+  "catches all": 776,
   "inline styles": 4651
 }

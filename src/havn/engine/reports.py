@@ -51,7 +51,7 @@ from havn.engine.dashboards.queries import (
 from havn.engine.dashboards.widget import config_of
 from havn.engine.database import ensure_meta_table
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, default_project_dir
-from havn.engine.report_charts import units_note
+from havn.engine.report_charts.text import units_note
 from havn.engine.report_render import (
     format_number,
     kpi_display,

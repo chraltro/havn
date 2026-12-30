@@ -10,6 +10,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from havn.clock import now_utc
 from havn.engine.wizard.saved import answers, leftovers
 from havn.engine.wizard.sessions import private_dir
 
@@ -40,7 +41,7 @@ def put(project_dir: Path, slug: str, user: str, *, links: list[str], rest: bool
     for path in _folder(project_dir).glob("*.json"):
         if _read(path) is None:
             path.unlink(missing_ok=True)
-    kept = {"slug": slug, "by": user, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "links": links, "rest": rest,
+    kept = {"slug": slug, "by": user, "at": now_utc(), "links": links, "rest": rest,
             "title": answers.load_answer(project_dir, slug).get("title"), "file": answers.take_files(project_dir, [slug])[slug],
             "checks": answers.load_checks(project_dir, slug)}
     private_dir(_folder(project_dir))

@@ -7,7 +7,7 @@ from jsonschema import validate
 
 from havn.engine.dashboards import look, store
 from havn.engine.dashboards.reader import Reader
-from havn.engine.report_charts import colors_of
+from havn.engine.report_charts.colors import colors_of
 from havn.engine.wizard import registry
 from havn.engine.wizard.copy import COPY
 from tests.test_pictures import USER, shop  # noqa: F401 - fixture

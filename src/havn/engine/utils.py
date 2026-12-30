@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 import unicodedata
@@ -57,9 +58,14 @@ def quote_list(names: Iterable[str]) -> str:
     return ", ".join(map(quote_identifier, names))
 
 
+def quote_path(*parts: str) -> str:
+    """``schema``, ``table`` as one name for SQL. A part may have a dot in it."""
+    return ".".join(quote_identifier(part) for part in parts)
+
+
 def quote_relation(name: str) -> str:
     """``schema.table`` for SQL, each part quoted by itself."""
-    return ".".join(quote_identifier(part) for part in name.split("."))
+    return quote_path(*name.split("."))
 
 
 #: The largest whole number that JavaScript holds exactly.
@@ -114,3 +120,21 @@ def begin_transaction(conn) -> bool:
         return False
     conn.execute("BEGIN TRANSACTION")
     return True
+
+
+def as_bool(value: Any, default: bool) -> bool:
+    """A setting that is on or off. Quoted in the file, ``"no"`` is off too. Left out, it is ``default``."""
+    if value is None or isinstance(value, bool):
+        return default if value is None else value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def number_in(value: Any) -> float | None:
+    """A cell as a number, or None for one that holds something else or none at all."""
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None

@@ -191,8 +191,8 @@ def start_deploy(req: DeployRequest, request: Request, conn: DbConn) -> dict:
                 record.update(status="error", error=str(e))
                 try:
                     save_record(record_cur, record)
-                except Exception:
-                    pass
+                except duckdb.Error:
+                    logger.warning("The record of the deploy was not written", exc_info=True)
         finally:
             for c in (target, record_cur):
                 if c is not None:

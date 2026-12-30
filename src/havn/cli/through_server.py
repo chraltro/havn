@@ -102,7 +102,7 @@ def _served(params: dict) -> Path | None:
 
     if server_client.address(project_dir) is None:
         return None
-    from havn.cli import load_config
+    from havn.cli.base import load_config
     from havn.cli.query import is_held
 
     config = load_config(project_dir, params.get("env"))
@@ -127,7 +127,7 @@ def _send(project_dir: Path, name: str, params: dict) -> None:
 
     from rich.markup import escape
 
-    from havn.cli import console
+    from havn.cli.base import console
     from havn.cli.query import err_console
     from havn.console import printed_whole
     from havn.engine import server_client, server_key

@@ -24,6 +24,7 @@ from sqlglot import exp
 
 from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards.windows import DAYS
+from havn.engine.utils import quote_identifier
 from havn.engine.wizard.numbers import compare
 from havn.engine.wizard.numbers.figures import day_of, say_period
 from havn.engine.wizard.plans import fixed_dates
@@ -217,7 +218,8 @@ def _put_on(conn, answer: dict, metrics: dict, user: dict, locale: str, today: d
     if not of or not all(m.time_dimension for m in of):
         return answer
     times = [str(of[0].time_dimension)]
-    row = read_rows(conn, f'SELECT MIN("{times[0]}"), MAX("{times[0]}") FROM {of[0].model}', user)["rows"][0]
+    day = quote_identifier(times[0])
+    row = read_rows(conn, f"SELECT MIN({day}), MAX({day}) FROM {of[0].model}", user)["rows"][0]
     first, last = day_of(row[0]), day_of(row[1])
     if first is None or last is None:
         return answer

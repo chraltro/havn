@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import duckdb
 
 from havn.engine.sentinel import TYPE_GROUPS, TYPE_WIDTH
+from havn.engine.utils import quote_identifier
 
 from .models import SQLModel
 
@@ -215,11 +216,11 @@ def apply_schema_plan(
 ) -> None:
     """Run the plan's ALTERs. Called inside the incremental transaction."""
     for name, col_type in plan.add:
-        conn.execute(f'ALTER TABLE {model.full_name} ADD COLUMN "{name}" {col_type}')
+        conn.execute(f'ALTER TABLE {model.full_name} ADD COLUMN {quote_identifier(name)} {col_type}')
     for name, old_type, new_type in plan.retype:
         try:
             conn.execute(
-                f'ALTER TABLE {model.full_name} ALTER COLUMN "{name}" TYPE {new_type}'
+                f'ALTER TABLE {model.full_name} ALTER COLUMN {quote_identifier(name)} TYPE {new_type}'
             )
         except duckdb.Error as e:
             raise SchemaChangeError(
@@ -230,7 +231,7 @@ def apply_schema_plan(
             ) from e
     for name in plan.drop:
         try:
-            conn.execute(f'ALTER TABLE {model.full_name} DROP COLUMN "{name}"')
+            conn.execute(f'ALTER TABLE {model.full_name} DROP COLUMN {quote_identifier(name)}')
         except duckdb.Error as e:
             raise SchemaChangeError(
                 f"Model {model.full_name}: could not drop column '{name}'. DuckDB "

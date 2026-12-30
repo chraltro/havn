@@ -155,7 +155,7 @@ def _warehouse(project_dir: Path) -> dict[str, Any]:
         db_path = get_db_path()
         if db_path.exists():
             out["size_bytes"] = os.path.getsize(db_path)
-    except Exception:
+    except OSError:
         pass
     try:
         there = [b for b in list_backups(project_dir) if b.get("exists")]

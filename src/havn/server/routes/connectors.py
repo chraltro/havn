@@ -36,6 +36,7 @@ from havn.server.deps import (
     DbConn,
     DbConnAutoCreate,
     DbConnReadOnly,
+    audit,
     get_config,
     get_project_dir,
     identifier_or_400,
@@ -316,18 +317,7 @@ def setup_connector_endpoint(
             raise HTTPException(409, result["error"])
         if result["status"] == "error":
             raise HTTPException(400, result.get("error", "Setup failed"))
-        try:
-            client_ip = request.client.host if request.client else None
-            log_audit(
-                conn,
-                user=user["username"],
-                action="connector_setup",
-                resource=req.connection_name,
-                detail=f"type={req.connector_type}",
-                ip_address=client_ip,
-            )
-        except Exception:
-            pass
+        audit(conn, request, user, "connector_setup", req.connection_name, f"type={req.connector_type}")
         return result
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -390,18 +380,7 @@ def sync_connector_endpoint(request: Request, connection_name: str, conn: DbConn
         if log_output:
             error_msg = f"{error_msg}\n\n{log_output}"
         raise HTTPException(400, error_msg)
-    try:
-        client_ip = request.client.host if request.client else None
-        log_audit(
-            conn,
-            user=user["username"],
-            action="connector_sync",
-            resource=connection_name,
-            detail=f"status={result.get('status', 'unknown')}",
-            ip_address=client_ip,
-        )
-    except Exception:
-        pass
+    audit(conn, request, user, "connector_sync", connection_name, f"status={result.get('status', 'unknown')}")
     return result
 
 

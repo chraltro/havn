@@ -23,7 +23,7 @@ from havn.engine.governance.authoring import check_models
 from havn.engine.governance.raw_files import CODE_SUFFIXES, SOURCE_SUFFIXES, raw_files
 from havn.engine.packages import PACKAGES_DIRNAME
 from havn.engine.rename import RenameError, write_files_atomically
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_path, validate_identifier
 from havn.server.deps import (
     DbConnReadOnlyOptional,
     applies_rules_to,
@@ -657,7 +657,7 @@ def _drop_db_object(full_path: Path, file_path: str) -> str | None:
             m = re.search(r"--\s*config:.*schema\s*=\s*(\w+)", content)
             if m:
                 schema = m.group(1)
-        except Exception:
+        except (OSError, UnicodeDecodeError):
             pass
     elif full_path.suffix == ".py" and normalized.startswith("transform/"):
         # A Python model: its schema comes from @model(schema=...) or the
@@ -706,7 +706,7 @@ def _drop_db_object(full_path: Path, file_path: str) -> str | None:
 
         table_type = rows[0][0]
         obj_kind = "VIEW" if "VIEW" in table_type.upper() else "TABLE"
-        conn.execute(f'DROP {obj_kind} IF EXISTS "{schema}"."{name}"')
+        conn.execute(f'DROP {obj_kind} IF EXISTS {quote_path(schema, name)}')
 
         # Clean up model_state metadata. The PK column is model_path, keyed by
         # the model's full_name ("schema.name") — same value discovery writes.

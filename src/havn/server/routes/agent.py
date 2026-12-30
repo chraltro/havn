@@ -204,7 +204,7 @@ def _build_system_prompt(project_path: str, navigation: object = None) -> str:
         try:
             content = read_project_text(project_yml)
             parts.extend(["", "# project.yml contents:", "```yaml", content, "```"])
-        except Exception:
+        except (OSError, UnicodeDecodeError):
             pass
 
     # Include wiki index for reference knowledge

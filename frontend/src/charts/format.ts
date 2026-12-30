@@ -4,6 +4,7 @@
  * time zone can move it to the day before.
  */
 import { places, rounded } from "./rounding";
+import { SIZES } from "./shared";
 
 export type Locale = "nb" | "en";
 
@@ -46,8 +47,6 @@ export function valueText(locale: Locale, v: number, unit?: string | null, digit
   // English sets the percent sign against the number, Norwegian apart.
   return unit ? text + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit : text;
 }
-
-const SIZES = { en: ["K", "M", "B", "T"], nb: ["k", "\u00a0mill.", "\u00a0mrd.", "\u00a0bill."] };
 
 /** A tick among others up to `top`: all of an axis are in thousands, or all in millions, with the same number of decimals. */
 function sizedText(locale: Locale, v: number, step: number, top: number): string | null {

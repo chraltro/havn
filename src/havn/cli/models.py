@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import app, console, load_config, resolve_project, warehouse_exists
+from havn.cli.base import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.console import plain
 from havn.textio import read_project_text

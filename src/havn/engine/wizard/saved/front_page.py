@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
+
+from havn.clock import now_utc
 
 _lock = threading.Lock()
 
@@ -51,7 +52,7 @@ def put_answer(project_dir: Path, user: dict, slug: str, on: bool) -> None:
     """Put the answer on the front page of ``user``, after those that are there, or take it off."""
     with _lock:
         there = {k: v for k, v in answers_of(project_dir, user).items() if k != slug}
-        _keep(project_dir, user, "answers", {**there, **({slug: datetime.now(timezone.utc).isoformat()} if on else {})})
+        _keep(project_dir, user, "answers", {**there, **({slug: now_utc("auto")} if on else {})})
 
 
 def dashboard_of(project_dir: Path, user: dict, dashboards: list[dict]) -> str | None:

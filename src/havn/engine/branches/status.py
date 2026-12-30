@@ -11,7 +11,7 @@ import duckdb
 
 from havn.clock import stamp
 from havn.engine.selectors import select_models
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_path, validate_identifier
 
 from .paths import (
     BranchError,
@@ -320,7 +320,7 @@ def _drop_local(conn, name: str) -> None:
     ).fetchone()
     if row:
         kind = "VIEW" if row[0] == "VIEW" else "TABLE"
-        conn.execute(f'DROP {kind} IF EXISTS "{schema}"."{table}"')
+        conn.execute(f'DROP {kind} IF EXISTS {quote_path(schema, table)}')
     for meta in ("model_state", "model_columns", "batch_state", "model_blocked"):
         try:
             conn.execute(f"DELETE FROM _havn.{meta} WHERE model_path = ?", [name])

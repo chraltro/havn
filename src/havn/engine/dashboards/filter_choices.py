@@ -12,7 +12,7 @@ import duckdb
 from havn.engine.dashboards.queries import FilterValueError, declared_filter_types, normalize_filter_value
 from havn.engine.dashboards.widget import config_of
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
-from havn.engine.report_charts import date_text
+from havn.engine.report_charts.text import date_text
 from havn.engine.utils import quote_identifier, quote_relation
 
 logger = logging.getLogger("havn.dashboards")

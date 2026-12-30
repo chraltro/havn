@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from havn.clock import now_utc
 from havn.engine.secrets import redact
 
 logger = logging.getLogger("havn.queries")
@@ -51,10 +52,6 @@ def _write(path: Path, data: dict | list) -> None:
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, path)
-
-
-def _now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds")
 
 
 def _recent(history: list[dict]) -> list[dict]:
@@ -94,7 +91,7 @@ def remember(project_dir: Path, username: str, entries: list[dict]) -> None:
     """Add runs. The same text again replaces the earlier one."""
     kept = []
     for e in entries:
-        entry = {"sql": redact(e["sql"]), "ts": e.get("ts") or _now(), "status": e.get("status") or "kept"}
+        entry = {"sql": redact(e["sql"]), "ts": e.get("ts") or now_utc("milliseconds"), "status": e.get("status") or "kept"}
         entry.update({k: e[k] for k in ("params", "duration_ms", "rows") if e.get(k) not in (None, {})})
         if e.get("error"):
             entry["error"] = redact(str(e["error"]))[:_MAX_ERROR]
@@ -134,7 +131,7 @@ def save(project_dir: Path, username: str, name: str, sql: str, *, replace: bool
             raise ValueError(f"There is already a query named {name}.")
         if len(others) >= MAX_SAVED:
             raise ValueError(f"There is room for {MAX_SAVED} saved queries. Delete one first.")
-        entry = {"name": name, "sql": sql, "saved_at": _now()}
+        entry = {"name": name, "sql": sql, "saved_at": now_utc("milliseconds")}
         _write(path, {**data, "saved": [*others, entry]})
     return entry
 
@@ -191,7 +188,7 @@ def remember_turn(project_dir: Path, username: str, conversation: str, question:
     with _lock:
         all_ = _read_asked(path)
         turns = next((c["turns"] for c in all_ if c.get("id") == conversation), [])
-        this = {"id": conversation, "at": _now(), "turns": [*turns, turn][-MAX_TURNS:]}
+        this = {"id": conversation, "at": now_utc("milliseconds"), "turns": [*turns, turn][-MAX_TURNS:]}
         _write(path, [this, *(c for c in all_ if c.get("id") != conversation)][:MAX_CONVERSATIONS])
 
 

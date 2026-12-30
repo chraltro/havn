@@ -33,7 +33,7 @@ import logging
 
 import duckdb
 
-from havn.engine.utils import quote_list, validate_identifier
+from havn.engine.utils import quote_identifier, quote_list, validate_identifier
 
 from .build_helpers import begin_unless_open, table_columns, temp_columns
 from .models import SQLModel
@@ -80,7 +80,7 @@ def execute_cdc(
     is_del_raw = _is_delete("r", op)
     is_del_stg = _is_delete("staging", op)
     key_match = " AND ".join(
-        f'target."{k}" IS NOT DISTINCT FROM staging."{k}"' for k in keys
+        f'target.{quote_identifier(k)} IS NOT DISTINCT FROM staging.{quote_identifier(k)}' for k in keys
     )
     key_cols = quote_list(keys)
 
@@ -99,7 +99,7 @@ def execute_cdc(
         SELECT r.*{deleted_expr} FROM {raw} AS r
         QUALIFY row_number() OVER (
             PARTITION BY {partition}
-            ORDER BY r."{seq}" DESC NULLS LAST, {is_del_raw} DESC
+            ORDER BY r.{quote_identifier(seq)} DESC NULLS LAST, {is_del_raw} DESC
         ) = 1
         """
     )
@@ -114,7 +114,7 @@ def execute_cdc(
             )
             if not soft:
                 conn.execute(
-                    f'CREATE OR REPLACE TABLE {tomb} AS SELECT {key_cols}, "{seq}" '
+                    f'CREATE OR REPLACE TABLE {tomb} AS SELECT {key_cols}, {quote_identifier(seq)} '
                     f"FROM {staging} AS staging WHERE {is_del_stg}"
                 )
         else:
@@ -136,7 +136,7 @@ def execute_cdc(
             )
             if not soft:
                 conn.execute(
-                    f'CREATE TABLE IF NOT EXISTS {tomb} AS SELECT {key_cols}, "{seq}" '
+                    f'CREATE TABLE IF NOT EXISTS {tomb} AS SELECT {key_cols}, {quote_identifier(seq)} '
                     f"FROM {staging} WHERE false"
                 )
                 conn.execute(
@@ -161,8 +161,8 @@ def execute_cdc(
                     f"WHERE EXISTS (SELECT 1 FROM {staging} AS staging WHERE {key_match})"
                 )
                 conn.execute(
-                    f'INSERT INTO {tomb} ({key_cols}, "{seq}") '
-                    f'SELECT {key_cols}, "{seq}" FROM {staging} AS staging WHERE {is_del_stg}'
+                    f'INSERT INTO {tomb} ({key_cols}, {quote_identifier(seq)}) '
+                    f'SELECT {key_cols}, {quote_identifier(seq)} FROM {staging} AS staging WHERE {is_del_stg}'
                 )
         conn.execute(f"DROP TABLE IF EXISTS {staging}")
         if owns_tx:

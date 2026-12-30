@@ -523,7 +523,7 @@ def test_copy_has_both_languages():
 
 def test_only_the_named_modules_touch_the_warehouse_directly():
     root = Path(flows.__file__).resolve().parents[1]
-    allowed = {"reconcile.py", "answers.py", "warehouse.py"}
+    allowed = {"reconcile.py", "past_balances.py", "answers.py", "warehouse.py"}
     offenders = [
         str(p.relative_to(root)) for p in root.rglob("*.py")
         if ".execute(" in p.read_text(encoding="utf-8") and p.name not in allowed

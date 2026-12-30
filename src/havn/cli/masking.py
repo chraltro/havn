@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import app, console, load_config, resolve_project, warehouse_exists
+from havn.cli.base import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.masking_methods import MASKING_METHOD_NAMES
 

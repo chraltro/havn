@@ -129,11 +129,12 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
         ).fetchone()
         if row and row[0] is not None:
             avg_build_time_ms = round(float(row[0]), 2)
-    except Exception:
-        pass
+    except duckdb.Error:
+        logger.debug("The average build time could not be read", exc_info=True)
 
     # --- Total rows across all tables ---
     total_rows = 0
+    there: set[str] = set()
     there: set[str] = set()
     try:
         there = tables_in(conn)
@@ -143,8 +144,8 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
                 "SELECT model_path, row_count FROM _havn.model_state WHERE row_count IS NOT NULL"
             ).fetchall() if not withheld(model) and model.lower() in there
         )
-    except Exception:
-        pass
+    except duckdb.Error:
+        logger.debug("The number of rows could not be read", exc_info=True)
 
     # --- Database file size ---
     db_size_bytes: int | None = None
@@ -152,7 +153,7 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
         db_path = get_db_path()
         if db_path.exists():
             db_size_bytes = os.path.getsize(db_path)
-    except Exception:
+    except OSError:
         pass
 
     # --- Uptime ---
@@ -175,8 +176,8 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
                 "duration_ms": row[5],
                 "error": row[6],
             }
-    except Exception:
-        pass
+    except duckdb.Error:
+        logger.debug("The last run could not be read", exc_info=True)
 
     # --- Top 10 slowest models ---
     slowest_models: list[dict] = []
@@ -195,8 +196,8 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
             }
             for r in rows if r[0].lower() in there
         ][:10]
-    except Exception:
-        pass
+    except duckdb.Error:
+        logger.debug("The slowest models could not be read", exc_info=True)
 
     return {
         "total_models": total_models,

@@ -11,6 +11,11 @@ import datetime as _dt
 from typing import Any
 
 
+def now_utc(timespec: str = "seconds") -> str:
+    """This moment as text, for a file that keeps when something happened."""
+    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec=timespec)
+
+
 def took(ms: float | None) -> str:
     """How long something took, as everywhere in havn: ``850ms``, ``12.4s``, ``3m 20s``, ``1h 5m``."""
     if ms is None:

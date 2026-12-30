@@ -22,12 +22,12 @@ import json
 import logging
 import queue
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
 from havn import __version__
+from havn.clock import now_utc
 
 logger = logging.getLogger("havn.telemetry")
 
@@ -54,7 +54,7 @@ def make_facet(name: str, body: dict) -> dict:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return now_utc("auto").replace("+00:00", "Z")
 
 
 def dataset(namespace: str, name: str, facets: dict | None = None, output_facets: dict | None = None) -> dict:

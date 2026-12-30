@@ -34,16 +34,18 @@ import tempfile
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
+from havn.clock import now_utc
 from havn.engine.changesets.overlay import overlay_project
 from havn.engine.changesets.store import ChangeSet, proposed_files
 from havn.engine.contracts import discover_contracts, evaluate_contract
 from havn.engine.diff import diff_model, model_key
+from havn.engine.utils import quote_identifier, quote_path
 
 logger = logging.getLogger("havn.changesets")
 
@@ -145,7 +147,7 @@ def verify_change_set(
     checks: list[dict] = []
     report: dict[str, Any] = {
         "ok": False,
-        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "started_at": now_utc(),
         "revision": cs.revision,
         "changed_models": [],
         "affected_models": [],
@@ -413,8 +415,8 @@ def _scratch_checks(
                         query, datetime(1900, 1, 1), datetime(2200, 1, 1)
                     )
                 query = query.replace("{this}", m.full_name)
-                conn.execute(f'CREATE SCHEMA IF NOT EXISTS {alias}."{m.schema}"')
-                relation = f'{alias}."{m.schema}"."{m.name}"'
+                conn.execute(f'CREATE SCHEMA IF NOT EXISTS {alias}.{quote_identifier(m.schema)}')
+                relation = f'{alias}.{quote_path(m.schema, m.name)}'
                 conn.execute(f"CREATE TABLE {relation} AS\n{query}")
                 entry["rows"] = conn.execute(f"SELECT COUNT(*) FROM {relation}").fetchone()[0]
                 built[m.full_name] = relation

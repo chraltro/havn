@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
-from typing import Any
 
 import duckdb
 
 from havn.engine.ai.spec import spec_of
+from havn.engine.utils import number_in
 from havn.engine.wizard import warehouse
 
 #: Rows of an answer that are kept. In a longer one the total is compared and not each row.
@@ -36,7 +35,7 @@ def numbers(answer: dict, table: dict, head: dict | None) -> dict | None:
     """
     if opening := (head or {}).get("opening"):
         dims = spec_of(answer).dimensions
-        return {"measure": OPENING, "split": dims[:1], "rows": [[r["label"], _number(r["value"])] for r in opening["rows"]],
+        return {"measure": OPENING, "split": dims[:1], "rows": [[r["label"], number_in(r["value"])] for r in opening["rows"]],
                 "total": None, "period": (head or {}).get("period")}
     names = [str(c["name"]) for c in table["columns"]]
     measures = [m for m in spec_of(answer).metrics if m in names]
@@ -44,23 +43,14 @@ def numbers(answer: dict, table: dict, head: dict | None) -> dict | None:
         return None
     at = names.index(measures[0])
     split = [i for i, name in enumerate(names) if name not in measures]
-    rows = [[*(row[i] for i in split), _number(row[at])] for row in table["rows"]]
+    rows = [[*(row[i] for i in split), number_in(row[at])] for row in table["rows"]]
     # Rows that cannot be told apart, because their name is hidden for this reader, cannot be compared one by one.
     whole = (len(rows) <= MOST_ROWS and table.get("row_count", len(rows)) <= len(rows)
              and len({tuple(map(str, r[:-1])) for r in rows}) == len(rows))
     return {
         "measure": measures[0], "split": [names[i] for i in split], "rows": rows if whole else None,
-        "total": _number((head or {}).get("value")), "period": (head or {}).get("period"),
+        "total": number_in((head or {}).get("value")), "period": (head or {}).get("period"),
     }
-
-
-def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        return float(value if isinstance(value, (int, float, Decimal)) else Decimal(str(value)))
-    except ArithmeticError:
-        return None
 
 
 def _differs(before: float | None, after: float | None, least: float = LEAST) -> bool:

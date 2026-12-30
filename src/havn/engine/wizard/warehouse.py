@@ -20,7 +20,7 @@ import duckdb
 
 from havn.engine.database import ensure_meta_table
 from havn.engine.sql_safety import parser_conn
-from havn.engine.utils import quote_identifier, validate_identifier
+from havn.engine.utils import quote_identifier, quote_path, validate_identifier
 
 
 def tables_in(conn, schema: str) -> list[str]:
@@ -93,37 +93,37 @@ def relations(conn) -> set[str]:
 
 
 def row_count(conn, schema: str, table: str, where: str = "true") -> int:
-    return int(conn.execute(f"SELECT count(*) FROM {quote_identifier(schema)}.{quote_identifier(table)} WHERE {where}").fetchall()[0][0])
+    return int(conn.execute(f"SELECT count(*) FROM {quote_path(schema, table)} WHERE {where}").fetchall()[0][0])
 
 
 def filled(conn, schema: str, table: str, columns: list[str]) -> set[str]:
     """Those of ``columns`` that have a value in some row."""
     counts = ", ".join(f"count({quote_identifier(c)})" for c in columns)
-    found = conn.execute(f"SELECT {counts} FROM {quote_identifier(schema)}.{quote_identifier(table)}").fetchone()
+    found = conn.execute(f"SELECT {counts} FROM {quote_path(schema, table)}").fetchone()
     return {c for c, n in zip(columns, found) if n}
 
 
 def drop_columns(conn, schema: str, table: str, columns: list[str]) -> None:
     for column in columns:
-        conn.execute(f"ALTER TABLE {quote_identifier(schema)}.{quote_identifier(table)} DROP COLUMN IF EXISTS {quote_identifier(column)}")
+        conn.execute(f"ALTER TABLE {quote_path(schema, table)} DROP COLUMN IF EXISTS {quote_identifier(column)}")
 
 
 def most_common(conn, schema: str, table: str, column: str, limit: int) -> list[tuple[str, int]]:
     """The values of a column as text with how many rows have each, the most common first."""
-    return conn.execute(f"SELECT CAST({quote_identifier(column)} AS VARCHAR), count(*) FROM {quote_identifier(schema)}.{quote_identifier(table)} WHERE {quote_identifier(column)} IS NOT NULL "
+    return conn.execute(f"SELECT CAST({quote_identifier(column)} AS VARCHAR), count(*) FROM {quote_path(schema, table)} WHERE {quote_identifier(column)} IS NOT NULL "
                         f"GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {int(limit)}").fetchall()
 
 
 def found_in(conn, column: tuple[str, str, str], reference: tuple[str, str, str]) -> tuple[int, int]:
     """How many of the different values of ``column`` are in ``reference``, and how many there are. Both are (schema, table, column)."""
     (s, t, c), (rs, rt, rc) = column, reference
-    return conn.execute(f"SELECT count(*) FILTER (v IN (SELECT {quote_identifier(rc)} FROM {quote_identifier(rs)}.{quote_identifier(rt)})), count(*) "
-                        f"FROM (SELECT DISTINCT {quote_identifier(c)} AS v FROM {quote_identifier(s)}.{quote_identifier(t)} WHERE {quote_identifier(c)} IS NOT NULL)").fetchone()
+    return conn.execute(f"SELECT count(*) FILTER (v IN (SELECT {quote_identifier(rc)} FROM {quote_path(rs, rt)})), count(*) "
+                        f"FROM (SELECT DISTINCT {quote_identifier(c)} AS v FROM {quote_path(s, t)} WHERE {quote_identifier(c)} IS NOT NULL)").fetchone()
 
 
 def is_unique(conn, schema: str, table: str, column: str) -> bool:
     """Whether ``column`` names each row of the table: every value once, and none missing."""
-    row = conn.execute(f"SELECT COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT {quote_identifier(column)}) FROM {quote_identifier(schema)}.{quote_identifier(table)}").fetchall()[0]
+    row = conn.execute(f"SELECT COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT {quote_identifier(column)}) FROM {quote_path(schema, table)}").fetchall()[0]
     return bool(row[0])
 
 
@@ -136,7 +136,7 @@ def match_counts(conn, column: tuple[str, str, str], reference: tuple[str, str, 
         text = f"CAST({quote_identifier(name)} AS VARCHAR)"
         key = (f"regexp_replace({text}, '[^0-9]', '', 'g')" if digits
                else f"lower(trim(regexp_replace({text}, '[\\s\u00a0]+', ' ', 'g')))")
-        return f"SELECT DISTINCT {key} AS k FROM {quote_identifier(schema)}.{quote_identifier(table)} WHERE {key} <> ''"
+        return f"SELECT DISTINCT {key} AS k FROM {quote_path(schema, table)} WHERE {key} <> ''"
 
     found, total = conn.execute(
         f"SELECT count(r.k), count(*) FROM ({keys(*column)}) c LEFT JOIN ({keys(*reference)}) r USING (k)"
@@ -182,7 +182,7 @@ def drop_relation(conn, schema: str, table: str) -> bool:
     kind = relation_kind(conn, schema, table)
     if kind is None:
         return False
-    conn.execute(f"DROP {'VIEW' if kind == 'view' else 'TABLE'} IF EXISTS {quote_identifier(schema)}.{quote_identifier(table)}")
+    conn.execute(f"DROP {'VIEW' if kind == 'view' else 'TABLE'} IF EXISTS {quote_path(schema, table)}")
     return True
 
 
@@ -208,7 +208,7 @@ def copy_out(conn, path, names: list[str]) -> list[str]:
             schema, table = name.split(".", 1)
             conn.execute(f"CREATE SCHEMA IF NOT EXISTS {alias}.{quote_identifier(schema)}")
             try:
-                conn.execute(f"CREATE OR REPLACE TABLE {alias}.{quote_identifier(schema)}.{quote_identifier(table)} AS SELECT * FROM {quote_identifier(schema)}.{quote_identifier(table)}")
+                conn.execute(f"CREATE OR REPLACE TABLE {alias}.{quote_path(schema, table)} AS SELECT * FROM {quote_path(schema, table)}")
             except duckdb.Error:
                 if relation_kind(conn, schema, table) != "view":
                     raise
@@ -229,8 +229,8 @@ def copy_in(conn, path, names: list[str]) -> None:
                 schema, table = name.split(".", 1)
                 conn.execute(f"CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}")
                 if name in views:
-                    conn.execute(f"DROP VIEW {quote_identifier(schema)}.{quote_identifier(table)}")
-                conn.execute(f"CREATE OR REPLACE TABLE {quote_identifier(schema)}.{quote_identifier(table)} AS SELECT * FROM {alias}.{quote_identifier(schema)}.{quote_identifier(table)}")
+                    conn.execute(f"DROP VIEW {quote_path(schema, table)}")
+                conn.execute(f"CREATE OR REPLACE TABLE {quote_path(schema, table)} AS SELECT * FROM {alias}.{quote_path(schema, table)}")
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
@@ -457,7 +457,7 @@ def aside(table: str, columns: list[dict]):
     db = duckdb.connect(":memory:")
     try:
         made = ", ".join(f'{quote_identifier(c["name"])} {c["sql"]}' for c in columns)
-        db.execute(f'CREATE TABLE main."{table}" ({made})')
+        db.execute(f'CREATE TABLE main.{quote_identifier(table)} ({made})')
         yield db
     finally:
         db.close()

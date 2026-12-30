@@ -29,8 +29,10 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
-from typing import Any, Iterable
+from pathlib import Path
+from typing import Any
 
 import duckdb
 
@@ -398,6 +400,15 @@ def _apply_connection_limits(conn: duckdb.DuckDBPyConnection, memory_gb: float, 
 # ---------------------------------------------------------------------------
 
 
+def _in_this_folder() -> Any:
+    from havn.config import load_project
+
+    return load_project(Path.cwd())
+
+
+#: Gives the project's settings. A server has its own, which follows project.yml while it runs.
+project_config: Callable[[], Any] = _in_this_folder
+
 _manager: ResourceManager | None = None
 _manager_lock = threading.Lock()
 
@@ -422,8 +433,7 @@ def reset_resource_manager() -> None:
 def _load_budgets_from_config() -> dict[str, CategoryBudget]:
     """Read budgets from project.yml if present; otherwise defaults."""
     try:
-        from havn.server.deps import get_config
-        cfg = get_config()
+        cfg = project_config()
     except Exception:
         return dict(DEFAULT_BUDGETS)
 

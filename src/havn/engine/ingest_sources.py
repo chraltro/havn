@@ -32,7 +32,7 @@ def script_tables(project_dir: Path, suffixes: tuple[str, ...] = (".py", ".dpnb"
             continue
         try:
             text = read_project_text(script)
-        except Exception:  # noqa: BLE001 - a file that cannot be read loads nothing we know of
+        except (OSError, UnicodeDecodeError):
             continue
         tables = dict.fromkeys(m.group(1).lower() for m in _TABLE.finditer(text))
         if not tables and script.name.startswith("connector_"):

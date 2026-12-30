@@ -22,12 +22,13 @@ import json
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Callable
 
+from havn.clock import now_utc
 from havn.engine import meeting_store as store
 from havn.engine.account_names import in_text
 from havn.engine.ai.config import AIConfigError
@@ -290,7 +291,7 @@ class Draft:
             about = {of[i].slug: of[i] for s in kept for i in s.uses}
             out[box] = {"version": explain.VERSION, "text": text, "salt": salt, "names": self.names.marks(text, salt), "by": by,
                         "period": self.period, "locale": self.locale,
-                        "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "written_at": now_utc(),
                         "figures": {slug: self.digests[slug] for slug in sorted(about)},
                         # The page shows less than was sent, such as who moved most, so that is told by itself.
                         "sent": {slug: {"digest": explain.digest_of(s.facts, self.names, salt), "built_at": s.built_at}

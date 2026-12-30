@@ -15,7 +15,7 @@ import duckdb
 from rich.markup import escape
 
 from havn.console import HavnConsole
-from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.database import ensure_meta_table, log_run, try_log_run
 from havn.engine.defer import defer_session
 from havn.engine.holds import held
 from havn.engine.other_dialects import with_hint
@@ -389,13 +389,7 @@ def _source_freshness_gate(
     results[model.full_name] = "source_stale"
     blocked.add(model.full_name)
     if log_runs:
-        try:
-            log_run(
-                conn, "transform", model.full_name, "skipped",
-                0, 0, error=error, pipeline_run_id=pipeline_run_id,
-            )
-        except Exception:
-            pass
+        try_log_run(conn, "transform", model.full_name, "skipped", error=error, pipeline_run_id=pipeline_run_id)
     return ModelOutcome("source_stale", error=error)
 
 
@@ -480,15 +474,10 @@ def build_one_model(
         results[model.full_name] = "skipped_upstream_blocked"
         blocked.add(model.full_name)
         if log_runs:
-            try:
-                log_run(
-                    conn, "transform", model.full_name, "skipped",
-                    0, 0,
-                    error=f"upstream blocked: {', '.join(upstream_blocked)}",
-                    pipeline_run_id=pipeline_run_id,
-                )
-            except Exception:
-                pass
+            try_log_run(
+                conn, "transform", model.full_name, "skipped",
+                error=f"upstream blocked: {', '.join(upstream_blocked)}", pipeline_run_id=pipeline_run_id,
+            )
         return ModelOutcome("skipped_upstream_blocked",
                             error=f"upstream blocked: {', '.join(upstream_blocked)}")
 
@@ -546,10 +535,7 @@ def build_one_model(
         say(f"  [dim]skip[/dim]  {label}")
         results[model.full_name] = "skipped"
         if log_runs:
-            try:
-                log_run(conn, "transform", model.full_name, "skipped", 0, 0, pipeline_run_id=pipeline_run_id)
-            except Exception:
-                pass
+            try_log_run(conn, "transform", model.full_name, "skipped", pipeline_run_id=pipeline_run_id)
         return ModelOutcome("skipped")
 
     stale = _source_freshness_gate(
@@ -884,15 +870,7 @@ def _run_transform_sequential(
         _print_refused(full_name, status, reason)
         results[full_name] = status
         blocked.add(full_name)
-        try:
-            log_run(
-                conn, "transform", full_name, "error",
-                0, 0,
-                error=reason,
-                pipeline_run_id=pipeline_run_id,
-            )
-        except Exception:
-            pass
+        try_log_run(conn, "transform", full_name, "error", error=reason, pipeline_run_id=pipeline_run_id)
 
     for model in ordered:
         build_one_model(
@@ -1009,15 +987,7 @@ def _run_transform_parallel(
     ).items():
         _print_refused(full_name, status, reason)
         results[full_name] = status
-        try:
-            log_run(
-                conn, "transform", full_name, "error",
-                0, 0,
-                error=reason,
-                pipeline_run_id=pipeline_run_id,
-            )
-        except Exception:
-            pass
+        try_log_run(conn, "transform", full_name, "error", error=reason, pipeline_run_id=pipeline_run_id)
 
     # Track which models have failed so we can block ONLY their actual
     # descendants, not unrelated siblings. Pre-seed with policy denials
@@ -1048,15 +1018,10 @@ def _run_transform_parallel(
                 )
                 results[model.full_name] = "skipped_upstream_blocked"
                 failed_models.add(model.full_name)
-                try:
-                    log_run(
-                        conn, "transform", model.full_name, "skipped",
-                        0, 0,
-                        error=f"upstream blocked: {blocker}",
-                        pipeline_run_id=pipeline_run_id,
-                    )
-                except Exception:
-                    pass
+                try_log_run(
+                    conn, "transform", model.full_name, "skipped",
+                    error=f"upstream blocked: {blocker}", pipeline_run_id=pipeline_run_id,
+                )
                 continue
             new_tier.append(model)
         tier = new_tier

@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import app, resolve_project
+from havn.cli.base import app, resolve_project
 
 
 @app.command()

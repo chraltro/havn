@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from havn.clock import now_utc
 from havn.engine import clash, locked_months, logo, people
 from havn.engine.audit import log_audit
 from havn.engine.dashboards.stills import PictureError
@@ -233,7 +233,7 @@ def save_house(body: HouseRequest, request: Request):
         return house.load(get_project_dir())
     before = house.load(get_project_dir())["payments"]
     if changes.get("payments", before) != before:
-        changes["payments_changed"] = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        changes["payments_changed"] = {"at": now_utc(),
                                        "by": str(user.get("display_name") or user.get("username") or "local").strip(), "before": before}
     try:
         with clash.saving("house", name_of_person(user), body.was, lambda: house.load(get_project_dir()), asked):

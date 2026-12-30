@@ -258,7 +258,7 @@ def resolve_execution_plan(
                             if rel not in ingest_scripts:
                                 ingest_scripts.append(rel)
                             break
-                except Exception:
+                except (OSError, UnicodeDecodeError):
                     pass
 
     # Topological sort the needed models

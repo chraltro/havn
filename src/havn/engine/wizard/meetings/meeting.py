@@ -23,6 +23,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from havn.clock import now_utc
 from havn.engine import people
 from havn.engine.ai.spec import OrderTerm, QuerySpec, spec_of
 from havn.engine.currency import project_currency
@@ -464,7 +465,7 @@ def _checked_then(conn, project_dir: Path, answer: dict, metrics: dict, user: di
             add("ledger_owed", t("check.ledger_owed", locale), left, right)
     if answers.is_limited(conn, project_dir, answers.relations_behind(answer), user) or hidden.of_answer(conn, project_dir, answer, {}):
         out = [{k: c[k] for k in ("id", "label", "status")} for c in out]
-    return {"checks": out, "checked_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")}
+    return {"checks": out, "checked_at": now_utc()}
 
 
 def stands_then(conn, project_dir: Path, answer: dict, p: Period) -> _dt.date | None:

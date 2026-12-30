@@ -23,11 +23,12 @@ import logging
 import re
 import secrets
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from havn.clock import now_utc
 from havn.engine.account_names import in_text
 from havn.engine.ai.gate import StandIns, find_values, put_back, stand_ins_in
 from havn.engine.ai.spec import spec_of
@@ -389,7 +390,7 @@ class Draft:
             sentences.append(not_why)
         salt = secrets.token_hex(16)
         return {"version": VERSION, "sentences": sentences, "locale": self.locale, "question": self.question,
-                "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "written_at": now_utc(),
                 "salt": salt, "names": self.names.marks(" ".join(sentences), salt),
                 "built_at": self.built_at, "valid_until": self.valid_until, "dates": self.dates, "from": self.facts,
                 "digest": digest_of(self.facts, self.names, salt)}
@@ -477,7 +478,7 @@ def by_person(conn, answer: dict, metrics: dict, text: str, who: str | None, use
             token = names.token("name", name)
             text = re.sub(there, lambda _, token=token: token, text)
     return {"own": True, "sentences": [text], "locale": locale, "by": who,
-            "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "written_at": now_utc(),
             "salt": salt, "names": names.marks(text, salt), "built_at": answers.built_at(conn, list(answer.get("models") or [])),
             "dates": _dates(answer),
             "valid_until": _valid_until(found[0], answer, today, metrics[spec_of(answer).metrics[0]].week_starts, locale) if found else None,

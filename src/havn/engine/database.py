@@ -14,17 +14,21 @@ Two entry points into the warehouse:
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import warnings
 from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
 from havn.engine.catalog_ddl import catalog_ddl
 from havn.engine.run_origin import current, note_run
+
+logger = logging.getLogger("havn.engine.database")
 
 
 def meta_column_exists(conn, table: str, column: str | None = None, schema: str = "_havn") -> bool:
@@ -370,3 +374,11 @@ def log_run(
         [max(int(duration_ms or 0), 0), run_type, target, status, duration_ms, rows_affected, error,
          log_output, pipeline_run_id],
     )
+
+
+def try_log_run(conn: duckdb.DuckDBPyConnection, *args: Any, **kwargs: Any) -> None:
+    """:func:`log_run` for a build that goes on when its row cannot be written. That it was not is said in the log."""
+    try:
+        log_run(conn, *args, **kwargs)
+    except Exception:
+        logger.warning("The run log has no row for %s", args[1] if len(args) > 1 else "a step", exc_info=True)

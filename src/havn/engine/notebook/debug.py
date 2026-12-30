@@ -7,6 +7,8 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.utils import quote_identifier
+
 from .io import make_cell_id
 
 
@@ -149,7 +151,7 @@ def _assertion_diagnostic_sql(table: str, expr: str) -> str:
         col = m.group(1)
         return (
             f"-- Show duplicate values for {col}\n"
-            f'SELECT "{col}", COUNT(*) AS cnt\n'
+            f'SELECT {quote_identifier(col)}, COUNT(*) AS cnt\n'
             f"FROM {table}\n"
             f'GROUP BY "{col}"\n'
             f"HAVING COUNT(*) > 1\n"
@@ -186,7 +188,7 @@ def _assertion_diagnostic_sql(table: str, expr: str) -> str:
         placeholders = ", ".join(f"'{v}'" for v in values)
         return (
             f"-- Show rows with invalid values for {col}\n"
-            f'SELECT "{col}", COUNT(*) AS cnt\n'
+            f'SELECT {quote_identifier(col)}, COUNT(*) AS cnt\n'
             f"FROM {table}\n"
             f'WHERE "{col}" IS NOT NULL AND "{col}"::VARCHAR NOT IN ({placeholders})\n'
             f'GROUP BY "{col}"\n'

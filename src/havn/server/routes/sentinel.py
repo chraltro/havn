@@ -77,7 +77,7 @@ def run_check(request: Request, conn: DbConn) -> dict:
                 ).fetchone()[0]
                 if exists:
                     existing.append(sn)
-            except Exception:
+            except duckdb.Error:
                 pass
 
     if not existing:

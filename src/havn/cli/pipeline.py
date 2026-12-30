@@ -12,7 +12,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import app, console, load_config, resolve_project, say_where_it_builds, warehouse_exists
+from havn.cli.base import app, console, load_config, resolve_project, say_where_it_builds, warehouse_exists
 from havn.cli.through_server import in_server, through_server
 from havn.clock import said, took
 from havn.console import plain

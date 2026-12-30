@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { splitBy } from "../charts/columns";
-import { DARK, isPattern, LIGHT, ownColor, shownColor, stepColors } from "../charts/style";
+import { DARK, LIGHT } from "../charts/shared";
+import { isPattern, ownColor, shownColor, stepColors } from "../charts/style";
 import { boxSays, coloured, standing, uses } from "../charts/settings";
 import { DEFAULT_COLOR } from "../charts/rules";
 import { clickable } from "../a11y";

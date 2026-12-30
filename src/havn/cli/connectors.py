@@ -10,7 +10,7 @@ from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
-from havn.cli import app, console, resolve_project
+from havn.cli.base import app, console, resolve_project
 from havn.cli.through_server import through_server
 from havn.clock import took
 from havn.textio import read_project_text
@@ -251,7 +251,7 @@ def connect(
     console.print(f"[green]  done[/green]  Generated {result['script_path']}")
     console.print(f"[green]  done[/green]  Added connection '{result['connection_name']}' to project.yml")
     if result.get("schedule"):
-        from havn.cli import load_config
+        from havn.cli.base import load_config
         from havn.engine.starts import zone_text
 
         zone = zone_text(load_config(project_dir).scheduler.timezone)

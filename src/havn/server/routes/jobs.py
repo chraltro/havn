@@ -7,6 +7,7 @@ import json
 import logging
 import re
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
@@ -273,8 +274,8 @@ def list_jobs(request: Request, conn: DbConnReadOnly, streams: bool = False):
                 "duration_ms": row[2],
                 "started_at": stamp(row[3]),
             })
-    except Exception:
-        pass
+    except duckdb.Error:
+        logger.debug("The last runs of jobs could not be read", exc_info=True)
 
     config = get_config()
     tested = config.quality.unit_tests_before_build
@@ -359,8 +360,8 @@ def get_job(name: str, request: Request, conn: DbConnReadOnly):
         ).fetchone()
         if row and row[0]:
             last_fire_iso = stamp(row[0])
-    except Exception:
-        pass
+    except duckdb.Error:
+        logger.debug("When the job last ran could not be read", exc_info=True)
     return {
         "name": job.name,
         "target": job.target,

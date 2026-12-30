@@ -123,7 +123,7 @@ def _read(conn, relation: str, column: str, user: dict) -> Coverage | None:
     schema, _, table = relation.partition(".")
     name, source = map(quote_identifier, (column, table))
     rows = read_rows(conn, (
-        f'WITH d AS (SELECT DISTINCT CAST({name} AS DATE) AS d FROM "{schema}".{source} WHERE {name} IS NOT NULL), '
+        f'WITH d AS (SELECT DISTINCT CAST({name} AS DATE) AS d FROM {quote_identifier(schema)}.{source} WHERE {name} IS NOT NULL), '
         "g AS (SELECT d, d - lag(d) OVER (ORDER BY d) AS gap FROM d) "
         "SELECT min(d), max(d), median(gap), max(gap), bool_and(day(d) = 1) FROM g"), user)["rows"]
     first, last = (_as_day(v) for v in rows[0][:2]) if rows else (None, None)

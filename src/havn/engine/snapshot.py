@@ -15,6 +15,7 @@ from pathlib import Path
 import duckdb
 
 from havn.engine.database import ensure_meta_table
+from havn.engine.utils import quote_path
 
 logger = logging.getLogger("havn.snapshot")
 
@@ -69,7 +70,7 @@ def _build_table_signatures(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
 
         # Row count
         try:
-            count = conn.execute(f'SELECT COUNT(*) FROM "{schema}"."{table}"').fetchone()[0]
+            count = conn.execute(f'SELECT COUNT(*) FROM {quote_path(schema, table)}').fetchone()[0]
             sig["row_count"] = count
         except duckdb.Error as e:
             logger.debug("Could not get row count for %s: %s", full_name, e)

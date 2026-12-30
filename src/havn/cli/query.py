@@ -9,7 +9,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import app, console, load_config, resolve_project, warehouse_exists
+from havn.cli.base import app, console, load_config, resolve_project, warehouse_exists
 from havn.clock import said, took
 from havn.console import plain
 
@@ -178,52 +178,6 @@ def _json_safe(v):
     if isinstance(v, (datetime.date, datetime.datetime)):
         return str(v)
     return v
-
-
-def pid_alive(pid: int) -> bool:
-    """Return True if the given PID names a live process, False otherwise.
-
-    Used to detect stale ``.havn/serve.json`` lockfiles when a `havn serve`
-    process was SIGKILL'd or crashed without running its finally-block
-    cleanup.
-    """
-    if pid <= 0:
-        return False
-    import os
-    if sys.platform == "win32":
-        # On Windows, os.kill(pid, 0) raises OSError with errno EINVAL for
-        # signal 0; use the OpenProcess + GetExitCodeProcess Win32 dance via
-        # ctypes. STILL_ACTIVE is 259.
-        try:
-            import ctypes
-            kernel32 = ctypes.windll.kernel32
-            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-            STILL_ACTIVE = 259
-            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
-            if not handle:
-                return False
-            try:
-                exit_code = ctypes.c_ulong(0)
-                if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)) == 0:
-                    return False
-                return exit_code.value == STILL_ACTIVE
-            finally:
-                kernel32.CloseHandle(handle)
-        except Exception:
-            # If the introspection itself errors, assume alive (safer to
-            # attempt HTTP than to delete a possibly-valid lockfile).
-            return True
-    else:
-        try:
-            os.kill(pid, 0)
-            return True
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            # Process exists but is owned by another user.
-            return True
-        except OSError:
-            return False
 
 
 def is_held(config, project_dir: Path) -> bool:

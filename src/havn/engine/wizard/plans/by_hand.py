@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from havn.clock import now_utc
 from havn.engine.ai.spec import QuerySpec, SpecError, spec_of, validate_spec
 from havn.engine.dashboards.forms import STEPS
 from havn.engine.wizard.copy import pick
@@ -135,6 +135,6 @@ def save(project_dir: Path, answer: dict, user: str) -> str:
     wanted = re.sub(r"[^a-z0-9]+", "-", title.lower().replace("æ", "ae").replace("ø", "o").replace("å", "a")).strip("-")[:60]
     slug = answers.free_slug(project_dir, wanted or "figure")
     data = {"slug": slug, **answer, "origin": "by_hand", "created_by": user,
-            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            "created_at": now_utc()}
     answers.write_file(project_dir, slug, data)
     return slug

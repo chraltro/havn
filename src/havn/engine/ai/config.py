@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from havn.config import load_project
+from havn.engine.utils import as_bool
 
 PROVIDERS = ("anthropic", "openai", "agent")
 # Agent CLIs Ask can use, in the order the automatic default tries them.
@@ -106,14 +107,6 @@ class AIConfig:
         return out
 
 
-def _as_bool(value: Any, default: bool) -> bool:
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    return str(value).strip().lower() in ("1", "true", "yes", "on")
-
-
 def parse_ai_config(raw: dict | None) -> AIConfig:
     """Build an :class:`AIConfig` from the raw ``ai:`` mapping."""
     raw = raw or {}
@@ -167,9 +160,9 @@ def parse_ai_config(raw: dict | None) -> AIConfig:
         timeout=timeout,
         max_tokens=max_tokens,
         max_rows=min(max_rows, 50_000),
-        exploratory_sql=_as_bool(raw.get("exploratory_sql"), False),
-        share_dimension_values=_as_bool(raw.get("share_dimension_values"), False),
-        summarize_results=_as_bool(raw.get("summarize_results"), False),
+        exploratory_sql=as_bool(raw.get("exploratory_sql"), False),
+        share_dimension_values=as_bool(raw.get("share_dimension_values"), False),
+        summarize_results=as_bool(raw.get("summarize_results"), False),
         ask_monthly_token_cap=ask_cap,
     )
 

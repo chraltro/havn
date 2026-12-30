@@ -25,7 +25,7 @@ from havn.engine.csv_reader import csv_problem, csv_rows
 from havn.engine.database import ensure_meta_table, log_run
 from havn.engine.holding import columns_before, hold_new
 from havn.engine.secrets import redact
-from havn.engine.utils import quote_identifier, serialize_value, validate_identifier
+from havn.engine.utils import quote_identifier, quote_path, serialize_value, validate_identifier
 
 logger = logging.getLogger("havn.importer")
 
@@ -188,11 +188,11 @@ def import_file(
     validate_identifier(target_schema, "target_schema")
     validate_identifier(table_name, "target_table")
     full_name = f"{target_schema}.{table_name}"
-    quoted_name = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
+    quoted_name = f"{quote_path(target_schema, table_name)}"
 
     ensure_meta_table(db_conn)
     before = columns_before(db_conn)
-    db_conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
+    db_conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(target_schema)}')
 
     start = time.perf_counter()
 
@@ -234,7 +234,7 @@ def import_from_connection(
     validate_identifier(target_schema, "target_schema")
     validate_identifier(table_name, "target_table")
     full_name = f"{target_schema}.{table_name}"
-    quoted_name = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
+    quoted_name = f"{quote_path(target_schema, table_name)}"
     src_parts = source_table.split(".")
     if not (1 <= len(src_parts) <= 2):
         raise ValueError(f"Invalid source_table: {source_table!r}")
@@ -243,11 +243,11 @@ def import_from_connection(
     if len(src_parts) == 1:
         safe_source = f'_import_src."{src_parts[0]}"'
     else:
-        safe_source = f'_import_src."{src_parts[0]}"."{src_parts[1]}"'
+        safe_source = f'_import_src.{quote_path(src_parts[0], src_parts[1])}'
 
     ensure_meta_table(db_conn)
     before = columns_before(db_conn)
-    db_conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
+    db_conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(target_schema)}')
 
     conn_string = _build_connection_string(connection_type, params)
     safe_cs = _sql_literal(conn_string)

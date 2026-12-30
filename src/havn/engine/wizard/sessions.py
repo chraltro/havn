@@ -10,6 +10,7 @@ secret value, only the ``${ENV_KEY}`` reference to one.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
@@ -19,6 +20,10 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+from havn.clock import now_utc
+
+logger = logging.getLogger("havn.engine.wizard")
 
 MAX_SESSIONS = 200
 KEEP_FINISHED_DAYS = 7
@@ -37,10 +42,6 @@ class SessionNotFound(LookupError):
     pass
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
 @dataclass
 class Session:
     id: str
@@ -49,8 +50,8 @@ class Session:
     locale: str
     state: str = ""
     revision: int = 0
-    created_at: str = field(default_factory=now)
-    updated_at: str = field(default_factory=now)
+    created_at: str = field(default_factory=now_utc)
+    updated_at: str = field(default_factory=now_utc)
     data: dict = field(default_factory=dict)
     step: dict = field(default_factory=dict)
     job: dict | None = None
@@ -126,7 +127,7 @@ def load(project_dir: Path, session_id: str) -> Session:
 
 
 def save(project_dir: Path, session: Session) -> Session:
-    session.updated_at = now()
+    session.updated_at = now_utc()
     path = _path(project_dir, session.id)
     private_dir(path.parent)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
@@ -143,7 +144,8 @@ def all_sessions(project_dir: Path) -> list[Session]:
     for path in d.glob("ws_*.json"):
         try:
             out.append(Session.from_dict(json.loads(path.read_text(encoding="utf-8"))))
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.debug("A stored session could not be read", exc_info=True)
             continue
     return out
 

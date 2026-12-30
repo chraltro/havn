@@ -1,12 +1,13 @@
 import { analyzeColumns, numberIn, plotted, type ReadAs } from "./columns";
 import type { Locale } from "./format";
+import { COUNTED, MOST_PARTS, PILED, WHOLE } from "./shared";
 import type { ChartConfig, Row } from "./types";
 import { word } from "./words";
 
 /*
  * How many names a chart of a widget's own rows shows, and what becomes of the
  * others. A saved answer comes from the server with that settled
- * (engine/dashboards/pictures.py); engine/report_charts.py does the same as
+ * (engine/dashboards/pictures.py); engine/report_charts does the same as
  * this for paper.
  */
 
@@ -20,14 +21,6 @@ export interface Left {
 
 /** As many as there are. */
 export const ALL_ROWS = 500;
-
-/** Shares of a whole: what is not shown has to be somewhere. */
-const WHOLE = ["pie", "donut", "treemap"];
-/** A pie with nobody's choice of slices has one per month of a year. */
-const SLICES = 12;
-const STACKS = ["stacked", "stacked100", "stacked_area"];
-/** Charts with a mark or a place per name. */
-export const COUNTED = [...WHOLE, ...STACKS, "bar", "grouped", "hbar", "line", "area", "combo", "funnel", "radar"];
 
 const size = (v: number | null) => Math.abs(v ?? 0);
 const chosen = (v: unknown) => (typeof v === "number" && v > 0 ? v : null);
@@ -62,7 +55,7 @@ export interface Folded {
 /** The rows with only as many names as someone has chosen. `split`: every column after the first is a name. */
 export function fold(type: string, columns: string[], rows: Row[], split: boolean, config: ChartConfig | null | undefined, locale: Locale): Folded {
   const places = chosen(config?.along);
-  const most = chosen(config?.rows) ?? ((type === "pie" || type === "donut") && !split && rows.length > SLICES + 1 ? SLICES : null);
+  const most = chosen(config?.rows) ?? ((type === "pie" || type === "donut") && !split && rows.length > MOST_PARTS + 1 ? MOST_PARTS : null);
   if ((!most && !places) || !COUNTED.includes(type) || !rows.length) return { columns, rows };
   const other = word(locale, "other");
   const cols = analyzeColumns(columns, rows, config?.readAs);
@@ -73,7 +66,7 @@ export function fold(type: string, columns: string[], rows: Row[], split: boolea
   if (split && most && found.y.length > most) {
     const kept = largest(found.y.map((c) => rows.reduce((t, r) => t + size(numberIn(r[c])), 0)), most).map((i) => found.y[i]);
     const gone = found.y.filter((c) => !kept.includes(c));
-    const together = rest ? rest === "together" : STACKS.includes(type);
+    const together = rest ? rest === "together" : PILED.includes(type);
     const sums = rows.map((r) => (gone.some((c) => numberIn(r[c]) !== null) ? gone.reduce((t, c) => t + (numberIn(r[c]) ?? 0), 0) : null));
     out = {
       columns: [columns[0], ...kept.map((c) => columns[c]), ...(together ? [other] : [])],

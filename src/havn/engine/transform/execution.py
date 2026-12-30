@@ -9,7 +9,7 @@ from typing import Callable
 
 import duckdb
 
-from havn.engine.database import ensure_meta_table, log_run, open_warehouse
+from havn.engine.database import ensure_meta_table, log_run, open_warehouse, try_log_run
 from havn.engine.holds import held
 from havn.engine.other_dialects import with_hint
 from havn.engine.perf.capture import run_build_statement
@@ -307,7 +307,7 @@ def execute_incremental(
         # with a NULL key were never matched by the DELETE and duplicated on
         # every single run. IS NOT DISTINCT FROM treats NULL = NULL as a match.
         key_match = " AND ".join(
-            f'target."{k}" IS NOT DISTINCT FROM staging."{k}"' for k in keys
+            f'target.{quote_identifier(k)} IS NOT DISTINCT FROM staging.{quote_identifier(k)}' for k in keys
         )
 
         # Everything from here on is a dependent write: the schema-evolution
@@ -346,9 +346,10 @@ def execute_incremental(
                 part_col = model.partition_by.strip()
                 # Validate partition column is a safe identifier
                 validate_identifier(part_col, "partition_by column")
+                part = quote_identifier(part_col)
                 conn.execute(
                     f'DELETE FROM {model.full_name} '
-                    f'WHERE "{part_col}" IN (SELECT DISTINCT "{part_col}" FROM {staging_name})'
+                    f"WHERE {part} IN (SELECT DISTINCT {part} FROM {staging_name})"
                 )
                 insert_cols = quote_list(staging_col_names)
                 conn.execute(
@@ -737,10 +738,7 @@ def execute_single_model(
             return model.full_name, ModelResult(status="skipped", error=kept)
 
         if not changed:
-            try:
-                log_run(conn, "transform", model.full_name, "skipped", 0, 0, pipeline_run_id=pipeline_run_id)
-            except Exception:
-                pass
+            try_log_run(conn, "transform", model.full_name, "skipped", pipeline_run_id=pipeline_run_id)
             return model.full_name, ModelResult(status="skipped")
 
         from havn.engine.instrumentation import instrument_build

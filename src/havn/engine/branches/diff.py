@@ -7,8 +7,11 @@ from typing import Any
 
 import duckdb
 
+from havn.clock import now_utc
+from havn.engine.utils import quote_path
+
 from .git_head import read_git_head
-from .paths import BranchError, now_utc, require_active
+from .paths import BranchError, require_active
 from .status import base_attached, plan_branch, state_of_model
 
 # ---------------------------------------------------------------------------
@@ -95,14 +98,14 @@ def diff_branch(
             }
             if name not in local_catalog:
                 entry["status"] = "not_built"
-                entry["before"] = _count(conn, f'{alias}."{model.schema}"."{model.name}"') if name in base_catalog else None
+                entry["before"] = _count(conn, f'{alias}.{quote_path(model.schema, model.name)}') if name in base_catalog else None
                 entries.append(entry)
                 continue
             pk = model_key(model, config)
             entry["primary_key"] = pk
             res = diff_model(
                 conn,
-                f'SELECT * FROM "{current_db}"."{model.schema}"."{model.name}"',
+                f'SELECT * FROM {quote_path(current_db, model.schema, model.name)}',
                 model.schema,
                 model.name,
                 primary_key=pk,
@@ -155,7 +158,7 @@ def diff_branch(
                 "planned": False,
                 "materialized": base_state[name].get("materialized_as"),
                 "primary_key": None,
-                "before": _count(conn, f'{alias}."{schema}"."{table}"'),
+                "before": _count(conn, f'{alias}.{quote_path(schema, table)}'),
                 "after": None,
                 "added": 0,
                 "removed": 0,

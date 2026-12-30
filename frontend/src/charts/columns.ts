@@ -1,4 +1,5 @@
 import { calendarDate, date, periodText, spelledDate, tickText, type Locale } from "./format";
+import { AS_THEY_ARE, BY_NAME } from "./shared";
 import { word } from "./words";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 
@@ -73,20 +74,14 @@ export function placeOf(columns: string[], name?: string | null): number {
   return exact >= 0 ? exact : columns.findIndex((c) => c.startsWith(`${name}_`));
 }
 
-/** The charts that can draw a series per name. */
-const BY_NAME = new Set(["bar", "grouped", "hbar", "line", "area", "stacked", "stacked100", "stacked_area"]);
-
-/** Drawn from the rows as the query gives them: a column that gave another type its series is one of theirs here. */
-const AS_THEY_ARE = new Set(["pie", "donut", "treemap", "funnel", "waterfall", "sparkline", "heatmap", "sankey", "bubble", "histogram", "gauge", "progress", "bullet"]);
-
 /**
  * The encoding with the column that names a series filled in, where the widget says nothing of it and the rows can
  * only be read that way: a row per month and category would otherwise be drawn as one line that jumps between them.
  * The names in `known` have been series here before, so a filter that leaves one of them does not make it something else.
  */
 export function splitBy<E extends { x?: string; y?: string; color?: string }>(type: string, columns: string[], rows: Row[], encoding?: E | null, readAs?: ReadAs, known?: string[] | null): E | null {
-  const given = AS_THEY_ARE.has(type) ? null : (encoding ?? null);
-  if (given?.color || !BY_NAME.has(type) || columns.length < 3) return given;
+  const given = AS_THEY_ARE.includes(type) ? null : (encoding ?? null);
+  if (given?.color || !BY_NAME.includes(type) || columns.length < 3) return given;
   const cols = analyzeColumns(columns, rows, readAs);
   const x = given?.x ? placeOf(columns, given.x) : plotted(cols).x;
   const numbers = cols.filter((c) => c.isNumeric && c.index !== x);

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import havn.server.app as server_app
 from havn.engine.currency import project_currency, with_currency
-from havn.engine.report_charts import format_number
+from havn.engine.report_charts.text import format_number
 from havn.server.deps import clear_config_cache, reset_shared_conn
 
 

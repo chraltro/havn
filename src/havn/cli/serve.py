@@ -14,7 +14,7 @@ import typer
 from rich.markup import escape
 
 from havn import parts
-from havn.cli import app, console, resolve_project
+from havn.cli.base import app, console, resolve_project
 
 #: Seconds a stopping server gives the answers it is still writing.
 _LAST_ANSWERS_S = 5

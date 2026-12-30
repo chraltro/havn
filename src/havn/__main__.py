@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from havn.cli import app
+from havn.cli.base import app
 
 app()

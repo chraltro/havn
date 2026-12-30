@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import hashlib
 import json
 import logging
@@ -11,6 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from havn.clock import now_utc
 from havn.textio import read_project_text
 
 from .git_head import GitHead, detect_main_branches, read_git_head
@@ -254,10 +254,6 @@ def read_record(warehouse: Path) -> dict:
         return json.loads(read_project_text(record)) or {}
     except (OSError, ValueError):
         return {}
-
-
-def now_utc() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------------------

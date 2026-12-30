@@ -19,7 +19,7 @@ from havn.clock import stamp
 from havn.engine.database import meta_column_exists
 from havn.engine.main_code import home_of
 from havn.engine.parquet_copy import select_copy, stored_types, table_columns, write_copy
-from havn.engine.utils import begin_transaction, validate_identifier
+from havn.engine.utils import begin_transaction, quote_identifier, quote_path, validate_identifier
 
 logger = logging.getLogger("havn.snapshots")
 
@@ -40,7 +40,7 @@ def _safe_model_fqn(model_name: str) -> str:
         validate_identifier(p, "model identifier")
     if len(parts) == 1:
         return f'"{parts[0]}"'
-    return f'"{parts[0]}"."{parts[1]}"'
+    return f'{quote_path(parts[0], parts[1])}'
 
 # ---------------------------------------------------------------------------
 # Data classes
@@ -552,8 +552,8 @@ def run_gc(project_dir: Path, config: RewindConfig | None = None) -> int:
                         try:
                             full_path.unlink()
                             deleted += 1
-                        except Exception:
-                            pass
+                        except OSError:
+                            logger.warning("An old snapshot file was not deleted", exc_info=True)
                     meta_conn.execute(
                         "UPDATE snapshots SET file_path = NULL WHERE run_id = ? AND model_name = ?",
                         [run_id, model_name],
@@ -823,7 +823,7 @@ def restore_snapshot(
         if len(parts) == 2:
             schema, _name = parts
             validate_identifier(schema, "schema")
-            warehouse_conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+            warehouse_conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}')
         schema, _, name = model_name.rpartition(".")
         schema = schema or "main"
         # A file without its own types gets the table's, when they are known to be the same.

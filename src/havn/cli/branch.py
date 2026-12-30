@@ -10,7 +10,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import app, console, resolve_project
+from havn.cli.base import app, console, resolve_project
 from havn.cli.through_server import through_server
 from havn.console import lean_table, plain
 

@@ -24,6 +24,7 @@ from havn.server.deps import (
     DbConn,
     DbConnReadOnlyOptional,
     PageLimit,
+    audit,
     counts_withheld_from,
     details_withheld_from,
     get_config,
@@ -174,18 +175,9 @@ def restore_endpoint(request: Request, req: RestoreRequest, conn: DbConn) -> dic
     if result["status"] == "error":
         raise HTTPException(400, result["message"])
 
-    try:
-        client_ip = request.client.host if request.client else None
-        log_audit(
-            conn,
-            user=user["username"],
-            action="snapshot_restore",
-            resource=req.model_name,
-            detail=f"run_id={req.run_id}, cascade={req.cascade}, hold={req.hold}",
-            ip_address=client_ip,
-        )
-    except Exception:
-        pass
+    audit(
+        conn, request, user, "snapshot_restore", req.model_name, f"run_id={req.run_id}, cascade={req.cascade}, hold={req.hold}",
+    )
 
     return result
 

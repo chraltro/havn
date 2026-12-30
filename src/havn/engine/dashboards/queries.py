@@ -28,7 +28,7 @@ from havn.clock import stamp
 from havn.engine.dashboards import placed, totals
 from havn.engine.dashboards.widget import config_of
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
-from havn.engine.utils import quote_relation
+from havn.engine.utils import number_in, quote_relation
 from havn.engine.wizard.plans.parts import adds
 
 logger = logging.getLogger("havn.engine.dashboards.queries")
@@ -615,22 +615,9 @@ def kpi_value(result: dict, column: str | None = None) -> tuple[str | None, Any]
     if column and column in columns:
         return column, first[columns.index(column)]
     for i, v in enumerate(first):
-        if _as_number(v) is not None:
+        if number_in(v) is not None:
             return columns[i], v
     return columns[0], first[0]
-
-
-def _as_number(v: Any) -> float | None:
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        try:
-            return float(v)
-        except ValueError:
-            return None
-    return None
 
 
 def validate_viewer_inputs(

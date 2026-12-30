@@ -19,6 +19,7 @@ from havn.engine.connector_script import landing_names
 from havn.engine.cron import CronError, parse_cron
 from havn.engine.git_changes import text_change
 from havn.engine.secrets import load_env, one_line, set_secret
+from havn.engine.utils import quote_path
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.connector")
@@ -647,8 +648,8 @@ def _what_came(conn, script_path: Path) -> list[dict[str, Any]]:
     out = []
     for table in tables:
         try:
-            got = conn.execute(f'SELECT count(*) FROM "{schema}"."{table}"').fetchall()[0][0]
-            columns = len(conn.execute(f'DESCRIBE "{schema}"."{table}"').fetchall())
+            got = conn.execute(f'SELECT count(*) FROM {quote_path(schema, table)}').fetchall()[0][0]
+            columns = len(conn.execute(f'DESCRIBE {quote_path(schema, table)}').fetchall())
         except duckdb.Error:
             continue  # the script names a table it does not make
         # A line of a CSV file that cannot be read stops the whole load, so one that went well left none out.

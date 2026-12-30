@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable
 
+from havn.clock import now_utc
 from havn.engine.ai.gate import scrub_text
 from havn.engine.governance.viewer import on_page
 from havn.engine.people import has_permission
@@ -270,7 +271,7 @@ def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
     state = flow.states[state_name]
     s = ctx.session
     s.state = state_name
-    s.history.append({"state": state_name, "at": sessions.now()})
+    s.history.append({"state": state_name, "at": now_utc()})
     if state.job is None:
         step = state.step(ctx)
         if error:
@@ -286,7 +287,7 @@ def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
         step["pending"] = True
         step["poll_ms"] = POLL_MS
         s.job = {"id": secrets.token_hex(6), "state": state_name, "status": "running",
-                 "tasks": [dict(x) for x in tasks], "started_at": sessions.now(), "error": None}
+                 "tasks": [dict(x) for x in tasks], "started_at": now_utc(), "error": None}
     # A step that is one of several alike has its own count in its title.
     if state.index is not None and not step.pop("own_count", False):
         step["progress"] = {"index": state.index, "total": flow.total}
@@ -378,7 +379,7 @@ def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | No
     fresh.data = ctx.session.data
     fresh.job["status"] = "failed" if problem else "done"
     fresh.job["error"] = problem
-    fresh.job["finished_at"] = sessions.now()
+    fresh.job["finished_at"] = now_utc()
     if not problem:
         waits.note(ctx.rt.project_dir, _work(ctx, failed), fresh.job.get("started_at"), fresh.job["finished_at"])
     fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
@@ -386,7 +387,7 @@ def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | No
     if next_state and "/" in next_state:
         # The session is the other flow's from here, so "back" leads to where that one starts.
         fresh.kind, next_state = next_state.split("/", 1)
-        fresh.history = [{"state": flow_for(fresh.kind).start, "at": sessions.now()}]
+        fresh.history = [{"state": flow_for(fresh.kind).start, "at": now_utc()}]
     if problem:
         _to_problem(ctx, failed, problem, final=final)
     else:

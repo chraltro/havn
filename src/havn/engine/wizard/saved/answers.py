@@ -15,7 +15,7 @@ import logging
 import os
 import re
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import reduce
 from pathlib import Path
@@ -25,6 +25,7 @@ import sqlglot
 import yaml
 from sqlglot import exp
 
+from havn.clock import now_utc
 from havn.engine import locked_months
 from havn.engine.ai.spec import OrderTerm, QuerySpec, spec_of
 from havn.engine.currency import project_currency
@@ -38,6 +39,7 @@ from havn.engine.masking import SIMPLE_VIEW, STAND_IN
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.read_path import run_read_query
 from havn.engine.semantic import load_metrics
+from havn.engine.utils import quote_identifier, quote_path
 from havn.engine.wizard import library, warehouse
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers import (
@@ -146,7 +148,7 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
     dashboards and reports show the new one. ``goal`` and ``clarifications``
     are what the user asked for, for the next time the answer is changed.
     """
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    now = now_utc()
     before = replaces or {}
     slug = before.get("slug") or free_slug(project_dir, str((plan.get("answer") or {}).get("slug") or "answer"))
     data = {
@@ -704,7 +706,7 @@ def data_until(answer: dict, one: Callable[[str], Any], project_dir: Path | None
             columns = list(newest.find_all(exp.Column)) if newest else []
             if table is None or not table.db or len(columns) != 1 or len(list(select.find_all(exp.Table))) != 1:
                 continue
-            asked[f'SELECT MAX("{columns[0].name}") FROM "{table.db}"."{table.name}"'] = None
+            asked[f'SELECT MAX({quote_identifier(columns[0].name)}) FROM {quote_path(table.db, table.name)}'] = None
     # Text when it was read for a page. A number is no date: the newest of a year or an amount.
     today = date.today()
     return max((d for v in map(one, asked) if (d := day_of(v)) and d <= today), default=None)
@@ -1090,7 +1092,7 @@ def save_checks(project_dir: Path, slug: str, checks: list[dict], *, built: dict
     The text about the figures (:mod:`.explain`) stays: it knows itself what it was written from.
     """
     before = load_checks(project_dir, slug)
-    kept, now = before.get("explanations"), datetime.now(timezone.utc).isoformat(timespec="seconds")
+    kept, now = before.get("explanations"), now_utc()
     mended = _mended(before, checks, built or {}, now)
     return _write_checks(project_dir, slug, {
         "checked_at": now,

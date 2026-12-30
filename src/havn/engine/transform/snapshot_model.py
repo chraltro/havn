@@ -12,7 +12,7 @@ import duckdb
 
 from havn.engine.diff import row_hash_expr
 from havn.engine.perf.capture import run_build_statement
-from havn.engine.utils import quote_list, validate_identifier
+from havn.engine.utils import quote_identifier, quote_list, validate_identifier
 
 from .build_helpers import begin_unless_open, drop_conflicting, resolve_query
 from .models import SQLModel
@@ -262,7 +262,7 @@ def execute_snapshot(
     hash_cols = _snapshot_hash_columns(model, source_cols, keys)
     conn.execute(
         f"CREATE OR REPLACE TEMP TABLE {staging}_h AS "
-        f'SELECT *, {row_hash_expr(hash_cols)} AS "{st.row_hash}" FROM {staging}'
+        f'SELECT *, {row_hash_expr(hash_cols)} AS {quote_identifier(st.row_hash)} FROM {staging}'
     )
     staged = f"{staging}_h"
 
@@ -295,7 +295,7 @@ def execute_snapshot(
     # before anything is written.
     if model.strategy == "timestamp":
         null_rows = conn.execute(
-            f'SELECT COUNT(*) FROM {staged} WHERE "{model.updated_at}" IS NULL'
+            f'SELECT COUNT(*) FROM {staged} WHERE {quote_identifier(model.updated_at)} IS NULL'
         ).fetchone()[0]
         if null_rows:
             raise SnapshotError(
@@ -371,14 +371,14 @@ def execute_snapshot(
     )
 
     key_match = " AND ".join(
-        f'h."{k}" IS NOT DISTINCT FROM s."{k}"' for k in keys
+        f'h.{quote_identifier(k)} IS NOT DISTINCT FROM s.{quote_identifier(k)}' for k in keys
     )
     if model.strategy == "timestamp":
         changed_pred = f's."{model.updated_at}"::TIMESTAMP > h."{st.valid_from}"'
         unchanged_pred = f'h."{st.valid_from}" >= s."{model.updated_at}"::TIMESTAMP'
     else:
-        changed_pred = f'h."{st.row_hash}" IS DISTINCT FROM s."{st.row_hash}"'
-        unchanged_pred = f'h."{st.row_hash}" IS NOT DISTINCT FROM s."{st.row_hash}"'
+        changed_pred = f'h.{quote_identifier(st.row_hash)} IS DISTINCT FROM s.{quote_identifier(st.row_hash)}'
+        unchanged_pred = f'h.{quote_identifier(st.row_hash)} IS NOT DISTINCT FROM s.{quote_identifier(st.row_hash)}'
     # A tombstone is never "unchanged": the key coming back has to close the
     # tombstone and open a live version again.
     if track_deleted:
@@ -395,14 +395,14 @@ def execute_snapshot(
 
         if add_is_deleted:
             conn.execute(
-                f'ALTER TABLE {model.full_name} ADD COLUMN "{st.is_deleted}" '
+                f'ALTER TABLE {model.full_name} ADD COLUMN {quote_identifier(st.is_deleted)} '
                 "BOOLEAN DEFAULT FALSE"
             )
             # Explicit, rather than trusting the DEFAULT to reach rows that
             # are already there: every version written before the switch was
             # a live one, so none of them is a tombstone.
             conn.execute(
-                f'UPDATE {model.full_name} SET "{st.is_deleted}" = FALSE '
+                f'UPDATE {model.full_name} SET {quote_identifier(st.is_deleted)} = FALSE '
                 f'WHERE "{st.is_deleted}" IS NULL'
             )
             line = f"added column {st.is_deleted} BOOLEAN"
@@ -430,7 +430,7 @@ def execute_snapshot(
                 departed_select = ", ".join(f'h."{c}"' for c in plan.columns)
                 conn.execute(
                     f"CREATE OR REPLACE TEMP TABLE {deleted_tmp} AS "
-                    f'SELECT {departed_select}, h."{st.row_hash}" AS "{st.row_hash}" '
+                    f'SELECT {departed_select}, h.{quote_identifier(st.row_hash)} AS {quote_identifier(st.row_hash)} '
                     f"FROM {model.full_name} AS h "
                     f"WHERE {live_current} AND {absent}"
                 )
@@ -447,7 +447,7 @@ def execute_snapshot(
                     f'({tomb_cols}, "{st.valid_from}", "{st.valid_to}", '
                     f'"{st.is_current}", "{st.row_hash}", "{st.is_deleted}") '
                     f"SELECT {tomb_select}, {run_ts}, {st.open_valid_to()}, "
-                    f'TRUE, d."{st.row_hash}", TRUE FROM {deleted_tmp} AS d'
+                    f'TRUE, d.{quote_identifier(st.row_hash)}, TRUE FROM {deleted_tmp} AS d'
                 )
                 conn.execute(f"DROP TABLE IF EXISTS {deleted_tmp}")
 

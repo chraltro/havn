@@ -220,7 +220,7 @@ def test_unknown_environment_from_a_command_exits_1_with_a_message(capsys):
     """
     import pytest
 
-    from havn.cli import _HavnTyper
+    from havn.cli.base import _HavnTyper
     from havn.config import UnknownEnvironmentError
 
     cli = _HavnTyper()
@@ -238,7 +238,7 @@ def test_unknown_environment_from_a_command_exits_1_with_a_message(capsys):
 def test_other_errors_from_a_command_are_not_swallowed():
     import pytest
 
-    from havn.cli import _HavnTyper
+    from havn.cli.base import _HavnTyper
 
     cli = _HavnTyper()
 

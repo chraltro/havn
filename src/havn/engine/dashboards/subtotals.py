@@ -10,9 +10,9 @@ import math
 from typing import Any
 
 from havn.engine import differences
-from havn.engine.differences import number
-from havn.engine.report_charts import SHARE
+from havn.engine.report_charts.text import SHARE
 from havn.engine.report_render import is_code
+from havn.engine.utils import number_in
 
 #: In a widget's settings: the column to have a sum for each value of.
 BY = "subtotalBy"
@@ -55,7 +55,7 @@ def put_together(columns: list[str], rows: list[list], by: Any, how: list[str], 
         groups.setdefault(str(row[at]), []).append(row)
 
     def of(own: list[list], i: int) -> float | None:
-        known = [n for row in own if (n := number(row[i])) is not None] if i != at and how[i] in ("sum", "avg") else []
+        known = [n for row in own if (n := number_in(row[i])) is not None] if i != at and how[i] in ("sum", "avg") else []
         return float(f"{math.fsum(known) / (len(known) if how[i] == 'avg' else 1):.15g}") if known else None
 
     sums = [[own[0][at], [of(own, i) for i in range(len(columns))]] for own in groups.values()]

@@ -31,30 +31,25 @@ from typing import Any
 
 from havn.engine import differences
 from havn.engine.dashboards.widget import config_of
-from havn.engine.report_charts import (
-    GRID,
-    INK,
-    INK_SECONDARY,
-    SERIES_COLORS,
+from havn.engine.report_charts.draw import draw as draw_chart
+from havn.engine.report_charts.draw import literal, rows_tall
+from havn.engine.report_charts.rows import kpi_of, read
+from havn.engine.report_charts.rules import GRID, INK, INK_SECONDARY, SERIES_COLORS, SURFACE
+from havn.engine.report_charts.text import (
     SHARE,
-    SURFACE,
     cell_colors,
     date_text,
     date_writer,
     day_in,
     decimals,
     grain_of,
-    kpi_of,
-    literal,
-    read,
     readable,
-    rows_tall,
     units_note,
     value_text,
 )
-from havn.engine.report_charts import draw as draw_chart
-from havn.engine.report_charts import format_number as number_as
+from havn.engine.report_charts.text import format_number as number_as
 from havn.engine.rounding import places, rounded
+from havn.engine.utils import number_in
 
 logger = logging.getLogger("havn.engine.report_render")
 
@@ -155,20 +150,6 @@ def _matplotlib_usable() -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or v is None:
-        return None
-    if isinstance(v, (int, float)):
-        return float(v) if math.isfinite(float(v)) else None
-    if isinstance(v, str):
-        try:
-            f = float(v)
-        except ValueError:
-            return None
-        return f if math.isfinite(f) else None
-    return None
-
-
 def format_number(v: Any, locale: str = "en") -> str:
     """Compact display of a headline number (1.2K, 3.4M), like the dashboard KPI tile."""
     return "\u2013" if v is None else number_as(v, "auto", None, None, locale)
@@ -210,7 +191,7 @@ def _asked_way(w: dict, name: str, locale: str) -> Callable[[Any], str | None] |
         return None
     currency = config_of(w).get("currency")
     plain = "plain" if style in (None, "", "auto") else style
-    return lambda v: None if _num(v) is None else number_as(v, plain, digits, currency, locale, units)
+    return lambda v: None if number_in(v) is None else number_as(v, plain, digits, currency, locale, units)
 
 
 def told_line(w: dict, locale: str) -> list[str]:
@@ -238,7 +219,7 @@ def column_numbers(w: dict, at: int, cells: list) -> list[float | None] | None:
             return None
     elif any(isinstance(v, str) for v in cells):
         return None
-    numbers = [None if v is None else _num(v) for v in cells]
+    numbers = [None if v is None else number_in(v) for v in cells]
     if all(n is None for n in numbers) or any(n is None and v is not None for n, v in zip(numbers, cells)):
         return None
     return numbers
@@ -308,7 +289,7 @@ def _sum_text(w: dict, at: int, name: str, total: float | None, locale: str) -> 
         return ""
     if (way := _asked_way(w, name, locale)) and (said := way(total)):
         return said
-    return value_text(total, locale, None, _digits(w, name, [_num(r[at]) for r in w["rows"] if r[at] is not None]))
+    return value_text(total, locale, None, _digits(w, name, [number_in(r[at]) for r in w["rows"] if r[at] is not None]))
 
 
 def _digits(w: dict, name: str, numbers: list[float]) -> int:
@@ -363,9 +344,9 @@ def _usual_way(w: dict, at: int, name: str, cells: list, locale: str) -> Callabl
             return str
         whole = all(float(n).is_integer() for n in numbers)
         if is_code(name, numbers) or (whole and max(map(abs, numbers)) < 10000):
-            return lambda v: str(int(_num(v))) if float(_num(v)).is_integer() else str(v)
+            return lambda v: str(int(number_in(v))) if float(number_in(v)).is_integer() else str(v)
         digits = _digits(w, name, numbers)
-        return lambda v: value_text(_num(v), locale, None, digits)
+        return lambda v: value_text(number_in(v), locale, None, digits)
     days = [day_in(v) for v in known]
     if known and None not in days:
         grain = (w.get("tile") or {}).get("grain") if at == 0 else None

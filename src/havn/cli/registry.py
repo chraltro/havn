@@ -9,7 +9,7 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from havn.cli import app, console, load_config, resolve_project
+from havn.cli.base import app, console, load_config, resolve_project
 
 registry_app = typer.Typer(
     name="registry",

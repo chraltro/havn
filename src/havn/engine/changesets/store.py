@@ -15,15 +15,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from havn.clock import now_utc
 from havn.textio import read_project_text
+
+logger = logging.getLogger("havn.engine.changesets")
 
 #: Root folder -> the file suffixes a change set may touch inside it.
 ALLOWED_ROOTS: dict[tuple[str, ...], tuple[str, ...]] = {
@@ -58,10 +61,6 @@ class ChangeSetConflict(ChangeSetError):
             + ". Re-submit or re-verify it against the current files."
         )
         self.paths = paths
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _sha(data: bytes) -> str:
@@ -130,8 +129,8 @@ class ChangeSet:
     ignored: list[str] = field(default_factory=list)
     report: dict | None = None
     session: str | None = None
-    created_at: str = field(default_factory=_now)
-    updated_at: str = field(default_factory=_now)
+    created_at: str = field(default_factory=now_utc)
+    updated_at: str = field(default_factory=now_utc)
     applied_at: str | None = None
     applied_by: str | None = None
     revision: int = 1
@@ -218,7 +217,7 @@ def _path_for(project_dir: Path, cs_id: str) -> Path:
 
 def save_change_set(project_dir: Path, cs: ChangeSet) -> ChangeSet:
     with _lock:
-        cs.updated_at = _now()
+        cs.updated_at = now_utc()
         path = _path_for(project_dir, cs.id)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{uuid.uuid4().hex[:6]}.tmp")
@@ -252,7 +251,8 @@ def list_change_sets(project_dir: Path, *, include_closed: bool = True, limit: i
     for path in d.glob("*.json"):
         try:
             cs = ChangeSet.from_dict(json.loads(read_project_text(path)))
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.debug("A stored change could not be read", exc_info=True)
             continue
         if not include_closed and cs.status in ("applied", "discarded"):
             continue
@@ -384,7 +384,7 @@ def apply_change_set(
                     pass
             raise
         cs.status = "applied"
-        cs.applied_at = _now()
+        cs.applied_at = now_utc()
         cs.applied_by = user
         return save_change_set(project_dir, cs)
 

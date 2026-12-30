@@ -18,6 +18,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from havn.clock import now_utc
 from havn.engine.git import file_at, file_log
 from havn.engine.secrets import redact
 
@@ -74,10 +75,6 @@ def _thinned(versions: list[dict]) -> list[dict]:
     return kept
 
 
-def _now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds")
-
-
 def _text_of(file: Path) -> str | None:
     try:
         return file.read_bytes().decode("utf-8") if file.stat().st_size <= MAX_BYTES else None
@@ -115,11 +112,11 @@ def keep(project_dir: Path, path: str, was: dict[str, Any] | None, by: str | Non
             if was["text"] is not None and (newest is None or newest.get("hash") != _hash(was["text"])):
                 versions.insert(0, _kept(home, was["text"], by=None, at=was["at"], how="outside"))
             if how == "deleted":
-                versions.insert(0, {"id": os.urandom(8).hex(), "at": _now(), "by": by, "how": how})
+                versions.insert(0, {"id": os.urandom(8).hex(), "at": now_utc("milliseconds"), "by": by, "how": how})
             elif versions and versions[0].get("hash") == _hash(text or ""):
                 return
             else:
-                versions.insert(0, _kept(home, text or "", by=by, at=_now(), how=how))
+                versions.insert(0, _kept(home, text or "", by=by, at=now_utc("milliseconds"), how=how))
             _save(home, path, versions)
     except Exception:
         logger.warning("The version of %s could not be kept", path, exc_info=True)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -24,6 +25,51 @@ SIGN_IN_HINT = (
 )
 
 
+def pid_alive(pid: int) -> bool:
+    """Return True if the given PID names a live process, False otherwise.
+
+    Used to detect stale ``.havn/serve.json`` lockfiles when a `havn serve`
+    process was SIGKILL'd or crashed without running its finally-block
+    cleanup.
+    """
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        # On Windows, os.kill(pid, 0) raises OSError with errno EINVAL for
+        # signal 0; use the OpenProcess + GetExitCodeProcess Win32 dance via
+        # ctypes. STILL_ACTIVE is 259.
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+            if not handle:
+                return False
+            try:
+                exit_code = ctypes.c_ulong(0)
+                if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)) == 0:
+                    return False
+                return exit_code.value == STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            # If the introspection itself errors, assume alive (safer to
+            # attempt HTTP than to delete a possibly-valid lockfile).
+            return True
+    else:
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            # Process exists but is owned by another user.
+            return True
+        except OSError:
+            return False
+
+
 def agent_server() -> str:
     """The address the sidebar's agent was given, or ""."""
     return os.environ.get(AGENT_URL_ENV, "").rstrip("/") if run_by_agent() else ""
@@ -31,8 +77,6 @@ def agent_server() -> str:
 
 def address(project_dir: Path) -> tuple[str, int] | None:
     """(host, port) of a live ``havn serve`` for this project, from its serve.json."""
-    from havn.cli.query import pid_alive
-
     try:
         info = json.loads(read_project_text(Path(project_dir) / ".havn" / "serve.json"))
         if info.get("project", str(Path(project_dir).resolve())) != str(Path(project_dir).resolve()):

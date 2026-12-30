@@ -69,8 +69,6 @@ export const models = {
     }),
 
   // Lint
-  runLint: (fix: boolean = false) =>
-    request<LintResult>(`/lint?fix=${fix}`, { method: "POST" }),
   lintFile: (path: string, fix: boolean = false, content: string | null = null) =>
     request<LintResult>("/lint/file", { method: "POST", body: JSON.stringify({ path, fix, content }) }),
   getLintConfig: () => request("/lint/config"),

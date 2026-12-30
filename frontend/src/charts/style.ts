@@ -2,25 +2,11 @@ import type { CSSProperties } from "react";
 import { axisText, isSmall, number, valueText, type Locale } from "./format";
 import { places, sizeOf } from "./rounding";
 import type { Scale } from "./scale";
+import { DARK, LIGHT, NAMED_PALETTES, UNITS } from "./shared";
 import type { ChartConfig } from "./types";
 
-/*
- * The colours of a chart with several series, in the order they are given out.
- * Neighbours stay apart for colour-blind readers and every one has 3:1 against
- * the page, in light and in dark; charts.css holds the pairs as --hv-1 to
- * --hv-8. engine/report_charts.py has the light ones too, for the charts of a report.
- */
-export const LIGHT = ["#17907a", "#d95a1a", "#257de0", "#a97a00", "#d8528f", "#4d8b12", "#7a4fd8", "#c93a3a"];
-export const DARK = ["#1fae93", "#e76624", "#338ced", "#d28e05", "#e24d8b", "#6fa82a", "#9887ef", "#eb6263"];
-
 /** Palettes a saved chart may name. `default` is the set above. */
-export const PALETTES: Record<string, string[]> = {
-  default: LIGHT.map((_, i) => `var(--hv-${i + 1})`),
-  colorblind: ["#0072B2", "#E69F00", "#56B4E9", "#009E73", "#D55E00", "#CC79A7", "#F0E442", "#000000"],
-  categorical: ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"],
-  sequential: ["#08519c", "#1361a0", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#c6dbef", "#deebf7"],
-  diverging: ["#b2182b", "#2166ac", "#d6604d", "#4393c3", "#f4a582", "#92c5de", "#fddbc7", "#d1e5f0"],
-};
+export const PALETTES: Record<string, string[]> = { default: LIGHT.map((_, i) => `var(--hv-${i + 1})`), ...NAMED_PALETTES };
 
 /** The colour someone gave this name. How they wrote it, large or small letters, is no difference. */
 export function ownColor(config: ChartConfig, name: string | undefined): string | undefined {
@@ -180,12 +166,6 @@ export function shownColor(color: string | null | undefined): string | undefined
   return plainColor(color);
 }
 
-/** What one of the numbers stands for, and the decimals it has where nobody has chosen. */
-const UNITS: Record<string, { size: number; digits: number }> = {
-  thousands: { size: 1e3, digits: 0 },
-  millions: { size: 1e6, digits: 1 },
-  billions: { size: 1e9, digits: 1 },
-};
 const unitsOf = (config: ChartConfig) => UNITS[config.displayUnits ?? ""];
 
 /** Whether a number format is a pattern somebody has written, such as "#,##0.0" or "0.0%;-0.0%". */
@@ -420,21 +400,15 @@ export const coin = (config: ChartConfig): string | undefined => (config.numberF
 /** The largest number on an axis. */
 export const topOf = (ticks: number[]): number => Math.max(...ticks.map(Math.abs));
 
-const IN_UNITS: Record<string, { nb: string; en: string; said: RegExp }> = {
-  thousands: { nb: "i tusen", en: "in thousands", said: /tusen|thousand|1[\s.,\u00a0]?000|\bT(NOK|SEK|DKK|EUR|USD|GBP)\b|\btkr\b/i },
-  millions: { nb: "i millioner", en: "in millions", said: /mill|\bM(NOK|SEK|DKK|EUR|USD|GBP)\b|\bmn\b/i },
-  billions: { nb: "i milliarder", en: "in billions", said: /milliard|billion|\bmrd\b|\bbn\b/i },
-};
-
 /** `config` with the units of its amounts by the name a title is held against. */
 export const withUnits = (config: ChartConfig): ChartConfig =>
   config.displayUnits || (config.amounts !== "thousand" && config.amounts !== "million") ? config : { ...config, displayUnits: `${config.amounts}s` };
 
 /** What a title has to add where the numbers are written in thousands and it does not say so itself. */
 export function unitsNote(config: ChartConfig | null | undefined, title: string | null | undefined, locale: Locale = "en"): string | null {
-  const units = IN_UNITS[config?.displayUnits ?? ""];
+  const units = UNITS[config?.displayUnits ?? ""];
   const format = config?.numberFormat ?? config?.kpiValueFormat;
-  return units && format !== "percent" && !isPattern(format) && !units.said.test(title ?? "") ? units[locale] : null;
+  return units && format !== "percent" && !isPattern(format) && !new RegExp(units.said, "i").test(title ?? "") ? units[locale] : null;
 }
 
 /** What an axis is of, and in which currency where the page has said so: the ticks leave it out. */

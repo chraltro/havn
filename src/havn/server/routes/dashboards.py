@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import json
 import logging
@@ -12,7 +11,7 @@ import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
-from havn.clock import stamp
+from havn.clock import now_utc, stamp
 from havn.engine.ai.spec import SpecError
 from havn.engine.dashboards import (
     filter_choices,
@@ -353,7 +352,7 @@ def kept_result(run, widget: dict, under: str | None, *, fresh: bool = False, ti
         return hit
     started = time.monotonic()
     result = {**_widget_result(run, widget, timeout, fresh=fresh), "duration_ms": round((time.monotonic() - started) * 1000),
-              "read_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+              "read_at": now_utc()}
     if len(result.get("rows") or []) <= _KEPT_ROWS:
         remembered.put(key, result)
     return result

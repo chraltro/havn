@@ -16,7 +16,7 @@ from fastapi import Depends, HTTPException, Query, Request
 
 from havn import parts
 from havn.config import ProjectConfigError, load_project
-from havn.engine import no_python, people, server_key
+from havn.engine import no_python, people, resource_manager, server_key
 from havn.engine.audit import log_audit
 from havn.engine.branches import read_git_head, write_branch_record
 
@@ -140,6 +140,9 @@ def get_config_cached():
 
 def get_config():
     return get_config_cached()
+
+
+resource_manager.project_config = get_config
 
 
 def code_that_starts():
@@ -401,7 +404,7 @@ def audit(conn, request: Request, user: dict, action: str, resource: str, detail
         log_audit(conn, user=user.get("username", "anonymous"), action=action, resource=resource, detail=detail,
                   ip_address=request.client.host if request.client else None)
     except Exception:
-        logger.debug("Audit write failed for %s", action, exc_info=True)
+        logger.warning("The activity log has no row for %s", action, exc_info=True)
 
 
 def get_write_queue() -> WriteQueue:

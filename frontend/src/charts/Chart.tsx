@@ -13,6 +13,7 @@ import type { Input } from "./plot";
 import { bubble, scatter } from "./Points";
 import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
 import { measureOf } from "./measure";
+import { TITLED } from "./shared";
 import { coin, colorsOf, slotsOf, numbers, oneColor, ownColor, usualText } from "./style";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 import { word } from "./words";
@@ -88,9 +89,6 @@ export interface ChartProps {
 }
 
 const NOTHING: ChartConfig = {};
-
-/** These write the name of their one number at its axis. */
-const TITLED = ["bar", "grouped", "line", "area", "stacked", "stacked100", "stacked_area", "combo", "histogram", "boxplot", "scatter", "bubble"];
 
 /** What a chart of one number is of, for a kind that has no axis to say it at. Of several, the legend says it. */
 function ownMeasure(kind: ChartType, { columns, rows, cols, x, y, config }: Input, name: string, unit?: string | null, unitSaid?: boolean): string | undefined {

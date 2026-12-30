@@ -37,6 +37,7 @@ from urllib.parse import urlparse
 
 from havn.engine.ai.config import AGENT_CLIS, parse_ai_config
 from havn.engine.ai.providers import EFFORTS
+from havn.engine.utils import as_bool
 
 LOCALES = ("nb", "en")
 VIEWS = ("simple", "engineer")
@@ -68,14 +69,6 @@ class WizardConfig:
     def public(self) -> dict:
         """What ``GET /api/simple/config`` may say: three keys, nothing else."""
         return {"enabled": self.enabled, "default_view": self.default_view, "locale": self.locale}
-
-
-def _bool(value: Any, default: bool) -> bool:
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
 def _num(raw: dict, key: str, default, kind):
@@ -114,10 +107,10 @@ def parse_wizard_config(raw: dict | None) -> WizardConfig:
         raise WizardConfigError(f"simple_view.locale must be one of {', '.join(LOCALES)}")
     base = WizardConfig()
     return WizardConfig(
-        enabled=_bool(sv.get("enabled"), False),
+        enabled=as_bool(sv.get("enabled"), False),
         default_view=view,
         locale=locale,
-        showcase=_bool(sv.get("showcase"), False),
+        showcase=as_bool(sv.get("showcase"), False),
         router_model=str(wz.get("router_model") or base.router_model),
         builder_model=str(wz.get("builder_model") or base.builder_model),
         router_effort=_effort(wz, "router_effort", base.router_effort),
@@ -128,7 +121,7 @@ def parse_wizard_config(raw: dict | None) -> WizardConfig:
         max_repair_rounds=_num(wz, "max_repair_rounds", base.max_repair_rounds, int),
         sample_rows=_num(wz, "sample_rows", base.sample_rows, int),
         monthly_token_cap=_num(wz, "monthly_token_cap", base.monthly_token_cap, int),
-        share_results=_bool(wz.get("share_results"), base.share_results),
+        share_results=as_bool(wz.get("share_results"), base.share_results),
     )
 
 

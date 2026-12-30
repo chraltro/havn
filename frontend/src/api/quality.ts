@@ -3,9 +3,6 @@ import type { UnitTestInfo, UnitTestRunResult } from "./types/models";
 import type { AlertChanges, AlertSettings, MailServer } from "./types/jobs";
 
 export const quality = {
-  // Check (validation + assertions + contracts)
-  runCheck: () => request("/check", { method: "POST" }),
-
   // Unit tests (tests/unit/*.yml)
   exampleUnitTest: (model: string) => request<{ path: string; content: string }>(`/unit-tests/example?model=${encodeURIComponent(model)}`),
   getUnitTests: () =>

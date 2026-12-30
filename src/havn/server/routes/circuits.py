@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+import duckdb
 from fastapi import APIRouter, Request
 
 from havn.engine.circuit_breaker import default_breaker
@@ -23,8 +24,8 @@ def get_circuits(request: Request, conn: DbConn) -> list[dict]:
     # Try to load persisted state so the response includes historical data
     try:
         default_breaker.load_state(conn)
-    except Exception:
-        pass
+    except (duckdb.Error, ValueError):
+        logger.debug("The state of the circuit breakers could not be read", exc_info=True)
 
     return default_breaker.get_all_states()
 
@@ -39,7 +40,7 @@ def reset_circuit(request: Request, name: str, conn: DbConn) -> dict:
     # Persist the reset
     try:
         default_breaker.save_state(conn)
-    except Exception:
-        pass
+    except duckdb.Error:
+        logger.warning("The reset of a circuit breaker was not kept", exc_info=True)
 
     return {"name": name, "state": "closed"}

@@ -16,11 +16,10 @@ from sqlglot import exp
 
 from havn.engine import differences
 from havn.engine.dashboards.look import given_names
-from havn.engine.differences import number
 from havn.engine.governed_query import GovernedQueryError
-from havn.engine.report_charts import SHARE
+from havn.engine.report_charts.text import SHARE
 from havn.engine.report_render import column_numbers, is_code
-from havn.engine.utils import quote_identifier
+from havn.engine.utils import number_in, quote_identifier
 from havn.engine.wizard.plans.parts import adds
 
 logger = logging.getLogger("havn.engine.dashboards.totals")
@@ -119,7 +118,7 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
         found = run(text)
         for i, value, column in zip(at, found["rows"][0] if found["rows"] else [], found["columns"]):
             if column not in (found.get("masked") or {}):
-                values[i] = number(value)
+                values[i] = number_in(value)
 
     automatic = [i for i, how in enumerate(by) if how == "again" and not str((chosen.get(names[i]) or {}).get("sql") or "").strip()]
     for i in automatic:
@@ -130,7 +129,7 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
             found = run(query.sql(dialect="duckdb"))
             row = dict(zip(found["columns"], found["rows"][0] if found["rows"] else []))
             for i in at:
-                values[i] = number(row.get(f"t{i}")) if f"t{i}" not in (found.get("masked") or {}) else None
+                values[i] = number_in(row.get(f"t{i}")) if f"t{i}" not in (found.get("masked") or {}) else None
         except GovernedQueryError as e:
             logger.debug("The line of totals could not be read", exc_info=True)
             problems.update({names[i]: str(e) for i in at if names[i] in chosen})
@@ -192,7 +191,7 @@ def _of_all(sql: str, names: list[str], labels: list, rows: list, amounts: list,
                 dropped.append(d)
             continue
         if any(counts):
-            out[d] = number(found[0])
+            out[d] = number_in(found[0])
         without += [{"of": names[d], "has": names[has], "lacks": names[lacks], "by": [], "names": [], "count": n, "counted": counted}
                     for (counted, has, lacks), n in zip([(c, *p) for c in (True, False) for p in (pair, pair[::-1])], counts) if n]
     if without or dropped:

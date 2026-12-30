@@ -8,7 +8,15 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import app, console, exit_model_not_found, load_config, pick_models, resolve_project, warehouse_exists
+from havn.cli.base import (
+    app,
+    console,
+    exit_model_not_found,
+    load_config,
+    pick_models,
+    resolve_project,
+    warehouse_exists,
+)
 from havn.cli.through_server import through_server
 from havn.clock import said, took
 from havn.console import count

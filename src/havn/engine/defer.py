@@ -67,6 +67,7 @@ import duckdb
 
 from havn.engine.backup import list_backups, verify_backup
 from havn.engine.database import lender
+from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger("havn.defer")
 
@@ -502,10 +503,10 @@ def _copy_from_open(conn: duckdb.DuckDBPyConnection, path: Path) -> DeferSnapsho
     name = f"havn_copy_{folder.name.rpartition('-')[2].replace('-', '_')}"
     literal = out.as_posix().replace("'", "''")
     try:
-        source = conn.execute("SELECT current_database()").fetchone()[0].replace('"', '""')
+        source = conn.execute("SELECT current_database()").fetchone()[0]
         conn.execute(f"ATTACH '{literal}' AS \"{name}\"")
         try:
-            conn.execute(f'COPY FROM DATABASE "{source}" TO "{name}"')
+            conn.execute(f'COPY FROM DATABASE {quote_identifier(source)} TO {quote_identifier(name)}')
         finally:
             conn.execute(f'DETACH "{name}"')
     except Exception as e:

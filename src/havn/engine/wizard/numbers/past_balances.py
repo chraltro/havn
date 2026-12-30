@@ -32,7 +32,7 @@ from havn.engine.governance.python_host import warehouse_path
 from havn.engine.utils import quote_text
 from havn.engine.wizard import house
 from havn.engine.wizard.numbers.figures import say_period
-from havn.engine.wizard.plans import fixed_dates, reconcile
+from havn.engine.wizard.plans import fixed_dates
 from havn.engine.wizard.plans.plan import table_refs
 
 logger = logging.getLogger("havn.wizard.as_it_stood")
@@ -44,6 +44,25 @@ WAYS = ("invoice", "oldest")
 _OWED = "account_number BETWEEN 1500 AND 1529 AND customer_id IS NOT NULL"
 
 _at: ContextVar[tuple[Path, _dt.date, dict] | None] = ContextVar("as_it_stood", default=None)
+
+
+def read_books(conn, sql: str, params: list | None = None) -> list[tuple]:
+    """The ledger and the invoices as they stood on a day, read as the system: totals to hold against each other,
+    never shown as they are."""
+    return conn.execute(sql, params or []).fetchall()
+
+
+class Rewritten:
+    """A connection that sends every statement through ``change`` first."""
+
+    def __init__(self, conn, change: Callable[[str], str]) -> None:
+        self._conn, self._change = conn, change
+
+    def execute(self, sql: str, *params: Any):
+        return self._conn.execute(self._change(sql), *params)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
 
 
 @contextmanager
@@ -188,13 +207,13 @@ def holds(conn) -> bool:
     if held and "holds" in held[2]:
         return held[2]["holds"]
     try:
-        ((apart,),) = reconcile.read_books(
+        ((apart,),) = read_books(
             conn,
             f"WITH a AS (SELECT customer_id, SUM(amount) AS v FROM {LEDGER} WHERE {_OWED} GROUP BY 1), "
             f"b AS (SELECT customer_id, SUM(amount_outstanding) AS v FROM {INVOICES} GROUP BY 1) "
             "SELECT COUNT(*) FROM a FULL JOIN b USING (customer_id) "
             "WHERE abs(coalesce(a.v, 0) - coalesce(b.v, 0)) >= 0.01")
-        ((some,),) = reconcile.read_books(conn, f"SELECT COUNT(*) FROM {LEDGER} WHERE {_OWED}")
+        ((some,),) = read_books(conn, f"SELECT COUNT(*) FROM {LEDGER} WHERE {_OWED}")
     except Exception:  # noqa: BLE001 - no ledger, or one of another shape
         return False
     found = apart == 0 and some > 0
@@ -206,8 +225,8 @@ def holds(conn) -> bool:
 def owed(conn, day: _dt.date) -> tuple[Any, Any]:
     """What is unpaid on all the invoices at the end of ``day``, as answers count it, and the balance of the ledger."""
     way = way_of((_at.get() or (None,))[0])
-    ((left,),) = reconcile.read_books(conn, f"SELECT SUM(amount_outstanding) FROM ({_invoices_on(conn, day, way)}) AS i")
-    ((right,),) = reconcile.read_books(conn, f"SELECT SUM(amount) FROM {LEDGER} WHERE {_OWED} AND posting_date <= ?", [day])
+    ((left,),) = read_books(conn, f"SELECT SUM(amount_outstanding) FROM ({_invoices_on(conn, day, way)}) AS i")
+    ((right,),) = read_books(conn, f"SELECT SUM(amount) FROM {LEDGER} WHERE {_OWED} AND posting_date <= ?", [day])
     return left, right
 
 
@@ -277,8 +296,10 @@ def _unpaid(conn, day: _dt.date, way: str) -> tuple[list, list]:
         counted = (_BY_AGE if way == "oldest" else _BY_INVOICE).format(ledger=LEDGER, invoices=INVOICES, owed=_OWED, day=f"DATE '{day}'")
         cast = "CAST(amount AS DECIMAL(18, 2))"
         kept[key] = (
-            reconcile.read_books(conn, f"WITH {counted.strip()} SELECT CAST(invoice_id AS VARCHAR), {cast} FROM open WHERE {cast} <> 0"),
-            reconcile.read_books(conn, f"WITH {counted.strip()} SELECT CAST(customer_id AS VARCHAR), since, due, {cast} FROM rest WHERE {cast} <> 0"))
+            read_books(conn, f"WITH {counted.strip()} "
+                       f"SELECT CAST(invoice_id AS VARCHAR), {cast} FROM open WHERE {cast} <> 0"),
+            read_books(conn, f"WITH {counted.strip()} "
+                       f"SELECT CAST(customer_id AS VARCHAR), since, due, {cast} FROM rest WHERE {cast} <> 0"))
     return kept[key]
 
 
@@ -305,7 +326,7 @@ def _known_on(conn, day: _dt.date) -> str:
     held = _at.get()
     kept = held[2] if held else {}
     if "paid_date" not in kept:
-        kept["paid_date"] = any(r[0].lower() == "paid_date" for r in reconcile.read_books(conn, f"DESCRIBE {INVOICES}"))
+        kept["paid_date"] = any(r[0].lower() == "paid_date" for r in read_books(conn, f"DESCRIBE {INVOICES}"))
     if not kept["paid_date"]:
         return INVOICES
     return f"(SELECT * REPLACE (CASE WHEN paid_date <= DATE '{day}' THEN paid_date END AS paid_date) FROM {INVOICES})"
@@ -401,12 +422,13 @@ def through(conn):
             logger.info("A check could not be read as the books are counted", exc_info=True)
             return sql
 
-    return reconcile.Rewritten(conn, change)
+    return Rewritten(conn, change)
 
 
 def _newest(conn) -> _dt.date | None:
     try:
-        return reconcile.read_books(conn, f"SELECT greatest((SELECT MAX(posting_date) FROM {LEDGER}), (SELECT MAX(invoice_date) FROM {INVOICES}))")[0][0]
+        return read_books(conn,
+            f"SELECT greatest((SELECT MAX(posting_date) FROM {LEDGER}), (SELECT MAX(invoice_date) FROM {INVOICES}))")[0][0]
     except Exception:  # noqa: BLE001 - no books
         return None
 

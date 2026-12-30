@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 import typer
 
-from havn.cli import app, console, resolve_project, warehouse_exists
+from havn.cli.base import app, console, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.textio import read_project_text
 
@@ -1083,10 +1083,9 @@ def _backup_via_server(
 
     from rich.markup import escape
 
-    from havn.cli.query import pid_alive
     from havn.engine import server_client
     from havn.engine.backup import BackupError, move_backup
-    from havn.engine.server_client import error_message
+    from havn.engine.server_client import error_message, pid_alive
 
     def fail(message: str) -> typer.Exit:
         console.print(f"[red]Backup failed:[/red] {escape(message)}", soft_wrap=True)

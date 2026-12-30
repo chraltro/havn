@@ -10,9 +10,9 @@ import json
 import re
 import secrets
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 
+from havn.clock import now_utc
 from havn.engine import people
 from havn.engine.wizard.access import may_connect
 
@@ -47,7 +47,7 @@ def add(project_dir: Path, user: dict, what: str, share: dict | None = None) -> 
     with _lock:
         rows = [r for r in waiting(project_dir)
                 if (r["user"], r["what"].lower(), r.get("share")) != (who, what.lower(), share)]
-        rows.append({"id": secrets.token_hex(6), "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "user": who,
+        rows.append({"id": secrets.token_hex(6), "at": now_utc(), "user": who,
                      "name": str(user.get("display_name") or who), "what": what, **({"share": share} if share else {})})
         _keep(project_dir, rows[-MOST:])
     return what

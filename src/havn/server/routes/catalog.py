@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
+import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -15,6 +17,7 @@ from havn.engine.database import ensure_meta_table
 from havn.engine.defer import defer_target_path, target_lockable
 from havn.engine.sample import clear_sample
 from havn.engine.seeds import discover_seeds, run_seeds
+from havn.engine.utils import quote_identifier, quote_path
 from havn.engine.versioning import (
     create_version,
     diff_versions,
@@ -43,6 +46,8 @@ from havn.server.deps import (
 from havn.server.routes.branch import branch_payload
 from havn.server.routes.pipeline import exclusive_run
 from havn.templates import files_beside_the_sample, name_a_few
+
+logger = logging.getLogger("havn.server")
 
 router = APIRouter()
 
@@ -144,11 +149,11 @@ def check_sources_freshness(
             if tbl.loaded_at_column:
                 try:
                     row = conn.execute(
-                        f'SELECT MAX("{tbl.loaded_at_column}") FROM "{src.schema}"."{tbl.name}"'
+                        f'SELECT MAX({quote_identifier(tbl.loaded_at_column)}) FROM {quote_path(src.schema, tbl.name)}'
                     ).fetchone()
                     if row and row[0]:
                         last_loaded = stamp(row[0])
-                except Exception:
+                except duckdb.Error:
                     pass
             if not last_loaded:
                 try:
@@ -159,7 +164,7 @@ def check_sources_freshness(
                     ).fetchone()
                     if row and row[0]:
                         last_loaded = stamp(row[0])
-                except Exception:
+                except duckdb.Error:
                     pass
 
             hours_ago = None
@@ -460,8 +465,8 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
                 }
                 for r in rows
             ]
-        except Exception:
-            pass
+        except duckdb.Error:
+            logger.debug("Recent runs could not be read", exc_info=True)
 
     if conn is not None:
         try:
@@ -501,8 +506,8 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
                     parts = model_path.split(".", 1)
                     if len(parts) == 2 and parts[0] in schema_map and not withheld(model_path):
                         schema_map[parts[0]]["total_rows"] += rc
-            except Exception:
-                pass
+            except duckdb.Error:
+                logger.debug("Row counts could not be read", exc_info=True)
 
             SCHEMA_ORDER = ["landing", "bronze", "silver", "gold"]
             sorted_schemas = sorted(
@@ -535,8 +540,8 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
             )
             result["total_rows"] = sum(s["total_rows"] for s in user_schemas)
             result["has_data"] = result["total_tables"] > 0
-        except Exception:
-            pass
+        except duckdb.Error:
+            logger.debug("The list of tables could not be read", exc_info=True)
 
     return result
 

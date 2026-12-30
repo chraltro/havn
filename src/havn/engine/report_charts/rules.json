@@ -1,0 +1,40 @@
+{
+  "kinds": ["bar", "line", "area", "scatter", "pie", "donut", "grouped", "hbar", "stacked", "stacked_area", "stacked100", "treemap", "heatmap", "funnel", "waterfall", "sankey", "histogram", "bubble", "radar", "boxplot", "combo", "gauge", "progress", "sparkline", "bullet"],
+  "older": {"column": "bar", "stacked_bar": "stacked", "grouped_bar": "grouped", "horizontal_bar": "hbar"},
+  "by_name": ["bar", "line", "area", "grouped", "hbar", "stacked", "stacked_area", "stacked100"],
+  "of_one": ["pie", "donut", "treemap", "funnel", "waterfall", "sparkline"],
+  "whole": ["pie", "donut", "treemap"],
+  "piled": ["stacked", "stacked_area", "stacked100"],
+  "counted": ["bar", "line", "area", "pie", "donut", "grouped", "hbar", "stacked", "stacked_area", "stacked100", "treemap", "funnel", "radar", "combo"],
+  "as_they_are": ["pie", "donut", "treemap", "heatmap", "funnel", "waterfall", "sankey", "histogram", "bubble", "gauge", "progress", "sparkline", "bullet"],
+  "titled": ["bar", "line", "area", "scatter", "grouped", "stacked", "stacked_area", "stacked100", "histogram", "bubble", "boxplot", "combo"],
+  "most_parts": 12,
+  "light": ["#17907a", "#d95a1a", "#257de0", "#a97a00", "#d8528f", "#4d8b12", "#7a4fd8", "#c93a3a"],
+  "dark": ["#1fae93", "#e76624", "#338ced", "#d28e05", "#e24d8b", "#6fa82a", "#9887ef", "#eb6263"],
+  "rest": {"light": "#7b8088", "dark": "#8b9098"},
+  "palettes": {
+    "colorblind": ["#0072B2", "#E69F00", "#56B4E9", "#009E73", "#D55E00", "#CC79A7", "#F0E442", "#000000"],
+    "categorical": ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"],
+    "sequential": ["#08519c", "#1361a0", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#c6dbef", "#deebf7"],
+    "diverging": ["#b2182b", "#2166ac", "#d6604d", "#4393c3", "#f4a582", "#92c5de", "#fddbc7", "#d1e5f0"]
+  },
+  "words": {
+    "total": {"nb": "Sum", "en": "Total"},
+    "other": {"nb": "Andre", "en": "Other"},
+    "none": {"nb": "tom", "en": "empty"},
+    "count": {"nb": "Antall", "en": "Count"},
+    "target": {"nb": "Mål", "en": "Target"},
+    "beside": {"nb": "{first}. I grått: {others}.", "en": "{first}. In grey: {others}."},
+    "left_out": {"nb": "{count} negative er ikke tegnet.", "en": "{count} negative left out."},
+    "more_rows": {"nb": "{shown} av {total} rader er tegnet.", "en": "{shown} of {total} rows are drawn."}
+  },
+  "sizes": {
+    "en": ["K", "M", "B", "T"],
+    "nb": ["k", "\u00a0mill.", "\u00a0mrd.", "\u00a0bill."]
+  },
+  "units": {
+    "thousands": {"size": 1000, "digits": 0, "nb": "i tusen", "en": "in thousands", "said": "tusen|thousand|1[\\s.,\\u00a0]?000|\\bT(NOK|SEK|DKK|EUR|USD|GBP)\\b|\\btkr\\b"},
+    "millions": {"size": 1000000, "digits": 1, "nb": "i millioner", "en": "in millions", "said": "mill|\\bM(NOK|SEK|DKK|EUR|USD|GBP)\\b|\\bmn\\b"},
+    "billions": {"size": 1000000000, "digits": 1, "nb": "i milliarder", "en": "in billions", "said": "milliard|billion|\\bmrd\\b|\\bbn\\b"}
+  }
+}

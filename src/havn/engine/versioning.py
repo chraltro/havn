@@ -30,7 +30,7 @@ import duckdb
 from havn.clock import stamp
 from havn.engine.database import ensure_meta_table
 from havn.engine.parquet_copy import select_copy, write_copy
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_identifier, quote_path, validate_identifier
 
 logger = logging.getLogger("havn.versioning")
 
@@ -103,7 +103,7 @@ def create_version(
             continue
         try:
             row_count = conn.execute(
-                f'SELECT COUNT(*) FROM "{schema}"."{table}"'
+                f'SELECT COUNT(*) FROM {quote_path(schema, table)}'
             ).fetchone()[0]
             write_copy(conn, schema, table, parquet_path)
             # Get schema info
@@ -248,7 +248,7 @@ def diff_versions(
         for schema, table in _get_user_tables(conn):
             full_name = f"{schema}.{table}"
             row_count = conn.execute(
-                f'SELECT COUNT(*) FROM "{schema}"."{table}"'
+                f'SELECT COUNT(*) FROM {quote_path(schema, table)}'
             ).fetchone()[0]
             cols = conn.execute(
                 "SELECT column_name, data_type FROM information_schema.columns "
@@ -397,13 +397,13 @@ def restore_version(
             continue
 
         try:
-            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+            conn.execute(f'CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}')
             # A version from before the types were kept in the file has them in its record.
             recorded = [(c["name"], c["type"]) for c in info.get("columns") or []]
             select = select_copy(conn, parquet_path, recorded)
-            conn.execute(f'CREATE OR REPLACE TABLE "{schema}"."{table}" AS {select}')
+            conn.execute(f'CREATE OR REPLACE TABLE {quote_path(schema, table)} AS {select}')
             row_count = conn.execute(
-                f'SELECT COUNT(*) FROM "{schema}"."{table}"'
+                f'SELECT COUNT(*) FROM {quote_path(schema, table)}'
             ).fetchone()[0]
 
             restored.append({

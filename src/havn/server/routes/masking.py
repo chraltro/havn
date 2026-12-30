@@ -16,7 +16,7 @@ from havn.engine.masking import delete_policy as _delete
 from havn.engine.masking import get_policy as _get
 from havn.engine.masking import list_policies as _list
 from havn.engine.masking import update_policy as _update
-from havn.server.deps import DbConn, get_project_dir, require_permission
+from havn.server.deps import DbConn, audit, get_project_dir, require_permission
 
 logger = logging.getLogger("havn.server")
 
@@ -137,20 +137,10 @@ def create_policy(request: Request, req: PolicyCreate, conn: DbConn) -> dict:
             exempted_roles=exempted,
             exempted_users=req.exempted_users,
         )
-        try:
-            from havn.engine.audit import log_audit
-
-            client_ip = request.client.host if request.client else None
-            log_audit(
-                conn,
-                user=user["username"],
-                action="masking_policy_create",
-                resource=f"{req.schema_name}.{req.table_name}.{req.column_name}",
-                detail=f"method={req.method}{_shown_to(result)}",
-                ip_address=client_ip,
-            )
-        except Exception:
-            pass
+        audit(
+            conn, request, user, "masking_policy_create", f"{req.schema_name}.{req.table_name}.{req.column_name}",
+            f"method={req.method}{_shown_to(result)}",
+        )
         return {**result, "warning": missing_target(conn, req.schema_name, req.table_name, req.column_name)}
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -193,22 +183,13 @@ def update_policy(request: Request, policy_id: str, req: PolicyUpdate, conn: DbC
         raise HTTPException(400, str(e))
     if not result:
         raise HTTPException(404, "Policy not found")
-    try:
-        from havn.engine.audit import log_audit
-
-        client_ip = request.client.host if request.client else None
-        log_audit(
-            conn,
-            user=user["username"],
-            action="masking_policy_update",
-            resource=_column_of(result),
-            detail=f"method={result['method']}" + (f" (was {before['method']})" if before and before["method"] != result["method"] else "")
+    audit(
+        conn, request, user, "masking_policy_update", _column_of(result),
+        f"method={result['method']}"
+        + (f" (was {before['method']})" if before and before["method"] != result["method"] else "")
             + f", updated fields: {', '.join(updates.keys())}"
             + (_shown_to(result) if {"exempted_roles", "exempted_users"} & set(updates) else ""),
-            ip_address=client_ip,
-        )
-    except Exception:
-        pass
+    )
     return result
 
 
@@ -220,18 +201,8 @@ def delete_policy(request: Request, policy_id: str, conn: DbConn) -> dict:
     before = _get(conn, policy_id)
     if not _delete(conn, policy_id):
         raise HTTPException(404, "Policy not found")
-    try:
-        from havn.engine.audit import log_audit
-
-        client_ip = request.client.host if request.client else None
-        log_audit(
-            conn,
-            user=user["username"],
-            action="masking_policy_delete",
-            resource=_column_of(before) if before else f"policy_id={policy_id}",
-            detail="policy deleted" + (f", was {before['method']}" if before else ""),
-            ip_address=client_ip,
-        )
-    except Exception:
-        pass
+    audit(
+        conn, request, user, "masking_policy_delete", _column_of(before) if before else f"policy_id={policy_id}",
+        "policy deleted" + (f", was {before['method']}" if before else ""),
+    )
     return {"status": "deleted", "id": policy_id}

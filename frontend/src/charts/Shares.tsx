@@ -1,6 +1,7 @@
 import { along, analyzeColumns, numberIn } from "./columns";
 import type { Drawing, Stop } from "./Frame";
 import { cut, inside, insideOf, pairs, roles, shareText, wedge, wide, widest, within, type Box, type Input } from "./plot";
+import { MOST_PARTS } from "./shared";
 import { inkMixed, inkOn, oneColor, ownColor, restColor, tint } from "./style";
 import type { Cell } from "./types";
 import { word } from "./words";
@@ -48,9 +49,6 @@ function parts(input: Input, room = Infinity): { list: Part[]; left: number; lab
   return { list, left: all.filter((p) => p.value < 0).length, ...found };
 }
 
-/** A slice per month of a year. */
-const MOST = 12;
-
 /** Shares of a whole. The names stand beside the ring with their numbers, so no slice has to hold text. */
 export function pie(input: Input, width: number, height: number, hole: boolean): Drawing | string {
   const { locale, num, text, config } = input;
@@ -58,8 +56,8 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
   if (typeof found === "string") return found;
   let { list } = found;
   let folded: Part[] | undefined;
-  if (list.length > MOST + 1 && !config.settled) {
-    const large = [...list].sort((p, q) => q.value - p.value).slice(0, MOST);
+  if (list.length > MOST_PARTS + 1 && !config.settled) {
+    const large = [...list].sort((p, q) => q.value - p.value).slice(0, MOST_PARTS);
     const rest = list.filter((p) => !large.includes(p));
     list = [...large, { name: word(locale, "other"), value: rest.reduce((t, p) => t + p.value, 0) }];
     folded = rest.sort((p, q) => q.value - p.value);

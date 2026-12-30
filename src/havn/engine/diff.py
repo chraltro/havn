@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import duckdb
 
-from havn.engine.utils import quote_identifier, quote_list, serialize_value
+from havn.engine.utils import quote_identifier, quote_list, quote_path, serialize_value
 
 logger = logging.getLogger("havn.diff")
 
@@ -292,7 +292,7 @@ def diff_model(
 
     # Step 3: Check if target exists
     target_exists = _table_exists(conn, target_schema, target_table, target_catalog)
-    target_ref = f"{quote_identifier(target_schema)}.{quote_identifier(target_table)}"
+    target_ref = f"{quote_path(target_schema, target_table)}"
     if target_catalog:
         target_ref = f'"{target_catalog}".{target_ref}'
 
@@ -369,9 +369,10 @@ def diff_model(
     key, key_problem = _usable_key(conn, primary_key, {new: new_columns, target_ref: old_columns})
     if key:
         others = [c for c in new_columns if c in old_columns and c not in key]
-        joined = f"{new} AS _new JOIN {target_ref} AS _old ON " + " AND ".join(f'_old."{c}" = _new."{c}"' for c in key)
+        same = " AND ".join(f"_old.{c} = _new.{c}" for c in map(quote_identifier, key))
+        joined = f"{new} AS _new JOIN {target_ref} AS _old ON {same}"
         # As text, as in the hashes above, so that the counts agree.
-        differs = {c: f'_old."{c}"::VARCHAR IS DISTINCT FROM _new."{c}"::VARCHAR' for c in others}
+        differs = {c: "_old.{0}::VARCHAR IS DISTINCT FROM _new.{0}::VARCHAR".format(quote_identifier(c)) for c in others}
         if differs:
             counted = ", ".join(["count(*)", *(f"count(*) FILTER ({d})" for d in differs.values())])
             any_of = " OR ".join(differs.values())
@@ -393,7 +394,7 @@ def diff_model(
             added_count = max(0, added_count - modified_count)
             removed_count = max(0, removed_count - modified_count)
             keys = _quote_columns(key)
-            changed_keys = "SELECT " + ", ".join(f'_new."{c}"' for c in key) + f" FROM {joined} WHERE {any_of}"
+            changed_keys = "SELECT " + ", ".join(f"_new.{c}" for c in map(quote_identifier, key)) + f" FROM {joined} WHERE {any_of}"
             sample_added = rows_to_dicts(conn, f"SELECT * FROM ({added_sql}) AS _a WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
             sample_removed = rows_to_dicts(conn, f"SELECT * FROM ({removed_sql}) AS _r WHERE ({keys}) NOT IN ({changed_keys})", sample_limit)
 

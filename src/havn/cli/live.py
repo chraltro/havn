@@ -19,7 +19,7 @@ from rich.console import Group
 from rich.table import Table
 from rich.text import Text
 
-from havn.cli import app, console, load_config, resolve_project
+from havn.cli.base import app, console, load_config, resolve_project
 from havn.clock import took
 from havn.textio import read_project_text
 
@@ -56,7 +56,7 @@ def _server(project_dir: Path) -> str | None:
 
 
 def _foreground_runner_pid(project_dir: Path) -> int | None:
-    from havn.cli.query import pid_alive
+    from havn.engine.server_client import pid_alive
 
     path = project_dir / ".havn" / "live.json"
     if not path.exists():

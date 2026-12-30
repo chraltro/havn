@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from havn.cli import app, console
+from havn.cli.base import app, console
 from havn.cli.governance import open_governed
 from havn.cli.through_server import through_server
 

@@ -26,6 +26,7 @@ from havn.engine.dashboards.windows import Range
 from havn.engine.governed_query import GovernedQueryError
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.rounding import rounded
+from havn.engine.utils import quote_identifier
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers.coverage import named as said
@@ -245,7 +246,7 @@ class Reader:
                 number = next((c for c in columns if c == "account_number"), None)
                 if number and re.search("posting", relation):
                     try:
-                        rows = values(self.conn, f'SELECT DISTINCT TRY_CAST("{number}" AS BIGINT) FROM {relation}')
+                        rows = values(self.conn, f'SELECT DISTINCT TRY_CAST({quote_identifier(number)} AS BIGINT) FROM {relation}')
                     except Exception:  # noqa: BLE001 - only the wording rests on it
                         logger.info("Accounts not read from %s", relation, exc_info=True)
                         continue

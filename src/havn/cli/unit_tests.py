@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from havn.cli import app, console, load_config, resolve_project, warehouse_exists
+from havn.cli.base import app, console, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import took
 from havn.console import plain
@@ -63,7 +63,7 @@ def test_cmd(
 
 
 def _print_example(project_dir: Path, config, name: str) -> None:
-    from havn.cli import exit_model_not_found
+    from havn.cli.base import exit_model_not_found
     from havn.engine.transform import discover_all_models
     from havn.engine.unit_tests import example_for
 
@@ -107,7 +107,7 @@ def run_and_report(
     if not result.results:
         if not quiet_when_empty and not result.load_errors:
             if model:
-                from havn.cli import exit_model_not_found
+                from havn.cli.base import exit_model_not_found
                 from havn.engine.transform import discover_all_models
 
                 known = discover_all_models(project_dir, config)

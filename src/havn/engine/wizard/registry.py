@@ -13,13 +13,13 @@ import os
 import re
 import tempfile
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 
 import sqlglot
 import yaml
 from sqlglot import exp
 
+from havn.clock import now_utc
 from havn.engine.ai.gate import scrub_text
 from havn.engine.wizard.library import LibraryError, parse_playbook, playbooks
 from havn.engine.wizard.plans.plan import sql_body
@@ -41,7 +41,7 @@ def requests_path(project_dir: Path) -> Path:
 def append_request(project_dir: Path, kind: str, text: str | None) -> None:
     """One line in ``inbox/requests.jsonl``: what someone asked for that we could not do."""
     line = {
-        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "at": now_utc(),
         "kind": kind,
         "text": scrub_text(text or "", [])[:MAX_REQUEST_TEXT],
     }

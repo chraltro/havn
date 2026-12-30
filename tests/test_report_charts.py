@@ -8,8 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from havn.engine import report_charts as charts
 from havn.engine import report_render as render
+from havn.engine.report_charts.colors import colors_of
+from havn.engine.report_charts.draw import DRAW, draw, measure_of
+from havn.engine.report_charts.rows import chosen_places, columns_of, kpi_of, plotted, read
+from havn.engine.report_charts.rules import KINDS, REST_COLOR, SERIES_COLORS
+from havn.engine.report_charts.text import (
+    axis_text,
+    date_writer,
+    day_in,
+    format_number,
+    percent_text,
+    units_note,
+    value_text,
+)
 from havn.engine.reports import evaluate_condition
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,20 +42,20 @@ def texts(fig) -> list[str]:
 def drawn(w: dict, locale: str = "en"):
     pytest.importorskip("matplotlib")
     fig = render._figure(6.4, 3.2)
-    return fig if charts.draw(fig, w, (0.01, 0.01, 0.98, 0.98), locale) else None
+    return fig if draw(fig, w, (0.01, 0.01, 0.98, 0.98), locale) else None
 
 
 # frontend/src/charts/numbers.test.ts holds the browser to the same list.
 def test_numbers_are_written_as_in_the_browser():
     wrong = []
     for kind, locale, v, *rest in json.loads((ROOT / "frontend/src/test/numbers.json").read_text(encoding="utf-8")):
-        said = (charts.value_text(v, locale) if kind == "value" else charts.axis_text(v, rest[0], locale) if kind == "axis"
-                else charts.axis_text(v, rest[0], locale, top=rest[1]) if kind == "scale"
-                else charts.percent_text(v, locale, [v, rest[0]]) if kind == "share"
-                else charts.axis_text(v, rest[0], locale, True) if kind == "whole"
-                else charts.format_number(v, rest[0], rest[1], None, locale, rest[2]) if kind == "units"
-                else charts.date_writer(rest[0])(charts.day_in(v), locale) if kind == "date"
-                else charts.format_number(v, rest[0], rest[1], rest[2], locale))
+        said = (value_text(v, locale) if kind == "value" else axis_text(v, rest[0], locale) if kind == "axis"
+                else axis_text(v, rest[0], locale, top=rest[1]) if kind == "scale"
+                else percent_text(v, locale, [v, rest[0]]) if kind == "share"
+                else axis_text(v, rest[0], locale, True) if kind == "whole"
+                else format_number(v, rest[0], rest[1], None, locale, rest[2]) if kind == "units"
+                else date_writer(rest[0])(day_in(v), locale) if kind == "date"
+                else format_number(v, rest[0], rest[1], rest[2], locale))
         if said != rest[-1]:
             wrong.append((kind, locale, v, *rest, said))
     assert wrong == []
@@ -52,10 +64,20 @@ def test_numbers_are_written_as_in_the_browser():
 def test_every_chart_type_of_the_browser_can_be_drawn():
     source = (ROOT / "frontend/src/charts/types.ts").read_text(encoding="utf-8")
     listed = re.search(r"CHART_TYPES = \[(.*?)\n\]", source, re.DOTALL)
-    assert listed and set(re.findall(r'id: "(\w+)"', listed.group(1))) == set(charts.DRAW)
+    assert listed and set(re.findall(r'id: "(\w+)"', listed.group(1))) == set(DRAW)
+    assert set(DRAW) == set(KINDS)
 
 
-@pytest.mark.parametrize("kind", sorted(charts.DRAW))
+def test_the_pages_have_the_colours_of_the_shared_rules():
+    css = (ROOT / "frontend/src/charts/charts.css").read_text(encoding="utf-8")
+    pairs = re.findall(r"--hv-(\d|rest): light-dark\((#\w+), (#\w+)\)", css)
+    both = json.loads((ROOT / "src/havn/engine/report_charts/rules.json").read_text(encoding="utf-8"))
+    want = {str(i): pair for i, pair in enumerate(zip(both["light"], both["dark"]), 1)}
+    want["rest"] = (both["rest"]["light"], both["rest"]["dark"])
+    assert {name: (light, dark) for name, light, dark in pairs} == want
+
+
+@pytest.mark.parametrize("kind", sorted(DRAW))
 def test_each_type_is_drawn_and_awkward_rows_do_not_break_it(kind):
     pytest.importorskip("matplotlib")
     if kind in ("heatmap", "sankey"):
@@ -70,7 +92,7 @@ def test_each_type_is_drawn_and_awkward_rows_do_not_break_it(kind):
                  [[n, i, 1e-7] for i, n in enumerate(names * 40)], [["one", 5, 6]]):
         awkward = widget(kind, ["name", "a", "b"], rows)
         fig = render._figure(6.4, 3.2)
-        charts.draw(fig, awkward, (0.01, 0.01, 0.98, 0.98), "en")
+        draw(fig, awkward, (0.01, 0.01, 0.98, 0.98), "en")
 
 
 def test_stacks_are_stacked_and_an_empty_month_is_a_gap():
@@ -85,7 +107,7 @@ def test_stacks_are_stacked_and_an_empty_month_is_a_gap():
 
 def test_rows_with_a_name_a_period_and_a_number_become_a_series_per_name():
     rows = [[m, g, i] for i, m in enumerate(MONTHS[:3], 1) for g in ("north", "south")]
-    found = charts.read(widget("line", ["month", "region", "n"], rows))
+    found = read(widget("line", ["month", "region", "n"], rows))
     assert found.columns[1:] == ["north", "south"] and [r[1:] for r in found.rows] == [[1, 1], [2, 2], [3, 3]]
 
 
@@ -306,22 +328,22 @@ def test_a_note_in_a_report_reads_like_the_note_on_the_dashboard():
 def test_a_key_figure_takes_its_colour_and_can_stand_alone():
     card = {"columns": ["now", "before"], "rows": [[120, 100]],
             "config": {"kpiConditionalRules": [{"op": ">=", "value": 100, "color": "#22aa55"}]}}
-    k = charts.kpi_of(card)
+    k = kpi_of(card)
     assert k["color"] == "#22aa55" and k["delta_pct"] == 20
     # A percentage moves by points: 40.7 % to 34.5 % is not 15 % down.
     margin = {"columns": ["margin", "previous_period"], "rows": [[34.47, 40.71]], "tile": {"form": "figure", "unit": "%"},
               "config": {"comparison_column": "previous_period"}}
-    assert render._delta(charts.kpi_of(margin), "nb") == "\u22126,2 prosentpoeng"
-    assert render._delta(charts.kpi_of(margin), "en") == "-6.2 percentage points"
-    assert render._delta(charts.kpi_of({**margin, "tile": {}, "rows": [[0.3447, 0.4071]], "config": {"kpiValueFormat": "percent"}}), "en") == "-6.2 percentage points"
-    k = charts.kpi_of({**card, "config": {"noComparison": True}})
+    assert render._delta(kpi_of(margin), "nb") == "\u22126,2 prosentpoeng"
+    assert render._delta(kpi_of(margin), "en") == "-6.2 percentage points"
+    assert render._delta(kpi_of({**margin, "tile": {}, "rows": [[0.3447, 0.4071]], "config": {"kpiValueFormat": "percent"}}), "en") == "-6.2 percentage points"
+    k = kpi_of({**card, "config": {"noComparison": True}})
     assert k["color"] is None and k["delta_pct"] is None and k["comparison_column"] is None
 
 
 # frontend/src/charts/odd.test.tsx holds the browser to the same.
 def test_a_key_figure_without_a_number_is_not_the_date_before_it():
     def said(columns: list[str], row: list) -> str:
-        return charts.kpi_of({"columns": columns, "rows": [row]}, "nb")["display"]
+        return kpi_of({"columns": columns, "rows": [row]}, "nb")["display"]
 
     assert said(["month", "sales"], ["2026-01-01", None]) == "\u2013"
     assert said(["best", "since"], ["Nord AS", None]) == "Nord AS"
@@ -386,29 +408,29 @@ CITIES = [["Oslo", 50], ["Moss", 30], ["Bodø", 20], ["Lom", 15], ["Voss", 10]]
     ("bar", {"rows": 500}, ["Oslo", "Moss", "Bodø", "Lom", "Voss"], None),
 ])
 def test_a_report_has_as_many_names_as_was_chosen(kind, config, names, rest):
-    found = charts.read(chosen(kind, ["city", "n"], CITIES, **config))
+    found = read(chosen(kind, ["city", "n"], CITIES, **config))
     assert [r[0] for r in found.rows] == names
     assert rest is None or found.rows[-1][1] == rest
 
 
 def test_a_split_in_a_report_adds_the_others_together_at_every_place():
     rows = [[m, c, n + i] for i, m in enumerate(MONTHS[:2]) for c, n in CITIES]
-    found = charts.read(chosen("stacked", ["month", "city", "n"], rows, rows=2), "nb")
+    found = read(chosen("stacked", ["month", "city", "n"], rows, rows=2), "nb")
     assert found.columns[1:] == ["Moss", "Oslo", "Andre"]
     assert [r[1:] for r in found.rows] == [[30, 50, 45], [31, 51, 48]]
-    alone = charts.read(chosen("line", ["month", "city", "n"], rows, rows=2))
+    alone = read(chosen("line", ["month", "city", "n"], rows, rows=2))
     assert alone.columns[1:] == ["Moss", "Oslo"]
 
 
 def test_a_pie_nobody_chose_a_number_for_stops_at_twelve_and_one_with_a_choice_does_not():
     many = [[f"N{i:02d}", 100 - i] for i in range(20)]
-    assert [r[0] for r in charts.read(chosen("pie", ["name", "n"], many)).rows][11:] == ["N11", "Other"]
-    found = charts.read(chosen("pie", ["name", "n"], many, rows=500))
-    colors = charts.colors_of(found.cfg, [r[0] for r in found.rows])
-    assert len(found.rows) == 20 and len(set(colors)) == 20 and charts.REST_COLOR not in colors
+    assert [r[0] for r in read(chosen("pie", ["name", "n"], many)).rows][11:] == ["N11", "Other"]
+    found = read(chosen("pie", ["name", "n"], many, rows=500))
+    colors = colors_of(found.cfg, [r[0] for r in found.rows])
+    assert len(found.rows) == 20 and len(set(colors)) == 20 and REST_COLOR not in colors
 
 
-@pytest.mark.parametrize("config,color", [({}, charts.REST_COLOR), ({"seriesColors": {"Andre": "#aa0000"}}, "#aa0000")])
+@pytest.mark.parametrize("config,color", [({}, REST_COLOR), ({"seriesColors": {"Andre": "#aa0000"}}, "#aa0000")])
 def test_the_others_are_grey_until_someone_gives_them_a_colour(config, color):
     pytest.importorskip("matplotlib")
     from matplotlib.colors import to_hex
@@ -419,7 +441,7 @@ def test_the_others_are_grey_until_someone_gives_them_a_colour(config, color):
 
 def test_a_column_that_gave_another_type_its_series_does_not_reshape_a_heatmap():
     rows = [["2026-01-01", "a", 1], ["2026-01-01", "b", 2], ["2026-02-01", "a", 3]]
-    found = charts.read(chosen("heatmap", ["month", "who", "n"], rows, columnEncoding={"x": "month", "y": "n", "color": "who"}))
+    found = read(chosen("heatmap", ["month", "who", "n"], rows, columnEncoding={"x": "month", "y": "n", "color": "who"}))
     assert found.rows == rows and found.columns == ["Month", "Who", "N"]
 
 
@@ -435,27 +457,27 @@ def test_the_names_of_bubbles_that_stand_together_are_not_written_over_each_othe
 
 def test_a_column_is_read_as_somebody_said():
     columns, rows = ["year", "sales"], [[2024, 10], [2025, 12]]
-    assert [c.numeric for c in charts.columns_of(columns, rows)] == [True, True]
-    said = charts.columns_of(columns, rows, {"year": "category"})
+    assert [c.numeric for c in columns_of(columns, rows)] == [True, True]
+    said = columns_of(columns, rows, {"year": "category"})
     assert [c.numeric for c in said] == [False, True]
-    assert charts.plotted(said) == (0, [1])
+    assert plotted(said) == (0, [1])
 
 
 def test_the_columns_somebody_has_chosen_are_on_the_axes():
     columns, rows = ["region", "city", "sales", "cost"], [["North", "Oslo", 10, 4], ["South", "Bergen", 12, 5]]
-    cols = charts.columns_of(columns, rows)
-    assert charts.chosen_places("bar", columns, cols, {"x": "city", "y": "cost"}) == (1, [3])
-    assert charts.chosen_places("bar", columns, cols, {}) is None
+    cols = columns_of(columns, rows)
+    assert chosen_places("bar", columns, cols, {"x": "city", "y": "cost"}) == (1, [3])
+    assert chosen_places("bar", columns, cols, {}) is None
     fig = drawn(widget("bar", columns, rows, columnEncoding={"x": "city", "y": "cost"}))
     assert "Bergen" in texts(fig) and "North" not in texts(fig)
 
 
 def test_a_series_keeps_its_color_when_the_others_are_filtered_away():
-    whole = charts.colors_of({"colorNames": ["North", "South", "East"]}, ["North", "South", "East"])
-    assert whole == charts.colors_of({}, ["North", "South", "East"])
-    assert charts.colors_of({"colorNames": ["North", "South", "East"]}, ["South"]) == [whole[1]]
-    assert charts.colors_of({"colorNames": ["North", "South"]}, ["West", "South"]) == [charts.SERIES_COLORS[2], whole[1]]
-    alone = charts.read(widget("stacked", ["month", "who", "n"], [[MONTHS[0], "South", 5], [MONTHS[1], "South", 6]], colorNames=["North", "South"]))
+    whole = colors_of({"colorNames": ["North", "South", "East"]}, ["North", "South", "East"])
+    assert whole == colors_of({}, ["North", "South", "East"])
+    assert colors_of({"colorNames": ["North", "South", "East"]}, ["South"]) == [whole[1]]
+    assert colors_of({"colorNames": ["North", "South"]}, ["West", "South"]) == [SERIES_COLORS[2], whole[1]]
+    alone = read(widget("stacked", ["month", "who", "n"], [[MONTHS[0], "South", 5], [MONTHS[1], "South", 6]], colorNames=["North", "South"]))
     assert alone.columns[1:] == ["South"]
 
 
@@ -485,14 +507,14 @@ def test_a_table_and_a_key_figure_are_written_as_somebody_has_asked():
     text = render.render_text(data)
     assert "Amount (in thousands)" in text and " 1.20 " in text and "2025.0" in text
     assert render.table_totals(data["widgets"][0], data)[2] == "1.50"
-    card = charts.kpi_of({"columns": ["n"], "rows": [[1033412]], "config": {"displayUnits": "thousands", "kpiColor": "#12355b"}})
+    card = kpi_of({"columns": ["n"], "rows": [[1033412]], "config": {"displayUnits": "thousands", "kpiColor": "#12355b"}})
     assert (card["display"], card["color"]) == ("1,033", "#12355b")
-    assert charts.units_note({"displayUnits": "thousands"}, "Sales", "nb") == "i tusen"
-    assert charts.units_note({"displayUnits": "thousands"}, "Sales, NOK thousand", "en") is None
+    assert units_note({"displayUnits": "thousands"}, "Sales", "nb") == "i tusen"
+    assert units_note({"displayUnits": "thousands"}, "Sales, NOK thousand", "en") is None
 
 
 def test_groups_stand_without_the_number_they_are_sorted_by():
-    from havn.engine.report_charts import without_order
+    from havn.engine.report_charts.rows import without_order
 
     assert without_order(["1 Not yet due", "2 1–30 days", "3 31–60 days", "Other"], "Other") == ["Not yet due", "1–30 days", "31–60 days", "Other"]
     for names in (["1 day", "2 days", "3 days"], ["3 Sales", "4 Goods", "5 Pay"], ["1 A", "2 B"], ["1 A", "2 B", "C"], []):
@@ -502,14 +524,14 @@ def test_groups_stand_without_the_number_they_are_sorted_by():
 def test_the_axis_follows_the_settings_of_the_widget():
     from unittest.mock import MagicMock
 
-    from havn.engine import report_charts as rc
+    from havn.engine.report_charts.axes import place_names, value_axis
 
     def drawn(config, kind="stacked", rows=((1000000, 500000), (1500000, 250000))):
-        c = charts.read({"chart_type": kind, "columns": ["who", "a", "b"], "column_types": ["VARCHAR", "DOUBLE", "DOUBLE"],
+        c = read({"chart_type": kind, "columns": ["who", "a", "b"], "column_types": ["VARCHAR", "DOUBLE", "DOUBLE"],
                      "rows": [[f"Name {i}", *r] for i, r in enumerate(rows)], "config": config})
         ax = MagicMock()
-        rc._values(ax, c, [float(v) for r in rows for v in r])
-        rc._places(ax, c, len(rows))
+        value_axis(ax, c, [float(v) for r in rows for v in r])
+        place_names(ax, c, len(rows))
         return ax
 
     ticks = drawn({"axisFormat": "0.00,,"}).yaxis.set_ticks.call_args[0]
@@ -528,13 +550,13 @@ def test_the_axis_follows_the_settings_of_the_widget():
 ])
 def test_a_chart_on_paper_says_what_it_measures_where_nothing_else_does(kind, title, said):
     w = {"title": title, "chart_type": kind, "columns": ["city", "letters"], "rows": [["Kristiansand", 12], ["Bodø", 4]]}
-    assert charts.measure_of(charts.read(w), w) == said
+    assert measure_of(read(w), w) == said
 
 
 def test_a_split_on_paper_says_what_its_series_count():
     rows = [[c, k, v] for c, a, b in (("Oslo", 1, 2), ("Bergen", 3, 4)) for k, v in (("Shop", a), ("Web", b))]
     w = {"title": "Channels", "chart_type": "stacked", "columns": ["city", "channel", "net_sales"], "rows": rows}
-    assert charts.measure_of(charts.read(w), w) == "Net sales"
+    assert measure_of(read(w), w) == "Net sales"
     of_answer = {"title": "Channels", "chart_type": "hbar", "columns": ["city", "revenue"], "rows": [["Oslo", 3], ["Bergen", 4]],
                  "tile": {"labels": {"revenue": "Revenue"}, "label": "Revenue", "unit": "kr"}}
-    assert charts.measure_of(charts.read(of_answer), of_answer) == "Revenue (kr)"
+    assert measure_of(read(of_answer), of_answer) == "Revenue (kr)"

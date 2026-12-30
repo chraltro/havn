@@ -23,6 +23,7 @@ import re
 from functools import lru_cache
 from typing import Any, Callable, Sequence
 
+from havn.engine.utils import number_in
 from havn.engine.wizard.numbers.figures import say_period
 
 _SAYS = re.compile(r"(?<![a-zæøå])(?:varian[cs]e|differen[cs]e|differans|diff(?![a-zæøå])|deviation|change|gap|delta|avvik|endring|forskjell)", re.IGNORECASE)
@@ -56,14 +57,6 @@ def _pair(d: int, amounts: list[int], numbers: Sequence[Numbers | None], says: b
                 if seen > 1 or (seen and says):
                     return a, b
     return None
-
-
-def number(value: Any) -> float | None:
-    """A cell as a number, or None for one that holds something else."""
-    try:
-        return None if value is None or isinstance(value, bool) else float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def pairs(called: Sequence[str], numbers: Sequence[Numbers | None]) -> dict[int, tuple[int, int] | None]:
@@ -232,9 +225,9 @@ def of_payload(table: dict) -> tuple[list[float | None], list[dict]]:
     columns, rows = table["columns"], table["rows"]
     numbers: list[list[float | None] | None] = []
     for i, c in enumerate(columns):
-        held = [number(row[i]) for row in rows] if _NUMERIC.match(str(c.get("type") or "")) and not c.get("hidden") else None
+        held = [number_in(row[i]) for row in rows] if _NUMERIC.match(str(c.get("type") or "")) and not c.get("hidden") else None
         numbers.append(None if held is None or is_code(c["name"], [v for v in held if v is not None]) else held)
-    totals = [_sum(v for v in n or [] if v is not None) if c.get("adds") else number(c.get("total")) for c, n in zip(columns, numbers)]
+    totals = [_sum(v for v in n or [] if v is not None) if c.get("adds") else number_in(c.get("total")) for c, n in zip(columns, numbers)]
     return of_table([c["name"] for c in columns], [c.get("label") for c in columns], rows, numbers, totals,
                     ["sum" if c.get("adds") else "again" for c in columns], {c["name"] for c in columns if c.get("hidden")})[:2]
 

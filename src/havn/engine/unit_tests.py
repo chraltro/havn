@@ -73,6 +73,7 @@ import sqlglot
 import yaml
 from sqlglot import exp
 
+from havn.clock import now_utc
 from havn.engine.diff import row_hash_expr
 from havn.engine.macros import register_macros
 from havn.engine.sql_rewrite import SQLRewriteError, rewrite_table_refs
@@ -350,7 +351,7 @@ def _read_last(project_dir: str | Path) -> dict[str, dict]:
 
 def _keep_last(project_dir: Path, marked: list[tuple[UnitTestCase, str, UnitTestResult]]) -> None:
     """Keep the outcomes for the next one who looks, whether the tests ran in a terminal, a build or the browser."""
-    at = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    at = now_utc()
     path = _last_file(project_dir)
     try:
         known = {c.key for c in load_unit_tests(project_dir)[0]}

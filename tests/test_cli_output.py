@@ -28,7 +28,7 @@ def run(*args: str, columns: int | None = None) -> Result:
     ``columns`` sets the width rich lays tables out for; unset, nothing is
     wrapped, as for a piped command.
     """
-    from havn.cli import console
+    from havn.cli.base import console
 
     buf = io.StringIO()
     code = 0
@@ -426,7 +426,7 @@ def test_diff_summary_keeps_the_model_name_whole(columns):
     from havn.cli.diff import _print_diff_summary
 
     buf = io.StringIO()
-    from havn.cli import console
+    from havn.cli.base import console
 
     saved = console._width
     console.width = columns or 80

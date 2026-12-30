@@ -18,6 +18,7 @@ from havn.engine.dashboards.forms import cut, ends
 from havn.engine.dashboards.windows import Range
 from havn.engine.governed_query import GovernedQueryError
 from havn.engine.masking_rewriter import MaskedColumnAccessError
+from havn.engine.utils import number_in
 from havn.engine.wizard.flows.question.result import summed_columns, table_payload
 from havn.engine.wizard.flows.question.shared import json_value
 from havn.engine.wizard.numbers import coverage, money, openings, past_balances, share_of_table, small_groups
@@ -223,11 +224,11 @@ class Reader:
         if payload["truncated"] or self.few:
             return []
         columns, metrics = payload["columns"], self.spec.metrics
-        numbers = [[differences.number(row[names.index(c["name"].lower())]) for row in rows] if c["name"] in metrics and not c.get("hidden") else None for c in columns]
+        numbers = [[number_in(row[names.index(c["name"].lower())]) for row in rows] if c["name"] in metrics and not c.get("hidden") else None for c in columns]
         hidden = {c["name"] for c in columns if c.get("hidden")}
         adds = [sum(v for v in n if v is not None) if n and c.get("adds") else None for c, n in zip(columns, numbers)]
         for key in [k for k in ("sums", "totals") if payload.get(k)] or [None]:
-            totals_now = adds if key is None else [differences.number(v) for v in payload[key]]
+            totals_now = adds if key is None else [number_in(v) for v in payload[key]]
             settled, without, dropped = differences.of_table([c["name"] for c in columns], [c.get("label") for c in columns], payload["rows"], numbers, totals_now,
                                                              payload["total_by"] if key == "totals" else ["sum" if c.get("adds") else "none" for c in columns], hidden)
             if key:

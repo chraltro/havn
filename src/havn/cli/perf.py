@@ -14,7 +14,7 @@ from typing import Annotated, Any, Optional
 
 import typer
 
-from havn.cli import app, console, exit_model_not_found, load_config, resolve_project, warehouse_exists
+from havn.cli.base import app, console, exit_model_not_found, load_config, resolve_project, warehouse_exists
 from havn.cli.through_server import through_server
 from havn.clock import said
 

@@ -4,6 +4,7 @@ import { more } from "./more";
 import { builtLabel, nameOf, numberIn } from "./columns";
 import { decimals, type Locale } from "./format";
 import SavedChart, { withoutNulls, type SavedConfig } from "./SavedChart";
+import { OF_ONE } from "./shared";
 import { word as say } from "./words";
 import { Marked } from "./marks";
 import SeriesChart, { type SeriesOf } from "./SeriesChart";
@@ -54,9 +55,6 @@ interface Props {
   print?: number;
   onPick?: (column: string, value: Cell, also?: { column: string; value: Cell }) => void;
 }
-
-/** Charts of one number per place. Of an answer with an amount and a percentage they draw the first. */
-const OF_ONE = ["pie", "donut", "treemap", "funnel", "waterfall", "sparkline"];
 
 /** The chart of a widget, the same in the engineer view, on a published page and in the simple view. */
 export default function WidgetChart({ type, data, config, name = "", locale = "en", height = 40, fill, text, print, onPick }: Props) {
