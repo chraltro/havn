@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.12] - 2026-12-30
+
 ### Security
 - A row policy on a view was accepted without having any effect. It now holds, also in what other models read from the view.
 - What Claude is given to answer a question, such as sample rows and lists of values, follows the row policies of the person who asks.
