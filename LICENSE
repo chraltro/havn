@@ -5,27 +5,21 @@ Parameters
 Licensor:             Christian Demant
 Licensed Work:        havn
                       The Licensed Work is (c) 2025-2026 Christian Demant.
-Additional Use Grant: You may use the Licensed Work for any purpose, including
-                      production use within your organization, except you may
-                      not offer the Licensed Work to third parties as a hosted
-                      or managed service that competes with the Licensor's
-                      commercial offerings.
+Additional Use Grant: You may use an installation of the Licensed Work in
+                      production, also in your work, if no more than one
+                      natural person uses that installation. Sending others a
+                      file, a report or a figure made with it does not count
+                      as their use of it.
 
-                      For purposes of this license, a "competitive hosted
-                      service" is a product offered to third parties on a paid
-                      basis (including through paid support arrangements) that
-                      provides the Licensed Work, or substantially similar
-                      functionality derived from the Licensed Work, as a
-                      hosted, managed, or software-as-a-service offering.
+                      This grant does not cover offering the Licensed Work, or
+                      substantially similar functionality derived from it, to
+                      third parties as a hosted, managed or
+                      software-as-a-service offering, also where each of them
+                      has an installation of their own.
 
-                      Hosting or using the Licensed Work for internal purposes
-                      within an organization is not considered a competitive
-                      hosted service. The Licensor considers your organization
-                      to include all of your affiliates under common control.
-                      Deploying and configuring the Licensed Work at a client
-                      site as part of a consulting engagement is also not
-                      considered a competitive hosted service.
-Change Date:          2030-04-05
+                      Any other production use needs a written agreement with
+                      the Licensor.
+Change Date:          Four years after the date the version was first released
 Change License:       Apache License, Version 2.0
 
 For information about alternative licensing arrangements for the Licensed

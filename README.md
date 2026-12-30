@@ -19,9 +19,9 @@
 
 ---
 
-> **License notice:** havn is source-available under the [Business Source License 1.1](LICENSE). You can read, run, modify, and use it for any internal or commercial purpose, also in production at your company or at client sites. The one restriction is that you may not offer havn to third parties as a competing hosted or managed service. Each release automatically converts to Apache 2.0 four years after its release date (the current release converts on **2030-04-05**). See the [License FAQ](#license) below for details.
+> **License notice:** havn is source-available under the [Business Source License 1.1](LICENSE). It is free in production for one person per installation, also at work. If more people are to use an installation, or you want to offer havn as a service, you need an agreement. Trying it, developing with it and testing it are free for everybody. Each release becomes Apache 2.0 four years after its release date. See the [License FAQ](#license) below.
 
-**havn** (Danish and Norwegian for *harbour*) is a self-hosted data platform, a Nordic alternative to Databricks and Snowflake for teams whose data fits on one machine.
+**havn** (Danish and Norwegian for *harbour*) is a self-hosted data platform, a Nordic alternative to Databricks and Snowflake for data that fits on one machine.
 
 The whole warehouse is a single DuckDB file. Transforms are plain SQL files with a one-line `@config` header; ingest and export are Python scripts. A web UI covers editing, querying, runs, checks and deploys, and every part also works from the CLI.
 
@@ -382,15 +382,16 @@ pytest tests/
 
 ## License
 
-havn is licensed under the [Business Source License 1.1](LICENSE). Each release automatically converts to the Apache License 2.0 four years after its release date. The current release converts on **2030-04-05**.
+havn is licensed under the [Business Source License 1.1](LICENSE). Each release becomes Apache License 2.0 four years after its release date. The terms below apply from version 0.9.0. Earlier versions keep the terms they were released with.
 
-BSL 1.1 is a source-available license created by MariaDB and used by projects like HashiCorp Terraform/Vault, Sentry, and CockroachDB. It keeps the full source public while protecting against commercial resale as a competing hosted service.
+BSL 1.1 is a source-available license written by MariaDB. The full source stays public.
 
 **FAQ**
 
-- **Can I use havn at my company for free?** Yes. Install it, run it, use it in production. There are no restrictions on internal use: no user tiers, no seat counts, no "contact sales".
-- **Can I modify havn for my own needs?** Yes. Fork it, change it, run your modified version internally. The only thing you can't do is sell the modified version as a hosted service.
-- **Can my consultancy deploy havn at client sites?** Yes. Deploying and configuring havn for a client is a service, not hosting. The restriction is on offering havn itself as an ongoing hosted product.
-- **What exactly is forbidden?** Taking havn and offering it to third parties as a paid hosted or managed service that competes with the licensor's commercial offerings.
-- **When does it become fully open source?** Each release converts to Apache 2.0 four years after its release date. The current release converts on 2030-04-05.
+- **Can I use havn at work for free?** Yes, if you are the only one who uses that installation. You can send others the reports, files and figures you make with it.
+- **What if several of us are to use the same installation?** That needs an agreement with the licensor.
+- **Can I try it with colleagues first?** Yes. Trying it out, developing with it and testing it are free for any number of people. The limit is on production use.
+- **Can I change havn for my own needs?** Yes. The same terms apply to your version.
+- **Can my consultancy set up havn for a client?** Yes, if one person at the client uses the installation. For more people the client needs an agreement. Running havn for clients as a service needs one in every case.
+- **When does it become open source?** Each release becomes Apache 2.0 four years after its release date.
 - **Can I contribute?** Yes, see [CONTRIBUTING.md](CONTRIBUTING.md). Contributions will require a Contributor License Agreement so they can be included in both the BSL core and any future commercial distribution.

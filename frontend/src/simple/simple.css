@@ -946,6 +946,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-placed .sv-table thead th { position: sticky; top: 0; z-index: 2; background: var(--sv-surface); }
 .sv-placed .sv-tile .hv-chart { margin-top: var(--sv-2); }
 .sv-placed .sv-tile:not(.sv-present *) .hv-chart.hv-fill { max-height: none; }
+/* What the text above leaves can be less than a chart can be read at. Then the tile scrolls. */
+.sv-placed .sv-tile-body > .hv-fill, .sv-placed .sv-tile-body > .hv-fill > .hv-in { flex-shrink: 0; min-height: auto; }
 .sv-placed .sv-tile-foot { flex: none; padding-top: var(--sv-2); }
 .sv-placed .sv-tile-body .hv-image { max-height: none; }
 .sv-placed .hv-bars ol { max-height: none; }

@@ -1,6 +1,6 @@
 # havn
 
-havn is a self-hosted data platform, an alternative to Databricks and Snowflake for teams whose data fits on one machine. The database is **DuckDB**, transforms are **plain SQL** or Python, and ingest and export are **Python** scripts. All data lives in one file, `warehouse.duckdb`, on a machine you control.
+havn is a self-hosted data platform, an alternative to Databricks and Snowflake for data that fits on one machine. The database is **DuckDB**, transforms are **plain SQL** or Python, and ingest and export are **Python** scripts. All data lives in one file, `warehouse.duckdb`, on a machine you control.
 
 ## Quick Start
 

@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Caveat } from "../parts/Basis";
+import { TileBody } from "../parts/Tile";
 import { nameOf, worded } from "../pages/Figure";
 import { matchRoute } from "../route";
 import { pressedOf, saidOnCard } from "../parts/pressed";
@@ -143,12 +144,23 @@ describe("the first page is short", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("shows a warning whole where it fits, and on the board and the answer", () => {
+  it("shows a warning whole where it fits, and on the answer", () => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(40);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
     show(<Caveat text="Kort." short />);
     show(<Caveat text="Lang." />);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("cuts it in a tile with a height of its own, where it would push the chart out", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(80);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+    const tile = { id: "a", title: "Salg", form: "figure", value: 1, unit: "kr", caveat: "Regnet etter fakturadato. Et annet svar går etter ordredato." } as unknown as Tile;
+    const { unmount } = show(<TileBody tile={tile} fit />);
+    expect(screen.getByRole("button", { name: "Les mer" })).toBeInTheDocument();
+    unmount();
+    show(<TileBody tile={tile} />);
+    expect(screen.queryByRole("button", { name: "Les mer" })).toBeNull();
   });
 
   it("says how many there are, and what they come to, once", () => {

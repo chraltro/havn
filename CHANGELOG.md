@@ -30,6 +30,7 @@ A warehouse with accounts is not opened by this version, because everybody would
 - A source connected with `havn connect` or in the engineer view can have its tables chosen in the simple view, and gets the names, checks and questions of its kind.
 
 ### Changed
+- The license. Production use is free for one person per installation. For more people, or to offer havn as a service, you need an agreement with the licensor. Until now use inside a company was free for any number of people, and so was setting it up at a client. Earlier versions keep the terms they were released with. Each version becomes Apache 2.0 four years after its release, where the license had one fixed date for all of them.
 - An answer, a tile and a report say when newer data has been loaded than they are made of.
 - Charts with several amounts say once what they are counted in.
 - An answer or a tile where every number is hidden says who hid them.
@@ -37,6 +38,7 @@ A warehouse with accounts is not opened by this version, because everybody would
 
 ### Fixed
 - The top line of the simple view stays in place on a phone and keeps clear of the clock. It slid up behind the clock and was gone. The engineer view keeps clear of it too.
+- A long note under a number on a dashboard is folded to its first sentence, with the rest one press away. In a small tile it pushed the chart out of sight.
 - Home in the engineer view fits the width of a phone.
 - The front page says that the last run was stopped. It said success.
 - Somebody who may not run Python can upload a file.

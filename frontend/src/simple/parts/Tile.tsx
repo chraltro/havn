@@ -456,7 +456,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             .join(" ")}
         </p>
       )}
-      <Caveat text={tile.caveat} short={plain} />
+      <Caveat text={tile.caveat} short={plain || fit} />
       {picture && picture.form !== form && (
         <p className="sv-tile-apart">
           {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: t(`form.${form}` as StringId), drawn: t(`form.${picture.form}` as StringId) })}
