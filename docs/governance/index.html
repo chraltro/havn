@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1602,7 +1602,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1679,34 +1679,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -1991,34 +1963,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2353,62 +2297,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2610,18 +2498,8 @@ before the query runs:</p>
 </table>
 <p><code>{user.username}</code>, <code>{user.role}</code> and <code>{user.&lt;attribute&gt;}</code> are accepted as
 shorthand, quoted or not.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>rls<span class="w"> </span>add<span class="w"> </span>-t<span class="w"> </span>silver.customers<span class="w"> </span>-f<span class="w"> </span><span class="s2">"region = havn_attr('region')"</span><span class="w"> </span>--roles<span class="w"> </span>viewer,editor
-havn<span class="w"> </span>rls<span class="w"> </span>list
-havn<span class="w"> </span>rls<span class="w"> </span>remove<span class="w"> </span>--id<span class="w"> </span>&lt;id&gt;
-</code></pre></div>
-<p>API (admin only, <code>manage_users</code>, audit logged):</p>
-<ul>
-<li><code>GET/POST /api/governance/row-policies</code>, <code>PUT/DELETE /api/governance/row-policies/{id}</code></li>
-<li><code>PUT /api/users/{username}/attributes</code> with <code>{"attributes": {"region": "north"}}</code></li>
-<li><code>POST /api/governance/preview</code> with <code>{"username", "sql"}</code>: the rows that user would see</li>
-<li><code>GET /api/governance</code>: classifications, inherited policies, declassifications</li>
-</ul>
-<p>Policies live in <code>_havn.row_policies</code>; attributes in <code>_havn.users.attributes</code>.</p>
+<p>Row policies matter where several people use one warehouse, and are managed there. They
+can be kept in a file with the masks; see <a href="../masking/#in-a-file">Masking</a>.</p>
 <p>What is not read through a query is kept from those a mask or a row policy
 applies to: the sample of a Pipeline Rewind snapshot of such a model, and,
 through the file API, everything under <code>output/</code> and every file that is not
@@ -2813,7 +2691,7 @@ can run Python.</p>
 <li>Python files in <code>macros/</code> run inside the server process. An editor who can
   write them can run code as the server.</li>
 <li>Model authors (editors) are trusted with what their models compute:
-  declassification (not by one who <a href="../auth/#roles">cannot run Python</a> and sees
+  declassification (not by one who cannot run Python and sees
   the column masked), and SQL that hides a dependency from lineage (a model
   whose lineage cannot be traced is refused to governed readers when it reads
   masked columns, but row inheritance relies on its recorded reads).</li>

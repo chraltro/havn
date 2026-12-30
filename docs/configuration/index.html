@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -671,28 +671,6 @@
     <span class="md-ellipsis">
       
         Scheduler
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#backup" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Backup
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#server" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Server
       
     </span>
   </a>
@@ -1852,7 +1830,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1924,34 +1902,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2111,34 +2061,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2473,62 +2395,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2643,28 +2509,6 @@
     <span class="md-ellipsis">
       
         Scheduler
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#backup" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Backup
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#server" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Server
       
     </span>
   </a>
@@ -2858,11 +2702,6 @@
 <td><a href="#scheduler">below</a></td>
 </tr>
 <tr>
-<td><code>server</code></td>
-<td>Which reverse proxies are trusted</td>
-<td><a href="#server">below</a></td>
-</tr>
-<tr>
 <td><code>packages</code></td>
 <td>Shared models and macros</td>
 <td><a href="#packages">below</a></td>
@@ -2941,11 +2780,6 @@
 <td><code>simple_view</code></td>
 <td>The front end for people who do not write SQL</td>
 <td><a href="../simple-view/">Simple View</a></td>
-</tr>
-<tr>
-<td><code>sharing</code></td>
-<td>Published dashboards</td>
-<td><a href="../dashboards-sharing/">Dashboards and Sharing</a></td>
 </tr>
 <tr>
 <td><code>reports</code></td>
@@ -3135,49 +2969,6 @@
 <p><code>overlap</code>, <code>catchup</code> and <code>timezone</code> are defaults: a stream (above) or a job
 file in <code>orchestration/</code> can set its own. <code>timezone: local</code> on a stream or
 job means the server's local time even when the project default is a zone.</p>
-<h2 id="backup">Backup<a class="headerlink" href="#backup" title="Permanent link">&para;</a></h2>
-<p><code>havn serve</code> takes a backup of a DuckDB warehouse every night. See <a href="../versioning/#every-night">Versioning</a>.</p>
-<table>
-<thead>
-<tr>
-<th>Key</th>
-<th>Default</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>backup.nightly</code></td>
-<td><code>true</code></td>
-<td>Whether to take one</td>
-</tr>
-<tr>
-<td><code>backup.at</code></td>
-<td><code>"03:30"</code></td>
-<td>When, in <code>scheduler.timezone</code> or else the server's time</td>
-</tr>
-<tr>
-<td><code>backup.keep</code></td>
-<td><code>7</code></td>
-<td>Nightly backups to keep. Those you took yourself are not counted</td>
-</tr>
-</tbody>
-</table>
-<h2 id="server">Server<a class="headerlink" href="#server" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span class="nt">server</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">trusted_proxies</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">172.18.0.0/16</span><span class="p p-Indicator">]</span><span class="w">   </span><span class="c1"># whose X-Forwarded-For is believed</span>
-<span class="w">  </span><span class="nt">postgres</span><span class="p">:</span><span class="w">                          </span><span class="c1"># the endpoint for Power BI, Tableau and other PostgreSQL clients</span>
-<span class="w">    </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5432</span><span class="w">                       </span><span class="c1"># off when not given</span>
-<span class="w">    </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.0.0.0</span><span class="w">                    </span><span class="c1"># default: the web server's host</span>
-<span class="w">    </span><span class="nt">cert</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">certs/fullchain.pem</span><span class="w">        </span><span class="c1"># relative to the project folder</span>
-<span class="w">    </span><span class="nt">key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">certs/privkey.pem</span>
-<span class="w">    </span><span class="nt">tls</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">required</span><span class="w">                    </span><span class="c1"># required, proxy or off</span>
-<span class="w">    </span><span class="nt">proxy_protocol</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w">            </span><span class="c1"># with proxy: the proxy sends a PROXY protocol header</span>
-<span class="w">    </span><span class="nt">public_host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">data.example.com</span><span class="w">    </span><span class="c1"># the address people connect to, when it differs</span>
-<span class="w">    </span><span class="nt">public_port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5432</span>
-</code></pre></div>
-<p>See <a href="../auth/#behind-a-reverse-proxy">Behind a reverse proxy</a>. <code>havn serve --trusted-proxy</code> replaces the list.</p>
-<p><code>postgres</code> is described in <a href="../bi-tools/">Power BI, Tableau and Excel</a>. The <code>--pg-*</code> options of <code>havn serve</code> and the <code>HAVN_PG_*</code> environment variables come before these values.</p>
 <h2 id="packages">Packages<a class="headerlink" href="#packages" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="nt">packages</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">crm</span>
@@ -3310,7 +3101,7 @@ DB_PASSWORD=a-long-password
 havn<span class="w"> </span>secrets<span class="w"> </span><span class="nb">set</span><span class="w"> </span>DB_PASSWORD<span class="w"> </span>value
 havn<span class="w"> </span>secrets<span class="w"> </span>delete<span class="w"> </span>DB_PASSWORD
 </code></pre></div>
-<p>In the web UI, use the section <strong>Secrets (.env)</strong> under <strong>Settings &gt; Settings</strong>. That and the API need an administrator when sign-in is on. The file is plain text: protect it with the permissions of the operating system.</p>
+<p>In the web UI, use the section <strong>Secrets (.env)</strong> under <strong>Settings &gt; Settings</strong>. The file is plain text: protect it with the permissions of the operating system.</p>
 <h2 id="environment-variables">Environment Variables<a class="headerlink" href="#environment-variables" title="Permanent link">&para;</a></h2>
 <p>havn also reads a few variables from the environment itself:</p>
 <table>
@@ -3322,16 +3113,8 @@ havn<span class="w"> </span>secrets<span class="w"> </span>delete<span class="w"
 </thead>
 <tbody>
 <tr>
-<td><code>HAVN_TOKEN</code></td>
-<td><a href="../auth/#tokens-for-programs">Token</a> for commands that go through a server somebody else started</td>
-</tr>
-<tr>
-<td><code>HAVN_AUTH</code>, <code>HAVN_SCHEDULE</code></td>
-<td><code>1</code> does the same as <code>havn serve --auth</code> and <code>--schedule</code></td>
-</tr>
-<tr>
-<td><code>HAVN_SETUP_CODE</code>, <code>HAVN_SETUP</code></td>
-<td>Protect the creation of the first account; see <a href="../auth/#servers-others-can-reach">Servers others can reach</a></td>
+<td><code>HAVN_SCHEDULE</code></td>
+<td><code>1</code> does the same as <code>havn serve --schedule</code></td>
 </tr>
 <tr>
 <td><code>HAVN_PAGE_CACHE</code></td>
@@ -3348,10 +3131,6 @@ havn<span class="w"> </span>secrets<span class="w"> </span>delete<span class="w"
 <tr>
 <td><code>HAVN_METRICS_TOKEN</code></td>
 <td>Turns <code>/metrics</code> on with this token; see <a href="../telemetry/">Telemetry</a></td>
-</tr>
-<tr>
-<td><code>HAVN_FLIGHT_TOKEN</code></td>
-<td>Token for <a href="../flight-sql/">Flight</a></td>
 </tr>
 <tr>
 <td><code>HAVN_MCP_ROLE</code></td>

@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -735,23 +735,6 @@
       
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Start the Web UI">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#with-authentication" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        With Authentication
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1942,7 +1925,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -2014,34 +1997,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2201,34 +2156,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2563,62 +2490,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2826,23 +2697,6 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Start the Web UI">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#with-authentication" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        With Authentication
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
       
         <li class="md-nav__item">
@@ -3001,18 +2855,11 @@ pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </s
 </code></pre></div>
 <p><code>[dev]</code> adds what the test suite needs. While you work on the frontend, <code>npm run dev</code> serves it on port 5173 and passes API requests on to <code>havn serve</code> on port 3000.</p>
 <h3 id="docker">Docker<a class="headerlink" href="#docker" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span><span class="s2">"</span>:/project<span class="w"> </span>-p<span class="w"> </span><span class="m">3000</span>:3000<span class="w"> </span>ghcr.io/chraltro/havn<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>serve<span class="w"> </span>--host<span class="w"> </span><span class="m">0</span>.0.0.0<span class="w"> </span>--auth
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--network<span class="w"> </span>host<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span><span class="s2">"</span>:/project<span class="w"> </span>ghcr.io/chraltro/havn
 </code></pre></div>
-<p>Open http://localhost:3000 and create the first account. If others can reach
-the port, set <code>HAVN_SETUP_CODE</code> first, so that nobody creates it before you: see
-<a href="../auth/#servers-others-can-reach">Servers others can reach</a>.</p>
-<p>The image runs <code>havn serve --host 0.0.0.0</code> when you give no command. That has
-no sign-in: everyone who can reach the port is an admin and can run scripts.
-Two environment variables turn sign-in and the scheduler on without a command:</p>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-e<span class="w"> </span><span class="nv">HAVN_AUTH</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>-e<span class="w"> </span><span class="nv">HAVN_SCHEDULE</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-v<span class="w"> </span><span class="s2">"</span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span><span class="s2">"</span>:/project<span class="w"> </span>-p<span class="w"> </span><span class="m">3000</span>:3000<span class="w"> </span>ghcr.io/chraltro/havn
-</code></pre></div>
+<p>Open http://localhost:3000. havn answers on the computer it runs on and nowhere else, so
+the container shares that computer's network. Docker Desktop on Mac and Windows has this
+under <strong>Settings &gt; Resources &gt; Network &gt; Enable host networking</strong>.</p>
 <h2 id="create-a-new-project">Create a New Project<a class="headerlink" href="#create-a-new-project" title="Permanent link">&para;</a></h2>
 <p>Scaffold a new project with <code>havn init</code>:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>init<span class="w"> </span>my-project
@@ -3094,10 +2941,6 @@ havn<span class="w"> </span>query<span class="w"> </span><span class="s2">"SELEC
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve
 </code></pre></div>
 <p>This starts the web server on <code>http://localhost:3000</code>.</p>
-<h3 id="with-authentication">With Authentication<a class="headerlink" href="#with-authentication" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span>--auth
-</code></pre></div>
-<p>On first launch with <code>--auth</code>, the web UI asks you to create an admin user. See <a href="../auth/">Auth</a> for details.</p>
 <h2 id="a-tour-of-the-web-ui">A Tour of the Web UI<a class="headerlink" href="#a-tour-of-the-web-ui" title="Permanent link">&para;</a></h2>
 <p>Five sections sit in the rail down the left edge (a bottom bar on a phone), with Agent and Settings below them. <code>Alt+1</code> to <code>Alt+6</code> jump between them. The search box in the top bar (<code>Ctrl+K</code>, or <code>Cmd+K</code> on a Mac) finds any model, table, file or command. The pill beside it shows the active <a href="../environments/">environment</a> and turns red for production.</p>
 <h3 id="home">Home<a class="headerlink" href="#home" title="Permanent link">&para;</a></h3>
@@ -3131,11 +2974,11 @@ havn<span class="w"> </span>query<span class="w"> </span><span class="s2">"SELEC
 <li><strong>Unit Tests</strong>, <strong>Schema drift</strong> (changes in the columns of a source), <strong>Diff</strong> (what a rebuild would change) and <strong>Runs</strong> (the full run log, with errors).</li>
 </ul>
 <h3 id="ship">Ship<a class="headerlink" href="#ship" title="Permanent link">&para;</a></h3>
-<p>Ship is where a change is reviewed before it is merged. It shows the models a branch changes and everything downstream of them, and can build the branch in a separate copy of the warehouse to compare the data. After the merge, <strong>Deploy</strong> builds the base branch in an environment. See <a href="../pull-requests/">Pull Requests</a> and <a href="../environments/#deploying-to-an-environment">Environments</a>.</p>
+<p>Ship shows what the branch that is checked out does to the data: the models it changes and everything downstream of them. <strong>Deploy</strong> builds the base branch in an environment. See <a href="../branches/">Branches</a> and <a href="../environments/#deploying-to-an-environment">Environments</a>.</p>
 <h3 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Settings</strong>: theme and fonts, scheduler, secrets, users, alerts, lint rules, and memory and threads for DuckDB.</li>
-<li><strong>Masking</strong> and <strong>Governance</strong>: who sees what. See <a href="../masking/">Masking</a> and <a href="../governance/">Governance</a>.</li>
+<li><strong>Settings</strong>: theme and fonts, scheduler, secrets, alerts, lint rules, and memory and threads for DuckDB.</li>
+<li><strong>Masking</strong>: which columns are hidden, and how. See <a href="../masking/">Masking</a> and <a href="../governance/">Governance</a>.</li>
 <li><strong>Wiki</strong>: this documentation. <strong>Docs</strong>: documentation generated from your own models.</li>
 </ul>
 <h2 id="editing-sql">Editing SQL<a class="headerlink" href="#editing-sql" title="Permanent link">&para;</a></h2>

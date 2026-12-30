@@ -313,7 +313,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1602,7 +1602,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1674,34 +1674,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -1861,34 +1833,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2341,62 +2285,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2568,7 +2456,7 @@
 </tr>
 </tbody>
 </table>
-<p>The first two need no sign-in; the last needs read permission. See the <a href="../api-reference/#get-apihealth">API Reference</a>.</p>
+<p>See the <a href="../api-reference/#get-apihealth">API Reference</a>.</p>
 <h2 id="prometheus">Prometheus<a class="headerlink" href="#prometheus" title="Permanent link">&para;</a></h2>
 <p><code>GET /metrics</code> gives numbers about queries, builds, jobs and queues to Prometheus. It is off until you set <code>telemetry.prometheus.enabled: true</code> in <code>project.yml</code> or the environment variable <code>HAVN_METRICS_TOKEN</code>. <a href="../telemetry/">Telemetry</a> has the settings and the list of metrics, and describes OpenTelemetry traces and OpenLineage events as well.</p>
 <h2 id="numbers-as-json">Numbers as JSON<a class="headerlink" href="#numbers-as-json" title="Permanent link">&para;</a></h2>
@@ -2594,7 +2482,6 @@
 </tr>
 </tbody>
 </table>
-<p>These need read permission when sign-in is on.</p>
 <h2 id="logs">Logs<a class="headerlink" href="#logs" title="Permanent link">&para;</a></h2>
 <p>havn writes its log to standard error. Set <code>HAVN_LOG_FORMAT=json</code> to get one JSON object per line, for a system that collects logs:</p>
 <div class="highlight"><pre><span></span><code><span class="nv">HAVN_LOG_FORMAT</span><span class="o">=</span>json<span class="w"> </span>havn<span class="w"> </span>serve

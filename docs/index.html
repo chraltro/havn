@@ -313,7 +313,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="auth/" class="md-tabs__link">
+        <a href="masking/" class="md-tabs__link">
           
   
   
@@ -1801,7 +1801,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1873,34 +1873,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2060,34 +2032,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2422,62 +2366,6 @@
   
   
     <li class="md-nav__item">
-      <a href="bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="mcp/" class="md-nav__link">
         
   
@@ -2702,7 +2590,7 @@
 
 
 <h1 id="havn">havn<a class="headerlink" href="#havn" title="Permanent link">&para;</a></h1>
-<p>havn is a self-hosted data platform, an alternative to Databricks and Snowflake for teams whose data fits on one machine. The database is <strong>DuckDB</strong>, transforms are <strong>plain SQL</strong> or Python, and ingest and export are <strong>Python</strong> scripts. All data lives in one file, <code>warehouse.duckdb</code>, on a machine you control.</p>
+<p>havn is a self-hosted data platform, an alternative to Databricks and Snowflake for data that fits on one machine. The database is <strong>DuckDB</strong>, transforms are <strong>plain SQL</strong> or Python, and ingest and export are <strong>Python</strong> scripts. All data lives in one file, <code>warehouse.duckdb</code>, on a machine you control.</p>
 <h2 id="quick-start">Quick Start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>havn
 havn<span class="w"> </span>init<span class="w"> </span>my-project
@@ -2711,10 +2599,9 @@ havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>
 havn<span class="w"> </span>serve
 </code></pre></div>
 <p>Or with Docker, in an empty folder:</p>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span><span class="s2">"</span>:/project<span class="w"> </span>-p<span class="w"> </span><span class="m">3000</span>:3000<span class="w"> </span>ghcr.io/chraltro/havn<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>serve<span class="w"> </span>--host<span class="w"> </span><span class="m">0</span>.0.0.0<span class="w"> </span>--auth
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--network<span class="w"> </span>host<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span><span class="s2">"</span>:/project<span class="w"> </span>ghcr.io/chraltro/havn
 </code></pre></div>
-<p>Then open <code>http://localhost:3000</code>. With Docker as above, you create the first account there. <a href="getting-started/">Getting Started</a> goes through it step by step.</p>
+<p>Then open <code>http://localhost:3000</code>. <a href="getting-started/">Getting Started</a> goes through it step by step.</p>
 <h2 id="how-the-data-flows">How the Data Flows<a class="headerlink" href="#how-the-data-flows" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>Ingest scripts (.py / .dpnb)
         |
@@ -2736,7 +2623,7 @@ havn<span class="w"> </span>serve
 <li><strong>gold</strong>: tables for dashboards, reports and exports</li>
 </ul>
 <p>A model is one SQL file. havn finds the tables it reads in the <code>FROM</code> and <code>JOIN</code> clauses, so the order of the build comes from the SQL. Only models that changed, or read something that changed, are built again.</p>
-<p>havn keeps its own records (what was built, run history, users) in the schema <code>_havn</code> in the same file.</p>
+<p>havn keeps its own records (what was built, run history) in the schema <code>_havn</code> in the same file.</p>
 <h2 id="the-web-ui">The Web UI<a class="headerlink" href="#the-web-ui" title="Permanent link">&para;</a></h2>
 <p><code>havn serve</code> starts it. The menu on the left has these parts:</p>
 <table>
@@ -2769,7 +2656,7 @@ havn<span class="w"> </span>serve
 </tr>
 <tr>
 <td><strong>Settings</strong></td>
-<td>Settings (theme, scheduler, secrets, users, alerts, lint), Masking, Governance, Wiki, Docs</td>
+<td>Settings (theme, scheduler, secrets, alerts, lint), Masking, Wiki, Docs</td>
 </tr>
 </tbody>
 </table>
@@ -2820,11 +2707,10 @@ havn<span class="w"> </span>serve
 <li><a href="semantic-layer/">Semantic Layer</a>: define a metric once</li>
 <li><a href="ask/">Ask</a>: questions in plain language, and checked changes from agents</li>
 <li><a href="simple-view/">Simple View</a>: a second front end for people who do not write SQL</li>
-<li><a href="dashboards-sharing/">Dashboards and Sharing</a>: shared dashboards and scheduled reports</li>
+<li><a href="dashboards-sharing/">Dashboards and Sharing</a>: dashboards and scheduled reports</li>
 </ul>
 <h3 id="security">Security<a class="headerlink" href="#security" title="Permanent link">&para;</a></h3>
 <ul>
-<li><a href="auth/">Authentication</a>: users, roles, tokens and the audit log</li>
 <li><a href="masking/">Masking</a>: hide the values of a column</li>
 <li><a href="governance/">Governance</a>: row policies, personal data, Python for limited users</li>
 </ul>
@@ -2832,7 +2718,6 @@ havn<span class="w"> </span>serve
 <ul>
 <li><a href="environments/">Environments</a>: dev, staging and prod</li>
 <li><a href="branches/">Branches</a>: a warehouse for each git branch</li>
-<li><a href="pull-requests/">Pull Requests</a>: review a change together with its data</li>
 <li><a href="versioning/">Versioning</a>: snapshots, versions and rewind</li>
 </ul>
 <h3 id="operations">Operations<a class="headerlink" href="#operations" title="Permanent link">&para;</a></h3>
@@ -2846,8 +2731,6 @@ havn<span class="w"> </span>serve
 <li><a href="cli-reference/">CLI Reference</a>: every command</li>
 <li><a href="api-reference/">API Reference</a>: every endpoint</li>
 <li><a href="sql-api/">SQL API</a>: run SQL over HTTP</li>
-<li><a href="bi-tools/">Power BI, Tableau and Excel</a>: connect outside tools to the warehouse</li>
-<li><a href="flight-sql/">Flight SQL</a>: fetch many rows as Arrow</li>
 <li><a href="mcp/">MCP Server</a>: tools for AI agents</li>
 </ul>
 

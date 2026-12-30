@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -2020,7 +2020,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -2092,34 +2092,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2279,34 +2251,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2621,62 +2565,6 @@
     
   
     SQL API
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
   
 
     
@@ -3257,7 +3145,7 @@ havn<span class="w"> </span>schedule<span class="w"> </span>--env<span class="w"
 <h3 id="with-the-web-server">With the Web Server<a class="headerlink" href="#with-the-web-server" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span>--schedule
 </code></pre></div>
-<p>runs the same scheduler inside the server process. It resolves the warehouse the way the server does: the server's <code>--env</code>, the environment switched to in the web UI, and (without <code>--auth</code>, when <code>branches.enabled</code>) the checked-out branch's warehouse. So with <code>havn serve --env prod --schedule</code>, scheduled runs build the same warehouse the UI shows. The scheduler re-resolves on every tick, so switching the environment in the UI moves scheduled runs with it.</p>
+<p>runs the same scheduler inside the server process. It resolves the warehouse the way the server does: the server's <code>--env</code>, the environment switched to in the web UI, and (when <code>branches.enabled</code>) the checked-out branch's warehouse. So with <code>havn serve --env prod --schedule</code>, scheduled runs build the same warehouse the UI shows. The scheduler re-resolves on every tick, so switching the environment in the UI moves scheduled runs with it.</p>
 <h3 id="one-scheduler-per-warehouse">One scheduler per warehouse<a class="headerlink" href="#one-scheduler-per-warehouse" title="Permanent link">&para;</a></h3>
 <p>Only one scheduler may run against a warehouse. A second one, whether <code>havn schedule start</code> while <code>havn serve --schedule</code> is running, two <code>havn schedule start</code> processes, or two schedulers in one process, refuses to start:</p>
 <div class="highlight"><pre><span></span><code>Another scheduler is already running on warehouse.duckdb: process 12345 (havn schedule),
@@ -3464,7 +3352,7 @@ Watcher: Transform completed
 <span class="k">[Service]</span>
 <span class="na">User</span><span class="o">=</span><span class="s">havn</span>
 <span class="na">WorkingDirectory</span><span class="o">=</span><span class="s">/srv/havn/my-project</span>
-<span class="na">ExecStart</span><span class="o">=</span><span class="s">/srv/havn/venv/bin/havn serve --auth --schedule --env prod</span>
+<span class="na">ExecStart</span><span class="o">=</span><span class="s">/srv/havn/venv/bin/havn serve --schedule --env prod</span>
 <span class="na">Restart</span><span class="o">=</span><span class="s">on-failure</span>
 
 <span class="k">[Install]</span>

@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1731,7 +1731,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1803,34 +1803,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -1990,34 +1962,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2352,62 +2296,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2595,7 +2483,7 @@
 <span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"id": 42, "total": 19.99}'</span>
 <span class="c1"># 202 {"status": "staged", "source": "orders"}</span>
 </code></pre></div>
-<p>The sender needs execute permission when sign-in is on. The event goes to <code>_havn.webhook_staging</code>, and a background worker moves the events in batches to <code>landing.orders</code> every 15 seconds (<a href="#settings">this can be changed</a>). That table has <code>id</code>, <code>received_at</code> and <code>payload</code> (JSON), and <code>_havn_seq</code>, a number that grows with every batch. An event that has been moved is deleted from <code>_havn.webhook_staging</code> about an hour after it arrived; one that has not been moved stays there, and is moved after a restart of the server.</p>
+<p>The event goes to <code>_havn.webhook_staging</code>, and a background worker moves the events in batches to <code>landing.orders</code> every 15 seconds (<a href="#settings">this can be changed</a>). That table has <code>id</code>, <code>received_at</code> and <code>payload</code> (JSON), and <code>_havn_seq</code>, a number that grows with every batch. An event that has been moved is deleted from <code>_havn.webhook_staging</code> about an hour after it arrived; one that has not been moved stays there, and is moved after a restart of the server.</p>
 <table>
 <thead>
 <tr>

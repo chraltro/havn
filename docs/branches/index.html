@@ -16,7 +16,7 @@
         <link rel="prev" href="../environments/">
       
       
-        <link rel="next" href="../pull-requests/">
+        <link rel="next" href="../versioning/">
       
       
         
@@ -313,7 +313,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1602,7 +1602,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1674,34 +1674,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2060,34 +2032,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../versioning/" class="md-nav__link">
         
   
@@ -2402,62 +2346,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2725,8 +2613,7 @@ database: work that is not merged ends up in the numbers everybody reads.</p>
 <h2 id="which-warehouse-is-used">Which warehouse is used<a class="headerlink" href="#which-warehouse-is-used" title="Permanent link">&para;</a></h2>
 <p>First match wins:</p>
 <ol>
-<li><code>havn deploy</code>, and <code>havn serve --auth</code>: never a branch warehouse (see
-   below).</li>
+<li><code>havn deploy</code>: never a branch warehouse.</li>
 <li><code>--name &lt;branch&gt;</code> on a <code>havn branch</code> command, or the <code>HAVN_BRANCH</code>
    environment variable: that branch's warehouse, whatever is checked out.</li>
 <li><code>--env &lt;name&gt;</code> or <code>.havn-env</code> (from <code>havn env use</code>): that environment.
@@ -2895,11 +2782,6 @@ if no branch were checked out.</p>
   built are read from the base during builds, not by ad-hoc queries, because
   masking policies live in each warehouse and a read-through would show base
   data without the base's policies. Query the base with <code>--env prod</code>.</li>
-<li><strong><code>havn serve --auth</code> does not follow branches.</strong> Users, tokens and masking
-  policies live in the warehouse, and a new branch warehouse has none:
-  following a checkout would sign everyone out and offer first-run admin
-  setup to the next visitor. On such a server the page says that work on a
-  branch reaches the database everybody reads; run it from the main branch.</li>
 <li><strong>The base must be readable.</strong> DuckDB refuses a read-only attach while
   another process writes the file; <code>havn branch build --defer-snapshot</code>
   reads a consistent copy instead.</li>
@@ -2910,7 +2792,6 @@ if no branch were checked out.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../environments/">Environments</a></li>
-<li><a href="../pull-requests/">Pull Requests</a></li>
 <li><a href="../cli-reference/">CLI Reference</a></li>
 </ul>
 

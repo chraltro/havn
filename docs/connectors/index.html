@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1239,6 +1239,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#every-table-and-every-column" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every Table and Every Column
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#managing-connectors" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1820,7 +1831,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1892,34 +1903,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2079,34 +2062,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2441,62 +2396,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2637,6 +2536,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#every-table-and-every-column" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every Table and Every Column
+      
+    </span>
+  </a>
   
 </li>
       
@@ -2797,7 +2707,7 @@
 <tr>
 <td>Google Sheets</td>
 <td><code>google_sheets</code></td>
-<td>One sheet of a public or shared spreadsheet</td>
+<td>Every sheet of a public or shared spreadsheet, or the ones you choose</td>
 </tr>
 <tr>
 <td>REST API</td>
@@ -2812,22 +2722,22 @@
 <tr>
 <td>Stripe</td>
 <td><code>stripe</code></td>
-<td>Charges, customers, invoices, subscriptions and more</td>
+<td>Every list in the Stripe API that belongs to the account</td>
 </tr>
 <tr>
 <td>Shopify</td>
 <td><code>shopify</code></td>
-<td>Orders, products, customers</td>
+<td>Every list in the Shopify API that the token may read</td>
 </tr>
 <tr>
 <td>HubSpot</td>
 <td><code>hubspot</code></td>
-<td>Contacts, companies, deals</td>
+<td>Every kind of object in HubSpot, the ones you have made included</td>
 </tr>
 <tr>
 <td>Tripletex</td>
 <td><code>tripletex</code></td>
-<td>Customers, invoices and the general ledger (Norwegian accounting)</td>
+<td>Every list in the Tripletex API that belongs to the company (Norwegian accounting)</td>
 </tr>
 <tr>
 <td>Sample company</td>
@@ -2916,6 +2826,21 @@ havn<span class="w"> </span>connect<span class="w"> </span>postgres<span class="
 <li>A stream <code>sync-&lt;name&gt;</code> in <code>project.yml</code>, which runs the script and then builds the models that read what it loaded, with everything built from them. Most connectors have a default schedule, such as <code>0 6 * * *</code> for the databases; the scheduler has to be running for it to matter. See <a href="../scheduler/">Scheduler</a>.</li>
 <li>Secrets in <code>.env</code>. A password, key or token is saved there under a name such as <code>PROD_POSTGRES_PASSWORD</code>, and <code>project.yml</code> and the script refer to that name.</li>
 </ol>
+<h2 id="every-table-and-every-column">Every Table and Every Column<a class="headerlink" href="#every-table-and-every-column" title="Permanent link">&para;</a></h2>
+<p>A connector lists all the source has, and you choose what to load.</p>
+<ul>
+<li><strong>Databases.</strong> Tables and views in every schema you may read. Those outside the schema of the connection are listed with their schema, such as <code>sales.orders</code>, and land as <code>landing.sales_orders</code>. A MySQL connection reads one database, so another database on the same server needs a connection of its own.</li>
+<li><strong>Google Sheets.</strong> Leave the name of the sheet empty to choose among all of them.</li>
+<li><strong>Services.</strong> Every list the API has is there under its name. A list your key does not open, or that belongs to a module the company does not have, is skipped. The log names it: <code>Not loaded: &lt;table&gt;. HTTP 403</code>. The other lists are loaded.</li>
+</ul>
+<p>Every column of a chosen table is loaded. To leave some out, name them in <code>project.yml</code> under the table's name in <code>landing</code>. They are never written to the warehouse. A column that tells the rows apart, such as <code>id</code>, is loaded all the same.</p>
+<div class="highlight"><pre><span></span><code><span class="nt">connections</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">tripletex</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tripletex</span>
+<span class="w">    </span><span class="nt">leave_out</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">tripletex_customer</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">email</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">phone_number</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p>Run <code>havn connectors regenerate</code> afterwards. In the simple view the columns are chosen in the form.</p>
 <h2 id="managing-connectors">Managing Connectors<a class="headerlink" href="#managing-connectors" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connectors<span class="w"> </span>list<span class="w">                       </span><span class="c1"># the connectors in project.yml</span>
 havn<span class="w"> </span>connectors<span class="w"> </span><span class="nb">test</span><span class="w"> </span>prod_postgres<span class="w">         </span><span class="c1"># does the connection still work?</span>

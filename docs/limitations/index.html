@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1770,7 +1770,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1842,34 +1842,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2029,34 +2001,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2371,62 +2315,6 @@
     
   
     SQL API
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
   
 
     
@@ -3261,6 +3149,11 @@ FastAPI does this by default.</p>
 </thead>
 <tbody>
 <tr>
+<td>More than one person</td>
+<td>Not supported</td>
+<td>havn is for the person at the computer: no accounts, and <code>havn serve</code> answers on that computer only. A warehouse with accounts, from havn 0.8 or from a server where people sign in, is not opened.</td>
+</tr>
+<tr>
 <td>Governed Python (OS-level isolation)</td>
 <td>Partial</td>
 <td>Scripts, notebooks and jobs started by a governed user run in a separate process whose <code>db</code> sends SQL to the server. On Windows the server holds the warehouse file and WAL with an exclusive lock, so the child cannot open them. On Linux and macOS the child runs as the same OS user and could read the file with native code; <code>governance.isolation: strict</code> refuses governed Python there. See <a href="../governance/#residual-risk-read-this">Governance</a>.</td>
@@ -3279,11 +3172,6 @@ FastAPI does this by default.</p>
 <td>Branch warehouses on DuckLake</td>
 <td>Not supported</td>
 <td>A DuckLake project never resolves to a branch warehouse: DuckLake has no writable fork of a catalog and defer cannot attach a DuckLake base. See <a href="../branches/#limits">Branches</a>.</td>
-</tr>
-<tr>
-<td>Branch following under <code>havn serve --auth</code></td>
-<td>Not supported</td>
-<td>Users, tokens and masking policies live in the warehouse and a new branch warehouse has none, so the server does not follow checkouts when auth is on.</td>
 </tr>
 <tr>
 <td>Ad-hoc queries on a branch</td>

@@ -315,7 +315,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1898,7 +1898,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1970,34 +1970,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -2157,34 +2129,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2499,62 +2443,6 @@
     
   
     SQL API
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
   
 
     
@@ -3129,13 +3017,10 @@ file or table you have open when you send a message.</p>
 <li><strong>Other programs on the machine</strong> that start work for whoever asks, such as
   Docker, when the server's user may use them.</li>
 <li><strong>Data you keep in the project as plain files</strong>, such as a CSV file in <code>seeds/</code>.</li>
-<li><strong>A server without sign-in</strong> answers everyone on the machine as an
-  administrator, the agent's shell included. The agent's own commands are masked
-  there too, but nothing forces it to use them.</li>
+<li><strong>havn's own address.</strong> The server answers everyone on the machine, the
+  agent's shell included. The agent's own commands are masked, but nothing
+  forces it to use them.</li>
 </ul>
-<p>For these reasons the sidebar is still refused to people whom a masking or row
-policy applies to, apart from an administrator covered only by a mask made in
-the simple view.</p>
 <p>In Auto, a new file placed directly in the project folder, outside the usual
 folders such as <code>transform/</code> and <code>metrics/</code>, is refused on Linux.</p>
 <p>Codex and Gemini get the same credential and limits. In Ask they can read data

@@ -16,7 +16,7 @@
         <link rel="prev" href="../api-reference/">
       
       
-        <link rel="next" href="../bi-tools/">
+        <link rel="next" href="../mcp/">
       
       
         
@@ -313,7 +313,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1602,7 +1602,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1674,34 +1674,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -1861,34 +1833,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2330,62 +2274,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2601,7 +2489,7 @@
 </table>
 <p><code>row_count</code> is always the full number, so compare it with the rows you got. Use Arrow for large results.</p>
 <h2 id="who-may-see-what">Who May See What<a class="headerlink" href="#who-may-see-what" title="Permanent link">&para;</a></h2>
-<p>Sign-in works as for the rest of the API; see <a href="../auth/">Authentication</a>. You see the statements you ran yourself, and an admin sees all of them. Masking and row policies apply to the user who runs the statement.</p>
+<p>Masking and row policies apply to whoever runs the statement.</p>
 <p>The statement runs on the server's own connection and may write: <code>CREATE</code>, <code>INSERT</code> and <code>DROP</code> work for a user with execute permission. They return a single column, <code>Count</code> or <code>Success</code>. Use <code>/api/query</code> for a read-only query.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <ul>
@@ -2611,8 +2499,6 @@
 </ul>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../bi-tools/">Power BI, Tableau and Excel</a>: the PostgreSQL endpoint and the OData feed</li>
-<li><a href="../flight-sql/">Arrow Flight SQL</a>: Arrow over gRPC</li>
 <li><a href="../api-reference/">API Reference</a>: every other endpoint</li>
 </ul>
 

@@ -313,7 +313,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../auth/" class="md-tabs__link">
+        <a href="../masking/" class="md-tabs__link">
           
   
   
@@ -1602,7 +1602,7 @@
   <span class="md-ellipsis">
     
   
-    Published dashboards and scheduled reports
+    Dashboards and scheduled reports
   
 
     
@@ -1674,34 +1674,6 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../auth/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Authentication
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -1861,34 +1833,6 @@
     
   
     Branch warehouses
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pull-requests/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pull Requests
   
 
     
@@ -2260,17 +2204,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#outside-tools" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Outside Tools
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#models" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2570,10 +2503,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#users-and-sign-in" class="md-nav__link">
+  <a href="#who-is-asking-and-secrets" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Users and Sign-in
+        Who Is Asking and Secrets
       
     </span>
   </a>
@@ -2751,62 +2684,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../bi-tools/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Power BI, Tableau and Excel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flight-sql/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Arrow Flight SQL
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../mcp/" class="md-nav__link">
         
   
@@ -2886,17 +2763,6 @@
         
       </ul>
     </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#outside-tools" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Outside Tools
-      
-    </span>
-  </a>
   
 </li>
       
@@ -3200,10 +3066,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#users-and-sign-in" class="md-nav__link">
+  <a href="#who-is-asking-and-secrets" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Users and Sign-in
+        Who Is Asking and Secrets
       
     </span>
   </a>
@@ -3359,10 +3225,7 @@
 
 <h1 id="api-reference">API Reference<a class="headerlink" href="#api-reference" title="Permanent link">&para;</a></h1>
 <p>Everything the web UI does goes through this API, and so can your own programs. <code>havn serve</code> answers on <code>http://localhost:3000</code>. The running server has the same list with every field at <code>http://localhost:3000/docs</code>, and as an OpenAPI file at <code>http://localhost:3000/openapi.json</code>. The page <code>/docs</code> loads its scripts from the internet; the file does not.</p>
-<p>With <code>havn serve --auth</code>, send a token with each request:</p>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/tables<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$HAVN_TOKEN</span><span class="s2">"</span>
-</code></pre></div>
-<p><a href="../auth/#tokens">Authentication</a> tells how to get one. <strong>Permission</strong> in the tables is what the user's role must have: a viewer has <code>read</code>; an editor has <code>read</code>, <code>write</code> and <code>execute</code>; an admin has those and <code>admin</code>, which covers users, secrets and policies. <code>none</code> needs no token. Without <code>--auth</code>, everything is open.</p>
+<p><strong>Permission</strong> in the tables is what a request needs where several people use havn. By itself havn is for one person, who may do everything.</p>
 <p>Bodies are JSON, and a field with <code>?</code> may be left out. Errors come as <code>{"detail": "..."}</code> with a status such as 400 (something wrong in the request), 403 (not allowed), 404 (not found) or 409 (something else is running, or has changed). Results are limited by <a href="../masking/">masking</a> and <a href="../governance/">row policies</a> in the same way as in the web UI.</p>
 <h2 id="queries-and-tables">Queries and Tables<a class="headerlink" href="#queries-and-tables" title="Permanent link">&para;</a></h2>
 <table>
@@ -3537,80 +3400,6 @@
 <td><code>/v1/export/duckdb</code></td>
 <td>execute</td>
 <td>A copy of the warehouse as a DuckDB file</td>
-</tr>
-</tbody>
-</table>
-<h2 id="outside-tools">Outside Tools<a class="headerlink" href="#outside-tools" title="Permanent link">&para;</a></h2>
-<p>The data itself goes over the <a href="../bi-tools/">PostgreSQL endpoint and the OData feed</a>. These tell a signed-in person where they are.</p>
-<table>
-<thead>
-<tr>
-<th>Method</th>
-<th>Path</th>
-<th>Permission</th>
-<th>What it does</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>GET</td>
-<td><code>/api/bi/connection</code></td>
-<td>read</td>
-<td><code>{username, postgres: {enabled, host, port, database, encrypted, tls, local_only}, odata: {url}}</code>. With the endpoint off, <code>postgres</code> is <code>{enabled: false}</code></td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/bi/endpoint</code></td>
-<td>manage_users</td>
-<td><code>{on, port, cert, key, fixed_by, postgres}</code>: the PostgreSQL endpoint as Settings shows it. <code>fixed_by</code> says why it cannot be switched here</td>
-</tr>
-<tr>
-<td>PUT</td>
-<td><code>/api/bi/endpoint</code></td>
-<td>manage_users</td>
-<td><code>{on, port, cert, key}</code> opens or closes the port at once and saves it in <code>project.yml</code></td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/bi/tables</code></td>
-<td>read</td>
-<td><code>{tables: [{schema, name, description}]}</code>: the tables and views an outside tool can open, each model with its description. <code>_havn</code> is left out</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/bi/powerbi.pbids</code></td>
-<td>read</td>
-<td>A Power BI data source file for the endpoint. <code>?mode=DirectQuery</code> or <code>Import</code>. 409 when the endpoint is off</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/bi/tableau.tds</code></td>
-<td>read</td>
-<td>A Tableau data source file for one table. <code>?schema=gold&amp;table=orders</code>. 404 for a table that does not exist, 409 when the endpoint is off</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/odata/</code></td>
-<td>read</td>
-<td>The <a href="../bi-tools/#the-odata-feed">OData feed</a>: the tables and views the person may read</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/odata/$metadata</code></td>
-<td>read</td>
-<td>Their columns and types, as CSDL</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/odata/{name}</code></td>
-<td>read</td>
-<td>The rows of one, <code>name</code> being <code>schema_table</code>. <code>$select</code>, <code>$filter</code>, <code>$orderby</code>, <code>$top</code>, <code>$skip</code>, <code>$count=true</code></td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/odata/{name}/$count</code></td>
-<td>read</td>
-<td>The number of rows, as plain text</td>
 </tr>
 </tbody>
 </table>
@@ -4936,52 +4725,10 @@
 </thead>
 <tbody>
 <tr>
-<td>GET</td>
-<td><code>/api/dashboards/{dashboard_id}/shares</code></td>
-<td>write</td>
-<td>The links to a dashboard</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/dashboards/{dashboard_id}/shares</code></td>
-<td>write; admin for a public link</td>
-<td>Make a link. Body: <code>mode</code>, <code>label?</code>, <code>expires_at?</code>, <code>expires_in_days?</code>, <code>view_as_user?</code>, <code>view_as_role?</code></td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/shares</code></td>
-<td>write</td>
-<td>All links</td>
-</tr>
-<tr>
-<td>PATCH</td>
-<td><code>/api/shares/{share_id}</code></td>
-<td>write; admin for a public link</td>
-<td>Change when it ends. Body: <code>expires_at?</code>, <code>expires_in_days?</code>, <code>clear_expiry?</code></td>
-</tr>
-<tr>
-<td>DELETE</td>
-<td><code>/api/shares/{share_id}</code></td>
-<td>write; admin for a public link</td>
-<td>Stop it</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/published/{key}</code></td>
-<td>none for a public link, else read</td>
-<td>The dashboard, without its SQL</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/published/{key}/query</code></td>
-<td>as above</td>
-<td>The numbers. Body: <code>filters?</code>, <code>parameters?</code>, <code>widget_ids?</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/published/{key}/filters/{filter_id}/options</code></td>
-<td>as above</td>
-<td>The choices in a filter</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
 </tr>
 </tbody>
 </table>
@@ -5236,18 +4983,6 @@
 <td>All backups</td>
 </tr>
 <tr>
-<td>GET</td>
-<td><code>/api/backup/nightly</code></td>
-<td>read</td>
-<td><code>{supported, nightly, at, keep, running, next, problem}</code>. <code>problem</code> says why the last night was skipped</td>
-</tr>
-<tr>
-<td>PUT</td>
-<td><code>/api/backup/nightly</code></td>
-<td>manage_users</td>
-<td><code>{nightly, at, keep}</code>, saved in <code>project.yml</code></td>
-</tr>
-<tr>
 <td>POST</td>
 <td><code>/api/backup</code></td>
 <td>write</td>
@@ -5413,134 +5148,6 @@
 </tr>
 </tbody>
 </table>
-<p>The <a href="../pull-requests/">pull requests</a> inside havn:</p>
-<table>
-<thead>
-<tr>
-<th>Method</th>
-<th>Path</th>
-<th>Permission</th>
-<th>What it does</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>GET</td>
-<td><code>/api/prs</code></td>
-<td>read</td>
-<td>All of them. <code>?status=open</code>, <code>merged</code> or <code>closed</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs</code></td>
-<td>write; admin without approval</td>
-<td>Make one. Body: <code>title</code>, <code>base_ref</code>, <code>head_ref</code>, <code>description?</code>, <code>author?</code>, <code>require_approval?</code></td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/state-status</code></td>
-<td>read</td>
-<td>Whether there are changes to them in git that are not committed or pushed</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/{pr_id}</code></td>
-<td>read</td>
-<td>One of them</td>
-</tr>
-<tr>
-<td>PATCH</td>
-<td><code>/api/prs/{pr_id}</code></td>
-<td>write; admin to change the approval rule</td>
-<td>Change <code>title</code>, <code>description</code> or <code>require_approval</code></td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/{pr_id}/review</code></td>
-<td>read</td>
-<td>Everything the <strong>Ship</strong> page shows</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/{pr_id}/diff</code></td>
-<td>read</td>
-<td>The files that differ, and in <code>changes</code> their lines, as in <code>/api/git/diff</code></td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/{pr_id}/lineage-impact</code></td>
-<td>read</td>
-<td>The models the change touches</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/{pr_id}/review-prompt</code></td>
-<td>read</td>
-<td>A text for an AI assistant</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/{pr_id}/build</code></td>
-<td>read</td>
-<td>The last build</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/build</code></td>
-<td>execute</td>
-<td>Build the branch and compare the data</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/prs/{pr_id}/comments</code></td>
-<td>read</td>
-<td>Comments</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/comments</code></td>
-<td>write</td>
-<td>Add one. Body: <code>body</code>, <code>author?</code>, <code>comment_type?</code>, <code>file?</code>, <code>line?</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/ai-review</code></td>
-<td>write</td>
-<td>Keep an AI review. Body: <code>text</code>, <code>author?</code>. A row that starts with <code>path:line:</code> becomes a comment on that line</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/approve</code></td>
-<td>write</td>
-<td>Approve. Body: <code>reviewer?</code>, <code>reason?</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/request-changes</code></td>
-<td>write</td>
-<td>Ask for changes. Same body</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/merge</code></td>
-<td>execute</td>
-<td>Merge. Body: <code>user?</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/undo</code></td>
-<td>execute</td>
-<td>Take a merged change out of the base branch, with a new commit. Body: <code>user?</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/prs/{pr_id}/close</code></td>
-<td>write</td>
-<td>Close without merging. Body: <code>user?</code></td>
-</tr>
-</tbody>
-</table>
-<p>With sign-in on, the name of the author or reviewer is always the user who signed in.</p>
 <p><a href="../branches/">Branch warehouses</a> need <code>branches.enabled</code> in <code>project.yml</code>:</p>
 <table>
 <thead>
@@ -5736,8 +5343,7 @@
 </tr>
 </tbody>
 </table>
-<h2 id="users-and-sign-in">Users and Sign-in<a class="headerlink" href="#users-and-sign-in" title="Permanent link">&para;</a></h2>
-<p>See <a href="../auth/">Authentication</a>.</p>
+<h2 id="who-is-asking-and-secrets">Who Is Asking and Secrets<a class="headerlink" href="#who-is-asking-and-secrets" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
@@ -5750,45 +5356,9 @@
 <tbody>
 <tr>
 <td>POST</td>
-<td><code>/api/auth/login</code></td>
-<td>none</td>
-<td>Sign in: <code>username</code>, <code>password</code>. Answers <code>{token, username}</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/auth/new-password</code></td>
-<td>the key in the link</td>
-<td>Choose a new password with a link from an administrator. Body: <code>key</code>, <code>password</code>. Without <code>password</code>, the answer is only who the link is for</td>
-</tr>
-<tr>
-<td>PUT</td>
-<td><code>/api/auth/password</code></td>
-<td>signed in</td>
-<td>Change your own password. Body: <code>password</code> (the one you have), <code>new</code>. Your other sessions and tokens end</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/auth/tokens</code></td>
-<td>signed in</td>
-<td>Your own <a href="../auth/#tokens-for-programs">tokens for programs</a></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/auth/tokens</code></td>
-<td>signed in</td>
-<td>Make one. Body: <code>name</code>, <code>days</code>, <code>password</code></td>
-</tr>
-<tr>
-<td>DELETE</td>
-<td><code>/api/auth/tokens/{token_id}</code></td>
-<td>signed in</td>
-<td>Withdraw one of your tokens</td>
-</tr>
-<tr>
-<td>POST</td>
 <td><code>/api/command-line</code></td>
 <td>the key in <code>.havn/serve.key</code></td>
-<td>Used by <a href="../auth/#commands-and-a-running-server">commands on the same machine</a></td>
+<td>Used by <a href="../cli-reference/#with-havn-serve-running">commands on the same machine</a></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -5801,48 +5371,6 @@
 <td><code>/api/auth/status</code></td>
 <td>none</td>
 <td><code>{auth_enabled, needs_setup}</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/auth/setup</code></td>
-<td>none</td>
-<td>Make the first user. Body: <code>username</code>, <code>password</code>, <code>role?</code>, <code>display_name?</code>, <code>setup_code?</code></td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/auth/new-password</code></td>
-<td>the key in the link</td>
-<td>Choose a new password with a link from an administrator. Body: <code>key</code>, <code>password</code>. Without <code>password</code>, the answer is only who the link is for</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/users</code></td>
-<td>admin</td>
-<td>All users, without passwords</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/users</code></td>
-<td>admin</td>
-<td>Add one. Body: <code>username</code>, <code>password?</code>, <code>role?</code>, <code>display_name?</code>, <code>no_python?</code>, <code>simple_only?</code>. Without <code>password</code> the answer has <code>link</code> (<code>path</code>, <code>hours</code>) where the person chooses one. When the simple view is off, a <code>password</code> is made instead, and is in this one answer</td>
-</tr>
-<tr>
-<td>PUT</td>
-<td><code>/api/users/{username}</code></td>
-<td>admin</td>
-<td>Change <code>role</code>, <code>password</code> or <code>display_name</code></td>
-</tr>
-<tr>
-<td>PUT</td>
-<td><code>/api/users/{username}/attributes</code></td>
-<td>admin</td>
-<td>Replace the attributes. Body: <code>attributes</code></td>
-</tr>
-<tr>
-<td>DELETE</td>
-<td><code>/api/users/{username}</code></td>
-<td>admin</td>
-<td>Delete the user and the user's tokens</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -5862,16 +5390,8 @@
 <td>admin</td>
 <td>Delete one</td>
 </tr>
-<tr>
-<td>GET</td>
-<td><code>/api/audit</code></td>
-<td>manage_users</td>
-<td>Who did what. <code>?limit=100&amp;user=&amp;action=&amp;resource=</code>. <code>access=true</code>: only who gave or took away access</td>
-</tr>
 </tbody>
 </table>
-<p>While setup is needed on a server started with <code>HAVN_SETUP_CODE</code>, the answer from <code>/api/auth/status</code> also has <code>"setup_code_required": true</code>. With <code>HAVN_SETUP=off</code>, <code>needs_setup</code> is always <code>false</code>.</p>
-<p><code>/api/auth/setup</code> only works when there are no users. With <code>HAVN_SETUP_CODE</code> set on the server, add <code>"setup_code"</code>; without the right code the answer is 403. With <code>HAVN_SETUP=off</code> it is always 403. See <a href="../auth/#servers-others-can-reach">Servers others can reach</a>.</p>
 <h2 id="masking-and-governance">Masking and Governance<a class="headerlink" href="#masking-and-governance" title="Permanent link">&para;</a></h2>
 <p>See <a href="../masking/">Masking</a> and <a href="../governance/">Governance</a>.</p>
 <table>
@@ -5919,42 +5439,6 @@
 <td><code>/api/masking/policies/{policy_id}</code></td>
 <td>admin</td>
 <td>Delete it</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/governance</code></td>
-<td>read</td>
-<td>Classified columns, row policies, and personal data that reaches gold</td>
-</tr>
-<tr>
-<td>GET</td>
-<td><code>/api/governance/row-policies</code></td>
-<td>admin</td>
-<td>All row policies</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/governance/row-policies</code></td>
-<td>admin</td>
-<td>Add one. Body: <code>schema_name</code>, <code>table_name</code>, <code>filter_sql</code>, <code>name?</code>, <code>applies_to_roles?</code>, <code>applies_to_users?</code>, <code>exempted_roles?</code>, <code>exempted_users?</code>, <code>follow_lineage?</code>, <code>enabled?</code>, <code>description?</code></td>
-</tr>
-<tr>
-<td>PUT</td>
-<td><code>/api/governance/row-policies/{policy_id}</code></td>
-<td>admin</td>
-<td>Change it</td>
-</tr>
-<tr>
-<td>DELETE</td>
-<td><code>/api/governance/row-policies/{policy_id}</code></td>
-<td>admin</td>
-<td>Delete it</td>
-</tr>
-<tr>
-<td>POST</td>
-<td><code>/api/governance/preview</code></td>
-<td>admin</td>
-<td>Run a query as another user would see it. Body: <code>username</code>, <code>sql</code>, <code>limit?</code></td>
 </tr>
 </tbody>
 </table>
@@ -6378,7 +5862,6 @@
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../sql-api/">SQL API</a>: queries from other programs</li>
-<li><a href="../auth/">Authentication</a>: tokens, roles and the audit log</li>
 <li><a href="../cli-reference/">CLI Reference</a>: the same work from a terminal</li>
 </ul>
 
