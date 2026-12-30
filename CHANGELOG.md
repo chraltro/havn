@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-30
+
 ### Added
 - The database connectors take a `key_column`. A row that changed in the source then replaces the one you have, a row that was saved late is found, and rows deleted in the source go when the whole table is fetched, every seventh day unless `compare_days` says otherwise.
 - With Tripletex comes a model that lists what looks odd in the books after each load: the same bill twice, a month without a cost that always comes, a cost far above normal, and a payment entered as a sale. Home shows them as a warning.
