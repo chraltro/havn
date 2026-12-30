@@ -1782,7 +1782,7 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
             pick(plan.get("title"), ctx.locale) or "", ctx.locale, Reader(cur, answer, metrics, ctx.user, locale=ctx.locale))
         head.update(look=settings or None, look_notes=[*notes, *(f"{n}." for n in look.unseen(settings, ctx.locale))])
         labels = plans.column_labels(plan["answer"], ctx.locale)
-        got["masked"] = answers.masked_columns(cur, ctx.rt.project_dir, answers.answer_sql(answer, metrics), got["columns"], ctx.user)
+        got["masked"] = answers.masked_columns(cur, ctx.rt.project_dir, answers.answer_sql(answer, metrics), got["columns"], ctx.user, got["rows"])
         got["whole"] = whole.shares(cur, answer, metrics, ctx.user, QuerySpec.from_dict(answer["spec"]), got)
         got["by"] = whole.subtotals(_as_answer(plan), got)
         table, head = table_payload(got, labels, answer.get("numbered"), ctx.locale, summed_columns(answer, metrics),
@@ -1858,6 +1858,27 @@ def _result_actions(ctx: Ctx) -> list[dict]:
     return out
 
 
+def _same_figure(ctx: Ctx, value) -> str | None:
+    """The title of a saved answer that opens with the same number, counted in another way. What was compared before is not read again."""
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard import answers, same_figure
+
+    if not same_figure.tells(value):
+        ctx.data.pop("compared", None)
+        return None
+    done = ctx.data.get("compared") or {}
+    if done.get("value") != value:
+        done = {"value": value, "slugs": [], "title": None}
+    fresh = [a for a in answers.list_answers(ctx.rt.project_dir) if a["slug"] not in {*done["slugs"], ctx.data.get("replaces")}]
+    if fresh and not done["title"]:
+        metrics, _ = load_metrics(ctx.rt.project_dir)
+        with ctx.rt.read_cursor() as cur:
+            found = same_figure.among(cur, ctx.rt.project_dir, _as_answer(ctx.data["plan"]), value, fresh, metrics, ctx.user, ctx.locale)
+        done["title"] = pick(found.get("title"), ctx.locale) if found else None
+    ctx.data["compared"] = {**done, "slugs": [*done["slugs"], *(a["slug"] for a in fresh)]}
+    return done["title"]
+
+
 def _result_step(ctx: Ctx) -> dict:
     from havn.engine.wizard import answers
     from havn.engine.wizard.answers import CHECK_FIELDS
@@ -1868,9 +1889,11 @@ def _result_step(ctx: Ctx) -> dict:
     saved = _replaced(ctx)
     names = _names(ctx, plan, head) if saved else []
     ctx.data["same_name"] = _also_to_change(names, ctx.data.get("replaces"))
+    same = _same_figure(ctx, head.get("value")) if not ctx.data.get("twice") else None
     return make_step(
         "result", "result", ctx.t("result.title"),
-        body=" ".join([there["said"], *([] if there.get("another") else [ctx.t("twice.stored")])]) if (there := ctx.data.get("twice")) else None,
+        body=" ".join([there["said"], *([] if there.get("another") else [ctx.t("twice.stored")])]) if (there := ctx.data.get("twice"))
+        else ctx.t("twice.same", where=ctx.t("twice.answer", title=same)) if same else None,
         props={
             "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": plans.summary_of(plan, ctx.locale) or "",
                        "caveat": " ".join(filter(None, [plans.caveat(plan["answer"], ctx.locale), *head.pop("look_notes")])) or None,
@@ -2046,6 +2069,10 @@ def _swap_step(ctx: Ctx) -> dict:
 
 def _swap_handle(ctx: Ctx, answer: Answer) -> Go:
     if answer.action not in ("confirm", "replace"):
+        return Go("result")
+    if answer.action == "confirm" and (told := ctx.data.get("compared")) and not told["title"] and (title := _same_figure(ctx, told["value"])):
+        # Somebody else saved it while this one was being looked at.
+        ctx.data["notice"] = ctx.t("twice.just_saved", title=title)
         return Go("result")
     _confirm(ctx, replace=answer.action == "replace")
     return Go(_after_confirm(ctx))
@@ -2472,7 +2499,7 @@ def _files_written(ctx: Ctx) -> dict | None:
     if not git.is_git_repo(ctx.rt.project_dir):
         text = ctx.t("question_done.files", count=len(files))
     elif commit and not set(files) & set(git.changed_files(ctx.rt.project_dir)):
-        text = ctx.t("question_done.files_commit", count=len(files), commit=commit[:7])
+        text = ctx.t("question_done.files_commit", count=len(files))
     else:
         text = ctx.t("question_done.files_left", count=len(files))
     return {"text": text, "paths": files}

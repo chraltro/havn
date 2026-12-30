@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
     ParamSpec,
+    in_schemas,
     register_connector,
     validate_identifier,
 )
 from havn.engine.connector_script import comment, from_env, fstring, literal, sql_name, tables_code
+
+logger = logging.getLogger("havn.connectors")
 
 
 @register_connector
@@ -20,6 +24,7 @@ class DatabricksConnector(BaseConnector):
     display_name = "Databricks"
     description = "Import tables from a Databricks SQL Warehouse or Unity Catalog."
     default_schedule = "0 6 * * *"  # daily at 6 AM
+    can_leave_out = True
 
     keeps_table_names = True
 
@@ -79,14 +84,18 @@ class DatabricksConnector(BaseConnector):
             )
             cursor = conn.cursor()
             cursor.execute(f"SHOW TABLES IN {sql_name(catalog, '`')}.{sql_name(schema, '`')}")
-            rows = cursor.fetchall()
-            resources = [
-                DiscoveredResource(name=row[1], schema=schema, description=f"{catalog}.{schema}.{row[1]}")
-                for row in rows
-            ]
+            found = [(schema, row[1]) for row in cursor.fetchall()]
+            try:
+                cursor.execute(f"SHOW SCHEMAS IN {sql_name(catalog, '`')}")
+                for other in [row[0] for row in cursor.fetchall()]:
+                    if other.lower() not in (schema.lower(), "information_schema"):
+                        cursor.execute(f"SHOW TABLES IN {sql_name(catalog, '`')}.{sql_name(other, '`')}")
+                        found += [(other, row[1]) for row in cursor.fetchall()]
+            except Exception as e:  # noqa: BLE001 - the token may be for the one schema only
+                logger.info("Could not list the other schemas: %s", e)
             cursor.close()
             conn.close()
-            return resources
+            return in_schemas(found, schema)
         except ImportError:
             return []
 
@@ -121,7 +130,7 @@ Data is fetched as Arrow batches and loaded efficiently into DuckDB.
 
 import os
 
-from havn.connectors.loading import quoted, sync_tables, with_retries
+from havn.connectors.loading import in_schema, sync_tables, with_retries
 
 try:
     from databricks import sql as databricks_sql
@@ -154,7 +163,7 @@ def _read(table, where):
     """The rows of a table as an Arrow table."""
     cursor = dbx.cursor()
     try:
-        cursor.execute({fstring(f"SELECT * FROM {sql_name(catalog, '`')}.{src_schema}.", "quoted(table, '`')", "", "where")})
+        cursor.execute({fstring(f"SELECT * FROM {sql_name(catalog, '`')}.", "in_schema(table, src_schema, '`')", "", "where")})
         return cursor.fetchall_arrow()
     finally:
         cursor.close()

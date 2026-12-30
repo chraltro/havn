@@ -21,6 +21,7 @@ class S3GCSConnector(BaseConnector):
     display_name = "S3 / GCS"
     description = "Import files from Amazon S3 or Google Cloud Storage buckets."
     default_schedule = "0 6 * * *"
+    can_leave_out = True
 
     params = [
         ParamSpec("path", "Bucket path (s3://bucket/prefix or gs://bucket/prefix)", pattern=r"^(s3|gs)://", example="s3://my-bucket/data/"),

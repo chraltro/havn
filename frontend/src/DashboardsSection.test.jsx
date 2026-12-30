@@ -3,7 +3,8 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const getDashboard = vi.fn();
-vi.mock("./api", () => ({ api: { getDashboard: (...a) => getDashboard(...a) } }));
+vi.mock("./api", async (real) => ({
+  ...(await real()), api: { getDashboard: (...a) => getDashboard(...a) } }));
 vi.mock("./DashboardListPanel", () => ({
   default: ({ onOpenDashboard }) => <button onClick={() => onOpenDashboard("d2")}>the list</button>,
 }));

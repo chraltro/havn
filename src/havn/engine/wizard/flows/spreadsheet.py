@@ -427,10 +427,10 @@ def _private_among(told: dict, which: str, names: dict[str, str]) -> dict[str, s
 
 def parts_of(entry: dict) -> list[dict]:
     """The recorded parts of a spreadsheet. Before a file could have several, the entry itself was the only one."""
-    if entry.get("connector") != CONNECTOR:
-        return []
     if entry.get("parts"):
         return entry["parts"]
+    if entry.get("connector") != CONNECTOR:
+        return []
     return [{"table": entry["tables"][0], "label": entry.get("label"), "columns": entry.get("columns") or {},
              "kinds": entry.get("kinds") or {}, "sheets": [entry.get("sheet")], "headers": [entry.get("header")]}]
 

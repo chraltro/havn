@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Kept, sawDashboard, type Steps } from "../../api";
 import { simple, StatusError } from "../api";
+import { useOthers, writing } from "./useOthers";
 import { dashboardPath } from "../../navigation";
 import { asChosen, filtersInAddress, withFilters } from "../../filterAddress";
 import { useCopy, useEngineerLink } from "../context";
@@ -180,6 +182,14 @@ export default function Dashboard({ id }: { id: string }) {
 
   useStaleChecks(data?.tiles, reload);
   const updating = !!data?.refresh.running;
+  const [by, setOthers] = useState<Steps["others"] | null>(null);
+  useEffect(() => sawDashboard(id, data?.steps), [id, data?.steps]);
+  // What others do meanwhile comes on by itself, but not under the hands of somebody who is writing.
+  useOthers(id, data?.steps?.rev, locale, (steps) => {
+    if (line.current.waiting || writing()) return;
+    setOthers(steps.others);
+    return reload();
+  });
   const ahead = useRef(data);
   ahead.current = data;
   const shownPeriod = data?.period.id;
@@ -227,6 +237,7 @@ export default function Dashboard({ id }: { id: string }) {
       const all = line.current;
       setNote(null);
       setAsked(null);
+      setOthers(null);
       if (interrupt()) all.read = true;
       if (next) setData((d) => d && next(d));
       all.waiting += 1;
@@ -236,12 +247,17 @@ export default function Dashboard({ id }: { id: string }) {
         const now = await mine;
         if (now && typeof now === "object" && "steps" in now) {
           const { steps, own_places, arranged, places, pages } = now as Changed;
+          if (steps?.others) {
+            all.read = true;
+            setOthers(steps.others);
+          }
           // With more changes on their way the page has them already, and this answer has not.
           setData((d) => d && (all.waiting > 1 ? { ...d, steps } : laidOut({ ...d, steps, own_places, arranged, places, pages })));
         }
         if (again) all.read = true;
       } catch (e) {
-        setNote(t("dash.not_saved", { why: why(e) }));
+        // The version that was chosen instead is on the page once it is read again.
+        if (!(e instanceof Kept)) setNote(t("dash.not_saved", { why: why(e) }));
         all.read = true;
       }
       all.waiting -= 1;
@@ -574,6 +590,12 @@ export default function Dashboard({ id }: { id: string }) {
         </div>
         {!empty && <FilterStrip board={data} picked={chose} onPick={choose} onView={view} />}
         {!empty && !edit && !waiting && !eachItsOwn && <OwnChoice period={data.period} usual={data.usual_period} mine={data.own_periods && !!chosenPeriod(id)} onPick={pick} onBack={() => pick(null)} />}
+        {by && (
+          <p className="sv-small" role="status">
+            {t(by.undone ? "dash.others_undid" : "dash.others", { who: by.who, what: by.what })}
+          </p>
+        )}
+        {data.waits && !updating && <p className="sv-small">{t("dash.waits")}</p>}
         {!empty && !edit && yours.map((said) => <p key={said} className="sv-small">{said}</p>)}
         {edit && !empty && <p className="sv-small">{t("period.for_all")}</p>}
         {edit && !empty && (

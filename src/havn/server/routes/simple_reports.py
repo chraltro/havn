@@ -4,7 +4,7 @@ Making, changing, preparing and sharing a report need ``write``; ``read``
 opens a prepared one. Figures are read as the signed-in user when a draft is
 opened and when it is prepared. ``GET /api/simple/shared/{key}`` is the one
 endpoint here without a login: it returns the frozen content of the report
-the key belongs to and reads no other table.
+the key belongs to, and whether the numbers have changed since it was prepared.
 """
 
 from __future__ import annotations
@@ -104,6 +104,8 @@ class ReportChange(BaseModel):
     figures: dict[str, str] | None = None
     #: What changed of how the report looks.
     choices: Choices | None = None
+    #: What was on the page in those of them that are changed, a comment as ``comment:<answer>`` (:mod:`havn.engine.clash`).
+    was: dict[str, Any] | None = None
 
 
 class Prepare(BaseModel):
@@ -302,13 +304,29 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         "version": version,
         "revised": None if draft else meeting.revised(versions, version),
         "open_month": locked_months.still_open(conn, shown["period"], workspace_today(_get_config())) if draft else None,
-        "newer_data": bool(not draft and version is None and can_edit and meeting.newer_data(conn, project_dir, report)),
+        "newer_data": bool(not draft and version is None and _moved_since(conn, report)),
         "schedule": _schedule(conn, schedule) if schedule and can_edit else None,
         "links": store.list_links(conn, report["id"]) if can_edit else [],
         "sharing": _sharing(),
         "can": {"edit": can_edit, "schedule": _has(user, "write", "execute"),
                 "draft": draft and meeting_text.available(_get_config())},
     }
+
+
+def _moved_since(conn, report: dict) -> bool:
+    """:func:`meeting.moved_since`, worked out once for as long as nothing it is read from changes."""
+    from havn.engine.dashboards import remembered
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.governed_query import QueryIdentity
+    from havn.engine.wizard import meeting
+
+    try:
+        key = remembered.key_for(conn, _get_project_dir(), QueryIdentity.from_user({"username": report["prepared_by"], "role": "viewer"}, source="simple view"),
+                                 "report moved", report["id"], report["prepared_at"], workspace_today(_get_config())) if remembered.enabled() else None
+        return remembered.remembered(key, lambda: meeting.moved_since(conn, _get_project_dir(), report, _metrics()))
+    except Exception:  # noqa: BLE001 - the report itself is what the page is for
+        logger.warning("A report could not be compared with the numbers of now", exc_info=True)
+        return False
 
 
 def _answer(slug: str) -> dict | None:
@@ -484,7 +502,11 @@ def _without_none(value: Any) -> Any:
 def get_report(report_id: str, request: Request, conn: DbConnReadOnly, version: int | None = None) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    return _shown(conn, _report_or_404(conn, report_id), user, _locale(request), version)
+    from havn.engine.wizard import opened
+
+    page = _shown(conn, _report_or_404(conn, report_id), user, _locale(request), version)
+    opened.note(_get_project_dir(), user, "report", report_id)
+    return page
 
 
 @router.get("/api/simple/reports/{report_id}/excel")
@@ -507,8 +529,9 @@ def _excel(shown: dict) -> Response:
 def change_report(report_id: str, body: ReportChange, request: Request, conn: DbConn) -> dict:
     """Change a draft. ``comments`` holds the ones that changed; the others stay."""
     user = _editor(request)
+    from havn.engine import clash
     from havn.engine import meeting_store as store
-    from havn.engine.wizard import meeting_text
+    from havn.engine.wizard import meeting, meeting_text
 
     report = _report_or_404(conn, report_id)
     changes: dict[str, Any] = {}
@@ -534,8 +557,18 @@ def change_report(report_id: str, body: ReportChange, request: Request, conn: Db
     choices = body.choices.changed() if body.choices else {}
     if unknown := sorted(set(choices.get("sections") or {}) - set(changes.get("answers") or report["answers"])):
         raise HTTPException(400, f"Not in this report: {', '.join(unknown)}")
-    if not store.update_draft(conn, report_id, comments=comments or None, choices=choices or None, **changes):
-        raise HTTPException(409, "The report has been prepared, and cannot be changed until it is opened again")
+
+    def stored() -> dict:
+        now = _report_or_404(conn, report_id)
+        return {**{k: now[k] for k in ("title", "company", "summary", "answers")},
+                "period": meeting.report_period(now).to_dict()["id"],
+                **{f"comment:{s}": c for s, c in (now.get("comments") or {}).items()}, **{f"comment:{s}": "" for s in comments if s not in (now.get("comments") or {})}}
+
+    new = {**{k: changes[k] for k in ("title", "company", "summary", "answers") if k in changes}, **({"period": body.period} if body.period else {}),
+           **{f"comment:{s}": c for s, c in comments.items()}}
+    with clash.saving(f"report/{report_id}", str(user.get("display_name") or user.get("username") or "local"), body.was, stored, new):
+        if not store.update_draft(conn, report_id, comments=comments or None, choices=choices or None, **changes):
+            raise HTTPException(409, "The report has been prepared, and cannot be changed until it is opened again")
     saved = {**comments, **({meeting_text.SUMMARY: changes["summary"]} if "summary" in changes else {})}
     if saved and report["drafts"]:
         store.change_drafts(conn, report_id, lambda d: meeting_text.taken_over(d, saved, body.figures))
@@ -777,4 +810,4 @@ def _open_shared(key: str, request: Request, response: Response, conn) -> dict:
             raise HTTPException(e.status_code, "Link not found" if e.status_code == 404 else "The page could not be shown",
                                 headers=headers)
     page, hidden = simple_links._report_copy(conn, report, link["names"])
-    return {"kind": "report", **page, "logo": logo.load(_get_project_dir()), "look": looks.company(_get_project_dir()), "starred": bool(hidden), "expires_at": link["expires_at"]}
+    return {"kind": "report", **page, "logo": logo.load(_get_project_dir()), "look": looks.company(_get_project_dir()), "starred": bool(hidden), "expires_at": link["expires_at"], "newer_data": _moved_since(conn, report)}

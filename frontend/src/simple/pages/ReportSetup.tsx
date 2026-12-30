@@ -95,6 +95,13 @@ function StartFrom({ boards, board }: { boards: { id: string; title: string }[];
   );
 }
 
+/** What was changed in the form, and what stood there: the rest is as somebody else may have left it meanwhile. */
+function onlyChanged<T extends ReturnType<typeof chosen>>(now: T, was: ReturnType<typeof chosen>) {
+  const same = Object.keys(was).filter((k) => JSON.stringify(now[k as keyof T]) === JSON.stringify(was[k as keyof typeof was]));
+  const left = <X extends object>(x: X) => Object.fromEntries(Object.entries(x).filter(([k]) => !same.includes(k)));
+  return { ...left(now), was: left(was) };
+}
+
 function Form({ id, first, board }: { id: string | null; first: ReportChoices; board: string | null }) {
   const { locale, t, why } = useCopy();
   const [value, setValue] = useState(first);
@@ -118,7 +125,7 @@ function Form({ id, first, board }: { id: string | null; first: ReportChoices; b
     const data = { ...chosen(value), ...(looks ? { choices: looks } : {}) };
     return run(async () => {
       const to = id ?? (await simple.createReport(data, locale)).id;
-      if (id) await simple.changeReport(id, data, locale);
+      if (id) await simple.changeReport(id, onlyChanged(data, chosen(first)), locale);
       navigate(`/simple/reports/${encodeURIComponent(to)}`, { replace: true });
     });
   };

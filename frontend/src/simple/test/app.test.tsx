@@ -421,6 +421,15 @@ describe("an answer", () => {
     expect(calls.map((c) => c.at)).toContain(`DELETE /simple/answers/${SLUG}`);
   });
 
+  it("says that everything is hidden, and by whom, with nothing else on the page", async () => {
+    await visit(`/simple/a/${SLUG}`, (path, init) =>
+      path.startsWith("GET /simple/answers") ? answer({ hidden: ["Sykedager"], shut: { by: "Geir" }, headline: null }) : home()(path, init));
+    expect(await screen.findByText("Geir har skjult disse tallene.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText(/kontroller stemmer|Last ned|linjer har andre tall/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Vis til noen" })).toBeNull();
+  });
+
   it("shows hidden values to an administrator who asks, on this page only and never in the file", async () => {
     const stars = structuredClone(fixtures.answer.table);
     const at = stars.columns.findIndex((c: any) => c.name === "customer_name");
@@ -760,7 +769,7 @@ describe("sources", () => {
     expect(screen.getByRole("button", { name: "Lagre valgene" })).toBeDisabled();
   });
 
-  const LOOSE = { schema: "landing", name: "budsjett", source: null, columns: 4, undecided: 3 };
+  const LOOSE = { schema: "landing", name: "budsjett", label: "landing.budsjett", source: null, columns: 4, undecided: 3 };
   const withTables = (can_decide: boolean): Handler => (at, init) =>
     at === "GET /simple/tables"
       ? { body: { can_decide, tables: [LOOSE, { schema: "landing", name: "demo_customer", source: "demo_accounting", columns: 9, undecided: 0 }] } }

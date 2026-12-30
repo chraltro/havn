@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Kept } from "../../api";
 import { simple, StatusError } from "../api";
 import { useCopy } from "../context";
 import { moment } from "../format";
@@ -99,6 +100,7 @@ export default function Answer({ slug }: { slug: string }) {
     setTime(to);
     window.history.replaceState(window.history.state, "", window.location.pathname + (to ? `?time=${to}` : ""));
   };
+  const [fill, setFill] = useState<{ text: string } | null>(null);
   const running = !!data?.refresh.running;
   const runFailed = !!data?.refresh.failed;
 
@@ -195,8 +197,9 @@ export default function Answer({ slug }: { slug: string }) {
     setNote(null);
     named(title);
     try {
-      await simple.rename(slug, title, locale);
-    } catch {
+      await simple.rename(slug, title, before, locale);
+    } catch (e) {
+      if (e instanceof Kept) return void reload();
       named(before);
       setNote(t("answer.rename_failed"));
     }
@@ -205,10 +208,14 @@ export default function Answer({ slug }: { slug: string }) {
   const reword = async (words: string) => {
     setNote(null);
     try {
-      await simple.rewrite(slug, words, locale);
+      await simple.rewrite(slug, words, data.explanation?.text ?? "", locale);
       await reload();
       setWording(false);
     } catch (e) {
+      if (e instanceof Kept) {
+        await reload();
+        return setWording(false);
+      }
       setNote(why(e));
     }
   };
@@ -226,22 +233,25 @@ export default function Answer({ slug }: { slug: string }) {
     setBusy("form");
     setNote(null);
     try {
-      await simple.reform(slug, form, locale);
+      await simple.reform(slug, form, data.form, locale);
       setFormed(slug);
       await reload();
     } catch (e) {
-      setNote(why(e));
+      if (e instanceof Kept) await reload();
+      else setNote(why(e));
     } finally {
       setBusy(null);
     }
   };
 
   const { answer, can } = data;
+  const together = can.ask && data.alike;
   const followUp = (
     <FollowUp
       slug={slug}
       disabled={busy === "delete"}
       onText={setTyping}
+      fill={fill}
       autoFocus={asksAtTop}
       time={time}
       onReply={(got) => {
@@ -256,6 +266,18 @@ export default function Answer({ slug }: { slug: string }) {
   const worn = from?.worn;
   const dressed = (h: AnswerData["headline"]) => (h && worn?.colours ? { ...h, look: { ...h.look, ...worn.colours } } : h);
   const off = busy !== null || running;
+  const stars = !!data.hidden?.length && (
+    <p className="sv-small">
+      {revealed ? t("answer.revealed") : t("answer.stars", { columns: data.hidden.join(", ") })}{" "}
+      {can.reveal && (
+        <button type="button" className="sv-textlink" onClick={revealed ? () => setRevealed(null) : reveal}>
+          {t(revealed ? "answer.unreveal" : "answer.reveal")}
+        </button>
+      )}
+    </p>
+  );
+  /** Nothing here can be seen, so the page says so and offers only what can still be done with it. */
+  const shut = !!data.shut && !revealed;
   return (
     <div className="sv-page sv-one-answer">
       <div className="sv-from sv-printonly">
@@ -265,12 +287,12 @@ export default function Answer({ slug }: { slug: string }) {
       <AnswerTitle
         title={answer.title}
         shown={worn?.title}
-        time={data.time}
+        time={shut ? undefined : data.time}
         onTime={pickTime}
         rename={can.rename ? rename : undefined}
         children={
           <>
-            {can.ask && !asksAtTop && (
+            {can.ask && !shut && !asksAtTop && (
               <button type="button" className="sv-textlink sv-small sv-noprint" onClick={() => setAsksAtTop(true)}>
                 {t("follow.ask")}
               </button>
@@ -278,10 +300,16 @@ export default function Answer({ slug }: { slug: string }) {
           </>
         }
         button={deleteLink}
-        items={[can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.mail && { label: t("morning.ask"), onPick: () => setMailing(true) }, can.share && can.rename && { label: t("dash.add_here"), off, onPick: () => (setNote(null), setPlacing(true)) }, { label: t(data.front ? "dash.off_front" : "dash.front"), off, onPick: () => void toFront(!data.front) }, { label: t("report.print"), onPick: () => window.print() }, can.refresh && { label: t("answer.refresh"), off, onPick: refresh }, { label: t("answer.check"), off, onPick: () => void check().then((at) => setCheckedAt(at ?? null)) }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
+        items={[...(shut ? [] : [can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.mail && { label: t("morning.ask"), onPick: () => setMailing(true) }, can.share && can.rename && { label: t("dash.add_here"), off, onPick: () => (setNote(null), setPlacing(true)) }]), { label: t(data.front ? "dash.off_front" : "dash.front"), off, onPick: () => void toFront(!data.front) }, !shut && { label: t("report.print"), onPick: () => window.print() }, can.refresh && { label: t("answer.refresh"), off, onPick: refresh }, !shut && { label: t("answer.check"), off, onPick: () => void check().then((at) => setCheckedAt(at ?? null)) }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
       />
-      {asksAtTop && can.ask && followUp}
+      {asksAtTop && can.ask && !shut && followUp}
       {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} ask={can.ask ? () => again("new_question", { ask: { text: reply.asked } }) : undefined} disabled={starting} />}
+      {shut ? (
+        <>
+          <p className="sv-lead">{data.shut!.by ? t("answer.shut", { who: data.shut!.by }) : t("answer.shut_by_none")}</p>
+          {stars}
+        </>
+      ) : (
       <article className="sv-panel">
         <ResultView
           title={answer.title}
@@ -292,18 +320,20 @@ export default function Answer({ slug }: { slug: string }) {
           onCard={saidOnCard(from, slug, data.headline)}
           table={(revealed ?? data).table}
           fileTable={data.table}
-          stars={
-            data.hidden?.length ? (
+          stars={<>
+            {data.freshness.waits && !running && <p className="sv-small">{t("answer.waits")}{can.refresh && !off && <> <button type="button" className="sv-textlink" onClick={() => void refresh()}>{t("answer.refresh")}</button></>}</p>}
+            {data.alike && (
               <p className="sv-small">
-                {revealed ? t("answer.revealed") : t("answer.stars", { columns: data.hidden.join(", ") })}{" "}
-                {can.reveal && (
-                  <button type="button" className="sv-textlink" onClick={revealed ? () => setRevealed(null) : reveal}>
-                    {t(revealed ? "answer.unreveal" : "answer.reveal")}
+                {data.alike.text}{" "}
+                {together && (
+                  <button type="button" className="sv-textlink" onClick={() => setFill({ text: together.ask })}>
+                    {t("answer.together")}
                   </button>
                 )}
               </p>
-            ) : undefined
-          }
+            )}
+            {stars}
+          </>}
           chart={data.chart}
           checks={data.checks}
           against={data.against}
@@ -341,10 +371,11 @@ export default function Answer({ slug }: { slug: string }) {
           loadDrill={loadDrill}
         />
       </article>
+      )}
       <div className="sv-noprint sv-moved">
         <Moved answers={[slug]} updates={updates} />
       </div>
-      {can.ask && !asksAtTop && followUp}
+      {can.ask && !shut && !asksAtTop && followUp}
       {asking ? (
         <ActionBar note={note ?? undefined} left={
             <Deleting
@@ -374,8 +405,8 @@ export default function Answer({ slug }: { slug: string }) {
           note={note ?? refused ?? (text.failed ? t("explain.failed") : undefined)}
           left={<span role="status">{running && t("answer.refreshing")}</span>}
         >
-          {(placing || !can.share) && <AddToDashboard slug={slug} disabled={off} quiet={typing || can.share} say={setNote} chosen={placing ? () => setPlacing(false) : undefined} />}
-          {can.share && <ShowSomebody kind="answer" about={slug} title={answer.title} time={time} disabled={off} quiet={typing} say={setNote} />}
+          {!shut && (placing || !can.share) && <AddToDashboard slug={slug} disabled={off} quiet={typing || can.share} say={setNote} chosen={placing ? () => setPlacing(false) : undefined} />}
+          {!shut && can.share && <ShowSomebody kind="answer" about={slug} title={answer.title} time={time} disabled={off} quiet={typing} say={setNote} />}
         </ActionBar>
       )}
     </div>

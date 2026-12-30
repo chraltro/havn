@@ -268,8 +268,7 @@ class TestReady:
             (project / "notes.sql").write_text("SELECT 1\n")
             body = step_to(c, start_question(c), "continue", {"selected": ["revenue_per_customer_month"]}, expect="plan_review")
             body = step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="question_done")
-            head = git("rev-parse", "--short=7", "HEAD").strip()
-            assert body["step"]["props"]["files"]["text"].endswith(f"in Git as {head}")
+            assert body["step"]["props"]["files"]["text"].endswith("files, saved in Git")
             assert git("show", "--format=%s", "--name-only").split("\n")[0] == "Answer: Revenue per customer per month"
             assert set(git("show", "--format=", "--name-only").split()) == set(body["step"]["props"]["files"]["paths"])
             assert git("status", "--porcelain").split() == ["??", "notes.sql"]

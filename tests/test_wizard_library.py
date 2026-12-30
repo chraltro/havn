@@ -243,7 +243,7 @@ class TestPack:
         entry = next(f for f in library.source("demo_accounting").pack_files if f["path"].endswith("acc_invoice.sql"))
         # The file 0.5.0 wrote: the same, without the paid date and the trimmed invoice number.
         text = entry["content"].replace("            CAST", "    CAST")
-        old = "".join(ln for ln in text.splitlines(keepends=True) if "paid_date" not in ln)
+        old = "".join(ln for ln in text.splitlines(keepends=True) if "paid_date" not in ln and "last_payment_date" not in ln)
         old = old.replace("AS amount_outstanding,\n", "AS amount_outstanding\n")
         old = old.replace("NULLIF(trim(CAST(invoice_number AS VARCHAR)), '')", "CAST(invoice_number AS VARCHAR)")
         assert library.may_replace(entry, old) and library.may_replace(entry, old.replace("\n", "\r\n"))
@@ -256,7 +256,7 @@ class TestPlaybooks:
         assert list(library.playbooks()) == [
             "revenue_per_month", "gross_margin_per_month", "bank_balance_per_month", "overdue_per_customer", "cost_growth",
             "revenue_per_customer_month", "margin_per_product_group_month", "outstanding_per_customer",
-            "days_late_per_customer"]
+            "days_late_per_customer", "how_customers_pay"]
         for pb in library.playbooks().values():
             assert pb.plan["title"]["nb"] and pb.plan["title"]["en"]
             assert pb.examples["nb"] and pb.examples["en"]

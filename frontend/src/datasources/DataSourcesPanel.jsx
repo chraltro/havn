@@ -2,6 +2,8 @@ import { many } from "../plural";
 import React, { useState, useEffect } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
+import { useMe } from "../AuthContext";
+import { useSimpleViewEnabled } from "../shell/SimpleViewLink";
 import { useHintTriggerFn } from "../HintSystem";
 import { clickable } from "../a11y";
 import LoadError, { loadErrorMessage } from "../LoadError";
@@ -37,6 +39,10 @@ export const heldLine = (h) =>
  * can optionally make it recurring at the end.
  */
 export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged, tables = [] }) {
+  const me = useMe();
+  // As the server reads it (engine/no_python.py).
+  const noPython = !!me && me.role !== "admin" && ["true", "1"].includes(String(me.attributes?.no_python ?? "").trim().toLowerCase());
+  const simpleView = useSimpleViewEnabled(noPython);
   const [view, setView] = useState("home"); // "home", "file", "database", "connector-catalog", "connector-setup", "manage"
   const [configured, setConfigured] = useState([]);
   const [available, setAvailable] = useState([]);
@@ -445,7 +451,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
         <div style={st.homeDesc}>
           Bring data into your warehouse from files, databases, or recurring connectors.
         </div>
-        <MethodGrid setView={setView} />
+        <MethodGrid setView={setView} noPython={noPython} simpleView={simpleView} />
         {loadErrors.configured !== undefined && (
           <LoadError what="connectors" error={loadErrors.configured} onRetry={loadData} style={{ marginTop: 16 }} />
         )}

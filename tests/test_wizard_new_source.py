@@ -279,8 +279,7 @@ class TestSampleCompany:
         titles = lambda name, table, *beside: {t["en"] for t in library.questions_without(  # noqa: E731
             library.source(name), table, [library.source(b) for b in beside])}
         assert {"Revenue per month", "Days paid late per customer"} <= titles("demo_accounting", "demo_invoice")
-        # Tripletex has no day of payment, so that question is not lost with the table.
-        assert "Revenue per month" in titles("tripletex", "tripletex_invoice") and "Days paid late per customer" not in titles("tripletex", "tripletex_invoice")
+        assert {"Revenue per month", "Days paid late per customer", "How customers pay"} <= titles("tripletex", "tripletex_invoice")
         # The webshop's one question reads the books too.
         assert not titles("demo_webshop", "demo_shop_order") and len(titles("demo_webshop", "demo_shop_order", "demo_accounting")) == 1
 

@@ -13,7 +13,7 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from havn.textio import read_project_text
 
@@ -133,6 +133,22 @@ class DiscoveredResource:
     description: str = ""
     #: How many rows it has, when the system tells without being asked for them all.
     rows: int | None = None
+    #: Whether it is taken when nobody says which tables they want.
+    suggested: bool = True
+
+
+def in_schemas(found: Iterable[tuple[str, str]], schema: str) -> list[DiscoveredResource]:
+    """The tables of a database: those of ``schema`` first, and the others as ``sales.orders``.
+
+    ``found`` is ``(schema, table)`` for each. Only those of ``schema`` are taken when nobody chooses.
+    """
+    own, others = [], []
+    for where, table in sorted(found):
+        if where.lower() == schema.lower():
+            own.append(DiscoveredResource(f"{where}.{table}" if "." in table else table, schema=where))
+        elif "." not in where:
+            others.append(DiscoveredResource(f"{where}.{table}", schema=where, suggested=False))
+    return own + others
 
 
 class BaseConnector:
@@ -160,6 +176,8 @@ class BaseConnector:
     default_schedule: str | None = None  # cron expression or None
     #: The script gets table names as the source writes them, and names its own tables from them.
     keeps_table_names: bool = False
+    #: Its scripts write through :mod:`havn.connectors.loading`, which can leave columns out.
+    can_leave_out: bool = False
 
     def test_connection(self, config: dict[str, Any]) -> dict:
         """Test the connection.
@@ -187,6 +205,18 @@ class BaseConnector:
     ) -> str:
         """Return the contents of a Python ingest script."""
         raise NotImplementedError
+
+    def known_tables(self) -> dict[str, dict[str, Any]]:
+        """``{table: {"label", "group"}}`` for the tables that have a name for people, each in ``nb`` and ``en``.
+
+        ``"persons"`` says whether the rows are about persons (an employee, a leave), where the connector knows. A
+        customer with an account manager is not, though a column of it names an employee.
+        """
+        return {}
+
+    def needs(self, table: str) -> set[str]:
+        """The columns of ``table`` the connector cannot load it without, in lower case."""
+        return set()
 
     def carried_over(self, script: str) -> dict[str, Any]:
         """Settings that only ``script`` knows, for when it is made anew."""
@@ -323,6 +353,13 @@ def _discover(connector: BaseConnector, config: dict[str, Any]) -> list[Discover
         raise ValueError(redact(str(e), *secrets)) from None
 
 
+def names_here(connector: BaseConnector, tables: list[str]) -> dict[str, str]:
+    """``{the table's name in the warehouse: the name the connector takes}``, in the same order."""
+    from havn.engine.connector_script import landing_names
+
+    return landing_names(tables) if connector.keeps_table_names else {_sanitize_name(t): _sanitize_name(t) for t in tables}
+
+
 def _checked_names(connector: BaseConnector, tables: list[str]) -> list[str]:
     """The table names for the script. Raises ValueError for one that cannot be used."""
     from havn.engine.connector_script import landing_names
@@ -347,6 +384,29 @@ def _test(connector: BaseConnector, config: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def left_out_of(connector: BaseConnector, config: dict[str, Any], tables: list[str]) -> dict[str, list[str]]:
+    """The columns ``config`` leaves out of ``tables``, under the names the tables have in the warehouse."""
+    given = config.get("leave_out")
+    if not connector.can_leave_out or not isinstance(given, dict):
+        return {}
+    by_name = {str(t).lower(): [str(c) for c in names] for t, names in given.items() if isinstance(names, list) and names}
+    return {t: by_name[t.lower()] for t in names_here(connector, tables) if t.lower() in by_name}
+
+
+def script_of(connector: BaseConnector, config: dict[str, Any], tables: list[str], target_schema: str = "landing") -> str:
+    """The ingest script, with the columns to leave out named at its top."""
+    text = connector.generate_script(config, tables, target_schema)
+    away = left_out_of(connector, config, tables)
+    if not away:
+        return text
+    first = ast.parse(text).body[0]
+    after = first.end_lineno if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) else 0
+    lines = text.split("\n")
+    names = "".join(f"    {t!r}: {columns!r},\n" for t, columns in away.items())
+    add = f"\nfrom havn.connectors.loading import leaving_out\n\n# Columns that are never written to the warehouse.\ndb = leaving_out(db, {{\n{names}}})"
+    return "\n".join([*lines[:after], *add.split("\n"), *lines[after:]])
+
+
 def setup_connector(
     project_dir: Path,
     connector_type: str,
@@ -357,8 +417,11 @@ def setup_connector(
     schedule: str | None = None,
     *,
     replace: bool = False,
+    leave_out: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Full connector setup: test, discover, generate script, update project.yml.
+
+    ``leave_out`` has the columns that are never written to the warehouse, by table.
 
     A connection that has the name already is left alone, unless ``replace``
     is given; the answer then has ``exists``.
@@ -419,7 +482,8 @@ def setup_connector(
     # 2. Discover resources if no tables specified
     if not tables:
         try:
-            tables = [r.name for r in _discover(connector, config)]
+            found = _discover(connector, config)
+            tables = [r.name for r in found if r.suggested] or [r.name for r in found]
         except ValueError as e:
             return {"status": "error", "error": str(e)}
 
@@ -458,9 +522,12 @@ def setup_connector(
         else:
             yml_params[pspec.name] = val
 
+    if leave_out := left_out_of(connector, {"leave_out": leave_out}, tables):
+        yml_params["leave_out"] = leave_out
+
     # 5. Generate ingest script (secrets are now ${ENV_VAR} references)
     try:
-        script_content = connector.generate_script(script_config, tables, target_schema)
+        script_content = script_of(connector, {**script_config, "leave_out": leave_out}, tables, target_schema)
     except ValueError as e:
         return {"status": "error", "error": str(e)}
     taken = _taken_by_another(project_dir, raw.get("connections") or {}, connection_name, script_content)
@@ -489,7 +556,7 @@ def setup_connector(
             connection_params=yml_params,
             script_filename=script_filename,
             schedule=schedule,
-            loads=[f"{target_schema}.{t}" for t in tables],
+            loads=[f"{target_schema}.{t}" for t in names_here(connector, tables)],
         )
     except YamlLoadError as e:
         return {"status": "error", "error": f"Could not add the connection to project.yml: {e}"}
@@ -530,7 +597,7 @@ def discover_connector(
     connector = get_connector(connector_type)
     resources = _discover(connector, _placed(connector, _filled(connector, config), project_dir))
     return [
-        {"name": r.name, "schema": r.schema, "description": r.description}
+        {"name": r.name, "schema": r.schema, "description": r.description, "suggested": r.suggested}
         for r in resources
     ]
 
@@ -675,7 +742,8 @@ def _written_from(
         tables = [str(changes["table_name"])]
     if not tables:
         try:
-            tables = [r.name for r in _discover(connector, resolved)]
+            found = _discover(connector, resolved)
+            tables = [r.name for r in found if r.suggested] or [r.name for r in found]
         except ValueError as e:
             return {"status": "error", "error": f"The script was left as it was. The source could not be read: {e}"}
     if not tables:
@@ -683,7 +751,7 @@ def _written_from(
     try:
         validate_identifier(target_schema, "target schema")
         tables = _checked_names(connector, tables)
-        text = connector.generate_script(config, tables, target_schema)
+        text = script_of(connector, config, tables, target_schema)
     except ValueError as e:
         return {"status": "error", "error": str(e)}
     return {"path": path, "text": text, "tables": tables, "connector": connector, "resolved": resolved}
@@ -735,6 +803,42 @@ def regenerate_connector(
         "tables": made["tables"],
         "change": change,
     }
+
+
+def _shape(text: str) -> tuple[list[str], set[str]]:
+    """What a script does, without the values: its statements by name, and the settings it gives."""
+    import ast
+
+    tree = ast.parse(text)
+    said = [n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    names = [ast.unparse(n) if isinstance(n, (ast.Import, ast.ImportFrom)) else
+             ast.unparse(n.targets[0]) if isinstance(n, ast.Assign) else
+             ast.unparse(n.value.func) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) else type(n).__name__ for n in said]
+    return sorted(names), {str(k.arg) for n in ast.walk(tree) if isinstance(n, ast.Call) for k in n.keywords}
+
+
+def is_as_made(project_dir: Path, connection_name: str) -> bool:
+    """Whether the ingest script of a connection is as its connector writes it, so that it can be written again.
+
+    A line, a function or a setting somebody has added makes it theirs. An older havn may have written it.
+    """
+    from havn.config import read_raw_project
+
+    entry = (read_raw_project(project_dir / "project.yml").get("connections") or {}).get(connection_name)
+    path = project_dir / "ingest" / f"connector_{_sanitize_name(connection_name)}.py"
+    if not isinstance(entry, dict) or not path.is_file():
+        return False
+    tables, schema = _loaded_by(path)
+    if not tables or schema != "landing":
+        return False
+    made = _written_from(project_dir, connection_name, entry, {})
+    if "error" in made:
+        return False
+    try:
+        (now, given), (then, gives) = _shape(read_project_text(path)), _shape(made["text"])
+    except SyntaxError:
+        return False
+    return now == then and given <= gives
 
 
 def edit_connector(

@@ -145,8 +145,10 @@ def create_session(body: CreateRequest, request: Request):
         from havn.engine.wizard.flows.new_source import connections
 
         other = flow.kind in ("new_dashboard", "new_question")
-        # A source made outside the simple view can be loaded from it, and no more: it is changed where it was made.
-        known = project_sources(rt.project_dir) if flow.kind == "load_source" else connections(rt.project_dir)
+        # A source made outside the simple view can be loaded from it, and its tables chosen when its connector
+        # wrote the script. The rest is changed where it was made.
+        known = connections(rt.project_dir) if flow.kind not in ("load_source", "source_tables") else {
+            n: e for n, e in project_sources(rt.project_dir).items() if flow.kind == "load_source" or not e.get("outside") or e.get("takes")}
         if flow.kind == "load_source" and body.source is None and _without_yesterday(rt):
             return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=""))
         if flow.begin is None or other or body.source not in known:

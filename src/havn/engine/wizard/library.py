@@ -64,8 +64,8 @@ PROVIDES = {"accounting.v1": ACCOUNTING_V1, "webshop.v1": WEBSHOP_V1}
 #: and leaves out when it does not. A column that is always empty would make a
 #: ready question look answerable; one that is missing keeps it from being offered.
 OPTIONAL: dict[str, list[tuple[str, str]]] = {
-    # The day an invoice was settled in full.
-    "bronze.acc_invoice": [("paid_date", "DATE")],
+    # The day an invoice was settled in full, and the day the last money for it came in.
+    "bronze.acc_invoice": [("paid_date", "DATE"), ("last_payment_date", "DATE")],
     # Marks the balances from before the first posting. Without it, a sum of
     # postings is a change and not a balance.
     "bronze.acc_ledger_posting": [("is_opening_balance", "BOOLEAN")],
@@ -102,7 +102,7 @@ class SourceDef:
     tables: dict[str, dict] = field(default_factory=dict)
     #: Whether a project may have several, each with a name the user gives it.
     many: bool = False
-    #: It loads one table, which gets the connection's name.
+    #: Its table gets the connection's name. When it has several, that stands in front of the name of each.
     one_table: bool = False
     #: The Python package the server needs for it: ``{"module", "package"}``.
     requires: dict | None = None

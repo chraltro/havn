@@ -1113,21 +1113,33 @@ def shown(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, p
     """``{"text", "written_at", "by"}`` for this reader, or None: the page then uses its own sentence.
 
     ``candidates`` are values the reader has on the same page. A name is put
-    back only when it is one of them.
+    back only when it is one of them. ``other_numbers`` is on a person's text
+    that was written before the numbers changed.
     """
     from havn.engine.account_names import in_text
     from havn.engine.ai.gate import find_values, put_back
-    from havn.engine.wizard import answers
+    from havn.engine.wizard import answers, small_groups
 
     if not kept or kept.get("locale") != locale:
         return None
     if answers.is_limited(conn, project_dir, answers.relations_behind(answer), user):
         return None
+    before = False
     if not fresh(conn, answer, metrics, kept, user, project_dir=project_dir):
-        return None
+        # What a language model said of other numbers is wrong now. What a person wrote is theirs, and stays with a word about it.
+        if not kept.get("own") or not _of_the_same_time(answer, metrics, kept, user, conn) or small_groups.keeps_back(conn, project_dir, answer, user, metrics):
+            return None
+        before = True
     values = find_values(kept.get("names") or {}, str(kept.get("salt") or ""), candidates)
     if values is None:
         return None
     said = in_text(put_back(" ".join(kept["sentences"]), values), locale)
     return {"text": figures.keep_together(said if kept.get("own") else without_yes(said)), "written_at": kept.get("written_at"),
-            "by": kept.get("by"), "own": bool(kept.get("own"))}
+            "by": kept.get("by"), "own": bool(kept.get("own")), **({"other_numbers": True} if before else {})}
+
+
+def _of_the_same_time(answer: dict, metrics: dict, kept: dict, user: dict, conn) -> bool:
+    """Whether the page shows the stretch of time a text was written about, and not another the reader has picked."""
+    from havn.engine.wizard import within
+
+    return "dates" not in kept or kept["dates"] == _dates(within.put_on(conn, answer, metrics, user, str(kept.get("locale")), today=date.today()))

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
-import { api } from "./api";
+import { api, Kept } from "./api";
 import { hasQuery, widgetName } from "./widgetSource";
 import { useAuth } from "./AuthContext";
 import FocusTrap from "./FocusTrap";
@@ -379,11 +379,18 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
     setError(null);
     try {
       const body = draftToBody(d, full?.starts);
-      if (report) await api.updateReport(report.id, body);
+      if (report) {
+        // Only what was changed here, and what stood there, so that nobody else's change is written over unseen.
+        const was = draftToBody(initial, full?.starts);
+        const mine = Object.keys(body).filter((k) => JSON.stringify(body[k]) !== JSON.stringify(was[k]));
+        const pick = (x) => Object.fromEntries(mine.map((k) => [k, x[k]]));
+        await api.updateReport(report.id, { ...pick(body), was: pick(was) });
+      }
       else await api.createReport(body);
       await onSaved();
     } catch (e) {
-      setError(e.message);
+      if (e instanceof Kept) await onSaved();
+      else setError(e.message);
     } finally {
       setSaving(false);
     }

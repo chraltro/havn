@@ -38,7 +38,7 @@ _LINK_TEXTS = ("rows", "finds")
 #: What the answer's chart may be. The shared chart engine draws them all; ``table`` is no chart.
 CHARTS = ("bar", "line", "grouped", "stacked", "stacked100", "pie", "combo", "table")
 #: ``ratio`` is scale * sum(measure_column) / sum(denominator_column) over the drill's rows.
-AGGREGATES = ("sum", "avg", "count", "min", "max", "ratio", "none")
+AGGREGATES = ("sum", "avg", "median", "count", "min", "max", "ratio", "none")
 _PATH_RE = re.compile(r"(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)")
 _PARAM_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _COUNT_DISTINCT_RE = re.compile(r"count\s*\(\s*distinct", re.IGNORECASE)

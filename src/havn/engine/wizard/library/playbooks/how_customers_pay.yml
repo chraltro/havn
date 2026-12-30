@@ -1,0 +1,146 @@
+id: how_customers_pay
+version: 1
+order: 95
+provider: accounting.v1
+requires:
+  - table: bronze.acc_invoice
+    columns: [invoice_id, invoice_number, customer_id, invoice_date, due_date, paid_date, last_payment_date, is_credit_note, amount_inc_vat, amount_outstanding]
+  - table: bronze.acc_customer
+    columns: [customer_id, customer_name]
+examples:
+  nb:
+    - Betaler kunden regningene sine?
+    - Hvem er dårlige betalere?
+    - Hva er forfalt, hvor sent pleier de å betale, og når betalte de sist?
+  en:
+    - Does this customer pay its bills?
+    - Who are the bad payers?
+    - What is overdue, how late do they usually pay, and when did they last pay?
+plan:
+  title: {nb: Slik betaler kundene, en: How customers pay}
+  summary:
+    nb: Hva hver kunde skylder over forfall, hvor mange dager etter forfall kunden vanligvis betaler, og hvor lenge det er siden den siste betalingen.
+    en: What each customer owes past its due date, how many days after the due date the customer usually pays, and how long it is since the last payment.
+  steps:
+    nb:
+      - Henter hver faktura med forfall, det som gjenstår å betale, og dagen den ble betalt.
+      - Legger sammen det som gjenstår på fakturaer som forfalt før den siste fakturadatoen i dataene.
+      - Teller dager fra forfall til betaling på de betalte fakturaene, og tar den midterste for hver kunde.
+      - Finner den siste dagen det kom inn penger fra kunden, og teller dagene siden da.
+      - Sammenligner tallene med fakturaene i kilden.
+    en:
+      - Reads each invoice with its due date, what is left to pay and the day it was paid.
+      - Adds up what is left on the invoices that fell due before the latest invoice date in the data.
+      - Counts the days from the due date to the payment on the paid invoices, and takes the middle one for each customer.
+      - Finds the last day money came in from the customer, and counts the days since.
+      - Compares the numbers with the invoices in the source.
+  assumptions:
+    nb:
+      - Forfalt måles fram til den siste fakturadatoen i dataene.
+      - Vanligvis betyr den midterste av de betalte fakturaene, så én svært sen betaling ikke flytter tallet. Minus er før forfall.
+      - En faktura som bare er kreditert, teller ikke som betalt.
+    en:
+      - Overdue is measured up to the latest invoice date in the data.
+      - Usually means the middle one of the paid invoices, so that one very late payment does not move the number. Minus is before the due date.
+      - An invoice that was only credited does not count as paid.
+  files:
+    - path: transform/gold/customer_invoice_payments.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description One row per invoice, with what is overdue on it and when it was paid
+        @col overdue: What is left to pay, when the invoice fell due before measured_on
+        @col days_late: Days from the due date to the payment; empty until it is paid in full, negative when paid early
+        @col last_payment_date: The day the last payment for the invoice came in, in part or in full
+        @col days_since_payment: Days from last_payment_date to measured_on
+        @col measured_on: The latest invoice date in the data
+        @grain invoice_id
+        @assert row_count > 0
+        @assert unique(invoice_id)
+
+        WITH latest AS (
+            SELECT MAX(invoice_date) AS measured_on
+            FROM bronze.acc_invoice
+        )
+        SELECT
+            i.invoice_id,
+            i.invoice_number,
+            i.customer_id,
+            c.customer_name,
+            i.invoice_date,
+            i.due_date,
+            i.paid_date,
+            i.last_payment_date,
+            i.amount_inc_vat,
+            i.amount_outstanding,
+            CASE WHEN i.due_date < latest.measured_on THEN i.amount_outstanding ELSE 0 END AS overdue,
+            CASE WHEN NOT i.is_credit_note THEN date_diff('day', i.due_date, i.paid_date) END AS days_late,
+            date_diff('day', i.last_payment_date, latest.measured_on) AS days_since_payment,
+            latest.measured_on
+        FROM bronze.acc_invoice AS i
+        CROSS JOIN latest
+        LEFT JOIN bronze.acc_customer AS c ON c.customer_id = i.customer_id
+    - path: metrics/how_customers_pay.yml
+      content: |
+        metrics:
+          - name: overdue_now
+            description: Unpaid amount past its due date, including VAT
+            model: gold.customer_invoice_payments
+            measure: SUM(overdue)
+            dimensions: [customer_name]
+          - name: usual_days_late
+            description: Days from the due date to the payment, the middle one of the paid invoices
+            model: gold.customer_invoice_payments
+            measure: MEDIAN(days_late)
+            dimensions: [customer_name]
+          - name: days_since_payment
+            description: Days since money last came in from the customer
+            model: gold.customer_invoice_payments
+            measure: MIN(days_since_payment)
+            dimensions: [customer_name]
+  answer:
+    slug: how-customers-pay
+    spec: {metrics: [overdue_now, usual_days_late, days_since_payment], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [overdue_now desc], limit: 5000}
+    chart: {type: bar, x: customer_name, y: overdue_now, series: null}
+    opens: names
+    unit: null
+    labels:
+      nb: {customer_name: Kunde, overdue_now: Forfalt, usual_days_late: Betaler vanligvis (dager etter forfall), days_since_payment: Dager siden siste betaling, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, paid_date: Betalt, amount_inc_vat: Beløp med mva, amount_outstanding: Utestående, overdue: Forfalt, days_late: Dager etter forfall}
+      en: {customer_name: Customer, overdue_now: Overdue, usual_days_late: Usually pays (days after the due date), days_since_payment: Days since the last payment, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, paid_date: Paid, amount_inc_vat: Amount incl. VAT, amount_outstanding: Outstanding, overdue: Overdue, days_late: Days after the due date}
+  drill:
+    sql: >-
+      SELECT invoice_number, invoice_date, due_date, paid_date, days_late, days_since_payment, amount_inc_vat, overdue
+      FROM gold.customer_invoice_payments
+      WHERE customer_name IS NOT DISTINCT FROM $customer_name
+      ORDER BY overdue <> 0 DESC, due_date DESC, invoice_number
+    params: [customer_name]
+    measure_column: overdue
+    aggregate: sum
+    also:
+      - {metric: usual_days_late, measure_column: days_late, aggregate: median}
+      - {metric: days_since_payment, measure_column: days_since_payment, aggregate: min}
+  controls:
+    - id: invoices_overdue_now
+      label:
+        nb: Forfalte beløp på alle fakturaer
+        en: Overdue amounts over all invoices
+      sql: >-
+        SELECT SUM(amount_outstanding) AS value FROM bronze.acc_invoice
+        WHERE due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
+      strict: true
+    - id: invoices_usual_days_late
+      label:
+        nb: Den midterste av alle betalte fakturaer
+        en: The middle one of all paid invoices
+      sql: >-
+        SELECT MEDIAN(date_diff('day', due_date, paid_date)) AS value FROM bronze.acc_invoice
+        WHERE paid_date IS NOT NULL AND due_date IS NOT NULL AND NOT is_credit_note
+      metric: usual_days_late
+      strict: true
+    - id: invoices_days_since_payment
+      label:
+        nb: Dager siden siste betaling på alle fakturaer
+        en: Days since the last payment over all invoices
+      sql: >-
+        SELECT date_diff('day', MAX(last_payment_date), MAX(invoice_date)) AS value FROM bronze.acc_invoice
+      metric: days_since_payment
+      strict: true

@@ -1,8 +1,22 @@
 import React from "react";
 import { clickable } from "../a11y";
+import { rememberView } from "../simple/entry";
 import { st } from "./styles";
 
-export function MethodGrid({ setView }) {
+/** For an account without Python: a file goes through the simple view, and what connects a system is not for them. */
+function FileOnly({ simpleView }) {
+  return (
+    <p style={{ ...st.methodDesc, maxWidth: 560, marginBottom: 16 }}>
+      {simpleView && <>
+        <a href="/simple/sources" style={{ color: "var(--havn-accent)" }} onClick={() => rememberView("simple")}>Upload a file in the simple view</a>{" "}
+      </>}
+      This account cannot run Python, so an administrator connects databases and other systems.
+    </p>
+  );
+}
+
+export function MethodGrid({ setView, noPython, simpleView }) {
+  if (noPython) return <FileOnly simpleView={simpleView} />;
   return (
     <div className="havn-one-col" style={st.methodGrid}>
       <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload file")}

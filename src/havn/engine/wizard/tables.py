@@ -83,9 +83,10 @@ def in_words(project_dir: Path, names: list[str], locale: str, descriptions: dic
     table that is a source's own, made ready, where both are in one list.
     """
     from havn.engine.wizard.copy import t
-    from havn.engine.wizard.flows.new_source import connections, source_label
+    from havn.engine.ingest_sources import project_sources
+    from havn.engine.wizard.flows.new_source import source_label
 
-    known, whose = connections(project_dir), owners(project_dir)
+    known, whose = project_sources(project_dir), owners(project_dir)
     out = []
     for name in names:
         schema, _, table = name.lower().partition(".")

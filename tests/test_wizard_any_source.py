@@ -221,3 +221,44 @@ def test_causes(error, code):
     for locale in ("nb", "en"):
         said = failures.explain("postgres", error, locale, source="Databasen")
         assert (said is None) == (code is None) and "kari" not in str(said)
+
+
+def test_the_sheets_of_a_spreadsheet_are_chosen_like_tables(project, provider, monkeypatch):  # noqa: F811
+    import io
+    from urllib.parse import parse_qs, urlparse
+
+    from tests.test_spreadsheet_reader import xlsx
+
+    have = {"Kjøp 2026": b"vare,sum\nHammer,199\nSag,249\n", "Mål": b"uke,timer\n7,30\n", "Notater": b"\n"}
+    book, asked = xlsx(dict.fromkeys(have, "")), []
+
+    def google(url, timeout=None):
+        if "/export" in url:
+            return io.BytesIO(book)
+        sheet = parse_qs(urlparse(url).query).get("sheet", [""])[0]
+        asked.append(sheet)
+        return io.BytesIO(have.get(sheet, have["Kjøp 2026"]))
+
+    monkeypatch.setattr("urllib.request.urlopen", google)
+    with client_for(project) as c:
+        body = step_to(c, start(c, "new_source"), "continue", {"selected": ["google_sheets"]}, expect="credentials")
+        body = step_to(c, body, "test", {"fields": {"source_name": "Budsjett", "spreadsheet_id":
+                                         "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZ/edit#gid=5"}}, expect="choose_tables")
+        props = body["step"]["props"]
+        assert [o["label"] for o in props["options"]] == list(have) and props["selected"] == [f"budsjett: {n}" for n in have]
+        done = load_tables(c, body, props["selected"])
+        assert done["step"]["state"] == "source_done", done["step"]
+        assert "Notater" in json.dumps(done["step"], ensure_ascii=False), "the empty one is told of"
+        assert relations("landing") == {"budsjett_kjop_2026", "budsjett_mal"}
+        assert query("SELECT * FROM landing.budsjett_mal") == [(7, 30)]
+        entry = json.loads((project / ".havn/wizard/connections.json").read_text(encoding="utf-8"))["budsjett"]
+        assert entry["tables"] == ["budsjett_kjop_2026", "budsjett_mal"]
+        assert [p["label"] for p in entry["parts"]] == ["Kjøp 2026", "Mål"]
+
+        # The script that a schedule runs reads the same sheets, and the choice can be made again.
+        asked.clear()
+        done = settle(c, c.post("/api/wizard/sessions", json={"kind": "load_source", "source": "budsjett", "locale": "nb"}).json())
+        assert asked == ["Kjøp 2026", "Mål"], done["step"]
+        body = settle(c, c.post("/api/wizard/sessions", json={"kind": "source_tables", "source": "budsjett", "locale": "nb"}).json())
+        assert body["step"]["state"] == "choose_tables", body["step"]
+        assert body["step"]["props"]["selected"] == ["budsjett: Kjøp 2026", "budsjett: Mål"]

@@ -158,7 +158,9 @@ def test_a_link_says_who_it_is_for_and_can_keep_its_numbers(c, world, board, kin
     try:
         path.write_text(was.replace("spec:\n", "spec:\n  limit: 2\n", 1) if "limit:" not in was else re.sub(r"limit: \d+", "limit: 2", was, count=1))
         kept, now = c.get(f"/api/simple/shared/{key}").json(), c.get(f"/api/simple/shared/{follows}").json()
-        assert kept == first and kept["kept_from"]
+        # The numbers are the same, and the reader is told that they are others now.
+        assert kept == {**first, "moved": kind == "answer" or kept["moved"]} and kept["kept_from"]
+        assert first["moved"] is False
         assert now["kept_from"] is None
         if kind == "answer":
             assert len(now["table"]["rows"]) == 2 < len(kept["table"]["rows"])
@@ -242,3 +244,23 @@ def test_what_is_hidden_from_the_sender_is_not_in_the_copy_shown_beforehand(c, w
         for t in tables:
             c.put("/api/simple/people/ed/sees", json={"table": t, "rows": "all"}, headers=admin)
     assert shown(ed) == names
+
+
+def test_an_administrator_sees_who_has_opened_what_this_week(c, world):  # noqa: F811
+    from havn.engine.wizard import opened
+
+    admin, slug = h(world, "admin"), SLUG
+    for who in ("vi", "ed", "vi"):
+        assert c.get(f"/api/simple/answers/{slug}", headers=h(world, who)).status_code == 200
+    page = next(p for p in c.get("/api/simple/links", headers=admin).json()["opened"] if p["about"] == slug)
+    assert page["kind"] == "answer" and page["title"] and [p["name"] for p in page["people"]].count("vi") == 1 and {"ed", "vi"} <= {p["name"] for p in page["people"]}
+    # Nobody else is told, one who looks as somebody else is nobody, and it is gone after a week.
+    assert c.get("/api/simple/links", headers=h(world, "ed")).json()["opened"] is None
+    root = world["project"]
+    opened.note(root, {"username": "seen_as", "viewed_by": "ad"}, "answer", slug)
+    assert all(p["username"] != "seen_as" for x in opened.lately(root) for p in x["people"])
+    path = opened._file(root)
+    path.write_text(json.dumps({k: "2026-01-01T00:00:00+00:00" for k in json.loads(path.read_text())}))
+    assert opened.lately(root) == []
+    opened.note(root, {"username": "vi"}, "answer", slug)
+    assert len(json.loads(path.read_text())) == 1  # what is older is not kept

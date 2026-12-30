@@ -524,7 +524,9 @@ def test_a_person_can_write_the_text_and_it_follows_the_same_figures(client, pro
     assert client.get(at).json()["explanation"]["own"], "built again with the same figures"
     query("UPDATE gold.wz_revenue_by_customer SET revenue = revenue + 1000")
     query("UPDATE _havn.model_state SET last_run_at = last_run_at + INTERVAL 1 HOUR WHERE model_path = 'gold.wz_revenue_by_customer'")
-    assert client.get(at).json()["explanation"] is None
+    # What a person wrote is theirs. It stays when the numbers change, with a word about it.
+    after = client.get(at).json()["explanation"]
+    assert after["text"] == page["text"] and after["other_numbers"] is True
     # Nothing written is the page's own sentence.
     client.patch(at, json={"text": "Mine."})
     assert client.get(at).json()["explanation"]["text"] == "Mine."

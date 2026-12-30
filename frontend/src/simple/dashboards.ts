@@ -1,6 +1,6 @@
 import type { Without } from "../table/differences";
 import type { Per } from "../table/subtotals";
-import { request } from "../api";
+import { PAGE, request, type Steps } from "../api";
 import { asChosen, openedWith } from "../filterAddress";
 import type { Choices } from "../filters/words";
 import type { SavedConfig } from "../charts/SavedChart";
@@ -234,6 +234,8 @@ export interface Tile {
   look?: ChartConfig | null;
   table?: Table | null;
   problem: null | "empty" | "few" | "hidden" | "failed" | "deleted";
+  /** With `problem: "hidden"`: who has hidden the numbers from everybody, null when it was not one person. */
+  hidden_by?: string | null;
   trust: Trust | null;
 }
 
@@ -345,7 +347,7 @@ export interface Dashboard {
   /** The sources with invented data it is made of. */
   samples?: string[];
   /** How many changes can be taken back, and made again, and what the next one was. */
-  steps?: { undo: number; redo: number; undo_what?: string; redo_what?: string };
+  steps?: Steps & { undo: number; redo: number; undo_what?: string; redo_what?: string };
   /** The tiles lie in another way here than in the engineer view. */
   own_places?: boolean;
   /** Somebody has decided where each tile stands. Otherwise they stand beside each other as they fit. */
@@ -368,6 +370,8 @@ export interface Dashboard {
   usual_period?: string;
   /** Nobody has chosen a period: an answer without a step of time is then of the time it was asked about. */
   own_periods?: boolean;
+  /** Newer data has been loaded, and is not in all of the numbers yet. */
+  waits?: boolean;
   period: Period;
   tiles: Tile[];
   /** It is on the reader's own front page. */
@@ -412,6 +416,8 @@ export const dashboards = {
     request<Changed & { added: string }>(`${at(id)}/tiles?locale=${locale}`, send("POST", tile)),
   changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Width; w?: number; h?: number; shown?: Record<string, Place>; height?: Height; text?: string; rows?: number; along?: number; rest?: "together" | "out" | ""; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
     request<Changed>(`${tileAt(id, tile)}?locale=${locale}`, send("PATCH", data)),
+  /** What has been done to it, and what somebody else has done since `seen`. */
+  steps: (id: string, seen: number, locale: Locale) => request<Steps>(`${at(id)}/steps?seen=${seen}&page=${PAGE}&locale=${locale}`, { retryable: false }),
   /** `sure` takes back a change that was made in the engineer view or by somebody else. Without it, such a one is asked about. */
   back: (id: string, way: "undo" | "redo", locale: Locale, sure = false) =>
     request<Changed & { said?: string; ask?: string }>(`${at(id)}/${way}?locale=${locale}`, send("POST", { sure })),

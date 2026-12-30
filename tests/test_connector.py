@@ -402,7 +402,7 @@ def test_stripe_connector_discover():
     names = [r.name for r in resources]
     assert "stripe_charges" in names
     assert "stripe_customers" in names
-    assert len(names) == 2
+    assert [r.name for r in resources if r.suggested] == ["stripe_charges", "stripe_customers"]
 
 
 def test_stripe_connector_generate_script():
@@ -414,7 +414,7 @@ def test_stripe_connector_generate_script():
         "landing",
     )
     assert "stripe.com" in script
-    assert "has_more" in script
+    assert "stripe_charges" in script
     assert "STRIPE_API_KEY" in script
 
 

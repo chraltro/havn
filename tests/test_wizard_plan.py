@@ -323,7 +323,7 @@ def _mutations():
 
     def drill_bad_aggregate(p):
         p = copy.deepcopy(p)
-        p["drill"]["aggregate"] = "median"
+        p["drill"]["aggregate"] = "mode"
         return p
 
     def drill_ratio(**drill):

@@ -237,6 +237,37 @@ describe("how long it takes", () => {
   });
 });
 
+describe("a long list of tables", () => {
+  const step = () => {
+    const own = ["Kunder", "Fakturaer"].map((label) => ({ id: `t_${label}`, label }));
+    const more = [...["Avdelinger", "Bilag", "Bilagstyper", "Eiendeler", "Regnskapsår", "Kontoplan"].map((label) => ({ id: `t_${label}`, label, group: "Regnskap" })),
+      { id: "t_Timer", label: "Timelister", group: "Timer" }];
+    return makeStep("choice", { multiple: true, options: [...own, ...more], selected: own.map((o) => o.id) });
+  };
+
+  it("has the usual ones first and the rest folded under what they are about", async () => {
+    const { user } = open(step());
+    expect(screen.getByRole("checkbox", { name: "Kunder" })).toBeChecked();
+    const fold = screen.getByText("Regnskap, 6").closest("details")!;
+    expect(fold).not.toHaveAttribute("open");
+    await user.click(screen.getByText("Regnskap, 6"));
+    await user.click(within(fold).getByRole("button", { name: "Velg alle" }));
+    expect(within(fold).getByText("6 valgt")).toBeInTheDocument();
+    expect(screen.getByText("8 av 9 valgt")).toBeInTheDocument();
+    await user.click(within(fold).getByRole("button", { name: "Velg ingen" }));
+    expect(screen.getByText("2 av 9 valgt")).toBeInTheDocument();
+  });
+
+  it("finds one wherever it is folded, and says when there is none", async () => {
+    const { user } = open(step());
+    await user.type(screen.getByRole("searchbox", { name: "Finn en tabell" }), "timel");
+    expect(screen.getByRole("checkbox", { name: "Timelister" })).toBeVisible();
+    expect(screen.queryByRole("checkbox", { name: "Kunder" })).toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "Finn en tabell" }), "xx");
+    expect(screen.getByRole("status")).toHaveTextContent("Ingen tabeller passer til «timelxx».");
+  });
+});
+
 describe("column_review", () => {
   it("counts the hidden ones and returns a decision for every column", async () => {
     const step = recorded("column_review");
@@ -293,9 +324,52 @@ describe("column_review", () => {
     expect(screen.getByText(/maskert av en ingeniør/)).toBeInTheDocument();
   });
 
+  it("leaves a column out of the load when asked to, and takes it back", async () => {
+    const step = recorded("column_review");
+    const table = step.props.tables.find((t: any) => t.name === "demo_customer");
+    for (const c of table.columns) c.optional = c.name !== "id";
+    const { user, send } = open(step);
+    await user.click(button("Ikke hent den: email"));
+    await user.click(button("Ikke hent den: phone"));
+    expect(screen.getByText("4 av 27 kolonner er skjult")).toBeInTheDocument();
+    await user.click(button("Hent phone i demo_customer"));
+    await user.click(button("Lagre og fortsett"));
+    expect(send.mock.calls[0][1].leave_out).toEqual(expect.objectContaining({ "landing.demo_customer": ["email"] }));
+  });
+
+  it("folds the columns that hold nothing, and leaves them all out in one press", async () => {
+    const step = recorded("column_review");
+    const table = step.props.tables.find((t: any) => t.name === "demo_customer");
+    for (const c of table.columns) Object.assign(c, { optional: c.name !== "id", empty: ["city", "is_inactive"].includes(c.name) });
+    const { user, send } = open(step);
+    const fold = screen.getByText("2 kolonner uten innhold").closest("details")!;
+    expect(fold).not.toHaveAttribute("open");
+    expect(within(fold).getByRole("button", { name: "Skjul city i demo_customer", hidden: true })).toBeInTheDocument();
+    await user.click(screen.getByText("2 kolonner uten innhold"));
+    await user.click(button("Ikke hent disse"));
+    expect(screen.queryByText("2 kolonner uten innhold")).toBeNull();
+    await user.click(button("Lagre og fortsett"));
+    expect(send.mock.calls[0][1].leave_out["landing.demo_customer"]).toEqual(["city", "is_inactive"]);
+  });
+
+  it("has one line for each table when there are many columns", async () => {
+    const step = recorded("column_review");
+    const [first] = step.props.tables;
+    first.columns.push(...Array.from({ length: 60 }, (_, i) => ({ name: `extra_${i}`, type: "VARCHAR", visible: i % 2 === 0 })));
+    const { user, send } = open(step);
+    const folds = screen.getAllByText(first.label, { selector: "summary" }).map((s) => s.closest("details")!);
+    expect(folds).toHaveLength(2);
+    folds.forEach((f) => expect(f).not.toHaveAttribute("open"));
+    expect(folds[0].querySelector("summary")).toHaveTextContent(/kolonner$/);
+    await user.click(folds[0].querySelector("summary")!);
+    await user.click(within(folds[0]).getByRole("button", { name: /^Gjør synlig extra_1 / }));
+    await user.click(button("Lagre og fortsett"));
+    expect(send.mock.calls[0][1].decisions[`${first.schema}.${first.name}`].extra_1).toBe(true);
+  });
+
   it("leads to the visible ones", async () => {
     const { user } = open(recorded("column_review"));
-    await user.click(button("Se de 23 synlige"));
+    await user.click(button("Se 23 synlige kolonner"));
     expect(screen.getByRole("heading", { name: "Synlig" })).toHaveFocus();
   });
 });
@@ -653,6 +727,24 @@ describe("result", () => {
     await user.click(button("Vis tallene"));
     await user.click(button(/^293.334/));
     expect(await screen.findByText(/men regnet ut fra radene under blir det/)).toBeInTheDocument();
+  });
+
+  it("says what else is known of the customer that was pressed, and who has a name like it", async () => {
+    const days = { name: "usual_days_late", type: "DOUBLE", label: "Vanligvis for sent", unit: "dager" };
+    const about = {
+      name: "Bergli Bygg AS",
+      like: [{ name: "BERGLI BYGG", value: 41000 }],
+      column: { name: "v", type: "DECIMAL(18,2)", label: "Skyldig", unit: "kr" },
+      numbers: [{ slug: "how-customers-pay", title: "Hvordan kundene betaler", as_of: "2026-12-30", columns: [days], row: [26] }],
+    };
+    serve(() => ({ body: { ...fixtures.drill, about } }));
+    const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
+    await user.click(screen.getAllByRole("button", { name: /vis radene bak/ })[0]);
+    const panel = (await screen.findByRole("heading", { name: "Mer om Bergli Bygg AS" })).closest("section")!;
+    expect(panel).toHaveTextContent(/BERGLI BYGG ligner, og står for seg selv med 41.000/);
+    expect(within(panel).getByText("Vanligvis for sent").closest("div")).toHaveTextContent("26 dager");
+    expect(within(panel).getByRole("link", { name: /Hvordan kundene betaler, per 30/ })).toHaveAttribute("href", "/simple/answers/how-customers-pay");
   });
 
   it("says once what is the same on every row behind a number", async () => {

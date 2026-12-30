@@ -5,8 +5,7 @@ description:
   en: Payments, customers, invoices and subscriptions from Stripe.
 aliases: [stripe]
 default_tables: [stripe_charges, stripe_customers, stripe_invoices, stripe_subscriptions, stripe_refunds]
-config: {resources: ""}
-# What each table is called on the table step. One that is not listed is not offered.
+# The tables most companies want, and stand first on the table step. The connector names the others.
 tables:
   stripe_charges:
     label: {nb: Betalinger, en: Charges}

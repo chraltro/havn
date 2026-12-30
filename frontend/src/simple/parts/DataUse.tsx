@@ -17,6 +17,7 @@ export default function DataUse() {
       <h3>{t("datause.who")}</h3>
       <p>{data.administrators ? t("datause.admins", { names: data.administrators }) : t("datause.admins_unnamed")}</p>
       <p>{t("datause.others")}</p>
+      <p>{t("datause.opened")}</p>
       <h3>{t("datause.model")}</h3>
       <p>{data.model && data.company ? t("datause.model_named", { model: data.model, company: data.company }) : t("datause.model_other")}</p>
       <p>{t(data.results ? "datause.sent" : "datause.sent_names")}</p>

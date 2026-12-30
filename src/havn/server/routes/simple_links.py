@@ -58,7 +58,7 @@ def _answer(conn, slug: str, user: dict, locale: str, texts: bool, time: str | N
     page = _answer_page(conn, _answer_or_404(slug), user, locale, time)
     said = page["answer"]
     return {"title": said["title"], "caveat": said["caveat"], "explanation": page["explanation"] if texts else None,
-            "time": (page["time"] or {}).get("label"), "headline": page["headline"], **{k: page[k] for k in ("table", "chart", "samples")}, "updated_at": page["freshness"]["last_built_at"]}
+            "time": (page["time"] or {}).get("label"), "headline": page["headline"], **{k: page[k] for k in ("table", "chart", "samples")}, "updated_at": page["freshness"]["last_built_at"], "waits": page["freshness"]["waits"]}
 
 
 def _dashboard(conn, dashboard_id: str, user: dict, locale: str) -> dict:
@@ -72,7 +72,7 @@ def _dashboard(conn, dashboard_id: str, user: dict, locale: str) -> dict:
         raise HTTPException(404, "Dashboard not found")
     run = DashboardRun(conn, found, QueryIdentity.from_user(user, source="share"), _get_config(), period=None, locale=locale)
     page = _shown(conn, run, user)
-    return {k: page[k] for k in ("title", "period", "tiles", "own_colours", "theme", "samples", "signed", "pages", "arranged", "places", "said")}
+    return {k: page[k] for k in ("title", "period", "tiles", "own_colours", "theme", "samples", "signed", "pages", "arranged", "places", "said", "waits")}
 
 
 def _copy(conn, kind: str, about: str, locale: str, names: bool, sender: dict | None = None, time: str | None = None) -> tuple[dict, list[str]]:
@@ -233,14 +233,36 @@ def _all(conn, user: dict, locale: str) -> list[dict]:
              **{k: r[k] for k in ("id", "title", "token_hint", "sent_to", "created_by", "created_at", "expires_at", "last_viewed_at", "view_count")}}
             for r in meeting_store.all_links(conn) if r["status"] == "active" and r["title"] is not None]
     out.sort(key=lambda link: datetime.fromisoformat(link["created_at"]), reverse=True)
-    return [{**link, "can_revoke": _has(user, _NEEDS[link["kind"]])} for link in out]
+    names = _names(conn)
+    return [{**link, "made_by": names.get(link["created_by"], link["created_by"]), "can_revoke": _has(user, _NEEDS[link["kind"]])} for link in out]
 
 
 @router.get("/api/simple/links")
 def list_links(request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "write")
-    return {"links": _all(conn, user, _locale(request))}
+    return {"links": _all(conn, user, _locale(request)), "opened": _opened(conn, _locale(request)) if _has(user, "manage_users") else None}
+
+
+def _opened(conn, locale: str) -> list[dict]:
+    """What people with a login have opened in the last days, by the page. What is not there any more is left out."""
+    from havn.engine import meeting_store
+    from havn.engine.dashboards.store import list_dashboards
+    from havn.engine.wizard import answers, opened
+    from havn.engine.wizard.copy import pick
+
+    titles = {**{("dashboard", d["id"]): d["name"] for d in list_dashboards(conn)},
+              **{("answer", a["slug"]): pick(a.get("title"), locale) for a in answers.list_answers(_get_project_dir())},
+              **{("report", r["id"]): r["title"] for r in meeting_store.list_reports(conn)}}
+    names = _names(conn)
+    return [{**page, "title": titles[(page["kind"], page["about"])], "people": [{"name": names.get(p["username"], p["username"]), "at": p["at"]} for p in page["people"]]}
+            for page in opened.lately(_get_project_dir()) if titles.get((page["kind"], page["about"]))]
+
+
+def _names(conn) -> dict[str, str]:
+    from havn.engine.auth import list_users
+
+    return {u["username"]: u["display_name"] or u["username"] for u in list_users(conn)}
 
 
 @router.delete("/api/simple/links/{kind}/{link_id}")
@@ -264,11 +286,32 @@ def take_back(kind: Kind, link_id: str, request: Request, conn: DbConn) -> dict:
     return {"link": {"id": link_id}}
 
 
+def _time_of(kind: str, share: dict) -> str | None:
+    from havn.engine.wizard import within
+
+    return share["label"] if kind == "answer" and share["label"] in within.CHOICES else None
+
+
+def _moved_since(conn, kind: str, about: str, locale: str, share: dict, kept: dict) -> bool:
+    """Whether the numbers a link keeps are others now."""
+    from havn.engine.wizard.meeting import same_figures
+
+    def numbers(page: dict) -> list[dict]:
+        return page["tiles"] if kind == "dashboard" else [{"value": (page["headline"] or {}).get("value"), "rows": page["table"]["rows"]}]
+
+    try:
+        now, _ = _copy(conn, kind, about, locale, share["names"], time=_time_of(kind, share))
+    except Exception:  # noqa: BLE001 - what was kept is shown either way
+        logger.warning("A link could not be compared with the numbers of now", exc_info=True)
+        return False
+    was, now = numbers(kept), numbers(now)
+    return len(was) != len(now) or any(not same_figures(a, b) for a, b in zip(was, now))
+
+
 def open_share(conn, resolved, locale: str) -> dict:
     """What a link to an answer or a dashboard shows its reader."""
     from havn.engine import logo, looks
     from havn.engine.sharing import ShareError, frozen_page
-    from havn.engine.wizard import within
     from havn.server.routes.simple import _answer_or_404
 
     share = resolved.share
@@ -279,8 +322,9 @@ def open_share(conn, resolved, locale: str) -> dict:
         raise ShareError(404, "Link not found")
     if kept := frozen_page(conn, share["id"], locale) if share["frozen"] else None:
         page, starred = kept["page"], kept["starred"]
+        page = {**page, "waits": False, "moved": _moved_since(conn, kind, about, locale, share, page)}
     else:
-        page, hidden = _copy(conn, kind, about, locale, share["names"], time=share["label"] if kind == "answer" and share["label"] in within.CHOICES else None)
+        page, hidden = _copy(conn, kind, about, locale, share["names"], time=_time_of(kind, share))
         starred = bool(hidden)
     from havn.server.routes.simple import _stamp
 

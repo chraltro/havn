@@ -235,11 +235,11 @@ def _titles() -> dict[str, str]:
     return titles("en")
 
 
-def _steps(dashboard_id: str) -> dict:
+def _steps(conn, dashboard_id: str) -> dict:
     """How many changes can be taken back, and what the next one is."""
     from havn.engine.dashboards import history
 
-    return history.left(dashboard_id, "en", _titles())
+    return history.left(conn, dashboard_id, "en", _titles())
 
 
 def _get_user_name(request: Request) -> str:
@@ -496,7 +496,7 @@ def get_dashboard(request: Request, dashboard_id: str, conn: DbConnReadOnly) -> 
         "on_no_page": [w["id"] for w in layout.on_no_page(d)],
         "look": look.of_page(d["widgets"]),
         "starts": _starts(d),
-        "steps": _steps(dashboard_id),
+        "steps": _steps(conn, dashboard_id),
         "created_at": stamp(d["created_at"]),
         "updated_at": stamp(d["updated_at"]),
         "widgets": [_widget_json(w) for w in d["widgets"]],
@@ -609,7 +609,7 @@ def update_dashboard(
         "settings": (settings := json.loads(row[4]) if isinstance(row[4], str) else row[4] or {}),
         "theme": themes.shown(settings, _get_project_dir()),
         "on_no_page": [w["id"] for w in layout.on_no_page({**d, "settings": settings})],
-        "steps": _steps(dashboard_id),
+        "steps": _steps(conn, dashboard_id),
         "id": row[0],
         "name": row[1],
         "description": row[2],
@@ -733,7 +733,7 @@ def add_widget(request: Request, dashboard_id: str, req: WidgetCreate, conn: DbC
     store.touch(conn, dashboard_id, username)
     now = _load_or_404(conn, dashboard_id)
     made = next(w for w in now["widgets"] if w["id"] == widget_id)
-    return {**_widget_json({**made, "created_at": created_at}), "steps": _steps(dashboard_id), "places": _places(now)}
+    return {**_widget_json({**made, "created_at": created_at}), "steps": _steps(conn, dashboard_id), "places": _places(now)}
 
 
 @router.put("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
@@ -755,7 +755,7 @@ def update_widget(
         raise HTTPException(404, "Widget not found")
     store.touch(conn, dashboard_id, _get_user_name(request))
     made = next(w for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] == widget_id)
-    return {**_widget_json(made), "steps": _steps(dashboard_id)}
+    return {**_widget_json(made), "steps": _steps(conn, dashboard_id)}
 
 
 def _write_widget(conn, was: dict, widget_id: str, req: WidgetUpdate) -> None:
@@ -793,7 +793,7 @@ def update_widgets(request: Request, dashboard_id: str, req: WidgetChanges, conn
         raise HTTPException(404, "Widget not found")
     store.touch(conn, dashboard_id, _get_user_name(request))
     ids = {c.id for c in req.changes}
-    return {"widgets": [_widget_json(w) for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] in ids], "steps": _steps(dashboard_id)}
+    return {"widgets": [_widget_json(w) for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] in ids], "steps": _steps(conn, dashboard_id)}
 
 
 @router.patch("/api/dashboards/{dashboard_id}/widgets/positions")
@@ -816,7 +816,7 @@ def update_widget_positions(
 
     store.touch(conn, dashboard_id, username)
 
-    return {"status": "ok", "updated": len(req.positions), "steps": _steps(dashboard_id)}
+    return {"status": "ok", "updated": len(req.positions), "steps": _steps(conn, dashboard_id)}
 
 
 @router.delete("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
@@ -836,7 +836,7 @@ def delete_widget(request: Request, dashboard_id: str, widget_id: str, conn: DbC
 
     store.touch(conn, dashboard_id, _get_user_name(request))
 
-    return {"status": "deleted", "id": widget_id, "steps": _steps(dashboard_id), "places": _places(_load_or_404(conn, dashboard_id))}
+    return {"status": "deleted", "id": widget_id, "steps": _steps(conn, dashboard_id), "places": _places(_load_or_404(conn, dashboard_id))}
 
 
 @router.delete("/api/dashboards/{dashboard_id}/pages/{page_id}")
@@ -855,7 +855,7 @@ def delete_page(request: Request, dashboard_id: str, page_id: str, conn: DbConn)
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     store.touch(conn, dashboard_id, _get_user_name(request))
-    return {"status": "deleted", "id": page_id, "widgets": gone, "steps": _steps(dashboard_id)}
+    return {"status": "deleted", "id": page_id, "widgets": gone, "steps": _steps(conn, dashboard_id)}
 
 
 class StepBack(BaseModel):
@@ -889,7 +889,7 @@ def _back_or_forth(request: Request, dashboard_id: str, conn, way: str, req: Ste
     said = step_back_or_forth(conn, dashboard_id, username, history.ENGINEER, way, bool(req and req.sure), "en", _titles())
     if "said" in said:
         store.touch(conn, dashboard_id, username)
-    return {**said, "steps": _steps(dashboard_id), "dashboard": get_dashboard(request, dashboard_id, conn)}
+    return {**said, "steps": _steps(conn, dashboard_id), "dashboard": get_dashboard(request, dashboard_id, conn)}
 
 
 # ---------------------------------------------------------------------------

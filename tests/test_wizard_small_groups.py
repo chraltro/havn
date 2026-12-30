@@ -98,7 +98,10 @@ def test_it_holds_for_every_way_a_number_is_read(db, tmp_path):
 def test_the_rows_behind_such_a_number_are_not_opened(db, tmp_path):
     guarded = small_groups.guard(db, tmp_path, ANSWER, PAGE)
     assert small_groups.few_behind(db, guarded, {"department": "Truck"}) == 5
-    assert small_groups.few_behind(db, guarded, {"department": "Lager"}) is None
+    # Seven people are enough for the number, and each shift behind it is still one person's.
+    assert small_groups.few_behind(db, guarded, {"department": "Lager"}) == 5
+    of_departments = small_groups.guard(db, tmp_path, PER_DEPARTMENT, PAGE)
+    assert small_groups.few_behind(db, of_departments, {"department": "Lager"}) is None
     assert small_groups.few_behind(db, OWED, {}) is None
 
 
@@ -273,3 +276,66 @@ def test_other_programs_do_not_get_the_tables_to_add_up_themselves(db, tmp_path)
     assert run_governed_query(db, "SELECT sum(overtime) FROM gold.overtime", who("postgres", locked=False), project_dir=tmp_path)["rows"] == [[45.0]]
     house.save(tmp_path, {"smallest_group": 0})
     assert "gold_overtime" in sets(who("odata")), "a workspace that shows every group shows them there too"
+
+
+PAY = [("Jonny", "Rørlegger", 612000, 11), ("Siv", "Rørlegger", 587000, 3), ("Ole", "Lærling", 318000, 24),
+       ("Mia", "Kontor", 541000, 0), ("Per", "Rørlegger", 633000, 7), ("Eva", "Prosjektleder", 702000, 2)]
+DAYS = {"days": MetricDef(name="days", model="landing.pay", measure="SUM(sykedager)", dimensions=["stilling", "navn"]),
+        "most": MetricDef(name="most", model="landing.pay", measure="MAX(sykedager)", dimensions=["stilling"])}
+
+
+def of_days(**spec):
+    return {"slug": "sykedager", "spec": {"metrics": ["days"], "dimensions": [], **spec}, "models": ["landing.pay"], "sources": ["landing.pay"],
+            "drill": {"sql": "SELECT stilling, sykedager FROM landing.pay", "params": [], "measure_column": "sykedager", "aggregate": "sum"}}
+
+
+@pytest.fixture
+def pay(tmp_path):
+    conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
+    conn.execute("CREATE SCHEMA landing")
+    conn.execute("CREATE TABLE landing.pay (navn VARCHAR, stilling VARCHAR, arslonn INTEGER, sykedager INTEGER)")
+    conn.executemany("INSERT INTO landing.pay VALUES (?, ?, ?, ?)", PAY)
+    gate.set_visibility(conn, "landing", "pay", {"navn": False, "stilling": True, "arslonn": False, "sykedager": True}, "geir",
+                        reasons={"navn": "name_person", "arslonn": "name_pay"})
+    yield conn
+    conn.close()
+
+
+def days(conn, project, **spec):
+    guarded = small_groups.guard(conn, project, of_days(**spec), PAGE)
+    return [r[-1] for r in answers.read_answer(conn, guarded, DAYS, PAGE, "nb")["rows"]]
+
+
+def test_a_total_of_enough_people_is_shown_and_its_rows_are_not(pay, tmp_path):
+    guarded = small_groups.guard(pay, tmp_path, of_days(), PAGE)
+    assert days(pay, tmp_path) == [47]
+    assert small_groups.few_behind(pay, guarded, {}) == 5
+    assert small_groups.few_behind(pay, small_groups.guard(pay, tmp_path, of_days(), unmasked(ADMIN)), {}) is None
+
+
+@pytest.mark.parametrize("stillinger, shown", [
+    (["Rørlegger", "Kontor", "Prosjektleder"], False),  # 47 - 23 is the apprentice
+    (["Lærling"], False),
+    (["Rørlegger", "Kontor", "Prosjektleder", "Lærling"], True)])
+def test_a_filter_does_not_tell_what_was_left_out(pay, tmp_path, stillinger, shown):
+    got = days(pay, tmp_path, filters=[{"dimension": "stilling", "op": "in", "value": stillinger}])
+    assert got == ([47] if shown else [None])
+
+
+def test_a_filter_between_large_groups_is_fine(pay, tmp_path):
+    pay.executemany("INSERT INTO landing.pay VALUES (?, 'Lager', 500000, 1)", [(f"L{n}",) for n in range(6)])
+    assert days(pay, tmp_path, filters=[{"dimension": "stilling", "op": "in", "value": ["Lager"]}]) == [6]
+    assert days(pay, tmp_path, filters=[{"dimension": "stilling", "op": "in", "value": ["Lager", "Lærling"]}]) == [None]
+
+
+def test_lines_told_apart_by_stars_are_one_person_each(pay, tmp_path):
+    assert set(days(pay, tmp_path, dimensions=["navn"])) == {None}
+
+
+def test_the_most_days_anybody_was_ill_is_somebodys_own(pay, tmp_path):
+    assert days(pay, tmp_path, metrics=["most"]) == [None]
+
+
+def test_absence_is_suggested_hidden_wherever_people_and_their_pay_are_listed(pay):
+    got = {c["column"]: c["reason"] for c in gate.detect_columns(pay, "landing", "pay")}
+    assert got == {"navn": "name_person", "stilling": None, "arslonn": "name_pay", "sykedager": "name_health"}

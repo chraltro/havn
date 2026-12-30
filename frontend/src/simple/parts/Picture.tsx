@@ -142,6 +142,8 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
     [p, t],
   );
   const config = useMemo(() => ofSeveral(look, p.split || p.form === "pie" ? [] : p.series.map((s, i) => [s.metric, series[i].name]), p.series[0]?.metric), [look, p, series]);
+  // Beside a legend that names the numbers, their unit is said once.
+  const allIn = ([first, ...more]: { unit: string | null }[]) => (first?.unit?.trim() && more.length && more.every((s) => s.unit === first.unit) ? t("chart.all_in", { unit: first.unit.trim() }) : null);
   const other = t("chart.other");
   const rest = p.rest || p.series.some((s) => s.rest) ? other : null;
   const pie = useMemo(() => ({ ...config, seriesColors: { [other]: restColor(config ?? {}, other), ...config?.seriesColors }, settled: true, adds: p.adds, whole: p.whole }), [config, other, p]);
@@ -217,6 +219,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
           rest={rest}
           left={p.left}
           name={name}
+          measure={allIn(series.slice(0, alike))}
           locale={locale}
           height={120}
           text={text}
@@ -241,7 +244,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
         config={split}
         left={p.left}
         caption={caption}
-        measure={p.form === "stacked100" && measure ? t("chart.in_shares", { name: measure }) : p.split || p.series.length === 1 ? measure : null}
+        measure={p.form === "stacked100" && measure ? t("chart.in_shares", { name: measure }) : p.split || p.series.length === 1 ? measure : panels === 1 && !look?.amounts && !p.series.some((s) => s.axis) ? allIn(p.series) : null}
         locale={locale}
         height={height * (1 + 0.35 * (panels - 1))}
         fill={fill}

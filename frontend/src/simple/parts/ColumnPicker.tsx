@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCopy } from "../context";
 import { whole } from "../format";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
-import type { Decisions, ReviewTable, SeenByPeople } from "../types";
+import type { Decisions, LeftOut, ReviewColumn, ReviewTable, SeenByPeople } from "../types";
 import Button from "./Button";
 
 const tableKey = (t: ReviewTable) => `${t.schema}.${t.name}`;
@@ -15,17 +15,24 @@ export function peopleOf(tables: ReviewTable[]): SeenByPeople {
   return Object.fromEntries(tables.map((t) => [tableKey(t), t.columns.filter((c) => c.people).map((c) => c.name).sort()]));
 }
 
-export function countHidden(d: Decisions) {
-  const all = Object.values(d).flatMap((t) => Object.values(t));
+export function outOf(tables: ReviewTable[]): LeftOut {
+  return Object.fromEntries(tables.map((t) => [tableKey(t), t.columns.filter((c) => c.out).map((c) => c.name)]));
+}
+
+export function countHidden(d: Decisions, out: LeftOut = {}) {
+  const all = Object.entries(d).flatMap(([t, cols]) => Object.keys(cols).filter((c) => !out[t]?.includes(c)).map((c) => cols[c]));
   return { hidden: all.filter((v) => !v).length, total: all.length };
 }
+
+/** From this many columns on, the tables are folded. */
+const LONG = 60;
 
 const VISIBLE_ID = "sv-visible";
 
 /** How many are hidden, for the bar, with the way down to the ones that are not. */
-export function ColumnCount({ decisions }: { decisions: Decisions }) {
+export function ColumnCount({ decisions, out }: { decisions: Decisions; out?: LeftOut }) {
   const { t } = useCopy();
-  const { hidden, total } = countHidden(decisions);
+  const { hidden, total } = countHidden(decisions, out);
   const jump = () => {
     const h = document.getElementById(VISIBLE_ID);
     h?.focus({ preventScroll: true });
@@ -49,7 +56,15 @@ interface Props {
   onChange: (d: Decisions) => void;
   people: SeenByPeople;
   onPeople: (p: SeenByPeople) => void;
+  /** With this, a column can be left out of the load altogether. */
+  out?: LeftOut;
+  onOut?: (o: LeftOut) => void;
   disabled?: boolean;
+}
+
+interface Row {
+  table: ReviewTable;
+  column: ReviewColumn;
 }
 
 interface Move {
@@ -62,7 +77,7 @@ interface Move {
 }
 
 /** Hidden columns first, each with its reason; the visible ones below, by table. */
-export default function ColumnPicker({ tables, decisions, onChange, people, onPeople, disabled }: Props) {
+export default function ColumnPicker({ tables, decisions, onChange, people, onPeople, out = {}, onOut, disabled }: Props) {
   const { locale, t } = useCopy();
   const root = useRef<HTMLDivElement>(null);
   const move = useRef<Move | null>(null);
@@ -149,55 +164,157 @@ export default function ColumnPicker({ tables, decisions, onChange, people, onPe
     );
   };
 
+  const isOut = (table: ReviewTable, column: string) => !!out[tableKey(table)]?.includes(column);
+  const leave = (table: string, column: string, away: boolean) => {
+    const others = (out[table] ?? []).filter((c) => c !== column);
+    onOut?.({ ...out, [table]: away ? [...others, column] : others });
+  };
+  const away = tables.flatMap((table) => table.columns.filter((c) => isOut(table, c.name)).map((column) => ({ table, column })));
   const rows = tables.flatMap((table) =>
-    table.columns.filter((c) => !decisions[tableKey(table)]?.[c.name]).map((column) => ({ table, column })),
+    table.columns.filter((c) => !decisions[tableKey(table)]?.[c.name] && !isOut(table, c.name)).map((column) => ({ table, column })),
   );
+
+  const hiddenRow = ({ table, column }: Row) => (
+    <li key={`${tableKey(table)}.${column.name}`}>
+      <span className="sv-col">{column.label ?? column.name}</span>
+      <span className="sv-small">
+        <span>
+          {column.reason
+            ? t("columns.because", { table: table.label, reason: column.reason })
+            : t("columns.by_you", { table: table.label })}
+        </span>
+        {!column.fixed && who(tableKey(table), column.name, column.label ?? column.name)}
+        {onOut && column.optional && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="sv-textlink"
+              disabled={disabled}
+              aria-label={`${t("columns.leave_out")}: ${column.label ?? column.name}`}
+              onClick={() => leave(tableKey(table), column.name, true)}
+            >
+              {t("columns.leave_out")}
+            </button>
+          </>
+        )}
+      </span>
+      {!column.fixed && asking === `${tableKey(table)}.${column.name}` && (
+        <span className="sv-ask-again" role="group" aria-label={t("columns.ask", { column: column.label ?? column.name })}>
+          <span>{t("columns.ask", { column: column.label ?? column.name })}</span>
+          <Button small disabled={disabled} onClick={() => set(tableKey(table), column.name, true)}>
+            {t("columns.ask_yes")}
+          </Button>
+          <Button small data-ask-no disabled={disabled} onClick={() => setAsking(null)}>
+            {t("action.cancel")}
+          </Button>
+        </span>
+      )}
+      {!column.fixed && asking !== `${tableKey(table)}.${column.name}` && (
+        <Button
+          small
+          disabled={disabled}
+          data-col={`${tableKey(table)}.${column.name}`}
+          aria-label={t("columns.show_named", { column: column.label ?? column.name, table: table.label })}
+          onClick={() =>
+            column.reason ? setAsking(`${tableKey(table)}.${column.name}`) : set(tableKey(table), column.name, true)
+          }
+        >
+          {t("columns.show")}
+        </Button>
+      )}
+    </li>
+  );
+  const shownRow = (key: string, table: ReviewTable, c: ReviewColumn) => (
+    <li key={c.name}>
+      <button
+        type="button"
+        className="sv-btn sv-btn-secondary sv-btn-row"
+        disabled={disabled}
+        data-col={`${key}.${c.name}`}
+        aria-label={t("columns.hide_named", { column: c.label ?? c.name, table: table.label })}
+        onClick={() => set(key, c.name, false)}
+      >
+        {c.label ?? c.name}
+        <span className="sv-toggle-word">{t("columns.hide")}</span>
+      </button>
+    </li>
+  );
+  const leaveAll = (some: Row[]) => {
+    const next = { ...out };
+    for (const { table, column } of some) next[tableKey(table)] = [...(next[tableKey(table)] ?? []), column.name];
+    onOut?.(next);
+  };
+  /** Columns nobody has filled in stand folded, with one press to leave them all out. */
+  const folded = (some: Row[], list: ReactNode) => {
+    const can = some.filter((r) => r.column.optional);
+    if (!some.length) return null;
+    return (
+      <details className="sv-group">
+        <summary>{t("columns.empty", { count: some.length })}</summary>
+        {onOut && !!can.length && (
+          <Button small kind="quiet" disabled={disabled} onClick={() => leaveAll(can)}>
+            {t("columns.empty_out")}
+          </Button>
+        )}
+        {list}
+      </details>
+    );
+  };
+
+  const hiddenList = (some: Row[]) => (
+    <>
+      <ul className="sv-rows sv-hidden">{some.filter((r) => !r.column.empty).map(hiddenRow)}</ul>
+      {folded(some.filter((r) => r.column.empty), <ul className="sv-rows sv-hidden">{some.filter((r) => r.column.empty).map(hiddenRow)}</ul>)}
+    </>
+  );
+  // With whole registers to look through, each table is a line to open.
+  const long = tables.reduce((n, table) => n + table.columns.length, 0) > LONG;
 
   return (
     <div ref={root} className="sv-picker">
       <section className="sv-section">
         <h2>{t("columns.hidden")}</h2>
         <p>{t(rows.length ? "columns.hidden_text" : "columns.none_hidden")}</p>
-        <ul className="sv-rows sv-hidden">
-          {rows.map(({ table, column }) => (
-            <li key={`${tableKey(table)}.${column.name}`}>
-              <span className="sv-col">{column.label ?? column.name}</span>
-              <span className="sv-small">
-                <span>
-                  {column.reason
-                    ? t("columns.because", { table: table.label, reason: column.reason })
-                    : t("columns.by_you", { table: table.label })}
-                </span>
-                {!column.fixed && who(tableKey(table), column.name, column.label ?? column.name)}
-              </span>
-              {!column.fixed && asking === `${tableKey(table)}.${column.name}` && (
-                <span className="sv-ask-again" role="group" aria-label={t("columns.ask", { column: column.label ?? column.name })}>
-                  <span>{t("columns.ask", { column: column.label ?? column.name })}</span>
-                  <Button small disabled={disabled} onClick={() => set(tableKey(table), column.name, true)}>
-                    {t("columns.ask_yes")}
-                  </Button>
-                  <Button small data-ask-no disabled={disabled} onClick={() => setAsking(null)}>
-                    {t("action.cancel")}
-                  </Button>
-                </span>
-              )}
-              {!column.fixed && asking !== `${tableKey(table)}.${column.name}` && (
-                <Button
-                  small
-                  disabled={disabled}
-                  data-col={`${tableKey(table)}.${column.name}`}
-                  aria-label={t("columns.show_named", { column: column.label ?? column.name, table: table.label })}
-                  onClick={() =>
-                    column.reason ? setAsking(`${tableKey(table)}.${column.name}`) : set(tableKey(table), column.name, true)
-                  }
-                >
-                  {t("columns.show")}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        {long
+          ? tables.map((table) => {
+              const own = rows.filter((r) => r.table === table);
+              return (
+                !!own.length && (
+                  <details key={tableKey(table)} className="sv-group">
+                    <summary>
+                      {table.label}
+                      <span className="sv-small">{t("columns.group_hidden", { count: own.length })}</span>
+                    </summary>
+                    {hiddenList(own)}
+                  </details>
+                )
+              );
+            })
+          : hiddenList(rows)}
       </section>
+      {!!away.length && (
+        <section className="sv-section">
+          <h2>{t("columns.out")}</h2>
+          <p>{t("columns.out_text")}</p>
+          <ul className="sv-visible">
+            {away.map(({ table, column }) => (
+              <li key={`${tableKey(table)}.${column.name}`}>
+                <button
+                  type="button"
+                  className="sv-btn sv-btn-secondary sv-btn-row"
+                  disabled={disabled}
+                  aria-label={t("columns.fetch_named", { column: column.label ?? column.name, table: table.label })}
+                  onClick={() => leave(tableKey(table), column.name, false)}
+                >
+                  {column.label ?? column.name}
+                  <span className="sv-toggle-word">{t("columns.fetch")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="sv-section">
         <h2 id={VISIBLE_ID} tabIndex={-1}>
           {t("columns.visible")}
@@ -205,30 +322,34 @@ export default function ColumnPicker({ tables, decisions, onChange, people, onPe
         <p>{t("columns.visible_text")}</p>
         {tables.map((table) => {
           const key = tableKey(table);
+          const shown = table.columns.filter((c) => decisions[key]?.[c.name] && !isOut(table, c.name));
+          const empty = shown.filter((c) => c.empty);
+          const list = (
+            <>
+              <ul className="sv-visible">{shown.filter((c) => !c.empty).map((c) => shownRow(key, table, c))}</ul>
+              {folded(
+                empty.map((column) => ({ table, column })),
+                <ul className="sv-visible">{empty.map((c) => shownRow(key, table, c))}</ul>,
+              )}
+            </>
+          );
+          const rowsIn = t("columns.table_rows", { rows: whole(locale, table.row_count) });
+          if (long)
+            return (
+              <details key={key} data-list={key} className="sv-group">
+                <summary>
+                  {table.label}
+                  <span className="sv-small">{t("columns.group_visible", { count: shown.length, rows: rowsIn })}</span>
+                </summary>
+                {list}
+              </details>
+            );
           return (
             <div key={key} data-list={key}>
               <h3 className="sv-table-name">
-                {table.label} <span>{t("columns.table_rows", { rows: whole(locale, table.row_count) })}</span>
+                {table.label} <span>{rowsIn}</span>
               </h3>
-              <ul className="sv-visible">
-                {table.columns
-                  .filter((c) => decisions[key]?.[c.name])
-                  .map((c) => (
-                    <li key={c.name}>
-                      <button
-                        type="button"
-                        className="sv-btn sv-btn-secondary sv-btn-row"
-                        disabled={disabled}
-                        data-col={`${key}.${c.name}`}
-                        aria-label={t("columns.hide_named", { column: c.label ?? c.name, table: table.label })}
-                        onClick={() => set(key, c.name, false)}
-                      >
-                        {c.label ?? c.name}
-                        <span className="sv-toggle-word">{t("columns.hide")}</span>
-                      </button>
-                    </li>
-                  ))}
-              </ul>
+              {list}
             </div>
           );
         })}

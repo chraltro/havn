@@ -9,6 +9,8 @@ import Mark from "./Mark";
 import Sentence from "./Sentence";
 
 interface Props {
+  /** Words put in the box for the person to send, or to change first. */
+  fill?: { text: string } | null;
   slug: string;
   disabled: boolean;
   onText?: (some: boolean) => void;
@@ -23,12 +25,20 @@ interface Props {
  * Under a saved answer: what to change in it, or what to ask next. The answer itself is not touched until the new one is approved.
  * `onText` is told whether something is written: sending it is then the next thing to do on the page.
  */
-export default function FollowUp({ slug, disabled, onText, onReply, time, autoFocus }: Props) {
+export default function FollowUp({ slug, disabled, onText, onReply, time, autoFocus, fill }: Props) {
   const { locale, t } = useCopy();
   const [asking, setAsking] = useState(false);
   const id = useId();
   const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("ask") ?? "");
   const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!fill) return;
+    setText(fill.text);
+    onText?.(true);
+    field.current?.focus();
+    field.current?.scrollIntoView?.({ block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- each press is one time
+  }, [fill]);
   const [reading, setReading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const here = useRef(true);

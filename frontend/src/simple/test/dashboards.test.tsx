@@ -674,6 +674,8 @@ describe("one tile", () => {
       deleted: "Svaret er slettet.",
     }))
       expect(text({ problem: problem as TileData["problem"], value: null })).toContain(words);
+    expect(text({ problem: "hidden", value: null, hidden_by: "geir" })).toContain("geir har skjult disse tallene.");
+    expect(text({ problem: "hidden", value: null, hidden_by: null })).toContain("Disse tallene er skjult.");
   });
 
   it("writes a change in points for a share, and as an amount when a percentage says nothing", () => {

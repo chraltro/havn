@@ -78,7 +78,10 @@ FIELDS = {
     """.split(),
 }
 REFS = {"postalAddress": "Address", "customer": "Customer", "currency": "Currency", "account": "Account",
-        "voucher": "Voucher", "company": "Company"}
+        "voucher": "Voucher", "company": "Company", "postings": "Posting", "physicalAddress": "Address", "deliveryAddress": "Address"}
+# What the shapes not copied here have, for the few that are asked for.
+EVERY = {"bankAccountPresentation": ["bban"], "invoiceRemark": ["id", "description"], "/department": ["id", "name", "departmentNumber", "isInactive"],
+         "/order": ["id", "number", "orderDate", "customer", "orderLines"], "orderLines": ["id", "description", "count", "order"]}
 # path -> (every parameter, the required ones)
 PARAMS = {
     "/customer": ("""
@@ -133,7 +136,7 @@ def books(credit_sign: int = -1) -> dict:
         postings.append({"id": 700000 + len(postings), "date": day.isoformat(), "amount": ore / 100,
                          "voucher": {"id": 40000 + voucher, "number": voucher, "year": day.year},
                          "account": {"id": 5000 + number, "number": number}, "customer": customer and {"id": customer},
-                         "description": f"Bilag {voucher}"})
+                         "description": f"Bilag {voucher}", "invoiceNumber": str(voucher) if number == 1500 else ""})
 
     for i in range(260):
         day = date(2025, 1, 2) + timedelta(days=i * 2 + rng.randrange(2))
@@ -154,6 +157,11 @@ def books(credit_sign: int = -1) -> dict:
             "amount": shown * (net + vat) / 100, "amountCurrency": shown * gross_currency / 100,
             "amountExcludingVat": shown * net / 100, "amountCurrencyOutstanding": shown * gross_currency / 100 if open_ else 0,
         })
+        own = {"id": 800000 + i, "date": day.isoformat(), "amount": sign * (net + vat) / 100, "type": "OUTGOING_INVOICE_CUSTOMER_POSTING"}
+        paid = {"id": 810000 + i, "date": (day + timedelta(days=10 + i % 9)).isoformat(), "amount": -own["amount"], "type": None}
+        # Half of one that is unpaid has come in, and one was only credited.
+        half = {**paid, "amount": paid["amount"] / 2}
+        invoices[-1]["postings"] = [own, {**paid, "type": own["type"]}] if i == 3 else [own, half] if i == 250 else [own] if open_ else [own, paid]
         for number, ore in ((1500, net + vat), (3000, -net), (2700, -vat)):
             post(day, 1 + i, number, sign * ore, customer)
         if i % 12 == 0:
@@ -165,7 +173,12 @@ def books(credit_sign: int = -1) -> dict:
     # Invoiced before the company used Tripletex: number 0 and no posting.
     invoices.append({**invoices[0], "id": 29999, "invoiceNumber": 0, "isHistorical": True, "invoiceDate": "2025-03-01"})
     return {"/customer": customers, "/invoice": invoices, "/ledger/account": accounts, "/ledger/posting": postings,
-            "/ledger/postingByDate": postings}
+            "/ledger/postingByDate": postings,
+            "/department": [{"id": 1, "name": "Salg", "departmentNumber": "1", "isInactive": False},
+                            {"id": 2, "name": "Nedlagt", "departmentNumber": "2", "isInactive": True}],
+            "/order": [{"id": 60 + i, "number": str(i), "orderDate": f"2026-0{i}-05", "customer": {"id": 100 + i},
+                        "orderLines": [{"id": 600 + 10 * i + n, "description": f"Linje {n}", "count": n, "order": {"id": 60 + i}} for n in (1, 2)]}
+                       for i in (1, 2, 3)]}
 
 
 class Refused(Exception):
@@ -263,9 +276,9 @@ class FakeTripletex:
         if office and user == "0" and path not in ("/token/session/>whoAmI", "/company/>withLoginAccess"):
             raise Refused(403, 9000, "Company owned users(employeeToken) can only access /token/session/>whoAmI & "
                                      "/company/>withLoginAccess in their own company")
-        if path not in PARAMS:
-            raise Refused(404, 6000, "Not Found")
-        known, required = PARAMS[path]
+        if path not in PARAMS and path not in self.data:
+            raise Refused(403, 9000, "You do not have permission to access this feature.")
+        known, required = PARAMS.get(path) or (list(params), ())
         if set(params) - set(known) or set(required) - set(params):
             raise Refused(422, 21000, "Validation failed")
         if path == "/token/session/>whoAmI":
@@ -278,7 +291,7 @@ class FakeTripletex:
             self.too_large += 1
             raise Refused(422, 23000, "Limit reached")
         first, count = int(params.get("from", 0)), int(params.get("count", 1000))
-        wanted = parse_fields(params.get("fields", "*"), SCHEMA[path])
+        wanted = parse_fields(params.get("fields", "*"), SCHEMA.get(path, path))
         page = sorted(rows, key=lambda r: r["id"])[first:first + count]
         return {"fullResultSize": min(len(rows), count) + 1, "from": first, "count": len(page),
                 "values": [self._shape(r, wanted) for r in page]}
@@ -289,7 +302,9 @@ class FakeTripletex:
             return rows
         if path == "/customer":
             return [r for r in rows if r["isInactive"] == (params.get("isInactive", "false") == "true")]
-        names = {"/invoice": ("invoiceDate", "invoiceDateFrom", "invoiceDateTo")}.get(path, ("date", "dateFrom", "dateTo"))
+        if path == "/department":
+            return [r for r in rows if r["isInactive"] == (params.get("isInactive", "false") == "true")]
+        names = {"/order": ("orderDate", "orderDateFrom", "orderDateTo"), "/invoice": ("invoiceDate", "invoiceDateFrom", "invoiceDateTo")}.get(path, ("date", "dateFrom", "dateTo"))
         if params[names[1]] >= params[names[2]]:
             raise Refused(422, 18000, "Validation failed")
         return [r for r in rows if params[names[1]] <= r[names[0]] < params[names[2]]]
@@ -302,17 +317,20 @@ class FakeTripletex:
             value = row[field]
             if isinstance(value, dict):
                 value = self._shape(value, inner) if inner else {"id": value["id"], "url": "x"}
+            elif isinstance(value, list):
+                value = [self._shape(v, inner) if inner else {"id": v["id"], "url": "x"} for v in value]
             out[field] = value
         return out
 
 
 def parse_fields(text: str, schema: str) -> dict:
     """``id,customer(id)`` as a tree; a name the schema does not have is refused, as Tripletex does."""
-    if text == "*":
-        return dict.fromkeys(FIELDS[schema])
-    out = {}
-    for name, inner in re.findall(r"(\w+)(?:\(([^()]*)\))?", text):
-        if name not in FIELDS[schema]:
+    out, known = {}, FIELDS.get(schema)
+    for name, inner in re.findall(r"(\w+|\*)(?:\(([^()]*)\))?", text):
+        if name == "*":
+            out.update(dict.fromkeys(known or EVERY[schema]))
+            continue
+        if known and name not in known:
             raise Refused(422, 16000, f"Illegal field {name}")
-        out[name] = parse_fields(inner, REFS[name]) if inner else None
+        out[name] = parse_fields(inner, REFS.get(name, name)) if inner else None
     return out

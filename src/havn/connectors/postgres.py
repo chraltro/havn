@@ -8,6 +8,7 @@ from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
     ParamSpec,
+    in_schemas,
     register_connector,
     validate_identifier,
 )
@@ -21,6 +22,7 @@ class PostgresConnector(BaseConnector):
     display_name = "PostgreSQL"
     description = "Import tables from a PostgreSQL database."
     default_schedule = "0 6 * * *"  # daily at 6 AM
+    can_leave_out = True
 
     keeps_table_names = True
 
@@ -73,12 +75,9 @@ class PostgresConnector(BaseConnector):
             conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
             rows = conn.execute(
                 "SELECT table_schema, table_name FROM information_schema.tables "
-                "WHERE table_catalog = 'ext_db' AND table_schema = ? ORDER BY table_name",
-                [schema],
+                "WHERE table_catalog = 'ext_db' AND table_schema != 'information_schema' AND NOT starts_with(table_schema, 'pg_')"
             ).fetchall()
-            return [
-                DiscoveredResource(name=r[1], schema=r[0]) for r in rows
-            ]
+            return in_schemas(rows, schema)
         finally:
             conn.close()
 
@@ -117,7 +116,7 @@ Loads tables from {comment(database)} into {target_schema}.* via DuckDB's postgr
 
 import os
 
-from havn.connectors.loading import attached, quoted, sync_tables
+from havn.connectors.loading import attached, in_schema, sync_tables
 
 {password_line}
 conn_str = {conn_str}
@@ -128,7 +127,7 @@ conn_str = {conn_str}
 with attached(db, "postgres", conn_str) as src:
     sync_tables(
         db, tables, "{target_schema}",
-        lambda table, where: f'SELECT * FROM {{src}}."{src_schema}".{{quoted(table)}}{{where}}',
+        lambda table, where: f'SELECT * FROM {{src}}.{{in_schema(table, "{src_schema}")}}{{where}}',
         connector="postgres_sync", cdc_column="{cdc_column}",
     )
 '''

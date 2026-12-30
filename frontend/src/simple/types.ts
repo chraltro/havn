@@ -355,8 +355,15 @@ export interface Drill extends Table {
   parts?: { name?: string; label?: string | null; rest?: number; value: number }[];
   /** The SQL of the number in one line. */
   sql?: string | null;
+  /** The name that was pressed: those that look like it in the same answer, and what other answers say of it. */
+  about?: {
+    name: string;
+    like: { name: string; value: number | null }[];
+    column: Column | null;
+    numbers: { slug: string; title: string; as_of: string | null; columns: Column[]; row: unknown[] }[];
+  } | null;
   /** How the number comes from the rows: the column it is counted, added up or an average of, and the one it is divided by. */
-  made?: { how: "count" | "sum" | "avg" | "min" | "max" | "ratio" | "share"; column: string | null; per: string | null } | null;
+  made?: { how: "count" | "sum" | "avg" | "median" | "min" | "max" | "ratio" | "share"; column: string | null; per: string | null } | null;
   /** The tables on the way. `short` is a few words for each, `from` the ones among them it is made from. */
   chain: { name: string; kind: string; label: string; words?: string; short?: string; from?: string[]; row_count: number | null; last_built_at: string | null }[];
 }
@@ -580,6 +587,8 @@ export interface SourceTable {
   schema: string;
   name: string;
   source: string | null;
+  /** The source as people call it, or the table itself in plain words. */
+  label: string;
   columns: number;
   undecided: number;
 }
@@ -651,6 +660,8 @@ export interface Explanation {
   by?: string | null;
   /** A person wrote it. */
   own?: boolean;
+  /** Written by a person before the numbers changed. */
+  other_numbers?: boolean;
 }
 
 /** A name that stands for more than one number: each of them over the same dates, and why they differ. */
@@ -698,8 +709,12 @@ export interface Answer {
   explanation?: Explanation | null;
   /** The columns that stand as stars to everybody. */
   hidden?: string[];
+  /** Every number here is made of something hidden, by the one named when it is one person. */
+  shut?: { by: string | null } | null;
   /** The sources with invented data the number is made of. */
   samples?: string[];
+  /** Names in it that may be one and the same, and what to ask to have them counted together. */
+  alike?: { text: string; ask: string } | null;
   table: Table;
   chart: Chart | null;
   drill_params: string[] | null;
@@ -713,7 +728,7 @@ export interface Answer {
   stale?: boolean;
   /** It is on the reader's own front page. */
   front?: boolean;
-  freshness: { last_built_at: string | null; last_sync_at: string | null };
+  freshness: { last_built_at: string | null; last_sync_at: string | null; waits?: boolean };
   /** `failed`: the newest finished run did not go through. */
   refresh: { running: boolean; failed: boolean };
   /** `explain`: there is no text about the numbers as they are now, and one can be written. */
@@ -747,6 +762,12 @@ export interface ReviewColumn {
   fixed?: boolean;
   /** Hidden from the language model only. */
   people?: boolean;
+  /** Can be left out of the load altogether. */
+  optional?: boolean;
+  /** Is left out of the load. */
+  out?: boolean;
+  /** Has no value in any row. */
+  empty?: boolean;
   reason?: string;
 }
 
@@ -759,6 +780,9 @@ export interface ReviewTable {
 }
 
 export type Decisions = Record<string, Record<string, boolean>>;
+
+/** By table, the columns that are not loaded at all. */
+export type LeftOut = Record<string, string[]>;
 
 /** By table, the hidden columns people see all the same. */
 export type SeenByPeople = Record<string, string[]>;
@@ -950,6 +974,8 @@ export interface ReportLook {
 }
 
 export interface ReportContent {
+  /** The numbers would be others if it was prepared now. */
+  newer_data?: boolean;
   title: string;
   company: string;
   period: ReportPeriod;
@@ -1003,11 +1029,21 @@ export interface SentLink {
   /** Its numbers are those of the day it was made. */
   frozen?: boolean;
   created_by: string;
+  /** The name of the one who made it. */
+  made_by?: string;
   created_at: string;
   expires_at: string | null;
   last_viewed_at?: string | null;
   view_count: number;
   can_revoke: boolean;
+}
+
+/** A page that people with a login have opened in the last week, and who. */
+export interface OpenedPage {
+  kind: SentLink["kind"];
+  about: string;
+  title: string;
+  people: { name: string; at: string }[];
 }
 
 export interface ShareCopy {
@@ -1032,7 +1068,6 @@ export interface Report extends ReportContent {
   summary_text?: ReportWords | null;
   figures?: Record<string, string>;
   prepared_by: string | null;
-  newer_data: boolean;
   /** The month it is about, YYYY-MM, when that can still be locked. On a draft. */
   open_month?: string | null;
   /** Every time it was prepared, the newest first, and which of them this is when it is an earlier one. */

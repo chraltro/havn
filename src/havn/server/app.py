@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from havn import setup_logging
 from havn.config import ProjectConfigError
+from havn.engine.clash import Clash
 from havn.engine.pr.store import InvalidPrId
 
 setup_logging()
@@ -222,6 +223,13 @@ def _no_such_pr(request: Request, e: InvalidPrId) -> Response:
     return JSONResponse(status_code=404, content={"detail": "There is no such pull request"})
 
 
+@app.exception_handler(Clash)
+def _saved_by_somebody_else(request: Request, e: Clash) -> Response:
+    from starlette.responses import JSONResponse
+
+    return JSONResponse(status_code=409, content=e.payload())
+
+
 @app.exception_handler(OSError)
 def _name_too_long(request: Request, e: OSError) -> Response:
     """A name in the request that no file can have is the request's mistake."""
@@ -250,6 +258,10 @@ from havn.server.compression import ApiGzipMiddleware  # noqa: E402
 
 app.add_middleware(ApiGzipMiddleware, prefix="/api/")
 
+from havn.server.pages import PageMiddleware  # noqa: E402
+
+app.add_middleware(PageMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -259,7 +271,7 @@ app.add_middleware(
         "http://127.0.0.1:5173",
     ],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Havn-Page", "X-Havn-Seen", "X-Havn-Over"],
 )
 
 # ---------------------------------------------------------------------------

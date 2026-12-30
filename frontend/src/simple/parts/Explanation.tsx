@@ -57,14 +57,15 @@ export default function Explanation({ text, fallback, writing, onWrite, own }: {
   if (own?.open) return <Words start={text?.text ?? (typeof fallback === "string" ? fallback : "")} own={own} />;
   return (
     <>
-      <p className="sv-cap">{text ? text.text : fallback}</p>
+      {text?.other_numbers && fallback && <p className="sv-cap">{fallback}</p>}
+      <p className={text?.other_numbers ? undefined : "sv-cap"}>{text ? text.text : fallback}</p>
       {(text || onWrite || writing) && (
         <p className="sv-small sv-by" role="status">
           {writing ? (
             t("explain.writing")
           ) : text ? (
             <>
-              {text.own ? t("explain.own", { who: text.by ?? "", when: when(locale, text.written_at) }).replace(/ {2,}/, " ") : t("explain.by", { who: text.by ?? t("explain.model"), when: when(locale, text.written_at) })}{" "}
+              {text.own ? t(text.other_numbers ? "explain.other_numbers" : "explain.own", { who: text.by ?? "", when: when(locale, text.written_at) }).replace(/ {2,}/, " ") : t("explain.by", { who: text.by ?? t("explain.model"), when: when(locale, text.written_at) })}{" "}
               {own && (
                 <button type="button" className="sv-textlink sv-noprint" onClick={() => own.set(true)}>
                   {t("explain.edit")}

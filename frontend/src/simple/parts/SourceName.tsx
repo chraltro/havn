@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Kept } from "../../api";
 import { simple } from "../api";
 import { useCopy } from "../context";
 import type { Source } from "../types";
@@ -20,11 +21,12 @@ export default function SourceName({ source, typing, done, saved, children }: { 
     done();
     if (dropped.current || next === undefined || next === source.label) return;
     try {
-      await simple.renameSource(source.name, next, locale);
+      await simple.renameSource(source.name, next, source.label, locale);
       setProblem(null);
       saved();
     } catch (e) {
-      setProblem(why(e));
+      if (e instanceof Kept) saved();
+      else setProblem(why(e));
     }
   };
   if (name !== null)

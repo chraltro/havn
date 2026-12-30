@@ -69,6 +69,7 @@ class CSVConnector(BaseConnector):
     display_name = "CSV, Parquet or JSON file"
     description = "A file, a folder or a pattern such as data/*.csv, in the project or on this machine, or a file at a web address. Loaded again at each sync."
     default_schedule = None  # typically one-shot
+    can_leave_out = True
 
     params = [
         ParamSpec("path", "The file, folder or pattern (data/*.csv), relative to the project's folder or in full, or a web address", param_type="path", example="data/customers.csv"),

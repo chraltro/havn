@@ -35,6 +35,41 @@ def _text(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+class _LeavingOut:
+    """The warehouse as the script has it, and the columns the script never writes to it."""
+
+    def __init__(self, db: Any, columns: Mapping[str, list[str]]) -> None:
+        self._db = db
+        self.havn_left_out = {table.lower(): {c.lower() for c in names} for table, names in columns.items()}
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._db, name)
+
+
+def leaving_out(db: Any, columns: Mapping[str, list[str]]) -> Any:
+    """``db`` for a script that leaves columns out: ``{table: [column]}``. They are fetched, and never written."""
+    return _LeavingOut(db, columns)
+
+
+def left_out(db: Any, table: str) -> set[str]:
+    """The columns of ``table`` the script leaves out, in lower case."""
+    return set(getattr(db, "havn_left_out", {}).get(table.lower(), ()))
+
+
+def _kept(db: Any, query: str, table: str, needed: tuple[str, ...]) -> str:
+    """``query`` without the columns to leave out. One that tells the rows apart, or how far a load came, stays."""
+    away = left_out(db, table) - {n.lower() for n in needed if n}
+    if away:
+        away = {name for name, *_ in db.execute(f"SELECT * FROM ({query}) LIMIT 0").description if name.lower() in away}
+    return f"SELECT * EXCLUDE ({', '.join(quoted(n) for n in sorted(away))}) FROM ({query})" if away else query
+
+
+def in_schema(name: str, schema: str, quote: str = '"') -> str:
+    """The SQL name of a table that is called ``orders`` in ``schema``, and ``sales.orders`` elsewhere."""
+    where, dot, table = name.partition(".")
+    return f"{quoted(where if dot else schema, quote)}.{quoted(table if dot else name, quote)}"
+
+
 def _positions() -> Any:
     """Where connectors keep how far they came."""
     try:
@@ -132,7 +167,8 @@ def _append(db: Any, query: str, schema: str, table: str, key: str) -> int:
     return rows
 
 
-def _write(db: Any, query: str, schema: str, table: str, *, append: bool, key: str = "") -> int:
+def _write(db: Any, query: str, schema: str, table: str, *, append: bool, key: str = "", cdc_column: str = "") -> int:
+    query = _kept(db, query, table, (key, cdc_column))
     if append and columns_of(db, schema, table):
         return _append(db, query, schema, table, key)
     target = f"{quoted(schema)}.{quoted(table)}"
@@ -255,7 +291,7 @@ def _sync_table(
         query = "SELECT * FROM havn_fetched"
     try:
         with _transaction(db):
-            rows = _write(db, query, schema, table, append=bool(where))
+            rows = _write(db, query, schema, table, append=bool(where), cdc_column=cdc_column)
             if cdc_column:
                 if cdc_column.lower() not in {n.lower() for n in columns_of(db, schema, table)}:
                     raise ValueError(f"it has no column {cdc_column}")

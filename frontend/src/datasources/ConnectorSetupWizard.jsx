@@ -18,6 +18,11 @@ export function ConnectorSetupWizard({
   const canType = selectedType.params.some((p) => p.name === "types");
   const [shown, setShown] = useState(null);
   const open = shown ?? resources[0]?.name;
+  const [find, setFind] = useState("");
+  const words = find.trim().toLowerCase();
+  // The ones most people want first, then the rest.
+  const found = resources.filter((r) => !words || `${r.name} ${r.description || ""}`.toLowerCase().includes(words))
+    .sort((a, b) => Number(b.suggested !== false) - Number(a.suggested !== false));
   // The answer is below the form, so the page goes to it.
   const answer = useRef(null);
   useEffect(() => { if (testResult) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [testResult]);
@@ -113,8 +118,13 @@ export function ConnectorSetupWizard({
           </h3>
           {resources.length > 0 ? (
             <>
-              <div style={st.resourceList}>
-                {resources.map((r) => (
+              {resources.length > 12 && (
+                <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a table" aria-label="Find a table"
+                       style={{ ...st.input, marginBottom: "8px" }} />
+              )}
+              <div style={{ ...st.resourceList, maxHeight: "50vh", overflowY: "auto" }}>
+                {found.length === 0 && <div style={st.dimText}>No tables match</div>}
+                {found.map((r) => (
                   <React.Fragment key={r.name}>
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label style={{ ...st.resourceItem, flex: 1 }}>
@@ -134,8 +144,8 @@ export function ConnectorSetupWizard({
                 ))}
               </div>
               <div style={st.resourceActions}>
-                <button onClick={() => setSelectedResources(resources.map((r) => r.name))} style={st.btnSmall}>Select all</button>
-                <button onClick={() => setSelectedResources([])} style={st.btnSmall}>Select none</button>
+                <button onClick={() => setSelectedResources([...new Set([...selectedResources, ...found.map((r) => r.name)])])} style={st.btnSmall}>Select all</button>
+                <button onClick={() => setSelectedResources(selectedResources.filter((n) => !found.some((r) => r.name === n)))} style={st.btnSmall}>Select none</button>
                 <span style={st.resourceCount}>{selectedResources.length}/{resources.length} selected</span>
               </div>
             </>

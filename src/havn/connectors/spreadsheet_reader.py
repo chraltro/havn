@@ -99,6 +99,13 @@ def read_sheets(path: str | Path) -> list[Sheet]:
     return found
 
 
+def sheet_names(data: bytes) -> list[str]:
+    """The visible sheets of an .xlsx file, in their order."""
+    if len(data) > MAX_BYTES:
+        raise SheetError("too_big", f"the file is larger than {MAX_BYTES // 1024 // 1024} MB")
+    return _open_xlsx(data)[0]
+
+
 def joined(sheets: list[Sheet], headers: list[int]) -> Sheet:
     """Sheets with the same headers as one: a header row and the rows of each, without their lines of totals."""
     head = next(r for n, r in zip(sheets[0].numbers, sheets[0].rows) if n == headers[0])

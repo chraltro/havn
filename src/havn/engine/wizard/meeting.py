@@ -236,7 +236,7 @@ def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bou
     spec.order_by = [o for o in spec.order_by if o.field != grain] or [OrderTerm(spec.metrics[0])]
     sql = compile_spec(spec, metrics)
     got = small_groups.hide(conn, answer, metrics, spec, answers.read_rows(conn, sql, user), locale)
-    got["masked"] = answers.masked_columns(conn, project_dir, sql, got["columns"], user)
+    got["masked"] = answers.masked_columns(conn, project_dir, sql, got["columns"], user, got["rows"])
     openings.asked_first(answer, got)
     got["whole"] = whole.shares(conn, answer, metrics, user, spec, got)
     got["by"] = whole.subtotals(answer, got)
@@ -681,6 +681,54 @@ def revised(versions: list[dict], version: int | None = None) -> dict | None:
     """Which version of a report it is and when the first was prepared, for one that was prepared more than once."""
     number = version or max((v["version"] for v in versions), default=1)
     return {"number": number, "first": min(versions, key=lambda v: v["version"])["prepared_at"]} if number > 1 and versions else None
+
+
+#: Of a tile or a page, what is a number on it.
+_NUMBERS = ("value", "bars", "points", "rows", "result")
+
+
+def _plainly(value: Any) -> Any:
+    """``value`` to compare with one that has been stored. The last digits of a sum can differ from one reading to the next."""
+    if isinstance(value, dict):
+        return {k: _plainly(value[k]) for k in _NUMBERS if value.get(k) is not None}
+    if isinstance(value, (list, tuple)):
+        return [_plainly(v) for v in value]
+    return float(f"{value:.9g}") if _is_number(value) else None if value is None else str(value)
+
+
+def same_figures(was: Any, now: Any) -> bool:
+    """Whether two readings of a tile, or of the figure and rows of an answer, have the same numbers. The rows may stand in another order."""
+    was, now = _plainly(was), _plainly(now)
+    if isinstance(was, dict) and isinstance(now, dict):
+        if ("***" in repr(was)) != ("***" in repr(now)):
+            # The names have been hidden or shown in between, which is no change of the numbers.
+            return was.get("value") == now.get("value")
+        for x in (was, now):
+            for k in ("rows", "bars"):
+                x[k] = sorted(x.get(k) or [], key=repr)
+    return was == now
+
+
+def _numbers_of(section: dict) -> dict:
+    return section["tile"] if section.get("tile") else {"value": section.get("value"), "rows": (section.get("table") or {}).get("rows")}
+
+
+def moved_since(conn, project_dir: Path, report: dict, metrics: dict) -> bool:
+    """Whether a ready report would have other numbers if it was prepared now, read as whoever prepared it.
+
+    Without that account there is only the time the models were built to go by.
+    """
+    from havn.engine.governance.viewer import on_page
+    from havn.engine.wizard.meeting_schedule import account
+
+    user = account(conn, report["prepared_by"])
+    if user is None:
+        return newer_data(conn, project_dir, report)
+    user = on_page(user)
+    was = {s["slug"]: s for s in report["content"]["sections"] if s.get("problem") is None}
+    now = own_part(conn, project_dir, report, set(was), metrics, user, report["content"]["locale"])
+    laid = report_layout.laid_out({**report["content"], "sections": list(now.values())}, report["choices"], draft=False)["sections"]
+    return any(not same_figures(_numbers_of(was[s["slug"]]), _numbers_of(s)) for s in laid)
 
 
 def newer_data(conn, project_dir: Path, report: dict) -> bool:

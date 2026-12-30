@@ -51,7 +51,7 @@ export default function ChecksSummary({ checks: found, against = [], state, mend
   return (
     <>
       {open.length > 0 && <ChecksList checks={open} />}
-      <Disclosure label={[checksSummary(locale, checks, against, ofTime), mended.length > 0 && t("checks.mended")].filter(Boolean).join(" ")} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
+      <Disclosure label={[checksSummary(locale, checks, against, ofTime), mended.length > 0 && (mended.length === 1 ? t("checks.mended", { what: mended[0].split(/: |\.(?:\s|$)/)[0] }) : t("checks.mended_some", { count: mended.length }))].filter(Boolean).join(" ")} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
         <ChecksList checks={checks} />
         {mended.length > 0 && (
           <ul className="sv-moved sv-small">

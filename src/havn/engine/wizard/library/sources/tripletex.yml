@@ -3,12 +3,12 @@ aliases: [tripletex]
 currency: NOK
 label: {nb: Tripletex, en: Tripletex}
 description:
-  nb: Kunder, fakturaer og hovedbok fra selskapet ditt i Tripletex.
-  en: Customers, invoices and the general ledger from your company in Tripletex.
+  nb: Kunder, fakturaer, hovedbok, ordre, prosjekter, lønn og resten av det selskapet har i Tripletex.
+  en: Customers, invoices, the general ledger, orders, projects, payroll and whatever else the company has in Tripletex.
 default_tables: [tripletex_customer, tripletex_invoice, tripletex_ledger_account, tripletex_ledger_posting]
 # The Norwegian names are those of Tripletex's help centre, the English ones
 # those of its developer documentation. The two pages are linked below.
-# What each table is called on the table step. One that is not listed is not offered.
+# The ones shown first on the table step. The rest are named in havn/connectors/tripletex_tables.json.
 tables:
   tripletex_customer:
     label: {nb: Kunder, en: Customers}
@@ -82,7 +82,7 @@ errors:
   unreachable:
     nb: havn fikk ikke kontakt med Tripletex. Prøv igjen om litt.
     en: havn could not reach Tripletex. Try again in a while.
-    match: [Could not reach Tripletex]
+    match: [Could not reach Tripletex, answered with something that is not JSON]
   bad_date:
     nb: Skriv datoen som ÅÅÅÅ-MM-DD, for eksempel 2024-01-31.
     en: Write the date as YYYY-MM-DD, such as 2024-01-31.
@@ -108,12 +108,14 @@ pack:
         FROM landing.tripletex_customer
     - path: transform/bronze/acc_invoice.sql
       # What earlier versions wrote, which connecting again may replace.
-      replaces: [96370c9c3c91e88d73a2e81f2505de1fe360e5d3947a9f04f163ed37f9e7b835]
+      replaces: [96370c9c3c91e88d73a2e81f2505de1fe360e5d3947a9f04f163ed37f9e7b835, 260ac1fb708d76987461a310aeeb720b426a9fa198129aea9e29962c97fe02b4]
       content: |
         @config materialized=view, schema=bronze
         @description Invoices and credit notes from Tripletex in the shared accounting shape (accounting.v1). Historical project invoices are left out: they were invoiced before the company used Tripletex and have no posting in the ledger
         @col amount_ex_vat: Amount excluding VAT in the company's currency; credit notes are negative
         @col amount_outstanding: Unpaid amount in the company's currency. Tripletex gives it in the invoice's currency, so on a foreign invoice it is converted at the invoice's own rate
+        @col paid_date: The day the invoice was paid in full; empty while something is unpaid, and on an invoice that was only credited
+        @col last_payment_date: The day the last payment for the invoice came in, in part or in full
 
         SELECT
             CAST(id AS VARCHAR) AS invoice_id,
@@ -125,7 +127,9 @@ pack:
             CAST(currency AS VARCHAR) AS currency,
             CAST(CASE WHEN is_credit_note THEN -ABS(amount_excluding_vat) ELSE amount_excluding_vat END AS DECIMAL(18, 2)) AS amount_ex_vat,
             CAST(CASE WHEN is_credit_note THEN -ABS(amount) ELSE amount END AS DECIMAL(18, 2)) AS amount_inc_vat,
-            CAST(CASE WHEN is_credit_note THEN -ABS(outstanding) ELSE outstanding END AS DECIMAL(18, 2)) AS amount_outstanding
+            CAST(CASE WHEN is_credit_note THEN -ABS(outstanding) ELSE outstanding END AS DECIMAL(18, 2)) AS amount_outstanding,
+            paid_date,
+            last_payment_date
         FROM (
             SELECT
                 *,
@@ -181,6 +185,8 @@ pack:
       amount_ex_vat: [landing.tripletex_invoice.amount_excluding_vat]
       amount_inc_vat: [landing.tripletex_invoice.amount]
       amount_outstanding: [landing.tripletex_invoice.amount_currency_outstanding, landing.tripletex_invoice.amount_currency, landing.tripletex_invoice.amount]
+      paid_date: [landing.tripletex_invoice.paid_date]
+      last_payment_date: [landing.tripletex_invoice.last_payment_date]
     bronze.acc_ledger_account:
       account_number: [landing.tripletex_ledger_account.number]
       account_name: [landing.tripletex_ledger_account.name]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
@@ -9,10 +10,13 @@ from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
     ParamSpec,
+    in_schemas,
     register_connector,
     validate_identifier,
 )
 from havn.engine.connector_script import from_env, literal, tables_code
+
+logger = logging.getLogger("havn.connectors")
 
 
 @register_connector
@@ -21,6 +25,7 @@ class BigQueryConnector(BaseConnector):
     display_name = "Google BigQuery"
     description = "Import tables from Google BigQuery."
     default_schedule = "0 6 * * *"
+    can_leave_out = True
 
     keeps_table_names = True
 
@@ -95,19 +100,15 @@ class BigQueryConnector(BaseConnector):
         try:
             client = self._get_client(config)
             project = config.get("project", "")
-            dataset_ref = f"{project}.{dataset}"
-
-            tables = list(client.list_tables(dataset_ref))
-            resources = [
-                DiscoveredResource(
-                    name=t.table_id,
-                    schema=dataset,
-                    description=f"{dataset_ref}.{t.table_id} ({t.table_type})",
-                )
-                for t in tables
-            ]
+            found = [(dataset, t.table_id) for t in client.list_tables(f"{project}.{dataset}")]
+            try:
+                for other in client.list_datasets():
+                    if other.dataset_id != dataset:
+                        found += [(other.dataset_id, t.table_id) for t in client.list_tables(f"{project}.{other.dataset_id}")]
+            except Exception as e:  # noqa: BLE001 - the key may be for the one dataset only
+                logger.info("Could not list the other datasets: %s", e)
             client.close()
-            return resources
+            return in_schemas(found, dataset)
         except ImportError:
             return []
 
@@ -177,7 +178,8 @@ def _get_client():
 
 def _read(table, where):
     """The rows of a table as an Arrow table."""
-    return bq.query(f"SELECT * FROM {{quoted(f'{project}.{dataset}.{{table}}', '`')}}{{where}}").to_arrow()
+    name = table if "." in table else f"{dataset}.{{table}}"
+    return bq.query(f"SELECT * FROM {{quoted(f'{project}.{{name}}', '`')}}{{where}}").to_arrow()
 
 
 # What each table is called here, and in the source

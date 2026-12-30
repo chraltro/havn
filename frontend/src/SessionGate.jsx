@@ -1,6 +1,7 @@
 import React from "react";
 import { useAuth } from "./AuthContext";
 import LoginPage from "./LoginPage";
+import ClashDialog from "./simple/clash";
 
 /**
  * The app behind the login page.
@@ -18,7 +19,7 @@ export default function SessionGate({ children }) {
           <LoginPage onLogin={handleLogin} endedFor={currentUser.username} />
         </div>
       )}
-      <div style={{ display: "contents" }} inert={authRequired}>{children}</div>
+      <div style={{ display: "contents" }} inert={authRequired}>{children}<ClashDialog /></div>
     </>
   );
 }

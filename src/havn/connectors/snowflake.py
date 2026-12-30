@@ -9,6 +9,7 @@ from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
     ParamSpec,
+    in_schemas,
     register_connector,
     validate_identifier,
 )
@@ -21,6 +22,7 @@ class SnowflakeConnector(BaseConnector):
     display_name = "Snowflake"
     description = "Import tables from a Snowflake data warehouse."
     default_schedule = "0 6 * * *"
+    can_leave_out = True
 
     keeps_table_names = True
 
@@ -91,21 +93,9 @@ class SnowflakeConnector(BaseConnector):
             )
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT TABLE_NAME, TABLE_TYPE "
-                "FROM INFORMATION_SCHEMA.TABLES "
-                "WHERE TABLE_SCHEMA = %s "
-                "ORDER BY TABLE_NAME",
-                (schema.upper(),),
+                "SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'"
             )
-            rows = cursor.fetchall()
-            resources = [
-                DiscoveredResource(
-                    name=r[0],
-                    schema=schema,
-                    description=f"{database}.{schema}.{r[0]} ({r[1]})",
-                )
-                for r in rows
-            ]
+            resources = in_schemas(cursor.fetchall(), schema)
             cursor.close()
             conn.close()
             return resources
@@ -180,9 +170,10 @@ def _connect():
 
 def _read(table, where):
     """The rows of a table as an Arrow table."""
+    name = table if "." in table else f"{{src_schema}}.{{table}}"
     cursor = sf.cursor()
     try:
-        cursor.execute({fstring(f"SELECT * FROM {sql_name(database)}.{src_schema}.", "table", "", "where")})
+        cursor.execute({fstring(f"SELECT * FROM {sql_name(database)}.", "name", "", "where")})
         return cursor.fetch_arrow_all()
     finally:
         cursor.close()
@@ -201,4 +192,5 @@ finally:
 
 def _in_source(table: str) -> str:
     """Snowflake reads a bare name as capitals, so only one that is a mix needs quotes."""
-    return table if table in (table.upper(), table.lower()) and sql_name(table) == table else quoted(table)
+    where, dot, name = table.partition(".")
+    return ".".join(n if n in (n.upper(), n.lower()) and sql_name(n) == n else quoted(n) for n in ([where, name] if dot else [table]))

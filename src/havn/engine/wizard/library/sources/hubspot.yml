@@ -5,8 +5,7 @@ description:
   en: Contacts, companies and deals from HubSpot.
 aliases: [hubspot, hub spot]
 default_tables: [hubspot_companies, hubspot_deals]
-config: {objects: "contacts,companies,deals,tickets,products,line_items"}
-# What each table is called on the table step. One that is not listed is not offered.
+# The tables most companies want, and stand first on the table step. The connector names the others.
 tables:
   hubspot_contacts:
     label: {nb: Kontakter, en: Contacts}

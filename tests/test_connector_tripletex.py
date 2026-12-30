@@ -14,6 +14,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
+import yaml
 
 from havn.connectors import tripletex as connector
 from havn.connectors import tripletex_client
@@ -25,13 +26,14 @@ from tests.test_wizard_library import _scaffold, apply_files
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
+    decisions_of,
     load_tables,
-    save_columns,
-    to_columns,
     project,
     provider,
     query,
+    save_columns,
     settle,
+    to_columns,
 )
 from tests.tripletex_fake import (
     API_TOKEN,
@@ -120,6 +122,23 @@ class TestReading:
         with pytest.raises(TripletexError) as e:
             client(fake).get("/token/session/>whoAmI")
         assert e.value.reason == "forbidden" and len(fake.trouble) == 1
+
+    def test_a_list_that_answers_with_a_page_is_not_loaded_and_stops_nothing(self, fake, capsys):
+        import io
+
+        from havn.connectors.tripletex_client import load as load_lists
+
+        real, asked = client(fake), []
+
+        def send(request, timeout=None):
+            asked.append(request.full_url)
+            return io.BytesIO(b"<html>") if "/inventory/location" in request.full_url else real._send(request, timeout=timeout)
+
+        c = Tripletex(real.base, api_token=API_TOKEN, send=send, sleep=lambda s: None)
+        with duckdb.connect() as conn:
+            load_lists(conn, ["tripletex_customer", "tripletex_inventory_location"], "landing", c, date(2025, 1, 1))
+            assert conn.execute("SELECT count(*) > 0 FROM landing.tripletex_customer").fetchone() == (True,)
+        assert "Not loaded: tripletex_inventory_location. Tripletex answered with something that is not JSON" in capsys.readouterr().out
 
     def test_nobody_there(self):
         waits: list[float] = []
@@ -344,11 +363,13 @@ def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
     apply_files(root, library.source("tripletex").pack_files, "Tripletex")
     conn = duckdb.connect(str(root / "warehouse.duckdb"), read_only=True)
     for view, expected in library.ACCOUNTING_V1.items():
-        assert [r[:2] for r in conn.execute(f"DESCRIBE {view}").fetchall()] == expected, view
+        assert [r[:2] for r in conn.execute(f"DESCRIBE {view}").fetchall()] == expected + (
+            library.OPTIONAL[view] if view == "bronze.acc_invoice" else []), view
+    offered = library.eligible_playbooks({v: {r[0] for r in conn.execute(f"DESCRIBE {v}").fetchall()} for v in library.ACCOUNTING_V1})
     conn.close()
-    offered = library.eligible_playbooks({v: {c for c, _ in cols} for v, cols in library.ACCOUNTING_V1.items()})
     assert [pb.id for pb in offered] == ["revenue_per_month", "gross_margin_per_month", "overdue_per_customer",
-                                         "cost_growth", "revenue_per_customer_month", "outstanding_per_customer"]
+                                         "cost_growth", "revenue_per_customer_month", "outstanding_per_customer",
+                                         "days_late_per_customer", "how_customers_pay"]
     for pb in offered:
         plan = library.plan_of(pb)
         apply_files(root, plan["files"], pb.id)
@@ -376,6 +397,13 @@ def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
     unpaid = value(root, "SELECT SUM(outstanding) FROM gold.outstanding_by_customer")
     assert unpaid == Decimal(sum(signed(i, "amount") for i in kept if i["amountCurrencyOutstanding"])) / 100
     assert value(root, "SELECT COUNT(*) FROM bronze.acc_invoice WHERE currency = 'EUR' AND amount_outstanding > 0") == 2
+    # The day it was paid is that of the last payment. One that was only credited was never paid, and a half is no whole.
+    own = {str(i["id"]): i["postings"] for i in kept if not i["isCreditNote"]}
+    assert value(root, "SELECT COUNT(*) FROM bronze.acc_invoice WHERE paid_date IS NOT NULL AND NOT is_credit_note") == sum(
+        len(p) == 2 for p in own.values()) - 2
+    last, paid = [str(value(root, f"SELECT {c} FROM bronze.acc_invoice WHERE invoice_id = '20250'")) for c in ("last_payment_date", "paid_date")]
+    assert (last, paid) == (own["20250"][1]["date"], "None")
+    assert value(root, "SELECT COUNT(*) FROM bronze.acc_invoice WHERE invoice_id = '20003' AND paid_date IS NULL AND last_payment_date IS NULL") == 1
 
 
 def posted_today(fake, **changed) -> dict:
@@ -478,6 +506,26 @@ def test_a_failed_load_leaves_the_last_one(tmp_path, fake, monkeypatch):
     assert value(root, "SELECT COUNT(*) FROM landing.tripletex_customer") == 12
 
 
+def test_a_customer_with_an_account_manager_is_still_a_customer():
+    """Every column of the list is offered, and among them are an employee's number and ``fnr``, which is a plot and not a birth number."""
+    from havn.connectors.tripletex_tables import tables
+    from havn.engine.ai import gate
+
+    def shown(name: str) -> set[str]:
+        with duckdb.connect() as conn:
+            conn.execute("CREATE SCHEMA landing")
+            conn.execute(f"CREATE TABLE landing.{name} ({', '.join(f'{c} {k}' for c, k, _ in tables()[name].columns)})")
+            why = {s["column"]: s["reason"] for s in gate.detect_columns(conn, "landing", name) if s.get("reason")}
+        return gate.people_may_see(name, [c for c, _, _ in tables()[name].columns], why)
+
+    assert {"account_manager_id", "postal_address_fnr"} <= {c for c, _, _ in tables()["tripletex_customer"].columns}
+    assert {"name", "email"} <= shown("tripletex_customer")
+    assert "description" in shown("tripletex_ledger_posting")
+    # A list of who works there, who is away and what they are paid shows nobody.
+    for name in ("tripletex_employee", "tripletex_leave_of_absence", "tripletex_payslip", "tripletex_employment_details"):
+        assert shown(name) == set(), name
+
+
 def test_through_the_wizard(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
@@ -499,14 +547,35 @@ def test_through_the_wizard(project, provider, fake):  # noqa: F811
         body = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}).json()
         sid = body["session"]["id"]
         assert body["step"]["state"] == "choose_tables", body["step"]
-        assert {o["id"] for o in body["step"]["props"]["options"]} == set(body["step"]["props"]["selected"]) == set(TABLES)
-        body = to_columns(c, body)
+        options = {o["id"]: o for o in body["step"]["props"]["options"]}
+        assert set(body["step"]["props"]["selected"]) == set(TABLES) == {i for i, o in options.items() if "group" not in o}
+        # Everything else Tripletex has is offered too, under a name and a heading people know.
+        assert len(options) > 120
+        assert (options["tripletex_department"]["label"], options["tripletex_order_line"]["label"]) == ("Avdelinger", "Ordrelinjer")
+        assert all(o.get("group") and not o["label"].startswith("tripletex_") for i, o in options.items() if i not in TABLES)
+        more = [*TABLES, "tripletex_department", "tripletex_order_line", "tripletex_asset"]
+        body = settle(c, answer(c, body, "continue", {"selected": more}).json())
         assert body["step"]["state"] == "column_review", body["step"]
-        assert {t["name"] for t in body["step"]["props"]["tables"]} == set(TABLES)
+        assert {t["name"] for t in body["step"]["props"]["tables"]} == {*TABLES, "tripletex_department", "tripletex_order_line"}
+        asked = {t["name"]: {c["name"]: c for c in t["columns"]} for t in body["step"]["props"]["tables"]}
+        assert len(asked["tripletex_customer"]) > 80
+        # What the ready calculations read, and what tells rows apart, cannot be left out.
+        assert asked["tripletex_customer"]["website"]["empty"] and "empty" not in asked["tripletex_customer"]["name"]
+        assert not asked["tripletex_customer"]["id"]["optional"] and not asked["tripletex_invoice"]["amount"]["optional"]
+        assert asked["tripletex_customer"]["display_name"]["optional"]
         hidden = {c["name"] for t in body["step"]["props"]["tables"] for c in t["columns"] if not c["visible"]}
         assert {"name", "email", "phone_number"} <= hidden
-        body = save_columns(c, body)
+        decisions = {f"landing.{t}": {n: col["visible"] for n, col in cols.items()} for t, cols in asked.items()}
+        body = settle(c, answer(c, body, "save", {"decisions": decisions, "leave_out": {
+            "landing.tripletex_customer": ["display_name", "id"]}}).json())
         assert body["step"]["state"] == "source_done", body["step"]
+        assert "Tripletex ga ikke tilgang til: Eiendeler." in body["step"]["props"]["text"]
+        have = {n for n, in query("SELECT column_name FROM information_schema.columns WHERE table_name = 'tripletex_customer'")}
+        assert "id" in have and "display_name" not in have
+        assert query("SELECT count(*) FROM landing.tripletex_order_line") == [(6,)]
+        assert query("SELECT count(*) FROM landing.tripletex_department") == [(2,)]
+        assert yaml.safe_load((project / "project.yml").read_text(encoding="utf-8"))["connections"]["tripletex"]["leave_out"] == {
+            "tripletex_customer": ["display_name"]}
         for path in (sessions.store_dir(project) / f"{sid}.json", project / "project.yml",
                      project / "ingest/connector_tripletex.py"):
             assert API_TOKEN not in path.read_text(encoding="utf-8"), path.name
@@ -515,6 +584,54 @@ def test_through_the_wizard(project, provider, fake):  # noqa: F811
         shown = dict(query("SELECT column_name, visible FROM _havn.ai_column_visibility "
                            "WHERE schema_name = 'bronze' AND table_name = 'acc_customer'"))
         assert shown["customer_name"] is False and shown["customer_id"] is True
+
+
+def test_one_connected_from_the_command_line_gets_the_wizards_steps(project, provider, fake):  # noqa: F811
+    from havn.engine.connector import is_as_made, setup_connector
+    from havn.engine.ingest_sources import project_sources
+
+    two = ["tripletex_customer", "tripletex_invoice"]
+    made = setup_connector(project, "tripletex", "books", {"api_token": API_TOKEN, "start_date": "2025-01-01"}, two, schedule="0 5 * * 1")
+    assert made["status"] == "success", made
+    streams = lambda: yaml.safe_load((project / "project.yml").read_text(encoding="utf-8"))["streams"]  # noqa: E731
+    script = project / "ingest/connector_books.py"
+    with client_for(project) as c:
+        start = lambda kind: c.post("/api/wizard/sessions", json={"kind": kind, "source": "books", "locale": "nb"})  # noqa: E731
+        settle(c, start("load_source").json())
+        assert query("SELECT count(*) > 0 FROM landing.tripletex_customer") == [(True,)]
+        assert start("remove_source").status_code == 404
+
+        # A script somebody has written in is theirs.
+        text = script.read_text(encoding="utf-8")
+        script.write_text(text + "\nprint('mine')\n", encoding="utf-8")
+        assert not is_as_made(project, "books") and start("source_tables").status_code == 404
+        script.write_text(text.replace("2025, 1, 1", "2024, 6, 1"), encoding="utf-8")
+        assert is_as_made(project, "books") and project_sources(project)["books"]["takes"] == "books"
+
+        body = settle(c, start("source_tables").json())
+        assert body["step"]["state"] == "choose_tables", body["step"]
+        assert set(body["step"]["props"]["selected"]) == set(two)
+        body = settle(c, answer(c, body, "continue", {"selected": list(TABLES)}).json())
+        assert body["step"]["state"] == "column_review", body["step"]
+        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"]),
+                                                 "people": {"landing.tripletex_customer": ["name"]}}).json())
+        assert body["step"]["state"] == "source_done", body["step"]
+        # The ready calculations are there, and the engineer's schedule and start date too.
+        assert query("SELECT count(*) FROM bronze.acc_invoice") == [(260,)]
+        assert streams()["sync-books"]["schedule"] == "0 5 * * 1"
+        assert "date(2024, 6, 1)" in script.read_text(encoding="utf-8")
+        assert "outside" not in project_sources(project)["books"]
+        assert query("SELECT count(*) FROM information_schema.tables WHERE table_name = 'tripletex_customer'") == [(1,)]
+
+        # Asked about the table again, it remembers who sees the names.
+        from havn.server.deps import _get_shared_conn
+
+        _get_shared_conn().cursor().execute("DELETE FROM _havn.ai_column_visibility WHERE table_name = 'tripletex_customer' AND column_name = 'website'")
+        body = settle(c, start("source_tables").json())
+        body = settle(c, answer(c, body, "continue", {"selected": list(TABLES)}).json())
+        assert body["step"]["state"] == "column_review", body["step"]
+        cols = {col["name"]: col for t in body["step"]["props"]["tables"] if t["name"] == "tripletex_customer" for col in t["columns"]}
+        assert cols["name"].get("people") and not cols["name"]["visible"] and not cols["email"].get("people")
 
 
 def test_the_wizard_says_it_is_a_test_server(project, provider, fake, monkeypatch):  # noqa: F811

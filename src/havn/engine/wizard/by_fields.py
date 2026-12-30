@@ -92,13 +92,14 @@ def tables(conn, project_dir: Path, locale: str) -> list[Table]:
     """The tables of the connected sources: the ones havn has tidied where there are any, else as they were loaded."""
     from havn.engine.wizard import library, warehouse
     from havn.engine.wizard.flows import spreadsheet
-    from havn.engine.wizard.flows.new_source import _table_label, connections, source_label
+    from havn.engine.ingest_sources import project_sources
+    from havn.engine.wizard.flows.new_source import _table_label, source_label
     from havn.engine.wizard.plan import table_refs
     from havn.engine.wizard.tables import owners
 
     there = {f"{s}.{t}".lower(): (s, t) for s, t in warehouse.columns_in(conn, ("landing", "bronze"))}
     owner, out = owners(project_dir), []
-    for name, entry in connections(project_dir).items():
+    for name, entry in project_sources(project_dir).items():
         src = library.source(str(entry.get("connector") or ""))
         mine = [there[t] for t, o in owner.items() if o == name and t in there]
         tidy = [t for t in mine if t[0].lower() == "bronze"]

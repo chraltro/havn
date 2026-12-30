@@ -141,7 +141,7 @@ def of_the_group(read_rows: Read, answer: dict, metrics: dict, got: dict) -> boo
 
     drill, column = answer.get("drill") or {}, str((answer.get("drill") or {}).get("measure_column") or "")
     params = [str(p) for p in drill.get("params") or []]
-    if drill.get("aggregate") not in ("avg", "min", "max") or not params or not got["rows"] or got.get("masked"):
+    if drill.get("aggregate") not in ("avg", "median", "min", "max") or not params or not got["rows"] or got.get("masked"):
         return False
     at = next((i for i, c in enumerate(got["columns"]) if c.lower() == column.lower()), None)
     if at is None or len(got["columns"]) < 2 or got["rows"][0][at] is None or any(r[at] != got["rows"][0][at] for r in got["rows"]):

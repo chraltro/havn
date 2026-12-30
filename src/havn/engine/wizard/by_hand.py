@@ -65,6 +65,14 @@ def _steps(conn, metric, user: dict) -> list[str]:
     return list(STEPS[STEPS.index(covers):])
 
 
+def _said(description: str | None, locale: str) -> str | None:
+    """A short description in the user's language, which is a better name than ``bergli_overdue_amount``."""
+    from havn.engine.wizard.tables import _norwegian
+
+    said = (description or "").strip().rstrip(".")
+    return said if said and len(said) <= 60 and _norwegian(said) == (locale == "nb") else None
+
+
 def numbers(conn, project_dir: Path, metrics: dict, user: dict, locale: str) -> list[dict]:
     """Every number that can be chosen, with what it can be split by and shown per."""
     from havn.engine.wizard.copy import pick
@@ -75,7 +83,7 @@ def numbers(conn, project_dir: Path, metrics: dict, user: dict, locale: str) -> 
         out.append({
             "metric": name,
             # Without a word from an answer the page has its own for the columns it knows.
-            "label": labels.get(name.lower()),
+            "label": labels.get(name.lower()) or _said(m.description, locale),
             "description": m.description or None,
             # The answer it was last used in tells two numbers with the same word apart.
             "used_in": pick((known.get(name) or {}).get("title"), locale) or None,

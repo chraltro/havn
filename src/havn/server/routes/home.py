@@ -235,7 +235,7 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
         if backups:
             last = max(backups, key=lambda b: b.get("timestamp") or "")
             tiles["warehouse"]["last_backup"] = {
-                "timestamp": last.get("timestamp"),
+                "timestamp": stamp(last.get("timestamp")),
                 "verified": bool(last.get("verified")),
             }
         tiles["warehouse"]["backup"] = nightly_backup.status()

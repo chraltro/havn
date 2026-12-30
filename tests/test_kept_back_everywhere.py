@@ -51,6 +51,8 @@ def planted(table: str, column: str, kind: str):
         return json.dumps({TABLE: {"status": "modified", "main_rows": ROWS, "pr_rows": ROWS, "added_rows": ROWS}})
     if column == "metric_diff":
         return json.dumps([{"metric": "m", "model": TABLE, "base": ROWS, "pr": ROWS, "error": SAID}])
+    if table == "dashboard_steps" and column == "step":
+        return json.dumps({"about": {"title": ["a", SAID]}, "settings": {}, "widgets": {}, "view": "simple", "what": ["renamed", SAID, None]})
     if column == "step_details":
         return json.dumps([{"step": 1, "type": "transform", "target": TABLE, "status": "error", "rows_affected": ROWS,
                             "error": SAID, "log_output": SAID}])

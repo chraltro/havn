@@ -151,16 +151,20 @@ def has_login(entry: dict) -> bool:
     """Whether there is something to fill in for this source: a login, an address or a file. The samples have none."""
     from havn.engine.wizard import library
 
+    if entry.get("outside"):
+        return False  # changed where it was made
+
     src = library.source(str(entry.get("connector") or ""))
     return entry.get("connector") == spreadsheet.CONNECTOR or bool(src and src.fields)
 
 
 def has_tables(entry: dict) -> bool:
     """Whether the source has tables to choose between. An address has the one."""
+    from havn.engine.connector import get_connector
     from havn.engine.wizard import library
 
     src = library.source(str(entry.get("connector") or ""))
-    return bool(src) and not src.one_table
+    return bool(src) and (not src.one_table or get_connector(src.connector).keeps_table_names) and (not entry.get("outside") or bool(entry.get("takes")))
 
 
 FLOW = register_flow(Flow(

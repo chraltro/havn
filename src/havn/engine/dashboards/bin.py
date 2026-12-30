@@ -26,6 +26,8 @@ def put(conn: duckdb.DuckDBPyConnection, d: dict, user: str, answers: dict[str, 
 def empty(conn: duckdb.DuckDBPyConnection) -> None:
     """Take out what has lain here longer than :data:`KEEP_DAYS`."""
     conn.execute(f"DELETE FROM _havn.dashboard_bin WHERE deleted_at < current_timestamp::TIMESTAMP - INTERVAL {KEEP_DAYS} DAY")
+    conn.execute("DELETE FROM _havn.dashboard_steps WHERE dashboard_id NOT IN (SELECT id FROM _havn.dashboards) "
+                 "AND dashboard_id NOT IN (SELECT id FROM _havn.dashboard_bin)")
 
 
 def content(conn: duckdb.DuckDBPyConnection) -> list[dict]:

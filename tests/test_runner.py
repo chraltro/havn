@@ -732,11 +732,11 @@ def test_a_failing_script_is_traced_from_its_own_code(tmp_path):
     script = folder / "orders.py"
     script.write_text("def load():\n    raise ValueError('no such order')\n\nload()\n")
     con = duckdb.connect()
-    log = run_script(con, script, "ingest")["log_output"]
+    log = run_script(con, script, "ingest", use_circuit_breaker=False)["log_output"]
     assert log.startswith("Traceback (most recent call last):\n  File \"ingest/orders.py\", line 4"), log
     assert log.rstrip().endswith("ValueError: no such order")
     assert "script_supervisor" not in log and str(tmp_path) not in log
 
     script.write_text("def load(:\n")
-    log = run_script(con, script, "ingest")["log_output"]
+    log = run_script(con, script, "ingest", use_circuit_breaker=False)["log_output"]
     assert log.startswith('  File "ingest/orders.py", line 1') and "SyntaxError" in log, log

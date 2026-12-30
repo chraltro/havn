@@ -50,24 +50,47 @@ def _label(script: str) -> str:
     return plain_name(Path(script).stem.removeprefix("connector_"))
 
 
+def _connectors(project_dir: Path) -> dict[str, tuple[str, str]]:
+    """``{the name in the script's file name: (connector, connection)}`` for the connections in ``project.yml`` that havn knows the tables of."""
+    from havn.config import read_raw_project
+    from havn.engine.connector import _sanitize_name
+    from havn.engine.wizard import library
+
+    file = Path(project_dir) / "project.yml"
+    try:
+        raw = read_raw_project(file) if file.is_file() else {}
+    except Exception:  # noqa: BLE001 - the file is told of where it is edited
+        return {}
+    return {_sanitize_name(str(name)): (str(c["type"]), str(name)) for name, c in (raw.get("connections") or {}).items()
+            if isinstance(c, dict) and library.source(str(c.get("type") or ""))}
+
+
 def project_sources(project_dir: Path) -> dict[str, dict]:
     """``{name: entry}`` as :func:`~havn.engine.wizard.flows.new_source.connections` gives it, and the others.
 
-    An entry with ``outside`` was not connected in the simple view. It can be
-    loaded and asked about there. Its login, its tables and its script are
-    changed where it was made.
+    An entry with ``outside`` was not connected in the simple view. Its
+    ``connector`` is known when it was made by one, from the command line or
+    in the engineer view, so that its tables have the same names. It can be
+    loaded and asked about there. Its login and its script are changed where
+    it was made, until somebody chooses its tables in the simple view: with
+    ``takes`` that can be done, and from then on it is one connected there.
     """
+    from havn.engine.connector import is_as_made
     from havn.engine.wizard.flows.new_source import connections
 
     recorded = connections(project_dir)
     scripts = {str(e.get("script") or "") for e in recorded.values()}
     owned = {str(t).lower() for e in recorded.values() for t in e.get("tables") or []}
     out = dict(recorded)
+    made_by = _connectors(project_dir)
     for script, tables in script_tables(project_dir, (".py",)).items():
         name = Path(script).stem.removeprefix("connector_")
         mine = [t.split(".", 1)[1] for t in tables if t.startswith("landing.") and t.split(".", 1)[1] not in owned]
         if script in scripts or not mine or name in out:
             continue
         owned |= set(mine)
-        out[name] = {"connector": None, "script": script, "tables": mine, "label": _label(script), "outside": True}
+        connector, connection = made_by.get(name) or (None, None)
+        out[name] = {"connector": connector, "script": script, "tables": mine, "label": _label(script), "outside": True}
+        if connection and connection not in recorded and script == f"ingest/connector_{name}.py" and is_as_made(project_dir, connection):
+            out[name]["takes"] = connection
     return out

@@ -934,6 +934,46 @@ export class StatusError extends Error {
   }
 }
 
+/** One thing somebody else has saved since the page read it. */
+export interface Clash {
+  changes: { what: string; of?: string | null; theirs: unknown; yours: unknown }[];
+  who: string | null;
+  at: string | null;
+  /** Sent back to write over the version that was shown, and no later one. */
+  token: string;
+}
+/** What was not saved, because the person chose the version that stood there. */
+export class Kept extends StatusError {
+  constructor(public clash: Clash) {
+    super(409, { detail: "The other version was kept" });
+  }
+}
+/** What stands there instead, by its name: what the page is to show now. */
+export const theirsIn = (e: Kept): Record<string, unknown> => Object.fromEntries(e.clash.changes.map((c) => [c.what, c.theirs]));
+let askAboutClash: ((clash: Clash) => Promise<boolean>) | null = null;
+/** Who shows the two versions, and answers whether the person's own is to be used. Returns how to stop. */
+export function onClash(ask: (clash: Clash) => Promise<boolean>): () => void {
+  askAboutClash = ask;
+  return () => void (askAboutClash === ask && (askAboutClash = null));
+}
+
+/** This page, to tell what was saved here from what was saved from another one. */
+export const PAGE = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+/** How much of each dashboard's history the page shows. Anything newer that somebody else did is not on it yet. */
+const seenOf = new Map<string, number>();
+export interface Steps {
+  rev?: number;
+  /** What somebody else did last that this page does not show. */
+  others?: { who: string; what: string; undone: boolean };
+}
+export function sawDashboard(id: string, steps?: Steps | null) {
+  if (steps?.rev !== undefined) seenOf.set(id, steps.rev);
+}
+const dashboardIn = (path: string) => {
+  const id = /^\/(?:simple\/)?dashboards\/([^/?]+)/.exec(path)?.[1];
+  return id ? decodeURIComponent(id) : null;
+};
+
 interface RequestOptions extends RequestInit {
   /** 4xx statuses to throw as a StatusError carrying the body, instead of a plain message. */
   accept?: number[];
@@ -1020,7 +1060,26 @@ export async function request<T = unknown>(path: string, options: RequestOptions
   if (!options.method || options.method.toUpperCase() === "GET") return asked<T>(path, options);
   const tell = () => onWrite.forEach((f) => f());
   tell();
-  return asked<T>(path, options).finally(tell);
+  return written<T>(path, options).finally(tell);
+}
+
+async function written<T>(path: string, options: RequestOptions): Promise<T> {
+  const id = dashboardIn(path);
+  const headers: Record<string, string> = { ...(options.headers as Record<string, string>), "X-Havn-Page": PAGE };
+  for (;;) {
+    if (id && seenOf.has(id)) headers["X-Havn-Seen"] = String(seenOf.get(id));
+    try {
+      const got = await asked<T>(path, { ...options, headers });
+      const steps = (got as { steps?: Steps } | null)?.steps;
+      // With something of somebody else's in between, the page has not seen it all before it is read again.
+      if (id && steps && !steps.others) sawDashboard(id, steps);
+      return got;
+    } catch (e) {
+      if (!(e instanceof Kept)) throw e;
+      if (!askAboutClash || !(await askAboutClash(e.clash))) throw e;
+      headers["X-Havn-Over"] = e.clash.token;
+    }
+  }
 }
 
 /* Reads asked for while nobody is signed in. A page that asks every few seconds is to ask once when they are back. */
@@ -1112,6 +1171,11 @@ async function askedOnce<T>(path: string, options: RequestOptions): Promise<T> {
         if (path === "/auth/login") throw new Error(await parseErrorResponse(res, path));
         refused(sentToken);
         throw new Error(SIGNED_OUT);
+      }
+
+      if (res.status === 409) {
+        const clash = (await res.clone?.().json().catch(() => null))?.clash;
+        if (clash) throw new Kept(clash);
       }
 
       if (accept?.includes(res.status)) {

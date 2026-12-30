@@ -59,8 +59,8 @@ needed, choose the tables, load them, choose which columns the language model
 may see.
 
 **The tables.** Every table is listed with what it holds, and the number of rows
-where the system gives it without counting. All are ticked beforehand, except in
-a database with more than 20. A table that a ready question reads says which
+where the system gives it without counting. The suggested ones are ticked beforehand. A system with many tables has
+them in groups, with a field to search in. A table that a ready question reads says which
 questions go with it when it is unticked. The models that need a table that was
 left out are not built, and the questions that need them are not offered.
 "Koble til en datakilde" / "Connect a data source" is under "More in havn" on the
@@ -68,6 +68,15 @@ front page, and on the sources page. The sample company and webshop stand last o
 "Velg tabeller" / "Choose tables" on the sources page opens the same list later.
 A table that is added has its columns asked about; those already decided are
 not asked about again.
+
+**The columns.** Every column of a chosen table is loaded unless you leave it out.
+A column that is left out never reaches the warehouse. One the language model may
+not see is loaded, and hidden from the model.
+
+**A connection made another way.** A source that was connected with `havn connect` or in
+the engineer view is on the sources page too, with "Velg tabeller" / "Choose tables". It keeps its login and
+tables, and gets the names, checks and questions that go with the source. A script
+somebody has changed by hand is left as it is.
 
 **Nothing changes on the way.** Tables are loaded into a file of their own first,
 in `.havn/wizard/staged/`. A load that fails, or a step that is left, leaves the
@@ -109,9 +118,11 @@ secrets filled in, and the old login is in use until the new one has loaded.
 ## Connect Tripletex
 
 Pick Tripletex as the source. The form shows how to create an API token in
-Tripletex and asks for it, and for the first date to load. havn then loads
-customers, outgoing invoices, the chart of accounts and the ledger postings
-dated from that day until today.
+Tripletex and asks for it, and for the first date to load. havn suggests
+customers, outgoing invoices, the chart of accounts and the ledger postings, and
+offers every other list Tripletex has for the company: orders, suppliers, projects, hours,
+payroll, travel expenses, stock, VAT returns and more. Lists with dates are loaded from the first date
+until today. A list from a module the company does not have is skipped, and the load says which.
 
 After the first load, havn fetches the last three months again each time, and
 older months with an unpaid invoice. Tripletex does not say what has changed in
@@ -154,8 +165,9 @@ Tripletex test account, is set up from the engineer view or with
 `havn connect tripletex --set auth_mode=consumer_token --set environment=test`.
 
 The connector is built from Tripletex's API document (version 2.75.25) and its
-developer pages, and has not yet been run against a real account, neither for a
-company's own token nor for an accounting office's.
+developer pages. It has loaded an invented company in Tripletex's test environment,
+and has not yet been run against a real company, neither with the company's own token
+nor with an accounting office's.
 
 ### Demonstrate without an account
 
@@ -207,6 +219,10 @@ A project can have many spreadsheets. Each has the name the user gives it, a
 table `landing.sheet_<name>`, a view `bronze.sheet_<name>` and its own ingest
 script. With several sheets, each table has the name of its sheet at the end. Column names are made safe for SQL (`Beløp eks. mva` is
 `belop_eks_mva`), and the original header is kept as the column's description.
+
+Somebody who may not run Python can upload a file all the same. havn writes the script
+that loads it, and it does nothing but read that file. Databases and other systems
+are connected by an administrator.
 
 Several files can be chosen at once. Each becomes a spreadsheet of its own, named after its file.
 
@@ -430,6 +446,14 @@ dashboards and reports then follow, and keeping both. The name can be changed on
 the page itself, without a language model. So can the chart: "Show as" above it
 offers the forms the numbers can take, such as bars, a pie or a table. A tile
 that shows the answer in a form of its own keeps that form.
+
+### When two people change the same thing
+
+When somebody saves what another person has changed since the page was opened, nothing is saved yet. Both
+versions are shown with the name of the other person, and the one who saves last
+chooses which to keep. Changes to different things on one dashboard are both kept.
+This goes for answers, dashboards, reports, metrics, rules and files, in both views. An open
+dashboard shows what others save while nobody is changing it.
 
 ### Put a number together yourself
 
@@ -679,6 +703,9 @@ question is suggested for other workspaces.
 When an answer has other numbers than the last time you looked, a line above it
 says how much and from when, and "See what" opens the lines that moved. It holds
 whatever changed them, and the line stays for a day.
+
+When newer data has been loaded than a number is made of, the answer, the tile and the
+report say so. An answer has "Update the numbers" beside it.
 
 "Update the numbers" loads the sources behind the tiles and builds what is made
 from them, each job once. The page shows how many are done. A source that fails
@@ -1013,6 +1040,19 @@ An answer also keeps a digest of each of its models from when its words were
 written (`written_for` in the answer file). When a model calculates something
 else later, "How it was calculated" says so, names the accounts that count now,
 and offers to write the words, the checks and the rows behind again.
+
+The other way round, one number saved under two names is told of too. When a new answer has the same numbers as one
+that is saved, the page names the saved one before you save another.
+
+### Names that look alike
+
+A customer entered twice, as "BERGLI BYGG" and "Bergli Bygg AS", has what they owe in two places. An answer
+with such names says which ones look alike. "Count them together" writes the
+change for you to send. Nothing is added together until you do, and nothing is changed in the source.
+
+A press on a customer shows the invoices behind the number and, from Tripletex, how they pay: what is overdue now, how
+many days late they usually are and when they last paid. Tripletex gives the date an invoice was paid in the
+ledger, and havn finds it there.
 
 ### When the data cannot answer
 
@@ -1394,13 +1434,16 @@ changed: when it holds a hidden name, the sender is told before the link is made
 "Hvem er den til?" / "Who is it for?" gives the link a name in your own list. It is
 not shown to the reader. "Behold tallene som de er nå" / "Keep the numbers as they are
 now" stores the page as it is that day, with the same names left out, and it is deleted
-when the link is withdrawn. Otherwise the numbers follow.
+when the link is withdrawn. When the numbers have changed since, the reader is told above them, and is
+asked to get a new link from the sender. Otherwise the numbers follow.
 
 The link comes with a QR code and, on a phone, the phone's own way to send it.
 It lasts 30 days, or 7 or 90. Only a hash of the key is stored, so it is shown
 once. "Lenker som er sendt" / "Links that are out" under Settings lists every
 link that works, with who it is for, how many times it was opened and when last, and a
-button to withdraw it. What the sender opens is not counted.
+button to withdraw it. What the sender opens is not counted. An administrator also sees who
+made each link, and, under "What happens to the data?", who has opened which answers,
+dashboards and reports in the last seven days.
 
 Links to answers and dashboards need `manage_users`, like other public links.
 Those who may change the dashboard but not make a link can ask for one, and the
@@ -1737,6 +1780,7 @@ without a suggestion. Choices from before this follow the same rule.
   values**. It lasts until they leave the page, is never in the file they
   download, and is written in the audit log as `hidden_values_shown`.
 - The language model is told that nobody will see the column, and plans around it.
+- When every number of an answer is hidden, its page and its tile say who hid them.
 - An administrator still sees everything in the engineer view.
 
 ### Groups of too few people
@@ -1744,11 +1788,22 @@ without a suggestion. Choices from before this follow the same rule.
 When an answer rests on a table about persons with a column nobody sees, the
 number of a group of fewer than five people is not shown: "Too few to show". If
 the total would still tell it, the next smallest group is left out too. It holds
-on answers, dashboards, reports and in the files made from them, and the rows
-behind such a number are not opened. A control of such an answer says whether the
-two sides agree, without the figures. It holds for a number put together by hand as
+on answers, dashboards, reports and in the files made from them. A control of such
+an answer says whether the two sides agree, without the figures. It holds for a number put together by hand as
 well. It does not hold for SQL in the engineer view, nor for an export, which
 get the rows with the hidden columns masked.
+
+The same rule covers the other ways to one person's number:
+
+- **The rows.** They are opened only when each row is about enough people. A total
+  for forty has forty rows of one person each, so they stay closed.
+- **The filter.** A filter that keeps some of the small groups and leaves out others
+  gives no number, as the total with and without them tells it.
+- **Largest and smallest.** The most days anybody was ill is somebody's own number.
+- **Lines of stars.** A line for each hidden name is about one person.
+
+Pay and absence are among the columns havn suggests hiding, in any list that names
+people or what they are paid.
 
 Power BI, Excel and Tableau put the groups together themselves, so havn cannot
 leave out the small ones there. Someone who has only the simple view does not

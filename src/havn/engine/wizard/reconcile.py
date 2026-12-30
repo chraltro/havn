@@ -47,6 +47,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from statistics import median
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -100,6 +101,8 @@ def _aggregate(values: list, how: str) -> Decimal | None:
         return sum(nums, Decimal(0))
     if how == "avg":
         return sum(nums, Decimal(0)) / len(nums)
+    if how == "median":
+        return median(nums)
     if how == "min":
         return min(nums)
     if how == "max":

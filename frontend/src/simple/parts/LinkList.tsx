@@ -8,7 +8,7 @@ import Button from "./Button";
 import { canSend, hand } from "./ShowSomebody";
 import Link from "./Link";
 
-const PAGES = { answer: "/simple/a/", dashboard: "/simple/d/", report: "/simple/reports/" };
+export const PAGES = { answer: "/simple/a/", dashboard: "/simple/d/", report: "/simple/reports/" };
 
 /** Links that work, each with a way to take it back. `named` says what each is to. */
 export default function LinkList({ links, named, onChange }: { links: SentLink[]; named?: boolean; onChange: (gone: string) => Promise<void> | void }) {
@@ -41,6 +41,7 @@ export default function LinkList({ links, named, onChange }: { links: SentLink[]
                 {named ? <Link href={PAGES[link.kind] + encodeURIComponent(link.about)}>{link.title}</Link> : t("share.link", { hint: link.token_hint })}
                 {link.sent_to && <span className="sv-below">{t("share.for", { who: link.sent_to })}</span>}
                 <span className="sv-small sv-below">
+                  {link.made_by && `${t("share.made", { who: link.made_by, date: dateText(locale, link.created_at) })} `}
                   {link.view_count && link.last_viewed_at ? t("share.opened", { count: link.view_count, when: when(locale, link.last_viewed_at) }) : t("share.never_opened")}{" "}
                   {link.expires_at ? t("share.works", { date: dateText(locale, link.expires_at) }) : t("share.works_always")}{" "}
                   {link.frozen && `${t("share.frozen", { date: dateText(locale, link.created_at) })} `}

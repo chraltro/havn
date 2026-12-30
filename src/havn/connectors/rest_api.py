@@ -38,6 +38,7 @@ class RESTAPIConnector(BaseConnector):
     display_name = "REST API"
     description = "Fetch data from any REST API endpoint (JSON, Parquet, or CSV)."
     default_schedule = "0 */6 * * *"  # every 6 hours
+    can_leave_out = True
 
     params = [
         ParamSpec("url", "API base URL (e.g. https://api.example.com/v1/data)", param_type="url", example="https://api.example.com/v1/data"),

@@ -4,6 +4,33 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Security
+- The rule about groups of too few people covers the total, the rows behind it and the filter together. The rows behind a hidden number could be opened, and leaving one group out of a total showed what that group was.
+- Columns about absence are suggested hidden from everybody.
+- An administrator sees who opened which answers, dashboards and reports in the last seven days, and who made each link.
+
+### Added
+- Every list Tripletex, Stripe, Shopify and HubSpot have in their APIs can be loaded, and every sheet of a Google spreadsheet. A list the key does not open is skipped and named in the log.
+- The database connectors list the tables of every schema or dataset the login may read, not only the one of the connection.
+- Columns can be left out when a source is connected, or with `leave_out` in `project.yml`. They are never written to the warehouse.
+- When two people change the same thing, the one who saves last sees both versions and chooses. This covers answers, dashboards, reports, metrics, rules and files, in both views. Until now the last save won, and nobody was told.
+- Dashboards that are open follow what others save.
+- How a customer pays: overdue now, days late on average, and the last payment. Tripletex invoices get the date they were paid from the ledger.
+- Names that look alike, such as a customer entered twice, are pointed out under an answer, with a way to count them together.
+- An answer with the same numbers as one that is saved says so before it is saved again.
+- A source connected with `havn connect` or in the engineer view can have its tables chosen in the simple view, and gets the names, checks and questions of its kind.
+
+### Changed
+- An answer, a tile and a report say when newer data has been loaded than they are made of. A link with kept numbers says above the number that it has changed since.
+- Charts with several amounts say once what they are counted in.
+- An answer or a tile where every number is hidden says who hid them.
+
+### Fixed
+- Somebody who may not run Python can upload a file.
+- "How did October go?" is answered with the result first, and income and costs after it.
+- A figure put together by hand can be made from the tables of every source, also when the source was connected outside the simple view.
+- Text somebody has written under an answer stays when the numbers change, with a note about it.
+
 ## [0.8.13] - 2026-12-30
 
 ### Security

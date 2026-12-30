@@ -22,6 +22,7 @@ class MySQLConnector(BaseConnector):
     display_name = "MySQL"
     description = "Import tables from a MySQL database."
     default_schedule = "0 6 * * *"
+    can_leave_out = True
 
     keeps_table_names = True
 

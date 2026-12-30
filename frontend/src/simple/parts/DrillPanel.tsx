@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
 import { useCopy } from "../context";
-import { amount, cell, decimals, isNumeric, whole, withUnit } from "../format";
+import { amount, cell, dateText, decimals, isNumeric, whole, withUnit } from "../format";
 import { columnLabel } from "../strings";
 import type { Drill, DrillParams, Locale } from "../types";
 import { useNarrow } from "../motion";
@@ -12,6 +12,7 @@ import DataTable from "./DataTable";
 import Download from "./Download";
 import Waiting from "../../Waiting";
 import Disclosure from "./Disclosure";
+import Link from "./Link";
 import Mark from "./Mark";
 import { Lines } from "./Method";
 import Statement, { told } from "./Statement";
@@ -63,6 +64,36 @@ function amountNext(table: Drill): Drill {
   if (from < 2) return table;
   const move = <T,>(row: T[]): T[] => [row[0], row[from], ...row.slice(1, from), ...row.slice(from + 1)];
   return { ...table, columns: move(table.columns), rows: table.rows.map(move) };
+}
+
+/** What the other answers say of the name that was pressed, and the names that may be the same one. */
+function About({ of }: { of: NonNullable<Drill["about"]> }) {
+  const { locale, t } = useCopy();
+  return (
+    <section className="sv-about">
+      <h3>{t("drill.about", { name: of.name })}</h3>
+      {of.like.map((l) => (
+        <p key={l.name} className="sv-small">
+          {l.value !== null && of.column ? t("drill.like_value", { name: l.name, value: withUnit(locale, cell(locale, l.value, of.column), of.column.unit) }) : t("drill.like", { name: l.name })}
+        </p>
+      ))}
+      {of.numbers.map((n) => (
+        <dl key={n.slug} className="sv-made-of">
+          {n.columns.map((c, i) => n.row[i] !== null && (
+            <div key={c.name}>
+              <dt>{columnLabel(locale, c.name, c.label)}</dt>
+              <dd>{withUnit(locale, cell(locale, n.row[i], c), c.unit)}</dd>
+            </div>
+          ))}
+          <div className="sv-about-from">
+            <dt>
+              <Link href={`/simple/answers/${encodeURIComponent(n.slug)}`}>{n.as_of ? t("drill.about_day", { title: n.title, date: dateText(locale, n.as_of) }) : n.title}</Link>
+            </dt>
+          </div>
+        </dl>
+      ))}
+    </section>
+  );
 }
 
 /** What a page can sort and look through without standing still. */
@@ -208,6 +239,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
             {same && adds}
             {sum === null && got.truncated && <p className="sv-small">{t("drill.not_added")}</p>}
             {everywhere && <p className="sv-small">{t("drill.every", { values: everywhere })}</p>}
+            {got.about && <About of={got.about} />}
             {!got.steps && (
               <>
                 {listed && <Statement table={bare} places={places ?? 0} onMore={got.rows.length < got.row_count ? more : undefined} />}

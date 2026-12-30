@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ShowSomebody from "../parts/ShowSomebody";
+import SharedBody from "../parts/SharedBody";
 import Links from "../pages/Links";
 import Share from "../pages/Share";
 import { qrCode } from "../qr";
 import { matchRoute } from "../route";
+import type { Shared } from "../parts/SharedBody";
 import type { SentLink, ShareCopy } from "../types";
 import { serve, show } from "./helpers";
 
@@ -113,6 +115,30 @@ describe("sending something to a person without a login", () => {
     await user.click(screen.getByRole("button"));
     await waitFor(() => expect(screen.queryByRole("link", { name: "Omsetning" })).toBeNull());
     expect(calls.map((c) => c.at)).toContain("DELETE /simple/links/answer/s1");
+  });
+
+  it("says who made a link, and to an administrator who has opened what", async () => {
+    serve(() => ({
+      body: {
+        links: [{ ...link, made_by: "Kari Nordmann" }],
+        opened: [{ kind: "dashboard", about: "d1", title: "Oversikt", people: [{ name: "Ola", at: "2026-01-02T10:00:00+01:00" }, { name: "Per", at: "2026-01-01T10:00:00+01:00" }] }],
+      },
+    }));
+    show(<Links />);
+    expect(await screen.findByText(/Laget av Kari Nordmann/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Oversikt" })).toHaveAttribute("href", "/simple/d/d1");
+    expect(screen.getByText(/^Ola .*, Per /)).toBeInTheDocument();
+  });
+
+  it("tells the reader that the numbers are old before the numbers", () => {
+    const kept = { ...copy(true).copy, kept_from: "2026-12-10" };
+    const { unmount } = show(<SharedBody page={{ ...kept, moved: true } as Shared} />);
+    const old = screen.getByText(/De har endret seg siden/);
+    expect(old.compareDocumentPosition(screen.getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+    show(<SharedBody page={kept as Shared} />);
+    expect(screen.queryByText(/De har endret seg siden/)).toBeNull();
+    expect(screen.getByText(/og endrer seg ikke/)).toBeInTheDocument();
   });
 
   it("has a page for each kind", () => {

@@ -77,8 +77,8 @@ as what they mean or want. How something is booked is for their accountant: when
 is that they do not know, and the plan then says what it took for granted.
 Keep to the subject of the question. Your question and every option must be a way to read what the user wrote: a
 question about how long the money lasts is about cash and costs, never about when customers pay. When no
-playbook fits, do not ask about a wide question or one that calls for a judgement ("are we doing well?", "can we afford it?"): answer
-"build", and the next step picks the number that tells the most and says so. When you are
+playbook fits, do not ask about a wide question or one that calls for a judgement ("are we doing well?", "can we afford it?",
+"how did October go?"): answer "build", and the next step picks the numbers that tell the most and says so. When you are
 unsure whether the tables hold what is needed, answer "build": the next step sees the data itself and tells the
 user when something is missing. Most questions should be "build".
 Set the fields you do not use to null (options to []). Never name a playbook id that is not offered.
@@ -195,7 +195,7 @@ Each of the steps is a whole sentence that says what is done and to what: "Count
 
 Model files. Every SQL model file starts with directive lines, then one SELECT:
   @config materialized=table, schema=silver
-  @description One sentence saying what one row is
+  @description What one row is, in a few words in the language given by locale
   @col <column>: <text>                    (optional column docs)
   @assert row_count > 0
   @grain <column>, <column>                (the column or columns that tell the rows apart: checked to be unique)
@@ -314,7 +314,8 @@ expression as the model. Only a date or a year the question itself names is writ
 that every part of the plan is about the same time next year. Texts say "this year", not which year it is.
 A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
 The first metric is the number the question asks for, and stands largest on the page: for the result of a month the
-result comes first, and income and costs after it; for "how did costs change" and "October against September" the period
+result comes first, and income and costs after it, and "how did October go", which names no number, is asked the same way (sales
+alone when the tables hold no costs); for "how did costs change" and "October against September" the period
 asked about comes first, then the other one, then the change.
 title and the first metric's label name the number for what it is, not for what was asked: income minus every
 cost is an operating margin, whatever word the question used. A title never repeats what a question takes for
@@ -425,7 +426,7 @@ Rules the plan must follow:
     $name parameters for the answer's dimensions and $period for the grain bucket
     (compare <column> IS NOT DISTINCT FROM $name, since a dimension can be empty, and
     date_trunc('<grain>', <date column>) = $period), lists them in drill.params, and selects
-    measure_column. drill.aggregate (sum, avg, count, min, max) applied to measure_column over those rows
+    measure_column. drill.aggregate (sum, avg, median, count, min, max) applied to measure_column over those rows
     gives the number. For a share, a margin or any other sum divided by a sum use ratio: each row carries its
     part of both, measure_column above the line and denominator_column below it, and the number is
     drill.scale (100 for percent) * sum(measure_column) / sum(denominator_column), not rounded in the metric.

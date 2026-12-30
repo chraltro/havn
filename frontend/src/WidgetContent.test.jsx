@@ -33,7 +33,7 @@ describe("a widget that shows a saved answer", () => {
       tile: { grain: "month", labels: { revenue: "Omsetning", margin: "Margin" }, series: [series("revenue", { mark: "column" }), series("margin", { unit: "%", panel: 1, mark: "line" })] },
     };
     render(<WidgetContent widget={widget("combo", { seriesColors: { margin: "#ff0000" } })} data={data} />);
-    expect([...document.querySelectorAll(".hv-title")].map((t) => t.textContent)).toEqual(["Omsetning", "Margin"]);
+    expect([...document.querySelectorAll(".hv-title")].map((t) => t.textContent)).toEqual(["Omsetning", "Margin (%)"]);
     expect(document.querySelector(".hv-line").outerHTML + document.querySelector(".hv-line").parentElement.outerHTML).toContain("#ff0000");
   });
 });

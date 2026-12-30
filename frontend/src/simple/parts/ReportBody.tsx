@@ -657,6 +657,12 @@ export default function ReportBody({ report, ready, logo, write, onOpen, childre
             </span>
           </p>
         )}
+        {report.newer_data && (
+          <p className="sv-line sv-note">
+            <Mark tone="warn" />
+            <span>{t("report.newer")}</span>
+          </p>
+        )}
         {children}
       </header>
       {write ? (

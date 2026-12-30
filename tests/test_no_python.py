@@ -75,6 +75,57 @@ def test_a_file_cannot_become_python_by_being_moved(api):
     assert not (api["root"] / "ingest/a.py").exists()
 
 
+def test_a_file_is_taken_in_through_havns_own_steps(api):
+    """They choose the file and what its columns hold. The script for it is havn's own, and only that one is run."""
+    from havn.engine.wizard import jobs
+    from havn.server.deps import _clear_config_cache
+
+    (api["root"] / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\nsimple_view:\n  enabled: true\n")
+    _clear_config_cache()
+    c = api["sql"]
+    assert c.get("/api/auth/me").json()["attributes"]["no_python"]
+    home = c.get("/api/simple/home").json()
+    assert home["can_upload"] and not home["can_connect"]
+
+    def settle(r):
+        assert r.status_code in (200, 201), r.text
+        body = r.json()
+        while body["step"].get("pending"):
+            jobs.wait(body["session"]["id"])
+            body = c.get(f"/api/wizard/sessions/{body['session']['id']}").json()
+        return body
+
+    def answer(body, action, values=None):
+        return settle(c.post(f"/api/wizard/sessions/{body['session']['id']}/answer",
+                             json={"step_id": body["step"]["id"], "action": action, "values": values or {}}))
+
+    evil = "x''' + '); open(\"ran.txt\", \"w\").write(\"1\") #"
+    body = settle(c.post("/api/wizard/sessions", json={"kind": "new_source"}))
+    if body["step"]["state"] == "choose_source":
+        assert [o["id"] for o in body["step"]["props"]["options"]] == ["spreadsheet", "ask"]
+        body = answer(body, "continue", {"selected": ["spreadsheet"]})
+    assert body["step"]["state"] == "upload", body["step"]
+    sid, header = body["session"]["id"], evil.replace('"', '""')
+    r = c.post(f"/api/wizard/sessions/{sid}/upload", params={"name": f"{evil}.csv"},
+               content=f'City,"{header}",Sold\nOslo,a,10\nBergen,b,20\n'.encode())
+    assert r.status_code == 200, r.text
+    body = answer(c.get(f"/api/wizard/sessions/{sid}").json(), "continue", {"fields": {"file": "x.csv", "name": evil}})
+    assert body["step"]["state"] == "preview", body["step"]
+    body = answer(body, "load")
+    assert body["step"]["state"] == "column_review", body["step"]
+    body = answer(body, "save", {"decisions": {
+        f"{t['schema']}.{t['name']}": {k["name"]: k["visible"] for k in t["columns"]} for t in body["step"]["props"]["tables"]}})
+    assert body["step"]["state"] == "source_done", body["step"]
+    assert not list(api["root"].rglob("ran.txt"))
+    source = c.get("/api/simple/home").json()["sources"][0]
+    assert source["rows"] == 2 and source["mine"]
+
+    # Theirs to take away, and not somebody else's. What runs a script that is there is closed as before.
+    start = lambda who, kind: api[who].post("/api/wizard/sessions", json={"kind": kind, "source": source["name"]}).status_code  # noqa: E731
+    assert start("python", "remove_source") == 403 and start("sql", "remove_source") in (200, 201)
+    assert [start("sql", k) for k in ("load_source", "source_tables", "new_export")] == [403, 403, 403]
+
+
 def test_sql_models_are_built_as_before(api):
     sql = "@config materialized=table, schema=gold\n\nSELECT dept, count(*) AS n FROM landing.hr GROUP BY dept\n"
     assert api["sql"].put("/api/files/transform/gold/depts.sql", json={"content": sql}).status_code == 200

@@ -77,7 +77,7 @@ describe("the notes of the checks", () => {
   it("say that something did not agree first, and what was done", async () => {
     const line = "Kostnader i regnskapet: 10 mot 12. Beregningen ble skrevet om.";
     show(<ChecksSummary checks={[{ id: "a", label: "Kostnader", status: "pass" }, { id: "b", label: "Salg", status: "pass" }]} mended={[line]} />);
-    await userEvent.setup().click(screen.getByRole("button", { name: /Noe stemte ikke først, og ble rettet/ }));
+    await userEvent.setup().click(screen.getByRole("button", { name: /«Kostnader i regnskapet» stemte ikke først, og ble rettet/ }));
     expect(screen.getByText(line)).toBeInTheDocument();
   });
 });

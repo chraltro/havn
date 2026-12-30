@@ -90,14 +90,14 @@ function useRoom(tile: TileData, large: number | undefined, cramped?: (tile: str
   return [at, rows];
 }
 
-export function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: Pick<TileData, "unit" | "grain" | "to" | "look">, next = false): string {
+export function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: Pick<TileData, "unit" | "grain" | "to" | "look">, next = false, amounts = false): string {
   const unit = tile.unit;
   const amount =
     c.difference === 0
       ? t("tile.same")
       : unit === "%"
         ? t("tile.points", { value: difference(locale, c.difference, [c.difference], "points") })
-        : c.percent !== null
+        : c.percent !== null && !amounts
           ? percent(locale, c.percent)
           : `${c.difference > 0 ? "+" : ""}${amountIn(locale, tile.look?.amounts, c.difference, unit)}`;
   if (c.kind === "beside") return t("tile.change_beside", { change: amount, label: c.label ?? "", value: amountIn(locale, tile.look?.amounts, c.previous, unit) });
@@ -374,6 +374,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   if (problem === "empty" && tile.empty_text) return <p className="sv-cap">{tile.empty_text}</p>;
   if (problem === "empty" && tile.yours) return <p className="sv-cap">{tile.yours}</p>;
   if (problem === "empty") return <p className="sv-cap">{t(tile.in_period ? "tile.empty" : "tile.empty_always")}</p>;
+  if (problem === "hidden" && tile.hidden_by !== undefined) return <p className="sv-cap">{tile.hidden_by ? t("answer.shut", { who: tile.hidden_by }) : t("answer.shut_by_none")}</p>;
   if (problem)
     return (
       <p className="sv-line sv-message">
@@ -442,7 +443,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
       {card && (made!.config as KpiConfig).kpiSubtitle && <p className="sv-tile-change">{(made!.config as KpiConfig).kpiSubtitle}</p>}
       {beside && <p className="sv-tile-change">{beside}</p>}
       {has && (tile.than_usual || tile.change || tile.year_change) && (
-        <p className="sv-tile-change">{tile.than_usual || (plain ? [tile.change ?? tile.year_change] : [tile.change, tile.year_change]).filter((c) => !!c).map((c, i) => changeText(locale, t, c, tile, i > 0)).join(", ")}</p>
+        <p className="sv-tile-change">{tile.than_usual || (plain ? [tile.change ?? tile.year_change] : [tile.change, tile.year_change]).filter((c) => !!c).map((c, i, all) => changeText(locale, t, c, tile, i > 0, all.some((x) => x.percent === null))).join(", ")}</p>
       )}
       {has && form !== "table" && !!tile.also?.length && (
         <p className="sv-tile-change">

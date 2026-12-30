@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,7 +89,7 @@ def stage(ctx: Ctx, connector, config: dict, tables: list[str]) -> list[dict]:
 
     ``config`` names its secrets as ``${KEY}``, as the script a schedule runs does.
     """
-    from havn.engine.connector import _sanitize_name
+    from havn.engine.connector import names_here
     from havn.engine.database import connect
     from havn.engine.runner import run_script
     from havn.engine.secrets import mask_output
@@ -99,8 +100,8 @@ def stage(ctx: Ctx, connector, config: dict, tables: list[str]) -> list[dict]:
     drop(project_dir, sid)
     sessions.private_dir(folder(project_dir, sid))
     script = _script(project_dir, sid)
-    names = [_sanitize_name(t) for t in tables]
-    script.write_text(connector.generate_script(config, names, "landing"), encoding="utf-8")
+    names = ctx.data["sources"] = names_here(connector, tables)
+    script.write_text(connector.generate_script(config, list(names.values()), "landing"), encoding="utf-8")
     conn = connect(folder(project_dir, sid) / "data.duckdb")
     keep = False
     try:
@@ -110,6 +111,8 @@ def stage(ctx: Ctx, connector, config: dict, tables: list[str]) -> list[dict]:
         if result.get("status") != "success":
             raise LoadFailed(mask_output(str(result.get("error") or ""), project_dir))
         there = {t.lower(): t for t in warehouse.tables_in(conn, "landing")}
+        told = re.findall(r"^Not loaded: (\w+)\.", str(result.get("log_output") or ""), re.M)
+        ctx.data["refused"] = [n for n in names if n in told]
         return [{"schema": "landing", "name": there[n], "row_count": warehouse.row_count(conn, "landing", there[n])}
                 for n in names if n in there]
     finally:

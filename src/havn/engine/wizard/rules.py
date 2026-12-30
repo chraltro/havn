@@ -75,6 +75,45 @@ def load(project_dir: Path | None) -> dict[str, list[dict]]:
     return {"words": [w for w in words if w["word"] and w["means"]][:MAX_WORDS], "groups": [g for g in groups if g["name"]][:MAX_GROUPS]}
 
 
+_LINES = {"words": ("word", "means"), "groups": ("name", "accounts")}
+
+
+def _keyed(rules: dict[str, list[dict]]) -> dict[str, dict]:
+    """Each line under a key of its own, ``words:omsetning``."""
+    return {f"{part}:{_line(x.get(name), MAX_NAME).casefold()}": x for part, (name, _) in _LINES.items() for x in rules.get(part) or [] if x.get(name)}
+
+
+def by_line(rules: dict[str, list[dict]], lines: Any) -> dict[str, str]:
+    """What each of ``lines`` says in ``rules``. One that is not there says nothing."""
+    found = _keyed(rules)
+    return {k: str((found.get(k) or {}).get(_LINES[k.partition(":")[0]][1]) or "") for k in lines}
+
+
+def changed(was: dict[str, list[dict]], now: dict[str, list[dict]]) -> dict[str, tuple[str, str]]:
+    """``{line: (before, after)}`` for the lines somebody has added, changed or taken out."""
+    lines = {**_keyed(was), **_keyed(now)}
+    before, after = by_line(was, lines), by_line(now, lines)
+    return {k: (before[k], after[k]) for k in lines if before[k] != after[k]}
+
+
+def joined(was: dict[str, list[dict]], mine: dict[str, list[dict]], stored: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """``mine``, with what others have done to ``stored`` since ``was`` to lines I have not touched."""
+    touched, theirs, there = changed(was, mine), changed(was, stored), _keyed(stored)
+    out: dict[str, list[dict]] = {}
+    for part, (name, _) in _LINES.items():
+        lines = []
+        for x in mine.get(part) or []:
+            key = f"{part}:{_line(x.get(name), MAX_NAME).casefold()}"
+            if key in theirs and key not in touched:
+                if key in there:
+                    lines.append(there[key])
+                continue
+            lines.append(x)
+        have = _keyed({part: lines})
+        out[part] = lines + [there[k] for k in theirs if k.startswith(f"{part}:") and k in there and k not in touched and k not in have]
+    return out
+
+
 def save(project_dir: Path, words: list[dict], groups: list[dict]) -> dict[str, list[dict]]:
     """Keep all the rules as given. A line that is empty altogether is left out."""
     wrong: dict[str, tuple[str, dict]] = {}

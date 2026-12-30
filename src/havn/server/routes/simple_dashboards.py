@@ -232,7 +232,7 @@ def _changed(conn, dashboard_id: str, user: dict, locale: str) -> dict:
 
     store.touch(conn, dashboard_id, _name(user))
     d, titles = store.load_dashboard(conn, dashboard_id), _titles(locale)
-    return {**_summary(d, titles), "steps": history.left(dashboard_id, locale, titles), **_arrangement(store.in_simple_view(d))}
+    return {**_summary(d, titles), "steps": history.left(conn, dashboard_id, locale, titles), **_arrangement(store.in_simple_view(d))}
 
 
 def _arrangement(d: dict) -> dict:
@@ -371,6 +371,9 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
         key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, run.picking_counts, locale,
                                  run.today, run.filters, run.parameters, run.clicks) if remembered.enabled() else None
         body = remembered.remembered(key, lambda: _shown(conn, run, user))
+    from havn.engine.wizard import opened
+
+    opened.note(_get_project_dir(), user, "dashboard", dashboard_id)
     return {**_as_it_is_now(conn, body, user), "front": _front(conn, user) == dashboard_id}
 
 
@@ -396,7 +399,7 @@ def _shown(conn, run, user: dict) -> dict:
     """Everything the page shows that stays the same until the data, the rules or the dashboard change."""
     from havn.engine.dashboards import history, signed, themes
     from havn.engine.dashboards.windows import DEFAULT_PERIOD, valid_period
-    from havn.engine.wizard import answers, definitions, samples
+    from havn.engine.wizard import answers, definitions, samples, warehouse
     from havn.engine.wizard.plan import caveat_now
 
     d, locale = run.dashboard, run.locale
@@ -419,12 +422,13 @@ def _shown(conn, run, user: dict) -> dict:
         names = []
     ideas = d["settings"].get("suggestions")
     behind = _jobs_behind(d)
+    waiting = any(warehouse.waits(conn, _get_project_dir(), a) for a in read)
     saved = d["settings"].get("period")
     return {"id": d["id"], "title": d["name"], "theme": themes.shown(d["settings"], _get_project_dir()),
             "usual_period": saved if saved and valid_period(saved) else DEFAULT_PERIOD,
             "own_periods": not (saved and valid_period(saved)),
             "own_colours": history.own_colours(d), **_arrangement(d), **_filters(run),
-            "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown, "names": names,
+            "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown, "names": names, "waits": waiting,
             "samples": samples.behind(_get_project_dir(), read, locale), "signed": signed.state(d, _get_project_dir(), run.metrics),
             "_locale": locale, "_jobs": {"tiles": jobs, "behind": behind, "failed": _failed_sources(conn, behind, locale)}}
 
@@ -461,7 +465,7 @@ def _as_it_is_now(conn, body: dict, user: dict) -> dict:
     from havn.engine.dashboards import history
 
     locale = body.pop("_locale", "en")
-    return {**body, "steps": history.left(body["id"], locale, _titles(locale)),
+    return {**body, "steps": history.left(conn, body["id"], locale, _titles(locale)),
             "refresh": {"jobs": len(jobs["behind"]), "running": bool(running), "done": _ended(conn, running),
                         "total": len(running), "failed": [] if running else jobs["failed"]},
             "can": {"change": _has(user, "write"), "ask": _has(user, "write", "execute"),
@@ -819,6 +823,17 @@ def restore_tile(dashboard_id: str, tile_id: str, request: Request, conn: DbConn
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     return _changed(conn, dashboard_id, user, _locale(request))
+
+
+@router.get("/api/simple/dashboards/{dashboard_id}/steps")
+def steps(dashboard_id: str, request: Request, conn: DbConnReadOnly, seen: int = 0, page: str = "") -> dict:
+    """What has been done to the dashboard, and in ``others`` what the page ``page`` has not seen of it."""
+    user, locale = _user(request, "read"), _locale(request)
+    from havn.engine import clash
+    from havn.engine.dashboards import history
+
+    _dashboard(conn, dashboard_id, user)
+    return history.left(conn, dashboard_id, locale, _titles(locale), clash.Page(page[:64] or None, seen))
 
 
 @router.post("/api/simple/dashboards/{dashboard_id}/undo")

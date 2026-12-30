@@ -61,7 +61,9 @@ def may_connect(user: dict | None) -> bool:
     """Whether ``user`` may connect systems, and change every source. Others may upload files of their own."""
     from havn.engine.auth import has_permission
 
-    return all(has_permission((user or {}).get("role", ""), p) for p in CONNECT_PERMISSIONS)
+    from havn.engine.no_python import is_no_python
+
+    return all(has_permission((user or {}).get("role", ""), p) for p in CONNECT_PERMISSIONS) and not is_no_python(user or {})
 
 
 def is_own_file(entry: dict | None, user: dict | None) -> bool:

@@ -80,7 +80,7 @@ export function useConnectorSetup({ showConfirm, addOutput, onDataChanged, setVi
     try {
       const res = await api.discoverConnector(selectedType.name, configValues);
       setResources(res);
-      setSelectedResources(res.map((r) => r.name));
+      setSelectedResources(res.filter((r) => r.suggested !== false).map((r) => r.name));
       addOutput("info", `Discovered ${res.length} resources`);
     } catch (e) {
       addOutput("error", `Discovery failed: ${e.message}`);

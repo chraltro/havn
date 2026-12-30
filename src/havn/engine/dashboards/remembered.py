@@ -46,7 +46,7 @@ MAX_TABLES = 500
 
 #: Tables havn writes to on its own and that no kept page reads.
 _OWN_NOTES = ("tokens", "users", "audit_log", "scheduler_state", "slow_queries", "ai_calls", "dashboard_cache",
-              "dashboard_shares")
+              "dashboard_shares", "dashboard_steps")
 
 _lock = threading.Lock()
 _stored: OrderedDict[str, tuple[float, Any]] = OrderedDict()

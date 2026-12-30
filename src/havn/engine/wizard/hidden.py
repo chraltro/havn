@@ -90,6 +90,23 @@ def of_answer(conn, project_dir: Path | None, answer: dict, metrics: dict, extra
     return out
 
 
+def shut(conn, project_dir: Path | None, answer: dict, metrics: dict) -> dict | None:
+    """``{"by": name | None}`` when every number of ``answer`` is made of something that is hidden, so there is nothing to show."""
+    from havn.engine.ai.spec import QuerySpec
+    from havn.engine.auth import list_users
+    from havn.engine.masking import list_policies
+
+    asked = [metrics.get(m) for m in QuerySpec.from_dict(answer["spec"]).metrics]
+    kept = columns(conn, project_dir) if asked and all(asked) else {}
+    behind = [read_by(f"SELECT {m.measure} FROM {m.model}", kept) for m in asked] if kept else []
+    if not behind or not all(behind):
+        return None
+    at = set().union(*behind)
+    who = {p.get("created_by") for p in list_policies(conn) if (f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower()) in at}
+    names = {u["username"]: u["display_name"] or u["username"] for u in list_users(conn)}
+    return {"by": names.get(who.pop()) if len(who) == 1 else None}
+
+
 def labels(project_dir: Path | None, found: Iterable[tuple[str, str]]) -> list[str]:
     """What the columns are called, as a person reads them: the header of the spreadsheet, or what the model says."""
     from havn.engine.wizard.flows import spreadsheet

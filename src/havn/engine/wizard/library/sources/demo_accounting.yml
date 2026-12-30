@@ -51,12 +51,14 @@ pack:
         FROM landing.demo_customer
     - path: transform/bronze/acc_invoice.sql
       # What earlier versions wrote, which connecting again may replace.
-      replaces: [4818f811421b31b1e4127531ec4fc8bed1cb116feb60a86cdfaada7e9ee8a40f, aea8f5c8c9ce4afa39795af6a86c74587ddc006cf9f64bf6e19971dc9d7eb8f7]
+      replaces: [4818f811421b31b1e4127531ec4fc8bed1cb116feb60a86cdfaada7e9ee8a40f, aea8f5c8c9ce4afa39795af6a86c74587ddc006cf9f64bf6e19971dc9d7eb8f7,
+                 dc343e21b3d2b3fcd7d30944e625ab5542a4b01a6c70b364e20e232b60aafb97]
       content: |
         @config materialized=view, schema=bronze
         @description Invoices and credit notes of the sample company in the shared accounting shape (accounting.v1)
         @col amount_ex_vat: Amount excluding VAT in the company's currency; credit notes are negative
         @col paid_date: The day the invoice was settled in full; empty while it is unpaid
+        @col last_payment_date: The day the last payment for the invoice came in
 
         SELECT
             CAST(id AS VARCHAR) AS invoice_id,
@@ -69,7 +71,8 @@ pack:
             CAST(amount_excl_vat AS DECIMAL(18, 2)) AS amount_ex_vat,
             CAST(amount_incl_vat AS DECIMAL(18, 2)) AS amount_inc_vat,
             CAST(amount_outstanding AS DECIMAL(18, 2)) AS amount_outstanding,
-            CAST(paid_date AS DATE) AS paid_date
+            CAST(paid_date AS DATE) AS paid_date,
+            CAST(paid_date AS DATE) AS last_payment_date
         FROM landing.demo_invoice
     - path: transform/bronze/acc_ledger_account.sql
       content: |
@@ -119,6 +122,7 @@ pack:
       amount_inc_vat: [landing.demo_invoice.amount_incl_vat]
       amount_outstanding: [landing.demo_invoice.amount_outstanding]
       paid_date: [landing.demo_invoice.paid_date]
+      last_payment_date: [landing.demo_invoice.paid_date]
     bronze.acc_ledger_account:
       account_number: [landing.demo_ledger_account.number]
       account_name: [landing.demo_ledger_account.name]

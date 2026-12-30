@@ -263,11 +263,17 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
                     out[key][col["name"]] = v
         if missing:
             raise FieldErrors({"decisions": t("field.decisions", locale) + " " + ", ".join(missing[:10])})
+        answer: dict = {"decisions": out}
+        if isinstance(values.get("leave_out"), dict):
+            answer["leave_out"] = {
+                f"{t['schema']}.{t['name']}": [c["name"] for c in t["columns"] if c.get("optional")
+                                               and c["name"] in (values["leave_out"].get(f"{t['schema']}.{t['name']}") or [])]
+                for t in props["tables"]}
         given = values.get("people")
         if not isinstance(given, dict):
-            return {"decisions": out}
+            return answer
         # Hidden from the language model, and shown to people. Anything else that is hidden is hidden from everybody.
-        return {"decisions": out, "people": {
+        return {**answer, "people": {
             key: [c for c in given.get(key) or [] if isinstance(c, str) and cols.get(c) is False] for key, cols in out.items()}}
 
     if comp == "table_preview" and props.get("choices"):

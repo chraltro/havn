@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { accountsIn } from "../accounts";
+import { Kept, theirsIn } from "../../api";
 import { simple, StatusError } from "../api";
 import { dateFormat, TAG } from "../../charts/format";
 import { useCopy } from "../context";
@@ -46,6 +47,17 @@ export default function Rules() {
 
 type Errors = Record<string, string>;
 
+type Lines = Pick<Data, "words" | "groups">;
+/** `mine` with the lines of others in place of those with the same name. One they have taken out goes. */
+function withTheirs(mine: Lines, theirs: Record<string, unknown>): Lines {
+  const put = <T extends object>(part: string, lines: T[], name: keyof T, says: keyof T) => {
+    const left = lines.filter((x) => !(`${part}:${String(x[name]).trim().toLowerCase()}` in theirs));
+    const came = Object.entries(theirs).filter(([k, v]) => k.startsWith(`${part}:`) && v);
+    return [...left, ...came.map(([k, v]) => ({ [name]: lines.find((x) => `${part}:${String(x[name]).trim().toLowerCase()}` === k)?.[name] ?? k.slice(part.length + 1), [says]: v }) as T)];
+  };
+  return { words: put("words", mine.words, "word", "means"), groups: put("groups", mine.groups, "name", "accounts") };
+}
+
 /** Words with a meaning, and groups of accounts. Both are saved together. */
 function Written({ data }: { data: Data }) {
   const { locale, t, why } = useCopy();
@@ -61,16 +73,20 @@ function Written({ data }: { data: Data }) {
   };
   const word = change(setWords);
   const group = change(setGroups);
-  const save = async () => {
+  const [stood, setStood] = useState({ words: data.words, groups: data.groups });
+  const save = async (mine = { words, groups }): Promise<void> => {
     setBusy(true);
     setErrors({});
     try {
-      const now = await simple.saveRules({ words, groups }, locale);
+      const now = await simple.saveRules(mine, stood, locale);
+      setStood({ words: now.words, groups: now.groups });
       setWords(now.words);
       setGroups(now.groups);
       setKept(JSON.stringify([now.words, now.groups]));
       setNote(t("rules.saved"));
     } catch (e) {
+      // The lines somebody else wrote are taken in, and the rest of what is written here is saved.
+      if (e instanceof Kept) return await save(withTheirs(mine, theirsIn(e)));
       const fields = e instanceof StatusError && e.body?.field_errors;
       if (fields) setErrors(fields);
       else setNote(why(e));
@@ -239,10 +255,11 @@ function Asking({ house }: { house: House }) {
     setError(undefined);
     setSaved(false);
     try {
-      setKept(await simple.saveHouse({ plan_first }, locale));
+      setKept(await simple.saveHouse({ plan_first }, kept, locale));
       setSaved(true);
     } catch (e) {
-      setError(why(e));
+      if (e instanceof Kept) setKept({ ...kept, ...theirsIn(e) });
+      else setError(why(e));
     }
   };
   return (
@@ -278,10 +295,11 @@ function InGit({ house }: { house: House }) {
   const choose = async (to: string) => {
     setError(undefined);
     try {
-      setKept(await simple.saveHouse({ commit_answers: to === "each" }, locale));
+      setKept(await simple.saveHouse({ commit_answers: to === "each" }, kept, locale));
       setNote(t("settings.numbers_saved"));
     } catch (e) {
-      setError(why(e));
+      if (e instanceof Kept) setKept({ ...kept, ...theirsIn(e) });
+      else setError(why(e));
     }
   };
   const options = [
@@ -309,11 +327,12 @@ function Week({ data, onChange }: { data: Data; onChange: () => void }) {
   const choose = async (day: string) => {
     setError(undefined);
     try {
-      await simple.saveHouse({ week_starts: Number(day) }, locale);
+      await simple.saveHouse({ week_starts: Number(day) }, data.house, locale);
       setNote(t("settings.numbers_saved"));
       onChange();
     } catch (e) {
-      setError(why(e));
+      if (e instanceof Kept) onChange();
+      else setError(why(e));
     }
   };
   return (
@@ -353,10 +372,11 @@ function Payments({ house }: { house: House }) {
     setError(undefined);
     setSaved(false);
     try {
-      setKept(await simple.saveHouse({ payments: payments as House["payments"] }, locale));
+      setKept(await simple.saveHouse({ payments: payments as House["payments"] }, kept, locale));
       setSaved(true);
     } catch (e) {
-      setError(why(e));
+      if (e instanceof Kept) setKept({ ...kept, ...theirsIn(e) });
+      else setError(why(e));
     }
   };
   return (
@@ -468,12 +488,15 @@ function Numbers({ house }: { house: House }) {
     setError(undefined);
     setSaved(false);
     try {
-      const now = await simple.saveHouse({ smallest_group: Number(group) }, locale);
+      const now = await simple.saveHouse({ smallest_group: Number(group) }, kept, locale);
       setKept(now);
       setGroup(String(now.smallest_group));
       setSaved(true);
     } catch (e) {
-      setError((e instanceof StatusError && e.body?.field_errors?.smallest_group) || why(e));
+      if (e instanceof Kept) {
+        setKept({ ...kept, ...theirsIn(e) });
+        setGroup(String(theirsIn(e).smallest_group));
+      } else setError((e instanceof StatusError && e.body?.field_errors?.smallest_group) || why(e));
     } finally {
       setBusy(false);
     }

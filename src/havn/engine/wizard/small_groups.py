@@ -9,6 +9,11 @@ left alone: a customer with two invoices is no secret.
 People are counted in the tables about them, also behind a number that is read
 from a table with one row per department (:mod:`persons`). When it cannot be
 told how many they are, no number is shown.
+
+One rule for three ways in. A number is not shown for a group that is too
+small, nor for a filter that leaves out some of the small groups and keeps the
+others, as the total with and without them tells it. Rows are opened only when
+each of them is about enough people, however many the number itself is about.
 """
 
 from __future__ import annotations
@@ -211,16 +216,80 @@ def too_small(people: dict[tuple, int], limit: int, within: int = 0) -> set[tupl
     return out
 
 
+#: Functions that give the value of one row: the most days anybody was ill is one person's.
+_OF_ONE = ("Max", "Min", "ArgMax", "ArgMin", "AnyValue", "First", "Last", "Mode", "ArrayAgg", "GroupConcat", "Quantile", "QuantileCont",
+           "QuantileDisc", "PercentileCont", "PercentileDisc")
+_OF_ONE_BY_NAME = ("list", "histogram", "top_k", "last_value", "first_value", "nth_value", "arbitrary")
+
+
+def _is_of_one(measure: str) -> bool:
+    """Whether a number is somebody's own, however many it was picked from."""
+    import sqlglot
+    from sqlglot import exp
+
+    try:
+        tree = sqlglot.parse_one(f"SELECT {measure}", read="duckdb")
+    except Exception:  # noqa: BLE001 - it is counted as any other
+        return False
+    return any(type(f).__name__ in _OF_ONE or (isinstance(f, exp.Anonymous) and f.name.lower() in _OF_ONE_BY_NAME) for f in tree.find_all(exp.Func))
+
+
 def _few_by_metric(conn, answer: dict, metrics: dict, spec) -> Iterator[tuple[set[tuple], dict[tuple, int], list[str]]]:
     """``(the groups to leave out, persons by group, the groups' columns)`` for each table a number of ``spec`` is read from."""
+    limit = answer[RULE]["limit"]
     seen: set[str] = set()
     for metric in spec.metrics:
-        if (model := str(metrics[metric].model).lower()) in seen:
+        of_one = _is_of_one(str(metrics[metric].measure))
+        if (model := str(metrics[metric].model).lower()) in seen and not of_one:
             continue
         seen.add(model)
         if found := _people(conn, answer, metrics, spec, answer[RULE], metric):
             people, keys = found
-            yield too_small(people, answer[RULE]["limit"], 1 if spec.grain else 0), people, keys
+            by_time = 1 if spec.grain else 0
+            small = {k for k, n in people.items() if n} if of_one else too_small(people, limit, by_time)
+            told = _told_by_the_filter(conn, answer, metrics, spec, metric) | _told_by_stars(conn, answer, metrics, spec, metric)
+            if None in told:
+                small = {k for k, n in people.items() if n}
+            else:
+                small |= {k for k in people if k[:by_time] in told}
+            yield small, people, keys
+
+
+def _told_by_the_filter(conn, answer: dict, metrics: dict, spec, metric: str) -> set:
+    """The lengths of time where the filter keeps some of the small groups and leaves out others, each as the first keys of a group.
+
+    47 days in all and 23 without the apprentices is 24 days for the apprentice. With all the small groups in, or none of
+    them, the difference is always of enough people. ``{()}`` is the whole number, and ``{None}`` when it cannot be told.
+    """
+    if not spec.filters:
+        return set()
+    wide = copy.copy(spec)
+    wide.dimensions, wide.filters = list(dict.fromkeys(f.dimension for f in spec.filters)), []
+    kept = copy.copy(wide)
+    kept.filters = list(spec.filters)
+    # Its own rows are found by what the answer is split by, and these are split by something else.
+    everybody = _people(conn, answer, metrics, wide, {**answer[RULE], "hidden": {}}, metric)
+    if not everybody:
+        return set()
+    chosen = _people(conn, answer, metrics, kept, {**answer[RULE], "hidden": {}}, metric)
+    people, inside = everybody[0], set((chosen or ({}, []))[0])
+    by_time = 1 if spec.grain else 0
+    small = too_small(people, answer[RULE]["limit"], by_time)
+    out: set = set()
+    for start in {k[:by_time] for k in small}:
+        of_it = {k for k in small if k[:by_time] == start}
+        if of_it & inside and of_it - inside:
+            out.add(start)
+    return out
+
+
+def _told_by_stars(conn, answer: dict, metrics: dict, spec, metric: str) -> set:
+    """``{None}`` when lines that are told apart by a column of stars are about too few people each."""
+    hidden = answer[RULE]["hidden"].get(str(metrics[metric].model).lower(), [])
+    if not any(d.lower() in hidden for d in spec.dimensions):
+        return set()
+    found = _people(conn, answer, metrics, spec, {**answer[RULE], "hidden": {}}, metric)
+    return {None} if found and any(0 < n < answer[RULE]["limit"] for n in found[0].values()) else set()
 
 
 def hide(conn, answer: dict, metrics: dict, spec, got: dict, locale: str = "en") -> dict:
@@ -276,11 +345,10 @@ def note(answer: dict, locale: str) -> str:
 
 
 def few_behind(conn, answer: dict, params: dict) -> int | None:
-    """The smallest group allowed, when the rows behind one number are about fewer people than that, or it cannot be told. Else None."""
-    import sqlglot
-    from sqlglot import exp
+    """The smallest group allowed, when a row behind one number is about fewer people than that, or it cannot be told. Else None.
 
-    from havn.engine.ai.gate import names_somebody
+    How many the number itself is about makes no difference: the rows of a total for forty are forty persons, one by one.
+    """
     from havn.engine.wizard import persons
 
     rule, drill = answer.get(RULE), answer.get("drill") or {}
@@ -288,16 +356,14 @@ def few_behind(conn, answer: dict, params: dict) -> int | None:
         return None
     known = rule["known"]
     try:
-        tables = {f"{t.db}.{t.name}".lower() for t in sqlglot.parse_one(str(drill["sql"]), read="duckdb").find_all(exp.Table)}
-        if any(names_somebody(p) and any(p in rule["hidden"].get(t, []) for t in tables) for p in (str(p).lower() for p in drill.get("params") or [])):
-            # The rows of one person who is stars: the group is that person's own.
-            return None
         rows, anybody = persons.followed(str(drill["sql"]), known)
         if not anybody:
             return None
         rows.set("order", None)
-        found = _counted(conn, rule, f"SELECT {persons.count(known, 'r', over=True)} FROM ({rows.sql(dialect='duckdb')}) AS r", params)[0][0]
+        source = f"FROM ({rows.sql(dialect='duckdb')}) AS r"
+        together = _counted(conn, rule, f"SELECT {persons.count(known, 'r', over=True)} {source}", params)[0][0]
+        fewest = _counted(conn, rule, f"SELECT min(nullif({persons.count(known, 'r')}, 0)) {source}", params)[0][0]
     except Exception as e:  # noqa: BLE001
         logger.warning("People could not be counted behind %s: %s", answer.get("slug"), type(e).__name__)
         return rule["limit"]
-    return rule["limit"] if 0 < found < rule["limit"] else None
+    return rule["limit"] if 0 < together < rule["limit"] or (fewest is not None and fewest < rule["limit"]) else None

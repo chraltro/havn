@@ -1,4 +1,1690 @@
 {
+ "how-customers-pay": {
+  "title": {
+   "nb": "Slik betaler kundene",
+   "en": "How customers pay"
+  },
+  "columns": [
+   "customer_name",
+   "overdue_now",
+   "usual_days_late",
+   "days_since_payment"
+  ],
+  "headline": {
+   "nb": {
+    "value": 2232243.67,
+    "metric": "overdue_now",
+    "label": "Forfalt",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 40,
+    "impossible": false,
+    "share": null,
+    "called": "forfalt",
+    "among": null,
+    "look": null,
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Aasen Landskap AS",
+       "value": 683606.88,
+       "text": "683 607 forfalt"
+      },
+      {
+       "label": "Bråten Trykkeri AS",
+       "value": 268978.71,
+       "text": "268 979 forfalt"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 185472.02,
+       "text": "185 472 forfalt"
+      },
+      {
+       "label": "Tangen Eiendom AS",
+       "value": 143549.08,
+       "text": "143 549 forfalt"
+      },
+      {
+       "label": "Nordvik Revisjon AS",
+       "value": 123967.62,
+       "text": "123 968 forfalt"
+      }
+     ],
+     "about": null,
+     "rest": "13 andre: 826 669. I alt: 2 232 244 forfalt.",
+     "total": "Til sammen 2 232 244 forfalt.",
+     "where": "Per 30. november 2026."
+    },
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Betaler vanligvis (dager etter forfall)",
+      "value": 1.0,
+      "previous": null,
+      "unit": "",
+      "of": "one"
+     },
+     {
+      "label": "Dager siden siste betaling",
+      "value": 0,
+      "previous": null,
+      "unit": "",
+      "of": "lowest"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Aasen Landskap AS",
+     "value": 683606.88,
+     "lowest": false,
+     "metric": "overdue_now"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "overdue_now",
+     "names": 40,
+     "adds": true,
+     "whole": 2232243.67,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "all": [
+      [
+       "Aasen Landskap AS",
+       683606.88,
+       0.0,
+       0
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       0.0,
+       14
+      ],
+      [
+       "Sande Revisjon AS",
+       185472.02,
+       25.0,
+       3
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       1.0,
+       0
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       0.0,
+       0
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       0.0,
+       11
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       40.0,
+       0
+      ],
+      [
+       "Haugen Bygg AS",
+       98827.2,
+       1.0,
+       0
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       -1.0,
+       126
+      ],
+      [
+       "Moen Trykkeri AS",
+       79893.72,
+       -2.0,
+       1
+      ],
+      [
+       "Kvam Transport AS",
+       66273.73,
+       -0.5,
+       59
+      ],
+      [
+       "Lie Revisjon AS",
+       65662.11,
+       -1.0,
+       0
+      ],
+      [
+       "Aasen Bygg AS",
+       53530.14,
+       1.0,
+       0
+      ],
+      [
+       "Haugen Trykkeri AS",
+       40626.49,
+       0.5,
+       83
+      ],
+      [
+       "Bråten Transport AS",
+       38506.01,
+       0.0,
+       357
+      ],
+      [
+       "Eide Catering AS",
+       28030.76,
+       -1.0,
+       39
+      ],
+      [
+       "Berg Rør AS",
+       21633.43,
+       -2.0,
+       3
+      ],
+      [
+       "Steen Eiendom AS",
+       21534.06,
+       -1.5,
+       150
+      ],
+      [
+       "Aasen Marine AS",
+       0.0,
+       -1.0,
+       47
+      ],
+      [
+       "Bakke Maskin AS",
+       0.0,
+       1.0,
+       381
+      ],
+      [
+       "Berg Transport AS",
+       0.0,
+       -2.0,
+       119
+      ],
+      [
+       "Dahl Eiendom AS",
+       0.0,
+       1.5,
+       59
+      ],
+      [
+       "Fjell Trykkeri AS",
+       0.0,
+       1.0,
+       110
+      ],
+      [
+       "Hagen Bygg AS",
+       0.0,
+       6.0,
+       112
+      ],
+      [
+       "Haugen Eiendom AS",
+       0.0,
+       -0.5,
+       67
+      ],
+      [
+       "Holm Catering AS",
+       0.0,
+       0.0,
+       84
+      ],
+      [
+       "Holm Maling AS",
+       0.0,
+       1.0,
+       53
+      ],
+      [
+       "Holm Revisjon AS",
+       0.0,
+       -1.0,
+       91
+      ],
+      [
+       "Lie Eiendom AS",
+       0.0,
+       1.0,
+       224
+      ],
+      [
+       "Lien Eiendom AS",
+       0.0,
+       6.0,
+       271
+      ],
+      [
+       "Lund Data AS",
+       0.0,
+       -1.0,
+       32
+      ],
+      [
+       "Moen Catering AS",
+       0.0,
+       -0.5,
+       308
+      ],
+      [
+       "Moen Maling AS",
+       0.0,
+       -1.0,
+       21
+      ],
+      [
+       "Myhre Marine AS",
+       0.0,
+       0.5,
+       49
+      ],
+      [
+       "Nordvik Elektro AS",
+       0.0,
+       -1.0,
+       52
+      ],
+      [
+       "Nordvik Marine AS",
+       0.0,
+       -1.0,
+       1
+      ],
+      [
+       "Sande Marine AS",
+       0.0,
+       31.5,
+       35
+      ],
+      [
+       "Steen Ventilasjon AS",
+       0.0,
+       1.0,
+       455
+      ],
+      [
+       "Tangen Data AS",
+       0.0,
+       1.0,
+       241
+      ],
+      [
+       "Tangen Maskin AS",
+       0.0,
+       4.0,
+       392
+      ]
+     ],
+     "series": [
+      {
+       "name": "overdue_now",
+       "metric": "overdue_now",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Forfalt"
+      },
+      {
+       "name": "usual_days_late",
+       "metric": "usual_days_late",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Betaler vanligvis (dager etter forfall)"
+      },
+      {
+       "name": "days_since_payment",
+       "metric": "days_since_payment",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Dager siden siste betaling"
+      }
+     ],
+     "rows": [
+      [
+       "Aasen Landskap AS",
+       683606.88,
+       0.0,
+       0
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       0.0,
+       14
+      ],
+      [
+       "Sande Revisjon AS",
+       185472.02,
+       25.0,
+       3
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       1.0,
+       0
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       0.0,
+       0
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       0.0,
+       11
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       40.0,
+       0
+      ],
+      [
+       "Haugen Bygg AS",
+       98827.2,
+       1.0,
+       0
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       -1.0,
+       126
+      ],
+      [
+       "Moen Trykkeri AS",
+       79893.72,
+       -2.0,
+       1
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 40,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 2232243.67,
+    "metric": "overdue_now",
+    "label": "Overdue",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 40,
+    "impossible": false,
+    "share": null,
+    "called": "overdue",
+    "among": null,
+    "look": null,
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Aasen Landskap AS",
+       "value": 683606.88,
+       "text": "683,607 overdue"
+      },
+      {
+       "label": "Bråten Trykkeri AS",
+       "value": 268978.71,
+       "text": "268,979 overdue"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 185472.02,
+       "text": "185,472 overdue"
+      },
+      {
+       "label": "Tangen Eiendom AS",
+       "value": 143549.08,
+       "text": "143,549 overdue"
+      },
+      {
+       "label": "Nordvik Revisjon AS",
+       "value": 123967.62,
+       "text": "123,968 overdue"
+      }
+     ],
+     "about": null,
+     "rest": "13 others: 826,669. In all: 2,232,244 overdue.",
+     "total": "2,232,244 overdue in total.",
+     "where": "As of 30 November 2026."
+    },
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Usually pays (days after the due date)",
+      "value": 1.0,
+      "previous": null,
+      "unit": "",
+      "of": "one"
+     },
+     {
+      "label": "Days since the last payment",
+      "value": 0,
+      "previous": null,
+      "unit": "",
+      "of": "lowest"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Aasen Landskap AS",
+     "value": 683606.88,
+     "lowest": false,
+     "metric": "overdue_now"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "overdue_now",
+     "names": 40,
+     "adds": true,
+     "whole": 2232243.67,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "all": [
+      [
+       "Aasen Landskap AS",
+       683606.88,
+       0.0,
+       0
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       0.0,
+       14
+      ],
+      [
+       "Sande Revisjon AS",
+       185472.02,
+       25.0,
+       3
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       1.0,
+       0
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       0.0,
+       0
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       0.0,
+       11
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       40.0,
+       0
+      ],
+      [
+       "Haugen Bygg AS",
+       98827.2,
+       1.0,
+       0
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       -1.0,
+       126
+      ],
+      [
+       "Moen Trykkeri AS",
+       79893.72,
+       -2.0,
+       1
+      ],
+      [
+       "Kvam Transport AS",
+       66273.73,
+       -0.5,
+       59
+      ],
+      [
+       "Lie Revisjon AS",
+       65662.11,
+       -1.0,
+       0
+      ],
+      [
+       "Aasen Bygg AS",
+       53530.14,
+       1.0,
+       0
+      ],
+      [
+       "Haugen Trykkeri AS",
+       40626.49,
+       0.5,
+       83
+      ],
+      [
+       "Bråten Transport AS",
+       38506.01,
+       0.0,
+       357
+      ],
+      [
+       "Eide Catering AS",
+       28030.76,
+       -1.0,
+       39
+      ],
+      [
+       "Berg Rør AS",
+       21633.43,
+       -2.0,
+       3
+      ],
+      [
+       "Steen Eiendom AS",
+       21534.06,
+       -1.5,
+       150
+      ],
+      [
+       "Aasen Marine AS",
+       0.0,
+       -1.0,
+       47
+      ],
+      [
+       "Bakke Maskin AS",
+       0.0,
+       1.0,
+       381
+      ],
+      [
+       "Berg Transport AS",
+       0.0,
+       -2.0,
+       119
+      ],
+      [
+       "Dahl Eiendom AS",
+       0.0,
+       1.5,
+       59
+      ],
+      [
+       "Fjell Trykkeri AS",
+       0.0,
+       1.0,
+       110
+      ],
+      [
+       "Hagen Bygg AS",
+       0.0,
+       6.0,
+       112
+      ],
+      [
+       "Haugen Eiendom AS",
+       0.0,
+       -0.5,
+       67
+      ],
+      [
+       "Holm Catering AS",
+       0.0,
+       0.0,
+       84
+      ],
+      [
+       "Holm Maling AS",
+       0.0,
+       1.0,
+       53
+      ],
+      [
+       "Holm Revisjon AS",
+       0.0,
+       -1.0,
+       91
+      ],
+      [
+       "Lie Eiendom AS",
+       0.0,
+       1.0,
+       224
+      ],
+      [
+       "Lien Eiendom AS",
+       0.0,
+       6.0,
+       271
+      ],
+      [
+       "Lund Data AS",
+       0.0,
+       -1.0,
+       32
+      ],
+      [
+       "Moen Catering AS",
+       0.0,
+       -0.5,
+       308
+      ],
+      [
+       "Moen Maling AS",
+       0.0,
+       -1.0,
+       21
+      ],
+      [
+       "Myhre Marine AS",
+       0.0,
+       0.5,
+       49
+      ],
+      [
+       "Nordvik Elektro AS",
+       0.0,
+       -1.0,
+       52
+      ],
+      [
+       "Nordvik Marine AS",
+       0.0,
+       -1.0,
+       1
+      ],
+      [
+       "Sande Marine AS",
+       0.0,
+       31.5,
+       35
+      ],
+      [
+       "Steen Ventilasjon AS",
+       0.0,
+       1.0,
+       455
+      ],
+      [
+       "Tangen Data AS",
+       0.0,
+       1.0,
+       241
+      ],
+      [
+       "Tangen Maskin AS",
+       0.0,
+       4.0,
+       392
+      ]
+     ],
+     "series": [
+      {
+       "name": "overdue_now",
+       "metric": "overdue_now",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Overdue"
+      },
+      {
+       "name": "usual_days_late",
+       "metric": "usual_days_late",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Usually pays (days after the due date)"
+      },
+      {
+       "name": "days_since_payment",
+       "metric": "days_since_payment",
+       "unit": "",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Days since the last payment"
+      }
+     ],
+     "rows": [
+      [
+       "Aasen Landskap AS",
+       683606.88,
+       0.0,
+       0
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       0.0,
+       14
+      ],
+      [
+       "Sande Revisjon AS",
+       185472.02,
+       25.0,
+       3
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       1.0,
+       0
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       0.0,
+       0
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       0.0,
+       11
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       40.0,
+       0
+      ],
+      [
+       "Haugen Bygg AS",
+       98827.2,
+       1.0,
+       0
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       -1.0,
+       126
+      ],
+      [
+       "Moen Trykkeri AS",
+       79893.72,
+       -2.0,
+       1
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 40,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "how-customers-pay",
+    "title": "Slik betaler kundene",
+    "kind": "as_of",
+    "metric": "overdue_now",
+    "label": "Forfalt",
+    "called": "forfalt",
+    "unit": null,
+    "value": 1109289.0,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "how-customers-pay",
+    "title": "How customers pay",
+    "kind": "as_of",
+    "metric": "overdue_now",
+    "label": "Overdue",
+    "called": "overdue",
+    "unit": null,
+    "value": 1109289.0,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "overdue_now",
+    "name": null,
+    "period": null,
+    "value": 2232243.67
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Aasen Bygg AS",
+    "period": null,
+    "value": 53530.14
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 683606.88
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Aasen Marine AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 116588.23
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Bakke Maskin AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Berg Rør AS",
+    "period": null,
+    "value": 21633.43
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Berg Transport AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Bråten Transport AS",
+    "period": null,
+    "value": 38506.01
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 268978.71
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Dahl Eiendom AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Eide Catering AS",
+    "period": null,
+    "value": 28030.76
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Fjell Trykkeri AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Hagen Bygg AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 98827.2
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Haugen Eiendom AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Haugen Trykkeri AS",
+    "period": null,
+    "value": 40626.49
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Holm Catering AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Holm Maling AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Holm Revisjon AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 104044.64
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 91518.84
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Kvam Transport AS",
+    "period": null,
+    "value": 66273.73
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Lie Eiendom AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Lie Revisjon AS",
+    "period": null,
+    "value": 65662.11
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Lien Eiendom AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Lund Data AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Moen Catering AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Moen Maling AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 79893.72
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Myhre Marine AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Nordvik Elektro AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Nordvik Marine AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 123967.62
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Sande Marine AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 185472.02
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Steen Eiendom AS",
+    "period": null,
+    "value": 21534.06
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Steen Ventilasjon AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Tangen Data AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 143549.08
+   },
+   {
+    "metric": "overdue_now",
+    "name": "Tangen Maskin AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "overdue_now",
+    "names": 40
+   },
+   {
+    "metric": "usual_days_late",
+    "name": null,
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Aasen Bygg AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Aasen Marine AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Bakke Maskin AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Berg Rør AS",
+    "period": null,
+    "value": -2.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Berg Transport AS",
+    "period": null,
+    "value": -2.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Bråten Transport AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Dahl Eiendom AS",
+    "period": null,
+    "value": 1.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Eide Catering AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Fjell Trykkeri AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Hagen Bygg AS",
+    "period": null,
+    "value": 6.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Haugen Eiendom AS",
+    "period": null,
+    "value": -0.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Haugen Trykkeri AS",
+    "period": null,
+    "value": 0.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Holm Catering AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Holm Maling AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Holm Revisjon AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 40.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Kvam Transport AS",
+    "period": null,
+    "value": -0.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Lie Eiendom AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Lie Revisjon AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Lien Eiendom AS",
+    "period": null,
+    "value": 6.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Lund Data AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Moen Catering AS",
+    "period": null,
+    "value": -0.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Moen Maling AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": -2.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Myhre Marine AS",
+    "period": null,
+    "value": 0.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Nordvik Elektro AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Nordvik Marine AS",
+    "period": null,
+    "value": -1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Sande Marine AS",
+    "period": null,
+    "value": 31.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 25.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Steen Eiendom AS",
+    "period": null,
+    "value": -1.5
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Steen Ventilasjon AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Tangen Data AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 1.0
+   },
+   {
+    "metric": "usual_days_late",
+    "name": "Tangen Maskin AS",
+    "period": null,
+    "value": 4.0
+   },
+   {
+    "metric": "usual_days_late",
+    "names": 40
+   },
+   {
+    "metric": "days_since_payment",
+    "name": null,
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Aasen Bygg AS",
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Aasen Marine AS",
+    "period": null,
+    "value": 47
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 11
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Bakke Maskin AS",
+    "period": null,
+    "value": 381
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Berg Rør AS",
+    "period": null,
+    "value": 3
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Berg Transport AS",
+    "period": null,
+    "value": 119
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Bråten Transport AS",
+    "period": null,
+    "value": 357
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 14
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Dahl Eiendom AS",
+    "period": null,
+    "value": 59
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Eide Catering AS",
+    "period": null,
+    "value": 39
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Fjell Trykkeri AS",
+    "period": null,
+    "value": 110
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Hagen Bygg AS",
+    "period": null,
+    "value": 112
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Haugen Eiendom AS",
+    "period": null,
+    "value": 67
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Haugen Trykkeri AS",
+    "period": null,
+    "value": 83
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Holm Catering AS",
+    "period": null,
+    "value": 84
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Holm Maling AS",
+    "period": null,
+    "value": 53
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Holm Revisjon AS",
+    "period": null,
+    "value": 91
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 126
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Kvam Transport AS",
+    "period": null,
+    "value": 59
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Lie Eiendom AS",
+    "period": null,
+    "value": 224
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Lie Revisjon AS",
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Lien Eiendom AS",
+    "period": null,
+    "value": 271
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Lund Data AS",
+    "period": null,
+    "value": 32
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Moen Catering AS",
+    "period": null,
+    "value": 308
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Moen Maling AS",
+    "period": null,
+    "value": 21
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": 1
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Myhre Marine AS",
+    "period": null,
+    "value": 49
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Nordvik Elektro AS",
+    "period": null,
+    "value": 52
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Nordvik Marine AS",
+    "period": null,
+    "value": 1
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Sande Marine AS",
+    "period": null,
+    "value": 35
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 3
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Steen Eiendom AS",
+    "period": null,
+    "value": 150
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Steen Ventilasjon AS",
+    "period": null,
+    "value": 455
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Tangen Data AS",
+    "period": null,
+    "value": 241
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 0
+   },
+   {
+    "metric": "days_since_payment",
+    "name": "Tangen Maskin AS",
+    "period": null,
+    "value": 392
+   },
+   {
+    "metric": "days_since_payment",
+    "names": 40
+   }
+  ]
+ },
  "days-late-per-customer": {
   "title": {
    "nb": "Dager for sent betalt per kunde",
@@ -9721,6 +11407,875 @@
    }
   ]
  },
+ "bank-balance-per-month": {
+  "title": {
+   "nb": "Banksaldo per måned",
+   "en": "Bank balance per month"
+  },
+  "columns": [
+   "month",
+   "bank_balance",
+   "months_left"
+  ],
+  "headline": {
+   "nb": {
+    "value": 603853.54,
+    "metric": "bank_balance",
+    "label": "Banksaldo",
+    "grain": "month",
+    "period": "2026-11-01 00:00:00",
+    "previous": 1147294.7,
+    "previous_period": "2026-10-01 00:00:00",
+    "count": null,
+    "impossible": false,
+    "share": null,
+    "called": "banksaldo",
+    "among": null,
+    "look": null,
+    "as_of": null,
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": "2026-12-01",
+    "covers": null,
+    "opening": null,
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Rekker i antall måneder",
+      "value": 3.1,
+      "previous": 15.4,
+      "unit": "",
+      "of": null
+     }
+    ],
+    "comparison": null,
+    "top": null,
+    "periods": [
+     [
+      "2026-11-01 00:00:00",
+      603853.54
+     ],
+     [
+      "2026-10-01 00:00:00",
+      1147294.7
+     ],
+     [
+      "2026-09-01 00:00:00",
+      1359402.26
+     ],
+     [
+      "2026-08-01 00:00:00",
+      1678237.99
+     ],
+     [
+      "2026-07-01 00:00:00",
+      2286018.39
+     ],
+     [
+      "2026-06-01 00:00:00",
+      1972397.98
+     ],
+     [
+      "2026-05-01 00:00:00",
+      1755591.72
+     ],
+     [
+      "2026-04-01 00:00:00",
+      1593164.17
+     ],
+     [
+      "2026-03-01 00:00:00",
+      1159145.32
+     ],
+     [
+      "2026-02-01 00:00:00",
+      1299632.65
+     ],
+     [
+      "2026-01-01 00:00:00",
+      1853713.94
+     ],
+     [
+      "2025-12-01 00:00:00",
+      2088940.25
+     ],
+     [
+      "2025-11-01 00:00:00",
+      2127913.72
+     ],
+     [
+      "2025-10-01 00:00:00",
+      1763436.15
+     ],
+     [
+      "2025-09-01 00:00:00",
+      1607936.31
+     ],
+     [
+      "2025-08-01 00:00:00",
+      1668741.59
+     ],
+     [
+      "2025-07-01 00:00:00",
+      1534374.42
+     ],
+     [
+      "2025-06-01 00:00:00",
+      1118280.92
+     ],
+     [
+      "2025-05-01 00:00:00",
+      1376035.32
+     ],
+     [
+      "2025-04-01 00:00:00",
+      1527690.17
+     ],
+     [
+      "2025-03-01 00:00:00",
+      1211480.95
+     ],
+     [
+      "2025-02-01 00:00:00",
+      1343249.81
+     ],
+     [
+      "2025-01-01 00:00:00",
+      1496443.39
+     ],
+     [
+      "2024-12-01 00:00:00",
+      1573542.31
+     ]
+    ],
+    "unit": null,
+    "picture": {
+     "form": "line",
+     "x": "month",
+     "grain": "month",
+     "series": [
+      {
+       "name": "bank_balance",
+       "metric": "bank_balance",
+       "unit": null,
+       "panel": 0,
+       "mark": "line",
+       "rest": false,
+       "label": "Banksaldo"
+      },
+      {
+       "name": "months_left",
+       "metric": "months_left",
+       "unit": "",
+       "panel": 1,
+       "mark": "line",
+       "rest": false,
+       "label": "Rekker i antall måneder"
+      }
+     ],
+     "names": null,
+     "shown": null,
+     "order": "own",
+     "rows": [
+      [
+       "2024-12-01",
+       1573542.31,
+       null
+      ],
+      [
+       "2025-01-01",
+       1496443.39,
+       null
+      ],
+      [
+       "2025-02-01",
+       1343249.81,
+       null
+      ],
+      [
+       "2025-03-01",
+       1211480.95,
+       null
+      ],
+      [
+       "2025-04-01",
+       1527690.17,
+       null
+      ],
+      [
+       "2025-05-01",
+       1376035.32,
+       null
+      ],
+      [
+       "2025-06-01",
+       1118280.92,
+       14.7
+      ],
+      [
+       "2025-07-01",
+       1534374.42,
+       null
+      ],
+      [
+       "2025-08-01",
+       1668741.59,
+       null
+      ],
+      [
+       "2025-09-01",
+       1607936.31,
+       null
+      ],
+      [
+       "2025-10-01",
+       1763436.15,
+       null
+      ],
+      [
+       "2025-11-01",
+       2127913.72,
+       null
+      ],
+      [
+       "2025-12-01",
+       2088940.25,
+       null
+      ],
+      [
+       "2026-01-01",
+       1853713.94,
+       null
+      ],
+      [
+       "2026-02-01",
+       1299632.65,
+       21.1
+      ],
+      [
+       "2026-03-01",
+       1159145.32,
+       15.5
+      ],
+      [
+       "2026-04-01",
+       1593164.17,
+       null
+      ],
+      [
+       "2026-05-01",
+       1755591.72,
+       28.3
+      ],
+      [
+       "2026-06-01",
+       1972397.98,
+       null
+      ],
+      [
+       "2026-07-01",
+       2286018.39,
+       null
+      ],
+      [
+       "2026-08-01",
+       1678237.99,
+       null
+      ],
+      [
+       "2026-09-01",
+       1359402.26,
+       null
+      ],
+      [
+       "2026-10-01",
+       1147294.7,
+       15.4
+      ],
+      [
+       "2026-11-01",
+       603853.54,
+       3.1
+      ]
+     ]
+    },
+    "of": null,
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 603853.54,
+    "metric": "bank_balance",
+    "label": "Bank balance",
+    "grain": "month",
+    "period": "2026-11-01 00:00:00",
+    "previous": 1147294.7,
+    "previous_period": "2026-10-01 00:00:00",
+    "count": null,
+    "impossible": false,
+    "share": null,
+    "called": "bank balance",
+    "among": null,
+    "look": null,
+    "as_of": null,
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": "2026-12-01",
+    "covers": null,
+    "opening": null,
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Lasts for months",
+      "value": 3.1,
+      "previous": 15.4,
+      "unit": "",
+      "of": null
+     }
+    ],
+    "comparison": null,
+    "top": null,
+    "periods": [
+     [
+      "2026-11-01 00:00:00",
+      603853.54
+     ],
+     [
+      "2026-10-01 00:00:00",
+      1147294.7
+     ],
+     [
+      "2026-09-01 00:00:00",
+      1359402.26
+     ],
+     [
+      "2026-08-01 00:00:00",
+      1678237.99
+     ],
+     [
+      "2026-07-01 00:00:00",
+      2286018.39
+     ],
+     [
+      "2026-06-01 00:00:00",
+      1972397.98
+     ],
+     [
+      "2026-05-01 00:00:00",
+      1755591.72
+     ],
+     [
+      "2026-04-01 00:00:00",
+      1593164.17
+     ],
+     [
+      "2026-03-01 00:00:00",
+      1159145.32
+     ],
+     [
+      "2026-02-01 00:00:00",
+      1299632.65
+     ],
+     [
+      "2026-01-01 00:00:00",
+      1853713.94
+     ],
+     [
+      "2025-12-01 00:00:00",
+      2088940.25
+     ],
+     [
+      "2025-11-01 00:00:00",
+      2127913.72
+     ],
+     [
+      "2025-10-01 00:00:00",
+      1763436.15
+     ],
+     [
+      "2025-09-01 00:00:00",
+      1607936.31
+     ],
+     [
+      "2025-08-01 00:00:00",
+      1668741.59
+     ],
+     [
+      "2025-07-01 00:00:00",
+      1534374.42
+     ],
+     [
+      "2025-06-01 00:00:00",
+      1118280.92
+     ],
+     [
+      "2025-05-01 00:00:00",
+      1376035.32
+     ],
+     [
+      "2025-04-01 00:00:00",
+      1527690.17
+     ],
+     [
+      "2025-03-01 00:00:00",
+      1211480.95
+     ],
+     [
+      "2025-02-01 00:00:00",
+      1343249.81
+     ],
+     [
+      "2025-01-01 00:00:00",
+      1496443.39
+     ],
+     [
+      "2024-12-01 00:00:00",
+      1573542.31
+     ]
+    ],
+    "unit": null,
+    "picture": {
+     "form": "line",
+     "x": "month",
+     "grain": "month",
+     "series": [
+      {
+       "name": "bank_balance",
+       "metric": "bank_balance",
+       "unit": null,
+       "panel": 0,
+       "mark": "line",
+       "rest": false,
+       "label": "Bank balance"
+      },
+      {
+       "name": "months_left",
+       "metric": "months_left",
+       "unit": "",
+       "panel": 1,
+       "mark": "line",
+       "rest": false,
+       "label": "Lasts for months"
+      }
+     ],
+     "names": null,
+     "shown": null,
+     "order": "own",
+     "rows": [
+      [
+       "2024-12-01",
+       1573542.31,
+       null
+      ],
+      [
+       "2025-01-01",
+       1496443.39,
+       null
+      ],
+      [
+       "2025-02-01",
+       1343249.81,
+       null
+      ],
+      [
+       "2025-03-01",
+       1211480.95,
+       null
+      ],
+      [
+       "2025-04-01",
+       1527690.17,
+       null
+      ],
+      [
+       "2025-05-01",
+       1376035.32,
+       null
+      ],
+      [
+       "2025-06-01",
+       1118280.92,
+       14.7
+      ],
+      [
+       "2025-07-01",
+       1534374.42,
+       null
+      ],
+      [
+       "2025-08-01",
+       1668741.59,
+       null
+      ],
+      [
+       "2025-09-01",
+       1607936.31,
+       null
+      ],
+      [
+       "2025-10-01",
+       1763436.15,
+       null
+      ],
+      [
+       "2025-11-01",
+       2127913.72,
+       null
+      ],
+      [
+       "2025-12-01",
+       2088940.25,
+       null
+      ],
+      [
+       "2026-01-01",
+       1853713.94,
+       null
+      ],
+      [
+       "2026-02-01",
+       1299632.65,
+       21.1
+      ],
+      [
+       "2026-03-01",
+       1159145.32,
+       15.5
+      ],
+      [
+       "2026-04-01",
+       1593164.17,
+       null
+      ],
+      [
+       "2026-05-01",
+       1755591.72,
+       28.3
+      ],
+      [
+       "2026-06-01",
+       1972397.98,
+       null
+      ],
+      [
+       "2026-07-01",
+       2286018.39,
+       null
+      ],
+      [
+       "2026-08-01",
+       1678237.99,
+       null
+      ],
+      [
+       "2026-09-01",
+       1359402.26,
+       null
+      ],
+      [
+       "2026-10-01",
+       1147294.7,
+       15.4
+      ],
+      [
+       "2026-11-01",
+       603853.54,
+       3.1
+      ]
+     ]
+    },
+    "of": null,
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "bank-balance-per-month",
+    "title": "Banksaldo per måned",
+    "kind": "period",
+    "metric": "bank_balance",
+    "label": "Banksaldo",
+    "called": "banksaldo",
+    "unit": null,
+    "value": 1147294.7,
+    "changes": [
+     {
+      "kind": "previous",
+      "period": {
+       "id": "month:2026-09",
+       "kind": "month",
+       "start": "2026-09-01",
+       "end": "2026-10-01"
+      },
+      "value": 1359402.26,
+      "difference": -212107.56,
+      "percent": -15.603001866423261
+     },
+     {
+      "kind": "year_ago",
+      "period": {
+       "id": "month:2025-10",
+       "kind": "month",
+       "start": "2025-10-01",
+       "end": "2025-11-01"
+      },
+      "value": 1763436.15,
+      "difference": -616141.45,
+      "percent": -34.93982189261573
+     }
+    ],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": null,
+    "stands": "2026-11-01",
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "bank-balance-per-month",
+    "title": "Bank balance per month",
+    "kind": "period",
+    "metric": "bank_balance",
+    "label": "Bank balance",
+    "called": "bank balance",
+    "unit": null,
+    "value": 1147294.7,
+    "changes": [
+     {
+      "kind": "previous",
+      "period": {
+       "id": "month:2026-09",
+       "kind": "month",
+       "start": "2026-09-01",
+       "end": "2026-10-01"
+      },
+      "value": 1359402.26,
+      "difference": -212107.56,
+      "percent": -15.603001866423261
+     },
+     {
+      "kind": "year_ago",
+      "period": {
+       "id": "month:2025-10",
+       "kind": "month",
+       "start": "2025-10-01",
+       "end": "2025-11-01"
+      },
+      "value": 1763436.15,
+      "difference": -616141.45,
+      "percent": -34.93982189261573
+     }
+    ],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": null,
+    "stands": "2026-11-01",
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2024-12-01",
+    "value": 1573542.31
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-01-01",
+    "value": 1496443.39
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-02-01",
+    "value": 1343249.81
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-03-01",
+    "value": 1211480.95
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-04-01",
+    "value": 1527690.17
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-05-01",
+    "value": 1376035.32
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-06-01",
+    "value": 1118280.92
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-07-01",
+    "value": 1534374.42
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-08-01",
+    "value": 1668741.59
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-09-01",
+    "value": 1607936.31
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-10-01",
+    "value": 1763436.15
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-11-01",
+    "value": 2127913.72
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-12-01",
+    "value": 2088940.25
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-01-01",
+    "value": 1853713.94
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-02-01",
+    "value": 1299632.65
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-03-01",
+    "value": 1159145.32
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-04-01",
+    "value": 1593164.17
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-05-01",
+    "value": 1755591.72
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-06-01",
+    "value": 1972397.98
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-07-01",
+    "value": 2286018.39
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-08-01",
+    "value": 1678237.99
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-09-01",
+    "value": 1359402.26
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-10-01",
+    "value": 1147294.7
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-11-01",
+    "value": 603853.54
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2025-06-01",
+    "value": 14.7
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-02-01",
+    "value": 21.1
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-03-01",
+    "value": 15.5
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-05-01",
+    "value": 28.3
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-10-01",
+    "value": 15.4
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-11-01",
+    "value": 3.1
+   }
+  ]
+ },
  "cost-growth": {
   "title": {
    "nb": "Kostnadene som øker mest",
@@ -12020,875 +14575,6 @@
    {
     "metric": "overdue_over_90",
     "names": 18
-   }
-  ]
- },
- "bank-balance-per-month": {
-  "title": {
-   "nb": "Banksaldo per måned",
-   "en": "Bank balance per month"
-  },
-  "columns": [
-   "month",
-   "bank_balance",
-   "months_left"
-  ],
-  "headline": {
-   "nb": {
-    "value": 603853.54,
-    "metric": "bank_balance",
-    "label": "Banksaldo",
-    "grain": "month",
-    "period": "2026-11-01 00:00:00",
-    "previous": 1147294.7,
-    "previous_period": "2026-10-01 00:00:00",
-    "count": null,
-    "impossible": false,
-    "share": null,
-    "called": "banksaldo",
-    "among": null,
-    "look": null,
-    "as_of": null,
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": "2026-12-01",
-    "covers": null,
-    "opening": null,
-    "yours": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Rekker i antall måneder",
-      "value": 3.1,
-      "previous": 15.4,
-      "unit": "",
-      "of": null
-     }
-    ],
-    "comparison": null,
-    "top": null,
-    "periods": [
-     [
-      "2026-11-01 00:00:00",
-      603853.54
-     ],
-     [
-      "2026-10-01 00:00:00",
-      1147294.7
-     ],
-     [
-      "2026-09-01 00:00:00",
-      1359402.26
-     ],
-     [
-      "2026-08-01 00:00:00",
-      1678237.99
-     ],
-     [
-      "2026-07-01 00:00:00",
-      2286018.39
-     ],
-     [
-      "2026-06-01 00:00:00",
-      1972397.98
-     ],
-     [
-      "2026-05-01 00:00:00",
-      1755591.72
-     ],
-     [
-      "2026-04-01 00:00:00",
-      1593164.17
-     ],
-     [
-      "2026-03-01 00:00:00",
-      1159145.32
-     ],
-     [
-      "2026-02-01 00:00:00",
-      1299632.65
-     ],
-     [
-      "2026-01-01 00:00:00",
-      1853713.94
-     ],
-     [
-      "2025-12-01 00:00:00",
-      2088940.25
-     ],
-     [
-      "2025-11-01 00:00:00",
-      2127913.72
-     ],
-     [
-      "2025-10-01 00:00:00",
-      1763436.15
-     ],
-     [
-      "2025-09-01 00:00:00",
-      1607936.31
-     ],
-     [
-      "2025-08-01 00:00:00",
-      1668741.59
-     ],
-     [
-      "2025-07-01 00:00:00",
-      1534374.42
-     ],
-     [
-      "2025-06-01 00:00:00",
-      1118280.92
-     ],
-     [
-      "2025-05-01 00:00:00",
-      1376035.32
-     ],
-     [
-      "2025-04-01 00:00:00",
-      1527690.17
-     ],
-     [
-      "2025-03-01 00:00:00",
-      1211480.95
-     ],
-     [
-      "2025-02-01 00:00:00",
-      1343249.81
-     ],
-     [
-      "2025-01-01 00:00:00",
-      1496443.39
-     ],
-     [
-      "2024-12-01 00:00:00",
-      1573542.31
-     ]
-    ],
-    "unit": null,
-    "picture": {
-     "form": "line",
-     "x": "month",
-     "grain": "month",
-     "series": [
-      {
-       "name": "bank_balance",
-       "metric": "bank_balance",
-       "unit": null,
-       "panel": 0,
-       "mark": "line",
-       "rest": false,
-       "label": "Banksaldo"
-      },
-      {
-       "name": "months_left",
-       "metric": "months_left",
-       "unit": "",
-       "panel": 1,
-       "mark": "line",
-       "rest": false,
-       "label": "Rekker i antall måneder"
-      }
-     ],
-     "names": null,
-     "shown": null,
-     "order": "own",
-     "rows": [
-      [
-       "2024-12-01",
-       1573542.31,
-       null
-      ],
-      [
-       "2025-01-01",
-       1496443.39,
-       null
-      ],
-      [
-       "2025-02-01",
-       1343249.81,
-       null
-      ],
-      [
-       "2025-03-01",
-       1211480.95,
-       null
-      ],
-      [
-       "2025-04-01",
-       1527690.17,
-       null
-      ],
-      [
-       "2025-05-01",
-       1376035.32,
-       null
-      ],
-      [
-       "2025-06-01",
-       1118280.92,
-       14.7
-      ],
-      [
-       "2025-07-01",
-       1534374.42,
-       null
-      ],
-      [
-       "2025-08-01",
-       1668741.59,
-       null
-      ],
-      [
-       "2025-09-01",
-       1607936.31,
-       null
-      ],
-      [
-       "2025-10-01",
-       1763436.15,
-       null
-      ],
-      [
-       "2025-11-01",
-       2127913.72,
-       null
-      ],
-      [
-       "2025-12-01",
-       2088940.25,
-       null
-      ],
-      [
-       "2026-01-01",
-       1853713.94,
-       null
-      ],
-      [
-       "2026-02-01",
-       1299632.65,
-       21.1
-      ],
-      [
-       "2026-03-01",
-       1159145.32,
-       15.5
-      ],
-      [
-       "2026-04-01",
-       1593164.17,
-       null
-      ],
-      [
-       "2026-05-01",
-       1755591.72,
-       28.3
-      ],
-      [
-       "2026-06-01",
-       1972397.98,
-       null
-      ],
-      [
-       "2026-07-01",
-       2286018.39,
-       null
-      ],
-      [
-       "2026-08-01",
-       1678237.99,
-       null
-      ],
-      [
-       "2026-09-01",
-       1359402.26,
-       null
-      ],
-      [
-       "2026-10-01",
-       1147294.7,
-       15.4
-      ],
-      [
-       "2026-11-01",
-       603853.54,
-       3.1
-      ]
-     ]
-    },
-    "of": null,
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   },
-   "en": {
-    "value": 603853.54,
-    "metric": "bank_balance",
-    "label": "Bank balance",
-    "grain": "month",
-    "period": "2026-11-01 00:00:00",
-    "previous": 1147294.7,
-    "previous_period": "2026-10-01 00:00:00",
-    "count": null,
-    "impossible": false,
-    "share": null,
-    "called": "bank balance",
-    "among": null,
-    "look": null,
-    "as_of": null,
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": "2026-12-01",
-    "covers": null,
-    "opening": null,
-    "yours": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Lasts for months",
-      "value": 3.1,
-      "previous": 15.4,
-      "unit": "",
-      "of": null
-     }
-    ],
-    "comparison": null,
-    "top": null,
-    "periods": [
-     [
-      "2026-11-01 00:00:00",
-      603853.54
-     ],
-     [
-      "2026-10-01 00:00:00",
-      1147294.7
-     ],
-     [
-      "2026-09-01 00:00:00",
-      1359402.26
-     ],
-     [
-      "2026-08-01 00:00:00",
-      1678237.99
-     ],
-     [
-      "2026-07-01 00:00:00",
-      2286018.39
-     ],
-     [
-      "2026-06-01 00:00:00",
-      1972397.98
-     ],
-     [
-      "2026-05-01 00:00:00",
-      1755591.72
-     ],
-     [
-      "2026-04-01 00:00:00",
-      1593164.17
-     ],
-     [
-      "2026-03-01 00:00:00",
-      1159145.32
-     ],
-     [
-      "2026-02-01 00:00:00",
-      1299632.65
-     ],
-     [
-      "2026-01-01 00:00:00",
-      1853713.94
-     ],
-     [
-      "2025-12-01 00:00:00",
-      2088940.25
-     ],
-     [
-      "2025-11-01 00:00:00",
-      2127913.72
-     ],
-     [
-      "2025-10-01 00:00:00",
-      1763436.15
-     ],
-     [
-      "2025-09-01 00:00:00",
-      1607936.31
-     ],
-     [
-      "2025-08-01 00:00:00",
-      1668741.59
-     ],
-     [
-      "2025-07-01 00:00:00",
-      1534374.42
-     ],
-     [
-      "2025-06-01 00:00:00",
-      1118280.92
-     ],
-     [
-      "2025-05-01 00:00:00",
-      1376035.32
-     ],
-     [
-      "2025-04-01 00:00:00",
-      1527690.17
-     ],
-     [
-      "2025-03-01 00:00:00",
-      1211480.95
-     ],
-     [
-      "2025-02-01 00:00:00",
-      1343249.81
-     ],
-     [
-      "2025-01-01 00:00:00",
-      1496443.39
-     ],
-     [
-      "2024-12-01 00:00:00",
-      1573542.31
-     ]
-    ],
-    "unit": null,
-    "picture": {
-     "form": "line",
-     "x": "month",
-     "grain": "month",
-     "series": [
-      {
-       "name": "bank_balance",
-       "metric": "bank_balance",
-       "unit": null,
-       "panel": 0,
-       "mark": "line",
-       "rest": false,
-       "label": "Bank balance"
-      },
-      {
-       "name": "months_left",
-       "metric": "months_left",
-       "unit": "",
-       "panel": 1,
-       "mark": "line",
-       "rest": false,
-       "label": "Lasts for months"
-      }
-     ],
-     "names": null,
-     "shown": null,
-     "order": "own",
-     "rows": [
-      [
-       "2024-12-01",
-       1573542.31,
-       null
-      ],
-      [
-       "2025-01-01",
-       1496443.39,
-       null
-      ],
-      [
-       "2025-02-01",
-       1343249.81,
-       null
-      ],
-      [
-       "2025-03-01",
-       1211480.95,
-       null
-      ],
-      [
-       "2025-04-01",
-       1527690.17,
-       null
-      ],
-      [
-       "2025-05-01",
-       1376035.32,
-       null
-      ],
-      [
-       "2025-06-01",
-       1118280.92,
-       14.7
-      ],
-      [
-       "2025-07-01",
-       1534374.42,
-       null
-      ],
-      [
-       "2025-08-01",
-       1668741.59,
-       null
-      ],
-      [
-       "2025-09-01",
-       1607936.31,
-       null
-      ],
-      [
-       "2025-10-01",
-       1763436.15,
-       null
-      ],
-      [
-       "2025-11-01",
-       2127913.72,
-       null
-      ],
-      [
-       "2025-12-01",
-       2088940.25,
-       null
-      ],
-      [
-       "2026-01-01",
-       1853713.94,
-       null
-      ],
-      [
-       "2026-02-01",
-       1299632.65,
-       21.1
-      ],
-      [
-       "2026-03-01",
-       1159145.32,
-       15.5
-      ],
-      [
-       "2026-04-01",
-       1593164.17,
-       null
-      ],
-      [
-       "2026-05-01",
-       1755591.72,
-       28.3
-      ],
-      [
-       "2026-06-01",
-       1972397.98,
-       null
-      ],
-      [
-       "2026-07-01",
-       2286018.39,
-       null
-      ],
-      [
-       "2026-08-01",
-       1678237.99,
-       null
-      ],
-      [
-       "2026-09-01",
-       1359402.26,
-       null
-      ],
-      [
-       "2026-10-01",
-       1147294.7,
-       15.4
-      ],
-      [
-       "2026-11-01",
-       603853.54,
-       3.1
-      ]
-     ]
-    },
-    "of": null,
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   }
-  },
-  "section": {
-   "nb": {
-    "slug": "bank-balance-per-month",
-    "title": "Banksaldo per måned",
-    "kind": "period",
-    "metric": "bank_balance",
-    "label": "Banksaldo",
-    "called": "banksaldo",
-    "unit": null,
-    "value": 1147294.7,
-    "changes": [
-     {
-      "kind": "previous",
-      "period": {
-       "id": "month:2026-09",
-       "kind": "month",
-       "start": "2026-09-01",
-       "end": "2026-10-01"
-      },
-      "value": 1359402.26,
-      "difference": -212107.56,
-      "percent": -15.603001866423261
-     },
-     {
-      "kind": "year_ago",
-      "period": {
-       "id": "month:2025-10",
-       "kind": "month",
-       "start": "2025-10-01",
-       "end": "2025-11-01"
-      },
-      "value": 1763436.15,
-      "difference": -616141.45,
-      "percent": -34.93982189261573
-     }
-    ],
-    "as_of": null,
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": null,
-    "stands": "2026-11-01",
-    "budget": null,
-    "problem": null,
-    "said": null
-   },
-   "en": {
-    "slug": "bank-balance-per-month",
-    "title": "Bank balance per month",
-    "kind": "period",
-    "metric": "bank_balance",
-    "label": "Bank balance",
-    "called": "bank balance",
-    "unit": null,
-    "value": 1147294.7,
-    "changes": [
-     {
-      "kind": "previous",
-      "period": {
-       "id": "month:2026-09",
-       "kind": "month",
-       "start": "2026-09-01",
-       "end": "2026-10-01"
-      },
-      "value": 1359402.26,
-      "difference": -212107.56,
-      "percent": -15.603001866423261
-     },
-     {
-      "kind": "year_ago",
-      "period": {
-       "id": "month:2025-10",
-       "kind": "month",
-       "start": "2025-10-01",
-       "end": "2025-11-01"
-      },
-      "value": 1763436.15,
-      "difference": -616141.45,
-      "percent": -34.93982189261573
-     }
-    ],
-    "as_of": null,
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": null,
-    "stands": "2026-11-01",
-    "budget": null,
-    "problem": null,
-    "said": null
-   }
-  },
-  "facts": [
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2024-12-01",
-    "value": 1573542.31
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-01-01",
-    "value": 1496443.39
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-02-01",
-    "value": 1343249.81
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-03-01",
-    "value": 1211480.95
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-04-01",
-    "value": 1527690.17
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-05-01",
-    "value": 1376035.32
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-06-01",
-    "value": 1118280.92
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-07-01",
-    "value": 1534374.42
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-08-01",
-    "value": 1668741.59
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-09-01",
-    "value": 1607936.31
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-10-01",
-    "value": 1763436.15
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-11-01",
-    "value": 2127913.72
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-12-01",
-    "value": 2088940.25
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-01-01",
-    "value": 1853713.94
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-02-01",
-    "value": 1299632.65
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-03-01",
-    "value": 1159145.32
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-04-01",
-    "value": 1593164.17
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-05-01",
-    "value": 1755591.72
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-06-01",
-    "value": 1972397.98
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-07-01",
-    "value": 2286018.39
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-08-01",
-    "value": 1678237.99
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-09-01",
-    "value": 1359402.26
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-10-01",
-    "value": 1147294.7
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-11-01",
-    "value": 603853.54
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2025-06-01",
-    "value": 14.7
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-02-01",
-    "value": 21.1
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-03-01",
-    "value": 15.5
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-05-01",
-    "value": 28.3
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-10-01",
-    "value": 15.4
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-11-01",
-    "value": 3.1
    }
   ]
  },

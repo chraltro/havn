@@ -95,6 +95,18 @@ def row_count(conn, schema: str, table: str, where: str = "true") -> int:
     return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)} WHERE {where}").fetchall()[0][0])
 
 
+def filled(conn, schema: str, table: str, columns: list[str]) -> set[str]:
+    """Those of ``columns`` that have a value in some row."""
+    counts = ", ".join(f"count({_q(c)})" for c in columns)
+    found = conn.execute(f"SELECT {counts} FROM {_q(schema)}.{_q(table)}").fetchone()
+    return {c for c, n in zip(columns, found) if n}
+
+
+def drop_columns(conn, schema: str, table: str, columns: list[str]) -> None:
+    for column in columns:
+        conn.execute(f"ALTER TABLE {_q(schema)}.{_q(table)} DROP COLUMN IF EXISTS {_q(column)}")
+
+
 def most_common(conn, schema: str, table: str, column: str, limit: int) -> list[tuple[str, int]]:
     """The values of a column as text with how many rows have each, the most common first."""
     return conn.execute(f"SELECT CAST({_q(column)} AS VARCHAR), count(*) FROM {_q(schema)}.{_q(table)} WHERE {_q(column)} IS NOT NULL "
@@ -318,6 +330,29 @@ def last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
             [script, name]).fetchall()[0]
     except duckdb.Error:  # no run log yet
         return None, None, None
+
+
+def waits(conn, project_dir, answer: dict) -> bool:
+    """Whether data has been loaded for ``answer`` after its tables were last built, so its numbers are of the data before.
+
+    A view reads what is there now, and is never behind.
+    """
+    from havn.engine.ingest_sources import project_sources
+
+    models = [str(m).lower() for m in answer.get("models") or []]
+    sources = {str(s).lower() for s in answer.get("sources") or []}
+    if not models or not sources:
+        return False
+    try:
+        [(built,)] = conn.execute("SELECT max(last_run_at) FROM _havn.model_state WHERE model_path IN (SELECT unnest(?)) AND materialized_as = 'table'",
+                                  [models]).fetchall()
+    except duckdb.Error:
+        return False
+    if built is None:
+        return False
+    loads = [last_sync(conn, str(entry.get("script") or ""))[0] for entry in project_sources(project_dir).values()
+             if any(f"landing.{t}".lower() in sources for t in entry.get("tables") or [])]
+    return any(at is not None and at > built for at in loads)
 
 
 def last_error(conn, script: str) -> str:

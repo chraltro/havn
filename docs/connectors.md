@@ -15,13 +15,13 @@ A connector loads data from a database, a service or a file into the `landing` s
 | CSV, Parquet or JSON file | `csv` | A file, a folder or a pattern such as `data/*.csv`, in the project or elsewhere on the machine, or one file at a web address. See [Several files](#several-files) |
 | Spreadsheet | `spreadsheet` | One sheet of an `.xlsx` or CSV file, with Norwegian numbers and dates |
 | S3 / GCS | `s3_gcs` | CSV, Parquet or JSON files in an S3 or Google Cloud Storage bucket |
-| Google Sheets | `google_sheets` | One sheet of a public or shared spreadsheet |
+| Google Sheets | `google_sheets` | Every sheet of a public or shared spreadsheet, or the ones you choose |
 | REST API | `rest_api` | JSON, CSV or Parquet from an HTTP address, page by page if needed |
 | Webhook | `webhook` | Data that another service sends to havn |
-| Stripe | `stripe` | Charges, customers, invoices, subscriptions and more |
-| Shopify | `shopify` | Orders, products, customers |
-| HubSpot | `hubspot` | Contacts, companies, deals |
-| Tripletex | `tripletex` | Customers, invoices and the general ledger (Norwegian accounting) |
+| Stripe | `stripe` | Every list in the Stripe API that belongs to the account |
+| Shopify | `shopify` | Every list in the Shopify API that the token may read |
+| HubSpot | `hubspot` | Every kind of object in HubSpot, the ones you have made included |
+| Tripletex | `tripletex` | Every list in the Tripletex API that belongs to the company (Norwegian accounting) |
 | Sample company | `demo_accounting` | Invented accounting data for a Norwegian company, to try havn with |
 | Sample webshop | `demo_webshop` | Invented orders for the webshop of the same company |
 
@@ -84,6 +84,26 @@ Before you create a connection to a file, the web UI shows the columns of each t
 2. An entry under `connections:` in `project.yml`.
 3. A stream `sync-<name>` in `project.yml`, which runs the script and then builds the models that read what it loaded, with everything built from them. Most connectors have a default schedule, such as `0 6 * * *` for the databases; the scheduler has to be running for it to matter. See [Scheduler](scheduler.md).
 4. Secrets in `.env`. A password, key or token is saved there under a name such as `PROD_POSTGRES_PASSWORD`, and `project.yml` and the script refer to that name.
+
+## Every Table and Every Column
+
+A connector lists all the source has, and you choose what to load.
+
+- **Databases.** Tables and views in every schema you may read. Those outside the schema of the connection are listed with their schema, such as `sales.orders`, and land as `landing.sales_orders`. A MySQL connection reads one database, so another database on the same server needs a connection of its own.
+- **Google Sheets.** Leave the name of the sheet empty to choose among all of them.
+- **Services.** Every list the API has is there under its name. A list your key does not open, or that belongs to a module the company does not have, is skipped. The log names it: `Not loaded: <table>. HTTP 403`. The other lists are loaded.
+
+Every column of a chosen table is loaded. To leave some out, name them in `project.yml` under the table's name in `landing`. They are never written to the warehouse. A column that tells the rows apart, such as `id`, is loaded all the same.
+
+```yaml
+connections:
+  tripletex:
+    type: tripletex
+    leave_out:
+      tripletex_customer: [email, phone_number]
+```
+
+Run `havn connectors regenerate` afterwards. In the simple view the columns are chosen in the form.
 
 ## Managing Connectors
 

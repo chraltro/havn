@@ -546,7 +546,7 @@ def test_what_is_hidden_from_everybody_is_stars_until_an_administrator_asks_for_
                 r = c.get(f"/api/simple/answers/{SLUG}", headers=h(world, who))
                 assert name not in r.text and len({row[1] for row in r.json()["table"]["rows"]}) > 1
                 body = r.json()
-                assert body["hidden"] and body["can"]["reveal"] is (who == "admin")
+                assert body["hidden"] and body["shut"] is None and body["can"]["reveal"] is (who == "admin")
                 home = c.get("/api/simple/home", headers=h(world, who))
                 assert home.status_code == 200 and name not in home.text
             assert c.get(f"/api/simple/answers/{SLUG}?reveal=1", headers=h(world, "ed")).status_code == 403
@@ -556,6 +556,20 @@ def test_what_is_hidden_from_everybody_is_stars_until_an_administrator_asks_for_
             assert query("SELECT \"user\", resource FROM _havn.audit_log WHERE action = 'hidden_values_shown'") == [("admin", f"answer:{SLUG}")]
             # For that reading only.
             assert name not in c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "admin")).text
+            # With the amounts hidden too there is nothing left to show, and the page says who did it.
+            none = {table: {c: seen and "amount" not in c for c, seen in cols.items()} for table, cols in choice["decisions"].items()}
+            moved = lambda: c.get("/api/simple/moved", params={"answer": SLUG}, headers=h(world, "vi")).json()["moved"]  # noqa: E731
+            moved()
+            assert c.put(at, json={"decisions": none, "people": {}}, headers=h(world, "admin")).status_code == 200
+            empty = c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "vi"))
+            assert empty.json().get("shut") == {"by": "admin"}, empty.text
+            # A number that goes by another name than the column it is made of is hidden with it, and has not changed.
+            assert {col["name"] for col in empty.json()["table"]["columns"] if col.get("hidden")} >= set(empty.json()["headline"]["metric"].split())
+            assert moved() == []
+            board = c.post("/api/simple/dashboards", json={"title": "Hidden", "answer": SLUG}, headers=h(world, "ed"))
+            assert board.status_code == 200, board.text
+            tile = next(x for x in c.get(f"/api/simple/dashboards/{board.json()['id']}", headers=h(world, "ed")).json()["tiles"] if x["answer"] == SLUG)
+            assert (tile["problem"], tile["hidden_by"], tile["value"]) == ("hidden", "admin", None)
         finally:
             assert c.put(at, json={**choice, "people": seen}, headers=h(world, "admin")).status_code == 200
         assert name in c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "vi")).text
@@ -632,7 +646,7 @@ def test_tables_loaded_outside_the_wizard(world):
             assert c.get("/api/simple/tables").status_code == 401
             seen, can_decide = tables("vi")
             assert not can_decide
-            assert seen["bronze.budsjett"] == {"schema": "bronze", "name": "budsjett", "source": None, "columns": 2, "undecided": 0}
+            assert seen["bronze.budsjett"] == {"schema": "bronze", "name": "budsjett", "label": "Budsjett", "source": None, "columns": 2, "undecided": 0}
             at = "/api/simple/sources/landing.Budsjett%202026/visibility"
             assert c.get(at, headers=h(world, "ed")).status_code == 403
             (table,) = c.get(at, headers=h(world, "admin")).json()["tables"]

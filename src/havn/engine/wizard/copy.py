@@ -623,6 +623,10 @@ COPY: dict[str, dict[str, str]] = {
         "en": "The address gave {rows|row|rows}, but the system has more, and havn found no way to the next page. The numbers will be too low. "
               "Ask the supplier for an address that gives everything, or upload a file.",
     },
+    "source_done.refused": {
+        "nb": "{source} ga ikke tilgang til: {tables}. Det kan være noe selskapet ikke bruker, eller noe nøkkelen ikke har lov til å lese.",
+        "en": "{source} did not give access to: {tables}. It may be something the company does not use, or something the key may not read.",
+    },
     "source_done.empty": {"nb": "Uten rader, og derfor ikke med: {tables}.", "en": "Without rows, and therefore left out: {tables}."},
     # What went wrong at a source. havn.engine.wizard.failures finds the cause.
     "source_error.package_missing": {
@@ -802,8 +806,8 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{a} and {b} read the same source, but do not count the same rows. The page of each answer says what it counts.",
     },
     "few.rows": {
-        "nb": "Radene vises ikke. De handler om færre enn {limit} personer.",
-        "en": "The rows are not shown. They are about fewer than {limit} people.",
+        "nb": "Radene vises ikke. En rad her handler om færre enn {limit} personer.",
+        "en": "The rows are not shown. A row here is about fewer than {limit} people.",
     },
     "dashboard.copy": {"nb": "{title} (kopi)", "en": "{title} (copy)"},
     "picture.kind": {"nb": "Bruk et bilde i PNG eller JPEG.", "en": "Use a picture in PNG or JPEG."},
@@ -817,6 +821,11 @@ COPY: dict[str, dict[str, str]] = {
                     "en": "Something was posted in {n} locked months after they were locked, and is left out. The last ones: {periods}."},
     "repeated.twice": {"nb": "to ganger", "en": "twice"},
     "repeated.times": {"nb": "flere ganger", "en": "several times"},
+    "alike.one": {"nb": "{names} ligner på hverandre, og kan være den samme.", "en": "{names} look alike, and may be the same."},
+    "alike.some": {"nb": "Disse navnene ligner på hverandre, og kan være de samme: {names}.", "en": "These names look alike, and may be the same: {names}."},
+    "alike.more": {"nb": "Disse navnene ligner på hverandre, og kan være de samme: {names}; og {more} til.",
+                   "en": "These names look alike, and may be the same: {names}; and {more} more."},
+    "alike.ask": {"nb": "Regn {names} som én", "en": "Count {names} as one"},
     "repeated.and": {"nb": "og", "en": "and"},
     "repeated.one": {"nb": "Ordre {order} har samme linje {times}. Se på den.", "en": "Order {order} has the same line {times}. Look at it."},
     "repeated.some": {"nb": "{count} ordrer har samme linje {times}: {names}. Se på dem.",
@@ -909,6 +918,8 @@ COPY: dict[str, dict[str, str]] = {
     "overlap.unknown": {"nb": "Jeg vet ikke", "en": "I do not know"},
     "twice.same": {"nb": "Det samme tallet finnes fra før i {where}.",
                    "en": "The same number is already in {where}."},
+    "twice.just_saved": {"nb": "Svaret «{title}» er nettopp lagret, og det har det samme tallet. Trykk Lagre en gang til hvis du vil ha begge.",
+                         "en": "The answer “{title}” was saved just now, and it has the same number. Press Save once more if you want both."},
     "twice.nearly": {"nb": "Nesten det samme tallet finnes fra før i {where}.",
                      "en": "Nearly the same number is already in {where}."},
     "twice.parts": {"nb": "Tallene dette regnes ut av, finnes fra før i {where}.",
@@ -1157,7 +1168,7 @@ COPY: dict[str, dict[str, str]] = {
     "yours.part": {"nb": "Tallene gjelder bare det du har tilgang til.", "en": "The numbers are only of what you have access to."},
     "yours.part_of": {"nb": "Tallene gjelder bare det du har tilgang til. {by}.", "en": "The numbers are only of what you have access to. {by}."},
     "question_done.files": {"nb": "For den som vedlikeholder havn: {count} filer", "en": "For whoever maintains havn: {count} files"},
-    "question_done.files_commit": {"nb": "For den som vedlikeholder havn: {count} filer, i Git som {commit}", "en": "For whoever maintains havn: {count} files, in Git as {commit}"},
+    "question_done.files_commit": {"nb": "For den som vedlikeholder havn: {count} filer, lagret i Git", "en": "For whoever maintains havn: {count} files, saved in Git"},
     "question_done.files_left": {"nb": "For den som vedlikeholder havn: {count} filer, ikke lagt inn i Git", "en": "For whoever maintains havn: {count} files, not committed to Git"},
     "question_done.often": {
         "nb": "Alle tall fra {sources} oppdateres {often}.",

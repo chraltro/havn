@@ -4,22 +4,28 @@ A step is kept as the difference it made: the name, the filters, the settings,
 and the columns of each widget before and after. Taking it back puts only
 those back, and only where they still are as the step left them. A step that
 was made in the other view, or by somebody else, is not taken back unseen: it
-is named first, and taken back when the person asks for it. Steps are kept in
-memory for as long as the server runs.
+is named first, and taken back when the person asks for it. The steps are kept
+in ``_havn.dashboard_steps``, so a restart takes none of them away.
+
+Every change has a number, ``rev``. A page says which it has seen, and a change
+to something that was changed from another page after that is refused with both
+versions (:mod:`havn.engine.clash`). Where things stand is not compared: two
+tiles that were moved by two people both end up on the page.
 """
 
 from __future__ import annotations
 
-from collections import OrderedDict
+import json
 from contextlib import contextmanager
 from typing import Any, Iterator
 
 import duckdb
 
+from havn.engine import clash
 from havn.engine.dashboards import layout, store
 
-#: Steps kept for one dashboard, and how many of those there may be.
-MOST_STEPS, MOST_KEPT = 100, 200
+#: Steps kept for one dashboard.
+MOST_STEPS = 100
 
 #: The two places a dashboard is changed from.
 SIMPLE, ENGINEER = "simple", "engineer"
@@ -31,7 +37,9 @@ OWN_COLOURS, MOST_COLOURS = "own_colours", 12
 _NOT_STEPS = ("saved_views", store.CHECKED)
 
 _MISSING = object()
-_kept: OrderedDict[str, tuple[list[dict], list[dict]]] = OrderedDict()
+#: How "was not there" is written down.
+_NOT_THERE = {"havn": "missing"}
+_PARTS = ("about", "settings", "widgets")
 
 
 class Elsewhere(Exception):
@@ -72,29 +80,128 @@ def _changed(was: dict, now: dict) -> dict:
 
 @contextmanager
 def step(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str, view: str = SIMPLE) -> Iterator[None]:
-    """What is written inside is one step. A step that changed nothing, or failed, is none."""
-    was = _snapshot(conn, dashboard_id)
-    yield
-    now = _snapshot(conn, dashboard_id)
-    if gone := [c for c in _colours(was) if c not in _colours(now)]:
-        # One somebody mixed can be chosen again, on any tile here.
-        store.update_settings(conn, dashboard_id, {OWN_COLOURS: [*gone, *(now["settings"].get(OWN_COLOURS) or [])][:MOST_COLOURS]})
+    """What is written inside is one step. A step that changed nothing, or failed, is none.
+
+    Raises :class:`havn.engine.clash.Clash`, with everything as it was, when somebody else has changed the same since the page read it.
+    """
+    with clash.one_at_a_time(f"dashboard/{dashboard_id}"):
+        was = _snapshot(conn, dashboard_id)
+        yield
         now = _snapshot(conn, dashboard_id)
-    made = {part: _changed(was[part], now[part]) for part in ("about", "settings", "widgets")}
-    if not any(made.values()):
+        _refuse_a_clash(conn, dashboard_id, was, now)
+        if gone := [c for c in _colours(was) if c not in _colours(now)]:
+            # One somebody mixed can be chosen again, on any tile here.
+            store.update_settings(conn, dashboard_id, {OWN_COLOURS: [*gone, *(now["settings"].get(OWN_COLOURS) or [])][:MOST_COLOURS]})
+            now = _snapshot(conn, dashboard_id)
+        made = {part: _changed(was[part], now[part]) for part in _PARTS}
+        if any(made.values()):
+            _keep(conn, dashboard_id, {**made, "view": view, "what": _what(made)}, user)
+
+
+# ---------------------------------------------------------------------------
+# Kept in the warehouse
+# ---------------------------------------------------------------------------
+
+
+def _written(step: dict) -> str:
+    sides = {part: {k: [_NOT_THERE if v is _MISSING else v for v in pair] for k, pair in step[part].items()} for part in _PARTS}
+    return json.dumps({**step, **sides}, default=str)
+
+
+def _read(text: str, who: str, page: str | None, seq: int) -> dict:
+    step = json.loads(text)
+    for part in _PARTS:
+        step[part] = {k: tuple(_MISSING if v == _NOT_THERE else v for v in pair) for k, pair in step[part].items()}
+    return {**step, "what": tuple(step["what"]), "who": who, "page": page, "seq": seq}
+
+
+def _next(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> tuple[int, int]:
+    seq, rev = conn.execute("SELECT coalesce(max(seq), 0), coalesce(max(rev), 0) FROM _havn.dashboard_steps WHERE dashboard_id = ?",
+                            [dashboard_id]).fetchone()
+    return seq + 1, rev + 1
+
+
+def _keep(conn: duckdb.DuckDBPyConnection, dashboard_id: str, step: dict, user: str) -> None:
+    seq, rev = _next(conn, dashboard_id)
+    # What had been taken back cannot be made again once something else is done.
+    conn.execute("DELETE FROM _havn.dashboard_steps WHERE dashboard_id = ? AND (undone OR seq <= ?)", [dashboard_id, seq - MOST_STEPS])
+    conn.execute("INSERT INTO _havn.dashboard_steps (dashboard_id, seq, rev, undone, who, page, step) VALUES (?, ?, ?, false, ?, ?, ?)",
+                 [dashboard_id, seq, rev, user, clash.page.get().id, _written(step)])
+
+
+def _last(conn: duckdb.DuckDBPyConnection, dashboard_id: str, undone: bool) -> dict | None:
+    """The step that is next to be taken back, or to be made again."""
+    row = conn.execute(f"SELECT step, who, page, seq FROM _havn.dashboard_steps WHERE dashboard_id = ? AND undone = ? "
+                       f"ORDER BY seq {'ASC' if undone else 'DESC'} LIMIT 1", [dashboard_id, undone]).fetchone()
+    return _read(*row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# Two people at once
+# ---------------------------------------------------------------------------
+
+#: Where a widget stands. Two that were moved are both moved.
+_PLACES = ("position", "sort_order")
+
+
+def _fields(changes: dict) -> dict[tuple, tuple[Any, Any]]:
+    """What was changed, one by one: ``{(part, widget, field): (before, after)}``. A widget's settings are told apart."""
+    out: dict[tuple, tuple[Any, Any]] = {("about", None, k): v for k, v in changes["about"].items()}
+    out.update({("settings", None, k): v for k, v in changes["settings"].items()
+                if k not in (store.PLACES, layout.ARRANGED, OWN_COLOURS, "suggestions")})
+    for widget_id, (before, after) in changes["widgets"].items():
+        if before is _MISSING or after is _MISSING:
+            out[("widgets", widget_id, "there")] = (before is not _MISSING, after is not _MISSING)
+            continue
+        for column, (one, other) in _changed(before, after).items():
+            if column in _PLACES:
+                continue
+            if isinstance(one, dict) and isinstance(other, dict):
+                out.update({("widgets", widget_id, f"{column}.{k}"): v for k, v in _changed(one, other).items()})
+            else:
+                out[("widgets", widget_id, column)] = (one, other)
+    return out
+
+
+def _since(conn: duckdb.DuckDBPyConnection, dashboard_id: str, asking: clash.Page | None = None) -> list[tuple[dict, bool, Any]]:
+    """``(step, taken back, when)`` for what has been done from another page and this one has not seen, the oldest first."""
+    asking = asking or clash.page.get()
+    if asking.seen is None:
+        return []
+    rows = conn.execute("SELECT step, who, page, seq, undone, made_at FROM _havn.dashboard_steps WHERE dashboard_id = ? AND rev > ? "
+                        "AND page IS DISTINCT FROM ? ORDER BY rev", [dashboard_id, asking.seen, asking.id]).fetchall()
+    return [(_read(*row[:4]), row[4], row[5]) for row in rows]
+
+
+def _refuse_a_clash(conn: duckdb.DuckDBPyConnection, dashboard_id: str, was: dict, now: dict) -> None:
+    others = _since(conn, dashboard_id)
+    if not others:
         return
-    done, _ = _of(dashboard_id)
-    done.append({**made, "who": user, "view": view, "what": _what(made)})
-    del done[:-MOST_STEPS]
-    _kept[dashboard_id] = (done, [])
-    while len(_kept) > MOST_KEPT:
-        _kept.popitem(last=False)
+    mine = _fields({part: _changed(was[part], now[part]) for part in _PARTS})
+    theirs = {k: (step, at) for step, _, at in others for k in _fields(step)}
+    # What two agree on is no clash.
+    both = [k for k in mine if k in theirs]
+    token = str(_next(conn, dashboard_id)[1] - 1)
+    if not both or clash.page.get().over == token:
+        return
+    _put_back(conn, dashboard_id, was, now)
+    step, at = max((theirs[k] for k in both), key=lambda s: s[1])
+    changes = [{"what": field, "of": _called(was, now, widget), "theirs": _shown(mine[(part, widget, field)][0]),
+                "yours": _shown(mine[(part, widget, field)][1])} for part, widget, field in both]
+    raise clash.Clash(changes, called(conn, step["who"]), at.astimezone(), token)
 
 
-def _of(dashboard_id: str) -> tuple[list[dict], list[dict]]:
-    if dashboard_id in _kept:
-        _kept.move_to_end(dashboard_id)
-    return _kept.get(dashboard_id, ([], []))
+def _shown(value: Any) -> Any:
+    return None if value is _MISSING else value
+
+
+def _called(was: dict, now: dict, widget: str | None) -> str | None:
+    return ((was["widgets"].get(widget) or now["widgets"].get(widget) or {}).get("title") or None) if widget else None
+
+
+def _put_back(conn: duckdb.DuckDBPyConnection, dashboard_id: str, was: dict, now: dict) -> None:
+    made = {part: _changed(was[part], now[part]) for part in _PARTS}
+    store.all_or_nothing(conn, lambda: _put(conn, dashboard_id, made, back=True))
 
 
 # ---------------------------------------------------------------------------
@@ -155,14 +262,29 @@ def words(step: dict, locale: str, titles: dict[str, str] | None = None) -> str:
     return t(f"step.{kind}_named", locale, title=name) if name and kind in ("added", "removed", "changed", "renamed", "moved", "resized") else t(f"step.{kind}", locale)
 
 
-def left(dashboard_id: str, locale: str = "en", titles: dict[str, str] | None = None) -> dict:
-    """``{"undo", "redo"}``, how many steps there are each way, and in words what the next one is."""
-    done, undone = _of(dashboard_id)
-    out: dict[str, Any] = {"undo": len(done), "redo": len(undone)}
-    if done:
-        out["undo_what"] = words(done[-1], locale, titles)
-    if undone:
-        out["redo_what"] = words(undone[-1], locale, titles)
+def called(conn: duckdb.DuckDBPyConnection, username: str) -> str:
+    """The name ``username`` goes by on the pages of others."""
+    row = conn.execute("SELECT display_name FROM _havn.users WHERE username = ?", [username]).fetchone()
+    return (row[0] if row else None) or username
+
+
+def left(conn: duckdb.DuckDBPyConnection, dashboard_id: str, locale: str = "en", titles: dict[str, str] | None = None,
+         asking: clash.Page | None = None) -> dict:
+    """``{"undo", "redo"}``, how many steps there are each way, and in words what the next one is.
+
+    ``rev`` is the number of the last change. ``others`` says what somebody else has done that the page has not seen.
+    """
+    undo_, redo_, rev = conn.execute(
+        "SELECT count(*) FILTER (NOT undone), count(*) FILTER (undone), coalesce(max(rev), 0) FROM _havn.dashboard_steps WHERE dashboard_id = ?",
+        [dashboard_id]).fetchone()
+    out: dict[str, Any] = {"undo": undo_, "redo": redo_, "rev": rev}
+    if undo_ and (step := _last(conn, dashboard_id, False)):
+        out["undo_what"] = words(step, locale, titles)
+    if redo_ and (step := _last(conn, dashboard_id, True)):
+        out["redo_what"] = words(step, locale, titles)
+    if others := _since(conn, dashboard_id, asking):
+        step, undone, _ = others[-1]
+        out["others"] = {"who": called(conn, step["who"]), "what": words(step, locale, titles), "undone": undone}
     return out
 
 
@@ -190,27 +312,26 @@ def told(step: dict, way: str, locale: str, titles: dict[str, str] | None = None
 
 def undo(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str, view: str = SIMPLE, *, sure: bool = False) -> dict | None:
     """Take the last step back; returns the step with ``stands``, or None when there is none. See :func:`_go`."""
-    done, undone = _of(dashboard_id)
-    return _go(conn, dashboard_id, done, undone, user, view, sure, back=True)
+    return _go(conn, dashboard_id, user, view, sure, back=True)
 
 
 def redo(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str, view: str = SIMPLE, *, sure: bool = False) -> dict | None:
-    done, undone = _of(dashboard_id)
-    return _go(conn, dashboard_id, undone, done, user, view, sure, back=False)
+    return _go(conn, dashboard_id, user, view, sure, back=False)
 
 
-def _go(conn: duckdb.DuckDBPyConnection, dashboard_id: str, here: list[dict], there: list[dict], user: str, view: str,
-        sure: bool, *, back: bool) -> dict | None:
-    """Move the last step of ``here`` over to ``there``. Raises :class:`Elsewhere` when it was made in the other view or by
+def _go(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str, view: str, sure: bool, *, back: bool) -> dict | None:
+    """Take the last step back, or make it again. Raises :class:`Elsewhere` when it was made in the other view or by
     somebody else and the caller has not said that it is meant. ``stands`` says that some of it had been changed since."""
-    if not here:
-        return None
-    step = here[-1]
-    if not sure and (step["view"] != view or step["who"] != user):
-        raise Elsewhere(step)
-    stands = store.all_or_nothing(conn, lambda: _put(conn, dashboard_id, step, back))
-    there.append(here.pop())
-    return {**step, "stands": stands}
+    with clash.one_at_a_time(f"dashboard/{dashboard_id}"):
+        step = _last(conn, dashboard_id, undone=not back)
+        if step is None:
+            return None
+        if not sure and (step["view"] != view or step["who"] != user):
+            raise Elsewhere(step)
+        stands = store.all_or_nothing(conn, lambda: _put(conn, dashboard_id, step, back))
+        conn.execute("UPDATE _havn.dashboard_steps SET undone = ?, rev = ?, page = ?, made_at = current_timestamp WHERE dashboard_id = ? AND seq = ?",
+                     [back, _next(conn, dashboard_id)[1], clash.page.get().id, dashboard_id, step["seq"]])
+        return {**step, "stands": stands}
 
 
 def _wanted(changes: dict, now: dict, back: bool) -> tuple[dict[Any, Any], bool]:

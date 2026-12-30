@@ -64,7 +64,13 @@ describe("a chart of several numbers", () => {
   it("draws them all, and gives a percentage an axis of its own", () => {
     show(<Picture picture={both} name="Resultat" />);
     expect(heads().slice(1)).toEqual(["Inntekter", "Kostnader", "Margin"]);
-    expect([...document.querySelectorAll(".hv-title")].map((t) => t.textContent)).toEqual(["Inntekter, Kostnader", "Margin"]);
+    expect([...document.querySelectorAll(".hv-title")].map((t) => t.textContent)).toEqual(["Inntekter, Kostnader", "Margin (%)"]);
+  });
+
+  it.each(["lines", "bars"] as const)("says once what they are all counted in, drawn as %s", (form) => {
+    const two = { ...both, form, rows: both.rows.map((r) => r.slice(0, 3)), series: both.series.slice(0, 2).map((s) => ({ ...s, unit: "kr", panel: 0 })) } as typeof both;
+    show(<Picture picture={two} name="Resultat" />);
+    expect(screen.getByText("Alle tall i kr")).toBeInTheDocument();
   });
 
   it("says what a split leaves out, and tells the rest from what has no name", () => {

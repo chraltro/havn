@@ -141,7 +141,7 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
             bars: own.filter((s) => !line(drawn.indexOf(s))),
             lines: own.filter((s) => line(drawn.indexOf(s))),
             area,
-            title: panels.length > 1 || aside.length ? (aside.length || coin(look) ? named(own) : own.map((s) => s.name).join(", ")) : look.yAxisLabel || coin(look),
+            title: panels.length > 1 || aside.length ? named(own) : look.yAxisLabel || coin(look),
             right: aside.length ? { lines: aside, title: named(aside) } : undefined,
             zero: true,
             room: at ? 2 : 3,

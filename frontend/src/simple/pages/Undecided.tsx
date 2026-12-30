@@ -23,12 +23,15 @@ export default function Undecided() {
   }, []);
   const open = (found?.tables ?? []).filter((x) => x.undecided > 0);
   if (!open.length) return null;
-  const names = open.slice(0, NAMED).map((x) => `${x.schema}.${x.name}`).join(", ");
-  const tables = open.length > NAMED ? t("ask.and_more", { tables: names, more: open.length - NAMED }) : names;
-  const only = open.length === 1 ? (open[0].source ?? `${open[0].schema}.${open[0].name}`) : null;
+  // A source once, however many of its tables it is.
+  const about = new Map(open.map((x) => [x.source ?? `${x.schema}.${x.name}`, x.label]));
+  const names = [...about.values()].slice(0, NAMED).join(", ");
+  const tables = about.size > NAMED ? t("ask.and_more", { tables: names, more: about.size - NAMED }) : names;
+  const only = about.size === 1 ? [...about.keys()][0] : null;
   return (
     <p className="sv-small sv-undecided" role="status">
       {t("ask.undecided", { tables })}
+      {!found!.can_decide && ` ${t("ask.undecided_admin")}`}
       {found!.can_decide && (
         <>
           {" "}

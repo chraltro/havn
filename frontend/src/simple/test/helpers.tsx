@@ -41,15 +41,17 @@ export function show(ui: ReactElement, locale: Locale = "nb") {
 type Reply = { status?: number; body: unknown } | Error;
 export type Handler = (url: string, init: RequestInit) => Reply | Promise<Reply>;
 
-/** Replace fetch. Returns the calls made, as "METHOD /path" with the parsed body. */
+/** Replace fetch. Returns the calls made, as "METHOD /path" with the parsed body, and what the page said it had before. */
 export function serve(handler: Handler) {
-  const calls: { at: string; body: any }[] = [];
+  const calls: { at: string; body: any; was?: any }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit = {}) => {
       const path = String(url).replace(/^\/api/, "");
       const at = `${init.method ?? "GET"} ${path}`;
-      calls.push({ at, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined });
+      const sent = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+      const { was, ...body } = sent && typeof sent === "object" ? sent : ({} as any);
+      calls.push({ at, body: was ? body : sent, was });
       const reply = await handler(at, init);
       if (reply instanceof Error) throw reply;
       return new Response(JSON.stringify(reply.body), {

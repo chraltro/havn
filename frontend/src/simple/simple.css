@@ -433,6 +433,14 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
 
 fieldset.sv-rows { border: 0; }
 .sv-options > li { padding: 0; }
+.sv-group { border-top: 1px solid var(--havn-border); }
+.sv-group .sv-group { margin-top: var(--sv-2); }
+.sv-group > summary { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sv-3); padding: var(--sv-3) 0; min-height: 44px; cursor: pointer; font-weight: 600; list-style: none; }
+.sv-group > summary::-webkit-details-marker { display: none; }
+.sv-group > summary::after { content: ""; flex: none; order: 3; width: 8px; height: 8px; margin-inline: 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-3px, -3px); }
+.sv-group > summary > .sv-small { margin-inline-start: auto; font-weight: 400; }
+.sv-group[open] > summary::after { transform: rotate(225deg) translate(-3px, -3px); }
+.sv-group > ul { margin-bottom: var(--sv-3); }
 .sv-panel > .sv-options:first-child > :first-child { margin-top: -14px; }
 .sv-option {
   display: grid;
@@ -454,7 +462,8 @@ label.sv-option .sv-option-name { font-weight: 400; }
 label.sv-option .sv-option-text { grid-column: 2; }
 .sv-option-text { color: var(--sv-soft); max-width: 62ch; }
 .sv-without { padding: 0 0 14px 28px; max-width: 66ch; }
-.sv-pick { align-items: center; }
+.sv-inline.sv-pick { align-items: center; }
+.sv-pick > .sv-small { margin: 0; }
 .sv-option:hover:not(:disabled) { filter: none; }
 .sv-option:hover:not(:disabled) .sv-option-name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 /* A row that acts when it is pressed says so with an arrow; one that is chosen has a box to tick. */
@@ -515,6 +524,10 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-made-of > div { display: flex; justify-content: space-between; gap: var(--sv-6); padding: 3px 0; }
 .sv-made-of dd { margin: 0; white-space: nowrap; }
 .sv-made-of > div:last-child { border-top: 1px solid var(--havn-border); font-weight: 500; }
+.sv-made-of > .sv-about-from { border-top: 0; font-weight: 400; font-size: 0.875rem; }
+.sv-about { margin: var(--sv-4) 0 var(--sv-6); }
+.sv-about h3 { margin: 0 0 var(--sv-2); }
+.sv-about .sv-made-of { margin: var(--sv-3) 0; }
 .sv-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sv-1) var(--sv-6); margin: var(--sv-6) 0 0; }
 .sv-facts dt { color: var(--sv-soft); }
 .sv-facts dd { overflow-wrap: anywhere; }

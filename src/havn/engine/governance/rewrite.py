@@ -115,6 +115,26 @@ _EXPLAIN_RE = re.compile(
 )
 
 
+def made_from(sql: str, columns: list[str], masks, conn) -> dict[str, str]:
+    """``{result column: method}`` of the ``columns`` of ``sql`` that are made from a column in ``masks``."""
+    from .lineage import load_model_lineage, trace_columns, with_inlined
+    from havn.engine.sql_analysis import fetch_column_catalog
+
+    by_column = {(f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower()): p["method"] for p in masks}
+    by_name = {column: method for (_, column), method in by_column.items()}
+    try:
+        record = trace_columns(sql, with_inlined(fetch_column_catalog(conn), load_model_lineage(conn)))
+    except Exception as e:  # noqa: BLE001 - a sign beside the result, not the mask itself
+        logger.debug("Masked columns not named: %s", e)
+        record = None
+    made = list(record["columns"].values()) if record and record["traced"] else []
+    if len(made) != len(columns):
+        return {c: by_name[c.lower()] for c in columns if c.lower() in by_name}
+    found = {c: next((by_column[s] for s in map(tuple, entry["sources"]) if s in by_column), None)
+             for c, entry in zip(columns, made)}
+    return {c: method for c, method in found.items() if method}
+
+
 @dataclass
 class GovernedQuery:
     """The SQL to run for a viewer, and what still has to happen to the result."""
@@ -132,24 +152,7 @@ class GovernedQuery:
 
     def hidden(self, columns: list[str], conn) -> dict[str, str]:
         """``{result column: method}`` of the columns made from something this viewer sees masked."""
-        if not self.masks:
-            return {}
-        from .lineage import load_model_lineage, trace_columns, with_inlined
-        from havn.engine.sql_analysis import fetch_column_catalog
-
-        by_column = {(f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower()): p["method"] for p in self.masks}
-        by_name = {column: method for (_, column), method in by_column.items()}
-        try:
-            record = trace_columns(self.asked, with_inlined(fetch_column_catalog(conn), load_model_lineage(conn)))
-        except Exception as e:  # noqa: BLE001 - a sign beside the result, not the mask itself
-            logger.debug("Masked columns not named: %s", e)
-            record = None
-        made = list(record["columns"].values()) if record and record["traced"] else []
-        if len(made) != len(columns):
-            return {c: by_name[c.lower()] for c in columns if c.lower() in by_name}
-        found = {c: next((by_column[s] for s in map(tuple, entry["sources"]) if s in by_column), None)
-                 for c, entry in zip(columns, made)}
-        return {c: method for c, method in found.items() if method}
+        return made_from(self.asked, columns, self.masks, conn) if self.masks else {}
 
     @property
     def needs_post_mask(self) -> bool:

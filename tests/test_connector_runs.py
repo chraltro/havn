@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import types
 from contextlib import contextmanager
@@ -60,7 +61,7 @@ class Source:
         with duckdb.connect() as conn:
             conn.execute(f"ATTACH '{self.path}' AS src (READ_ONLY)")
             # BigQuery puts the backticks around the whole name.
-            return conn.sql(sql.replace("`src.public.", '`src`.`public`.`').replace("`", '"')).to_arrow_table()
+            return conn.sql(re.sub(r"`src\.(\w+)\.", r"`src`.`\1`.`", sql).replace("`", '"')).to_arrow_table()
 
     # What the three drivers call on a connection or a cursor
     def connect(self, **_):
@@ -197,6 +198,19 @@ def test_tables_are_found_by_the_name_they_have_in_the_source(name, db, source):
         assert rows(db, f"landing.{table}") == [(n,)]
 
 
+@pytest.mark.parametrize("name", [n for n in DATABASES if n != "mysql"])  # which calls a schema a database
+def test_a_table_in_another_schema(name, db, source):
+    source("CREATE TABLE public.orders AS SELECT 1 AS n", 'CREATE SCHEMA sales; CREATE TABLE sales."Order Lines" AS SELECT 2 AS n')
+    run(db, name, DATABASES[name], ["orders", "sales.Order Lines"])
+    assert rows(db, "landing.orders") == [(1,)] and rows(db, "landing.sales_order_lines") == [(2,)]
+
+
+def test_the_tables_of_the_named_schema_come_first():
+    found = framework.in_schemas([("sales", "orders"), ("PUBLIC", "b"), ("PUBLIC", "a.b"), ("x.y", "no")], "public")
+    assert [(r.name, r.suggested) for r in found] == [("PUBLIC.a.b", True), ("b", True), ("sales.orders", False)]
+    assert loading.in_schema("PUBLIC.a.b", "x") == '"PUBLIC"."a.b"' and loading.in_schema("b", "x") == '"x"."b"'
+
+
 def test_one_bad_table_does_not_stop_the_others_and_loses_nothing(db, source, capsys):
     source("CREATE TABLE public.a AS SELECT 1 AS id", "CREATE TABLE public.c AS SELECT 3 AS id")
     with pytest.raises(RuntimeError, match="1 of 3 tables failed to load: b"):
@@ -323,10 +337,104 @@ def test_a_service_that_asks_to_wait(db, web_service, no_waiting):
      {"results": [{"id": "c1", "properties": {"email": "a@b.no"}}]}),
     ("shopify", {"store": "s", "access_token": "${T}", "resources": "orders"}, "shopify_orders", {"orders": [{"id": "c1"}]}),
 ])
-def test_the_named_services(name, config, table, reply, db, web_service):
-    web_service(_busy("3"), Reply(reply))
-    run(db, name, config, [r.name for r in get_connector(name).discover(config)])
+def test_the_named_services(name, config, table, reply, db, web_service, monkeypatch):
+    monkeypatch.setattr("havn.connectors.hubspot.own_objects", lambda key: {})
+    chosen = [r.name for r in get_connector(name).discover(config) if r.suggested]
+    properties = [Reply({"results": [{"name": "email", "type": "string"}, {"name": "visits", "type": "number"}]}),
+                  Reply({"results": [{"id": "c1", "properties": {"email": "a@b.no", "visits": "3"}}]})]
+    web_service(_busy("3"), Reply(reply), *(properties if name == "hubspot" else []))
+    run(db, name, config, chosen)
     assert rows(db, f"landing.{table}", "id") == [("c1",)]
+    if name == "hubspot":
+        assert rows(db, f"landing.{table}", "email, visits") == [("a@b.no", 3)]
+
+
+class Shop:
+    """``urlopen`` for a service with ``{path: answer}``. Any other path is refused with 403."""
+
+    def __init__(self, monkeypatch, answers):
+        self.asked = []
+
+        def answer(req, timeout=None):
+            path = req.full_url.split("://", 1)[1].partition("/")[2]
+            self.asked.append(path)
+            for start, got in answers.items():
+                if path.startswith(start):
+                    return Reply(got)
+            raise HTTPError(req.full_url, 403, "Forbidden", {}, None)
+
+        monkeypatch.setattr("urllib.request.urlopen", answer)
+
+
+def test_stripe_has_every_list_and_the_lines_of_each_invoice(db, monkeypatch, capsys):
+    stripe = get_connector("stripe")
+    every = [r.name for r in stripe.discover({"api_key": "k"})]
+    assert {"stripe_payouts", "stripe_invoice_lines", "stripe_credit_notes", "stripe_checkout_sessions"} <= set(every)
+    # Nobody has asked for more than before when no tables are named.
+    assert [r.name for r in stripe.discover({"api_key": "k"}) if r.suggested] == [
+        f"stripe_{n}" for n in ("charges", "customers", "invoices", "subscriptions", "payment_intents", "products", "prices", "balance_transactions")]
+    asked = Shop(monkeypatch, {
+        "v1/invoices/in_1/lines": {"data": [{"id": "l1", "invoice": "in_1"}, {"id": "l2", "invoice": "in_1"}]},
+        "v1/invoices/in_2/lines": {"data": [{"id": "l3", "invoice": "in_2"}]},
+        "v1/invoices?": {"data": [{"id": "in_1"}, {"id": "in_2"}]},
+        "v1/subscriptions?status=all&limit=100": {"data": [{"id": "s", "status": "canceled"}]},
+    }).asked
+    chosen = ["stripe_invoices", "stripe_invoice_lines", "stripe_subscriptions", "stripe_payouts"]
+    run(db, "stripe", {"api_key": "${T}"}, chosen)
+    assert rows(db, "landing.stripe_invoice_lines", "id, invoice") == [("l1", "in_1"), ("l2", "in_1"), ("l3", "in_2")]
+    assert rows(db, "landing.stripe_subscriptions", "status") == [("canceled",)]
+    assert sum(p.startswith("v1/invoices?") for p in asked) == 1
+    # A list the account does not have is told of, and stops nothing.
+    assert "Not loaded: stripe_payouts. HTTP 403" in capsys.readouterr().out
+    # One that was there before is an error, and what it had stays.
+    db.execute("CREATE TABLE landing.stripe_payouts AS SELECT 'p1' AS id")
+    with pytest.raises(RuntimeError, match="stripe_payouts"):
+        run(db, "stripe", {"api_key": "${T}"}, chosen)
+    assert rows(db, "landing.stripe_payouts", "id") == [("p1",)]
+
+
+def test_a_store_gives_the_lines_of_its_orders_and_its_stock(db, monkeypatch):
+    api = "admin/api/2024-01/"
+    Shop(monkeypatch, {
+        f"{api}orders.json": {"orders": [{"id": 1, "line_items": [{"id": 11, "sku": "a"}, {"id": 12, "sku": "b"}]}, {"id": 2, "line_items": []}]},
+        f"{api}products.json": {"products": [{"id": 5, "variants": [{"id": 51, "inventory_item_id": 9}, {"id": 52, "inventory_item_id": 8}]}]},
+        f"{api}inventory_items.json?ids=9,8": {"inventory_items": [{"id": 9, "cost": "3.50"}, {"id": 8, "cost": "4.00"}]},
+        f"{api}shop.json": {"shop": {"id": 77, "currency": "NOK"}},
+    })
+    run(db, "shopify", {"store": "s", "access_token": "${T}"},
+        ["shopify_order_lines", "shopify_product_variants", "shopify_inventory_items", "shopify_shop"])
+    assert rows(db, "landing.shopify_order_lines", "order_id, id, sku") == [(1, 11, "a"), (1, 12, "b")]
+    assert rows(db, "landing.shopify_product_variants", "product_id, id") == [(5, 51), (5, 52)]
+    assert rows(db, "landing.shopify_inventory_items", "id") == [(8,), (9,)]
+    assert rows(db, "landing.shopify_shop", "currency") == [("NOK",)]
+
+
+def test_hubspot_has_the_objects_an_account_made_itself(db, monkeypatch):
+    Shop(monkeypatch, {
+        "crm/v3/schemas": {"results": [{"name": "machines", "objectTypeId": "2-77", "labels": {"plural": "Maskiner"}}]},
+        "crm/v3/objects/2-77/batch/read": {"results": [{"id": "1", "properties": {"hours": "12.5", "sold": "true"}}]},
+        "crm/v3/objects/2-77": {"results": [{"id": "1", "properties": {}}]},
+        "crm/v3/properties/2-77": {"results": [{"name": "hours", "type": "number"}, {"name": "sold", "type": "bool"}, {"name": "note", "type": "string"}]},
+    })
+    found = {r.name: r for r in get_connector("hubspot").discover({"api_key": "k"})}
+    assert found["hubspot_machines"].description == "Maskiner" and not found["hubspot_machines"].suggested
+    run(db, "hubspot", {"api_key": "${T}"}, ["hubspot_machines"])
+    # A property nobody has filled in is a column all the same.
+    assert rows(db, "landing.hubspot_machines", "id, hours, sold, note") == [("1", 12.5, True, None)]
+
+
+def test_columns_that_are_left_out_never_reach_the_warehouse(db, source):
+    from havn.engine.connector import script_of
+
+    source("CREATE TABLE public.people AS SELECT 1 AS id, 'Kari' AS name, '01017012345' AS ssn")
+    postgres = get_connector("postgres")
+    config = {**DATABASES["postgres"], "leave_out": {"People": ["SSN"], "other": ["x"]}}
+    script = script_of(postgres, config, ["people"])
+    assert script.count("leaving_out") == 2 and "other" not in script
+    exec(compile(script, "s", "exec"), {"db": db})
+    assert db.execute("SELECT * FROM landing.people").fetchall() == [(1, "Kari")]
+    # Nothing to leave out, nothing in the script about it.
+    assert "leaving_out" not in script_of(postgres, DATABASES["postgres"], ["people"])
 
 
 def test_google_sheets(db, web_service):
@@ -334,6 +442,22 @@ def test_google_sheets(db, web_service):
     config = {"spreadsheet_id": "1B", "sheet_name": "Kjøp 2026"}
     run(db, "google_sheets", config, [r.name for r in get_connector("google_sheets").discover(config)])
     assert rows(db, "landing.kjop_2026") == [("Ola", 3)]
+
+
+def test_every_sheet_of_a_spreadsheet_can_be_chosen(db, web_service):
+    from test_spreadsheet_reader import xlsx
+
+    book = xlsx({"Kjøp 2026": "", "Mål": "", "Gammelt": ""}, hidden=("Gammelt",))
+    sheets, config = get_connector("google_sheets"), {"spreadsheet_id": "1B", "table_name": "budsjett"}
+    asked = web_service(Reply(book), Reply(b"navn,sum\nOla,3\n"), Reply(b"uke\n7\n"))
+    names = [r.name for r in sheets.discover(config)]
+    assert names == ["budsjett: Kjøp 2026", "budsjett: Mål"]
+    run(db, "google_sheets", config, names)
+    assert rows(db, "landing.budsjett_kjop_2026") == [("Ola", 3)] and rows(db, "landing.budsjett_mal") == [(7,)]
+    assert asked[-1].endswith("sheet=M%C3%A5l")
+    # Google does not always give the whole file, and the sheet can be fetched all the same.
+    web_service(OSError("no"))
+    assert [r.name for r in sheets.discover(config)] == ["budsjett"]
 
 
 def test_files(db, web_service, tmp_path):
@@ -404,7 +528,7 @@ FORM = {"host": "h", "port": "", "database": "d", "user": "u", "password": "hush
 def test_a_field_left_blank_has_its_default(project, shop):
     assert framework.setup_connector(project, "postgres", "shop", dict(FORM))["status"] == "success"
     script = (project / "ingest" / "connector_shop.py").read_text(encoding="utf-8")
-    assert 'port=5432' in script and '."public".' in script and '"Order Lines"' in script
+    assert 'port=5432' in script and ', "public")' in script and '"Order Lines"' in script
     assert "schema:" not in (project / "project.yml").read_text(encoding="utf-8")
 
 

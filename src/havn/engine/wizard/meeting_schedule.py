@@ -149,7 +149,7 @@ def _draft_texts(conn, project_dir: Path, config, report: dict, schedule: dict, 
     from havn.engine.wizard import meeting_text
     from havn.engine.wizard.config import load_wizard_config, provider_for
 
-    user = _user(conn, schedule["created_by"])
+    user = account(conn, schedule["created_by"])
     if user is None or not meeting_text.available(config):
         return
     locale = schedule["locale"] or load_wizard_config(config).locale
@@ -163,7 +163,7 @@ def _draft_texts(conn, project_dir: Path, config, report: dict, schedule: dict, 
         logger.warning("No texts were drafted for the report: %s", type(e).__name__)
 
 
-def _user(conn, username: str) -> dict | None:
+def account(conn, username: str) -> dict | None:
     """The account a schedule reads as; None when it is gone, or may not write any more."""
     from havn.engine.auth import has_any_users, has_permission, list_users
 

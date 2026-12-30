@@ -318,7 +318,7 @@ class Reader:
             order = [OrderTerm(grain), *(o for o in order if o.field != grain)]
         sql = self.sql(r, grain=grain, order_by=order)
         got = self.rows(sql)
-        got["masked"] = answers.masked_columns(self.conn, project_dir, sql, got["columns"], self.user)
+        got["masked"] = answers.masked_columns(self.conn, project_dir, sql, got["columns"], self.user, got["rows"])
         openings.asked_first(self.answer, got)
         own = "own" if order[0].field in (*dims, grain) else "desc"
         payload = table_payload(got, column_labels(self.answer, locale), self.answer.get("numbered"), locale, summed_columns(self.answer, self.metrics),
@@ -1458,6 +1458,8 @@ class DashboardRun:
                     got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget), (widget.get("config") or {}).get("amounts") or self._usual_amounts(widget, got, counts), title, chosen=period.kind != "all"))
                 if got["opening"]:
                     got["lead"] = None
+            if got and got.get("value") is None and (by := self._shut(answer)):
+                problem, got = "hidden", {"hidden_by": by["by"], "problem": "hidden"}
             if step == "day" and counts != "%" and (read_day := _day_of(got)):
                 got["than_usual"] = yesterday.usual(rows or [], read_day, counts, self.locale)
                 got["left"] = yesterday.left(self.conn, self.user, read_day, got.get("value"), counts, self.locale) if counts else None
@@ -1492,6 +1494,12 @@ class DashboardRun:
                 "among": answers.among(self.project_dir, {**answer, "title": widget.get("title") or title}, self.locale), "timed": bool(spec.get("grain")), "time": (answer.get("over") or {}).get("label"), "in_period": False, "value": None, "change": None,
                 "unfiltered": missed, "why": self.why_not(widget, missed), "problem": problem,
                 "yours": _guarded(self._name(widget), lambda: who_sees.said(self.conn, self.project_dir, answer, self.user, self.locale, (got.get("problem") or problem) == "empty"))[0], "look": money.look(settings, answer, self.metrics, self.locale), **got}
+
+    def _shut(self, answer: dict) -> dict | None:
+        """Who has hidden every number of ``answer``, when somebody has."""
+        from havn.engine.wizard import hidden
+
+        return _guarded(str(answer.get("slug") or ""), lambda: hidden.shut(self.conn, self.project_dir, answer, self.metrics))[0]
 
     # -- columns and rows, for the editor, published pages and reports ----
 

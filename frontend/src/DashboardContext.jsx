@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { api } from "./api";
+import { api, Kept, sawDashboard } from "./api";
 import { choosePeriod, chosenPeriod } from "./chosenPeriod";
 import { asChosen, openedWith, withFilters } from "./filterAddress";
 import { hasQuery } from "./widgetSource";
@@ -91,6 +91,7 @@ export function DashboardProvider({ children }) {
   const loadDashboard = useCallback(async (id) => {
     try {
       const full = await api.getDashboard(id);
+      sawDashboard(id, full.steps);
       setDashboard(full);
       setWidgetData({});
       // Auto-enter edit mode for new/empty dashboards
@@ -301,10 +302,25 @@ export function DashboardProvider({ children }) {
   const put = useMemo(() => {
     const show = (change) => setDashboard((prev) => (prev?.id === id ? { ...prev, ...change(prev) } : prev));
     const widgets = (change) => show((d) => ({ widgets: change(d.widgets || []) }));
+    const readAgain = async () => {
+      const now = await api.getDashboard(id);
+      sawDashboard(id, now.steps);
+      show(() => now);
+    };
     // How many steps there are now comes with every answer.
     const saved = async (send) => {
-      const { steps, ...got } = (await write(send)) ?? {};
-      if (steps) show(() => ({ steps }));
+      let sent;
+      try {
+        sent = await write(send);
+      } catch (e) {
+        if (!(e instanceof Kept)) throw e;
+        // The version that was chosen instead is somebody else's, and not on this page yet.
+        await readAgain();
+        throw e;
+      }
+      const { steps, ...got } = sent ?? {};
+      if (steps?.others) readAgain();
+      else if (steps) show(() => ({ steps }));
       sureRef.current = null;
       return got;
     };

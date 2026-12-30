@@ -276,7 +276,9 @@ def _about_someone(table: str, columns: list[str], reasons: dict[str, str | None
     names = ["_".join(_folded(c)) for c in columns]
     if _has_employee(table, columns) or {"name_pay", "name_health", "value_health"} & set(reasons.values()):
         return True
-    if any(part in n for n in names for part in _IDENTITY_PARTS) or any(_is_health(t) for n in (table, *columns) for t in _folded(n)):
+    # ``fnr`` is a birth number, and in the address of a customer in Tripletex the number of a plot.
+    plot = _connectors_say().get(table.lower()) is False
+    if (not plot and any(part in n for n in names for part in _IDENTITY_PARTS)) or any(_is_health(t) for n in (table, *columns) for t in _folded(n)):
         return True
     return any(reason == "value_national_id" and not any(part in "_".join(_folded(c)) for part in _ACCOUNT_PARTS)
                for c, reason in reasons.items())
@@ -445,7 +447,7 @@ _AMOUNT_TOKENS = {"dager", "days", "timer", "hours", "antall", "count", "prosent
 # A list of shifts that also has absence: its hours are the hours of the shifts.
 _SHIFT_PARTS = ("vakt", "skift", "shift", "turnus", "roster", "rota", "timeliste", "timesheet")
 # Words that are about absence or illness wherever they stand. ``helse`` and ``health`` are a trade too.
-_AWAY_STARTS = ("fravar", "fraver", "fravaer", "sykdom", "sykefrav", "sykemeld", "sykmeld", "sykt", "egenmeld", "permisjon", "diagnos", "absence",
+_AWAY_STARTS = ("fravar", "fraver", "fravaer", "sykdom", "sykedag", "sykefrav", "sykemeld", "sykepeng", "sykmeld", "sykt", "egenmeld", "permisjon", "diagnos", "absence",
                 "absent", "sick", "illness", "maternity", "uforhet")
 _LEDGER_TABLE_WORDS = ("ledger", "posting", "hovedbok", "konto", "account", "voucher", "bilag")
 
@@ -561,8 +563,19 @@ def _has_person(table: str, columns: list[str]) -> bool:
     return any(_name_person(c, table) or _name_role(c) for c in columns)
 
 
+@lru_cache(maxsize=1)
+def _connectors_say() -> dict[str, bool]:
+    """``{table: whether its rows are about persons}`` for the tables a connector knows that of."""
+    from havn.engine.connector import get_connector, list_connectors
+
+    return {name.lower(): said["persons"] for c in list_connectors()
+            for name, said in get_connector(c["name"]).known_tables().items() if "persons" in said}
+
+
 def _has_employee(table: str, columns: list[str]) -> bool:
-    """Whether each row of a table is about someone who works there, as far as names tell."""
+    """Whether each row of a table is about someone who works there: what its connector says, else as far as names tell."""
+    if (said := _connectors_say().get(table.lower())) is not None:
+        return said
     tokens = [t for name in (table, *columns) for t in _folded(name)]
     return any(t in _EMPLOYEE_TOKENS or any(part in t for part in _EMPLOYEE_PARTS) for t in tokens)
 
@@ -829,8 +842,9 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
     out = []
     rel = _relation(schema, table)
     columns = _columns(conn, schema, table)
-    of_employees = _has_employee(table, [c for c, _ in columns])
     of_people = _has_person(table, [c for c, _ in columns])
+    # Whoever is on a list with what they are paid works there, whatever the list is called.
+    of_employees = _has_employee(table, [c for c, _ in columns]) or (of_people and any(_name_pay(c, False) for c, _ in columns))
     for column, col_type in columns:
 
         def values_of(column=column, col_type=col_type) -> list[str]:

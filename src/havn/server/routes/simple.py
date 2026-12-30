@@ -64,6 +64,11 @@ def _json(value: Any) -> Any:
     return _json_value(value)
 
 
+def _called(user: dict) -> str:
+    """The name a person goes by on the pages of others."""
+    return str(user.get("display_name") or user.get("username") or "local").strip()
+
+
 def _stamp(value: Any) -> str | None:
     """A run or build time with its offset. The warehouse stores these in the
     server's local time without one, and a browser would read that as its own."""
@@ -93,7 +98,7 @@ def _read(conn, sql: str, user: dict, locale: str, **kw) -> dict:
     except MaskedColumnAccessError as e:
         logger.info("Not shown on the simple view: %s", e)
         raise HTTPException(403, t("refused.hidden", locale))
-    got["masked"] = answers.masked_columns(conn, _get_project_dir(), sql, got["columns"], user)
+    got["masked"] = answers.masked_columns(conn, _get_project_dir(), sql, got["columns"], user, got["rows"])
     return got
 
 
@@ -237,7 +242,7 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
             "workspace": {"name": getattr(_get_config(), "name", None) or project_dir.name},
             "can_connect": may_connect(user),
             # Files of one's own; the flow says the rest when it is opened. What brings a file or a source in is a script.
-            "can_upload": _has(user, "write", "execute") and not is_no_python(user),
+            "can_upload": _has(user, "write", "execute"),
             "asked": [{k: r.get(k) for k in ("id", "at", "name", "what", "share")} for r in asked.waiting(project_dir)] if may_connect(user) else [],
             "can_ask": _has(user, "write", "execute"),
             "can_load": _has(user, "execute") and not is_no_python(user),
@@ -592,21 +597,28 @@ def _ready_questions(conn, locale: str) -> list[dict]:
 def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    from havn.engine.dashboards import remembered
-    from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.governance.catalog import pinned
-    from havn.engine.governed_query import QueryIdentity
-    from havn.engine.wizard import front
+    from havn.engine.wizard import front, opened
 
     a = _answer_or_404(slug)
     locale = _locale(request)
     user, time = _as_asked(request, user, slug), request.query_params.get("time")
-    with pinned():
-        key = remembered.key_for(conn, _get_project_dir(), QueryIdentity.from_user(user, source="simple view"), "answer", slug,
-                                 locale, workspace_today(_get_config()), *filter(None, [time])) if remembered.enabled() else None
-        body = remembered.remembered(key, lambda: _answer_page(conn, a, user, locale, time))
+    body = _page_of(conn, a, user, locale, time)
     body["refresh"]["running"] = _job_running(a)
+    opened.note(_get_project_dir(), user, "answer", slug)
     return {**body, "front": slug in front.answers_of(_get_project_dir(), user)}
+
+
+def _page_of(conn, a: dict, user: dict, locale: str, time: str | None = None) -> dict:
+    """:func:`_answer_page`, from memory when nothing it is read from has changed."""
+    from havn.engine.dashboards import remembered
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.governance.catalog import pinned
+    from havn.engine.governed_query import QueryIdentity
+
+    with pinned():
+        key = remembered.key_for(conn, _get_project_dir(), QueryIdentity.from_user(user, source="simple view"), "answer", a["slug"],
+                                 locale, workspace_today(_get_config()), *filter(None, [time])) if remembered.enabled() else None
+        return remembered.remembered(key, lambda: _answer_page(conn, a, user, locale, time))
 
 
 def _as_asked(request: Request, user: dict, slug: str) -> dict:
@@ -642,7 +654,7 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
     from havn.engine.ingest_sources import project_sources
     from havn.engine.wizard.flows.new_question import explanation, summed_columns
     from havn.engine.ai.spec import QuerySpec
-    from havn.engine.wizard import whole
+    from havn.engine.wizard import warehouse, whole
     from havn.engine.wizard.fixed_dates import without_another_time
     from havn.engine.wizard.plan import caveat_now, real_steps, summary_of
 
@@ -689,7 +701,9 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
         "company": _company(),
         "headline": head,
         "hidden": stars,
+        "shut": hidden.shut(conn, _get_project_dir(), a, metrics) if stars and (head or {}).get("value") is None else None,
         "samples": samples.behind(_get_project_dir(), [a], locale),
+        "alike": _alike(got, a, locale),
         "explanation": text,
         "table": table,
         "chart": a.get("chart"),
@@ -705,6 +719,7 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
         "freshness": {
             "last_built_at": _stamp(_last_built(conn, list(a.get("models") or []))),
             "last_sync_at": _stamp(max(loads)) if loads else None,
+            "waits": warehouse.waits(conn, _get_project_dir(), a),
         },
         "refresh": {"running": False, "failed": _job_failed(conn, a)},
         "can": {"refresh": _has(user, "execute") and bool(_jobs(a)), "delete": _has(user, "write"), "rename": _has(user, "write"),
@@ -715,6 +730,16 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
                 "reveal": bool(stars) and _has(user, "manage_users"),
                 "explain": text is None and head is not None and not time and _has(user, "write", "execute") and _can_explain(conn, a, user)},
     }
+
+
+def _alike(got: dict, a: dict, locale: str) -> dict | None:
+    """The names in the answer that may be one and the same: what to say of them, and what to ask to have them counted together."""
+    from havn.engine.wizard import alike
+    from havn.engine.wizard.copy import t
+
+    found = alike.in_table(got["columns"], got["rows"], (a.get("spec") or {}).get("dimensions") or [])
+    return {"text": alike.text(found, locale),
+            "ask": "; ".join(t("alike.ask", locale, names=alike.listed(f["names"], locale)) for f in found[:alike.NAMED])} if found else None
 
 
 def _mails(user: dict) -> bool:
@@ -1046,7 +1071,7 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from functools import partial
 
-    from havn.engine.wizard import answers, behind, money, repeated, small_groups
+    from havn.engine.wizard import answers, behind, money, repeated, same_name, small_groups
     from havn.engine import account_names
     from havn.engine.account_names import in_text
     from havn.engine.wizard.copy import pick, t
@@ -1100,6 +1125,7 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
         return {**out, "chain": []}
     out["chain"] = _chain(conn, a, locale, user)
     out["sql"] = _line(a, of or a["spec"]["metrics"][0])
+    out["about"] = same_name.told(_get_project_dir(), a, params, of or a["spec"]["metrics"][0], locale, lambda other: _page_of(conn, _answer_or_404(other["slug"]), user, locale))
     if behind.of_the_group(partial(_read, conn, user=user, locale=locale), a, _metrics(), got):
         # Its rows have nothing to do with how it came to be. How it is worked out does.
         out.update(rows=[], row_count=0, chain=[], made=None, truncated=False, parts=[], opening=None, ages=None, repeated=None,
@@ -1301,6 +1327,8 @@ class RenameRequest(BaseModel):
     form: str | None = Field(default=None, max_length=20)
     #: What the page says about the numbers, in the person's own words. Empty is the page's own sentence.
     text: str | None = Field(default=None, max_length=2000)
+    #: What stood on the page in those of them that are changed (:mod:`havn.engine.clash`).
+    was: dict[str, Any] | None = None
 
 
 @router.patch("/api/simple/answers/{slug}")
@@ -1309,8 +1337,10 @@ def rename_answer(slug: str, body: RenameRequest, request: Request, conn: DbConn
     that show it in a form of their own."""
     _require_enabled()
     user = _require_permission(request, "write")
+    from havn.engine import clash
     from havn.engine.dashboards import forms
     from havn.engine.wizard import answers
+    from havn.engine.wizard.copy import pick
 
     a = _answer_or_404(slug)
     title = " ".join((body.title or "").split())
@@ -1319,11 +1349,21 @@ def rename_answer(slug: str, body: RenameRequest, request: Request, conn: DbConn
     if body.form is not None:
         if body.form not in forms.own_forms(a, _metrics()):
             raise HTTPException(400, "This answer cannot be shown that way")
-        answers.update_answer(_get_project_dir(), slug, chart=forms.chart_as(a, body.form))
-    if body.text is not None:
-        _own_text(conn, a, body.text.strip(), user, _locale(request))
-    if title:
-        answers.rename_answer(_get_project_dir(), slug, title, _locale(request))
+    locale = _locale(request)
+
+    def stored() -> dict:
+        now = _answer_or_404(slug)
+        written = _answer_page(conn, now, user, locale)["explanation"] if "text" in (body.was or {}) else None
+        return {"title": pick(now.get("title"), locale), "form": forms.default_form(now, _metrics()), "text": (written or {}).get("text")}
+
+    new = {k: v for k, v in (("title", title or None), ("form", body.form), ("text", body.text)) if v is not None}
+    with clash.saving(f"answer/{slug}/{locale}", _called(user), body.was, stored, new):
+        if body.form is not None:
+            answers.update_answer(_get_project_dir(), slug, chart=forms.chart_as(a, body.form))
+        if body.text is not None:
+            _own_text(conn, a, body.text.strip(), user, locale)
+        if title:
+            answers.rename_answer(_get_project_dir(), slug, title, locale)
     return {"slug": slug, **({"title": title} if title else {}), **({"form": body.form} if body.form else {})}
 
 
@@ -1654,14 +1694,19 @@ def list_tables(request: Request, conn: DbConnReadOnly) -> dict:
     """Every table a question can read: its source, and how many columns have no choice yet."""
     _require_enabled()
     user = _require_permission(request, "read")
-    from havn.engine.wizard.tables import source_tables
+    from havn.engine.ingest_sources import project_sources
+    from havn.engine.wizard.flows.new_source import source_label
+    from havn.engine.wizard.tables import plain_name, source_tables
 
-    return {"tables": source_tables(conn, _get_project_dir()), "can_decide": _has(user, "manage_users")}
+    known, locale = project_sources(_get_project_dir()), _locale(request)
+    return {"tables": [{**t, "label": source_label(t["source"], known[t["source"]], locale) if t["source"] in known else plain_name(f"{t['schema']}.{t['name']}")}
+                       for t in source_tables(conn, _get_project_dir())], "can_decide": _has(user, "manage_users")}
 
 
 class SourceNameRequest(BaseModel):
     #: Empty: the name it came with.
     label: str = Field("", max_length=200)
+    was: dict[str, Any] | None = None
 
 
 @router.put("/api/simple/sources/{name}/name")
@@ -1669,13 +1714,16 @@ def rename_source(name: str, body: SourceNameRequest, request: Request, conn: Db
     """What the source is called on every page."""
     _require_enabled()
     user = _require_permission(request, "manage_users")
+    from havn.engine import clash
     from havn.engine.audit import log_audit
     from havn.engine.wizard.flows.new_source import connections, rename_connection, source_label
 
     project_dir, locale = _get_project_dir(), _locale(request)
     if name not in connections(project_dir):
         raise HTTPException(404, "Source not found")
-    problem = rename_connection(project_dir, name, body.label, locale)
+    with clash.saving(f"source/{name}", _called(user), body.was, lambda: {"label": source_label(name, connections(project_dir)[name], locale)},
+                      {"label": body.label}):
+        problem = rename_connection(project_dir, name, body.label, locale)
     if problem:
         raise HTTPException(409, problem)
     label = source_label(name, connections(project_dir)[name], locale)
@@ -1732,7 +1780,7 @@ def get_source_contents(name: str, request: Request, conn: DbConnReadOnly) -> di
         if withheld(f"{t['schema']}.{t['name']}"):
             out.append({"schema": t["schema"], "name": t["name"], "label": label, "withheld": True})
             continue
-        got = table_contents(conn, t["schema"], t["name"], partial(answers.read_rows, conn, user=user), file=bool(parts))
+        got = table_contents(conn, t["schema"], t["name"], partial(answers.read_rows, conn, user=user), file=entry.get("connector") == spreadsheet.CONNECTOR)
         for s in got.get("sums") or []:
             s["label"] = (part.get("columns") or {}).get(s["column"]) or s["column"]
             s["sum"] = _json(s["sum"])
@@ -1956,6 +2004,8 @@ def simple_rules(request: Request, conn: DbConn) -> dict:
 class RulesRequest(BaseModel):
     words: list[dict[str, str]] = Field(max_length=200)
     groups: list[dict[str, str]] = Field(max_length=200)
+    #: ``{"words", "groups"}`` as they were on the page. What others have changed since is kept, unless it is the same line.
+    was: dict[str, list[dict[str, str]]] | None = None
 
 
 @router.put("/api/simple/rules")
@@ -1964,13 +2014,20 @@ def save_rules(body: RulesRequest, request: Request):
     user = _require_permission(request, "write")
     from fastapi.responses import JSONResponse
 
+    from havn.engine import clash
     from havn.engine.audit import log_audit
     from havn.engine.wizard import rules
     from havn.engine.wizard.copy import t
     from havn.server.deps import _get_shared_conn
 
     try:
-        kept = rules.save(_get_project_dir(), body.words, body.groups)
+        was, wanted = body.was, {"words": body.words, "groups": body.groups}
+        mine = rules.changed(was, wanted) if was else {}
+        with clash.saving("rules", _called(user), {k: v[0] for k, v in mine.items()} if was else None, lambda: rules.by_line(rules.load(_get_project_dir()), mine),
+                          {k: v[1] for k, v in mine.items()}):
+            if was:
+                wanted = rules.joined(was, wanted, rules.load(_get_project_dir()))
+            kept = rules.save(_get_project_dir(), wanted["words"], wanted["groups"])
     except rules.RulesError as e:
         return JSONResponse(status_code=400, content={"field_errors": {at: t(key, _locale(request), **values) for at, (key, values) in e.fields.items()}})
     cursor = _get_shared_conn().cursor()
@@ -1993,21 +2050,25 @@ class HouseRequest(BaseModel):
     payments: str | None = Field(default=None, max_length=20)
     #: A saved answer is committed, where the project has a Git repository.
     commit_answers: bool | None = None
+    #: What the page had in those of them that are changed.
+    was: dict[str, Any] | None = None
 
 
 @router.put("/api/simple/settings/house")
 def save_house(body: HouseRequest, request: Request):
     """What the workspace has decided about its numbers. An administrator chooses, but for what is one of the rules."""
     _require_enabled()
-    user = _require_permission(request, "write" if body.model_fields_set <= {"week_starts", "payments"} else "manage_users")
+    user = _require_permission(request, "write" if body.model_fields_set <= {"week_starts", "payments", "was"} else "manage_users")
     from fastapi.responses import JSONResponse
 
+    from havn.engine import clash
     from havn.engine.audit import log_audit
     from havn.engine.wizard import house
     from havn.engine.wizard.copy import t
     from havn.server.deps import _get_shared_conn
 
-    changes = body.model_dump(exclude_unset=True)
+    changes = body.model_dump(exclude_unset=True, exclude={"was"})
+    asked = dict(changes)
     if not changes:
         # A setting there is no longer changes nothing.
         return house.load(_get_project_dir())
@@ -2016,7 +2077,8 @@ def save_house(body: HouseRequest, request: Request):
         changes["payments_changed"] = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                        "by": str(user.get("display_name") or user.get("username") or "local").strip(), "before": before}
     try:
-        kept = house.save(_get_project_dir(), changes)
+        with clash.saving("house", _called(user), body.was, lambda: house.load(_get_project_dir()), asked):
+            kept = house.save(_get_project_dir(), changes)
     except house.HouseError as e:
         return JSONResponse(status_code=400, content={"field_errors": {str(e).partition(".")[2]: t(str(e), _locale(request))}})
     cursor = _get_shared_conn().cursor()

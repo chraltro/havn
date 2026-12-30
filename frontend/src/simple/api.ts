@@ -30,6 +30,7 @@ import type {
   ReportLook,
   SeesColumn,
   SeesPage,
+  OpenedPage,
   SentLink,
   ShareCopy,
   ReportList,
@@ -139,16 +140,17 @@ export const simple = {
     request<{ to: string }>(`${answerAt(slug)}/morning/now?${lang(locale)}`, { ...body({ to }), accept: [400, 403, 409, 502] }),
   mornings: () => request<{ set_up?: boolean; yesterday?: boolean; mail: { slug: string; title: string; to: string; problem?: string | null }[] }>("/simple/morning"),
   uses: (slug: string) => request<AnswerUses>(`${answerAt(slug)}/uses`),
-  rename: (slug: string, title: string, locale: Locale) =>
-    request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title }), method: "PATCH" }),
+  /** `was` is what the page showed, so that what somebody else has saved since is not written over unseen. */
+  rename: (slug: string, title: string, was: string, locale: Locale) =>
+    request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title, was: { title: was } }), method: "PATCH" }),
   /** On the reader's own front page, or off it. */
   onFront: (slug: string, on: boolean) => request(`${answerAt(slug)}/front`, { ...body({ on }), method: "PUT" }),
   /** What stands under the answer's number, in a person's words. Empty is the page's own sentence. */
-  rewrite: (slug: string, text: string, locale: Locale) =>
-    request(`${answerAt(slug)}?${lang(locale)}`, { ...body({ text }), method: "PATCH" }),
+  rewrite: (slug: string, text: string, was: string, locale: Locale) =>
+    request(`${answerAt(slug)}?${lang(locale)}`, { ...body({ text, was: { text: was } }), method: "PATCH" }),
   /** Give the answer's own chart another form. */
-  reform: (slug: string, form: string, locale: Locale) =>
-    request<{ form: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ form }), method: "PATCH" }),
+  reform: (slug: string, form: string, was: string | null | undefined, locale: Locale) =>
+    request<{ form: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ form, ...(was ? { was: { form: was } } : {}) }), method: "PATCH" }),
   reportDrill: (id: string, slug: string, params: DrillParams, locale: Locale, skip = 0, of?: string) =>
     request<Drill>(`${reportAt(id)}/drill/${encodeURIComponent(slug)}?${drillQuery(params, locale, skip, of)}`, { accept: [403] }),
   drill: (slug: string, params: DrillParams, locale: Locale, reveal = false, skip = 0, of?: string, time?: string | null) =>
@@ -162,10 +164,10 @@ export const simple = {
     request<{ tables: ReviewTable[] }>(`/simple/sources/${encodeURIComponent(name)}/visibility?${lang(locale)}`, {
       accept: [403, 404, 409],
     }),
-  renameSource: (name: string, label: string, locale: Locale) =>
+  renameSource: (name: string, label: string, was: string, locale: Locale) =>
     request<{ label: string }>(`/simple/sources/${encodeURIComponent(name)}/name?${lang(locale)}`, {
       method: "PUT",
-      body: JSON.stringify({ label }),
+      body: JSON.stringify({ label, was: { label: was } }),
       accept: [403, 404, 409],
     }),
   setOften: (name: string, selected: string) =>
@@ -195,11 +197,11 @@ export const simple = {
     request<MailAccount>(`/simple/settings/mail?${lang(locale)}`, { ...body(account), method: "PUT", accept: [400, 403, 502] }),
   tryMailAccount: (locale: Locale) => request<{ to: string }>(`/simple/settings/mail/trial?${lang(locale)}`, { method: "POST", accept: [403, 409, 502] }),
   forgetMailAccount: () => request<MailAccount>("/simple/settings/mail", { method: "DELETE", accept: [403] }),
-  saveHouse: (house: Partial<House>, locale: Locale) =>
-    request<House>(`/simple/settings/house?${lang(locale)}`, { ...body(house), method: "PUT", accept: [400] }),
+  saveHouse: (house: Partial<House>, was: House, locale: Locale) =>
+    request<House>(`/simple/settings/house?${lang(locale)}`, { ...body({ ...house, was: Object.fromEntries(Object.keys(house).map((k) => [k, was[k as keyof House]])) }), method: "PUT", accept: [400] }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),
-  saveRules: (rules: Pick<Rules, "words" | "groups">, locale: Locale) =>
-    request<Pick<Rules, "words" | "groups">>(`/simple/rules?${lang(locale)}`, { ...body(rules), method: "PUT", accept: [400] }),
+  saveRules: (rules: Pick<Rules, "words" | "groups">, was: Pick<Rules, "words" | "groups">, locale: Locale) =>
+    request<Pick<Rules, "words" | "groups">>(`/simple/rules?${lang(locale)}`, { ...body({ ...rules, was }), method: "PUT", accept: [400] }),
   lockMonths: (month: string | null, locale: Locale) =>
     request<Locked>(`/simple/settings/locked?${lang(locale)}`, { ...body({ month }), method: "PUT", accept: [400] }),
   changePassword: (passwords: { current: string; new: string }, locale: Locale) =>
@@ -235,7 +237,7 @@ export const simple = {
   reportFile: (id: string, version?: number | null) => fetched(`${reportAt(id)}/excel${version ? `?version=${version}` : ""}`),
   changeReport: (
     id: string,
-    data: ReportText & { title?: string; company?: string; period?: string; answers?: string[] },
+    data: ReportText & { title?: string; company?: string; period?: string; answers?: string[]; was?: Record<string, unknown> },
     locale: Locale,
   ) =>
     request(`${reportAt(id)}?${lang(locale)}`, { method: "PATCH", body: JSON.stringify(data), accept: [400, 404, 409] }),
@@ -255,7 +257,7 @@ export const simple = {
   followFirstNumber: (locale: Locale) => request<{ slug: string }>(`/simple/first-number?${lang(locale)}`, { ...body({}), accept: [400, 403, 404, 409] }),
   takeAwayFirstNumber: () => request("/simple/first-number", { method: "DELETE" }),
   askToShare: (kind: SentLink["kind"], about: string, locale: Locale) => request(`${shareAt(kind, about)}/ask?${lang(locale)}`, body({})),
-  links: (locale: Locale) => request<{ links: SentLink[] }>(`/simple/links?${lang(locale)}`),
+  links: (locale: Locale) => request<{ links: SentLink[]; opened?: OpenedPage[] | null }>(`/simple/links?${lang(locale)}`),
   takeBackLink: (kind: SentLink["kind"], id: string) => request(`/simple/links/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   scheduleReport: (id: string, day: number, hour: number) => request(`${reportAt(id)}/schedule`, body({ day, hour })),
   exports: () => request<ExportList>("/simple/exports"),

@@ -350,7 +350,7 @@ def test_questions_wait_for_their_source(both):
     # A provider without paid dates and opening balances cannot answer the two that need them.
     plain = {view: {c for c, _ in cols} for view, cols in library.ACCOUNTING_V1.items()}
     assert set(library.playbooks()) - {pb.id for pb in library.eligible_playbooks(plain)} == {
-        "margin_per_product_group_month", "days_late_per_customer", "bank_balance_per_month"}
+        "margin_per_product_group_month", "days_late_per_customer", "how_customers_pay", "bank_balance_per_month"}
 
 
 def test_the_ages_of_the_overdue_bills_add_up_to_what_is_overdue(both):

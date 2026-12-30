@@ -86,7 +86,7 @@ def _of_answer(run, widget: dict, named: list[tuple[str, Any]]) -> dict:
     if rows is None:
         raise NoRows("rows.none")
     out = answers.read_rows(run.conn, rows, run.user, limit=MOST_ROWS)
-    return {**out, "masked": answers.masked_columns(run.conn, run.project_dir, rows, out["columns"], run.user)}
+    return {**out, "masked": answers.masked_columns(run.conn, run.project_dir, rows, out["columns"], run.user, out["rows"])}
 
 
 def _as_stored(reader, dates: Range, dimension: str, value: Any, locale: str) -> Any:

@@ -649,9 +649,10 @@ def policies_for(conn, project_dir: Path, user: dict):
     return get_snapshot(conn, project_dir, simple_view=viewer.simple_view, on_page=viewer.on_page).for_viewer(viewer)
 
 
-def masked_columns(conn, project_dir: Path, sql: str, columns: list[str], user: dict) -> list[str]:
+def masked_columns(conn, project_dir: Path, sql: str, columns: list[str], user: dict, rows: list | None = None) -> list[str]:
     """Which of ``columns`` hold masked values for ``user``: a mask, explicit or
-    inherited, on a column of that name in a table ``sql`` reads."""
+    inherited, on a column of that name in a table ``sql`` reads. With ``rows``, the result, also the numbers under
+    another name that are made of such a column and came out empty."""
     import sqlglot
     from sqlglot import exp
 
@@ -661,6 +662,12 @@ def masked_columns(conn, project_dir: Path, sql: str, columns: list[str], user: 
     read = {(t.db.lower(), t.name.lower()) for t in sqlglot.parse_one(sql, read="duckdb").find_all(exp.Table)}
     hit = {str(m["column_name"]).lower() for m in policies.masks
            if (m["schema_name"].lower(), m["table_name"].lower()) in read}
+    empty = [c for i, c in enumerate(columns) if c.lower() not in hit and all(r[i] is None for r in rows)] if rows else []
+    if empty:
+        from havn.engine.governance.rewrite import made_from
+
+        made = made_from(sql, columns, policies.masks, conn)
+        hit |= {c.lower() for c in empty if c in made}
     return [c for c in columns if c.lower() in hit]
 
 

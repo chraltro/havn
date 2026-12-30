@@ -198,6 +198,8 @@ export function movedText(locale: Locale, h: Headline): string | null {
     h.previous !== null && h.previous_period ? { when: h.previous_period, value: h.previous } : null,
     ...h.periods.filter(([when, value]) => when.slice(0, 10) === ago && value !== null).map(([when, value]) => ({ when, value: value as number })),
   ].filter((x) => x !== null);
+  // From a loss a percentage says nothing, and one in kroner beside one in percent cannot be compared.
+  const shares = then.every(({ value }) => value > 0 && h.value! >= 0 && (h.value! - value) / value <= 1);
   const said = then.map(({ when, value }, i) => {
     const moved = h.value! - value;
     const share = (moved / value) * 100;
@@ -206,7 +208,7 @@ export function movedText(locale: Locale, h: Headline): string | null {
         ? tr(locale, "tile.same")
         : h.unit === "%"
           ? tr(locale, "tile.points", { value: difference(locale, moved, [moved], "points") })
-          : value > 0 && h.value! >= 0 && share <= 100
+          : shares
             ? percent(locale, share)
             : `${moved > 0 ? "+" : ""}${measuredAs(locale, h.look?.amounts, h.unit)(moved)}`;
     return tr(locale, "tile.change", { change: i ? change.toLowerCase() : change, period: period(locale, when, h.grain) });

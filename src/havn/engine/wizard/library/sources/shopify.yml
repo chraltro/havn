@@ -5,8 +5,8 @@ description:
   en: Orders, products and customers from your Shopify store.
 aliases: [shopify]
 default_tables: [shopify_orders, shopify_products, shopify_customers]
-config: {resources: "orders,products,customers,collections", order_status: any}
-# What each table is called on the table step. One that is not listed is not offered.
+config: {order_status: any}
+# The tables most companies want, and stand first on the table step. The connector names the others.
 tables:
   shopify_orders:
     label: {nb: Ordrer, en: Orders}
@@ -32,8 +32,8 @@ guide:
   title: {nb: Dette trenger du, en: What you need}
   steps:
     - text:
-        nb: En tilgangsnøkkel for Admin API i Shopify, med lesetilgang til ordrer, varer og kunder. Den som administrerer butikken kan lage den.
-        en: An Admin API access token in Shopify that can read orders, products and customers. Whoever administers the store can create it.
+        nb: En tilgangsnøkkel for Admin API i Shopify, med lesetilgang til ordrer, varer og kunder, og til det andre du vil hente. Den som administrerer butikken kan lage den.
+        en: An Admin API access token in Shopify that can read orders, products and customers, and whatever else you want to load. Whoever administers the store can create it.
     - text:
         nb: Skal du ha ordrer som er eldre enn 60 dager, må nøkkelen også ha tilgangen read_all_orders. Uten den gir Shopify bare de siste 60 dagene.
         en: For orders older than 60 days the token also needs the scope read_all_orders. Without it Shopify gives only the last 60 days.

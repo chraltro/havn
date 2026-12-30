@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Kept, theirsIn } from "../../api";
 import { simple, StatusError } from "../api";
 import { LocaleContext, useCopy } from "../context";
 import ActionBar from "../parts/ActionBar";
@@ -32,6 +33,9 @@ const boxes = (r: ReportData): Words => ({
   [SUMMARY]: { ...r.summary_text, text: r.summary },
   ...Object.fromEntries(r.sections.map((s) => [s.slug, { draft: s.draft, outdated: s.outdated, text: s.comment }])),
 });
+
+/** What stands in each box, by the name it is saved under. */
+const standing = (r: ReportData): Record<string, string> => ({ summary: r.summary, ...Object.fromEntries(r.sections.map((s) => [`comment:${s.slug}`, s.comment])) });
 
 /** `report` after a person wrote `text` in a box: it is theirs, and about the figures on the page. */
 function written(report: ReportData, box: string, text: string): ReportData {
@@ -80,8 +84,31 @@ export default function Report({ id, version }: { id: string; version?: number }
   const [note, setNote] = useState<string | null>(null);
   /** What moved between the page somebody looked at and the one that took its place when they pressed "prepare". */
   const [since, setSince] = useState<string[]>([]);
-  const { change, flush, trouble } = useSaving((text) => simple.changeReport(id, text, locale));
+  /** The words as they were read or last saved, so that nobody else's are written over unseen. */
+  const stood = useRef<Record<string, string>>({});
+  const { change, flush, trouble } = useSaving(async (text) => {
+    const now = { ...(text.summary === undefined ? {} : { summary: text.summary }), ...Object.fromEntries(Object.entries(text.comments ?? {}).map(([slug, x]) => [`comment:${slug}`, x])) };
+    const was = Object.fromEntries(Object.keys(now).filter((k) => k in stood.current).map((k) => [k, stood.current[k]]));
+    try {
+      await simple.changeReport(id, { ...text, was }, locale);
+      Object.assign(stood.current, now);
+    } catch (e) {
+      if (!(e instanceof Kept)) throw e;
+      const theirs = theirsIn(e) as Record<string, string>;
+      Object.assign(stood.current, theirs);
+      setData((shown) => shown && Object.entries(theirs).reduce((r, [k, v]) => written(r, k === "summary" ? SUMMARY : k.slice("comment:".length), v), shown));
+      // What was written in the other boxes meanwhile is saved as it is.
+      const rest = Object.fromEntries(Object.entries(text.comments ?? {}).filter(([slug]) => !(`comment:${slug}` in theirs)));
+      const left = { ...text, summary: "summary" in theirs ? undefined : text.summary, comments: Object.keys(rest).length ? rest : undefined };
+      if (left.summary !== undefined || left.comments || left.choices) await simple.changeReport(id, left, locale);
+    }
+  });
   const figures = data?.figures;
+  const first = useRef<string | null>(null);
+  if (data && first.current !== id) {
+    first.current = id;
+    stood.current = standing(data);
+  }
   const put = useCallback(
     (box: string, text: string) => {
       setData((now) => now && written(now, box, text));
@@ -92,6 +119,10 @@ export default function Report({ id, version }: { id: string; version?: number }
   const drafted = useCallback(async () => {
     await flush();
     const fresh = await simple.report(id, locale);
+    // A box that is not being written in stands as it was read.
+    const read = standing(fresh);
+    const typedNow = document.activeElement?.matches("textarea");
+    if (!typedNow) stood.current = read;
     // What was typed while the page was read again is newer than what was read.
     setData((now) => {
       if (!now || now.state !== "draft" || fresh.state !== "draft") return fresh;
@@ -250,12 +281,6 @@ export default function Report({ id, version }: { id: string; version?: number }
             />
           )}
           {since.length > 0 && <NumbersMoved label={t("report.moved_now")} said={since} />}
-          {data.newer_data && (
-            <p className="sv-line sv-note sv-noprint">
-              <Mark tone="warn" />
-              <span>{t("report.newer")}</span>
-            </p>
-          )}
         </ReportBody>
         {opened && <DrillPanel at={opened.at} load={loadDrill} onClose={() => setOpened(null)} />}
       </LocaleContext.Provider>

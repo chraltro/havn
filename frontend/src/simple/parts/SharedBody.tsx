@@ -40,16 +40,30 @@ export interface SharedAnswer extends Follows {
 }
 
 /** A page that follows the data says so, and one whose numbers were kept says from when (`kept_from`). */
-type Follows = { kept_from?: string | null };
+type Follows = {
+  kept_from?: string | null;
+  /** Others now than those that were kept. */
+  moved?: boolean;
+  /** Newer data has been loaded, and the numbers are of what was there before. */
+  waits?: boolean;
+};
 
 export type SharedDashboard = { kind: "dashboard" } & Follows & Pick<Dashboard, "title" | "period" | "tiles" | "own_colours" | "theme" | "samples" | "signed" | "pages" | "arranged" | "places" | "said">;
 
 /** The logo comes along where the reader has no login to fetch it with. */
 export type Shared = (SharedAnswer | SharedDashboard | ({ kind: "report" } & SharedReportData)) & { logo?: string | null; company?: string | null; look?: Brand | null };
 
+/** That the numbers are old, which is read before they are. */
+function Old({ of }: { of: Follows }) {
+  const { locale, t } = useCopy();
+  if (!of.moved && !of.waits) return null;
+  return <p className="sv-cap">{of.moved ? t("shared.moved", { date: dateText(locale, of.kept_from!) }) : t("shared.waits")}</p>;
+}
+
 /** Whether two who look on different days see the same. */
 function Moves({ of }: { of: Follows }) {
   const { locale, t } = useCopy();
+  if (of.moved || of.waits) return null;
   return <p className="sv-small">{of.kept_from ? t("shared.kept", { date: dateText(locale, of.kept_from) }) : t("shared.follows")}</p>;
 }
 
@@ -68,6 +82,7 @@ function Answer({ page }: { page: SharedAnswer }) {
     <>
       <Heading name={page.title} />
       {page.time && <p className="sv-over sv-over-under">{page.time}</p>}
+      <Old of={page} />
       <article className="sv-panel">
         {opening ? (
           <>
@@ -114,6 +129,7 @@ function Board({ page }: { page: SharedDashboard }) {
       {paper}
       <Heading name={page.title} />
       <p className="sv-period">{[said, ...(page.said ?? [])].join(" · ")}</p>
+      <Old of={page} />
       <div className={`sv-wide${hasBackground(page.theme) ? " sv-themed" : ""}`} style={themed(page.theme)}>
         <BoardPages board={laidOut(page)} quiet />
       </div>

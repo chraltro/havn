@@ -13,7 +13,8 @@ const updateWidgets = vi.fn();
 const stepDashboard = vi.fn();
 const queryDashboardBatch = vi.fn();
 
-vi.mock("./api", () => ({
+vi.mock("./api", async (real) => ({
+  ...(await real()),
   api: {
     getDashboard: (...a) => getDashboard(...a),
     updateDashboard: (...a) => updateDashboard(...a),

@@ -33,6 +33,8 @@ class ReportBody(BaseModel):
     condition: dict | None = None
     subject: str | None = Field(default=None, max_length=300)
     message: str | None = Field(default=None, max_length=4000)
+    #: What the form had in those of them that are changed (:mod:`havn.engine.clash`).
+    was: dict | None = None
 
 
 def _err(e) -> HTTPException:
@@ -124,7 +126,7 @@ def create_report_endpoint(request: Request, req: ReportBody, conn: DbConn) -> d
 
     if not req.name or not req.dashboard_id:
         raise HTTPException(400, "name and dashboard_id are required")
-    fields = req.model_dump(exclude_none=True)
+    fields = req.model_dump(exclude_none=True, exclude={"was"})
     try:
         report = create_report(conn, fields, owner=user.get("username", "anonymous"), config=_get_config())
     except ReportError as e:
@@ -150,13 +152,17 @@ def get_report_endpoint(request: Request, report_id: str, conn: DbConn) -> dict:
 @router.put("/api/reports/{report_id}")
 def update_report_endpoint(request: Request, report_id: str, req: ReportBody, conn: DbConn) -> dict:
     report, user = _load_for_owner(request, conn, report_id)
+    from havn.engine import clash
     from havn.engine.reports import ReportError, update_report
 
-    changes = req.model_dump(exclude_unset=True)
+    changes = req.model_dump(exclude_unset=True, exclude={"was"})
+    asked = dict(changes)
     if "recipients" in changes:
         changes["recipients"] = _keep_masked_slack(changes["recipients"], report)
     try:
-        updated = update_report(conn, report_id, changes, config=_get_config())
+        with clash.saving(f"schedule/{report_id}", str(user.get("display_name") or user.get("username") or "local"), req.was,
+                          lambda: _decorate(conn, _load_for_owner(request, conn, report_id)[0]), asked):
+            updated = update_report(conn, report_id, changes, config=_get_config())
     except ReportError as e:
         raise _err(e)
     _audit(conn, request, user, "report_update", f"report={updated['name']}",

@@ -32,6 +32,10 @@ vi.mock("../api", () => ({
   },
 }));
 
+let me = null;
+vi.mock("../AuthContext", async (original) => ({ ...(await original()), useMe: () => me }));
+vi.mock("../shell/SimpleViewLink", async (original) => ({ ...(await original()), useSimpleViewEnabled: (ask) => ask }));
+
 const { default: DataSourcesPanel, syncedLines } = await import("./DataSourcesPanel");
 
 const CONNECTOR = { name: "pg", type: "postgres", has_script: true, script_path: "ingest/connector_pg.py", params: { host: "h", password: "***" }, stream: "sync-pg", schedule: "0 6 * * *" };
@@ -145,6 +149,15 @@ describe("DataSourcesPanel", () => {
     expect([...pick.options].map((o) => o.value)).toEqual(["Income", "Costs"]);
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() => expect(importFile).toHaveBeenCalledWith("data/Budget.xlsx", "landing", "budget", "Costs"));
+  });
+
+  it("sends an account without Python to the simple view with a file, and offers nothing it cannot do", async () => {
+    me = { username: "hilde", role: "editor", attributes: { no_python: true } };
+    render(<DataSourcesPanel addOutput={vi.fn()} />);
+    expect(await screen.findByRole("link", { name: "Upload a file in the simple view" })).toHaveAttribute("href", "/simple/sources");
+    expect(screen.queryByRole("button", { name: "Upload file" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Recurring Connector" })).toBeNull();
+    me = null;
   });
 
   it("says how much a sync brought", () => {
