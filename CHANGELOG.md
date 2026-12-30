@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
 havn is for the one person at the computer from this version. What several people need is no longer in it.
 
 ### Removed
