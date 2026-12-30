@@ -3883,7 +3883,7 @@ the question, how it was calculated, and how it was checked.</p>
 <span class="nt">simple_view</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 <span class="w">  </span><span class="nt">default_view</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simple</span><span class="w">      </span><span class="c1"># simple | engineer: where "/" sends a browser with no stored choice</span>
-<span class="w">  </span><span class="nt">locale</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">nb</span><span class="w">                </span><span class="c1"># nb | en</span>
+<span class="w">  </span><span class="nt">locale</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">en</span><span class="w">                </span><span class="c1"># en | nb</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span>--auth<span class="w"> </span>--schedule
 </code></pre></div>
@@ -3915,8 +3915,8 @@ Norwegian, and the new admin lands in the simple view.</p>
 </tr>
 <tr>
 <td><code>simple_view.locale</code></td>
-<td><code>nb</code></td>
-<td>Language of the steps</td>
+<td><code>en</code></td>
+<td>Language until somebody picks their own: <code>en</code> or <code>nb</code></td>
 </tr>
 <tr>
 <td><code>simple_view.showcase</code></td>
