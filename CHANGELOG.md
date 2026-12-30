@@ -16,6 +16,7 @@ All notable changes to havn are documented in this file.
 - A reader with limited rows gets the sections of a finished report worked out from their own rows, where those sections were left out.
 
 ### Changed
+- The simple view is in English until somebody picks Norwegian. A project that should start in Norwegian sets `simple_view.locale: nb`.
 - The note on a dashboard about tables without a schedule is one line that opens and closes.
 - What a report says about its earlier versions is shorter: "Version 2", "Changed since the version before".
 

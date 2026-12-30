@@ -33,8 +33,8 @@ saved chart looks the same in all of them.
 Scheduled reports are rendered on the server and draw a simpler chart of their
 own; see [Scheduled reports](#scheduled-reports).
 
-The widget editor is in English. For someone who has chosen Norwegian in the
-simple view it is in Norwegian.
+The widget editor is in English, or in Norwegian for somebody who has chosen
+that.
 
 **Numbers and dates** are written the same way for a chart, a KPI card and a
 column of a table. Choose a ready format, a currency or a percentage, or "A pattern

@@ -20,7 +20,7 @@ It is off by default.
 simple_view:
   enabled: true
   default_view: simple      # simple | engineer: where "/" sends a browser with no stored choice
-  locale: nb                # nb | en
+  locale: en                # en | nb
 ```
 
 ```bash
@@ -40,7 +40,7 @@ Norwegian, and the new admin lands in the simple view.
 |-----|---------|---------|
 | `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |
 | `simple_view.default_view` | `engineer` | Where `/` goes until the user picks a view |
-| `simple_view.locale` | `nb` | Language of the steps |
+| `simple_view.locale` | `en` | Language until somebody picks their own: `en` or `nb` |
 | `simple_view.showcase` | `false` | On, for showing havn to others: the sample company and the sample webshop are not offered as sources, and a source read from a stand-in server (`HAVN_TRIPLETEX_URL`) is not marked "Test server" |
 
 To try it without data of your own, pick the sample company as the source. It

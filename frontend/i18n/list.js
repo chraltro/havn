@@ -10,7 +10,7 @@ export function texts() {
   const all = new Map();
   for (const name of readdirSync(SRC, { recursive: true })) {
     const path = `${SRC}/${name}`.replace(/\\/g, "/");
-    if (!wrapped(path)) continue;
+    if (!wrapped(name.replace(/\\/g, "/"))) continue;
     for (const t of wrap(readFileSync(path, "utf8"), path)?.texts ?? []) all.set(t, [...(all.get(t) ?? []), name]);
   }
   // The themes are read before the words are, so their descriptions are looked up where they are shown.

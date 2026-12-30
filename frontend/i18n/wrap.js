@@ -6,6 +6,7 @@
  * Only text written in the code is looked up. What is read from the project,
  * such as names of tables and columns, SQL and messages from a script, never is.
  */
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const K = ts.SyntaxKind;
@@ -211,9 +212,10 @@ export function wrap(code, file = "x.jsx") {
   return found.size || localised ? { code: out, texts: [...found] } : null;
 }
 
-/** The engineer view's own files: the simple view, the charts and a few more say things in both languages themselves, and what api.ts says is matched by its English. */
-export const wrapped = (path) =>
-  /\/src\/(?!simple\/|charts\/|looks\/|print\/|test\/|table\/(differences|cellSum)|filters\/words|LoginPage|PublishedDashboard|themes|main|api\.ts)[^?]*\.(jsx|js|ts|tsx)$/.test(path) && !/\.(test|spec)\.|\.d\.ts$|\/(words|serverSays|plural|test-setup|\w+Copy)\.\w+$/.test(path);
+const SRC = fileURLToPath(new URL("../src/", import.meta.url)).replace(/\\/g, "/");
+/** The engineer view's own files, by their place in src: the simple view, the charts and a few more say things in both languages themselves, and what api.ts says is matched by its English. */
+export const wrapped = (name) =>
+  /^(?!simple\/|charts\/|looks\/|print\/|test\/|table\/(differences|cellSum)|filters\/words|LoginPage|PublishedDashboard|themes|main|api\.ts)[^?]*\.(jsx|js|ts|tsx)$/.test(name) && !/\.(test|spec)\.|\.d\.ts$|(^|\/)(words|serverSays|plural|test-setup|\w+Copy)\.\w+$/.test(name);
 
 export default function i18n() {
   return {
@@ -221,10 +223,11 @@ export default function i18n() {
     enforce: "pre",
     transform(code, id) {
       const path = id.replace(/\\/g, "/");
-      if (!wrapped(path)) return null;
+      const name = path.startsWith(SRC) ? path.slice(SRC.length) : null;
+      if (!name || !wrapped(name)) return null;
       const made = wrap(code, path);
       if (!made) return null;
-      const from = path.slice(path.lastIndexOf("/src/") + 5).split("/").length - 1;
+      const from = name.split("/").length - 1;
       const own = /^import \{[^}]*\} from ["'][./]+words["'];/gm;
       const lookups = ["$t", "$f", "$p", "$own"].filter((name) => !(code.match(own) ?? []).some((line) => new RegExp(`\\${name}\\b`).test(line)));
       return { code: `${made.code}\nimport { ${lookups.join(", ")} } from "${from ? "../".repeat(from) : "./"}words";\n`, map: null };

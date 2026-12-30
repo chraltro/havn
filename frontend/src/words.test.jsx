@@ -1,9 +1,10 @@
 // @vitest-environment node
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { texts } from "../i18n/list";
-import { wrap, wrapped } from "../i18n/wrap";
+import i18n, { wrap, wrapped } from "../i18n/wrap";
 import nb from "./words.nb.json";
 
 const said = (code, file = "x.jsx") => wrap(code, file)?.texts ?? [];
@@ -42,8 +43,16 @@ describe("the texts that are looked up", () => {
   });
 
   it("are the engineer view's own", () => {
-    expect(wrapped("/x/src/HomePanel.jsx")).toBe(true);
-    for (const path of ["simple/Home.tsx", "charts/Bars.tsx", "PublishedDashboard.jsx", "api.ts", "HomePanel.test.jsx"]) expect(wrapped(`/x/src/${path}`), path).toBe(false);
+    expect(wrapped("HomePanel.jsx")).toBe(true);
+    for (const path of ["simple/Home.tsx", "charts/Bars.tsx", "PublishedDashboard.jsx", "api.ts", "HomePanel.test.jsx"]) expect(wrapped(path), path).toBe(false);
+  });
+
+  it("are only in this folder, also when the checkout is in one called src", () => {
+    const { transform } = i18n();
+    const here = fileURLToPath(new URL(".", import.meta.url));
+    expect(transform('const a = <p>Say it</p>;', `${here}HomePanel.jsx`).code).toContain('$t("Say it")');
+    expect(transform('const a = <p>Say it</p>;', `${here}simple/Home.tsx`)).toBeNull();
+    expect(transform('const a = "Say it";', "/src/frontend/node_modules/x/src/index.js")).toBeNull();
   });
 });
 

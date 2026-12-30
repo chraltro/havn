@@ -5,7 +5,7 @@
     simple_view:
       enabled: true
       default_view: simple      # simple | engineer
-      locale: nb                # nb | en
+      locale: en                # en | nb
       showcase: false           # true = for showing havn to others: no sample sources, no "test server" marks
     ai:
       provider: agent
@@ -46,7 +46,7 @@ class WizardConfigError(ValueError):
 class WizardConfig:
     enabled: bool = False
     default_view: str = "engineer"
-    locale: str = "nb"
+    locale: str = "en"
     showcase: bool = False
     router_model: str = "claude-haiku-5-5"
     builder_model: str = "claude-opus-5-5"
@@ -106,7 +106,7 @@ def parse_wizard_config(raw: dict | None) -> WizardConfig:
     view = str(sv.get("default_view") or "engineer").strip().lower()
     if view not in VIEWS:
         raise WizardConfigError(f"simple_view.default_view must be one of {', '.join(VIEWS)}")
-    locale = str(sv.get("locale") or "nb").strip().lower()
+    locale = str(sv.get("locale") or "en").strip().lower()
     if locale not in LOCALES:
         raise WizardConfigError(f"simple_view.locale must be one of {', '.join(LOCALES)}")
     base = WizardConfig()
