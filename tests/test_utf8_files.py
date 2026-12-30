@@ -52,7 +52,7 @@ def test_a_bom_or_a_legacy_encoded_file_still_reads(tmp_path):
     from havn.textio import read_project_text
 
     bom = tmp_path / "bom.sql"
-    bom.write_bytes("﻿@config materialized=table\nSELECT 'Tromsø'".encode("utf-8"))
+    bom.write_bytes("﻿@config materialized=table\nSELECT 'Tromsø'".encode())
     assert read_project_text(bom).startswith("@config")
 
     legacy = tmp_path / "legacy.py"

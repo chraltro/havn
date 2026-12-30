@@ -143,7 +143,7 @@ class LiveGraph:
     consumers: dict[str, list[str]] = field(default_factory=dict)  # source -> live models
 
     @classmethod
-    def build(cls, models: list[SQLModel]) -> "LiveGraph":
+    def build(cls, models: list[SQLModel]) -> LiveGraph:
         model_map = {m.full_name: m for m in models}
         live = [m for m in models if m.live and m.materialized in LIVE_MATERIALIZATIONS]
         names = {m.full_name for m in live}

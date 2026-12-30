@@ -1,4 +1,3 @@
-import React from "react";
 import { useCan } from "../AuthContext";
 import { styles } from "./styles";
 

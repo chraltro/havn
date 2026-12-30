@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, act, screen } from "@testing-library/react";
 

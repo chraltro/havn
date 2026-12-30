@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { clickable } from "../a11y";
 import { isSystemSchema, schemaCompare } from "../schemaOrder";
 import Waiting from "../Waiting";

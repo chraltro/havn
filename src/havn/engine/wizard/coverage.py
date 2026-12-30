@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+from havn.engine.utils import quote_identifier
+
 logger = logging.getLogger("havn.wizard")
 
 #: Days without anything in the data that are nothing out of the ordinary: closed over a holiday, or a quiet week.
@@ -118,7 +120,7 @@ def _read(conn, relation: str, column: str, user: dict) -> Coverage | None:
     from havn.engine.wizard.answers import read_rows
 
     schema, _, table = relation.partition(".")
-    name, source = (f'"{x.replace(chr(34), chr(34) * 2)}"' for x in (column, table))
+    name, source = map(quote_identifier, (column, table))
     rows = read_rows(conn, (
         f'WITH d AS (SELECT DISTINCT CAST({name} AS DATE) AS d FROM "{schema}".{source} WHERE {name} IS NOT NULL), '
         "g AS (SELECT d, d - lag(d) OVER (ORDER BY d) AS gap FROM d) "

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from havn.clock import stamp
+from havn.engine.utils import quote_identifier
 from havn.textio import read_project_text
 
 import logging
@@ -571,7 +572,7 @@ def get_model_notebook_view(
         try:
             from havn.server.deps import _govern
 
-            quoted = f'"{target.schema}"."{target.name}"'
+            quoted = f"{quote_identifier(target.schema)}.{quote_identifier(target.name)}"
             governed = _govern(f"SELECT * FROM {quoted} LIMIT 50", user, conn)
             result = conn.execute(governed.sql)
             columns = [desc[0] for desc in result.description]

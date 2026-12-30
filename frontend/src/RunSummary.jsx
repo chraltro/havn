@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { checksInWords } from "./PipelineContext";
 
 const SUCCESS_AUTO_DISMISS_MS = 12000;

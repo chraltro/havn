@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import Elapsed from "./Elapsed";
 import { plannedText, startedText } from "./runOrigin";

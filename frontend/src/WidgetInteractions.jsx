@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 import { MAX_STEPS } from "./widgetDrill";
 import { readable } from "./charts/columns";

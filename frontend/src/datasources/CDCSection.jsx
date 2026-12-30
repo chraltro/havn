@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
 import WideTable from "../WideTable";

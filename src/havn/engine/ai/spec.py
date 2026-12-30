@@ -23,6 +23,7 @@ from havn.engine.semantic import (
     SemanticError,
     compile_metric,
 )
+from havn.engine.utils import quote_identifier
 
 #: An ordinary income statement, with its sums and shares, fits in one answer.
 MAX_METRICS = 12
@@ -73,7 +74,7 @@ class QuerySpec:
         }
 
     @classmethod
-    def from_dict(cls, raw: Any) -> "QuerySpec":
+    def from_dict(cls, raw: Any) -> QuerySpec:
         """Lenient parse: models (and people) spell a few keys differently.
 
         Shape problems raise SpecError; whether the names exist is
@@ -262,10 +263,6 @@ def validate_spec(
     return list(dict.fromkeys(errors))
 
 
-def _q(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def compile_spec(spec: QuerySpec, metrics: dict[str, MetricDef]) -> str:
     """One SELECT for the spec. Raises SemanticError on anything invalid.
 
@@ -308,20 +305,20 @@ def compile_spec(spec: QuerySpec, metrics: dict[str, MetricDef]) -> str:
             where=spec.filters,
         )
         indented = "\n".join("    " + line for line in inner.splitlines())
-        ctes.append(f"{_q('m_' + m.name)} AS (\n{indented}\n)")
+        ctes.append(f"{quote_identifier('m_' + m.name)} AS (\n{indented}\n)")
 
     def key(name: str, joined: list[MetricDef]) -> str:
-        found = [f"{_q('m_' + m.name)}.{_q(name)}" for m in joined]
+        found = [f"{quote_identifier('m_' + m.name)}.{quote_identifier(name)}" for m in joined]
         return found[0] if len(found) == 1 else f"COALESCE({', '.join(found)})"
 
-    select_cols = [f"{key(k, chosen)} AS {_q(k)}" for k in keys] + [_q(m.name) for m in chosen]
-    from_clause = _q("m_" + chosen[0].name)
+    select_cols = [f"{key(k, chosen)} AS {quote_identifier(k)}" for k in keys] + [quote_identifier(m.name) for m in chosen]
+    from_clause = quote_identifier("m_" + chosen[0].name)
     for i, m in enumerate(chosen[1:], 1):
         if keys:
             same = " AND ".join(f"{key(k, chosen[:i])} IS NOT DISTINCT FROM {key(k, [m])}" for k in keys)
-            from_clause += f"\nFULL OUTER JOIN {_q('m_' + m.name)} ON {same}"
+            from_clause += f"\nFULL OUTER JOIN {quote_identifier('m_' + m.name)} ON {same}"
         else:
-            from_clause += f"\nCROSS JOIN {_q('m_' + m.name)}"
+            from_clause += f"\nCROSS JOIN {quote_identifier('m_' + m.name)}"
 
     lines = [
         "WITH " + ",\n".join(ctes),
@@ -334,7 +331,7 @@ def compile_spec(spec: QuerySpec, metrics: dict[str, MetricDef]) -> str:
         for field_name, descending in order:
             if field_name not in allowed:
                 raise SemanticError(f"cannot order by {field_name!r}")
-            terms.append(f"{_q(field_name)} {'DESC' if descending else 'ASC'} NULLS LAST")
+            terms.append(f"{quote_identifier(field_name)} {'DESC' if descending else 'ASC'} NULLS LAST")
         ordered = {field_name for field_name, _ in order}
         terms += [str(i + 1) for i, k in enumerate(keys) if k not in ordered]
         lines.append("ORDER BY " + ", ".join(terms))

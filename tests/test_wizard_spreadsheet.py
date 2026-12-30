@@ -314,7 +314,7 @@ def test_birth_numbers_come_in_when_somebody_says_yes(project):  # noqa: F811
 
 def test_one_step_back_keeps_the_file_and_the_name(project):  # noqa: F811
     with client_for(project) as c:
-        body = to_preview(c, "Vare;Pris\nHammer;199\nSag;249\n".encode(), "Priser", "priser.csv")
+        body = to_preview(c, b"Vare;Pris\nHammer;199\nSag;249\n", "Priser", "priser.csv")
         body = step_to(c, body, "back", expect="upload")
         body = step_to(c, body, "back", expect="choose_source")
         fields = step_to(c, body, "continue", {"selected": ["spreadsheet"]}, expect="upload")["step"]["props"]["fields"]
@@ -348,7 +348,7 @@ def test_a_spreadsheet_from_before_several_sheets(project):  # noqa: F811
 
 def test_choices_for_columns(project):  # noqa: F811
     with client_for(project) as c:
-        body = to_preview(c, "Kode;Mest tall;Dato\nA1;5;01.01.2026\nA2;ukjent;02.01.2026\n".encode(), "Valg")
+        body = to_preview(c, b"Kode;Mest tall;Dato\nA1;5;01.01.2026\nA2;ukjent;02.01.2026\n", "Valg")
         assert body["step"]["props"]["choices"][1]["misfits"] == {"number": 1, "date": 2}
         for bad in ({"kinds": {"Kode": "integer"}}, {"kinds": {"Kode": "skip", "Mest tall": "skip", "Dato": "skip"}}):
             assert answer(c, body, "load", bad).status_code == 400

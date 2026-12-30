@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import LineDiff from "./LineDiff";
 import usePhone from "./usePhone";
 

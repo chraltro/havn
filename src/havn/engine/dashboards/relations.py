@@ -26,6 +26,8 @@ from typing import Any, Iterable
 
 import yaml
 
+from havn.engine.utils import quote_identifier
+
 logger = logging.getLogger("havn.engine.dashboards.relations")
 
 FILE = "relations.yml"
@@ -236,10 +238,6 @@ def write(project_dir: Path, relations: Relations) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _quoted(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _literal(value: Any) -> str:
     if value is None:
         return "NULL"
@@ -252,7 +250,7 @@ def _literal(value: Any) -> str:
 
 def condition(column: str, kind: str, value: Any) -> str | None:
     """What a filter of ``kind`` asks of ``column``. The value has been through ``normalize_filter_value``."""
-    at = _quoted(column)
+    at = quote_identifier(column)
     if kind == "known":
         return f"{at} IS NOT NULL"
     if kind == "multi_select":
@@ -288,7 +286,7 @@ def rows_of(relations: Relations, table: str, pick: Pick) -> str | None:
     last = steps[-1][1] if steps else table
     asked = condition(pick.place.in_table(last), pick.kind, pick.value)
     for own, one, key in reversed(steps):
-        asked = asked and f"{_quoted(own)} IN (SELECT {_quoted(key)} FROM {'.'.join(map(_quoted, one.split('.')))} WHERE {asked})"
+        asked = asked and f"{quote_identifier(own)} IN (SELECT {quote_identifier(key)} FROM {'.'.join(map(quote_identifier, one.split('.')))} WHERE {asked})"
     return asked
 
 

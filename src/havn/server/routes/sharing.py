@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from havn.engine.query_governor import STOPPED, TOO_LONG
-from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir, _require_permission
+from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir, _require_permission, audit
 
 logger = logging.getLogger("havn.server")
 
@@ -84,22 +84,6 @@ def _expiry(expires_at: _dt.datetime | None, expires_in_days: int | None) -> _dt
     if expires_in_days:
         return (_dt.datetime.now() + _dt.timedelta(days=expires_in_days)).replace(microsecond=0)
     return _to_local_naive(expires_at)
-
-
-def _audit(conn, request: Request, user: dict, action: str, resource: str, detail: str) -> None:
-    try:
-        from havn.engine.audit import log_audit
-
-        log_audit(
-            conn,
-            user=user.get("username", "anonymous"),
-            action=action,
-            resource=resource,
-            detail=detail,
-            ip_address=request.client.host if request.client else None,
-        )
-    except Exception:
-        logger.debug("Audit write failed for %s", action, exc_info=True)
 
 
 def _share_response(share: dict, token: str | None = None) -> dict:
@@ -188,7 +172,7 @@ def create_dashboard_share(
     except ShareError as e:
         raise _share_error(e)
     who = share["view_as_user"] or (f"role:{share['view_as_role']}" if share["view_as_role"] else "viewer")
-    _audit(
+    audit(
         conn, request, user, "dashboard_publish", f"dashboard={dashboard_id}",
         f"share={share['id']} mode={share['mode']} view_as={who} expires={share['expires_at'] or 'never'}",
     )
@@ -234,7 +218,7 @@ def update_share(request: Request, share_id: str, req: ShareUpdate, conn: DbConn
         updated = update_share_expiry(conn, share_id, expires, max_public_days=max_days)
     except ShareError as e:
         raise _share_error(e)
-    _audit(
+    audit(
         conn, request, user, "dashboard_publish", f"dashboard={share['dashboard_id']}",
         f"share={share_id} expiry changed to {updated['expires_at'] or 'never'}",
     )
@@ -249,7 +233,7 @@ def revoke_share_endpoint(request: Request, share_id: str, conn: DbConn) -> dict
     share, user = _load_share_for_change(request, conn, share_id)
     revoked = revoke_share(conn, share_id, user.get("username", "anonymous"))
     if share["status"] != "revoked":
-        _audit(
+        audit(
             conn, request, user, "dashboard_unpublish", f"dashboard={share['dashboard_id']}",
             f"share={share_id} mode={share['mode']}",
         )

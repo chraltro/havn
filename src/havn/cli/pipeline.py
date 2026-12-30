@@ -864,7 +864,7 @@ def watch(
 
     project_dir = _resolve_project(project_dir)
     console.print("[bold]Watching for changes...[/bold] (Ctrl+C to stop)")
-    console.print(f"  transform/  -> auto-rebuild SQL models")
+    console.print("  transform/  -> auto-rebuild SQL models")
     if route:
         for r in route:
             console.print(f"  route filter: {r}")

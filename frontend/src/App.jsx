@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { setBuildAsker } from "./sharedBuild";
@@ -7,7 +7,7 @@ import OutputPanel from "./OutputPanel";
 import OverviewPanel from "./OverviewPanel";
 import HomePanel from "./HomePanel";
 import NavRail from "./NavRail";
-import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed, tabName } from "./navigation";
+import { TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed, tabName } from "./navigation";
 import RunSummary, { concerns } from "./RunSummary";
 import SessionGate from "./SessionGate";
 import ResizeHandle from "./ResizeHandle";

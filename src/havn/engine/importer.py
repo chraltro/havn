@@ -22,7 +22,7 @@ from havn.engine.holding import columns_before, hold_new
 from havn.engine.connector import _sanitize_name
 from havn.engine.connector_script import dsn
 from havn.engine.secrets import redact
-from havn.engine.utils import serialize_value, validate_identifier
+from havn.engine.utils import quote_identifier, serialize_value, validate_identifier
 
 logger = logging.getLogger("havn.importer")
 
@@ -190,7 +190,7 @@ def import_file(
     validate_identifier(target_schema, "target_schema")
     validate_identifier(table_name, "target_table")
     full_name = f"{target_schema}.{table_name}"
-    quoted_name = f'"{target_schema}"."{table_name}"'
+    quoted_name = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
 
     ensure_meta_table(db_conn)
     before = columns_before(db_conn)
@@ -238,7 +238,7 @@ def import_from_connection(
     validate_identifier(target_schema, "target_schema")
     validate_identifier(table_name, "target_table")
     full_name = f"{target_schema}.{table_name}"
-    quoted_name = f'"{target_schema}"."{table_name}"'
+    quoted_name = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
     src_parts = source_table.split(".")
     if not (1 <= len(src_parts) <= 2):
         raise ValueError(f"Invalid source_table: {source_table!r}")
@@ -310,13 +310,13 @@ def _build_connection_string(connection_type: str, params: dict) -> str:
         user = params.get("user", "postgres")
         password = params.get("password", "")
         return dsn("'", host=host, port=port, dbname=database, user=user, password=password)
-    elif connection_type == "mysql":
+    if connection_type == "mysql":
         host = params.get("host", "localhost")
         port = params.get("port", 3306)
         database = params.get("database", "")
         user = params.get("user", "root")
         password = params.get("password", "")
         return dsn('"', host=host, port=port, database=database, user=user, password=password)
-    elif connection_type == "sqlite":
+    if connection_type == "sqlite":
         return params.get("path", params.get("database", ""))
     return ""

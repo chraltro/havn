@@ -1,6 +1,6 @@
 import { many, noun } from "./plural";
 import { copyText } from "./clipboard";
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";

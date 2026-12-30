@@ -1,4 +1,3 @@
-import React from "react";
 
 /*
  * A small picture of what each kind of widget and chart looks like, drawn in

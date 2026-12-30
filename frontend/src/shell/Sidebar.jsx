@@ -1,4 +1,3 @@
-import React from "react";
 import FileTree from "../FileTree";
 import { preloadAll } from "../lazyLoad";
 import { NewModelDialog } from "./pages";

@@ -195,7 +195,7 @@ def deploy(project):
     assert rec["status"] == "rolled_back"
     assert rec["results"]["silver.clean"] == "built"
     assert rec["failed"]["gold.leak"]["status"] == "policy_denied"
-    return None
+    return
 
 
 def pull_request(project):
@@ -208,7 +208,7 @@ def pull_request(project):
         assert "gold.leak (policy_denied)" in record["error"]
 
     _with_conn(project, body)
-    return None
+    return
 
 
 def change_set(project):
@@ -233,7 +233,7 @@ def change_set(project):
         assert validate["status"] == "fail"
 
     _with_conn(project, body)
-    return None
+    return
 
 
 def live(project):

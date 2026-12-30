@@ -1,5 +1,5 @@
 import { many } from "./plural";
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";

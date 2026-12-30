@@ -88,7 +88,7 @@ logger = logging.getLogger("havn.migrations")
 class Migration:
     version: int
     name: str
-    up: Callable[[duckdb.DuckDBPyConnection, "MigrationContext"], None]
+    up: Callable[[duckdb.DuckDBPyConnection, MigrationContext], None]
 
 
 @dataclass(frozen=True)

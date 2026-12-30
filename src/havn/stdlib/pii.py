@@ -135,4 +135,4 @@ def hash_consistent(value: str, salt: str) -> str:
     """
     if value is None:
         return None  # type: ignore[return-value]
-    return hashlib.sha256(f"{salt}:{value}".encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(f"{salt}:{value}".encode()).hexdigest()[:16]

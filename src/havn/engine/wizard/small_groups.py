@@ -24,6 +24,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from havn.engine.utils import quote_identifier
+
 logger = logging.getLogger("havn.wizard")
 
 #: Where an answer carries the rule on its way through the readers.
@@ -148,7 +150,7 @@ def _people(conn, answer: dict, metrics: dict, spec, rule: dict, metric: str) ->
         tree, anybody = persons.followed(compile_spec(asked, metrics), known)
         if not anybody:
             return None
-        people = by_key(f"SELECT {''.join(_q(k) + ', ' for k in keys)}{persons.count(known, 'g')} FROM ({tree.sql(dialect='duckdb')}) AS g")
+        people = by_key(f"SELECT {''.join(quote_identifier(k) + ', ' for k in keys)}{persons.count(known, 'g')} FROM ({tree.sql(dialect='duckdb')}) AS g")
     except persons.Unknown:
         if metric != spec.metrics[0]:
             raise
@@ -191,12 +193,8 @@ def _by_rows(answer: dict, metrics: dict, spec, asked, keys: list[str], known: A
     rows.set("limit", None)
     groups = sqlglot.parse_one(compile_spec(asked, metrics), read="duckdb").sql(dialect="duckdb")
     by = f" GROUP BY {', '.join(str(i + 1) for i in range(len(keys)))}" if keys else ""
-    picked = "".join(f"k.{_q(k)}, " for k in keys)
+    picked = "".join(f"k.{quote_identifier(k)}, " for k in keys)
     return f"SELECT {picked}{persons.count(known, 'r', over=True)} FROM ({groups}) AS k CROSS JOIN LATERAL ({rows.sql(dialect='duckdb')}) AS r{by}"
-
-
-def _q(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 
 def too_small(people: dict[tuple, int], limit: int, within: int = 0) -> set[tuple]:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, List, Optional
+from typing import Annotated, Optional
 
 import typer
 from rich.table import Table
@@ -95,7 +95,7 @@ def _compile(
         raise typer.Exit(1)
 
 
-_ByOpt = Annotated[Optional[List[str]], typer.Option("--by", help="Group by this dimension (repeatable)")]
+_ByOpt = Annotated[Optional[list[str]], typer.Option("--by", help="Group by this dimension (repeatable)")]
 _GrainOpt = Annotated[Optional[str], typer.Option("--grain", help="Time grain: hour, day, week, month, quarter, year")]
 _StartOpt = Annotated[Optional[str], typer.Option("--start", help="Inclusive lower bound on the time dimension")]
 _EndOpt = Annotated[Optional[str], typer.Option("--end", help="Exclusive upper bound on the time dimension")]

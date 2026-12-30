@@ -281,7 +281,7 @@ def _validate_schema_label(value: str) -> tuple[str | None, str]:
 # ---------------------------------------------------------------------------
 
 
-def _require_db(backend: "WarehouseBackend") -> None:
+def _require_db(backend: WarehouseBackend) -> None:
     """Raise 404 if the warehouse hasn't been initialized yet."""
     if not backend.exists():
         raise HTTPException(404, "Warehouse not found. Run a pipeline first.")
@@ -382,6 +382,17 @@ def log_audit_shared(
                   detail=detail, ip_address=ip_address)
     finally:
         cur.close()
+
+
+def audit(conn, request: Request, user: dict, action: str, resource: str, detail: str = "") -> None:
+    """Write down what ``user`` did. The log failing never stops the thing itself."""
+    from havn.engine.audit import log_audit
+
+    try:
+        log_audit(conn, user=user.get("username", "anonymous"), action=action, resource=resource, detail=detail,
+                  ip_address=request.client.host if request.client else None)
+    except Exception:
+        logger.debug("Audit write failed for %s", action, exc_info=True)
 
 
 def _get_write_queue() -> WriteQueue:

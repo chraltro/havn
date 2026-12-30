@@ -31,6 +31,3 @@ export function useDressed<T extends ChartConfig>(config: T | null | undefined):
   const brand = useBrand();
   return useMemo(() => dressed(config, brand), [config, brand]);
 }
-
-/** Whether a unit is one of money, for a page that says how amounts are written. */
-export const isMoney = (unit: string | null | undefined): boolean => !!unit && /^(kr\.?|[$€£]|[A-Z]{3})$/.test(unit.trim());

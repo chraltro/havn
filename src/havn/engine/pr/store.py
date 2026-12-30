@@ -46,7 +46,7 @@ class PRComment:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "PRComment":
+    def from_dict(cls, data: dict) -> PRComment:
         return cls(
             id=data["id"],
             author=data.get("author", ""),
@@ -113,7 +113,7 @@ class PullRequest:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "PullRequest":
+    def from_dict(cls, data: dict) -> PullRequest:
         return cls(
             id=data["id"],
             title=data.get("title", ""),

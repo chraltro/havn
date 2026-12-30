@@ -13,7 +13,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, _get_config, _require_permission
+from havn.server.deps import DbConn, _get_config, _require_permission, audit
 
 logger = logging.getLogger("havn.server")
 
@@ -39,18 +39,6 @@ class ReportBody(BaseModel):
 
 def _err(e) -> HTTPException:
     return HTTPException(getattr(e, "status_code", 400), str(e))
-
-
-def _audit(conn, request: Request, user: dict, action: str, resource: str, detail: str = "") -> None:
-    try:
-        from havn.engine.audit import log_audit
-
-        log_audit(
-            conn, user=user.get("username", "anonymous"), action=action, resource=resource,
-            detail=detail, ip_address=request.client.host if request.client else None,
-        )
-    except Exception:
-        logger.debug("Audit write failed for %s", action, exc_info=True)
 
 
 def _decorate(conn, report: dict) -> dict:
@@ -131,7 +119,7 @@ def create_report_endpoint(request: Request, req: ReportBody, conn: DbConn) -> d
         report = create_report(conn, fields, owner=user.get("username", "anonymous"), config=_get_config())
     except ReportError as e:
         raise _err(e)
-    _audit(conn, request, user, "report_create", f"report={report['name']}",
+    audit(conn, request, user, "report_create", f"report={report['name']}",
            f"dashboard={report['dashboard_id']} schedule={report['schedule'] or 'manual'}")
     return _decorate(conn, report)
 
@@ -165,7 +153,7 @@ def update_report_endpoint(request: Request, report_id: str, req: ReportBody, co
             updated = update_report(conn, report_id, changes, config=_get_config())
     except ReportError as e:
         raise _err(e)
-    _audit(conn, request, user, "report_update", f"report={updated['name']}",
+    audit(conn, request, user, "report_update", f"report={updated['name']}",
            f"changed: {', '.join(sorted(changes)) or 'nothing'}")
     return _decorate(conn, updated)
 
@@ -176,7 +164,7 @@ def delete_report_endpoint(request: Request, report_id: str, conn: DbConn) -> di
     from havn.engine.reports import delete_report
 
     delete_report(conn, report_id)
-    _audit(conn, request, user, "report_delete", f"report={report['name']}")
+    audit(conn, request, user, "report_delete", f"report={report['name']}")
     return {"status": "deleted", "id": report_id}
 
 

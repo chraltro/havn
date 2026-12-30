@@ -1,5 +1,5 @@
 import { $locale } from "../words";
-import React, { useContext } from "react";
+import { useContext } from "react";
 import DashboardContext from "../DashboardContext";
 import { PaperContext } from "../print/onPaper";
 import { filterOf } from "./onPage";

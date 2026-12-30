@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import FocusTrap from "../FocusTrap";
 import { formatAbsolute } from "../orchestration/format";

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { dateWriter } from "./charts/columns";
 import { formatNumber, isPattern } from "./charts/style";
 import { useLanguage } from "./simple/language";

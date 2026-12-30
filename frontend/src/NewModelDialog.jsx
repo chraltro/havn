@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 import FocusTrap from "./FocusTrap";
 import { styles } from "./shell/styles";

@@ -1,4 +1,3 @@
-import React from "react";
 import { AGENTS, MODE_INFO } from "./agents";
 import { st } from "./styles";
 

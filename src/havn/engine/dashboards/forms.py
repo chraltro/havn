@@ -360,10 +360,6 @@ def with_rest(config: dict, rest: Any) -> dict:
     return {**kept, "rest": rest} if rest in RESTS else kept
 
 
-def _count(value: Any) -> int | None:
-    return min(value, MAX_ROWS) if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
-
-
 def along_of(widget: dict) -> int | None:
     """How many names someone chose to have along the axis of a chart that also splits them."""
     return _count((widget.get("config") or {}).get("along"))

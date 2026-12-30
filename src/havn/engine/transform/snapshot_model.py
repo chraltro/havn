@@ -11,7 +11,7 @@ from typing import Callable
 import duckdb
 
 from havn.engine.perf.capture import run_build_statement
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_list, validate_identifier
 
 from .build_helpers import _begin_transaction, _drop_conflicting, resolve_query
 from .models import SQLModel
@@ -271,7 +271,7 @@ def _execute_snapshot(
     # UPDATE ... FROM picks an arbitrary row when the source matches a target
     # row more than once, so a duplicate key would write whichever version the
     # scan happened to reach first. Refusing is the only deterministic answer.
-    key_list = ", ".join(f'"{k}"' for k in keys)
+    key_list = quote_list(keys)
     dupes = conn.execute(
         f"SELECT {key_list}, COUNT(*) AS n FROM {staged} "
         f"GROUP BY {key_list} HAVING COUNT(*) > 1 ORDER BY n DESC LIMIT 3"
@@ -441,7 +441,7 @@ def _execute_snapshot(
                 f"WHERE {live_current} AND {absent}"
             )
             if track_deleted:
-                tomb_cols = ", ".join(f'"{c}"' for c in plan.columns)
+                tomb_cols = quote_list(plan.columns)
                 tomb_select = ", ".join(f'd."{c}"' for c in plan.columns)
                 conn.execute(
                     f"INSERT INTO {model.full_name} "
@@ -455,7 +455,7 @@ def _execute_snapshot(
         # 3. Insert a version for every key that is new or changed. A key
         #    whose current version still matches is skipped, which is what
         #    makes an identical replay a no-op.
-        insert_cols = ", ".join(f'"{c}"' for c in plan.columns)
+        insert_cols = quote_list(plan.columns)
         insert_select = ", ".join(f's."{c}"' for c in plan.columns)
         meta_cols = f'"{st.valid_from}", "{st.valid_to}", "{st.is_current}", "{st.row_hash}"'
         meta_values = (

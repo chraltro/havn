@@ -64,7 +64,7 @@ def _named(text: Any) -> tuple[str, Range] | None:
             kind, start = "month", _dt.date(int(m[1]), int(m[2]), 1)
         elif m := _DATES_RE.match(text):
             r = Range(_dt.date.fromisoformat(m[1]), _dt.date.fromisoformat(m[2]) + _dt.timedelta(days=1))
-            return ("custom", r) if 1900 <= r.start.year and r.start < r.end and r.end.year <= 2200 else None
+            return ("custom", r) if r.start.year >= 1900 and r.start < r.end and r.end.year <= 2200 else None
         else:
             return None
     except (ValueError, OverflowError):

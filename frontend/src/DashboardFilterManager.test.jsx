@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from "vitest";
-import React from "react";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 
 vi.mock("./api", () => ({ api: { getAutocomplete: vi.fn(() => Promise.resolve({ columns: [] })), getStandingStill: vi.fn(() => Promise.resolve({ reads: [] })) } }));

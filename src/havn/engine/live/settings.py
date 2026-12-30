@@ -78,7 +78,7 @@ class LiveSettings:
     max_lag: float = 300.0           # freshness: a live model behind by more is stale
 
     @classmethod
-    def from_raw(cls, raw: dict | None) -> "LiveSettings":
+    def from_raw(cls, raw: dict | None) -> LiveSettings:
         """Build from the raw ``live:`` mapping; unknown keys are ignored."""
         settings = cls()
         if not isinstance(raw, dict):

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from havn.clock import as_date
 from havn.engine.wizard.due_dates import DUE
 
 #: The last day of each age, counted from the due date. None is everything older.
@@ -24,17 +25,11 @@ def due_column(columns: list[str], types: list[str], drill: dict) -> str | None:
     return dates[0] if len(dates) == 1 else None
 
 
-def _date(value: Any) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    return value if isinstance(value, date) else date.fromisoformat(str(value)[:10]) if value else None
-
-
 def ages(rows: list[tuple[Any, Any]], day: date) -> tuple[Decimal, list[tuple[int | None, Decimal]]]:
     """``(due date, amount)`` rows as ``(overdue in all, [(last day of the age, amount)])``. Overdue is from the day after the due date."""
     sums = {last: Decimal(0) for last in AGES}
     for due, amount in rows:
-        late = (day - at).days if (at := _date(due)) else 0
+        late = (day - at).days if (at := as_date(due)) else 0
         if late > 0 and amount is not None:
             sums[next(last for last in AGES if last is None or late <= last)] += Decimal(str(amount))
     return sum(sums.values(), Decimal(0)), [(last, s) for last, s in sums.items() if s]

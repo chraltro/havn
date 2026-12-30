@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from "vitest";
-import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { SECTIONS, tabToPath, pathToTab, dashboardPath, pathToDashboard, canonicalPath, navigationForAgent, placeForAgent } from "./navigation";
 import NavRail from "./NavRail";

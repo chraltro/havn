@@ -282,12 +282,12 @@ def sql(answer: dict, metrics: dict, *, by: bool = False, part: Window | None = 
     ``part`` is what of the periods is compared, when that is not all of them.
     """
     from havn.engine.ai.spec import QuerySpec, compile_spec
-    from havn.engine.wizard.warehouse import _q
+    from havn.engine.utils import quote_identifier
 
     comparison = answer["comparison"]
     spec = QuerySpec.from_dict(answer["spec"])
     metric = metrics[spec.metrics[0]]
-    parts = {f"part_{i}": replace(metric, name=f"part_{i}", measure=f"SUM({_q(str(p['column']).lower())})")
+    parts = {f"part_{i}": replace(metric, name=f"part_{i}", measure=f"SUM({quote_identifier(str(p['column']).lower())})")
              for i, p in enumerate(comparison["parts"])}
     query = QuerySpec(metrics=[metric.name, *parts], grain=spec.grain,
                       dimensions=[str(comparison["by"]["column"])] if by else [],
@@ -303,7 +303,7 @@ def sql(answer: dict, metrics: dict, *, by: bool = False, part: Window | None = 
         return f"{within(part.now)} UNION ALL {within(part.then)}"
     days = ", ".join(f"DATE '{d.isoformat()}'" for d in periods(comparison, spec.grain))
     return (f"SELECT * FROM ({compile_spec(query, both)}) AS q "
-            f"WHERE CAST({_q(spec.grain)} AS DATE) IN ({days})")
+            f"WHERE CAST({quote_identifier(spec.grain)} AS DATE) IN ({days})")
 
 
 def _number(value: Any) -> Decimal | None:

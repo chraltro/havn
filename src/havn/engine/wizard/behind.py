@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
+from havn.clock import as_date
+from havn.engine.utils import quote_list
 from havn.engine.wizard.answers import DRILL_ROW_CAP
 from havn.engine.wizard.due_dates import DUE
 
@@ -166,12 +168,6 @@ def of_the_group(read_rows: Read, answer: dict, metrics: dict, got: dict) -> boo
     return differing == 1 and (held or 0) > 1
 
 
-def _date(value: Any) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    return value if isinstance(value, date) else date.fromisoformat(str(value)[:10]) if value else None
-
-
 def read(read_rows: Read, answer: dict, params: dict, locale: str, *, skip: int = 0,
          today: Callable[[], date | None] | None = None) -> dict:
     """The rows as :func:`answers.read_rows` gives them, with ``row_count`` of them all, ``value``, ``opening``, ``ages``
@@ -207,7 +203,7 @@ def read(read_rows: Read, answer: dict, params: dict, locale: str, *, skip: int 
     if not whole:
         wanted = dict.fromkeys(names[n.lower()] for n in [*needs, *([day] if day else []), *([due] if due else []), *offered,
                                                           *(["account_name"] if summed and "account_name" in names else [])])
-        columns = ", ".join('"' + n.replace('"', '""') + '"' for n in wanted)
+        columns = quote_list(wanted)
         every = read_rows(f"SELECT {columns} FROM ({drill['sql']}) AS behind", limit=MOST_ADDED, **given)
     # Summed in Decimal, like the checks.
     got["value"] = drill_value(every["columns"], every["rows"], drill)
@@ -266,10 +262,10 @@ def _opening(every: dict, answer: dict, day: str, period: Any, locale: str) -> d
     from havn.engine.wizard.coverage import named
     from havn.engine.wizard.reconcile import _fmt, drill_value
 
-    start = _date(period)
+    start = as_date(period)
     at = [c.lower() for c in every["columns"]].index(day.lower())
-    before = [r for r in every["rows"] if r[at] is not None and _date(r[at]) < start]
-    within = [r for r in every["rows"] if r[at] is None or _date(r[at]) >= start]
+    before = [r for r in every["rows"] if r[at] is not None and as_date(r[at]) < start]
+    within = [r for r in every["rows"] if r[at] is None or as_date(r[at]) >= start]
     if not before:
         return None
     spec = (answer.get("answer") or answer).get("spec") or {}

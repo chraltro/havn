@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useActiveHint, useHintSettings } from "./HintSystem";
 import { PHONE_QUERY } from "./usePhone";
 import { $t } from "./words";

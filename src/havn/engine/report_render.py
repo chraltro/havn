@@ -441,7 +441,7 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
         f'style="max-width:680px;background:{SURFACE};border:1px solid {GRID};border-radius:8px">'
     )
     # Header
-    out.append(f'<tr><td style="padding:24px 24px 8px">')
+    out.append('<tr><td style="padding:24px 24px 8px">')
     if "logo" in image_cids:
         out.append(f'<img src="cid:{image_cids["logo"]}" alt="" style="max-width:180px;max-height:48px;height:auto;display:block;margin:0 0 12px">')
     out.append(f'<div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:{INK_MUTED}">{_e(say(data, "report"))}</div>')
@@ -491,7 +491,7 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
         picture = _html_picture(w, image_cids) if w.get("widget_type") == "image" else None
         if w.get("kpi") or w.get("widget_type") == "divider" or (w.get("widget_type") == "image" and not picture):
             continue
-        out.append(f'<tr><td style="padding:16px 24px 4px">')
+        out.append('<tr><td style="padding:16px 24px 4px">')
         if title := w.get("title") or (None if w.get("widget_type") in ("text", "image") else say(data, "untitled")):
             out.append(f'<div style="font-size:15px;font-weight:600">{_e(title)}</div>')
         if picture:

@@ -1,5 +1,5 @@
 import { many } from "../plural";
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
 import { useHintTriggerFn } from "../HintSystem";

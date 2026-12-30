@@ -353,7 +353,7 @@ def edit_connector_endpoint(request: Request, connection_name: str, req: Connect
 
 @router.post("/api/connectors/regenerate/{connection_name}")
 def regenerate_connector_endpoint(
-    request: Request, connection_name: str, body: dict = {}, dry_run: bool = False
+    request: Request, connection_name: str, body: dict | None = None, dry_run: bool = False
 ) -> dict:
     """Regenerate the ingest script for an existing connector. ``dry_run`` only says what would change in it."""
     _require_permission(request, "execute")
@@ -361,7 +361,7 @@ def regenerate_connector_endpoint(
     import havn.connectors  # noqa: F401
     from havn.engine.connector import regenerate_connector
 
-    result = regenerate_connector(_get_project_dir(), connection_name, body or None, dry_run=dry_run)
+    result = regenerate_connector(_get_project_dir(), connection_name, body, dry_run=dry_run)
     if result["status"] == "error":
         raise HTTPException(400, result.get("error", "Regeneration failed"))
     return result

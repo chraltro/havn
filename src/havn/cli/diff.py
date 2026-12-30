@@ -289,7 +289,7 @@ def _print_sample_table(rows: list[dict]) -> None:
     if not rows:
         return
     table = Table()
-    for col in rows[0].keys():
+    for col in rows[0]:
         table.add_column(col)
     for row in rows:
         table.add_row(*[str(v) for v in row.values()])

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { api } from './api';
 import { $t } from './words';
 import { useAuth } from './AuthContext';

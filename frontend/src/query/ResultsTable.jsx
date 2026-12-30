@@ -1,4 +1,3 @@
-import React from "react";
 import Elapsed from "../Elapsed";
 import SortableTable from "../SortableTable";
 import { DEFAULT_LIMIT } from "./sqlText";

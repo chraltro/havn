@@ -1,5 +1,5 @@
 import { $tag } from "./words";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 import { csvText, fileName, saveFile } from "./csv";
 import FocusTrap from "./FocusTrap";

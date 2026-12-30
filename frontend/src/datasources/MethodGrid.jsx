@@ -1,4 +1,3 @@
-import React from "react";
 import { clickable } from "../a11y";
 import { rememberView } from "../simple/entry";
 import { st } from "./styles";

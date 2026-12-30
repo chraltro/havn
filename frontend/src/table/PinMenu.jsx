@@ -1,4 +1,3 @@
-import React from "react";
 import { inWindow } from "../a11y";
 import { S } from "./styles";
 

@@ -1,6 +1,6 @@
 import { $said, $t } from "./words";
 import { many } from "./plural";
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";

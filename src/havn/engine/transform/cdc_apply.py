@@ -33,7 +33,7 @@ import logging
 
 import duckdb
 
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_list, validate_identifier
 
 from .models import SQLModel
 
@@ -77,13 +77,13 @@ def execute_cdc(
     raw = f"_havn_cdc_raw_{model.name}"
     staging = f"_havn_staging_{model.name}"
     tomb = tombstone_table(model)
-    partition = ", ".join(f'"{k}"' for k in keys)
+    partition = quote_list(keys)
     is_del_raw = _is_delete("r", op)
     is_del_stg = _is_delete("staging", op)
     key_match = " AND ".join(
         f'target."{k}" IS NOT DISTINCT FROM staging."{k}"' for k in keys
     )
-    key_cols = ", ".join(f'"{k}"' for k in keys)
+    key_cols = quote_list(keys)
 
     conn.execute(f"CREATE OR REPLACE TEMP TABLE {raw} AS\n{query}")
     raw_cols = {c.lower() for c, _ in _temp_columns(conn, raw)}
@@ -146,7 +146,7 @@ def execute_cdc(
                     f'AND target."{seq}" >= staging."{seq}")'
                 )
             # 3. Replace each surviving key.
-            cols = ", ".join(f'"{c}"' for c in plan.columns)
+            cols = quote_list(plan.columns)
             conn.execute(
                 f"DELETE FROM {model.full_name} AS target "
                 f"WHERE EXISTS (SELECT 1 FROM {staging} AS staging WHERE {key_match})"

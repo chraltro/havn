@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const getDashboard = vi.fn();

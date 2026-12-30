@@ -24,18 +24,16 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.utils import quote_identifier
+
 logger = logging.getLogger("havn.locked_months")
 
 #: How many months back can be chosen.
 MONTHS_BACK = 24
 
 
-def _q(name: str) -> str:
-    return '"' + str(name).replace('"', '""') + '"'
-
-
 def _named(relation: str) -> str:
-    return ".".join(_q(p) for p in relation.split(".", 1))
+    return ".".join(quote_identifier(p) for p in relation.split(".", 1))
 
 
 def until(conn: duckdb.DuckDBPyConnection) -> _dt.date | None:
@@ -91,7 +89,7 @@ def _unit(conn, relation: str, column: str, grains: set[str]) -> str:
     """The stretch of time a row covers: a month at most, unless every row and every answer is per quarter or year."""
     if not grains <= {"quarter", "year"}:
         return "month"
-    day = f"CAST({_q(column)} AS DATE)"
+    day = f"CAST({quote_identifier(column)} AS DATE)"
     for grain in ("year", "quarter"):
         if conn.execute(f"SELECT bool_and({day} = date_trunc('{grain}', {day})) FROM {_named(relation)}").fetchone()[0]:
             return grain
@@ -115,7 +113,7 @@ def _hold(conn, relation: str, column: str, unit: str, end: _dt.date, had: tuple
 
     end = add_months(end, -((end.month - 1) % MONTHS_IN[unit]))
     copy = "locked_" + hashlib.sha256(relation.encode()).hexdigest()[:16]
-    day, now = f"CAST({_q(column)} AS DATE)", _content(conn, relation)
+    day, now = f"CAST({quote_identifier(column)} AS DATE)", _content(conn, relation)
     if had and had[4] == now and had[2] == column:
         conn.execute(f"DELETE FROM _havn.{copy} WHERE {day} >= ?", [end])
         if end > had[3]:
@@ -204,7 +202,7 @@ def holder(conn: duckdb.DuckDBPyConnection) -> Callable[[str], str] | None:
         for table in found:
             relation = f"{table.db}.{table.name}".lower()
             copy, column, end, _ = held[relation]
-            day = f"CAST({_q(column)} AS DATE)"
+            day = f"CAST({quote_identifier(column)} AS DATE)"
             both = sqlglot.parse_one(
                 f"SELECT * FROM {_named(relation)} WHERE {day} IS NULL OR {day} >= DATE '{end}' "
                 f"UNION ALL BY NAME SELECT * FROM _havn.{copy}", read="duckdb")

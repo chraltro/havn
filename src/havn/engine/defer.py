@@ -512,7 +512,7 @@ def _copy_from_open(conn: duckdb.DuckDBPyConnection, path: Path) -> DeferSnapsho
 
 
 #: Copies made for this operation: a build that asks for its base twice reads one.
-_copies: ContextVar[dict[str, DeferSnapshot]] = ContextVar("havn_defer_copies", default={})
+_copies: ContextVar[dict[str, DeferSnapshot] | None] = ContextVar("havn_defer_copies", default=None)
 
 
 @contextmanager
@@ -528,7 +528,7 @@ def readable_target(
     from havn.engine.database import lender
 
     key = str(Path(path).resolve())
-    made = _copies.get().get(key)
+    made = (_copies.get() or {}).get(key)
     if made is not None:
         yield made
         return
@@ -544,7 +544,7 @@ def readable_target(
     else:
         yield DeferSnapshot(path=path, source="file", description=str(path))
         return
-    token = _copies.set({**_copies.get(), key: made})
+    token = _copies.set({**(_copies.get() or {}), key: made})
     try:
         yield made
     finally:

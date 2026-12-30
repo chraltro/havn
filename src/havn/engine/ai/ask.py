@@ -59,7 +59,7 @@ class AskTurn:
     spec: dict | None = None
 
     @classmethod
-    def from_any(cls, raw: Any) -> "AskTurn | None":
+    def from_any(cls, raw: Any) -> AskTurn | None:
         if isinstance(raw, AskTurn):
             return raw
         if not isinstance(raw, dict) or not str(raw.get("question") or "").strip():

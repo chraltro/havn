@@ -173,7 +173,7 @@ def test_register_custom_connector(monkeypatch):
 def test_connector_metadata():
     """Each connector should have name, display_name, description, params."""
     for info in list_connectors():
-        assert info["name"], f"Missing name for connector"
+        assert info["name"], "Missing name for connector"
         assert info["display_name"], f"Missing display_name for {info['name']}"
         assert info["description"], f"Missing description for {info['name']}"
         assert isinstance(info["params"], list)

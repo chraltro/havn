@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import React from "react";
 import { render, screen, act, cleanup } from "@testing-library/react";
 import { choosePeriod, chosenPeriod, datesOf } from "./chosenPeriod";
 

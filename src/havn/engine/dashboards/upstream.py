@@ -17,6 +17,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from havn.engine.utils import quote_identifier, quote_list, quote_relation
+
 logger = logging.getLogger("havn.engine.dashboards.upstream")
 
 #: No model is opened further down than this.
@@ -159,24 +161,21 @@ def proof(table: str, columns: Mapping[str, str], used: set[str], *, whole: str,
     ``whole`` is the table's own query with all rows, ``chosen`` with the ones that were picked, ``others`` with the
     rest, and ``known`` with the rows that say what they are of.
     """
-    def q(name: str) -> str:
-        return '"' + name.replace('"', '""') + '"'
-
     every = numbers_of(columns, columns)
     keys = [c for c in columns if c not in every]
     numbers = [c for c in every if c in used]
     if not numbers:
         raise CannotOpen("summed")
-    own = ".".join(q(p) for p in table.split("."))
+    own = quote_relation(table)
     parts = [f"SELECT * FROM {own}", *(f"SELECT * FROM ({s})" for s in (whole, chosen, others, known))]
-    names = ", ".join(q(c) for c in [*keys, *numbers])
+    names = quote_list([*keys, *numbers])
     rows = " UNION ALL ".join(f"SELECT {n} AS _part, {names} FROM ({p}) AS p{n}" for n, p in enumerate(parts))
-    sums = ", ".join(f"coalesce(sum(CAST({q(c)} AS DOUBLE)) FILTER (WHERE _part = {n}), 0) AS s{i}_{n}" for i, c in enumerate(numbers) for n in range(len(parts)))
+    sums = ", ".join(f"coalesce(sum(CAST({quote_identifier(c)} AS DOUBLE)) FILTER (WHERE _part = {n}), 0) AS s{i}_{n}" for i, c in enumerate(numbers) for n in range(len(parts)))
 
     def apart(a: str, b: str) -> str:
         return f"abs({a} - ({b})) > 0.011 + 1e-9 * abs({a})"
 
     wrong = " OR ".join(f"{apart(f's{i}_0', f's{i}_1')} OR {apart(f's{i}_1', f's{i}_2 + s{i}_3')}" for i in range(len(numbers)))
     lost = " OR ".join(apart(f"s{i}_1", f"s{i}_4") for i in range(len(numbers)))
-    group = f" GROUP BY {', '.join(q(c) for c in keys)}" if keys else ""
+    group = f" GROUP BY {', '.join(quote_identifier(c) for c in keys)}" if keys else ""
     return f"SELECT count(*) FILTER (WHERE {wrong}), count(*) FILTER (WHERE {lost}) FROM (SELECT {sums} FROM ({rows}) AS r{group}) AS g"

@@ -16,7 +16,7 @@ from havn.engine.unbuilt import not_built_yet
 from havn.engine.perf.capture import run_build_statement
 from havn.engine.run_origin import interrupting
 from havn.engine.sign_in_tables import mentions
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_identifier, quote_list, validate_identifier
 
 from .bind import with_file_line
 from .build_helpers import (
@@ -208,7 +208,7 @@ def _execute_incremental(
             _temp_columns(conn, staging_name),
             [],
         )
-        cols = ", ".join(f'"{c}"' for c in plan.columns)
+        cols = quote_list(plan.columns)
         owns_tx = _begin_transaction(conn)
         try:
             _apply_schema_plan(conn, model, plan)
@@ -279,7 +279,7 @@ def _execute_incremental(
         # intersection of staging and target; otherwise every staging column,
         # because the plan's ALTERs make the target match.
         staging_col_names = list(plan.columns)
-        staging_select = ", ".join(f'"{c}"' for c in staging_col_names)
+        staging_select = quote_list(staging_col_names)
         # NULL-safe key comparison. Plain `=` (and `(a,b) IN (SELECT ...)`)
         # evaluates to NULL rather than TRUE when a key column is NULL, so rows
         # with a NULL key were never matched by the DELETE and duplicated on
@@ -306,14 +306,14 @@ def _execute_incremental(
                 non_key_cols = [c for c in staging_col_names if c not in keys]
                 if non_key_cols:
                     set_clause = ", ".join(
-                        f'"{c}" = staging."{c}"' for c in non_key_cols
+                        f"{quote_identifier(c)} = staging.{quote_identifier(c)}" for c in non_key_cols
                     )
                     conn.execute(
                         f"UPDATE {model.full_name} AS target SET {set_clause} "
                         f"FROM {staging_name} AS staging WHERE {key_match}"
                     )
                 # Insert rows that don't already exist
-                insert_cols = ", ".join(f'"{c}"' for c in staging_col_names)
+                insert_cols = quote_list(staging_col_names)
                 conn.execute(
                     f"INSERT INTO {model.full_name} ({insert_cols}) "
                     f"SELECT {staging_select} FROM {staging_name} AS staging "
@@ -328,7 +328,7 @@ def _execute_incremental(
                     f'DELETE FROM {model.full_name} '
                     f'WHERE "{part_col}" IN (SELECT DISTINCT "{part_col}" FROM {staging_name})'
                 )
-                insert_cols = ", ".join(f'"{c}"' for c in staging_col_names)
+                insert_cols = quote_list(staging_col_names)
                 conn.execute(
                     f"INSERT INTO {model.full_name} ({insert_cols}) SELECT {staging_select} FROM {staging_name}"
                 )
@@ -338,7 +338,7 @@ def _execute_incremental(
                     f"DELETE FROM {model.full_name} AS target "
                     f"WHERE EXISTS (SELECT 1 FROM {staging_name} AS staging WHERE {key_match})"
                 )
-                insert_cols = ", ".join(f'"{c}"' for c in staging_col_names)
+                insert_cols = quote_list(staging_col_names)
                 conn.execute(
                     f"INSERT INTO {model.full_name} ({insert_cols}) SELECT {staging_select} FROM {staging_name}"
                 )

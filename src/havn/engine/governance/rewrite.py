@@ -43,6 +43,7 @@ from sqlglot import exp
 
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.sign_in_tables import SignInTableError, without_secrets
+from havn.engine.utils import quote_text
 
 from .catalog import (
     INTERNAL_SCHEMA,
@@ -418,7 +419,7 @@ def hide_row_counts(tree: exp.Expression, vp: ViewerPolicies, catalog: CatalogIn
         if called and table.args.get("alias") is None:
             table.set("alias", exp.TableAlias(this=exp.to_identifier(name)))  # the name a call goes by
         count, named = _ROW_COUNTS[name]
-        keys = [f"({_text(k[0])}, {_text(k[1])})" for k in sorted(vp.rows)] if name == "duckdb_tables" else [_text(n) for n in by_name]
+        keys = [f"({quote_text(k[0])}, {quote_text(k[1])})" for k in sorted(vp.rows)] if name == "duckdb_tables" else [quote_text(n) for n in by_name]
         query = sqlglot.parse_one(
             f"SELECT * REPLACE (CASE WHEN {named} IN ({', '.join(keys)}) THEN NULL ELSE {count} END AS {count}) FROM t",
             read="duckdb",
@@ -468,7 +469,7 @@ def spell_out_listings(body: str) -> str:
 
 def hide_schemas(tree: exp.Expression, schemas: set[str], catalog: CatalogInfo, conn) -> None:
     """Leave ``schemas`` out of what the database lists of itself: its tables, columns, schemas and the rest."""
-    hidden = ", ".join(_text(name.lower()) for name in sorted(schemas))
+    hidden = ", ".join(quote_text(name.lower()) for name in sorted(schemas))
     if not hidden:
         return
     numbers = f"SELECT oid FROM duckdb_schemas() WHERE lower(schema_name) IN ({hidden})"
@@ -524,10 +525,6 @@ def _listed_columns(conn, table: exp.Table) -> tuple[str, ...]:
             _refuse("This query reads a list the database keeps of itself, and it could not be looked at. Try again.")
         _columns_of[source.lower()] = tuple(str(r[0]).lower() for r in rows)
     return _columns_of[source.lower()]
-
-
-def _text(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
 
 
 def _read_through(table: exp.Table, build: Callable[[exp.Table], exp.Query]) -> None:

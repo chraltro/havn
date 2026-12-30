@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from havn.engine.dashboards.relations import Relations, origin, split
+from havn.engine.utils import quote_identifier, quote_relation
 
 logger = logging.getLogger("havn.engine.dashboards.relation_finder")
 
@@ -26,7 +27,7 @@ _LAYERS = ("gold", "silver", "bronze")
 
 def _quoted(column: str) -> tuple[str, str]:
     table, name = split(column)
-    return ".".join('"' + p.replace('"', '""') + '"' for p in table.split(".")), '"' + name.replace('"', '""') + '"'
+    return quote_relation(table), quote_identifier(name)
 
 
 class Finder:

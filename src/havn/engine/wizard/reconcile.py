@@ -52,6 +52,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from havn.engine.rounding import rounded
+from havn.engine.utils import quote_identifier, quote_list
 from havn.engine.wizard import as_it_stood, by_period, due_dates
 
 if TYPE_CHECKING:
@@ -408,7 +409,7 @@ def _share_of_a_loss(conn, metric, dims: list[str]) -> str | None:
     of = share_of(metric.measure)
     if of is None or not dims:
         return None
-    by = ", ".join(f'"{d}"' for d in dims)
+    by = quote_list(dims)
     try:
         whole = _dec(conn.execute(f"SELECT {of} FROM {metric.model}").fetchone()[0])
         rows = [_dec(r[0]) for r in conn.execute(f"SELECT {of} FROM {metric.model} GROUP BY {by} HAVING ({metric.measure}) IS NOT NULL").fetchall()]
@@ -522,7 +523,7 @@ def _written_out(conn, metric, parts: list[str]) -> str | None:
     missing = list(dict.fromkeys(c for one in cover(metric.measure, parts).left if (c := column(one))))
     if tree is None or len(known) < 2 or not missing:
         return None
-    listed = ", ".join(f'"{c}"' for c in [*known, *missing])
+    listed = quote_list([*known, *missing])
     rows = conn.execute(f"SELECT {listed} FROM {metric.model} LIMIT {MOST_ADDED + 1}").fetchall()
     if len(rows) > MOST_ADDED:
         return None
@@ -654,11 +655,10 @@ def _sources_check(metric, controls: list[dict], agreed: dict, sources: SourceMa
 
 def _link_key(column: str, steps: list[str]) -> str:
     from havn.engine.wizard.plan import LINK_PERIODS
-    from havn.engine.wizard.warehouse import _q
 
     if steps and steps[0] in LINK_PERIODS:
-        return f"CAST(date_trunc('{steps[0]}', TRY_CAST({_q(column)} AS TIMESTAMP)) AS VARCHAR)"
-    key = f"CAST({_q(column)} AS VARCHAR)"
+        return f"CAST(date_trunc('{steps[0]}', TRY_CAST({quote_identifier(column)} AS TIMESTAMP)) AS VARCHAR)"
+    key = f"CAST({quote_identifier(column)} AS VARCHAR)"
     for step in ("trim", "lower"):
         if step in steps:
             key = f"{step}({key})"
@@ -667,11 +667,10 @@ def _link_key(column: str, steps: list[str]) -> str:
 
 def _matched(conn, side: str, other: str, link: dict) -> tuple[int, int, Decimal | None, Decimal]:
     """Rows of ``side``, those with a partner in ``other``, the amount on the rest, and the matched share of it all."""
-    from havn.engine.wizard.warehouse import _q
 
     steps = list(link.get("normalise") or [])
     amount = link.get(f"{side}_amount")
-    tables = {s: ".".join(_q(p) for p in str(link[s]).lower().split(".", 1)) for s in (side, other)}
+    tables = {s: ".".join(quote_identifier(p) for p in str(link[s]).lower().split(".", 1)) for s in (side, other)}
     rows, found, lost, lost_size, size = conn.execute(
         f"WITH mine AS (SELECT {_link_key(link[side + '_column'], steps)} AS k, "
         f"TRY_CAST(({amount or 'NULL'}) AS DECIMAL(38, 2)) AS a FROM {tables[side]}), "
@@ -736,14 +735,13 @@ def _whole(conn, metric, spec, answer: dict) -> Decimal | None:
     """The number shown large: the grand total, or with periods that of the newest or the one asked about."""
     from havn.engine.semantic import compile_metric
     from havn.engine.wizard.compare import by_its_weeks, periods
-    from havn.engine.wizard.warehouse import _q
 
     if not spec.grain:
         return _total(conn, metric)
-    where = (f"WHERE CAST({_q(spec.grain)} AS DATE) = DATE '{periods(by_its_weeks(answer, {metric.name: metric})['comparison'], spec.grain)[0]}'"
+    where = (f"WHERE CAST({quote_identifier(spec.grain)} AS DATE) = DATE '{periods(by_its_weeks(answer, {metric.name: metric})['comparison'], spec.grain)[0]}'"
              if answer.get("comparison") else "")
     row = conn.execute(f"SELECT * FROM ({compile_metric(metric, grain=spec.grain)}) AS q {where} "
-                       f"ORDER BY {_q(spec.grain)} DESC NULLS LAST LIMIT 1").fetchone()
+                       f"ORDER BY {quote_identifier(spec.grain)} DESC NULLS LAST LIMIT 1").fetchone()
     return _dec(row[-1]) if row else None
 
 

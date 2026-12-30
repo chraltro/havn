@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import ChangedFiles, { LayoutChoice, useDiffLayout } from "./ChangedFiles";
 import LoadError from "./LoadError";

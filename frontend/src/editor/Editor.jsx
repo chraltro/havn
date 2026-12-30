@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./providers";
 import MonacoEditor from "@monaco-editor/react";
 import { useTypedText } from "./useTypedText";

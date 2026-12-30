@@ -27,7 +27,7 @@ class Viewer:
     #: A coding agent is reading: no role is exempt from a mask.
     agent: bool = False
     #: Whoever it is read for, where that is somebody else: their row policies hold too.
-    behalf: "Viewer | None" = None
+    behalf: Viewer | None = None
 
     @property
     def is_admin(self) -> bool:

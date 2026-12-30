@@ -75,7 +75,7 @@ def build_review_prompt(
     """
     lines: list[str] = []
     lines.append(
-        f"You are reviewing a pull request for a havn data platform project."
+        "You are reviewing a pull request for a havn data platform project."
     )
     lines.append(
         "Look for SQL correctness, missing assertions or contracts, row-count"

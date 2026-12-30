@@ -73,7 +73,7 @@ import yaml
 
 from havn.engine.diff import _row_hash_expr
 from havn.engine.sql_rewrite import SQLRewriteError, rewrite_table_refs
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_identifier, quote_list, validate_identifier
 
 logger = logging.getLogger("havn.unit_tests")
 
@@ -922,7 +922,7 @@ def _run_case(
             named = {c.lower() for c in expected_columns}
             for column, _ in actual_columns:
                 if column.lower() not in named:
-                    conn.execute(f"ALTER TABLE {_ACTUAL_TABLE} DROP COLUMN {_quoted(column)}")
+                    conn.execute(f"ALTER TABLE {_ACTUAL_TABLE} DROP COLUMN {quote_identifier(column)}")
             actual_columns = [c for c in actual_columns if c[0].lower() in named]
             res.columns = [c for c, _ in actual_columns]
 
@@ -1059,14 +1059,14 @@ def _create_mock_table(
                 "a SELECT * model is being tested against a narrower table"
             )
 
-    ddl_cols = ", ".join(f'{_quoted(name)} {col_type}' for name, col_type in columns)
+    ddl_cols = ", ".join(f'{quote_identifier(name)} {col_type}' for name, col_type in columns)
     conn.execute(f"CREATE TEMP TABLE {table_name} ({ddl_cols})")
 
     names = [name for name, _ in columns]
     values = [_row_values(row, names, mock.ref) for row in mock.rows]
     if values:
         placeholders = ", ".join("?" for _ in names)
-        quoted = ", ".join(_quoted(n) for n in names)
+        quoted = quote_list(names)
         try:
             conn.executemany(
                 f"INSERT INTO {table_name} ({quoted}) VALUES ({placeholders})", values
@@ -1145,10 +1145,6 @@ def _expected_column_names(expect: ExpectedRows) -> list[str]:
     return _row_column_names(expect.rows)
 
 
-def _quoted(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _column_mismatch(actual: list[str], expected: list[str], *, every: bool) -> str:
     """Why the columns do not fit. One the test does not name counts only when it says ``all_columns: true``."""
     if not expected:
@@ -1183,7 +1179,7 @@ def _create_expected_table(
     ``order_count: 1`` compare equal to a BIGINT and ``amount: 5.0`` equal to
     a DECIMAL: the row hash then sees the same string on both sides.
     """
-    ddl_cols = ", ".join(f'{_quoted(name)} {col_type}' for name, col_type in actual_columns)
+    ddl_cols = ", ".join(f'{quote_identifier(name)} {col_type}' for name, col_type in actual_columns)
     conn.execute(
         f'CREATE TEMP TABLE {_EXPECTED_TABLE} ("{_POS_COLUMN}" BIGINT, {ddl_cols})'
     )
@@ -1250,7 +1246,7 @@ def _lossy_expected_values(
     if not checked or not values:
         return []
     names = [name for name, _ in actual_columns]
-    select_cols = ", ".join(_quoted(n) for n in names)
+    select_cols = quote_list(names)
     stored = {
         row[0]: row[1:]
         for row in conn.execute(
@@ -1286,7 +1282,7 @@ def _compare_unordered(
 ) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
     """Multiset comparison: duplicates count, order does not."""
     hash_expr = _row_hash_expr(columns)
-    select_cols = ", ".join(_quoted(c) for c in columns)
+    select_cols = quote_list(columns)
     for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
         conn.execute(
             f"CREATE TEMP TABLE {alias} AS SELECT {select_cols}, "
@@ -1319,7 +1315,7 @@ def _compare_ordered(
 ) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
     """Positional comparison: row N of the output must equal row N of expect."""
     hash_expr = _row_hash_expr(columns)
-    select_cols = ", ".join(_quoted(c) for c in columns)
+    select_cols = quote_list(columns)
     for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
         conn.execute(
             f"CREATE TEMP TABLE {alias} AS SELECT {_POS_COLUMN}, {select_cols}, "

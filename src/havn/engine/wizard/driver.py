@@ -63,7 +63,7 @@ def groups(answer: dict, grain: str, now: tuple[date, Decimal], then: tuple[date
     change = rounded(now[1] - then[1], 2)
     if not change:
         return None
-    from havn.engine.wizard.warehouse import _q
+    from havn.engine.utils import quote_identifier
 
     comparison = {"scale": drill.get("scale") or 1, "parts": [{"label": "", "numerator": 1, "denominator": 0},
                                                               *([{"label": "", "numerator": 0, "denominator": 1}] if below else [])]}
@@ -74,8 +74,8 @@ def groups(answer: dict, grain: str, now: tuple[date, Decimal], then: tuple[date
         for day, _ in (now, then):
             sums: dict[Any, list[Decimal]] = {}
             for start in _starts(answer, sql, day, grain):
-                parts = ", ".join(f"SUM({_q(str(c))})" for c in (measure, below) if c)
-                got = read(f"SELECT {_q(column)}, {parts} FROM ({sql}) AS behind GROUP BY 1 LIMIT {MOST_GROUPS + 1}", params={"period": start})
+                parts = ", ".join(f"SUM({quote_identifier(str(c))})" for c in (measure, below) if c)
+                got = read(f"SELECT {quote_identifier(column)}, {parts} FROM ({sql}) AS behind GROUP BY 1 LIMIT {MOST_GROUPS + 1}", params={"period": start})
                 if not got or any(c["shown"] != "value" for c in got.columns[1:]):
                     return None
                 if got.columns[0]["shown"] == "hidden" or got.truncated or len(got.rows) > MOST_GROUPS:

@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import React from "react";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import editor from "./WidgetEditor.jsx?raw";
 import stills from "./StillForm.jsx?raw";

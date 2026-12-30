@@ -1,4 +1,4 @@
-import React, { Suspense } from "react";
+import { Suspense } from "react";
 import ResizeHandle from "../ResizeHandle";
 import { SortableTable } from "./pages";
 import { shownFile } from "./useEditorPreview";

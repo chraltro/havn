@@ -312,7 +312,7 @@ class DimensionFilter:
         return {"dimension": self.dimension, "op": self.op, "value": self.value}
 
     @classmethod
-    def from_any(cls, raw: object) -> "DimensionFilter":
+    def from_any(cls, raw: object) -> DimensionFilter:
         if isinstance(raw, DimensionFilter):
             return raw
         if not isinstance(raw, dict):

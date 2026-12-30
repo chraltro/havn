@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import FocusTrap from "./FocusTrap";

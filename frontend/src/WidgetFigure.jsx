@@ -1,5 +1,4 @@
 import { $locale } from "./words";
-import React from "react";
 import { changeText, timeBeside } from "./simple/parts/Tile";
 import { tr } from "./simple/strings";
 import { amountIn } from "./simple/format";

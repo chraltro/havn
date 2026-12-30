@@ -1,5 +1,5 @@
 import { $tag } from "./words";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 
 const day = (at) => new Date(at).toLocaleDateString($tag(), { day: "numeric", month: "short", year: "numeric" });

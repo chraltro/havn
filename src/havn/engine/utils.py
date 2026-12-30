@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Iterable
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -38,8 +38,23 @@ def validate_identifier(value: str, label: str = "identifier") -> str:
 
 
 def quote_identifier(name: str) -> str:
-    """Double-quote an identifier for SQL, escaping quotes inside it."""
-    return '"' + name.replace('"', '""') + '"'
+    """Double-quote an identifier for SQL, escaping quotes inside it. YAML may give a name that is a number."""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def quote_text(value: Any) -> str:
+    """``value`` as a text in SQL."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def quote_list(names: Iterable[str]) -> str:
+    """Column names for a ``SELECT`` or a key, with commas between."""
+    return ", ".join(map(quote_identifier, names))
+
+
+def quote_relation(name: str) -> str:
+    """``schema.table`` for SQL, each part quoted by itself."""
+    return ".".join(quote_identifier(part) for part in name.split("."))
 
 
 #: The largest whole number that JavaScript holds exactly.

@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import React from "react";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 
 const api = { relations: vi.fn(), saveRelations: vi.fn(), suggestRelations: vi.fn(), listTables: vi.fn(() => Promise.resolve([])), describeTable: vi.fn(() => Promise.resolve({ columns: [] })) };

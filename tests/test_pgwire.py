@@ -1457,10 +1457,10 @@ def test_a_query_stops_when_its_client_has_gone(backend):
     try:
         client = PgClient(server.port, *VIEWER)
         client.send(b"Q", (
-            "select count(*) from landing.tripletex_invoice a, landing.tripletex_invoice b, "
-            "landing.tripletex_invoice c, landing.tripletex_invoice d, landing.tripletex_invoice e, "
-            "landing.tripletex_invoice f where hash(a.id, b.id, c.id, d.id, e.id, f.id) % 1000003 = 5"
-        ).encode() + b"\x00")
+            b"select count(*) from landing.tripletex_invoice a, landing.tripletex_invoice b, "
+            b"landing.tripletex_invoice c, landing.tripletex_invoice d, landing.tripletex_invoice e, "
+            b"landing.tripletex_invoice f where hash(a.id, b.id, c.id, d.id, e.id, f.id) % 1000003 = 5"
+        ) + b"\x00")
         deadline = time.time() + 5
         while not server._registry._running and time.time() < deadline:
             time.sleep(0.02)

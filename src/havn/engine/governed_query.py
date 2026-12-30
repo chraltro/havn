@@ -74,10 +74,10 @@ class QueryIdentity:
     on_page: bool = False
     agent: bool = False
     #: The user it is read for, whose row policies hold as well: what a language model is given for somebody.
-    behalf: "QueryIdentity | None" = None
+    behalf: QueryIdentity | None = None
 
     @classmethod
-    def from_user(cls, user: dict, source: str = "query") -> "QueryIdentity":
+    def from_user(cls, user: dict, source: str = "query") -> QueryIdentity:
         attrs = user.get("attributes")
         return cls(
             username=str(user.get("username") or "anonymous"),

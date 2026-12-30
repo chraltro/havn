@@ -9,6 +9,7 @@ from typing import Any
 import duckdb
 
 from havn.engine.diff import _rows_to_dicts
+from havn.engine.utils import quote_list
 
 logger = logging.getLogger("havn.pr")
 
@@ -236,7 +237,7 @@ def _diff_across_attached(
             if c in pr_col_map and main_col_map[c] == pr_col_map[c]
         ]
         if common_cols:
-            col_list = ", ".join(f'"{c}"' for c in common_cols)
+            col_list = quote_list(common_cols)
             try:
                 added = main_conn.execute(
                     f"SELECT COUNT(*) FROM ("
@@ -282,7 +283,7 @@ def _rows_that_differ(
     """What changed in a table and the first of the rows, paired by the model's key when it has one."""
     from havn.engine.diff import diff_model, model_key
 
-    listed = ", ".join(f'"{c}"' for c in columns)
+    listed = quote_list(columns)
     try:
         found = diff_model(
             conn, f'SELECT {listed} FROM "{alias}"."{schema}"."{name}"', schema, name,

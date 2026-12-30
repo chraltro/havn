@@ -32,6 +32,7 @@ import duckdb
 
 from havn.engine.governance import catalog
 from havn.engine.governed_query import QueryIdentity
+from havn.engine.utils import quote_identifier
 
 #: A view over a file outside the warehouse can change without the warehouse doing so.
 MAX_AGE_S = 600.0
@@ -77,10 +78,6 @@ def _warehouse_state(conn: duckdb.DuckDBPyConnection) -> list | None:
     return [str(path), main, _file_state(path.with_name(path.name + ".wal"))]
 
 
-def _name(part: str) -> str:
-    return '"' + part.replace('"', '""') + '"'
-
-
 def _hashed(conn: duckdb.DuckDBPyConnection) -> str | None:
     """A hash of every row of every table, or None when that is too much to read or cannot be read."""
     try:
@@ -94,7 +91,7 @@ def _hashed(conn: duckdb.DuckDBPyConnection) -> str | None:
             return ""
         # A count and a sum beside the xor: two rows that are the same cancel out in an xor alone.
         rows = conn.execute(" UNION ALL ".join(
-            f"SELECT {i} AS i, count(*), bit_xor(hash(t)), sum(hash(t)::HUGEINT) FROM {_name(s)}.{_name(n)} AS t"
+            f"SELECT {i} AS i, count(*), bit_xor(hash(t)), sum(hash(t)::HUGEINT) FROM {quote_identifier(s)}.{quote_identifier(n)} AS t"
             for i, (s, n, _) in enumerate(tables)) + " ORDER BY i").fetchall()
     except duckdb.Error:
         return None

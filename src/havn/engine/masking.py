@@ -53,7 +53,7 @@ def mask_redact(value: Any, always: bool = False) -> str:
 
 def mask_null(value: Any) -> None:
     """Replace with None."""
-    return None
+    return
 
 
 def mask_partial(value: Any, show_first: int = 0, show_last: int = 0) -> str | None:

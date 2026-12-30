@@ -1,5 +1,4 @@
 import { expect, it } from "vitest";
-import React from "react";
 import { render } from "@testing-library/react";
 import { WithCode } from "./ChangeFiles";
 

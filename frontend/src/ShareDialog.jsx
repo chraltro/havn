@@ -1,5 +1,5 @@
 import { copyText } from "./clipboard";
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { useAuth } from "./AuthContext";

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { $t } from "./words";

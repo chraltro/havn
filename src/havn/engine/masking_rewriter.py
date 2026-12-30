@@ -17,6 +17,7 @@ import sqlglot
 from sqlglot import exp
 
 from havn.engine.masking import STAND_IN, is_exempt, load_policies
+from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -291,7 +292,7 @@ def _mask_sql(column: str, policy: dict, columns: dict[str, str]) -> str:
     A method that is not known, or whose settings make no sense, hides the
     value altogether. So does a condition on a column the table does not have.
     """
-    col = '"' + column.replace('"', '""') + '"'
+    col = quote_identifier(column)
     try:
         masked = _SQL_BUILDERS[policy["method"]](col, policy.get("method_config") or {}, columns[column])
     except Exception:
@@ -302,7 +303,7 @@ def _mask_sql(column: str, policy: dict, columns: dict[str, str]) -> str:
     given = next((c for c in columns if c.lower() == condition), None)
     if given is None:
         return masked
-    test = '"' + given.replace('"', '""') + '"'
+    test = quote_identifier(given)
     raw = col if policy["method"] in _KEEPS_TYPE else _text(col)
     return (
         f"CASE WHEN LOWER(CAST({test} AS VARCHAR)) = LOWER({_literal(policy.get('condition_value') or '')}) "
@@ -453,7 +454,7 @@ def _references_policied_table(
     return False
 
 
-def _check_whole_row_access(parsed: exp.Expression, scope: "_Scope") -> None:
+def _check_whole_row_access(parsed: exp.Expression, scope: _Scope) -> None:
     """Raise MaskedColumnAccessError for any whole-row or column-set read.
 
     Masking works per named column: the rewriter replaces a column reference
@@ -522,7 +523,7 @@ def _check_whole_row_access(parsed: exp.Expression, scope: "_Scope") -> None:
     _check_renamed_output(parsed, scope, _deny)
 
 
-def _check_renamed_output(parsed: exp.Expression, scope: "_Scope", deny) -> None:
+def _check_renamed_output(parsed: exp.Expression, scope: _Scope, deny) -> None:
     """Refuse shapes that move a masked column's value under another name.
 
     The value is masked where the table is read, so none of these would show

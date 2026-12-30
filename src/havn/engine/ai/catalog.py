@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from havn.engine.semantic import MetricDef
+from havn.engine.utils import quote_relation
 
 logger = logging.getLogger("havn.ai")
 
@@ -144,7 +145,7 @@ def fetch_dimension_values(
             dtype = types.get(d.lower(), "")
             if dtype and not any(k in dtype for k in _TEXTUAL):
                 continue
-            model_ref = ".".join(f'"{p}"' for p in m.model.split("."))
+            model_ref = quote_relation(m.model)
             sql = (
                 f'SELECT DISTINCT "{d}" FROM {model_ref} WHERE "{d}" IS NOT NULL '
                 f'ORDER BY 1 LIMIT {_MAX_DIM_VALUES + 1}'

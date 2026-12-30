@@ -1,7 +1,6 @@
 import { measureOf } from "../../charts/measure";
 import { memo, useEffect, useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { agreed, counted, drawsNames, heldText, movedAt, saidAlready } from "../summary";
-import { spanText } from "../../charts/format";
 import TimeChart from "../../charts/TimeChart";
 import { CountedIn } from "../../charts/Tooltip";
 import { PrintedSize } from "../../charts/useSize";

@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, _get_project_dir, _get_user, _require_permission, _serialize
+from havn.server.deps import DbConn, _get_project_dir, _get_user, _require_permission, _serialize, audit
 from havn.server.routes.masking import MANAGE_MASKING_PERMISSION
 
 router = APIRouter()
@@ -49,16 +49,6 @@ class PreviewRequest(BaseModel):
     limit: int = Field(default=200, gt=0, le=5000)
 
 
-def _audit(conn, request: Request, user: dict, action: str, resource: str, detail: str) -> None:
-    try:
-        from havn.engine.audit import log_audit
-
-        log_audit(conn, user=user["username"], action=action, resource=resource,
-                  detail=detail, ip_address=request.client.host if request.client else None)
-    except Exception:
-        pass
-
-
 @router.get("/api/governance/row-policies")
 def list_row_policies(request: Request, conn: DbConn) -> list[dict]:
     """Explicit row policies (admin only)."""
@@ -79,7 +69,7 @@ def create_row_policy_endpoint(request: Request, req: RowPolicyCreate, conn: DbC
         policy = create_row_policy(conn, created_by=user["username"], **req.model_dump())
     except ValueError as e:
         raise HTTPException(400, str(e))
-    _audit(conn, request, user, "row_policy_create", f"{req.schema_name}.{req.table_name}",
+    audit(conn, request, user, "row_policy_create", f"{req.schema_name}.{req.table_name}",
            f"filter={req.filter_sql[:200]}")
     return {**policy, "warning": missing_target(conn, req.schema_name, req.table_name)}
 
@@ -98,7 +88,7 @@ def update_row_policy_endpoint(request: Request, policy_id: str, req: RowPolicyU
         raise HTTPException(400, str(e))
     if policy is None:
         raise HTTPException(404, "Row policy not found")
-    _audit(conn, request, user, "row_policy_update", f"{policy['schema_name']}.{policy['table_name']}",
+    audit(conn, request, user, "row_policy_update", f"{policy['schema_name']}.{policy['table_name']}",
            f"filter={policy['filter_sql'][:200]}, updated fields: {', '.join(sorted(updates))}")
     return policy
 
@@ -111,7 +101,7 @@ def delete_row_policy_endpoint(request: Request, policy_id: str, conn: DbConn) -
     before = get_row_policy(conn, policy_id)
     if not delete_row_policy(conn, policy_id):
         raise HTTPException(404, "Row policy not found")
-    _audit(conn, request, user, "row_policy_delete",
+    audit(conn, request, user, "row_policy_delete",
            f"{before['schema_name']}.{before['table_name']}" if before else f"policy_id={policy_id}",
            "row policy deleted" + (f", was filter={before['filter_sql'][:200]}" if before else ""))
     return {"status": "deleted", "id": policy_id}
@@ -131,7 +121,7 @@ def set_user_attributes_endpoint(request: Request, username: str, req: Attribute
     if stored is None:
         raise HTTPException(404, f"User '{username}' not found")
     invalidate_token_cache()
-    _audit(conn, request, user, "user_update", username, f"attributes: {', '.join(sorted(stored)) or 'none'}")
+    audit(conn, request, user, "user_update", username, f"attributes: {', '.join(sorted(stored)) or 'none'}")
     return {"username": username, "attributes": stored}
 
 
@@ -170,7 +160,7 @@ def preview_as_user(request: Request, req: PreviewRequest, conn: DbConn) -> dict
     target = next((u for u in list_users(conn) if u["username"] == req.username), None)
     if target is None:
         raise HTTPException(404, f"User '{req.username}' not found")
-    _audit(conn, request, admin, "query", query_text(req.sql), f"preview as {req.username}")
+    audit(conn, request, admin, "query", query_text(req.sql), f"preview as {req.username}")
     try:
         data = run_governed(conn, req.sql, target, project_dir=_get_project_dir(),
                             limit=req.limit, serialize=_serialize)

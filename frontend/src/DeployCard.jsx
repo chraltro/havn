@@ -1,5 +1,5 @@
 import { many } from "./plural";
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "./api";
 import { timeAgo } from "./timeAgo";
 

@@ -30,6 +30,7 @@ All notable changes to havn are documented in this file.
 - "How did October go?" is answered with the result first, and income and costs after it.
 - A figure put together by hand can be made from the tables of every source, also when the source was connected outside the simple view.
 - Text somebody has written under an answer stays when the numbers change, with a note about it.
+- `DELETE /api/dashboards/{id}/cache` empties the kept numbers of the dashboard. It removed only those that had run out.
 
 ## [0.8.13] - 2026-12-30
 

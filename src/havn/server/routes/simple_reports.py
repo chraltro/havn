@@ -15,9 +15,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir
+from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir, audit
 from havn.server.deps import _require_simple_permission as _require_permission
-from havn.server.routes.simple import _has, _locale, _metrics, _require_enabled
+from havn.server.routes.simple import _company, _has, _locale, _metrics, _require_enabled
 
 logger = logging.getLogger("havn.server.simple")
 router = APIRouter()
@@ -129,12 +129,6 @@ class NewSchedule(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _company() -> str:
-    from havn.engine.wizard.flows.new_report import report_company
-
-    return report_company(_get_project_dir(), getattr(_get_config(), "name", None) or _get_project_dir().name)
-
-
 def _report_or_404(conn, report_id: str) -> dict:
     from havn.engine import meeting_store as store
 
@@ -150,9 +144,7 @@ def _editor(request: Request) -> dict:
 
 
 def _audit(conn, request: Request, user: dict, action: str, report_id: str, detail: str = "") -> None:
-    from havn.server.routes.sharing import _audit as write
-
-    write(conn, request, user, action, f"meeting_report={report_id}", detail)
+    audit(conn, request, user, action, f"meeting_report={report_id}", detail)
 
 
 def _known(slugs: list[str], conn, user: dict) -> list[str]:

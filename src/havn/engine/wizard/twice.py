@@ -18,6 +18,7 @@ from typing import Iterable
 import duckdb
 
 from havn.engine.sql_analysis import parse_assertions, parse_grain
+from havn.engine.utils import quote_identifier
 from havn.engine.wizard import plan as plans
 from havn.engine.wizard import warehouse
 
@@ -43,12 +44,8 @@ def _kind(type_name: str) -> str | None:
     return "text" if name in ("VARCHAR", "UUID") else None
 
 
-def _q(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _key(alias: str, column: str, kind: str) -> str:
-    c = f"{alias}.{_q(column)}"
+    c = f"{alias}.{quote_identifier(column)}"
     return f"CAST({c} AS DATE)" if kind == "date" else f"lower(trim(CAST({c} AS VARCHAR)))"
 
 
@@ -88,7 +85,7 @@ def find(conn: duckdb.DuckDBPyConnection, plan: dict, others: Iterable[str]) -> 
     if not FEWEST_ROWS <= size <= MOST_ROWS:
         return None
     ways = [w for w in ways if all(columns.get(c) for c in w) and _tells_apart(conn, new, w, columns, size)]
-    first = _q(values[0])
+    first = quote_identifier(values[0])
     if not ways or warehouse.distinct_count(conn, _table(new), [first], f"{first} <> 0") < FEWEST_ROWS:
         return None
     found: list[dict] = []
@@ -146,12 +143,12 @@ def another_number(conn: duckdb.DuckDBPyConnection, plan: dict, others: Iterable
 
 def newest_rows(found: dict) -> str:
     """The SELECT of the newest numbers in what :func:`another_number` found. Whoever reads it may see the column masked, so nothing is asked of it."""
-    key, column = _q(found["key"]), _q(found["column"])
+    key, column = quote_identifier(found["key"]), quote_identifier(found["column"])
     return f"SELECT {key}, {column} FROM {_table(found['table'])} WHERE {key} IS NOT NULL ORDER BY 1 DESC LIMIT 2"
 
 
 def _table(name: str) -> str:
-    return ".".join(_q(part) for part in name.split(".", 1))
+    return ".".join(quote_identifier(part) for part in name.split(".", 1))
 
 
 def _columns(conn, name: str) -> dict[str, str]:
@@ -178,8 +175,8 @@ def _alike(conn, new: str, other: str, ways: list[list[str]], values: list[str],
         on = " AND ".join(f"{_key('a', a, columns[a])} = {_key('b', b, theirs[b])}" for a, b in zip(way, key))
         alike: list[str] = []
         for v, c in pairs:
-            gap = f"abs(coalesce(CAST(a.{_q(v)} AS DOUBLE), 0) - coalesce(CAST(b.{_q(c)} AS DOUBLE), 0))"
-            size_of = f"greatest(abs(coalesce(CAST(a.{_q(v)} AS DOUBLE), 0)), 1e-9)"
+            gap = f"abs(coalesce(CAST(a.{quote_identifier(v)} AS DOUBLE), 0) - coalesce(CAST(b.{quote_identifier(c)} AS DOUBLE), 0))"
+            size_of = f"greatest(abs(coalesce(CAST(a.{quote_identifier(v)} AS DOUBLE), 0)), 1e-9)"
             alike += [f"{gap} <= {ROUNDED} * {size_of}", f"{gap} <= 1e-9 * greatest({size_of}, 1)"]
         common, *got = warehouse.paired_counts(conn, _table(new), _table(other), on, alike)
         if common < size * ROWS_FOUND or common < rows * ROWS_COVERED:

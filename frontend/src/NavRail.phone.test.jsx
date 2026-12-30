@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { SECTIONS } from "./navigation";
 import { stubPhone } from "./testPhone";

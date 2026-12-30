@@ -491,7 +491,7 @@ def _build_table_macro_sql_versioned(
     different internal UDF (hot-reload) never conflicts. ``temp=True`` emits
     a TEMP MACRO (session-scoped, not catalog-stored).
     """
-    quoted_params = [f'"{p["name"]}"' for p in params]
+    quoted_params = [quote_identifier(p["name"]) for p in params]
     param_list = ", ".join(quoted_params)
 
     cast_exprs = ", ".join(
@@ -558,7 +558,7 @@ def _force_reload_macro_modules(macros_dir: Path) -> None:
 # resurrect the dead connection's counter for the new one, poisoning the
 # versioned internal UDF names. WeakKeyDictionary drops the entry automatically
 # when the connection dies, so id reuse can never leak state across connections.
-_conn_reload_counters: "WeakKeyDictionary[duckdb.DuckDBPyConnection, int]" = (
+_conn_reload_counters: WeakKeyDictionary[duckdb.DuckDBPyConnection, int] = (
     WeakKeyDictionary()
 )
 
@@ -578,7 +578,7 @@ def _next_reload_id(conn: duckdb.DuckDBPyConnection) -> int:
 # without it, a fresh connection that reuses a dead one's address would be
 # treated as "already registered" and skip registration entirely, so its
 # macros would never exist (see the get_rows nightly flake).
-_conn_macros_registered: "WeakSet[duckdb.DuckDBPyConnection]" = WeakSet()
+_conn_macros_registered: WeakSet[duckdb.DuckDBPyConnection] = WeakSet()
 
 # The workers of a parallel build each register the macros of the same files on
 # their own connection, and two CREATE OR REPLACEs of one name at once conflict.
@@ -597,6 +597,8 @@ _sql_macro_lock = threading.Lock()
 # does not accumulate dead closures indefinitely; 10k entries is enough
 # for thousands of reloads across all stdlib + user macros.
 from collections import deque
+
+from havn.engine.utils import quote_identifier
 _pinned_udfs: deque[Callable[..., Any]] = deque(maxlen=10_000)
 
 
@@ -656,9 +658,9 @@ def _build_scalar_macro_sql(
     CREATE MACRO in its catalog. TEMP macros resolve via the standard
     DuckDB search path so callers do not need to qualify the name.
     """
-    quoted_params = [f'"{p["name"]}"' for p in params]
+    quoted_params = [quote_identifier(p["name"]) for p in params]
     param_list = ", ".join(quoted_params)
-    call_args = ", ".join(f'"{p["name"]}"' for p in params)
+    call_args = ", ".join(quote_identifier(p["name"]) for p in params)
     kind = "TEMP MACRO" if temp else "MACRO"
     return (
         f"CREATE OR REPLACE {kind} {public_name}({param_list}) AS "

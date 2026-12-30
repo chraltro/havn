@@ -36,6 +36,7 @@ import sqlglot
 from sqlglot import exp
 
 from havn.clock import stamp
+from havn.engine.utils import quote_identifier
 
 if TYPE_CHECKING:
     from havn.engine.governance.viewer import Viewer
@@ -326,7 +327,7 @@ def validate_filter_sql(
 
         probe = Viewer(username="__probe__", role="viewer", attributes={})
         rendered = render_filter(text, probe).sql(dialect="duckdb")
-        qualified = f'"{schema_name}"."{table_name}"'
+        qualified = f"{quote_identifier(schema_name)}.{quote_identifier(table_name)}"
         try:
             exists = conn.execute(
                 "SELECT 1 FROM information_schema.tables WHERE table_catalog = current_database() "
@@ -366,7 +367,7 @@ def _attr_key(func: exp.Expression) -> str | None:
     return args[0].this.lower()
 
 
-def render_filter(filter_sql: str, viewer: "Viewer") -> exp.Expression:
+def render_filter(filter_sql: str, viewer: Viewer) -> exp.Expression:
     """The filter as an expression with the viewer functions replaced by literals.
 
     A malformed ``havn_attr(...)`` call renders as FALSE: a policy that cannot
@@ -399,7 +400,7 @@ def render_filter(filter_sql: str, viewer: "Viewer") -> exp.Expression:
     return node.transform(transform)
 
 
-def policy_applies(policy: dict, viewer: "Viewer") -> bool:
+def policy_applies(policy: dict, viewer: Viewer) -> bool:
     """Whether ``policy`` restricts ``viewer``."""
     if not policy.get("enabled", True):
         return False

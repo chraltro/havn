@@ -252,7 +252,7 @@ def _classify_type_change(old_type: str, new_type: str) -> str:
         if _type_compatible(old_type, new_type):
             if new_w > old_w:
                 return "type_widened"
-            elif new_w < old_w:
+            if new_w < old_w:
                 return "type_narrowed"
     return "type_changed"
 
@@ -615,7 +615,7 @@ def _generate_fix(
         if col_lower not in affected_cols and not uses_star:
             continue
 
-        line_ref = f" (lines {', '.join(str(l) for l in lines)})" if lines else ""
+        line_ref = f" (lines {', '.join(str(line) for line in lines)})" if lines else ""
 
         if ch.change_type == "column_removed":
             if ch.rename_candidate:

@@ -25,6 +25,7 @@ import duckdb
 from havn.clock import stamp
 from havn.engine.dashboards import placed, totals
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
+from havn.engine.utils import quote_relation
 
 logger = logging.getLogger("havn.engine.dashboards.queries")
 
@@ -247,7 +248,7 @@ def _infer_type(value: Any) -> str:
 
 def _quote_column(col: str) -> str:
     # Callers have already checked _IDENT_RE, so no quote can appear inside.
-    return ".".join(f'"{part}"' for part in col.split("."))
+    return quote_relation(col)
 
 
 def _filter_condition(col: str, ftype: str, value: Any, idx: int, params: dict) -> str | None:

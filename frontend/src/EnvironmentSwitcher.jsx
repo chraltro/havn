@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { api } from "./api";
 import { noteBranch } from "./sharedBuild";
 import { useDismiss, inWindow } from "./a11y";

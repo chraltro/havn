@@ -10,6 +10,7 @@ from typing import Any
 import duckdb
 
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
+from havn.engine.utils import quote_relation
 
 logger = logging.getLogger("havn.dashboards")
 
@@ -42,7 +43,7 @@ def extent(conn: duckdb.DuckDBPyConnection, chosen: dict, identity: QueryIdentit
     if chosen.get("type") not in ("date_range", "number_range") or not column or not _TABLE.fullmatch(table):
         return {}
     kind = "DATE" if chosen["type"] == "date_range" else "DOUBLE"
-    of, where = quote_identifier(column), ".".join(quote_identifier(p) for p in table.split("."))
+    of, where = quote_identifier(column), quote_relation(table)
     try:
         got = run_governed_query(conn, f"SELECT TRY_CAST(min({of}) AS {kind}), TRY_CAST(max({of}) AS {kind}) FROM {where}", identity,
                                  row_cap=1, timeout_s=30, task_label="dashboard:filter-options")

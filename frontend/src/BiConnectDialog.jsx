@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
 import { copyText } from "./clipboard";
 import { biConnection, biState, downloadBiFile, openable, powerBiPath, tableauPath } from "./bi";

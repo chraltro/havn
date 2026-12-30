@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from havn.engine.utils import quote_identifier
+
 
 class Unknown(Exception):
     """It cannot be told who is behind a number."""
@@ -80,7 +82,7 @@ def count(known: Behind, table: str, *, over: bool = False) -> str:
     A share of a total has everybody behind the total too, so the fewest is the number to go by. With ``over`` it is of
     all the rows together. Rows that do not say who they are about are of one person at most.
     """
-    each = [f'"{table}"."{c}"' for c in known.names]
+    each = [f"{quote_identifier(table)}.{quote_identifier(c)}" for c in known.names]
     each = [f"list_distinct({f'flatten(list(coalesce({c}, [])))' if over else f'coalesce({c}, [])'})" for c in each]
     many = [f"nullif(greatest(len({c}) - CAST(list_contains({c}, '') AS INTEGER), least(len({c}), 1)), 0)" for c in each]
     return f"coalesce(least({', '.join([*many, 'NULL'])}), 0)" if many else "0"

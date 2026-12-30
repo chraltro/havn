@@ -1,4 +1,3 @@
-import React from "react";
 import { styles } from "./styles";
 
 export function ZoomControls({ canvasRef, scale, setScale, offsetX, setOffsetX, offsetY, setOffsetY, fitToView }) {

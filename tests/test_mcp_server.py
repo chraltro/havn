@@ -139,7 +139,7 @@ def test_serve_loop_over_streams(project):
     )
     stdout = io.StringIO()
     MCPServer(project).serve(stdin=stdin, stdout=stdout)
-    lines = [json.loads(l) for l in stdout.getvalue().strip().splitlines()]
+    lines = [json.loads(line) for line in stdout.getvalue().strip().splitlines()]
     # initialize response, parse error, tools/list response — no reply to the notification
     assert len(lines) == 3
     assert lines[0]["id"] == 1

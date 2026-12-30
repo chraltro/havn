@@ -78,7 +78,7 @@ def access_apply(
             if missing:
                 console.print(f"        [yellow]{escape(missing)}[/yellow]")
         for kind, now, _want in found["extra"]:
-            console.print((f"[red]remove[/red]  " if remove else "[dim]not in the file, left as it is:[/dim] ") + escape(access_file.said(kind, now)))
+            console.print(("[red]remove[/red]  " if remove else "[dim]not in the file, left as it is:[/dim] ") + escape(access_file.said(kind, now)))
         if not (found["new"] or found["changed"] or (remove and found["extra"])):
             console.print("Nothing to change: the warehouse says what the file says.")
             return

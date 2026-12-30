@@ -417,7 +417,7 @@ def _restore_objects(conn, project_dir: Path, snap: dict) -> list[str]:
     restored = []
     for full, before in snap["objects"].items():
         schema, name = full.split(".", 1)
-        q = f'"{schema}"."{name}"'
+        q = f"{quote_identifier(schema)}.{quote_identifier(name)}"
         now = _object_kind(conn, schema, name)
         if now == "VIEW":
             conn.execute(f"DROP VIEW IF EXISTS {q}")

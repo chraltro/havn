@@ -11,7 +11,7 @@ import duckdb
 
 from havn.engine.csv_reader import load_csv
 from havn.engine.secrets import redact
-from havn.engine.utils import serialize_value, validate_identifier as _validate_identifier
+from havn.engine.utils import quote_identifier, serialize_value, validate_identifier as _validate_identifier
 
 
 logger = logging.getLogger("havn.notebook")
@@ -67,7 +67,7 @@ def execute_ingest_cell(
 
     try:
         conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
-        full_table = f'"{target_schema}"."{target_table}"'
+        full_table = f"{quote_identifier(target_schema)}.{quote_identifier(target_table)}"
 
         def _esc(v: str) -> str:
             return v.replace("'", "''")

@@ -1,5 +1,5 @@
 import { $locale } from "./words";
-import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useDismiss, inWindow } from "./a11y";
 import { flushSync } from "react-dom";
 import { byTable } from "./columnChoices";
@@ -30,7 +30,7 @@ import { BrandContext } from "./charts/brand";
 import { LocaleContext } from "./simple/context";
 import ThemePanel from "./simple/parts/ThemePanel";
 import "./looks/looks.css";
-import { THEMES, themed } from "./simple/themes";
+import { themed } from "./simple/themes";
 import { isLinked, widgetName } from "./widgetSource";
 import { clockText } from "./timeAgo";
 
@@ -173,7 +173,6 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     }
   }, [dashboard?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pageColour = dashboard?.theme?.background ?? THEMES[dashboard?.theme?.name]?.background ?? dashboard?.theme?.base?.background;
   const flowing = dashboard?.arranged === false;
   const allWidgets = useStanding(dashboard, pages);
   const [paper, print] = usePaper($locale(), () => dashboard && allWidgets.length > 0 && engineerBoard({ dashboard, standing: allWidgets, pages, open: currentPageId, widgetData, filters: globalFilters, parameters, clicks: crossFilters }));

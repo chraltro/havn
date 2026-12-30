@@ -10,7 +10,6 @@ from rich.table import Table
 
 from havn.cli import _resolve_project, app, console
 
-
 _MIGRATE_SCHEMAS = ["landing", "bronze", "silver", "gold", "seeds", "_havn"]
 
 
@@ -90,6 +89,7 @@ def migrate(
     console.print(f"[bold]Migrating:[/bold] {src_config.backend} -> {to}")
 
     from havn.engine.migrations import MigrationError, migration_status
+    from havn.engine.utils import quote_identifier
 
     # Bring the source's metadata schema up to date before copying it. The
     # destination is created at the current version and records every
@@ -127,6 +127,7 @@ def migrate(
 
     # Stage via Parquet to avoid materializing whole tables into Python memory.
     import tempfile
+
     stage_dir = Path(tempfile.mkdtemp(prefix="havn-migrate-"))
 
     report: list[tuple[str, str, int, int, str]] = []  # schema, table, src_rows, dest_rows, status
@@ -153,7 +154,7 @@ def migrate(
                     # The destination records its own migrations; copying
                     # the source's rows would only ever make it lie.
                     continue
-                fq = f'"{schema}"."{table_name}"'
+                fq = f"{quote_identifier(schema)}.{quote_identifier(table_name)}"
                 pq_path = stage_dir / f"{schema}__{table_name}.parquet"
                 try:
                     src_count = src_conn.execute(f"SELECT count(*) FROM {fq}").fetchone()[0]

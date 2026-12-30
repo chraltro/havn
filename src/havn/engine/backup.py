@@ -25,6 +25,7 @@ from typing import Any
 import duckdb
 
 from havn.engine.database import connect
+from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger("havn.engine.backup")
 
@@ -208,7 +209,7 @@ def table_row_counts(conn: duckdb.DuckDBPyConnection) -> dict[str, int]:
     ).fetchall()
     counts: dict[str, int] = {}
     for schema, name in tables:
-        quoted = ".".join('"' + part.replace('"', '""') + '"' for part in (schema, name))
+        quoted = ".".join(map(quote_identifier, (schema, name)))
         key = f"{schema}.{name}"
         counts[key] = conn.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
     return counts

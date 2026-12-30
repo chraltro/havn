@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
+from havn.engine.utils import quote_relation
 from havn.engine.wizard import warehouse
 
 logger = logging.getLogger("havn.wizard.repeated")
@@ -87,13 +88,10 @@ def said(conn, project_dir: Path | None, answer: dict, user: dict, locale: str, 
         lines, orders, shared, number, day, told = found
         worth = next((c for c in told if re.search(r"amount|belop|beløp|sales", c, re.IGNORECASE)), None)
 
-        def q(name: str) -> str:
-            return ".".join('"' + part.replace('"', '""') + '"' for part in name.split("."))
-
-        same = ", ".join(f"l.{q(c)}" for c in told)
-        sql = (f"SELECT o.{q(number)} AS {q(number)}, MAX(twice.times) AS times FROM (SELECT {same}, COUNT(*) AS times, "
-               f"{f'SUM(l.{q(worth)})' if worth else '0'} AS worth FROM {q(lines)} AS l GROUP BY ALL HAVING COUNT(*) > 1) AS twice "
-               f"JOIN {q(orders)} AS o ON o.{q(shared)} = twice.{q(shared)} WHERE o.{q(day)} >= DATE '{start}' AND o.{q(day)} < DATE '{end}' "
+        same = ", ".join(f"l.{quote_relation(c)}" for c in told)
+        sql = (f"SELECT o.{quote_relation(number)} AS {quote_relation(number)}, MAX(twice.times) AS times FROM (SELECT {same}, COUNT(*) AS times, "
+               f"{f'SUM(l.{quote_relation(worth)})' if worth else '0'} AS worth FROM {quote_relation(lines)} AS l GROUP BY ALL HAVING COUNT(*) > 1) AS twice "
+               f"JOIN {quote_relation(orders)} AS o ON o.{quote_relation(shared)} = twice.{quote_relation(shared)} WHERE o.{quote_relation(day)} >= DATE '{start}' AND o.{quote_relation(day)} < DATE '{end}' "
                f"GROUP BY 1 ORDER BY SUM(twice.worth) DESC, 1")
         got = answers.read_rows(conn, sql, user)
         if answers.masked_columns(conn, project_dir, sql, got["columns"], user):

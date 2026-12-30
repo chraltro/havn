@@ -70,8 +70,8 @@ def shell(
     _setup_readline(no_history=no_history)
 
     console.print(
-        f"[bold]havn shell[/bold] — interactive SQL.  "
-        f"Type [bold]\\?[/bold] for help, [bold]\\q[/bold] or Ctrl-D to exit."
+        "[bold]havn shell[/bold] — interactive SQL.  "
+        "Type [bold]\\?[/bold] for help, [bold]\\q[/bold] or Ctrl-D to exit."
     )
 
     state = _ShellState()
@@ -299,7 +299,7 @@ def _run_and_render(runner, sql: str, state: _ShellState) -> None:
     elapsed = time.perf_counter() - start
 
     if not cols:
-        console.print(f"[green]OK[/green]" + (f"  ({elapsed*1000:.1f} ms)" if state.timing else ""))
+        console.print("[green]OK[/green]" + (f"  ({elapsed*1000:.1f} ms)" if state.timing else ""))
         return
 
     table = Table(show_lines=False)

@@ -1,4 +1,3 @@
-import React from "react";
 import FocusTrap from "../FocusTrap";
 import { FileConflictDialog } from "./FileConflictDialog";
 import { dcStyles } from "./styles";

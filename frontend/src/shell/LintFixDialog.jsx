@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import FocusTrap from "../FocusTrap";
 import Waiting from "../Waiting";
 import { api } from "../api";

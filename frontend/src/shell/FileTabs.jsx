@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { styles } from "./styles";
 
 /** The file's name, with its folder when another open file has the same name. */

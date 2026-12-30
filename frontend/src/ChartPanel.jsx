@@ -1,5 +1,5 @@
 import { $locale } from "./words";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDismiss, inWindow } from "./a11y";
 import Chart from "./charts/Chart";
 import { analyzeColumns, detectBestChart, pivotByColor, splitBy } from "./charts/columns";

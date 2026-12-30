@@ -51,6 +51,7 @@ from typing import Any, Iterable
 import duckdb
 
 from havn.engine.governed_query import QueryIdentity
+from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger("havn.ai.gate")
 
@@ -87,12 +88,8 @@ def ensure_ai_tables(conn: duckdb.DuckDBPyConnection) -> None:
     ensure_meta_table(conn)
 
 
-def _q(name: str) -> str:
-    return '"' + str(name).replace('"', '""') + '"'
-
-
 def _relation(schema: str, table: str) -> str:
-    return f"{_q(schema)}.{_q(table)}"
+    return f"{quote_identifier(schema)}.{quote_identifier(table)}"
 
 
 # ---------------------------------------------------------------------------
@@ -616,10 +613,10 @@ def _gives_pay_away(conn: duckdb.DuckDBPyConnection, rel: str, out: list[dict]) 
 
 
 def _same_share(conn: duckdb.DuckDBPyConnection, rel: str, column: str, pay: str) -> bool:
-    a, p = (f"TRY_CAST({_q(name)} AS DOUBLE)" for name in (column, pay))
+    a, p = (f"TRY_CAST({quote_identifier(name)} AS DOUBLE)" for name in (column, pay))
     kinds, low, high = conn.execute(
         f"SELECT count(DISTINCT p), min(a / p), max(a / p) FROM (SELECT {a} AS a, {p} AS p FROM {rel} "
-        f"WHERE {_q(column)} IS NOT NULL AND {_q(pay)} IS NOT NULL LIMIT {DETECT_VALUES}) WHERE p <> 0").fetchone()
+        f"WHERE {quote_identifier(column)} IS NOT NULL AND {quote_identifier(pay)} IS NOT NULL LIMIT {DETECT_VALUES}) WHERE p <> 0").fetchone()
     return kinds >= 3 and low != 0 and abs(high - low) <= 0.005 * abs(low)
 
 
@@ -849,10 +846,10 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
 
         def values_of(column=column, col_type=col_type) -> list[str]:
             # A MAP prints as {k=v}; as JSON its keys can be told from its values.
-            text = f"CAST(to_json({_q(column)}) AS VARCHAR)" if _is_nested(col_type) else f"CAST({_q(column)} AS VARCHAR)"
+            text = f"CAST(to_json({quote_identifier(column)}) AS VARCHAR)" if _is_nested(col_type) else f"CAST({quote_identifier(column)} AS VARCHAR)"
             return [
                 str(r[0]) for r in conn.execute(
-                    f"SELECT {text} FROM {rel} WHERE {_q(column)} IS NOT NULL LIMIT {DETECT_VALUES}"
+                    f"SELECT {text} FROM {rel} WHERE {quote_identifier(column)} IS NOT NULL LIMIT {DETECT_VALUES}"
                 ).fetchall()
             ]
 
@@ -958,8 +955,8 @@ def _statistics(conn, rel: str, cols: list[tuple[str, str]], visible: set[str], 
         parts, take = ["count(*)"], []
         for name, col_type in batch:
             ranged = name in visible and (_is_numeric(col_type) or _is_date(col_type))
-            parts += [f"count({_q(name)})", f"count(DISTINCT {_q(name)})"]
-            parts += [f"min({_q(name)})", f"max({_q(name)})"] if ranged else ["NULL", "NULL"]
+            parts += [f"count({quote_identifier(name)})", f"count(DISTINCT {quote_identifier(name)})"]
+            parts += [f"min({quote_identifier(name)})", f"max({quote_identifier(name)})"] if ranged else ["NULL", "NULL"]
             take.append(name)
         select = ", ".join(f"{p} AS s{i}" for i, p in enumerate(parts))
         try:
@@ -999,7 +996,7 @@ def _list_values(conn, rel: str, columns: list[dict], filled: dict[str, int], pr
         count = min(count, room)
         if not count:
             continue
-        col = _q(entry["name"])
+        col = quote_identifier(entry["name"])
         try:
             found = run_governed_query(
                 conn, f"SELECT {col} AS v, count(*) AS n FROM {rel} WHERE {col} IS NOT NULL GROUP BY {col} ORDER BY n DESC, v LIMIT {count}",
@@ -1088,7 +1085,7 @@ def table_context(
         _list_values(conn, rel, columns, filled_in, project_dir, identity)
     samples: list[dict] = []
     if visible_cols and sample_rows > 0:
-        sql = f"SELECT {', '.join(_q(c) for c in visible_cols)} FROM {rel} LIMIT {int(sample_rows)}"
+        sql = f"SELECT {', '.join(quote_identifier(c) for c in visible_cols)} FROM {rel} LIMIT {int(sample_rows)}"
         try:
             result = run_governed_query(
                 conn, sql, identity, row_cap=int(sample_rows), project_dir=project_dir,

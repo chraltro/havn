@@ -181,7 +181,7 @@ def _default_catalog_for(backend: WarehouseBackend) -> str | None:
     return "warehouse" if backend.name == "ducklake" else None
 
 
-_conn_default_catalog: "weakref.WeakKeyDictionary[duckdb.DuckDBPyConnection, str]" = (
+_conn_default_catalog: weakref.WeakKeyDictionary[duckdb.DuckDBPyConnection, str] = (
     weakref.WeakKeyDictionary()
 )
 

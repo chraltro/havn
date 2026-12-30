@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from havn.engine.csv_reader import csv_problem, csv_rows, engine_errors
 from havn.engine.secrets import redact
+from havn.engine.utils import quote_text
 
 _NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
             "UHUGEINT", "DECIMAL", "FLOAT", "DOUBLE")
@@ -29,10 +30,6 @@ DATA_ENDINGS = {"csv": (".csv", ".tsv", ".txt"), "parquet": (".parquet", ".pq"),
 def quoted(name: str, quote: str = '"') -> str:
     """``name`` as an SQL name, whatever is in it."""
     return quote + name.replace(quote, quote * 2) + quote
-
-
-def _text(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
 
 
 class _LeavingOut:
@@ -104,7 +101,7 @@ def attached(db: Any, kind: str, address: str) -> Iterator[str]:
     """
     alias = f"src_{uuid4().hex[:12]}"
     db.execute(f"INSTALL {kind}; LOAD {kind};")
-    with_retries(lambda: db.execute(f"ATTACH {_text(address)} AS {alias} (TYPE {kind.upper()}, READ_ONLY)"))
+    with_retries(lambda: db.execute(f"ATTACH {quote_text(address)} AS {alias} (TYPE {kind.upper()}, READ_ONLY)"))
     try:
         yield alias
     finally:
@@ -115,7 +112,7 @@ def columns_of(db: Any, schema: str, table: str) -> dict[str, str]:
     """``{column: type}`` of a table in the warehouse, empty when there is no such table."""
     rows = db.execute(
         "SELECT column_name, data_type FROM information_schema.columns WHERE table_catalog = current_database() "
-        f"AND lower(table_schema) = lower({_text(schema)}) AND lower(table_name) = lower({_text(table)}) "
+        f"AND lower(table_schema) = lower({quote_text(schema)}) AND lower(table_name) = lower({quote_text(table)}) "
         "ORDER BY ordinal_position"
     ).fetchall()
     return {name: kind for name, kind in rows}
@@ -209,7 +206,7 @@ def file_rows(db: Any, path: str, kind: str = "csv", *, text: tuple[str, ...] = 
         query = csv_rows(db, path, text=text, as_text=tuple(n for n, wanted in types.items() if wanted.upper() == "VARCHAR"))
     else:
         reader = {"parquet": "read_parquet({}, union_by_name=true)", "json": "read_json({}, auto_detect=true, union_by_name=true)"}[kind]
-        query = f"SELECT * FROM {reader.format(_text(path))}"
+        query = f"SELECT * FROM {reader.format(quote_text(path))}"
     if not types:
         return query
     have = {name.lower(): name for name, *_ in db.execute(f"SELECT * FROM ({query}) LIMIT 0").description}
@@ -260,13 +257,13 @@ def json_rows(records: list) -> Iterator[str]:
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as f:
             json.dump(records, f)
-        yield f"SELECT * FROM read_json({_text(path)}, format='array', sample_size=-1, maximum_object_size=268435456)"
+        yield f"SELECT * FROM read_json({quote_text(path)}, format='array', sample_size=-1, maximum_object_size=268435456)"
     finally:
         os.unlink(path)
 
 
 def _newer_than(name: str, kind: str, mark: str, quote: str) -> str:
-    return f" WHERE {quoted(name, quote)} > {mark if kind.startswith(_NUMBERS) else _text(mark)}"
+    return f" WHERE {quoted(name, quote)} > {mark if kind.startswith(_NUMBERS) else quote_text(mark)}"
 
 
 def _sync_table(

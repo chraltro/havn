@@ -10,6 +10,7 @@ from pathlib import Path
 import duckdb
 
 from havn.clock import stamp
+from havn.engine.utils import quote_identifier, quote_list
 
 from .models import AssertionResult, ProfileResult, SQLModel
 
@@ -83,7 +84,7 @@ def _evaluate_grain(
 ) -> AssertionResult:
     """Synthesize and evaluate a uniqueness assertion for ``model.grain``."""
     table = model.full_name
-    cols = ", ".join(f'"{c}"' for c in model.grain)
+    cols = quote_list(model.grain)
     expr_label = f"grain({', '.join(model.grain)})"
     row = conn.execute(
         f"SELECT COUNT(*), COUNT(DISTINCT ({cols})) FROM {table}"
@@ -598,7 +599,7 @@ def profile_model(
 
     if row_count > 0:
         for col_name in column_names:
-            qcol = f'"{col_name}"'
+            qcol = quote_identifier(col_name)
             stats = conn.execute(
                 f"SELECT COUNT(*) - COUNT({qcol}), COUNT(DISTINCT {qcol}) FROM {table}"
             ).fetchone()

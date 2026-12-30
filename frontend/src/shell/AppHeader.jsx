@@ -1,4 +1,3 @@
-import React from "react";
 import EnvironmentSwitcher from "../EnvironmentSwitcher";
 import { styles } from "./styles";
 import { PipelineMenu } from "./PipelineMenu";

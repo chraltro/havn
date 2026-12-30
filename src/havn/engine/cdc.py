@@ -31,7 +31,7 @@ from havn.clock import stamp
 from havn.engine.csv_reader import csv_problem, csv_reader
 from havn.engine.secrets import redact
 from havn.engine.database import ensure_meta_table
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_identifier, validate_identifier
 
 logger = logging.getLogger("havn.cdc")
 
@@ -203,7 +203,7 @@ def sync_table_high_watermark(
                 query = base_query
 
             # Create target table if it doesn't exist
-            target_table = f'"{target_schema}"."{table_name}"'
+            target_table = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
             conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
 
             exists = conn.execute(
@@ -322,7 +322,7 @@ def sync_table_file(
 
     try:
         conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
-        target_table = f'"{target_schema}"."{table_name}"'
+        target_table = f"{quote_identifier(target_schema)}.{quote_identifier(table_name)}"
 
         # Determine reader based on file extension — escape single quotes in path
         ext = file_path.suffix.lower()

@@ -316,7 +316,7 @@ def create_report(conn: duckdb.DuckDBPyConnection, fields: dict, owner: str, con
     rid = "r" + secrets.token_hex(8)
     now = _now()
     conn.execute(
-        f"""
+        """
         INSERT INTO _havn.reports (id, name, dashboard_id, widget_id, schedule, enabled, owner,
             recipients, formats, filters, parameters, condition, subject, message, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

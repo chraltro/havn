@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import ColorField from "./looks/ColorField";
 import { useTr } from "./widgetEditorCopy";
 

@@ -290,20 +290,19 @@ def run_cell_endpoint(
             "duration_ms": result["duration_ms"],
             "config": result.get("config", {}),
         }
-    elif req.cell_type == "ingest":
+    if req.cell_type == "ingest":
         from havn.engine.notebook import execute_ingest_cell
 
         result = execute_ingest_cell(conn, req.source, _get_project_dir())
         result["outputs"] = _mask_notebook_outputs(result["outputs"])
         return {"outputs": result["outputs"], "duration_ms": result["duration_ms"]}
-    else:
-        from havn.engine.notebook import execute_cell
+    from havn.engine.notebook import execute_cell
 
-        namespace = _notebook_namespaces.get(name)
-        result = execute_cell(conn, req.source, namespace)
-        _notebook_ns_set(name, result["namespace"])
-        result["outputs"] = _mask_notebook_outputs(result["outputs"])
-        return {"outputs": result["outputs"], "duration_ms": result["duration_ms"]}
+    namespace = _notebook_namespaces.get(name)
+    result = execute_cell(conn, req.source, namespace)
+    _notebook_ns_set(name, result["namespace"])
+    result["outputs"] = _mask_notebook_outputs(result["outputs"])
+    return {"outputs": result["outputs"], "duration_ms": result["duration_ms"]}
 
 
 # --- Promote to model ---

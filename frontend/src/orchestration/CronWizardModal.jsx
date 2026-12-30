@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import FocusTrap from "../FocusTrap";
 import { afterWhich, isIntervalSchedule, isValidSchedule, describeCron, nextRunsForSchedule } from "./cron";
 import { s } from "./styles";

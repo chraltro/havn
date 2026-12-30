@@ -1885,7 +1885,7 @@ class DashboardRun:
             return _plain({**base, **got, "mark_column": self._marked_by(widget, got), **self._made(widget, got), "trust": None if got["problem"] == "deleted" else self.trust(widget)})
         return self._sql_tile(widget, base)
 
-    def choosing(self, given: dict | None) -> "DashboardRun":
+    def choosing(self, given: dict | None) -> DashboardRun:
         """The same with what the reader has chosen in ``given``. The rest is as the dashboard starts."""
         self.filters = {k: v for k, v in {**self.filters, **(given or {})}.items() if v not in (None, "", [])}
         return self

@@ -30,6 +30,7 @@ from xml.sax.saxutils import quoteattr
 import duckdb
 
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query
+from havn.engine.utils import quote_identifier
 
 NAMESPACE = "havn"
 CONTAINER = "Warehouse"
@@ -154,10 +155,6 @@ class Model:
 
     def __post_init__(self) -> None:
         self.by_name = {s.name: s for s in self.sets}
-
-
-def quote_identifier(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 
 def simple_identifier(text: str) -> str:

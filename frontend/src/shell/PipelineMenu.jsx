@@ -1,5 +1,5 @@
 import { $t } from "../words";
-import React, { useState, useRef } from "react";
+import { useState, useRef } from "react";
 import { useDismiss, inWindow } from "../a11y";
 import { runLabel, runSays } from "../runSteps";
 import { LintFixDialog } from "./LintFixDialog";

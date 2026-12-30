@@ -90,7 +90,7 @@ def _parse_json_plan(raw_json: str, *, is_analyze: bool = False) -> PlanNode:
         if len(data) == 0:
             return PlanNode(operator="EMPTY")
         return _parse_json_node(data[0], is_analyze=is_analyze)
-    elif isinstance(data, dict):
+    if isinstance(data, dict):
         from havn.engine.profile_json import normalize_profile
 
         data = normalize_profile(data)

@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import { linesOf } from "./sqlColours";
 import "./sqlBox.css";
 

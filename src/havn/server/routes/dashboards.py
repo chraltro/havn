@@ -1078,24 +1078,7 @@ def query_batch(
 
 @router.delete("/api/dashboards/{dashboard_id}/cache")
 def clear_cache(request: Request, dashboard_id: str, conn: DbConn) -> dict:
-    """Clear all cache entries for a dashboard's widgets."""
+    """Forget the kept results, so that everything is read again. A key does not say whose it is, so all of them go."""
     _require_permission(request, "write")
-
-    widget_ids = [
-        r[0]
-        for r in conn.execute(
-            "SELECT id FROM _havn.dashboard_widgets WHERE dashboard_id = ?",
-            [dashboard_id],
-        ).fetchall()
-    ]
-
-    deleted = 0
-    for wid in widget_ids:
-        # Cache keys are hashes of widget_id + filters; delete all matching this widget
-        # Since cache_key is a hash, we can't easily filter. Clear all cache instead.
-        pass
-
-    # Simple approach: clear all expired + all for this dashboard
-    conn.execute("DELETE FROM _havn.dashboard_cache WHERE expires_at < current_timestamp")
-
+    conn.execute("DELETE FROM _havn.dashboard_cache")
     return {"status": "ok"}

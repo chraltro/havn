@@ -107,7 +107,7 @@ def validate_param(spec: ParamSpec, value: Any) -> str | None:
     return None
 
 
-def validate_connector_config(connector: "BaseConnector", config: dict[str, Any]) -> list[str]:
+def validate_connector_config(connector: BaseConnector, config: dict[str, Any]) -> list[str]:
     """Validate all params for a connector.
 
     Returns a list of error messages (empty if everything is valid).

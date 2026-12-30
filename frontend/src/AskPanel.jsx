@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { api } from "./api";
 import ChartPanel from "./ChartPanel";
 import { pivotByColor } from "./charts/columns";

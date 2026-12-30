@@ -306,7 +306,7 @@ def impact(
 
         if result.get("affected_columns"):
             console.print()
-            console.print(f"  [yellow]Affected columns:[/yellow]")
+            console.print("  [yellow]Affected columns:[/yellow]")
             for ac in result["affected_columns"]:
                 clause = ac.get("clause", "select")
                 where = "" if clause == "select" else f"  [dim]({clause})[/dim]"

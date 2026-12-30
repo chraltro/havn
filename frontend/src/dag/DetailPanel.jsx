@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Waiting from "../Waiting";
 import { api } from "../api";
 import { HeldNotice } from "./HeldNotice";

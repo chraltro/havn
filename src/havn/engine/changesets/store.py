@@ -157,7 +157,7 @@ class ChangeSet:
         return d
 
     @classmethod
-    def from_dict(cls, raw: dict) -> "ChangeSet":
+    def from_dict(cls, raw: dict) -> ChangeSet:
         files = [FileChange(**f) for f in raw.get("files", [])]
         known = {k: raw[k] for k in (
             "id", "source", "title", "status", "ignored", "report", "session",

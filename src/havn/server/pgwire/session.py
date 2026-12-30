@@ -284,7 +284,7 @@ class _TimeLimit:
             if self._done.wait(0.05):
                 return
 
-    def __enter__(self) -> "_TimeLimit":
+    def __enter__(self) -> _TimeLimit:
         self._thread.start()
         return self
 
@@ -350,7 +350,7 @@ class _Watch:
             with contextlib.suppress(Exception):
                 self._target.interrupt()
 
-    def __enter__(self) -> "_Watch":
+    def __enter__(self) -> _Watch:
         self._thread.start()
         return self
 

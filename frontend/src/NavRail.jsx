@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./shell/icons";
 import { MoreSheet } from "./shell/MoreSheet";
 import { SimpleViewLink } from "./shell/SimpleViewLink";

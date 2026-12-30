@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { rememberView, simpleConfig, simpleDashboardPath } from "../simple/entry";
 import { withFilters } from "../filterAddress";
 import { Icon } from "./icons";

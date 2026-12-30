@@ -1,4 +1,3 @@
-import React from "react";
 import { st } from "./styles";
 
 /** Databases that are read by a connector, which can also be run again on a schedule. */

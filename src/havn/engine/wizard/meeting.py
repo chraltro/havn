@@ -23,6 +23,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from havn.engine.dashboards.windows import workspace_today
 from havn.engine.rounding import rounded
 from havn.engine.wizard import answers, as_it_stood, links, openings, report_layout, report_tiles, samples, small_groups, warehouse, whole, within
 from havn.engine.wizard.figures import percent_of, say_span
@@ -42,18 +43,6 @@ EVERY_ROWS = 500
 MOVED = 3
 #: Answers already ticked on a new report.
 PRESELECTED = 8
-
-
-def workspace_today(config) -> _dt.date:
-    """Today in the zone the workspace's schedules follow."""
-    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone
-    from havn.engine.wizard.flows.new_question import DEFAULT_TIMEZONE, workspace_timezone
-
-    try:
-        zone = load_zone(workspace_timezone(config) or DEFAULT_TIMEZONE)
-    except ScheduleTimezoneError:
-        zone = None
-    return _dt.datetime.now(_dt.timezone.utc).astimezone(zone).date()
 
 
 # ---------------------------------------------------------------------------

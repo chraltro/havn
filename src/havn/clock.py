@@ -39,6 +39,13 @@ def stamp(value: Any) -> str | None:
     return str(value)
 
 
+def as_date(value: Any) -> _dt.date | None:
+    """The day of a date, a time or a text that starts with one."""
+    if isinstance(value, _dt.datetime):
+        return value.date()
+    return value if isinstance(value, _dt.date) else _dt.date.fromisoformat(str(value)[:10]) if value else None
+
+
 def to_store(value: Any) -> _dt.datetime | None:
     """``value`` as a TIMESTAMP column keeps it: local time, without an offset.
 

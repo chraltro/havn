@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { api, Kept, sawDashboard } from "./api";
 import { choosePeriod, chosenPeriod } from "./chosenPeriod";
 import { asChosen, openedWith, withFilters } from "./filterAddress";

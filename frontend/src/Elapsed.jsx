@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { clockOf } from "./runOrigin";
 
 /** Time gone since `since` (ms on this computer's clock), counting. */

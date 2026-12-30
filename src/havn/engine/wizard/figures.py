@@ -208,7 +208,7 @@ class _Number:
     start: int = 0
     end: int = 0
 
-    def is_near(self, other: "_Number") -> bool:
+    def is_near(self, other: _Number) -> bool:
         """Whether this number, as written, is ``other`` rounded to the digits it has."""
         if self.value.is_nan():
             return False
@@ -255,7 +255,7 @@ class _Dates:
     days: set[tuple[int, int]] = field(default_factory=set)
 
     @classmethod
-    def of(cls, text: str) -> "_Dates":
+    def of(cls, text: str) -> _Dates:
         out = cls()
         for m in _ISO_RE.finditer(text):
             if d := day_of(m.group(0)):

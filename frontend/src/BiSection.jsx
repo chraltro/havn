@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { biEndpoint, switchBiEndpoint } from "./bi";
 
 /** What the endpoint lets in, in one sentence. */

@@ -24,6 +24,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from havn.engine.utils import quote_text
 from havn.engine.wizard import reconcile
 
 logger = logging.getLogger("havn.wizard.as_it_stood")
@@ -280,7 +281,7 @@ def _unpaid(conn, day: _dt.date, way: str) -> tuple[list, list]:
 
 
 def _text(value: Any) -> str:
-    return "NULL" if value is None else "'" + str(value).replace("'", "''") + "'"
+    return "NULL" if value is None else quote_text(value)
 
 
 def _invoices_on(conn, day: _dt.date, way: str, invoices: str = INVOICES) -> str:

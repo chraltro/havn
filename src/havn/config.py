@@ -71,7 +71,7 @@ class DatabaseConfig(BaseModel):
         return check_memory_limit(str(value))
 
     @model_validator(mode="after")
-    def _validate_ducklake(self) -> "DatabaseConfig":
+    def _validate_ducklake(self) -> DatabaseConfig:
         if self.backend == "ducklake":
             if not self.catalog:
                 raise ValueError("ducklake backend requires 'catalog'")
@@ -681,7 +681,7 @@ class PackageConfig(BaseModel):
     path: str | None = None
 
     @model_validator(mode="after")
-    def _validate_source(self) -> "PackageConfig":
+    def _validate_source(self) -> PackageConfig:
         from havn.engine.utils import validate_identifier
 
         validate_identifier(self.name, "package name")

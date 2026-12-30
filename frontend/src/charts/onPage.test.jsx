@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import Bars from "./Bars";
 import Chart from "./Chart";

@@ -1,5 +1,5 @@
 import { $t } from "./words";
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import FocusTrap from "./FocusTrap";
 import { useCan } from "./AuthContext";
 import { tabAllowed } from "./navigation";

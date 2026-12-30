@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import duckdb
 
-from havn.engine.utils import serialize_value
+from havn.engine.utils import quote_identifier, quote_list, serialize_value
 
 logger = logging.getLogger("havn.diff")
 
@@ -218,7 +218,7 @@ def _table_exists(
 
 def _quote_columns(columns: list[str]) -> str:
     """Quote column names for safe SQL usage."""
-    return ", ".join(f'"{c}"' for c in columns)
+    return quote_list(columns)
 
 
 def _row_hash_expr(columns: list[str]) -> str:
@@ -292,7 +292,7 @@ def diff_model(
 
     # Step 3: Check if target exists
     target_exists = _table_exists(conn, target_schema, target_table, target_catalog)
-    target_ref = f'"{target_schema}"."{target_table}"'
+    target_ref = f"{quote_identifier(target_schema)}.{quote_identifier(target_table)}"
     if target_catalog:
         target_ref = f'"{target_catalog}".{target_ref}'
 

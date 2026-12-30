@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import React from "react";
 import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import Waiting from "./Waiting";

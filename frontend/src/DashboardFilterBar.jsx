@@ -1,5 +1,5 @@
 import { $locale } from "./words";
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useDismiss, inWindow } from "./a11y";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";

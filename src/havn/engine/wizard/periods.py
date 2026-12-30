@@ -36,7 +36,7 @@ class Period:
         named = add_months(self.end, -1) if self.kind == "ytd" else self.start
         return f"{self.kind}:{named:%Y-%m}"
 
-    def shifted(self, months: int) -> "Period":
+    def shifted(self, months: int) -> Period:
         return Period(self.kind, add_months(self.start, months), add_months(self.end, months))
 
     def to_dict(self) -> dict:

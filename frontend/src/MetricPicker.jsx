@@ -1,4 +1,3 @@
-import React from "react";
 
 /*
  * The figures of `metrics/` in the widget editor. A widget keeps the name of

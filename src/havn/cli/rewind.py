@@ -80,7 +80,7 @@ def rewind(
                 str(len(r.models_run)),
             )
         console.print(tbl)
-        console.print(f"\n[dim]Use [bold]havn rewind snapshot --run <run_id>[/bold] to inspect a run[/dim]")
+        console.print("\n[dim]Use [bold]havn rewind snapshot --run <run_id>[/bold] to inspect a run[/dim]")
 
     elif action == "snapshot":
         if not run_id:

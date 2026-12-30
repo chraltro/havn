@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
 import { api, Kept } from "./api";
 import { hasQuery, widgetName } from "./widgetSource";

@@ -18,7 +18,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir
+from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir, audit
 from havn.server.deps import _require_simple_permission as _require_permission
 from havn.server.routes.sharing import MANAGE_PUBLIC_LINKS_PERMISSION
 from havn.server.routes.simple import _company, _has, _locale, _metrics, _require_enabled
@@ -163,8 +163,6 @@ def make_link(kind: Kind, about: str, body: NewLink, request: Request, conn: DbC
     user = _sender(request, kind)
     from havn.engine.sharing import ShareError, create_share
     from havn.server.routes import simple_reports
-    from havn.server.routes.sharing import _audit
-
     if kind == "report":
         return simple_reports.make_report_link(about, body.days, body.names, request, conn, user, (body.sent_to or "").strip())
     _title(conn, kind, about, user, _locale(request))
@@ -179,7 +177,7 @@ def make_link(kind: Kind, about: str, body: NewLink, request: Request, conn: DbC
             expires_at=(datetime.now() + timedelta(days=body.days)).replace(microsecond=0))
     except ShareError as e:
         raise HTTPException(e.status_code, str(e))
-    _audit(conn, request, user, "dashboard_publish", f"{kind}={about}",
+    audit(conn, request, user, "dashboard_publish", f"{kind}={about}",
            f"share={share['id']} mode=public view_as=role:viewer names={'shown' if body.names else 'hidden'} "
            f"expires={share['expires_at']}{' numbers=frozen' if share['frozen'] else ''}")
     base = getattr(getattr(_get_config(), "reports", None), "base_url", None)
@@ -271,8 +269,6 @@ def take_back(kind: Kind, link_id: str, request: Request, conn: DbConn) -> dict:
     from havn.engine import meeting_store
     from havn.engine.sharing import get_share, revoke_share
     from havn.server.routes import simple_reports
-    from havn.server.routes.sharing import _audit
-
     if kind == "report":
         link = next((x for x in meeting_store.all_links(conn) if x["id"] == link_id), None)
         if link is None:
@@ -282,7 +278,7 @@ def take_back(kind: Kind, link_id: str, request: Request, conn: DbConn) -> dict:
     if share is None or share["mode"] != "public" or bool(share["answer"]) != (kind == "answer"):
         raise HTTPException(404, "Link not found")
     revoke_share(conn, link_id, str(user.get("username") or "local"))
-    _audit(conn, request, user, "dashboard_unpublish", f"{kind}={share['answer'] or share['dashboard_id']}", f"share={link_id}")
+    audit(conn, request, user, "dashboard_unpublish", f"{kind}={share['answer'] or share['dashboard_id']}", f"share={link_id}")
     return {"link": {"id": link_id}}
 
 

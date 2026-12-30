@@ -78,7 +78,7 @@ class Session:
         }
 
     @classmethod
-    def from_dict(cls, raw: dict) -> "Session":
+    def from_dict(cls, raw: dict) -> Session:
         known = {k: raw[k] for k in cls.__dataclass_fields__ if k in raw}
         return cls(**known)
 

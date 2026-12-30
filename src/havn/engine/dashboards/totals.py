@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from havn.engine import differences
 from havn.engine.differences import number
+from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger("havn.engine.dashboards.totals")
 
@@ -147,7 +148,7 @@ def line(sql: str, got: dict, config: dict, run: Callable[[str], dict]) -> dict:
             problems[names[i]] = str(e)
     simple = [i for i, how in enumerate(by) if how in ("sum", "avg") and numbers[i] is not None]
     if got.get("truncated") and simple:
-        quoted = {i: '"' + names[i].replace('"', '""') + '"' for i in simple}
+        quoted = {i: quote_identifier(names[i]) for i in simple}
         try:
             read(f"SELECT {', '.join(f'{by[i]}({quoted[i]}) AS t{i}' for i in simple)} FROM ({sql}\n) AS _rows", simple)
         except GovernedQueryError:
@@ -172,7 +173,7 @@ def _of_all(sql: str, names: list[str], labels: list, rows: list, amounts: list,
     from havn.engine.governed_query import GovernedQueryError
 
     out, without, dropped = list(values), [], []
-    quoted, called = ['"' + c.replace('"', '""') + '"' for c in names], [f"{c}\n{label or ''}" for c, label in zip(names, labels)]
+    quoted, called = [quote_identifier(c) for c in names], [f"{c}\n{label or ''}" for c, label in zip(names, labels)]
     when = differences.time_columns(called, rows, [i for i, n in enumerate(amounts) if n is None])
     over = f"OVER (PARTITION BY {', '.join(f'left(CAST({quoted[i]} AS VARCHAR), 7)' for i in when)})" if when else "OVER ()"
     for d, pair in differences.pairs(called, amounts).items():

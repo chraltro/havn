@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { s } from "./styles";
 import { afterWhich, parseIntervalSchedule, detectFieldMode, buildField, WEEKDAY_NAMES, MONTH_NAMES, MONTH_SHORT, WEEKDAY_SHORT } from "./cron";
 

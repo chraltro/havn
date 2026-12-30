@@ -1,6 +1,5 @@
 """Tests for the dashboard API endpoints."""
 
-from pathlib import Path
 
 import duckdb
 import pytest

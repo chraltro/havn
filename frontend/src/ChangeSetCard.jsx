@@ -1,5 +1,5 @@
 import { many } from "./plural";
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { sayChanged } from "./changedRows";
 import { api } from "./api";
 import ChangedFiles from "./ChangedFiles";

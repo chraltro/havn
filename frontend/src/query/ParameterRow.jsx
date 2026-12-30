@@ -1,4 +1,3 @@
-import React from "react";
 import { st } from "./styles";
 
 export function ParameterRow({ paramValues, setParamValue, runQuery, detectedParams }) {

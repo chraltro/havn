@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { asChosen, filtersInAddress, openedWith, withFilters } from "../filterAddress";
 import { BrandContext } from "../charts/brand";

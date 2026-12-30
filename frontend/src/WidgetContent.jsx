@@ -1,5 +1,5 @@
 import { $locale } from "./words";
-import React, { useContext, useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { formatsOf } from "./charts/tableLook";
 import Kpi from "./charts/Kpi";
 import Note from "./charts/Note";

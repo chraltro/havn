@@ -103,7 +103,7 @@ class PgClient:
             pass
         self.sock.close()
 
-    def __enter__(self) -> "PgClient":
+    def __enter__(self) -> PgClient:
         return self
 
     def __exit__(self, *exc) -> None:

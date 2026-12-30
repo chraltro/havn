@@ -60,7 +60,7 @@ interface Props {
 }
 
 export default function FrontDashboard({ dashboard, reload }: Props) {
-  const { locale, t } = useCopy();
+  const { locale } = useCopy();
   useStaleChecks(dashboard.tiles, reload);
   useProgress(dashboard.refresh.running, () => dashboards.progress(dashboard.id), reload);
   const { id, period, refresh } = dashboard;

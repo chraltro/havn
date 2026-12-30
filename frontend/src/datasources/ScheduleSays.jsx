@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { describeCron, isValidSchedule, scheduleProblem } from "../orchestration/cron";
 import { st } from "./styles";

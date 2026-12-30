@@ -1,4 +1,3 @@
-import React from "react";
 import { styles } from "./styles";
 import { HeldNotice } from "./HeldNotice";
 import { UseList, useUsedBy } from "../UsedBy";

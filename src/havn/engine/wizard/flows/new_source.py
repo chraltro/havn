@@ -960,7 +960,7 @@ def _table_labels(ctx: Ctx, names: list[str]) -> str:
     return ", ".join(sheets.get(n) or _table_label(library.source(ctx.data["source"]), n, ctx.locale) for n in names)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _known_tables(connector: str) -> dict[str, dict]:
     try:
         return _connector(connector).known_tables()

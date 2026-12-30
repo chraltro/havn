@@ -1,4 +1,3 @@
-import React from "react";
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import SortableTable from "./SortableTable";

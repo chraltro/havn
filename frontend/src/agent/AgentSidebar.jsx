@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { api } from "../api";
 import { AGENTS, timestamp, MODE_NEXT } from "./agents";
 import { reviewToKeep } from "./reviewToKeep";

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { schemaCompare } from "./schemaOrder";
 import { isPythonModelPath } from "./modelFiles";
 import { clickable } from "./a11y";

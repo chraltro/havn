@@ -65,7 +65,7 @@ async def spawn_cli(
     cmd: list[str],
     cwd: str | None = None,
     stdin: int | None = None,
-    launch: "Launch | None" = None,
+    launch: Launch | None = None,
 ) -> asyncio.subprocess.Process:
     """Spawn a CLI subprocess safely on all platforms.
 
@@ -109,7 +109,7 @@ class AgentAdapter(ABC):
     name: str = "base"
     display_name: str = "Base Agent"
     #: Set before each message: the environment and file rules it runs with.
-    launch: "Launch | None" = None
+    launch: Launch | None = None
 
     @property
     def confined(self) -> bool:

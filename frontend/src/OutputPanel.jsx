@@ -1,5 +1,5 @@
 import { many } from "./plural";
-import React, { useEffect, useRef, useMemo } from "react";
+import { useEffect, useRef, useMemo } from "react";
 import { clickable } from "./a11y";
 
 // Match file:line:col at start of message (lint output, e.g. "transform\silver\foo.sql:19:20 ...")

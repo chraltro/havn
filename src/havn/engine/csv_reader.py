@@ -12,6 +12,8 @@ import re
 import sys
 from typing import Any
 
+from havn.engine.utils import quote_identifier, quote_text
+
 _DELIMITERS = ",;\t|"
 
 
@@ -23,10 +25,6 @@ def engine_errors() -> tuple[type[Exception], ...]:
     return (getattr(sys.modules.get("__main__"), "GovernedError", RuntimeError),)
 
 
-def _text(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
 def _fields(line: str | None, delimiter: str) -> int:
     return len(next(csv.reader([line], delimiter=delimiter), [])) if line else 0
 
@@ -34,7 +32,7 @@ def _fields(line: str | None, delimiter: str) -> int:
 def _first_lines(conn: Any, path: str, count: int, more: str) -> list[str | None]:
     """The first ``count`` lines of a file DuckDB can open, None for an empty one."""
     rows = conn.execute(
-        f"SELECT line FROM read_csv({_text(path)}, columns={{'line': 'VARCHAR'}}, header=false, auto_detect=false, "
+        f"SELECT line FROM read_csv({quote_text(path)}, columns={{'line': 'VARCHAR'}}, header=false, auto_detect=false, "
         f"delim='\x01', quote='', escape='', ignore_errors=true{more}) LIMIT {count}"
     ).fetchall()
     return [line for (line,) in rows]
@@ -46,7 +44,7 @@ def _table_from_the_top(conn: Any, path: str, more: str) -> str:
     Raises ValueError naming the first line that has more or fewer values than the header.
     """
     skipped, has_header, columns, found = conn.execute(
-        f"SELECT SkipRows, HasHeader, len(Columns), Delimiter FROM sniff_csv({_text(path)}{more})"
+        f"SELECT SkipRows, HasHeader, len(Columns), Delimiter FROM sniff_csv({quote_text(path)}{more})"
     ).fetchall()[0]
     if not skipped and columns > 1:
         return ""
@@ -101,13 +99,13 @@ def csv_reader(conn: Any, path: str, header: bool = False, as_text: tuple[str, .
     if header and not delimiter:
         more += ", header=true"
     if delimiter:
-        more += f", header=true, skip=0, delim={_text(delimiter)}"
+        more += f", header=true, skip=0, delim={quote_text(delimiter)}"
     if as_text:
         # Read so from the start: a number has lost the zeros in front of it.
-        have = {n.lower(): n for n, *_ in conn.execute(f"SELECT * FROM read_csv({_text(path)}, auto_detect=true{more}) LIMIT 0").description}
-        kept = ", ".join(f"{_text(have[n.lower()])}: 'VARCHAR'" for n in as_text if n.lower() in have)
+        have = {n.lower(): n for n, *_ in conn.execute(f"SELECT * FROM read_csv({quote_text(path)}, auto_detect=true{more}) LIMIT 0").description}
+        kept = ", ".join(f"{quote_text(have[n.lower()])}: 'VARCHAR'" for n in as_text if n.lower() in have)
         more += f", types={{{kept}}}" if kept else ""
-    return f"read_csv({_text(path)}, auto_detect=true{more})"
+    return f"read_csv({quote_text(path)}, auto_detect=true{more})"
 
 
 #: 196 000,00 and 1.250,5, and whole numbers beside them. Not 0123, which is a code.
@@ -129,16 +127,13 @@ def csv_rows(conn: Any, path: str, header: bool = False, text: tuple[str, ...] =
     if not words:
         return f"SELECT * FROM {reader}"
 
-    def quoted(name: str) -> str:
-        return '"' + name.replace('"', '""') + '"'
-
     asked = ", ".join(
-        f"coalesce(any_value(typeof({q})) = 'VARCHAR', false) AND coalesce(bool_and(regexp_full_match(trim({t}), {_text(_AMOUNT)})), false) "
+        f"coalesce(any_value(typeof({q})) = 'VARCHAR', false) AND coalesce(bool_and(regexp_full_match(trim({t}), {quote_text(_AMOUNT)})), false) "
         f"AND coalesce(bool_or(regexp_matches({t}, ',(\\d{{1,2}}|\\d{{4,}})\\s*$')), false) "
         f"AND NOT coalesce(bool_or(regexp_matches({t}, '\\.') AND NOT regexp_matches({t}, ',')), false)"
-        for q, t in ((q, f"CAST({q} AS VARCHAR)") for q in map(quoted, words)))
+        for q, t in ((q, f"CAST({q} AS VARCHAR)") for q in map(quote_identifier, words)))
     are = conn.execute(f"SELECT {asked} FROM {reader}").fetchall()[0]
-    numbers = [quoted(name) for name, yes in zip(words, are) if yes]
+    numbers = [quote_identifier(name) for name, yes in zip(words, are) if yes]
     if not numbers:
         return f"SELECT * FROM {reader}"
     made = ", ".join(

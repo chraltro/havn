@@ -21,7 +21,7 @@ import { isCode, totalOf } from "../../table/totals";
 import { plainName } from "../../plainName";
 import { useCopy } from "../context";
 import type { Form, Press, Tile as TileData, TileChange } from "../dashboards";
-import { isYesterday, cellUnit, amountIn, cell, dateText, decimals, difference, headingOf, isNumeric, monthsIn, over, percent, sentence, when, whole, wordOf } from "../format";
+import { isYesterday, amountIn, cell, dateText, decimals, difference, headingOf, isNumeric, monthsIn, over, percent, sentence, when, whole, wordOf } from "../format";
 import { ofOne } from "../chartLook";
 import { roundsApart } from "../roundingNote";
 import { columnLabel, tr, type StringId } from "../strings";

@@ -22,6 +22,7 @@ from typing import Any
 import sqlglot
 from sqlglot import exp
 
+from havn.engine.utils import quote_identifier, quote_text
 from havn.engine.wizard import warehouse
 
 #: A column with more different values than this is no list to pick from.
@@ -29,14 +30,6 @@ MOST_VALUES = 300
 #: The part of a column's values that must be in the other table for its rows to belong to rows there.
 BELONGS = 0.9
 _WORDS = ("VARCHAR", "BOOLEAN", "ENUM")
-
-
-def _id(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
-def _text(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
 
 
 # ---------------------------------------------------------------------------
@@ -49,9 +42,9 @@ def as_filter(rule: dict, filters: dict[str, str]) -> str:
     if rule["rows"] == "none":
         return "false"
     if rule["rows"] == "some":
-        return f"{_id(rule['column'])} IN ({', '.join(_text(v) for v in rule['values'])})"
+        return f"{quote_identifier(rule['column'])} IN ({', '.join(quote_text(v) for v in rule['values'])})"
     schema, table = rule["table"].split(".", 1)
-    return (f"{_id(rule['column'])} IN (SELECT {_id(rule['key'])} FROM {_id(schema)}.{_id(table)} "
+    return (f"{quote_identifier(rule['column'])} IN (SELECT {quote_identifier(rule['key'])} FROM {quote_identifier(schema)}.{quote_identifier(table)} "
             f"WHERE {filters[rule['table']]})")
 
 

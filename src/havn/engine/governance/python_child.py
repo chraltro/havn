@@ -149,7 +149,7 @@ class _Result:
 class GovernedRelation:
     """What ``db.sql(...)`` returns: the SQL, run when its results are asked for."""
 
-    def __init__(self, db: "GovernedDB", sql: str, params=None) -> None:
+    def __init__(self, db: GovernedDB, sql: str, params=None) -> None:
         self._db = db
         self._sql = sql
         self._params = params
@@ -498,7 +498,7 @@ class _ModuleBlocker:
                 f"import {name} is not available in a governed script; use db, which "
                 "applies masking and row policies"
             )
-        return None
+        return
 
 
 # Native readers that open files without Python's open() (so the audit hook

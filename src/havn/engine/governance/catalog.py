@@ -109,7 +109,7 @@ class CatalogInfo:
     # -- loading ---------------------------------------------------------
 
     @classmethod
-    def load(cls, conn: duckdb.DuckDBPyConnection) -> "CatalogInfo":
+    def load(cls, conn: duckdb.DuckDBPyConnection) -> CatalogInfo:
         info = cls()
         info.current_db = str(conn.execute("SELECT current_database()").fetchone()[0]).lower()
         try:
@@ -574,7 +574,7 @@ class GovernanceSnapshot:
                 left += self.catalog.closure(at)
         return found
 
-    def for_viewer(self, viewer: Viewer) -> "ViewerPolicies":
+    def for_viewer(self, viewer: Viewer) -> ViewerPolicies:
         from havn.engine.masking import is_exempt
         from havn.engine.row_policies import policy_applies
 

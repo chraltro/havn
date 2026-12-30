@@ -110,7 +110,7 @@ export function scatter(input: Input, width: number, height: number): Drawing | 
 
 /** A scatter where the area of a point is a third number, and a fourth column names it. */
 export function bubble(input: Input, width: number, height: number): Drawing | string {
-  const { columns, rows, num, locale } = input;
+  const { columns, rows, locale } = input;
   const { numeric, other } = roles(input);
   if (numeric.length < 3) return numeric.length === 2 ? scatter({ ...input, x: numeric[0], y: [numeric[1]] }, width, height) : word(locale, "need", { what: word(locale, "need_three") });
   const [xi, yi, si] = input.y.length === 2 && ![input.x, ...input.y].some((i) => !numeric.includes(i)) && input.y[0] !== input.x && input.y[1] !== input.x ? [input.x, ...input.y] : numeric;

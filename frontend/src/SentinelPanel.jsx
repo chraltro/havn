@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import { clickable } from "./a11y";

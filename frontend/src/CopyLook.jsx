@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import FocusTrap from "./FocusTrap";
 import { useDashboard } from "./DashboardContext";
 import { canTakeLook, withLook } from "./widgetLook";

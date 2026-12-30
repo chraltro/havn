@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { formatDuration, formatIn, onItsClock } from "./format";
 import { timeAgoSeconds } from "../timeAgo";
 import { s } from "./styles";

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { DiffEditor } from "@monaco-editor/react";
 import "../editor/monacoSetup";
 import { defineHavnThemes } from "../editor/monacoThemes";

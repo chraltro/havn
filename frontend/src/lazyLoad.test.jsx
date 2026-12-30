@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import React, { Suspense } from "react";
+import { Suspense } from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 
 const listWikiPages = vi.fn();

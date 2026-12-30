@@ -1,5 +1,5 @@
 import { $locale } from "../words";
-import React, { useCallback } from "react";
+import { useCallback } from "react";
 import { api } from "../api";
 import { useDashboard } from "../DashboardContext";
 import { hasQuery, widgetName } from "../widgetSource";

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef } from "react";
 
 // Keyboard step for the arrow keys; Shift moves further.
 const KEY_STEP = 20;

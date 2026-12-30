@@ -22,7 +22,7 @@ from havn.engine.git import _run_git
 logger = logging.getLogger("havn.branches")
 
 # The models of a commit never change, so they are read once.
-_at_commit: "OrderedDict[tuple[str, str], dict[str, str]]" = OrderedDict()
+_at_commit: OrderedDict[tuple[str, str], dict[str, str]] = OrderedDict()
 _KEEP_COMMITS = 20
 _CODE = ("transform", "macros")
 

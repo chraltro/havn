@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { useTr } from "./widgetEditorCopy";
 
 export const HOWS = [["sum", "Sum"], ["avg", "Average"], ["again", "Worked out again"], ["none", "Nothing"]];

@@ -1,5 +1,5 @@
 import { many } from "./plural";
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import Waiting from "./Waiting";
 import { fileName, saveFile } from "./csv";
 import { api } from "./api";
@@ -49,8 +49,6 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [showImport, setShowImport] = useState(false);
-  const [showTemplates, setShowTemplates] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [creating, setCreating] = useState(false);
@@ -109,7 +107,6 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
     try {
       const dash = await api.createDashboard(newName.trim(), newDesc.trim(), templateId);
       setShowCreate(false);
-      setShowTemplates(false);
       setNewName("");
       setNewDesc("");
       if (dash?.id) onOpenDashboard(dash.id);
@@ -168,7 +165,6 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
         dashboard: data.dashboard || data,
         widgets: data.widgets || [],
       });
-      setShowImport(false);
       if (dash?.id) {
         load();
       }

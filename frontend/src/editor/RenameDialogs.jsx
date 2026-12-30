@@ -1,4 +1,3 @@
-import React from "react";
 import FocusTrap from "../FocusTrap";
 import { styles } from "./styles";
 import { blockerLines, targetPrompt } from "./references";

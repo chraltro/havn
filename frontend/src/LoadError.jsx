@@ -1,4 +1,3 @@
-import React from "react";
 
 // One line for a failed load, with an optional Retry. Panels show this instead
 // of their empty state, so a server that did not answer is not read as "no data".

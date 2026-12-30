@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated, List, Optional
+from typing import Annotated, Optional
 
 import typer
 from rich.table import Table
@@ -166,7 +166,7 @@ def _print_answer(result: dict, *, show_sql: bool) -> None:
 
 @app.command("ask")
 def ask_cmd(
-    words: Annotated[Optional[List[str]], typer.Argument(help="The question, or eval files with --eval")] = None,
+    words: Annotated[Optional[list[str]], typer.Argument(help="The question, or eval files with --eval")] = None,
     eval_mode: Annotated[bool, typer.Option("--eval", help="Run question -> spec eval files (default tests/ask/*.yml)")] = False,
     cont: Annotated[bool, typer.Option("--continue", "-c", help="Refine the previous question ('now by month')")] = False,
     exploratory: Annotated[bool, typer.Option("--exploratory", help="When no metric fits, try unverified exploratory SQL (needs ai.exploratory_sql)")] = False,

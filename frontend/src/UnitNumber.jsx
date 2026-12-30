@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { unitSize } from "./charts/style";
 import { useTr } from "./widgetEditorCopy";
 

@@ -1,4 +1,3 @@
-import React from "react";
 import { SCHEMA_COLORS } from "./colors";
 import { styles } from "./styles";
 import { useCan } from "../AuthContext";

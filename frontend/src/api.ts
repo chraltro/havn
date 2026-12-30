@@ -787,20 +787,6 @@ export interface PrBuildDiffEntry {
   }>;
 }
 
-export interface PrBuild {
-  id: string;
-  pr_id: string;
-  branch_head: string | null;
-  status: string;
-  started_at: string | null;
-  finished_at: string | null;
-  duration_ms: number | null;
-  data_diff: Record<string, PrBuildDiffEntry> | null;
-  lineage_impact: { changed: string[]; impacted: string[] } | null;
-  contract_results: Array<Record<string, unknown>> | null;
-  error: string | null;
-}
-
 export interface PrStateStatus {
   is_git_repo: boolean;
   dirty: boolean;
@@ -1471,13 +1457,6 @@ export const api = {
       body: JSON.stringify({ targets, force }),
     }),
 
-  // Run script
-  runScript: (scriptPath: string) =>
-    request<ScriptResult>("/run", {
-      method: "POST",
-      body: JSON.stringify({ script_path: scriptPath }),
-    }),
-
   // Streams
   listStreams: () => request<Record<string, StreamConfig>>("/streams"),
   runStream: (name: string, force: boolean = false) =>
@@ -1612,8 +1591,6 @@ export const api = {
   /** With `rules` only what breaks those is fixed. Writes nothing. */
   formatSql: (sql: string, rules?: string[]) =>
     request<{ formatted: string }>("/format-sql", { method: "POST", body: JSON.stringify({ sql, rules }) }),
-  getSlowQueries: (limit: number = 50) =>
-    request("/metrics/slow-queries?limit=" + limit),
 
   // Tables
   listTables: (schema: string | null = null) =>
@@ -1648,9 +1625,6 @@ export const api = {
 
   // DAG
   getDAG: () => request("/dag"),
-
-  // Docs
-  getDocs: () => request("/docs/markdown"),
   getStructuredDocs: () => request("/docs/structured"),
 
   // Overview
@@ -1681,8 +1655,6 @@ export const api = {
     request<{ tables: { name: string; script: string | null }[]; reads: string[]; scheduler_runs: boolean }>(
       `/dashboards/${encodeURIComponent(id)}/standing-still`,
     ),
-  getSchedulerHistory: (name: string, limit: number = 50) =>
-    request(`/scheduler/history?name=${encodeURIComponent(name)}&limit=${limit}`),
   /** Planned times that no run came of, or not yet: waiting, skipped, missed or stopped before they started. */
   getPlannedNotRun: () => request<{ history: ScheduleFire[] }>("/scheduler/history?not_run=true&limit=200"),
 
@@ -1698,7 +1670,6 @@ export const api = {
     request(`/notebooks/create/${name}?title=${encodeURIComponent(title)}`, {
       method: "POST",
     }),
-  runNotebook: (name: string) => request(`/notebooks/run/${name}`, { method: "POST" }),
   runCell: (name: string, source: string, { reset = false, cell_type = "code" }: { reset?: boolean; cell_type?: string } = {}) =>
     request(`/notebooks/run-cell/${name}`, {
       method: "POST",
@@ -1859,28 +1830,9 @@ export const api = {
     request("/branch/build", { method: "POST", body: JSON.stringify(opts) }),
   diffBranch: (opts: { models?: string[]; full?: boolean } = {}) =>
     request("/branch/diff", { method: "POST", body: JSON.stringify(opts) }),
-  listBranchWarehouses: () => request("/branch/list"),
-
-  // Seeds
-  listSeeds: () => request("/seeds"),
-  runSeeds: (force: boolean = false, schema_name: string = "seeds") =>
-    request("/seeds", {
-      method: "POST",
-      body: JSON.stringify({ force, schema_name }),
-    }),
-
-  // Sources
-  listSources: () => request("/sources"),
-  checkSourceFreshness: () => request("/sources/freshness"),
-
-  // Exposures
-  listExposures: () => request("/exposures"),
 
   // Autocomplete
   getAutocomplete: () => request("/autocomplete"),
-
-  // Full DAG (with seeds, sources, exposures)
-  getFullDAG: () => request("/dag/full"),
 
   // Model notebook view
   getModelNotebookView: (modelName: string) => request(`/models/${modelName}/notebook-view`),
@@ -1937,8 +1889,6 @@ export const api = {
   getPerfSummary: (days: number = 7) => request<any>(`/perf/summary?days=${days}`),
   getPerfModel: (model: string) => request<any>(`/perf/models/${encodeURIComponent(model)}`),
   getPerfBuild: (id: string) => request<any>(`/perf/builds/${encodeURIComponent(id)}`),
-  getPerfDiff: (fast: string, slow: string) =>
-    request<any>(`/perf/diff?fast=${encodeURIComponent(fast)}&slow=${encodeURIComponent(slow)}`),
   getPerfAdvice: (includeDismissed: boolean = false) =>
     request<any[]>(`/perf/advice?include_dismissed=${includeDismissed}`),
   setPerfAdviceState: (model: string, rule: string, status: string, days: number | null = null) =>
@@ -1967,10 +1917,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ definition, path }),
     }),
-
-  // Change sets (verified agent changes)
-  listChangeSets: (openOnly: boolean = true) =>
-    request<{ changesets: Record<string, any>[] }>(`/changesets?open=${openOnly ? "true" : "false"}`),
   getChangeSet: (id: string) => request<Record<string, any>>(`/changesets/${encodeURIComponent(id)}`),
   verifyChangeSet: (id: string) =>
     request<Record<string, any>>(`/changesets/${encodeURIComponent(id)}/verify`, { method: "POST" }),
@@ -2036,27 +1982,15 @@ export const api = {
   getAssertions: (limit: number = 100) => request(`/assertions?limit=${limit}`),
   getContracts: () => request("/contracts"),
   getContractHistory: () => request("/contracts/history"),
-  getContractModelHistory: (model: string) => request(`/contracts/${encodeURIComponent(model)}/history`),
 
   // Anomaly Detection
   getAnomalies: (limit: number = 100, model?: string) => {
     const params = model ? `?limit=${limit}&model=${encodeURIComponent(model)}` : `?limit=${limit}`;
     return request(`/anomalies${params}`);
   },
-  getModelAnomalies: (model: string, limit: number = 50) =>
-    request(`/anomalies/${encodeURIComponent(model)}?limit=${limit}`),
-  getAnomalyConfig: () => request("/anomalies/config"),
-  updateAnomalyConfig: (config: { enabled?: boolean; lookback?: number; threshold?: number }) =>
-    request("/anomalies/config", { method: "PUT", body: JSON.stringify(config) }),
   getWatchedNumbers: () => request("/anomalies/watched"),
   getModelProfileHistory: (model: string, limit: number = 30) =>
     request(`/anomalies/${encodeURIComponent(model)}/history?limit=${limit}`),
-
-  // Impact analysis
-  getImpactAnalysis: (model: string, column?: string) => {
-    const params = column ? `?column=${encodeURIComponent(column)}` : "";
-    return request(`/impact/${encodeURIComponent(model)}${params}`);
-  },
 
   // Wiki
   listWikiPages: () => request("/wiki"),
@@ -2065,7 +1999,6 @@ export const api = {
   // Rewind (Pipeline Time Travel)
   getRewindRuns: (limit: number = 100) => request(`/rewind/runs?limit=${limit}`),
   getRewindSnapshots: (limit: number = 5000) => request(`/rewind/snapshots?limit=${limit}`),
-  getRunSnapshots: (runId: string) => request(`/rewind/snapshots/${runId}`),
   getSnapshotSample: (runId: string, modelName: string, limit: number = 100) =>
     request(`/rewind/sample/${runId}/${modelName}?limit=${limit}`),
   getHolds: () => request<Record<string, { held_at: string | null; held_by: string | null; reason: string }>>("/rewind/holds"),
@@ -2077,8 +2010,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ run_id: runId, model_name: modelName, cascade, hold }),
     }),
-  getDownstreamModels: (modelName: string) => request(`/rewind/downstream/${modelName}`),
-  runRewindGC: () => request("/rewind/gc", { method: "POST" }),
 
   // Schema Sentinel
   runSentinelCheck: () => request("/sentinel/check", { method: "POST" }),
@@ -2087,11 +2018,6 @@ export const api = {
   getSentinelHistory: (sourceName: string, limit: number = 20) =>
     request(`/sentinel/history/${sourceName}?limit=${limit}`),
   getSentinelSources: () => request("/sentinel/sources"),
-  applySentinelFix: (modelPath: string, oldName: string, newName: string) =>
-    request("/sentinel/apply-fix", {
-      method: "POST",
-      body: JSON.stringify({ model_path: modelPath, old_name: oldName, new_name: newName }),
-    }),
   resolveSentinelImpact: (diffId: string, modelName: string) =>
     request("/sentinel/resolve", {
       method: "POST",
@@ -2182,8 +2108,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(widgets ? { widgets } : {}), ...(fresh ? { fresh } : {}), ...(click ? { click } : {}) }),
     }),
-  clearDashboardCache: (dashboardId: string) =>
-    request(`/dashboards/${dashboardId}/cache`, { method: "DELETE" }),
 
   // Published dashboards: share links (management needs an account)
   listDashboardShares: (dashboardId: string) =>
@@ -2235,13 +2159,9 @@ export const api = {
   // Orchestration Jobs
   /** `streams`: the streams of project.yml after the jobs, as `kind: "stream"`. */
   listJobs: ({ streams = false }: { streams?: boolean } = {}) => request<OrchestrationJob[]>(streams ? "/jobs?streams=true" : "/jobs"),
-  getJob: (name: string) =>
-    request<OrchestrationJob & { plan: JobPlan }>(`/jobs/${encodeURIComponent(name)}`),
   /** What a job with these targets would run now, before it is saved. */
   planJob: (data: { targets: string[]; resolve?: string; exclude?: string[] }) =>
     request<JobPlan>("/jobs/plan", { method: "POST", body: JSON.stringify(data), retryable: true }),
-  getJobPlan: (name: string) =>
-    request<JobPlan>(`/jobs/${encodeURIComponent(name)}/plan`),
   runJob: (name: string) =>
     request(`/jobs/${encodeURIComponent(name)}/run`, { method: "POST" }),
   createJob: (data: Partial<OrchestrationJob>) =>
@@ -2253,8 +2173,6 @@ export const api = {
     }),
   deleteJob: (name: string) =>
     request(`/jobs/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  getJobHistory: (name: string, limit: number = 50) =>
-    request<JobRun[]>(`/jobs/${encodeURIComponent(name)}/history?limit=${limit}`),
   listJobRuns: (limit: number = 100, job?: string) =>
     request<JobRun[]>(
       `/job-runs?limit=${limit}${job ? `&job=${encodeURIComponent(job)}` : ""}`,
@@ -2283,7 +2201,6 @@ export const api = {
     author?: string;
     require_approval?: boolean;
   }) => request<PullRequest>("/prs", { method: "POST", body: JSON.stringify(data) }),
-  getPr: (id: string) => request<PullRequest>(`/prs/${encodeURIComponent(id)}`),
   updatePr: (
     id: string,
     data: { title?: string; description?: string; require_approval?: boolean },
@@ -2297,8 +2214,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ user }),
     }),
-  listPrComments: (id: string) =>
-    request<PRComment[]>(`/prs/${encodeURIComponent(id)}/comments`),
   addPrComment: (
     id: string,
     data: {
@@ -2327,10 +2242,6 @@ export const api = {
     request<{ status: string; pr_id: string }>(`/prs/${encodeURIComponent(id)}/build`, {
       method: "POST",
     }),
-  getPrBuild: (id: string) =>
-    request<PrBuild | { pr_id: string; status: string }>(
-      `/prs/${encodeURIComponent(id)}/build`,
-    ),
   mergePr: (id: string, user: string = "local") =>
     request<{ success: boolean; merge_commit?: string; base_ref?: string; head_ref?: string }>(
       `/prs/${encodeURIComponent(id)}/merge`,
@@ -2349,10 +2260,6 @@ export const api = {
   getPrDiff: (id: string) =>
     request<{ files: string[]; changes: any[]; base_ref: string; head_ref: string }>(
       `/prs/${encodeURIComponent(id)}/diff`,
-    ),
-  getPrLineageImpact: (id: string) =>
-    request<{ changed: string[]; impacted: string[] }>(
-      `/prs/${encodeURIComponent(id)}/lineage-impact`,
     ),
   // Ship page: the change, its impact graph, build, and merge gate in one call.
   getPrReview: (id: string) => request<any>(`/prs/${encodeURIComponent(id)}/review`),
@@ -2622,11 +2529,6 @@ export async function getMacros(): Promise<MacroInfo[]> {
   } catch {
     return _macrosCache || [];
   }
-}
-
-export function invalidateMacrosCache(): void {
-  _macrosCache = null;
-  _macrosCacheTime = 0;
 }
 
 if (typeof window !== "undefined") {

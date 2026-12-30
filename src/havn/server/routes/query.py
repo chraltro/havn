@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from havn.engine import query_store
 from havn.clock import stamp
+from havn.engine.utils import quote_identifier
 from havn.server.deps import (
     PageLimit,
     DbConn,
@@ -519,7 +520,7 @@ def _bytes(conn, schema: str, name: str) -> int | None:
             "SELECT count(DISTINCT block), any_value(s.block_size) FROM ("
             "SELECT unnest(list_append(additional_block_ids, block_id)) AS block FROM pragma_storage_info(?) WHERE persistent) p, "
             "(SELECT block_size FROM pragma_database_size() WHERE database_name = current_database()) s WHERE block >= 0",
-            [f'"{schema}"."{name}"']).fetchall()[0]
+            [f"{quote_identifier(schema)}.{quote_identifier(name)}"]).fetchall()[0]
     except duckdb.Error:
         return None
     return int(blocks) * int(size or 0) if blocks else None
@@ -642,8 +643,8 @@ def sample_table(
     offset = max(0, offset)
     try:
         quoted = (
-            f'"{catalog}"."{schema_name}"."{table}"' if catalog
-            else f'"{schema_name}"."{table}"'
+            f"{quote_identifier(catalog)}.{quote_identifier(schema_name)}.{quote_identifier(table)}" if catalog
+            else f"{quote_identifier(schema_name)}.{quote_identifier(table)}"
         )
         governed = _govern(f"SELECT * FROM {quoted} LIMIT {limit} OFFSET {offset}", user, conn)
         result = conn.execute(governed.sql)
@@ -678,8 +679,8 @@ def profile_table(
     _validate_identifier(table, "table")
     try:
         quoted = (
-            f'"{catalog}"."{schema_name}"."{table}"' if catalog
-            else f'"{schema_name}"."{table}"'
+            f"{quote_identifier(catalog)}.{quote_identifier(schema_name)}.{quote_identifier(table)}" if catalog
+            else f"{quote_identifier(schema_name)}.{quote_identifier(table)}"
         )
         if catalog is None:
             cols = conn.execute(
@@ -707,7 +708,7 @@ def profile_table(
         # the columns lets the rewriter mask each one before the query runs;
         # one it cannot (a by-name post-query policy) gets no min/max/avg
         # and masked samples.
-        select_list = ", ".join(f'"{c}"' for c, _t in cols) if cols else "*"
+        select_list = ", ".join(quote_identifier(c) for c, _t in cols) if cols else "*"
         governed = _govern(f"SELECT {select_list} FROM {quoted}", user, conn)
         source = f"({governed.sql}) AS _g"
         residual = {
@@ -718,7 +719,7 @@ def profile_table(
 
         profiles = []
         for col_name, col_type in cols:
-            qcol = f'"{col_name}"'
+            qcol = quote_identifier(col_name)
             stats: dict = {"name": col_name, "type": _shown_type(user, col_type)}
             post_masked = col_name.lower() in residual
 

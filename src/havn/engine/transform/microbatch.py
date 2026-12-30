@@ -11,7 +11,7 @@ from typing import Callable
 import duckdb
 
 from havn.engine.perf.capture import run_build_statement
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_list, validate_identifier
 
 from .build_helpers import (
     _begin_transaction,
@@ -435,7 +435,7 @@ def _execute_microbatch(
                     f'WHERE "{event_time}" >= ? AND "{event_time}" < ?',
                     [w_start, w_end],
                 )
-                cols = ", ".join(f'"{c}"' for c in plan.columns)
+                cols = quote_list(plan.columns)
                 conn.execute(
                     f"INSERT INTO {model.full_name} ({cols}) "
                     f"SELECT {cols} FROM {staging}"

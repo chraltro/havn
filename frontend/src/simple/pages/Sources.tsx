@@ -5,7 +5,6 @@ import { amount as money, dateText, when, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
 import Asleep from "../parts/Asleep";
 import Button, { ButtonLink } from "../parts/Button";
-import Disclosure from "../parts/Disclosure";
 import { DataUseFold } from "../parts/DataUse";
 import ColumnPicker, { ColumnCount, decisionsOf, peopleOf } from "../parts/ColumnPicker";
 import Heading from "../parts/Heading";

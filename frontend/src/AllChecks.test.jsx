@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from "vitest";
-import React from "react";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const getUnitTests = vi.fn();

@@ -296,7 +296,7 @@ class _Asked:
         self.user: dict = {}
         self.identity: QueryIdentity | None = None
 
-    def __enter__(self) -> "_Asked":
+    def __enter__(self) -> _Asked:
         deps.request_started()
         try:
             try:

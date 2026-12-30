@@ -19,6 +19,8 @@ from typing import Any, Callable
 
 from sqlglot import exp
 
+from havn.engine.utils import quote_identifier
+
 #: What sqlglot hangs on a table that belongs to its place in FROM, and what is part of the reading itself.
 _AROUND = frozenset({"joins", "laterals", "pivots", "sample"})
 _INSIDE = frozenset({"this", "db", "catalog", "when", "version"})
@@ -95,8 +97,8 @@ def mask_sources(
         masked = {c: policies[c.lower()] for c in columns if c.lower() in policies}
         if not masked:
             continue
-        given = [f"{mask(c, p, columns)} AS {_quoted(c)}" for c, p in masked.items()]
-        given += [f"{_same(c)} AS {_quoted(name)}" for c, name in _grouping_keys(tree, table, masked)]
+        given = [f"{mask(c, p, columns)} AS {quote_identifier(c)}" for c, p in masked.items()]
+        given += [f"{_same(c)} AS {quote_identifier(name)}" for c, name in _grouping_keys(tree, table, masked)]
         replaced, added = given[:len(masked)], given[len(masked):]
         query = sqlglot.parse_one(
             f"SELECT {', '.join([f'* REPLACE ({chr(44).join(replaced)})', *added])} FROM t", read="duckdb")
@@ -111,13 +113,9 @@ def mask_sources(
     return applied
 
 
-def _quoted(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _same(column: str) -> str:
     """Something that is the same for the same value and says nothing else of it."""
-    return f"HASH({_quoted(column)}, '{uuid.uuid4().hex}')"
+    return f"HASH({quote_identifier(column)}, '{uuid.uuid4().hex}')"
 
 
 def _grouping_keys(tree: exp.Expression, table: exp.Table, masked: dict[str, Any]) -> list[tuple[str, str]]:
