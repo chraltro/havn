@@ -328,7 +328,7 @@ describe("a draft", () => {
     ];
     open(draft({ refresh_failed: failed, sections }));
     expect(await screen.findByText(/Nye data ble ikke hentet 10. des. 2026.*data fra 3. des. 2026/)).toBeInTheDocument();
-    expect(screen.getByText(/begrenset tilgang/)).toBeInTheDocument();
+    expect(screen.getByText("Tallene gjelder bare det du har tilgang til.")).toBeInTheDocument();
     expect(screen.getByText("Dataene går til og med oktober 2026.")).toBeInTheDocument();
     expect(screen.getByText("Svaret har ett tall per kvartal, og ikke noe for november 2026.")).toBeInTheDocument();
     expect(screen.getByText("Tallet er skjult av en tilgangsregel.")).toBeInTheDocument();

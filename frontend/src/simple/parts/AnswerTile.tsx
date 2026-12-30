@@ -6,7 +6,7 @@ import { useCopy } from "../context";
 import { measuredAs, over, when, wordOf } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
-import { checksLine, headlineSentence, trustLine } from "../summary";
+import { openedWith, chartHolds, checksLine, headlineSentence, trustLine } from "../summary";
 import type { AnswerCard } from "../types";
 import Disclosure from "./Disclosure";
 import Link from "./Link";
@@ -89,7 +89,7 @@ function SmallList({ answer }: { answer: AnswerCard }) {
 export default function AnswerTile({ answer, pending, checking }: { answer: AnswerCard; pending?: boolean; checking: boolean }) {
   const { locale, t } = useCopy();
   const { headline, preview } = answer;
-  const opening = headline && !headline.impossible ? headline.opening : null;
+  const opening = openedWith(locale, headline);
   const line = checksLine(locale, answer.checks, answer.status, checking);
   const href = `/simple/a/${encodeURIComponent(answer.slug)}`;
   return (
@@ -109,8 +109,9 @@ export default function AnswerTile({ answer, pending, checking }: { answer: Answ
             {headline.left && <p className="sv-cap">{headline.left}</p>}
           </>
         ) : (
-          <p className="sv-cap">{headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : headline?.covers && headline.value === null && !headline.few && !headline.impossible ? headline.covers : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
+          <p className="sv-cap">{headline?.yours && !preview?.rows.length ? headline.yours : headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : headline?.covers && headline.value === null && !headline.few && !headline.impossible ? headline.covers : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
+        {headline?.yours && !!preview?.rows.length && <p className="sv-small">{headline.yours}</p>}
         <Caveat text={answer.caveat} short />
         {!opening && (
           <ToAnswer href={href}>
@@ -126,6 +127,7 @@ export default function AnswerTile({ answer, pending, checking }: { answer: Answ
             )}
           </ToAnswer>
         )}
+        {headline?.comparison?.spans && chartHolds(locale, headline) && <p className="sv-tile-note">{chartHolds(locale, headline)}</p>}
         {headline?.covers && <p className="sv-tile-note">{headline.covers}</p>}
         {preview && (
           <p className="sv-line sv-tile-foot">

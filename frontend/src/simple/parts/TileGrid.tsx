@@ -193,10 +193,10 @@ function Tools({ tile, at, total, edits, editor, colours, arranged, pages, close
     >
       <div className="sv-tile-acts">
         <Button small disabled={at === 0} data-move="-1" aria-label={t("tile.earlier_named", { title })} onClick={() => edits.move(tile.id, at - 1)}>
-          {below[0] ? "↑" : "←"}
+          {below[0] || (at === 0 && below[1]) ? "↑" : "←"}
         </Button>
         <Button small disabled={at === total - 1} data-move="1" aria-label={t("tile.later_named", { title })} onClick={() => edits.move(tile.id, at + 1)}>
-          {below[1] ? "↓" : "→"}
+          {below[1] || (at === total - 1 && below[0]) ? "↓" : "→"}
         </Button>
         {at > 1 && (
           <Button small data-move="0" aria-label={t("tile.first_named", { title })} onClick={() => edits.move(tile.id, 0)}>

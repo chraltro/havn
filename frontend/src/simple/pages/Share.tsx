@@ -123,10 +123,10 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
           )}
           <div className="sv-field">
             <label htmlFor="sv-share-to">{t("share.to")}</label>
-            <input id="sv-share-to" value={to} maxLength={80} disabled={busy} autoComplete="off" aria-describedby="sv-share-to-hint" onChange={(e) => setTo(e.target.value)} />
-            <p className="sv-small sv-hint" id="sv-share-to-hint">
+            <p className="sv-small" id="sv-share-to-hint">
               {t("share.to_hint")}
             </p>
+            <input id="sv-share-to" value={to} maxLength={80} disabled={busy} autoComplete="off" aria-describedby="sv-share-to-hint" onChange={(e) => setTo(e.target.value)} />
           </div>
           {kind !== "report" && (
             <label className="sv-option">

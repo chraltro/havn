@@ -140,7 +140,8 @@ describe("one export", () => {
     const calls = serve(server());
     show(<Export name="kundeliste" />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Fjern eksporten" }));
+    await user.click(await screen.findByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Fjern eksporten" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Fjerne eksporten og filene den har laget?");
     expect(calls.some((c) => c.at.startsWith("DELETE"))).toBe(false);
     await user.click(screen.getByRole("button", { name: "Fjern eksporten" }));
@@ -154,15 +155,15 @@ describe("one export", () => {
     expect(screen.getByText(/Stoppet sist den kjørte/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Last ned/ })).toBeNull();
     expect(screen.getByText(/du kan ikke laste dem ned/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Fjern eksporten" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mer" })).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Åpne i ingeniørvisningen" })).toBeNull();
   });
 
   it("links to its script in the engineer view for those who work there", async () => {
     serve(server());
     show(<Export name="kundeliste" />);
-    expect(await screen.findByRole("link", { name: "Åpne i ingeniørvisningen" })).toHaveAttribute("href", "/build?file=export%2Fkundeliste.py");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Mer" }));
+    expect(screen.getByRole("menuitem", { name: "Åpne i ingeniørvisningen" })).toHaveAttribute("href", "/build?file=export%2Fkundeliste.py");
     expect(screen.getByRole("button", { name: "Last ned kunder.xlsx" })).toBeInTheDocument();
   });
 });

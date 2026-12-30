@@ -85,7 +85,7 @@ def _copy(conn, kind: str, about: str, locale: str, names: bool, sender: dict | 
         return _answer(conn, about, user, locale, texts, time) if kind == "answer" else _dashboard(conn, about, user, locale)
 
     with pinned():
-        page = read(links.reader(names), names)
+        page = read(links.reader(names, sender), names)
         full = read(on_page(sender) if sender else links.reader(True), False)
     hidden = links.left_out(full, page)
     if kind == "dashboard":

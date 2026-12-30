@@ -144,6 +144,6 @@ describe("what the language model took for granted", () => {
 
 it("does not call the checks a check of the number of one day", () => {
   const checks = [{ id: "control_books", label: "Bøkene", status: "pass" }] as any;
-  expect(checksSummary("nb", checks, ["regnskapet"], true)).toBe("Kontrollert mot regnskapet. Kontrollen stemmer. Det gjelder alle datoer under ett.");
+  expect(checksSummary("nb", checks, ["regnskapet"], true)).toBe("Kontrollert mot regnskapet. Kontrollen stemmer. De dekker alle datoer i kilden.");
   expect(checksSummary("nb", checks, ["regnskapet"])).toBe("Kontrollert mot regnskapet. Kontrollen stemmer.");
 });

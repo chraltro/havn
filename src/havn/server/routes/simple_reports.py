@@ -198,6 +198,17 @@ def _full_name(user: dict) -> str:
     return "" if username == "local" or name == username else name[:TITLE_MAX]
 
 
+def _maker(conn, report: dict, user: dict) -> str:
+    """The name of who made the report, whoever reads it. ``user`` where that person is no longer here."""
+    from havn.engine.database import meta_column_exists
+
+    made_by = report.get("created_by")
+    if made_by == user.get("username") or not meta_column_exists(conn, "users", "display_name"):
+        return _full_name(user)
+    found = conn.execute("SELECT display_name FROM _havn.users WHERE username = ?", [made_by]).fetchone()
+    return _full_name({"username": made_by, "display_name": found[0]} if found else user)
+
+
 def _card(report: dict) -> dict:
     """A report in a list: what it is and how far it has come, no figures."""
     from havn.engine import meeting_store as store
@@ -264,7 +275,7 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
     figures = meeting_text.digests(shown) if draft else {}
     digest = meeting.digest(shown) if draft else None
     if draft:
-        shown = _laid_out(shown, report, user, draft=True)
+        shown = _laid_out(conn, shown, report, user, draft=True)
     schedule = store.get_schedule(conn, report["schedule_id"]) if report["schedule_id"] else None
     return {
         **report_layout.public(shown),
@@ -335,12 +346,12 @@ def report_drill(report_id: str, slug: str, request: Request, conn: DbConnReadOn
         return drill_payload(conn, answer, _as_asked(request, user, slug), request)
 
 
-def _laid_out(shown: dict, report: dict, user: dict, *, draft: bool) -> dict:
+def _laid_out(conn, shown: dict, report: dict, user: dict, *, draft: bool) -> dict:
     """What of the figures the report shows, and in whose name."""
     from havn.engine.wizard import report_layout
 
     choices = report["choices"] or {}
-    author = choices["author"] if choices.get("author") is not None else _full_name(user)
+    author = choices["author"] if choices.get("author") is not None else _maker(conn, report, user)
     return {**report_layout.laid_out(shown, choices, draft=draft), "author": author or None}
 
 
@@ -542,7 +553,7 @@ def prepare_report(report_id: str, body: Prepare, request: Request, conn: DbConn
     shown = meeting.content(conn, _get_project_dir(), report, _metrics(), user, locale)
     if meeting.digest(shown) != body.digest:
         raise HTTPException(409, "The figures have changed since you opened the report")
-    shown = _laid_out(shown, report, user, draft=False)
+    shown = _laid_out(conn, shown, report, user, draft=False)
     if report["drafts"]:
         store.change_drafts(conn, report_id, meeting_text.only_taken_over)
     shown = meeting_text.to_freeze(conn, _get_project_dir(), shown, report["drafts"], _metrics(), user)

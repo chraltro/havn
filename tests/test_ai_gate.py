@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 
 import duckdb
@@ -484,3 +485,27 @@ def test_a_column_named_for_a_role_holds_names(conn):
     assert got == {"Selger": "name_person", "kundeansvarlig": "name_person", "Sjåfør": "name_person",
                    "kunde": "name_person", "kunde_kode": None, "customer": None, "avdeling": None,
                    "produktgruppe": None, "antall_ansatt": None}
+
+
+def test_what_a_model_is_given_follows_the_row_limits_of_whoever_asks(conn):
+    from havn.engine.row_policies import create_row_policy
+
+    gate.set_visibility(conn, "landing", "people", {"city": True, "amount": True}, "kari")
+    everything = gate.table_context(conn, "landing", "people", 5, values=True)
+    city = everything["sample_rows"][0]["city"]
+    create_row_policy(conn, schema_name="landing", table_name="people", filter_sql="city = havn_attr('city')", applies_to_users=["per"])
+    per = {"username": "per", "role": "editor", "attributes": {"city": city}}
+
+    got = gate.table_context(conn, "landing", "people", 5, values=True, user=per)
+    assert got["only_own_rows"] and {r["city"] for r in got["sample_rows"]} == {city}
+    assert got["row_count"] == len(got["sample_rows"]) < everything["row_count"]
+
+    for user in (None, {"username": "lise", "role": "editor", "attributes": {}}, {"username": "per", "role": "admin", "attributes": {}}):
+        assert gate.table_context(conn, "landing", "people", 5, values=True, user=user) == everything
+
+
+def test_two_people_never_share_what_was_read_for_one_of_them():
+    from havn.engine.governed_query import QueryIdentity
+
+    per, lise = (replace(gate.AI_IDENTITY, behalf=QueryIdentity(username=n, role="editor", attributes={})) for n in ("per", "lise"))
+    assert len({per.cache_key(), lise.cache_key(), gate.AI_IDENTITY.cache_key()}) == 3

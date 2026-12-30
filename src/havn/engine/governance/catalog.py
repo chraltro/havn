@@ -332,6 +332,17 @@ class CatalogInfo:
                 out[base] += m
         return out
 
+    def views_in(self, key: Key) -> set[Key]:
+        """The views read on the way to the base tables of ``key``, itself among them when it is one."""
+        found: set[Key] = set()
+        left = [key]
+        while left:
+            at = left.pop()
+            if at in self.views and at not in found:
+                found.add(at)
+                left += self.views[at].refs
+        return found
+
     def macro_closure(self, name: str, _seen: frozenset = frozenset()) -> Counter:
         macro = self.macros.get(name)
         if macro is None or ("macro", name) in _seen:
@@ -542,6 +553,12 @@ class GovernanceSnapshot:
     notes: list[dict]
     #: The tables about persons that somebody hid a column of from everybody (only ``on_page``).
     about_people: set[Key] = field(default_factory=set)
+    #: The query of each table that can be worked out again as it was built, for :meth:`ViewerPolicies.worked_out`.
+    queries: dict[Key, str] = field(default_factory=dict)
+
+    def shows_nothing(self, policy: dict) -> bool:
+        """Whether ``policy`` leaves its subjects without a row of its table: it cannot follow, nor can the table be worked out again."""
+        return bool(policy.get("deny")) and (policy["schema_name"].lower(), policy["table_name"].lower()) not in self.queries
 
     # -- per viewer ------------------------------------------------------
 
@@ -568,10 +585,12 @@ class GovernanceSnapshot:
         rows: dict[Key, list[dict]] = {}
         for p in self.row_policies:
             key = (p["schema_name"].lower(), p["table_name"].lower())
-            if self.catalog.is_view(key):
-                continue  # enforced on the tables the view reads (inlined)
+            if p.get("inherited_from") and self.catalog.is_view(key):
+                continue  # enforced on what the view reads (inlined)
             if policy_applies(p, viewer):
                 rows.setdefault(key, []).append(p)
+            if viewer.behalf and policy_applies(p, viewer.behalf):
+                rows.setdefault(key, []).append({**p, "read_for": viewer.behalf})
         masked = {(p["schema_name"].lower(), p["table_name"].lower()) for p in masks}
         masked_base: set[Key] = set()
         for key in masked:
@@ -616,14 +635,26 @@ class ViewerPolicies:
         """Base tables whose scans must be accounted for in a plan."""
         cat = self.snapshot.catalog
         out: set[Key] = set(self.rows)
-        for key in self.masked:
+        for key in self.masked | set(self.rows):
             out |= set(cat.closure(key))
         for schema in self.blocked_schemas:
             out |= {k for k in cat.tables if k[0] == schema}
         return out
 
     def reaches_rls(self, key: Key) -> bool:
-        return any(base in self.rows for base in self.snapshot.catalog.closure(key))
+        catalog = self.snapshot.catalog
+        return any(k in self.rows for k in {*catalog.closure(key), *catalog.views_in(key)})
+
+    def worked_out(self, key: Key) -> tuple[str, list[dict]] | None:
+        """How to work ``key`` out from the rows this viewer may see, and the policies of its own to apply after.
+
+        For a built table that a policy cannot follow, because the table has
+        added the rows up without the column the policy reads. None when a
+        filter on the table will do, or when its query is not known.
+        """
+        if not any(p.get("deny") or p.get("same_for_all") for p in self.rows.get(key, ())) or key not in self.snapshot.queries:
+            return None
+        return self.snapshot.queries[key], [p for p in self.rows[key] if not p.get("inherited_from")]
 
 
 # ---------------------------------------------------------------------------
@@ -822,6 +853,31 @@ def _as_built(record: dict, actual: list[str], column_catalog: dict[str, list[st
     return columns
 
 
+def _query_as_built(model: Any, record: dict | None, lineage: dict[Key, dict], catalog: CatalogInfo, columns: list[str]) -> str | None:
+    """The query that gives the table ``model`` built, or None when running it now could give something else.
+
+    Only a plain table in SQL whose file is the one it was built from. The
+    others hold more than their query gives (an incremental model, a
+    snapshot), or read what no policy is applied to.
+    """
+    key = (model.schema.lower(), model.name.lower())
+    mine = lineage.get(key) or {}
+    if (record is None or model.is_python or model.materialized != "table" or record.get("materialized") != "table"
+            or record.get("content_hash") != model.content_hash or not mine.get("traced", True) or mine.get("_reads_anything")
+            or [c.lower() for c in mine.get("columns") or {}] != columns
+            or len(mine.get("_reads_keys", [])) != len(mine.get("reads", []))
+            or not all(catalog.exists(k) for k in mine["_reads_keys"])):
+        return None
+    try:
+        tree = sqlglot.parse_one(model.query, read="duckdb")
+        if not isinstance(tree, exp.Query) or tree.find(exp.Pivot, exp.TableSample) or called_functions(tree) & set(catalog.macros):
+            return None
+        catalog.canonicalize(tree, search=("main",))
+        return tree.sql(dialect="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return None
+
+
 def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, *, simple_view: bool = False,
                      on_page: bool = False) -> GovernanceSnapshot:
     from havn.engine.masking import SIMPLE_VIEW, STAND_IN, load_policies
@@ -911,6 +967,14 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
         record["_reads_keys"] = keys
         if record.get("traced", True) and key not in inlined:
             record["columns"] = _as_built(record, [c.lower() for c in column_catalog.get(name, [])], column_catalog)
+
+    queries: dict[Key, str] = {}
+    if explicit_rows:
+        for name, model in models.items():
+            at = (model.schema.lower(), model.name.lower())
+            if at in catalog.tables and (query := _query_as_built(
+                    model, persisted.get(name), lineage, catalog, [c.lower() for c in column_catalog.get(name, [])])):
+                queries[at] = query
 
     declassified: dict[Key, dict[str, str]] = {}
     pii_directives: dict[Key, list[str]] = {}
@@ -1068,7 +1132,9 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
                         inherited["filter_sql"] = "FALSE"
                         inherited["deny"] = True
                 elif not needed:
-                    inherited["deny"] = bool(p.get("deny"))
+                    # Nothing of the rows is asked, as in a filter that is false: a table that only looks
+                    # something up in the other one has rows left when it is worked out again.
+                    inherited["deny"], inherited["same_for_all"] = bool(p.get("deny")), True
                 else:
                     missing = sorted(c for c in needed if c not in mapping)
                     inherited["filter_sql"] = "FALSE"
@@ -1100,6 +1166,7 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, 
         declassified=declassified,
         notes=notes,
         about_people=about_people,
+        queries=queries,
     )
 
 
@@ -1143,8 +1210,9 @@ def describe(snapshot: GovernanceSnapshot) -> dict:
             "filter_sql": p["filter_sql"],
             "inherited_from": p.get("inherited_from"),
             "source_policy_id": p.get("source_policy_id"),
-            "deny": bool(p.get("deny")),
-            "deny_reason": p.get("deny_reason"),
+            "deny": (nothing := snapshot.shows_nothing(p)),
+            "deny_reason": p.get("deny_reason") if nothing else None,
+            "worked_out": bool(p.get("deny")) and not nothing,
             "applies_to_roles": p.get("applies_to_roles", []),
             "applies_to_users": p.get("applies_to_users", []),
             "exempted_roles": p.get("exempted_roles", []),

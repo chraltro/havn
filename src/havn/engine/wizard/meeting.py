@@ -816,12 +816,18 @@ def offered_answers(project_dir: Path, locale: str, conn=None) -> list[dict]:
     Totals per period come first, then the ones split by something, then the
     ones that stand as of a date. An answer whose checks failed is offered
     without a tick. ``stands`` is ``end`` for one without a period that is
-    taken at the end of the report's, and ``own`` for one whose name has a day.
+    taken at the end of the report's, ``own`` for one whose name has a day and
+    ``period`` for one that is added up over the report's period.
     """
+    from havn.engine.semantic import load_metrics
     from havn.engine.wizard import fixed_dates
     from havn.engine.wizard.copy import pick
 
+    metrics = load_metrics(project_dir)[0]
+
     def stands(a: dict) -> str:
+        if within.follows(a, metrics):
+            return "period"
         if fixed_dates.names_a_time(*fixed_dates.asked_in(a)):
             return "own"
         return "end" if conn is not None and as_it_stood.follows(conn, project_dir, a) else "now"

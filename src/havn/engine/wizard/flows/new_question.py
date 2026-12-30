@@ -830,10 +830,17 @@ def _twice(ctx: Ctx, plan: dict) -> dict | None:
     if found is None:
         return _another_number(ctx, plan, [o for o in others if o in models])
     table = found["table"]
-    title = next((pick(a.get("title"), ctx.locale) for a in answers.list_answers(ctx.rt.project_dir) if table in (a.get("models") or [])), None)
-    where = ctx.t("twice.answer", title=title) if title else ctx.t("twice.table", table=table)
+    where = _where_it_is(ctx, table)
     said = ctx.t("twice.parts" if found.get("parts") else "twice.same" if found["exact"] else "twice.nearly", where=where)
     return {"table": table, "said": said, "told": f"The table {table} was there before and holds the number asked for. Shall the answer read it from there?"}
+
+
+def _where_it_is(ctx: Ctx, table: str) -> str:
+    """The table, by the saved answer it belongs to where there is one."""
+    from havn.engine.wizard import answers
+
+    title = next((pick(a.get("title"), ctx.locale) for a in answers.list_answers(ctx.rt.project_dir) if table in (a.get("models") or [])), None)
+    return ctx.t("twice.answer", title=title) if title else ctx.t("twice.table", table=table)
 
 
 def _another_number(ctx: Ctx, plan: dict, others: list[str]) -> dict | None:
@@ -859,7 +866,7 @@ def _another_number(ctx: Ctx, plan: dict, others: list[str]) -> dict | None:
     except Exception:  # noqa: BLE001 - the answer is right, whatever stands beside it
         logger.warning("Could not look for tables about the same as session %s", ctx.session.id, exc_info=True)
         return None
-    where, said = ctx.t("twice.table", table=table), None
+    where, said = _where_it_is(ctx, table), None
     where = where[:1].upper() + where[1:]
     days = [d for r in rows if (d := day_of(r[0]))]
     grain = (plan["answer"].get("spec") or {}).get("grain")
@@ -917,7 +924,7 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
         for key in sorted(columns):
             schema, table = key.split(".", 1)
             shown = table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir,
-                                  values=wizard.share_results and key not in again)
+                                  values=wizard.share_results and key not in again, user=ctx.user)
             if pctx.sources:
                 shown["source"] = pctx.sources.name(pctx.sources.source_of[key], ctx.locale)
             tables.append(shown)
@@ -998,7 +1005,7 @@ def _existing_models(ctx: Ctx, pctx: plans.PlanContext) -> list:
     out: list = []
     with ctx.rt.read_cursor() as cur:
         for name in names[:MAX_MODELS_DESCRIBED]:
-            shown = table_context(cur, *name.split(".", 1), 2, project_dir=ctx.rt.project_dir)
+            shown = table_context(cur, *name.split(".", 1), 2, project_dir=ctx.rt.project_dir, user=ctx.user)
             if name in known and known[name].description:
                 shown["description"] = known[name].description
             out.append(shown)
@@ -2221,8 +2228,13 @@ def _fed_by(ctx: Ctx) -> str:
     known = connections(ctx.rt.project_dir)
     scripts = {t for job in _jobs_there(ctx).values() for t in job.get("targets") or []}
     names = {n for n, entry in known.items() if str(entry.get("script")) in scripts} | set(_feeding(ctx))
-    return ", ".join([*(source_label(n, known[n], ctx.locale) for n in sorted(names)),
+    return _and(ctx, [*(source_label(n, known[n], ctx.locale) for n in sorted(names)),
                       *(Path(s).stem.removeprefix("connector_").replace("_", " ") for s in _unknown_scripts(ctx))])
+
+
+def _and(ctx: Ctx, names: list[str]) -> str:
+    """The names as a sentence has them: "a, b og c"."""
+    return ", ".join(names[:-1]) + (" og " if ctx.locale == "nb" else " and ") + names[-1] if len(names) > 1 else "".join(names)
 
 
 def _unknown_scripts(ctx: Ctx) -> list[str]:
@@ -2250,11 +2262,11 @@ def _schedule_concerns(ctx: Ctx) -> str | None:
     """What stands under the question: which sources it is about, and that a file changes only when somebody uploads a new one."""
     files, others = _files_among(ctx)
     if files and not others:
-        return ctx.t("schedule.from_file", files=", ".join(files))
+        return ctx.t("schedule.from_file", files=_and(ctx, files))
     fed_by = _fed_by(ctx)
     lines = [ctx.t("schedule.concerns", sources=fed_by)] if fed_by else []
     if files:
-        lines.append(ctx.t("schedule.also_file", files=", ".join(files)))
+        lines.append(ctx.t("schedule.also_file", files=_and(ctx, files)))
     return " ".join(lines) or None
 
 

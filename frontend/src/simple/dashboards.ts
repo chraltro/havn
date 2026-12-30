@@ -57,7 +57,7 @@ export interface DeletedBoard {
 
 export interface DashboardList {
   dashboards: DashboardCard[];
-  /** The one the front page shows. */
+  /** The one on the reader's front page. */
   front: string | null;
   answers: { slug: string; title: string }[];
   /** There is something to make a dashboard of. */
@@ -149,6 +149,8 @@ export interface Tile {
   /** The colour someone gave the tile in the engineer view, and what it says when it has no numbers. */
   background?: string | null;
   empty_text?: string | null;
+  /** Said to somebody who sees only a part of the rows behind it. */
+  yours?: string | null;
   /** How the engineer view draws it, where that is another chart or by settings this view has no words for. */
   made?: Made | null;
   result?: { columns: string[]; column_types?: string[]; rows: any[][]; row_count?: number; truncated: boolean; adds?: string[]; sums?: (number | null)[]; totals?: (number | null)[]; per?: Per; without?: Without[]; divides?: string[] } | null;
@@ -362,15 +364,13 @@ export interface Dashboard {
   theme?: Theme | null;
   /** Who has checked the figures that havn has no checks for, and whether they are still worked out the same way. */
   signed?: Signed | null;
-  /** The first and the last day it is on the front page instead of the usual one. */
-  front_dates?: [string, string] | null;
   /** The period of the dashboard itself, whatever this reader has chosen. */
   usual_period?: string;
   /** Nobody has chosen a period: an answer without a step of time is then of the time it was asked about. */
   own_periods?: boolean;
   period: Period;
   tiles: Tile[];
-  /** The front page shows this one. */
+  /** It is on the reader's own front page. */
   front: boolean;
   refresh: Refresh;
   can: { change: boolean; ask: boolean; refresh: boolean; share?: boolean };
@@ -395,8 +395,9 @@ export const dashboards = {
   options: (id: string, filter: string) => request<Choices>(`${at(id)}/filters/${encodeURIComponent(filter)}/options`, { accept: [400, 404] }),
   create: (title: string, answer: string | null, locale: Locale) =>
     request<DashboardCard>(`/simple/dashboards?locale=${locale}`, send("POST", { title, answer })),
-  change: (id: string, data: { title?: string; order?: string[]; drop_suggestion?: string; front?: boolean; as_engineer?: boolean; front_dates?: string[]; period?: string; theme?: Theme; move?: { tile: string; x?: number; y?: number; to?: number; page?: string }; shown?: Record<string, Place>; own_arrangement?: boolean; checked?: boolean }, locale: Locale) =>
+  change: (id: string, data: { title?: string; order?: string[]; drop_suggestion?: string; as_engineer?: boolean; period?: string; theme?: Theme; move?: { tile: string; x?: number; y?: number; to?: number; page?: string }; shown?: Record<string, Place>; own_arrangement?: boolean; checked?: boolean }, locale: Locale) =>
     request<Changed>(`${at(id)}?locale=${locale}`, send("PATCH", data)),
+  onFront: (id: string, on: boolean) => request(`${at(id)}/front`, send("PUT", { on })),
   remove: (id: string, answers = false) => request(`${at(id)}${answers ? "?answers=true" : ""}`, send("DELETE")),
   /** The rows one mark of a tile is made of, on the page as the reader has it. */
   rows: (id: string, tile: string, mark: { column: string; value: unknown; also?: { column: string; value: unknown }[] }, period: string | null, picked: Picked, locale: Locale) =>
@@ -466,3 +467,6 @@ export function readAhead(shown: Dashboard, locale: Locale): () => void {
     clearTimeout(timer);
   };
 }
+
+/** What readers who see only some of the rows are told, once for all the tiles. A tile without a number says it itself. */
+export const partsSaid = (tiles: Tile[]) => [...new Set(tiles.flatMap((x) => (x.yours && x.problem !== "empty" ? [x.yours] : [])))];

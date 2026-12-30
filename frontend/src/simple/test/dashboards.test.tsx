@@ -154,11 +154,12 @@ describe("the front page choice", () => {
   it("puts this one there", async () => {
     const { calls, user } = await editing(board({ front: false }));
     await user.click(screen.getByRole("button", { name: "Mer" }));
-    await user.click(screen.getByRole("menuitem", { name: "Vis for alle på forsiden" }));
-    expect(sent(calls)).toEqual([[`PATCH ${AT}`, { front: true }]]);
+    await user.click(screen.getByRole("menuitem", { name: "Legg på forsiden" }));
+    expect(sent(calls)).toEqual([[`PUT ${AT}/front`, { on: true }]]);
+    expect(await screen.findByText("Lagt på forsiden din.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Mer" }));
     await user.click(screen.getByRole("menuitem", { name: "Ta bort fra forsiden" }));
-    expect(sent(calls)[1]).toEqual([`PATCH ${AT}`, { front: false }]);
+    expect(sent(calls)[1]).toEqual([`PUT ${AT}/front`, { on: false }]);
   });
 });
 
@@ -458,14 +459,8 @@ describe("what can be done with the whole board", () => {
     for (const tile of screen.getAllByRole("article").slice(0, 2)) expect(tile).not.toHaveTextContent("Kontrollert");
   });
 
-  it("copies it, and puts it on the front page for some days", async () => {
-    const { calls, user } = await open(board(), (at) => ({ body: { id: at.includes("/copy") ? "new" : ID, title: "", answers: [], contents: [] } }));
-    await user.click(screen.getByRole("button", { name: "Mer" }));
-    await user.click(screen.getByRole("menuitem", { name: "Vis for alle på forsiden i en periode" }));
-    fireEvent.change(screen.getByLabelText("Fra og med"), { target: { value: "2026-12-01" } });
-    fireEvent.change(screen.getByLabelText("Til og med"), { target: { value: "2026-12-24" } });
-    await user.click(screen.getByRole("button", { name: "Lagre" }));
-    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { front_dates: ["2026-12-01", "2026-12-24"] }]));
+  it("copies it", async () => {
+    const { user } = await open(board(), (at) => ({ body: { id: at.includes("/copy") ? "new" : ID, title: "", answers: [], contents: [] } }));
     await user.click(screen.getByRole("button", { name: "Mer" }));
     await user.click(screen.getByRole("menuitem", { name: "Lag en kopi" }));
     await waitFor(() => expect(window.location.pathname).toBe("/simple/d/new"));

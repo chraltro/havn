@@ -234,3 +234,15 @@ def test_a_text_is_told_that_lines_are_kept_back_and_not_that_there_are_none(db,
     assert given["lines"] == [] and given["number_of_lines"] == given["lines_not_shown"] == 3
     assert given["now"][0]["value"] == "18"
     assert any(f.value == "3" and "kept back" in f.what for f in explain.listed(given, {}, "en"))
+
+
+def test_a_group_is_as_small_as_it_is_for_whoever_reads(db, tmp_path):
+    from havn.engine.row_policies import create_row_policy
+
+    lise = on_page({"username": "lise", "role": "viewer", "attributes": {}})
+    assert table(db, tmp_path, user=lise)["Lager"] == 21.0
+    # Lise sees two of the seven in the warehouse, and the others are not said to be there.
+    create_row_policy(db, schema_name="landing", table_name="shift", filter_sql="ansatt IN ('Lager 0', 'Lager 1')", applies_to_users=["lise"])
+    guarded = small_groups.guard(db, tmp_path, ANSWER, lise)
+    assert table(db, tmp_path, user=lise) == {"Lager": None} and small_groups.few_behind(db, guarded, {"department": "Lager"}) == 5
+    assert table(db, tmp_path)["Lager"] == 21.0

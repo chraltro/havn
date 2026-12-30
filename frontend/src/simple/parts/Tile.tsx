@@ -372,6 +372,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   if (form === "text") return <div className="sv-tile-text"><Note text={tile.text ?? ""} look={tile.note} /></div>;
   if (problem === "few") return <p className="sv-cap">{t("tile.few")}</p>;
   if (problem === "empty" && tile.empty_text) return <p className="sv-cap">{tile.empty_text}</p>;
+  if (problem === "empty" && tile.yours) return <p className="sv-cap">{tile.yours}</p>;
   if (problem === "empty") return <p className="sv-cap">{t(tile.in_period ? "tile.empty" : "tile.empty_always")}</p>;
   if (problem)
     return (
@@ -421,7 +422,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   const lately = tile.grain === "day" && tile.fixed && tile.mark && isYesterday(tile.mark) ? t("figure.yesterday") : null;
   // The figure over the chart has its unit, and seldom its name.
   const counts = columnLabel(locale, tile.metric ?? "", tile.label);
-  const measure = tile.metric ? measureOf({ label: counts, unit: tile.unit, title: name, unitSaid: has && picture?.form !== "bars" }) : undefined;
+  const measure = tile.metric ? measureOf({ label: counts, unit: tile.unit, title: name, unitSaid: has && picture?.form !== "bars" && !picture?.split }) : undefined;
   const when = lately ?? (at && at !== said && !saidAlready(top?.said ?? [], at) ? at : null);
   const span = top && [readOn(top.said.join(", "), when), top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
   return (
@@ -645,6 +646,8 @@ function ownTime(locale: Locale, tile: TileData): boolean {
 /** Says so when the period above does not decide what this tile shows. */
 export function PeriodNote({ tile }: { tile: TileData }) {
   const { locale, t } = useCopy();
+  // Nothing here is for this reader, and the tile says so. What time it would have been of is no help.
+  if (tile.problem === "empty" && tile.yours) return null;
   if (tile.in_period && tile.whole_only && tile.from && tile.to) {
     const span = spanText(locale, tile.from, tile.to);
     return <p className="sv-tile-apart">{t(`period.whole_${tile.whole_only}`, { period: tile.so_far ? soFar(locale, span, tile.so_far) : t("period.all_of", { period: span }) })}</p>;

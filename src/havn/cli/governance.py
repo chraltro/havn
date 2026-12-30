@@ -69,7 +69,7 @@ def pii(
     if inherited:
         console.print("\n[bold]Inherited row policies[/bold]")
         for p in inherited:
-            what = "shows its subjects no rows" if p["deny"] else p["filter_sql"]
+            what = "shows its subjects no rows" if p["deny"] else "worked out from the rows its subjects see" if p["worked_out"] else p["filter_sql"]
             console.print(f"  {p['relation']} (from {p['inherited_from']}): {what}")
     for w in warnings:
         console.print(f"[yellow]warning[/yellow] {w.model}: {w.message}")

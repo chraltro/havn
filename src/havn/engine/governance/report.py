@@ -87,7 +87,7 @@ def governance_warnings(
                 ),
             ))
     for p in snapshot.row_policies:
-        if not p.get("deny") or not p.get("inherited_from"):
+        if not snapshot.shows_nothing(p) or not p.get("inherited_from"):
             continue
         rel = f"{p['schema_name']}.{p['table_name']}"
         if model_names and rel not in model_names:

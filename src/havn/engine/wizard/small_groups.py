@@ -50,11 +50,20 @@ def guard(conn, project_dir: Path | None, answer: dict, user: dict) -> dict:
     hidden: dict[str, list[str]] = {}
     for p in snapshot.masks:
         hidden.setdefault(f"{p['schema_name']}.{p['table_name']}".lower(), []).append(p["column_name"].lower())
-    out = {**answer, RULE: {"limit": limit, "hidden": hidden, "known": persons.behind(conn, project_dir, snapshot, behind)}}
+    out = {**answer, RULE: {"limit": limit, "hidden": hidden, "known": persons.behind(conn, project_dir, snapshot, behind),
+                          "reader": user, "project_dir": project_dir}}
     if out.get("comparison"):
         # Who moved a number is told by name, and the names of a comparison are not counted one by one.
         out["comparison"] = {k: v for k, v in out["comparison"].items() if k != "by"}
     return out
+
+
+def _counted(conn, rule: dict, query: str, params: dict | None = None) -> list[tuple]:
+    """The rows of ``query``, a count of persons, over what the reader may see: a group is as small as it is on that reader's page."""
+    from havn.engine.governance.rewrite import only_rows_of
+    from havn.engine.wizard.reconcile import values
+
+    return values(conn, only_rows_of(conn, query, rule["reader"], rule["project_dir"]), params)
 
 
 def _people(conn, answer: dict, metrics: dict, spec, rule: dict, metric: str) -> tuple[dict[tuple, int], list[str]] | None:
@@ -64,7 +73,6 @@ def _people(conn, answer: dict, metrics: dict, spec, rule: dict, metric: str) ->
     """
     from havn.engine.ai.spec import compile_spec
     from havn.engine.wizard import persons
-    from havn.engine.wizard.reconcile import values
 
     known = rule["known"]
     # A column that is stars tells the rows apart, and is no group of its own.
@@ -75,7 +83,7 @@ def _people(conn, answer: dict, metrics: dict, spec, rule: dict, metric: str) ->
     asked.dimensions = keys[1:] if spec.grain else keys
 
     def by_key(query: str) -> dict[tuple, int]:
-        return {tuple(str(v) for v in row[:-1]): int(row[-1]) for row in values(conn, query)}
+        return {tuple(str(v) for v in row[:-1]): int(row[-1]) for row in _counted(conn, rule, query)}
 
     people: dict[tuple, int] | None = None
     try:
@@ -221,7 +229,6 @@ def few_behind(conn, answer: dict, params: dict) -> int | None:
 
     from havn.engine.ai.gate import names_somebody
     from havn.engine.wizard import persons
-    from havn.engine.wizard.reconcile import values
 
     rule, drill = answer.get(RULE), answer.get("drill") or {}
     if not rule or not drill.get("sql"):
@@ -236,7 +243,7 @@ def few_behind(conn, answer: dict, params: dict) -> int | None:
         if not anybody:
             return None
         rows.set("order", None)
-        found = values(conn, f"SELECT {persons.count(known, 'r', over=True)} FROM ({rows.sql(dialect='duckdb')}) AS r", params)[0][0]
+        found = _counted(conn, rule, f"SELECT {persons.count(known, 'r', over=True)} FROM ({rows.sql(dialect='duckdb')}) AS r", params)[0][0]
     except Exception as e:  # noqa: BLE001
         logger.warning("People could not be counted behind %s: %s", answer.get("slug"), type(e).__name__)
         return rule["limit"]

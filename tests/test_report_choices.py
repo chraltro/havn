@@ -166,6 +166,20 @@ def test_whose_name_stands_on_it(c, team):  # noqa: F811
     assert c.get(f"/api/simple/shared/{key}").json()["author"] == "Ingrid Berg"
 
 
+def test_a_draft_is_by_whoever_made_it_and_not_by_whoever_reads_it(c, team):  # noqa: F811
+    from havn.engine.auth import update_user
+    from havn.server.deps import _get_shared_conn
+
+    cur = _get_shared_conn().cursor()
+    update_user(cur, "ed", display_name="Edel Dahl")
+    try:
+        rid = make(c, h(team, "ed"))
+        assert {read(c, h(team, who), rid)["author"] for who in ("ed", "admin")} == {"Edel Dahl"}
+        assert prepare(c, h(team, "admin"), rid)["author"] == "Edel Dahl"
+    finally:
+        update_user(cur, "ed", display_name="ed")
+
+
 @pytest.mark.parametrize("said, whose", [
     ("Revenue was 5 kr. Nordlys AS was largest.", "model"), ("Revenue was 5 kr. Nordlys AS was largest in May.", "both"),
     ("We are happy with this month.", "person"),

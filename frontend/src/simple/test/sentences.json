@@ -62,6 +62,7 @@
      "total": null,
      "where": "Per 1. desember 2026."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -325,7 +326,7 @@
     "count": 40,
     "impossible": false,
     "share": null,
-    "called": "average days late",
+    "called": "days late on average",
     "among": null,
     "look": null,
     "as_of": "2026-12-01",
@@ -367,6 +368,7 @@
      "total": null,
      "where": "As of 1 December 2026."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -647,7 +649,7 @@
     "kind": "as_of",
     "metric": "average_days_late",
     "label": "Average days late",
-    "called": "average days late",
+    "called": "days late on average",
     "unit": "days",
     "value": 4.241666666666666,
     "changes": [],
@@ -979,6 +981,7 @@
      "total": "Til sammen 2 529 544 utestående.",
      "where": "Per 30. november 2026."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -1251,6 +1254,7 @@
      "total": "2,529,544 outstanding in total.",
      "where": "As of 30 November 2026."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -1811,6 +1815,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -2139,6 +2144,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -3732,6 +3738,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -5252,6 +5259,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -9777,6 +9785,7 @@
      "total": "Til sammen 475 155 økning.",
      "where": "Utenom varekostnad, juni til november 2026 mot juni til november 2025."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": [
@@ -9968,6 +9977,7 @@
      "total": "475,155 increase in total.",
      "where": "Apart from the cost of goods, June to November 2026 against June to November 2025."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": [
@@ -10366,873 +10376,6 @@
    }
   ]
  },
- "bank-balance-per-month": {
-  "title": {
-   "nb": "Banksaldo per måned",
-   "en": "Bank balance per month"
-  },
-  "columns": [
-   "month",
-   "bank_balance",
-   "months_left"
-  ],
-  "headline": {
-   "nb": {
-    "value": 603853.54,
-    "metric": "bank_balance",
-    "label": "Banksaldo",
-    "grain": "month",
-    "period": "2026-11-01 00:00:00",
-    "previous": 1147294.7,
-    "previous_period": "2026-10-01 00:00:00",
-    "count": null,
-    "impossible": false,
-    "share": null,
-    "called": "banksaldo",
-    "among": null,
-    "look": null,
-    "as_of": null,
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": "2026-12-01",
-    "covers": null,
-    "opening": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Rekker i antall måneder",
-      "value": 3.1,
-      "previous": 15.4,
-      "unit": "",
-      "of": null
-     }
-    ],
-    "comparison": null,
-    "top": null,
-    "periods": [
-     [
-      "2026-11-01 00:00:00",
-      603853.54
-     ],
-     [
-      "2026-10-01 00:00:00",
-      1147294.7
-     ],
-     [
-      "2026-09-01 00:00:00",
-      1359402.26
-     ],
-     [
-      "2026-08-01 00:00:00",
-      1678237.99
-     ],
-     [
-      "2026-07-01 00:00:00",
-      2286018.39
-     ],
-     [
-      "2026-06-01 00:00:00",
-      1972397.98
-     ],
-     [
-      "2026-05-01 00:00:00",
-      1755591.72
-     ],
-     [
-      "2026-04-01 00:00:00",
-      1593164.17
-     ],
-     [
-      "2026-03-01 00:00:00",
-      1159145.32
-     ],
-     [
-      "2026-02-01 00:00:00",
-      1299632.65
-     ],
-     [
-      "2026-01-01 00:00:00",
-      1853713.94
-     ],
-     [
-      "2025-12-01 00:00:00",
-      2088940.25
-     ],
-     [
-      "2025-11-01 00:00:00",
-      2127913.72
-     ],
-     [
-      "2025-10-01 00:00:00",
-      1763436.15
-     ],
-     [
-      "2025-09-01 00:00:00",
-      1607936.31
-     ],
-     [
-      "2025-08-01 00:00:00",
-      1668741.59
-     ],
-     [
-      "2025-07-01 00:00:00",
-      1534374.42
-     ],
-     [
-      "2025-06-01 00:00:00",
-      1118280.92
-     ],
-     [
-      "2025-05-01 00:00:00",
-      1376035.32
-     ],
-     [
-      "2025-04-01 00:00:00",
-      1527690.17
-     ],
-     [
-      "2025-03-01 00:00:00",
-      1211480.95
-     ],
-     [
-      "2025-02-01 00:00:00",
-      1343249.81
-     ],
-     [
-      "2025-01-01 00:00:00",
-      1496443.39
-     ],
-     [
-      "2024-12-01 00:00:00",
-      1573542.31
-     ]
-    ],
-    "unit": null,
-    "picture": {
-     "form": "line",
-     "x": "month",
-     "grain": "month",
-     "series": [
-      {
-       "name": "bank_balance",
-       "metric": "bank_balance",
-       "unit": null,
-       "panel": 0,
-       "mark": "line",
-       "rest": false,
-       "label": "Banksaldo"
-      },
-      {
-       "name": "months_left",
-       "metric": "months_left",
-       "unit": "",
-       "panel": 1,
-       "mark": "line",
-       "rest": false,
-       "label": "Rekker i antall måneder"
-      }
-     ],
-     "names": null,
-     "shown": null,
-     "order": "own",
-     "rows": [
-      [
-       "2024-12-01",
-       1573542.31,
-       null
-      ],
-      [
-       "2025-01-01",
-       1496443.39,
-       null
-      ],
-      [
-       "2025-02-01",
-       1343249.81,
-       null
-      ],
-      [
-       "2025-03-01",
-       1211480.95,
-       null
-      ],
-      [
-       "2025-04-01",
-       1527690.17,
-       null
-      ],
-      [
-       "2025-05-01",
-       1376035.32,
-       null
-      ],
-      [
-       "2025-06-01",
-       1118280.92,
-       14.7
-      ],
-      [
-       "2025-07-01",
-       1534374.42,
-       null
-      ],
-      [
-       "2025-08-01",
-       1668741.59,
-       null
-      ],
-      [
-       "2025-09-01",
-       1607936.31,
-       null
-      ],
-      [
-       "2025-10-01",
-       1763436.15,
-       null
-      ],
-      [
-       "2025-11-01",
-       2127913.72,
-       null
-      ],
-      [
-       "2025-12-01",
-       2088940.25,
-       null
-      ],
-      [
-       "2026-01-01",
-       1853713.94,
-       null
-      ],
-      [
-       "2026-02-01",
-       1299632.65,
-       21.1
-      ],
-      [
-       "2026-03-01",
-       1159145.32,
-       15.5
-      ],
-      [
-       "2026-04-01",
-       1593164.17,
-       null
-      ],
-      [
-       "2026-05-01",
-       1755591.72,
-       28.3
-      ],
-      [
-       "2026-06-01",
-       1972397.98,
-       null
-      ],
-      [
-       "2026-07-01",
-       2286018.39,
-       null
-      ],
-      [
-       "2026-08-01",
-       1678237.99,
-       null
-      ],
-      [
-       "2026-09-01",
-       1359402.26,
-       null
-      ],
-      [
-       "2026-10-01",
-       1147294.7,
-       15.4
-      ],
-      [
-       "2026-11-01",
-       603853.54,
-       3.1
-      ]
-     ]
-    },
-    "of": null,
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   },
-   "en": {
-    "value": 603853.54,
-    "metric": "bank_balance",
-    "label": "Bank balance",
-    "grain": "month",
-    "period": "2026-11-01 00:00:00",
-    "previous": 1147294.7,
-    "previous_period": "2026-10-01 00:00:00",
-    "count": null,
-    "impossible": false,
-    "share": null,
-    "called": "bank balance",
-    "among": null,
-    "look": null,
-    "as_of": null,
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": "2026-12-01",
-    "covers": null,
-    "opening": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Lasts for months",
-      "value": 3.1,
-      "previous": 15.4,
-      "unit": "",
-      "of": null
-     }
-    ],
-    "comparison": null,
-    "top": null,
-    "periods": [
-     [
-      "2026-11-01 00:00:00",
-      603853.54
-     ],
-     [
-      "2026-10-01 00:00:00",
-      1147294.7
-     ],
-     [
-      "2026-09-01 00:00:00",
-      1359402.26
-     ],
-     [
-      "2026-08-01 00:00:00",
-      1678237.99
-     ],
-     [
-      "2026-07-01 00:00:00",
-      2286018.39
-     ],
-     [
-      "2026-06-01 00:00:00",
-      1972397.98
-     ],
-     [
-      "2026-05-01 00:00:00",
-      1755591.72
-     ],
-     [
-      "2026-04-01 00:00:00",
-      1593164.17
-     ],
-     [
-      "2026-03-01 00:00:00",
-      1159145.32
-     ],
-     [
-      "2026-02-01 00:00:00",
-      1299632.65
-     ],
-     [
-      "2026-01-01 00:00:00",
-      1853713.94
-     ],
-     [
-      "2025-12-01 00:00:00",
-      2088940.25
-     ],
-     [
-      "2025-11-01 00:00:00",
-      2127913.72
-     ],
-     [
-      "2025-10-01 00:00:00",
-      1763436.15
-     ],
-     [
-      "2025-09-01 00:00:00",
-      1607936.31
-     ],
-     [
-      "2025-08-01 00:00:00",
-      1668741.59
-     ],
-     [
-      "2025-07-01 00:00:00",
-      1534374.42
-     ],
-     [
-      "2025-06-01 00:00:00",
-      1118280.92
-     ],
-     [
-      "2025-05-01 00:00:00",
-      1376035.32
-     ],
-     [
-      "2025-04-01 00:00:00",
-      1527690.17
-     ],
-     [
-      "2025-03-01 00:00:00",
-      1211480.95
-     ],
-     [
-      "2025-02-01 00:00:00",
-      1343249.81
-     ],
-     [
-      "2025-01-01 00:00:00",
-      1496443.39
-     ],
-     [
-      "2024-12-01 00:00:00",
-      1573542.31
-     ]
-    ],
-    "unit": null,
-    "picture": {
-     "form": "line",
-     "x": "month",
-     "grain": "month",
-     "series": [
-      {
-       "name": "bank_balance",
-       "metric": "bank_balance",
-       "unit": null,
-       "panel": 0,
-       "mark": "line",
-       "rest": false,
-       "label": "Bank balance"
-      },
-      {
-       "name": "months_left",
-       "metric": "months_left",
-       "unit": "",
-       "panel": 1,
-       "mark": "line",
-       "rest": false,
-       "label": "Lasts for months"
-      }
-     ],
-     "names": null,
-     "shown": null,
-     "order": "own",
-     "rows": [
-      [
-       "2024-12-01",
-       1573542.31,
-       null
-      ],
-      [
-       "2025-01-01",
-       1496443.39,
-       null
-      ],
-      [
-       "2025-02-01",
-       1343249.81,
-       null
-      ],
-      [
-       "2025-03-01",
-       1211480.95,
-       null
-      ],
-      [
-       "2025-04-01",
-       1527690.17,
-       null
-      ],
-      [
-       "2025-05-01",
-       1376035.32,
-       null
-      ],
-      [
-       "2025-06-01",
-       1118280.92,
-       14.7
-      ],
-      [
-       "2025-07-01",
-       1534374.42,
-       null
-      ],
-      [
-       "2025-08-01",
-       1668741.59,
-       null
-      ],
-      [
-       "2025-09-01",
-       1607936.31,
-       null
-      ],
-      [
-       "2025-10-01",
-       1763436.15,
-       null
-      ],
-      [
-       "2025-11-01",
-       2127913.72,
-       null
-      ],
-      [
-       "2025-12-01",
-       2088940.25,
-       null
-      ],
-      [
-       "2026-01-01",
-       1853713.94,
-       null
-      ],
-      [
-       "2026-02-01",
-       1299632.65,
-       21.1
-      ],
-      [
-       "2026-03-01",
-       1159145.32,
-       15.5
-      ],
-      [
-       "2026-04-01",
-       1593164.17,
-       null
-      ],
-      [
-       "2026-05-01",
-       1755591.72,
-       28.3
-      ],
-      [
-       "2026-06-01",
-       1972397.98,
-       null
-      ],
-      [
-       "2026-07-01",
-       2286018.39,
-       null
-      ],
-      [
-       "2026-08-01",
-       1678237.99,
-       null
-      ],
-      [
-       "2026-09-01",
-       1359402.26,
-       null
-      ],
-      [
-       "2026-10-01",
-       1147294.7,
-       15.4
-      ],
-      [
-       "2026-11-01",
-       603853.54,
-       3.1
-      ]
-     ]
-    },
-    "of": null,
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   }
-  },
-  "section": {
-   "nb": {
-    "slug": "bank-balance-per-month",
-    "title": "Banksaldo per måned",
-    "kind": "period",
-    "metric": "bank_balance",
-    "label": "Banksaldo",
-    "called": "banksaldo",
-    "unit": null,
-    "value": 1147294.7,
-    "changes": [
-     {
-      "kind": "previous",
-      "period": {
-       "id": "month:2026-09",
-       "kind": "month",
-       "start": "2026-09-01",
-       "end": "2026-10-01"
-      },
-      "value": 1359402.26,
-      "difference": -212107.56,
-      "percent": -15.603001866423261
-     },
-     {
-      "kind": "year_ago",
-      "period": {
-       "id": "month:2025-10",
-       "kind": "month",
-       "start": "2025-10-01",
-       "end": "2025-11-01"
-      },
-      "value": 1763436.15,
-      "difference": -616141.45,
-      "percent": -34.93982189261573
-     }
-    ],
-    "as_of": null,
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": null,
-    "stands": "2026-11-01",
-    "budget": null,
-    "problem": null,
-    "said": null
-   },
-   "en": {
-    "slug": "bank-balance-per-month",
-    "title": "Bank balance per month",
-    "kind": "period",
-    "metric": "bank_balance",
-    "label": "Bank balance",
-    "called": "bank balance",
-    "unit": null,
-    "value": 1147294.7,
-    "changes": [
-     {
-      "kind": "previous",
-      "period": {
-       "id": "month:2026-09",
-       "kind": "month",
-       "start": "2026-09-01",
-       "end": "2026-10-01"
-      },
-      "value": 1359402.26,
-      "difference": -212107.56,
-      "percent": -15.603001866423261
-     },
-     {
-      "kind": "year_ago",
-      "period": {
-       "id": "month:2025-10",
-       "kind": "month",
-       "start": "2025-10-01",
-       "end": "2025-11-01"
-      },
-      "value": 1763436.15,
-      "difference": -616141.45,
-      "percent": -34.93982189261573
-     }
-    ],
-    "as_of": null,
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": null,
-    "stands": "2026-11-01",
-    "budget": null,
-    "problem": null,
-    "said": null
-   }
-  },
-  "facts": [
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2024-12-01",
-    "value": 1573542.31
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-01-01",
-    "value": 1496443.39
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-02-01",
-    "value": 1343249.81
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-03-01",
-    "value": 1211480.95
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-04-01",
-    "value": 1527690.17
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-05-01",
-    "value": 1376035.32
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-06-01",
-    "value": 1118280.92
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-07-01",
-    "value": 1534374.42
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-08-01",
-    "value": 1668741.59
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-09-01",
-    "value": 1607936.31
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-10-01",
-    "value": 1763436.15
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-11-01",
-    "value": 2127913.72
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-12-01",
-    "value": 2088940.25
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-01-01",
-    "value": 1853713.94
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-02-01",
-    "value": 1299632.65
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-03-01",
-    "value": 1159145.32
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-04-01",
-    "value": 1593164.17
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-05-01",
-    "value": 1755591.72
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-06-01",
-    "value": 1972397.98
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-07-01",
-    "value": 2286018.39
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-08-01",
-    "value": 1678237.99
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-09-01",
-    "value": 1359402.26
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-10-01",
-    "value": 1147294.7
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-11-01",
-    "value": 603853.54
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2025-06-01",
-    "value": 14.7
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-02-01",
-    "value": 21.1
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-03-01",
-    "value": 15.5
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-05-01",
-    "value": 28.3
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-10-01",
-    "value": 15.4
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-11-01",
-    "value": 3.1
-   }
-  ]
- },
  "overdue-per-customer": {
   "title": {
    "nb": "Forfalt per kunde",
@@ -11301,6 +10444,7 @@
      "total": "Til sammen 2 232 244 forfalt.",
      "where": "Per 30. november 2026."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -11739,6 +10883,7 @@
      "total": "2,232,244 overdue in total.",
      "where": "As of 30 November 2026."
     },
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -12878,6 +12023,875 @@
    }
   ]
  },
+ "bank-balance-per-month": {
+  "title": {
+   "nb": "Banksaldo per måned",
+   "en": "Bank balance per month"
+  },
+  "columns": [
+   "month",
+   "bank_balance",
+   "months_left"
+  ],
+  "headline": {
+   "nb": {
+    "value": 603853.54,
+    "metric": "bank_balance",
+    "label": "Banksaldo",
+    "grain": "month",
+    "period": "2026-11-01 00:00:00",
+    "previous": 1147294.7,
+    "previous_period": "2026-10-01 00:00:00",
+    "count": null,
+    "impossible": false,
+    "share": null,
+    "called": "banksaldo",
+    "among": null,
+    "look": null,
+    "as_of": null,
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": "2026-12-01",
+    "covers": null,
+    "opening": null,
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Rekker i antall måneder",
+      "value": 3.1,
+      "previous": 15.4,
+      "unit": "",
+      "of": null
+     }
+    ],
+    "comparison": null,
+    "top": null,
+    "periods": [
+     [
+      "2026-11-01 00:00:00",
+      603853.54
+     ],
+     [
+      "2026-10-01 00:00:00",
+      1147294.7
+     ],
+     [
+      "2026-09-01 00:00:00",
+      1359402.26
+     ],
+     [
+      "2026-08-01 00:00:00",
+      1678237.99
+     ],
+     [
+      "2026-07-01 00:00:00",
+      2286018.39
+     ],
+     [
+      "2026-06-01 00:00:00",
+      1972397.98
+     ],
+     [
+      "2026-05-01 00:00:00",
+      1755591.72
+     ],
+     [
+      "2026-04-01 00:00:00",
+      1593164.17
+     ],
+     [
+      "2026-03-01 00:00:00",
+      1159145.32
+     ],
+     [
+      "2026-02-01 00:00:00",
+      1299632.65
+     ],
+     [
+      "2026-01-01 00:00:00",
+      1853713.94
+     ],
+     [
+      "2025-12-01 00:00:00",
+      2088940.25
+     ],
+     [
+      "2025-11-01 00:00:00",
+      2127913.72
+     ],
+     [
+      "2025-10-01 00:00:00",
+      1763436.15
+     ],
+     [
+      "2025-09-01 00:00:00",
+      1607936.31
+     ],
+     [
+      "2025-08-01 00:00:00",
+      1668741.59
+     ],
+     [
+      "2025-07-01 00:00:00",
+      1534374.42
+     ],
+     [
+      "2025-06-01 00:00:00",
+      1118280.92
+     ],
+     [
+      "2025-05-01 00:00:00",
+      1376035.32
+     ],
+     [
+      "2025-04-01 00:00:00",
+      1527690.17
+     ],
+     [
+      "2025-03-01 00:00:00",
+      1211480.95
+     ],
+     [
+      "2025-02-01 00:00:00",
+      1343249.81
+     ],
+     [
+      "2025-01-01 00:00:00",
+      1496443.39
+     ],
+     [
+      "2024-12-01 00:00:00",
+      1573542.31
+     ]
+    ],
+    "unit": null,
+    "picture": {
+     "form": "line",
+     "x": "month",
+     "grain": "month",
+     "series": [
+      {
+       "name": "bank_balance",
+       "metric": "bank_balance",
+       "unit": null,
+       "panel": 0,
+       "mark": "line",
+       "rest": false,
+       "label": "Banksaldo"
+      },
+      {
+       "name": "months_left",
+       "metric": "months_left",
+       "unit": "",
+       "panel": 1,
+       "mark": "line",
+       "rest": false,
+       "label": "Rekker i antall måneder"
+      }
+     ],
+     "names": null,
+     "shown": null,
+     "order": "own",
+     "rows": [
+      [
+       "2024-12-01",
+       1573542.31,
+       null
+      ],
+      [
+       "2025-01-01",
+       1496443.39,
+       null
+      ],
+      [
+       "2025-02-01",
+       1343249.81,
+       null
+      ],
+      [
+       "2025-03-01",
+       1211480.95,
+       null
+      ],
+      [
+       "2025-04-01",
+       1527690.17,
+       null
+      ],
+      [
+       "2025-05-01",
+       1376035.32,
+       null
+      ],
+      [
+       "2025-06-01",
+       1118280.92,
+       14.7
+      ],
+      [
+       "2025-07-01",
+       1534374.42,
+       null
+      ],
+      [
+       "2025-08-01",
+       1668741.59,
+       null
+      ],
+      [
+       "2025-09-01",
+       1607936.31,
+       null
+      ],
+      [
+       "2025-10-01",
+       1763436.15,
+       null
+      ],
+      [
+       "2025-11-01",
+       2127913.72,
+       null
+      ],
+      [
+       "2025-12-01",
+       2088940.25,
+       null
+      ],
+      [
+       "2026-01-01",
+       1853713.94,
+       null
+      ],
+      [
+       "2026-02-01",
+       1299632.65,
+       21.1
+      ],
+      [
+       "2026-03-01",
+       1159145.32,
+       15.5
+      ],
+      [
+       "2026-04-01",
+       1593164.17,
+       null
+      ],
+      [
+       "2026-05-01",
+       1755591.72,
+       28.3
+      ],
+      [
+       "2026-06-01",
+       1972397.98,
+       null
+      ],
+      [
+       "2026-07-01",
+       2286018.39,
+       null
+      ],
+      [
+       "2026-08-01",
+       1678237.99,
+       null
+      ],
+      [
+       "2026-09-01",
+       1359402.26,
+       null
+      ],
+      [
+       "2026-10-01",
+       1147294.7,
+       15.4
+      ],
+      [
+       "2026-11-01",
+       603853.54,
+       3.1
+      ]
+     ]
+    },
+    "of": null,
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 603853.54,
+    "metric": "bank_balance",
+    "label": "Bank balance",
+    "grain": "month",
+    "period": "2026-11-01 00:00:00",
+    "previous": 1147294.7,
+    "previous_period": "2026-10-01 00:00:00",
+    "count": null,
+    "impossible": false,
+    "share": null,
+    "called": "bank balance",
+    "among": null,
+    "look": null,
+    "as_of": null,
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": "2026-12-01",
+    "covers": null,
+    "opening": null,
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Lasts for months",
+      "value": 3.1,
+      "previous": 15.4,
+      "unit": "",
+      "of": null
+     }
+    ],
+    "comparison": null,
+    "top": null,
+    "periods": [
+     [
+      "2026-11-01 00:00:00",
+      603853.54
+     ],
+     [
+      "2026-10-01 00:00:00",
+      1147294.7
+     ],
+     [
+      "2026-09-01 00:00:00",
+      1359402.26
+     ],
+     [
+      "2026-08-01 00:00:00",
+      1678237.99
+     ],
+     [
+      "2026-07-01 00:00:00",
+      2286018.39
+     ],
+     [
+      "2026-06-01 00:00:00",
+      1972397.98
+     ],
+     [
+      "2026-05-01 00:00:00",
+      1755591.72
+     ],
+     [
+      "2026-04-01 00:00:00",
+      1593164.17
+     ],
+     [
+      "2026-03-01 00:00:00",
+      1159145.32
+     ],
+     [
+      "2026-02-01 00:00:00",
+      1299632.65
+     ],
+     [
+      "2026-01-01 00:00:00",
+      1853713.94
+     ],
+     [
+      "2025-12-01 00:00:00",
+      2088940.25
+     ],
+     [
+      "2025-11-01 00:00:00",
+      2127913.72
+     ],
+     [
+      "2025-10-01 00:00:00",
+      1763436.15
+     ],
+     [
+      "2025-09-01 00:00:00",
+      1607936.31
+     ],
+     [
+      "2025-08-01 00:00:00",
+      1668741.59
+     ],
+     [
+      "2025-07-01 00:00:00",
+      1534374.42
+     ],
+     [
+      "2025-06-01 00:00:00",
+      1118280.92
+     ],
+     [
+      "2025-05-01 00:00:00",
+      1376035.32
+     ],
+     [
+      "2025-04-01 00:00:00",
+      1527690.17
+     ],
+     [
+      "2025-03-01 00:00:00",
+      1211480.95
+     ],
+     [
+      "2025-02-01 00:00:00",
+      1343249.81
+     ],
+     [
+      "2025-01-01 00:00:00",
+      1496443.39
+     ],
+     [
+      "2024-12-01 00:00:00",
+      1573542.31
+     ]
+    ],
+    "unit": null,
+    "picture": {
+     "form": "line",
+     "x": "month",
+     "grain": "month",
+     "series": [
+      {
+       "name": "bank_balance",
+       "metric": "bank_balance",
+       "unit": null,
+       "panel": 0,
+       "mark": "line",
+       "rest": false,
+       "label": "Bank balance"
+      },
+      {
+       "name": "months_left",
+       "metric": "months_left",
+       "unit": "",
+       "panel": 1,
+       "mark": "line",
+       "rest": false,
+       "label": "Lasts for months"
+      }
+     ],
+     "names": null,
+     "shown": null,
+     "order": "own",
+     "rows": [
+      [
+       "2024-12-01",
+       1573542.31,
+       null
+      ],
+      [
+       "2025-01-01",
+       1496443.39,
+       null
+      ],
+      [
+       "2025-02-01",
+       1343249.81,
+       null
+      ],
+      [
+       "2025-03-01",
+       1211480.95,
+       null
+      ],
+      [
+       "2025-04-01",
+       1527690.17,
+       null
+      ],
+      [
+       "2025-05-01",
+       1376035.32,
+       null
+      ],
+      [
+       "2025-06-01",
+       1118280.92,
+       14.7
+      ],
+      [
+       "2025-07-01",
+       1534374.42,
+       null
+      ],
+      [
+       "2025-08-01",
+       1668741.59,
+       null
+      ],
+      [
+       "2025-09-01",
+       1607936.31,
+       null
+      ],
+      [
+       "2025-10-01",
+       1763436.15,
+       null
+      ],
+      [
+       "2025-11-01",
+       2127913.72,
+       null
+      ],
+      [
+       "2025-12-01",
+       2088940.25,
+       null
+      ],
+      [
+       "2026-01-01",
+       1853713.94,
+       null
+      ],
+      [
+       "2026-02-01",
+       1299632.65,
+       21.1
+      ],
+      [
+       "2026-03-01",
+       1159145.32,
+       15.5
+      ],
+      [
+       "2026-04-01",
+       1593164.17,
+       null
+      ],
+      [
+       "2026-05-01",
+       1755591.72,
+       28.3
+      ],
+      [
+       "2026-06-01",
+       1972397.98,
+       null
+      ],
+      [
+       "2026-07-01",
+       2286018.39,
+       null
+      ],
+      [
+       "2026-08-01",
+       1678237.99,
+       null
+      ],
+      [
+       "2026-09-01",
+       1359402.26,
+       null
+      ],
+      [
+       "2026-10-01",
+       1147294.7,
+       15.4
+      ],
+      [
+       "2026-11-01",
+       603853.54,
+       3.1
+      ]
+     ]
+    },
+    "of": null,
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "bank-balance-per-month",
+    "title": "Banksaldo per måned",
+    "kind": "period",
+    "metric": "bank_balance",
+    "label": "Banksaldo",
+    "called": "banksaldo",
+    "unit": null,
+    "value": 1147294.7,
+    "changes": [
+     {
+      "kind": "previous",
+      "period": {
+       "id": "month:2026-09",
+       "kind": "month",
+       "start": "2026-09-01",
+       "end": "2026-10-01"
+      },
+      "value": 1359402.26,
+      "difference": -212107.56,
+      "percent": -15.603001866423261
+     },
+     {
+      "kind": "year_ago",
+      "period": {
+       "id": "month:2025-10",
+       "kind": "month",
+       "start": "2025-10-01",
+       "end": "2025-11-01"
+      },
+      "value": 1763436.15,
+      "difference": -616141.45,
+      "percent": -34.93982189261573
+     }
+    ],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": null,
+    "stands": "2026-11-01",
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "bank-balance-per-month",
+    "title": "Bank balance per month",
+    "kind": "period",
+    "metric": "bank_balance",
+    "label": "Bank balance",
+    "called": "bank balance",
+    "unit": null,
+    "value": 1147294.7,
+    "changes": [
+     {
+      "kind": "previous",
+      "period": {
+       "id": "month:2026-09",
+       "kind": "month",
+       "start": "2026-09-01",
+       "end": "2026-10-01"
+      },
+      "value": 1359402.26,
+      "difference": -212107.56,
+      "percent": -15.603001866423261
+     },
+     {
+      "kind": "year_ago",
+      "period": {
+       "id": "month:2025-10",
+       "kind": "month",
+       "start": "2025-10-01",
+       "end": "2025-11-01"
+      },
+      "value": 1763436.15,
+      "difference": -616141.45,
+      "percent": -34.93982189261573
+     }
+    ],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": null,
+    "stands": "2026-11-01",
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2024-12-01",
+    "value": 1573542.31
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-01-01",
+    "value": 1496443.39
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-02-01",
+    "value": 1343249.81
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-03-01",
+    "value": 1211480.95
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-04-01",
+    "value": 1527690.17
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-05-01",
+    "value": 1376035.32
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-06-01",
+    "value": 1118280.92
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-07-01",
+    "value": 1534374.42
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-08-01",
+    "value": 1668741.59
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-09-01",
+    "value": 1607936.31
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-10-01",
+    "value": 1763436.15
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-11-01",
+    "value": 2127913.72
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-12-01",
+    "value": 2088940.25
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-01-01",
+    "value": 1853713.94
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-02-01",
+    "value": 1299632.65
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-03-01",
+    "value": 1159145.32
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-04-01",
+    "value": 1593164.17
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-05-01",
+    "value": 1755591.72
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-06-01",
+    "value": 1972397.98
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-07-01",
+    "value": 2286018.39
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-08-01",
+    "value": 1678237.99
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-09-01",
+    "value": 1359402.26
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-10-01",
+    "value": 1147294.7
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-11-01",
+    "value": 603853.54
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2025-06-01",
+    "value": 14.7
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-02-01",
+    "value": 21.1
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-03-01",
+    "value": 15.5
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-05-01",
+    "value": 28.3
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-10-01",
+    "value": 15.4
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-11-01",
+    "value": 3.1
+   }
+  ]
+ },
  "gross-margin-per-month": {
   "title": {
    "nb": "Bruttofortjeneste per måned",
@@ -12912,6 +12926,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -13204,6 +13219,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -13888,6 +13904,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -14021,6 +14038,7 @@
     "stands": null,
     "covers": null,
     "opening": null,
+    "yours": null,
     "span": null,
     "previous_span": null,
     "held": null,

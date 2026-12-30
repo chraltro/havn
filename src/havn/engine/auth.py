@@ -212,10 +212,10 @@ def create_user(
 
     # Check if user exists
     existing = conn.execute(
-        "SELECT username FROM _havn.users WHERE username = ?", [username]
+        "SELECT username FROM _havn.users WHERE lower(username) = lower(?)", [username]
     ).fetchone()
     if existing:
-        raise ValueError(f"User '{username}' already exists")
+        raise ValueError(f"User '{existing[0]}' already exists")
 
     iterations = PBKDF2_ITERATIONS
     pw_hash, pw_salt = _hash_password(password, iterations=iterations)
@@ -228,6 +228,17 @@ def create_user(
         [username, pw_hash, pw_salt, iterations, role, display_name or username],
     )
     return {"username": username, "role": role, "display_name": display_name or username}
+
+
+def name_as_stored(conn: duckdb.DuckDBPyConnection, typed: str) -> str:
+    """The user name that was meant by what somebody typed: a phone writes ``Per`` for ``per``.
+
+    ``typed`` itself when it is a user, and when it is none or could be several.
+    """
+    ensure_auth_tables(conn)
+    typed = typed.strip()
+    found = [r[0] for r in conn.execute("SELECT username FROM _havn.users WHERE lower(username) = lower(?)", [typed]).fetchall()]
+    return found[0] if len(found) == 1 else typed
 
 
 def authenticate(conn: duckdb.DuckDBPyConnection, username: str, password: str) -> str | None:

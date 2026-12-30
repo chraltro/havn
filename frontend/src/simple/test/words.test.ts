@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { covered, amount, cell, decimals, figure, figures, measured, period, when } from "../format";
 import { columnLabel, STRINGS, tr } from "../strings";
-import { checksLine, headlineSentence, trustLine } from "../summary";
+import { partsSaid, type Tile } from "../dashboards";
+import { checksLine, headlineSentence, openedWith, trustLine } from "../summary";
+import type { Headline } from "../types";
 import { fixtures } from "./helpers";
 
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
@@ -149,9 +151,9 @@ describe("the lines under a figure", () => {
     const says = (c: object, locale: "nb" | "en" = "nb") =>
       plain(headlineSentence(locale, { ...result, comparison: { ...result.comparison, ...c } } as any, []));
     expect(says({})).toBe(
-      "Driftsresultatet falt fra 1 095 035 kr til 198 518 kr. Januar til november 2026 er sammenlignet med januar til november 2025, fordi dataene ikke dekker mer av begge periodene.",
+      "Ned fra 1 095 035 kr i perioden januar til november 2025.",
     );
-    expect(says({ assumed: "up", holds: false })).toMatch(/^Driftsresultatet steg ikke i januar til november 2026\. Driftsresultatet falt fra/);
+    expect(says({ assumed: "up", holds: false })).toMatch(/^Driftsresultatet steg ikke i januar til november 2026\. Ned fra/);
     expect(says({ uneven: true, spans: null, previous: null, change: null })).toBe(
       "Dataene dekker ikke like mye av 2025 og 2026, så de kan ikke sammenlignes.",
     );
@@ -191,5 +193,21 @@ describe("the lines under a figure", () => {
     const lost = { id: "lost_0", label: "En tabell bak tallet har mistet verdier", status: "warn", detail: "a i b er nå tom", left: "" };
     expect(checksLine("nb", [...checks, lost], "stale", false)).toEqual({ tone: "warn", text: "En tabell bak tallet har mistet verdier: a i b er nå tom." });
     expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
+  });
+});
+
+describe("somebody who sees a part", () => {
+  it("gets the other number of a single name beside it", () => {
+    const opening = { rows: [{ label: "Stavanger", value: 1.2, text: "1,2 timer" }], about: null, rest: null, total: null, where: null };
+    const h = { value: 552, count: 1, metric: "stops", called: "driftsstanser", unit: null, top: { label: "Stavanger", value: 1.2, metric: "wait" }, opening } as unknown as Headline;
+    expect(openedWith("nb", h)?.rest).toBe("552 driftsstanser.");
+    expect(openedWith("nb", { ...h, top: { ...h.top!, metric: "stops" } })?.rest).toBeNull();
+    expect(openedWith("nb", { ...h, count: 3 })?.rest).toBeNull();
+    expect(openedWith("nb", { ...h, impossible: true })).toBeNull();
+  });
+
+  it("is told once what part it is", () => {
+    const tile = (yours: string | null, problem: string | null = null) => ({ yours, problem }) as unknown as Tile;
+    expect(partsSaid([tile("Avdeling: Stavanger."), tile("Avdeling: Stavanger."), tile(null), tile("Ikke tilgang.", "empty")])).toEqual(["Avdeling: Stavanger."]);
   });
 });

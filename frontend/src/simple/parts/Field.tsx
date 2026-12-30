@@ -29,9 +29,11 @@ interface Props {
   disabled?: boolean;
   autoFocus?: boolean;
   maxLength?: number;
+  /** The page says the label right over it already. */
+  said?: boolean;
 }
 
-export default function Field({ field, value, onChange, error, disabled, autoFocus, maxLength = 2000 }: Props) {
+export default function Field({ field, value, onChange, error, disabled, autoFocus, maxLength = 2000, said }: Props) {
   const { t } = useCopy();
   const id = useId();
   const described = [field.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
@@ -47,7 +49,7 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
   };
   return (
     <div className="sv-field">
-      <label htmlFor={id}>
+      <label htmlFor={id} className={said ? "sv-sr" : undefined}>
         {field.label}
         {field.required === false && <span className="sv-optional"> ({t("field.optional")})</span>}
       </label>

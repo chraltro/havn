@@ -73,6 +73,8 @@ class QueryIdentity:
     simple_view: bool = False
     on_page: bool = False
     agent: bool = False
+    #: The user it is read for, whose row policies hold as well: what a language model is given for somebody.
+    behalf: "QueryIdentity | None" = None
 
     @classmethod
     def from_user(cls, user: dict, source: str = "query") -> "QueryIdentity":
@@ -85,6 +87,7 @@ class QueryIdentity:
             simple_view=user.get("simple_view") is True,
             on_page=user.get("on_page") is True,
             agent=user.get("agent") is True,
+            behalf=cls.from_user(user["behalf"], source) if user.get("behalf") else None,
         )
 
     def sees_internal(self) -> bool:
@@ -104,7 +107,8 @@ class QueryIdentity:
 
         attrs = json.dumps(self.attributes, sort_keys=True, default=str) if self.attributes else ""
         masks = ("simple" if self.simple_view else "") + ("page" if self.on_page else "") + ("agent" if self.agent else "")
-        return f"{self.role}:{self.username}:{masks}:{attrs}"
+        behalf = f":{self.behalf.cache_key()}" if self.behalf else ""
+        return f"{self.role}:{self.username}:{masks}:{attrs}{behalf}"
 
     def viewer(self, conn: duckdb.DuckDBPyConnection) -> dict:
         """The ``{username, role, attributes}`` governance evaluates policies against."""
@@ -112,7 +116,8 @@ class QueryIdentity:
         if attrs is None:
             attrs = _stored_attributes(conn, self.username)
         return {"username": self.username, "role": self.role, "attributes": attrs,
-                "simple_view": self.simple_view, "on_page": self.on_page, "agent": self.agent}
+                "simple_view": self.simple_view, "on_page": self.on_page, "agent": self.agent,
+                **({"behalf": self.behalf.viewer(conn)} if self.behalf else {})}
 
 
 def _stored_attributes(conn: duckdb.DuckDBPyConnection, username: str) -> dict:

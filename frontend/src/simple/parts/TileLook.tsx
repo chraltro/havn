@@ -99,9 +99,6 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
         const own = [...new Set([...(now && !COLOURS[now] ? [now] : []), ...colours])].filter((c) => !brand?.colors?.includes(c));
         const choose = (word: string) => change(tile.id, colourChange(tile, items, item, word));
         const colour = colourShown(tile, items, item, brand);
-        const of = /^var\((--[\w-]+)/.exec(colour)?.[1];
-        const code = of ? getComputedStyle(document.querySelector(".sv") ?? document.documentElement).getPropertyValue(of).trim() : colour;
-        const shown = code.startsWith("#") ? code : null;
         return (
           <label className="sv-tile-look-colour" key={key}>
             <span className="sv-swatch" style={{ background: colour }} aria-hidden />
@@ -115,7 +112,7 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
                 if (e.target.value !== MIX) choose(e.target.value);
               }}
             >
-              <option value="">{!now && mixing !== key && shown ? t("look.usual_is", { color: shown }) : t("look.usual")}</option>
+              <option value="">{t("look.usual")}</option>
               {brand?.colors?.length ? (
                 <optgroup label={brand.name ?? t("looks.colours")}>
                   {brand.colors.map((c) => (

@@ -759,3 +759,12 @@ def test_delete_keeps_the_models(world):
         assert query("SELECT count(*) FROM gold.revenue_by_customer_month")[0][0] > 0
         assert c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "ed")).status_code == 404
         assert c.get("/api/simple/home", headers=h(world, "ed")).json()["answers"] == []
+
+
+def test_each_number_of_an_answer_has_its_line_of_sql(monkeypatch):
+    from havn.server.routes import simple
+
+    monkeypatch.setattr(simple, "_line", lambda a, m: {"stops": "COUNT(*)", "wait": "AVG(wait)"}.get(m))
+    assert simple._lines({"spec": {"metrics": ["stops"]}}) == "COUNT(*)"
+    assert simple._lines({"spec": {"metrics": ["stops", "wait"], "order_by": ["wait desc"]}}) == "AVG(wait) AS wait\nCOUNT(*) AS stops"
+    assert simple._lines({"spec": {"metrics": []}}) is None

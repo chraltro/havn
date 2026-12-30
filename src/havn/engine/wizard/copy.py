@@ -162,8 +162,8 @@ COPY: dict[str, dict[str, str]] = {
     # --- new_source ----------------------------------------------------------
     "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
     "choose_source.placeholder": {
-        "nb": "Eller skriv hva du bruker, for eksempel Visma, PostgreSQL eller HubSpot",
-        "en": "Or type what you use, for example Visma, PostgreSQL or HubSpot",
+        "nb": "Eller skriv hva du bruker, for eksempel Visma eller PostgreSQL",
+        "en": "Or type what you use, for example Visma or PostgreSQL",
     },
     "choose_source.ask": {"nb": "Noe annet", "en": "Something else"},
     "choose_source.ask_description": {
@@ -394,16 +394,12 @@ COPY: dict[str, dict[str, str]] = {
     "column_review.title": {"nb": "Hva får språkmodellen se?", "en": "What may the language model see?"},
     "column_review.body": {
         "nb": (
-            "{model} regner for deg. Den ser navnene på alle kolonner, men innholdet bare i dem du lar stå synlige. Det sendes dit. "
-            "Vi har gjettet hva som er personopplysninger, og skjult det. Kontroller selv. "
-            "En skjult kolonne vises ikke for noen her heller, uten at du sier at folk kan se den. "
-            "Administratorer ser alt i ingeniørvisningen."
+            "{model} ser navnene på alle kolonner, men innholdet bare i de synlige. "
+            "Vi har skjult det som ligner personopplysninger. Se over at det stemmer."
         ),
         "en": (
-            "{model} calculates for you. It sees the names of all columns, but the content only of those you leave visible. That is sent there. "
-            "We have guessed what is personal data and hidden it. Check it yourself. "
-            "A hidden column is not shown to anyone here either, unless you say that people may see it. "
-            "Administrators see everything in the engineer view."
+            "{model} sees the names of all columns, but the content only of the visible ones. "
+            "We have hidden what looks like personal data. Check that it is right."
         ),
     },
     "model.claude": {"nb": "Språkmodellen Claude, fra Anthropic,", "en": "The language model Claude, from Anthropic,"},
@@ -452,6 +448,8 @@ COPY: dict[str, dict[str, str]] = {
     },
     "source_done.sheet": {"nb": "{source} er hentet inn med {rows|rad|rader}.", "en": "{source} was loaded with {rows|row|rows}."},
     "source_done.company": {"nb": "Koblet til {company}.", "en": "Connected to {company}."},
+    "source_done.open_to": {"nb": "{names} har begrenset tilgang ellers, men ser alt i denne kilden. Det kan du endre under Innstillinger.",
+                            "en": "{names} can see everything in this source, although their access is limited elsewhere. You can change that under Settings."},
     "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
     "source_done.ask_more": {"nb": "Still et spørsmål", "en": "Ask a question"},
     "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
@@ -802,7 +800,6 @@ COPY: dict[str, dict[str, str]] = {
     "picture.kind": {"nb": "Bruk et bilde i PNG eller JPEG.", "en": "Use a picture in PNG or JPEG."},
     "picture.large": {"nb": "Bildet kan være på høyst 1 MB.", "en": "The picture can be at most 1 MB."},
     "picture.wrong": {"nb": "Bildet kan ikke leses. Prøv et annet.", "en": "The picture cannot be read. Try another."},
-    "front.dates": {"nb": "Den siste dagen må være den første dagen eller senere.", "en": "The last day must be the first day or later."},
     "locked.one": {"nb": "{period} er låst på {then}. Med det som er ført etterpå, ville tallet vært {now} ({change}).",
                    "en": "{period} is locked at {then}. With what was posted afterwards it would be {now} ({change})."},
     "locked.some": {"nb": "Noe er ført i låste måneder etter at de ble låst, og er ikke med: {periods}.",
@@ -921,8 +918,8 @@ COPY: dict[str, dict[str, str]] = {
     "result.confirm": {"nb": "Lagre svaret", "en": "Save the answer"},
     "result.wrong": {"nb": "Spør eller endre", "en": "Ask or change"},
     "result.placeholder": {
-        "nb": "Det kan ikke stemme, eller: per år i stedet",
-        "en": "That cannot be right, or: per year instead",
+        "nb": "For eksempel: vis det per år",
+        "en": "For example: show it per year",
     },
     "result.swap": {"nb": "Bytt ut det gamle", "en": "Replace the old one"},
     "proposal.title": {"nb": "Skal tallene endres slik?", "en": "Change the numbers like this?"},
@@ -1017,7 +1014,7 @@ COPY: dict[str, dict[str, str]] = {
     "check.empty": {"nb": "Svaret er tomt", "en": "The answer is empty"},
     "check.empty_column": {"nb": "{name} er tom på alle rader", "en": "{name} is empty on every row"},
     "check.within_bounds": {"nb": "Tallet er mulig", "en": "The number is possible"},
-    "check.no_lower": {"nb": "ingen rad er under {min}", "en": "no row is below {min}"},
+    "check.no_lower": {"nb": "ingen av tallene er under {min}", "en": "none of the numbers is below {min}"},
     "check.no_higher": {"nb": "ingen rad er over {max}", "en": "no row is above {max}"},
     "check.between": {"nb": "alle rader er mellom {min} og {max}", "en": "every row is between {min} and {max}"},
     "check.too_low": {
@@ -1145,7 +1142,11 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{files} came as a file, and changes only when you upload a new one."},
     "schedule.save": {"nb": "Lagre", "en": "Save"},
     "question_done.title": {"nb": "Svaret er lagret", "en": "The answer is saved"},
-    "question_done.text": {"nb": "Tallene ligger på forsiden.", "en": "The numbers are on the first page."},
+    "question_done.text": {"nb": "Du finner det igjen blant svarene, og kan legge det på forsiden din.", "en": "You find it again among the answers, and can add it to your front page."},
+    "yours.nothing": {"nb": "Du har ikke tilgang til disse tallene. En administrator velger hva du kan se.", "en": "You do not have access to these numbers. An administrator chooses what you can see."},
+    "yours.without": {"nb": "Du har ikke tilgang til {tables}, så noe kan mangle i tallene.", "en": "You do not have access to {tables}, so something may be missing from the numbers."},
+    "yours.part": {"nb": "Tallene gjelder bare det du har tilgang til.", "en": "The numbers are only of what you have access to."},
+    "yours.part_of": {"nb": "Tallene gjelder bare det du har tilgang til. {by}.", "en": "The numbers are only of what you have access to. {by}."},
     "question_done.files": {"nb": "For den som vedlikeholder havn: {count} filer", "en": "For whoever maintains havn: {count} files"},
     "question_done.files_commit": {"nb": "For den som vedlikeholder havn: {count} filer, i Git som {commit}", "en": "For whoever maintains havn: {count} files, in Git as {commit}"},
     "question_done.files_left": {"nb": "For den som vedlikeholder havn: {count} filer, ikke lagt inn i Git", "en": "For whoever maintains havn: {count} files, not committed to Git"},
@@ -1345,7 +1346,6 @@ COPY: dict[str, dict[str, str]] = {
     "step.look": {"nb": "Utseendet", "en": "The look"},
     "step.period": {"nb": "Perioden", "en": "The period"},
     "step.suggestions": {"nb": "Et forslag som ble tatt bort", "en": "A suggestion that was discarded"},
-    "step.front": {"nb": "Hva som vises på forsiden", "en": "What the front page shows"},
     "step.settings": {"nb": "Innstillingene for dashbordet", "en": "The settings of the dashboard"},
     "steps.elsewhere_undo": {"nb": "Den siste endringen ble gjort {where}: {what}. Trykk Angre en gang til for å ta den tilbake.",
                              "en": "The last change was made {where}: {what}. Press Undo once more to take it back."},

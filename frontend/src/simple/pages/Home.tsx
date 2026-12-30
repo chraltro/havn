@@ -54,7 +54,7 @@ const sameWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).
 /** An answer that is not saved is not kept up to date: the day after, it is worked out again. */
 const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 
-/** The answers somebody has put on the front page, in the order they came there. */
+/** The answers the reader has put on their front page, in the order they came there. */
 const onFront = (data: HomeData | null | undefined) => (data?.answers ?? []).filter((a) => a.front).sort((a, b) => a.front!.localeCompare(b.front!));
 
 export default function Home() {
@@ -182,6 +182,8 @@ export default function Home() {
   // One that is a tile on the dashboard there is not shown twice.
   const chosen = onFront(data).filter((a) => !board?.tiles.some((x) => x.answer === a.slug));
   const moving = [...new Set([...(board?.tiles ?? []).flatMap((x) => x.answer ?? []), ...chosen.map((a) => a.slug)])];
+  // With nothing on it the front page is no wider than the question.
+  const bare = !!front && !board && !chosen.length;
   const mayAdd = data.can_connect || data.can_upload;
   const alert = (problem || note) && (
     <p className="sv-line sv-error" role="alert">
@@ -233,7 +235,7 @@ export default function Home() {
       </div>
     );
   return (
-    <div className="sv-page sv-wide sv-home">
+    <div className={`sv-page sv-home${bare ? "" : " sv-wide"}`}>
       {canAsk ? (
         <AskBox
           ready={ready}
@@ -324,7 +326,7 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {canAsk && front && !board && !chosen.length && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
+      {front && !board && !chosen.length && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
       {open.length > 0 && (
         <ul className="sv-rows sv-open">
           {open.slice(0, allOpen ? undefined : 1).map((s, i) => (

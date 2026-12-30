@@ -30,6 +30,7 @@ import Present from "./pages/Present";
 import Report from "./pages/Report";
 import Reports from "./pages/Reports";
 import ReportSetup from "./pages/ReportSetup";
+import PersonSees from "./pages/PersonSees";
 import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import { useLoad } from "./pages/useLoad";
@@ -88,6 +89,8 @@ function Page() {
       return <Rules />;
     case "mail":
       return <Mail />;
+    case "person":
+      return <PersonSees key={route.username} username={route.username} />;
     case "links":
       return <Links />;
     case "data_use":

@@ -327,9 +327,21 @@ def _size(n: int) -> str:
     return f"{n} B" if n < 1024 else f"{n / 1024:.0f} kB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"
 
 
+def _part_of(ctx: Ctx) -> str | None:
+    """That the file holds only what the one who asks may see, where that is less than all of it."""
+    from havn.engine.wizard import who_sees
+
+    named = sorted(set(re.findall(r"(?<![\w.])[a-z_]\w*\.[a-z_]\w*(?![\w.(])", ctx.data["script"].lower())))
+    counted = [f["row_count"] for f in ctx.data["shown"]["files"] if "row_count" in f]
+    with ctx.rt.read_cursor() as cur:
+        return who_sees.said(cur, ctx.rt.project_dir, {"models": named}, ctx.user, ctx.locale, bool(counted) and not any(counted))
+
+
 def _preview_step(ctx: Ctx) -> dict:
     children: list[dict] = [{"kind": "text", "value": ctx.data.get("summary") or ctx.t("export.preview_lead")}]
     children += shown_children(ctx.locale, ctx.data["shown"], ctx.data["name"], trial=True)
+    if part := _part_of(ctx):
+        children.insert(1, {"kind": "note", "tone": "warn", "value": part})
     for s in ctx.data.get("secrets") or []:
         children.append({"kind": "note", "tone": "warn", "value": ctx.t("export.needs_key", label=s["label"])})
     children.append({"kind": "note", "tone": "success", "value": ctx.t("export.nothing_done")})

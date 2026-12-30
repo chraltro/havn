@@ -175,9 +175,9 @@ def test_masking_and_rows_follow_lineage(conn, tmp_path):
     rows = g.post_mask([d[0] for d in cur.description], [list(r) for r in cur.fetchall()], conn)
     assert {r[1] for r in rows} == {"north"}
     assert all(r[2] == "***" for r in rows)
-    # A model that drops the policy column shows the policy's subjects nothing...
+    # A table that added the rows up is worked out again from those the viewer may see...
     g = govern_query("SELECT * FROM gold.totals", NORTH, conn, project_dir=tmp_path)
-    assert conn.execute(g.sql).fetchall() == []
+    assert conn.execute(g.sql).fetchall() == [(2,)]
     # ...unless it declassifies its rows.
     g = govern_query("SELECT * FROM gold.safe", NORTH, conn, project_dir=tmp_path)
     assert conn.execute(g.sql).fetchall() == [(3,)]
@@ -197,10 +197,75 @@ def test_masking_and_rows_follow_lineage(conn, tmp_path):
     [policy] = list_policies(conn)
     assert mask_reach(snapshot, policy) == {"covers": ["gold.contacts.tax_id"], "closed": []}
     followed = {r["relation"]: r["deny"] for r in describe(snapshot)["row_policies"] if r["source_policy_id"]}
-    assert followed["gold.contacts"] is False and followed["gold.totals"] is True
+    assert followed["gold.contacts"] is False and followed["gold.totals"] is False
+    assert not any("gold.totals" in w.message for w in governance_warnings(conn, tmp_path))
 
-    messages = [w.message for w in governance_warnings(conn, tmp_path)]
-    assert any("gold.totals" in m or "see no rows" in m for m in messages)
+    # Its file has changed since the build, so nobody knows what the table was made from.
+    (tmp_path / "transform/gold/totals.sql").write_text("@config materialized=table\nSELECT count(*) + 1 AS n FROM silver.customers")
+    clear_cache()
+    g = govern_query("SELECT * FROM gold.totals", NORTH, conn, project_dir=tmp_path)
+    assert conn.execute(g.sql).fetchall() == []
+    followed = {r["relation"]: r["deny"] for r in describe(get_snapshot(conn, tmp_path))["row_policies"] if r["source_policy_id"]}
+    assert followed["gold.totals"] is True
+    assert any("gold.totals" in w.message for w in governance_warnings(conn, tmp_path))
+
+
+def test_a_summed_table_is_worked_out_from_the_rows_the_viewer_may_see(conn, tmp_path):
+    """Through the tables between, in every way a query can read it, with the masks still on, and only a plain table."""
+    run_transform = _project(tmp_path, {
+        "silver.sales": "@config materialized=table\nSELECT o.amt, c.region, c.id, c.ssn FROM silver.orders o JOIN silver.customers c ON o.cid = c.id",
+        "gold.spent": "@config materialized=table\nSELECT sum(amt) AS total, max(ssn) AS last_ssn FROM silver.sales",
+        "gold.twice": "@config materialized=table\nSELECT total * 2 AS double FROM gold.spent",
+        "gold.view_of": "@config materialized=view\nSELECT total + 1 AS more FROM gold.spent",
+        "gold.grown": "@config materialized=incremental, unique_key=n\nSELECT count(*) AS n FROM silver.customers",
+    })
+    run_transform(conn, tmp_path / "transform")
+    clear_cache()
+
+    def read(sql, viewer):
+        g = govern_query(sql, viewer, conn, project_dir=tmp_path)
+        cur = conn.execute(g.sql)
+        return g.post_mask([d[0] for d in cur.description], [list(r) for r in cur.fetchall()], conn)
+
+    assert read("SELECT * FROM gold.spent", NORTH) == [[14, "***"]]
+    assert read("SELECT * FROM gold.spent", SOUTH) == [[7, "***"]]
+    assert read("SELECT * FROM gold.spent", ADMIN) == [[21, "333-33-3333"]]
+    assert read("SELECT double FROM gold.twice", SOUTH) == [[14]]
+    assert read("SELECT more FROM gold.view_of", SOUTH) == [[8]]
+    assert read("WITH a AS (FROM gold.spent) SELECT a.total, b.total FROM a JOIN gold.spent b ON true", SOUTH) == [[7, 7]]
+    assert read("SELECT * FROM gold.spent", Viewer("x", "viewer", {}))[0][0] is None
+    assert read("SELECT * FROM gold.grown", NORTH) == []
+    # A policy of the table's own is applied to what was worked out.
+    create_row_policy(conn, schema_name="gold", table_name="spent", filter_sql="total > 10")
+    clear_cache()
+    assert read("SELECT total FROM gold.spent", NORTH) == [[14]]
+    assert read("SELECT total FROM gold.spent", SOUTH) == []
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM silver.people",
+    "SELECT * FROM gold.through",
+    "SELECT * FROM gold.further",
+    "SELECT p.* FROM silver.orders o JOIN silver.people p ON p.id = o.cid",
+    "SELECT * FROM (SUMMARIZE silver.people)",
+    "SELECT * FROM all_people()",
+    "WITH a AS (SELECT * FROM gold.further) SELECT * FROM a UNION ALL SELECT * FROM a",
+])
+def test_a_policy_on_a_view_holds(conn, sql):
+    """Read itself, through another view, in a join, in a macro: the view has no table with a policy behind it."""
+    conn.execute("CREATE TABLE silver.raw AS SELECT * FROM (VALUES (1, 'dave', 'north'), (2, 'erin', 'south')) t(id, name, region)")
+    conn.execute("CREATE VIEW silver.people AS SELECT id, name, region FROM silver.raw")
+    conn.execute("CREATE VIEW gold.through AS SELECT name, region FROM silver.people")
+    conn.execute("CREATE VIEW gold.further AS SELECT name FROM gold.through")
+    conn.execute("CREATE MACRO all_people() AS TABLE SELECT * FROM silver.people")
+    create_row_policy(conn, schema_name="silver", table_name="people", filter_sql="region = havn_attr('region')")
+    clear_cache()
+    try:
+        text = flat(run(conn, sql))
+    except MaskedColumnAccessError:
+        return
+    assert "erin" not in text and "south" not in text
+    assert "dave" in text or "SUMMARIZE" in sql
 
 
 def test_pii_tag_without_policy_warns(conn, tmp_path):

@@ -102,7 +102,7 @@ def _of(dashboard_id: str) -> tuple[list[dict], list[dict]]:
 # ---------------------------------------------------------------------------
 
 _SETTINGS = {"pages": "pages", "theme": "look", "canvasBgColor": "look", "darkMode": "look", "showFooters": "look", "period": "period",
-             "suggestions": "suggestions", "front": "front", "front_dates": "front", store.PLACES: "moved", layout.ARRANGED: None,
+             "suggestions": "suggestions", store.PLACES: "moved", layout.ARRANGED: None,
              OWN_COLOURS: None}
 
 

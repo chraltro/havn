@@ -96,9 +96,10 @@ def login(request: Request, req: LoginRequest, conn: DbConn) -> dict:
     # Keyed on the typed username before any lookup, and answered with the
     # same 429, so it says nothing about whether the username exists.
     user_key = _check_login_user_limit(req.username, client_ip)
-    from havn.engine.auth import authenticate
+    from havn.engine.auth import authenticate, name_as_stored
 
-    token = authenticate(conn, req.username, req.password)
+    username = name_as_stored(conn, req.username)
+    token = authenticate(conn, username, req.password)
     if token:
         _release_rate_limit(user_key)
     # Audit login attempt
@@ -108,7 +109,7 @@ def login(request: Request, req: LoginRequest, conn: DbConn) -> dict:
         if token:
             log_audit(
                 conn,
-                user=req.username,
+                user=username,
                 action="login",
                 resource="auth",
                 detail="success",
@@ -127,7 +128,7 @@ def login(request: Request, req: LoginRequest, conn: DbConn) -> dict:
         pass  # don't break login on audit failure
     if not token:
         raise HTTPException(401, "Invalid credentials")
-    return {"token": token, "username": req.username}
+    return {"token": token, "username": username}
 
 
 @router.post("/api/auth/new-password")

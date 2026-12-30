@@ -469,6 +469,9 @@ def compile_metric(
                     f"cannot order by {field_name!r} (use one of: {', '.join(orderable)})"
                 )
             terms.append(f"{q(field_name)} {'DESC' if descending else 'ASC'}")
+        # Two groups with the same number come in the same order every time.
+        ordered = {field_name for field_name, _ in order_by}
+        terms += [str(i + 1) for i, key in enumerate([*([grain] if grain else []), *dimensions]) if key not in ordered]
         lines.append("ORDER BY " + ", ".join(terms))
     elif n_group:
         lines.append(f"ORDER BY {positions}")

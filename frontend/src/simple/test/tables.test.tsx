@@ -44,11 +44,11 @@ describe("a table", () => {
     const said = "Desember har budsjett, men ikke faktisk, og er ikke med i summen av avvik.";
     const whole = { columns: [month, amount("actual", "Faktisk"), amount("budget", "Budsjett"), amount("variance", "Avvik")], rows: all, row_count: 3, truncated: false };
     const { unmount } = show(<DataTable table={whole} label="Budsjett" />);
-    expect(sum()).toEqual(["Alle 3", "300", "320", "30"]);
+    expect(sum()).toEqual(["Samlet, 3 rader", "300", "320", "30"]);
     expect(screen.getByText(said)).toBeVisible();
     unmount();
     show(<DataTable table={{ ...whole, columns: whole.columns.filter((_, i) => i !== 1), rows: all.map((r) => r.filter((_, i) => i !== 1)) }} label="Budsjett" />);
-    expect(sum()).toEqual(["Alle 3", "320", ""]);
+    expect(sum()).toEqual(["Samlet, 3 rader", "320", ""]);
     expect(screen.queryByText(said)).toBeNull();
   });
 
@@ -77,7 +77,7 @@ describe("a table", () => {
     unmount();
     const more = Array.from({ length: 16 }, (_, i): any[] => [`Vare ${i + 1}`, 1, "10.50"]);
     show(<DataTable table={{ ...table, rows: [...rows, ...more], row_count: 30 }} label="Salg" asked={{ top: 3, bottom: null }} />);
-    expect(sum()[0]).toBe("Alle 30");
+    expect(sum()[0]).toBe("Samlet, 30 rader");
     await userEvent.type(screen.getByRole("searchbox", { name: "Finn i tabellen" }), "kunde 1");
     expect(firsts()).toEqual(["Kunde 1", "Kunde 10", "Kunde 11", "Kunde 12", "Kunde 13", "Kunde 14"]);
     expect(sum()).toEqual(["Sum", "21", ""]);
@@ -94,7 +94,7 @@ describe("a table", () => {
     await waitFor(() => expect(all).toHaveBeenCalledTimes(1));
     rerender(<DataTable table={table} label="Salg" onAll={all} onMore={undefined} />);
     expect(firsts()[0]).toBe("Kunde 2");
-    expect(sum()[0]).toBe("Alle 14");
+    expect(sum()[0]).toBe("Samlet, 14 rader");
   });
 
   it("stands still on paper, and a short one has nothing to look for", () => {
@@ -122,10 +122,10 @@ describe("a table", () => {
     const lines = () => [...container.querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent).join("|"));
     expect(lines()).toHaveLength(4);
     // The account is another in every row, and is no group.
-    expect(within(screen.getByRole("combobox", { name: "Summer i tabellen" })).getAllByRole("option").map((o) => o.textContent)).toEqual(["Én sum", "Sum per gruppe"]);
+    expect(within(screen.getByRole("combobox", { name: "Summer i tabellen" })).getAllByRole("option").map((o) => o.textContent)).toEqual(["Sum av alt", "Sum per gruppe"]);
     await userEvent.selectOptions(screen.getByRole("combobox"), "Sum per gruppe");
     expect(lines()).toEqual(["5000|Personal|300|30", "5400|Personal|40|4", "Sum Personal||340|", "6300|Lokaler|100|10", "6340|Lokaler|20|2", "Sum Lokaler||120|"]);
-    expect(sum()).toEqual(["Alle 4", "", "460", ""]);
+    expect(sum()).toEqual(["Samlet, 4 rader", "", "460", ""]);
   });
 
   it("has them from the start where the question asked for them, and one sum when somebody takes them away", async () => {
@@ -138,7 +138,7 @@ describe("a table", () => {
     };
     const { container } = show(<DataTable table={accounts} label="Kostnader" />);
     expect(container.querySelectorAll(".sv-subtotal")).toHaveLength(2);
-    await userEvent.selectOptions(screen.getByRole("combobox"), "Én sum");
+    await userEvent.selectOptions(screen.getByRole("combobox"), "Sum av alt");
     expect(container.querySelectorAll(".sv-subtotal")).toHaveLength(0);
     // The number of an account is said with its name.
     expect(nameBeside("nb", accounts, accounts.rows[1], 0)).toBe("Husleie");
@@ -149,7 +149,7 @@ describe("a table", () => {
     const { container } = show(<DataTable still table={{ ...table, ends: [3, 0] }} label="Salg" />);
     expect(container.querySelectorAll("tbody tr:not(.sv-printonly)")).toHaveLength(3);
     expect(container.querySelectorAll("tbody tr.sv-printonly")).toHaveLength(11);
-    expect(sum()[0]).toBe("Alle 14");
+    expect(sum()[0]).toBe("Samlet, 14 rader");
     await userEvent.click(screen.getByRole("button", { name: "Vis alle 14" }));
     expect(container.querySelectorAll("tbody tr.sv-printonly")).toHaveLength(0);
   });

@@ -79,7 +79,7 @@ def test_the_sender_sees_the_copy_and_chooses_the_names(c, world, board, kind): 
 
 
 def test_a_column_hidden_from_people_is_stars_in_every_link(c, world):  # noqa: F811
-    from havn.engine.masking import create_policy
+    from havn.engine.masking import create_policy, delete_policy, list_policies
     from havn.server.deps import _get_shared_conn
 
     admin = h(world, "admin")
@@ -91,7 +91,9 @@ def test_a_column_hidden_from_people_is_stars_in_every_link(c, world):  # noqa: 
         text = c.get(f"/api/simple/shared/{share(c, admin, 'answer', SLUG, names=True)}").text
         assert not [n for n in names if n in text]
     finally:
-        cur.execute("DELETE FROM _havn.masking_policies WHERE table_name = 'acc_customer' AND origin <> 'simple_view'")
+        for p in list_policies(cur):
+            if p["table_name"] == "acc_customer" and p["exempted_roles"] == ["admin"]:
+                delete_policy(cur, p["id"])
 
 
 def test_only_those_who_may_make_public_links(c, world, board):  # noqa: F811
@@ -217,3 +219,26 @@ def test_a_link_to_a_report_stars_what_stands_beside_the_name(c, world, monkeypa
     got = meeting.masked_for_link(None, world["project"], section, {})
     assert got["table"]["rows"] == [["***", "***", 12.0]]
     assert all(col["hidden"] for col in got["table"]["columns"][:2])
+
+
+def test_what_is_hidden_from_the_sender_is_not_in_the_copy_shown_beforehand(c, world):  # noqa: F811
+    admin, ed = h(world, "admin"), h(world, "ed")
+    names = names_of(c, admin)
+
+    def shown(who):
+        text = c.get(f"/api/simple/share/answer/{SLUG}?names=true", headers=who).text
+        return [n for n in names if n in text]
+
+    assert shown(ed) == names
+    tables = [t["table"] for t in c.get("/api/simple/people/ed/sees", headers=admin).json()["tables"]]
+    assert tables and c.get("/api/simple/people/ed/sees", headers=ed).status_code == 403
+    try:
+        for t in tables:
+            assert c.put("/api/simple/people/ed/sees", json={"table": t, "rows": "none"}, headers=admin).status_code == 200
+        assert shown(ed) == [] and shown(admin) == names
+        said = c.get(f"/api/simple/answers/{SLUG}?locale=en", headers=ed).json()["headline"]["yours"]
+        assert said.startswith("You do not have access to these numbers")
+    finally:
+        for t in tables:
+            c.put("/api/simple/people/ed/sees", json={"table": t, "rows": "all"}, headers=admin)
+    assert shown(ed) == names

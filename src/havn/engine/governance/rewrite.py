@@ -15,8 +15,9 @@
    REPLACE (<mask> AS col) FROM t) AS t`` (:mod:`.source`);
 4. applies row policies the same way: every view whose body reads a
    row-protected table is inlined, and every reference to a row-protected
-   table becomes ``(SELECT * FROM t WHERE <filter>) AS t``. Aliases, CTEs,
-   subqueries, joins, set operations, LATERAL, correlated subqueries and
+   table becomes ``(SELECT * FROM t WHERE <filter>) AS t``. A built table the
+   filter cannot follow, because it added the rows up without the column the
+   filter reads, is worked out again from the filtered tables. Aliases, CTEs, subqueries, joins, set operations, LATERAL, correlated subqueries and
    every way DuckDB has to name a column all work on what comes out of that;
 5. checks that DuckDB's own parser finds no more governed tables in the
    result than were wrapped, and asks for the plan (``EXPLAIN``) to see that
@@ -320,7 +321,7 @@ def _filter_condition(policies: list[dict], viewer: Viewer) -> exp.Expression:
             parts.append(exp.false())
             continue
         try:
-            parts.append(exp.Paren(this=render_filter(p["filter_sql"], viewer)))
+            parts.append(exp.Paren(this=render_filter(p["filter_sql"], p.get("read_for") or viewer)))
         except ValueError:
             parts.append(exp.false())
     cond = parts[0]
@@ -372,9 +373,30 @@ def apply_row_security(
             if key in vp.rows:  # an explicit policy on the view itself
                 inside = inside.where(_filter_condition(vp.rows[key], viewer), copy=False)
             _read_through(table, lambda _bare, inside=inside: inside)
+        elif (query := vp.worked_out(key)) is not None:
+            body = apply_row_security(sqlglot.parse_one(query[0], read="duckdb"), vp, catalog, depth=depth + 1)
+            named = exp.TableAlias(this=exp.to_identifier(key[1], quoted=True))
+            inside = exp.Select(expressions=[exp.Star()]).from_(exp.Subquery(this=body, alias=named), copy=False)
+            if query[1]:  # an explicit policy on the table itself
+                inside = inside.where(_filter_condition(query[1], viewer), copy=False)
+            _read_through(table, lambda _bare, inside=inside: inside)
         elif key in vp.rows:
             _read_through(table, lambda bare, key=key: _filtered(bare, _filter_condition(vp.rows[key], viewer)))
     return tree
+
+
+def only_rows_of(conn: duckdb.DuckDBPyConnection, sql: str, viewer: Viewer | dict | None, project_dir: Path | None = None) -> str:
+    """``sql`` over the rows ``viewer`` may see, with the values as they are.
+
+    For what havn counts for itself about somebody's page. The result may hold
+    masked values and is not for the viewer.
+    """
+    vp = viewer_policies(conn, viewer, project_dir)
+    if not vp.rows:
+        return sql
+    tree = sqlglot.parse_one(sql, read="duckdb")
+    vp.snapshot.catalog.canonicalize(tree)
+    return apply_row_security(tree, vp, vp.snapshot.catalog).sql(dialect="duckdb")
 
 
 def hide_row_counts(tree: exp.Expression, vp: ViewerPolicies, catalog: CatalogInfo) -> None:

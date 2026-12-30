@@ -178,7 +178,7 @@ def _about(ctx: Ctx, cur: Any, name: str) -> dict:
     models = {m.full_name.lower(): m for m in discover_all_models(project_dir, ctx.rt.config())}
     out: dict[str, Any] = {}
     if asked in warehouse.relations(cur):
-        out = table_context(cur, *asked.split(".", 1), load_wizard_config(ctx.rt.config()).sample_rows, project_dir=project_dir, values=True)
+        out = table_context(cur, *asked.split(".", 1), load_wizard_config(ctx.rt.config()).sample_rows, project_dir=project_dir, values=True, user=ctx.user)
         out["columns_made_from"] = _made_from(cur, asked, project_dir)
     if model := models.get(asked):
         out.update(description=model.description, column_docs=model.column_docs, reads=sorted(model.depends_on),

@@ -10,7 +10,7 @@ they do to the answer behind it.
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
@@ -81,10 +81,6 @@ class DashboardChange(BaseModel):
     drop_suggestion: str | None = Field(default=None, max_length=2000)
     #: Give up the places the tiles have here for the ones they have in the engineer view.
     as_engineer: bool = False
-    #: Show this one on the front page, in place of what is there, or take it away from there.
-    front: bool | None = None
-    #: The first and the last day it is there instead of the usual one; an empty list takes the days away.
-    front_dates: list[date] | None = Field(default=None, max_length=2)
     #: The period everybody meets who has not chosen one of their own.
     period: str | None = Field(default=None, max_length=30)
     #: What engine/dashboards/themes.py reads: a theme, a background, letters, a saved look, colours of its own; an empty one is how havn usually looks.
@@ -257,7 +253,7 @@ def list_dashboards(request: Request, conn: DbConnReadOnly) -> dict:
     """Names only: the dashboards, and the answers that can be put on one."""
     user = _user(request, "read")
     from havn.engine.dashboards import store
-    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import front
     from havn.engine.wizard.access import may_open_dashboard
     from havn.engine.wizard.warehouse import columns_in
 
@@ -265,7 +261,7 @@ def list_dashboards(request: Request, conn: DbConnReadOnly) -> dict:
     found = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
     return {
         "dashboards": [_summary(d, titles) for d in found],
-        "front": (store.front_of(found, workspace_today(_get_config())) or {}).get("id"),
+        "front": front.dashboard_of(_get_project_dir(), user, found),
         "bin": _bin(conn, user) if _has(user, "write") else [],
         "answers": [{"slug": slug, "title": title} for slug, title in titles.items()],
         # Without any there is nothing to make a dashboard of, and connecting a source comes first.
@@ -375,7 +371,7 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
         key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, run.picking_counts, locale,
                                  run.today, run.filters, run.parameters, run.clicks) if remembered.enabled() else None
         body = remembered.remembered(key, lambda: _shown(conn, run, user))
-    return _as_it_is_now(conn, body, user)
+    return {**_as_it_is_now(conn, body, user), "front": _front(conn, user) == dashboard_id}
 
 
 @router.post("/api/simple/dashboards/{dashboard_id}/tiles/{tile_id}/rows")
@@ -398,7 +394,7 @@ def rows_behind_mark(dashboard_id: str, tile_id: str, body: MarkBehind, request:
 
 def _shown(conn, run, user: dict) -> dict:
     """Everything the page shows that stays the same until the data, the rules or the dashboard change."""
-    from havn.engine.dashboards import history, signed, store, themes
+    from havn.engine.dashboards import history, signed, themes
     from havn.engine.dashboards.windows import DEFAULT_PERIOD, valid_period
     from havn.engine.wizard import answers, definitions, samples
     from havn.engine.wizard.plan import caveat_now
@@ -424,9 +420,9 @@ def _shown(conn, run, user: dict) -> dict:
     ideas = d["settings"].get("suggestions")
     behind = _jobs_behind(d)
     saved = d["settings"].get("period")
-    return {"id": d["id"], "title": d["name"], "theme": themes.shown(d["settings"], _get_project_dir()), "front_dates": store.front_dates(d),
+    return {"id": d["id"], "title": d["name"], "theme": themes.shown(d["settings"], _get_project_dir()),
             "usual_period": saved if saved and valid_period(saved) else DEFAULT_PERIOD,
-            "own_periods": not (saved and valid_period(saved)), "front": _front(conn, user) == d["id"],
+            "own_periods": not (saved and valid_period(saved)),
             "own_colours": history.own_colours(d), **_arrangement(d), **_filters(run),
             "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown, "names": names,
             "samples": samples.behind(_get_project_dir(), read, locale), "signed": signed.state(d, _get_project_dir(), run.metrics),
@@ -473,13 +469,27 @@ def _as_it_is_now(conn, body: dict, user: dict) -> dict:
 
 
 def _front(conn, user: dict) -> str | None:
-    """The id of the dashboard ``user`` gets on the front page."""
+    """The id of the dashboard ``user`` has on their front page."""
     from havn.engine.dashboards import store
-    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import front
     from havn.engine.wizard.access import may_open_dashboard
 
-    seen = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
-    return (store.front_of(seen, workspace_today(_get_config())) or {}).get("id")
+    return front.dashboard_of(_get_project_dir(), user, [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)])
+
+
+class OnFront(BaseModel):
+    on: bool
+
+
+@router.put("/api/simple/dashboards/{dashboard_id}/front")
+def put_on_front(dashboard_id: str, body: OnFront, request: Request, conn: DbConnReadOnly) -> dict:
+    """Put the dashboard on the caller's own front page, in place of the one there, or take it off."""
+    user = _user(request, "read")
+    from havn.engine.wizard import front
+
+    _dashboard(conn, dashboard_id, user)
+    front.put_dashboard(_get_project_dir(), user, dashboard_id, body.on)
+    return {"front": body.on}
 
 
 def _jobs_behind(d: dict) -> list[str]:
@@ -566,23 +576,6 @@ def change_dashboard(dashboard_id: str, body: DashboardChange, request: Request,
     user = _user(request, "write")
     from havn.engine.dashboards import store
 
-    if body.front is not None or body.front_dates is not None:
-        # Where it is shown is not what is on it: the guard on published ones is about their contents.
-        _dashboard(conn, dashboard_id, user)
-        dates = body.front_dates
-        if dates and (len(dates) != 2 or dates[1] < dates[0]):
-            from havn.engine.wizard.copy import t
-
-            raise HTTPException(400, t("front.dates", _locale(request)))
-        with _step(conn, dashboard_id, user):
-            if body.front:
-                store.show_on_front(conn, dashboard_id)
-            elif body.front is False:
-                store.take_off_front(conn, dashboard_id)
-            if dates is not None:
-                store.update_settings(conn, dashboard_id, {store.FRONT_DATES: [x.isoformat() for x in dates] or None})
-        if not set(body.model_dump(exclude_defaults=True)) - {"front", "front_dates"}:
-            return _summary(store.load_dashboard(conn, dashboard_id), _titles(_locale(request)))
     if body.checked is not None:
         # Whether somebody has checked the numbers is not what is on the page either.
         from havn.engine.dashboards import signed

@@ -106,7 +106,7 @@ export default function ResultChart({ headline, table, chart, title }: { headlin
   const { picture, periods } = headline;
   const label = table.columns.find((c) => c.name === headline.metric)?.label;
   const name = columnLabel(locale, headline.metric, label);
-  const measure = measureOf({ label: name, unit: headline.unit, title, unitSaid: !headline.opening && picture?.form !== "bars" });
+  const measure = measureOf({ label: name, unit: headline.unit, title, unitSaid: !headline.opening && picture?.form !== "bars" && !picture?.split });
   if (picture) {
     // One bar alone has nothing to be held against.
     if (!picture.grain && picture.rows.length < 2) return null;

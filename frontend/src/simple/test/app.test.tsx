@@ -77,7 +77,7 @@ describe("the first page", () => {
   it("shows no answer that nobody has put there, and says how it is done", async () => {
     const answers = (fixtures.home.answers as object[]).map((a) => ({ ...a, front: undefined }));
     await visit("/simple", home({ answers }));
-    expect(await screen.findByText(/^Forsiden er tom\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^Forsiden din er tom\./)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Omsetning per kunde per måned" })).toBeNull();
     expect(screen.queryByText("Lagrede svar")).toBeNull();
   });
@@ -614,7 +614,7 @@ describe("an answer", () => {
     expect(screen.queryByLabelText("Spør videre eller endre")).toBeNull();
     expect(screen.queryByRole("link", { name: "Del" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Mer" }));
-    expect(screen.getAllByRole("menuitem").map((x) => x.textContent)).toEqual(["Skriv ut eller lagre som PDF", "Kontroller på nytt"]);
+    expect(screen.getAllByRole("menuitem").map((x) => x.textContent)).toEqual(["Legg på forsiden", "Skriv ut eller lagre som PDF", "Kontroller på nytt"]);
   });
 
   it("is put on a dashboard from the menu, on the one that is chosen", async () => {
@@ -814,9 +814,9 @@ describe("a source that did not load", () => {
     );
     expect(await screen.findByText("Tripletex godtok ikke nøkkelen.")).toBeInTheDocument();
     const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label")).filter((n) => n?.includes("Tripletex"));
-    expect(names).toEqual(["Gi Tripletex nytt navn", "Hent Tripletex nå", "Endre innloggingen til Tripletex", "Mer om Tripletex"]);
+    expect(names).toEqual(["Mer om Tripletex", "Hent Tripletex nå", "Endre innloggingen til Tripletex"]);
     await user.click(screen.getByRole("button", { name: "Mer om Tripletex" }));
-    expect(screen.getAllByRole("menuitem").map((x) => x.textContent)).toEqual(["Velg tabeller", "Velg hva språkmodellen får se", "Koble fra"]);
+    expect(screen.getAllByRole("menuitem").map((x) => x.textContent)).toEqual(["Se hva som kom inn", "Velg tabeller", "Velg hva språkmodellen får se", "Gi nytt navn", "Koble fra"]);
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Hent Tripletex nå" }));
     expect(calls.find((c) => c.at === "POST /wizard/sessions")!.body).toEqual({ kind: "load_source", locale: "nb", source: "tripletex" });

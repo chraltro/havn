@@ -1,4 +1,4 @@
-import { request, signedFetch, StatusError } from "../api";
+import { request as asked, signedFetch, StatusError } from "../api";
 import type { Brand } from "../charts/brand";
 import type { Looks, SavedLook } from "../looks/CompanyBrand";
 import type {
@@ -28,6 +28,8 @@ import type {
   ReportChoices,
   ReportLink,
   ReportLook,
+  SeesColumn,
+  SeesPage,
   SentLink,
   ShareCopy,
   ReportList,
@@ -39,6 +41,9 @@ import type {
   MovedAnswer,
   TableContents,
 } from "./types";
+
+/** A page that may not be read says so. Without this it would ask the reader to look at their network. */
+const request: typeof asked = (path, options = {}) => asked(path, options.method || options.accept ? options : { ...options, accept: [403] });
 
 export { StatusError };
 
@@ -136,8 +141,8 @@ export const simple = {
   uses: (slug: string) => request<AnswerUses>(`${answerAt(slug)}/uses`),
   rename: (slug: string, title: string, locale: Locale) =>
     request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title }), method: "PATCH" }),
-  /** Shown to everybody on the front page, or taken off it. */
-  onFront: (slug: string, front: boolean, locale: Locale) => request(`${answerAt(slug)}?${lang(locale)}`, { ...body({ front }), method: "PATCH" }),
+  /** On the reader's own front page, or off it. */
+  onFront: (slug: string, on: boolean) => request(`${answerAt(slug)}/front`, { ...body({ on }), method: "PUT" }),
   /** What stands under the answer's number, in a person's words. Empty is the page's own sentence. */
   rewrite: (slug: string, text: string, locale: Locale) =>
     request(`${answerAt(slug)}?${lang(locale)}`, { ...body({ text }), method: "PATCH" }),
@@ -208,6 +213,13 @@ export const simple = {
     request<{ moved: MovedAnswer[] }>(`/simple/moved?${lang(locale)}&${answers.map((a) => `answer=${encodeURIComponent(a)}`).join("&")}${news ? "&new=true" : ""}`),
   changeMay: (username: string, may: May) =>
     request<{ status: string }>(`/simple/people/${encodeURIComponent(username)}`, { ...body({ may }), method: "PUT" }),
+  onlySimple: (username: string) => request<{ status: string }>(`/simple/people/${encodeURIComponent(username)}`, { ...body({ simple_only: true }), method: "PUT" }),
+  /** Which rows of each source a person sees. */
+  sees: (username: string, locale: Locale) => request<SeesPage>(`/simple/people/${encodeURIComponent(username)}/sees?${lang(locale)}`),
+  seesChoices: (username: string, table: string, locale: Locale) =>
+    request<{ columns: SeesColumn[] }>(`/simple/people/${encodeURIComponent(username)}/sees/choices?table=${encodeURIComponent(table)}&${lang(locale)}`),
+  setSees: (username: string, rule: { table: string; rows: "all" | "some" | "none"; column?: string; values?: string[] }, locale: Locale) =>
+    request<SeesPage>(`/simple/people/${encodeURIComponent(username)}/sees?${lang(locale)}`, { ...body(rule), method: "PUT" }),
   removePerson: (username: string) => request<{ status: string }>(`/simple/people/${encodeURIComponent(username)}`, { method: "DELETE" }),
 
   reports: () => request<ReportList>("/simple/reports"),

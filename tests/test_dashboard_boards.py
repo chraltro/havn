@@ -5,12 +5,11 @@ from __future__ import annotations
 import base64
 import struct
 import zlib
-from datetime import date, timedelta
 
 import pytest
 from test_dashboard_tiles import c, made, ok, seen, shop  # noqa: F401 - the fixtures
 
-from havn.engine.dashboards import stills, store, themes
+from havn.engine.dashboards import stills, themes
 
 
 def chunk(kind: bytes, body: bytes) -> bytes:
@@ -146,7 +145,8 @@ def test_the_period_of_a_board_is_for_everybody_who_has_not_chosen(c):  # noqa: 
 def test_a_copy_is_a_board_of_its_own(c):  # noqa: F811
     d = made(c, "margin", "revenue", title="Shop")
     at = f"/api/simple/dashboards/{d}"
-    ok(c.patch(at, json={"theme": {"name": "sea"}, "front": True}))
+    ok(c.patch(at, json={"theme": {"name": "sea"}}))
+    ok(c.put(f"{at}/front", json={"on": True}))
     a, b = (t["id"] for t in seen(c, d)["tiles"])
     ok(c.patch(at, json={"order": [b, a]}))
     new = ok(c.post(f"{at}/copy?locale=nb", json={}))
@@ -201,31 +201,6 @@ def test_the_bin_is_emptied_after_thirty_days(c):  # noqa: F811
         assert d not in [x["id"] for x in deleted.content(conn)]
         deleted.empty(conn)
         assert not conn.execute("SELECT 1 FROM _havn.dashboard_bin WHERE id = ?", [d]).fetchone()
-
-
-def test_a_board_with_days_has_the_front_page_on_those_days_only():
-    def board(i: str, **settings) -> dict:
-        return {"id": i, "settings": settings, "widgets": [{"source": "answer", "source_ref": "a", "config": {}}]}
-
-    usual, season = board("usual", front="2026-01-01"), board("season", front_dates=["2026-12-01", "2026-12-24"])
-    week = board("week", front_dates=["2026-12-14", "2026-12-20"])
-    for day, want in ((date(2026, 11, 30), "usual"), (date(2026, 12, 1), "season"), (date(2026, 12, 15), "week"),
-                      (date(2026, 12, 24), "season"), (date(2026, 12, 25), "usual")):
-        assert store.front_of([usual, season, week], day)["id"] == want
-    # Nobody has put this one there, and nothing goes there by itself.
-    assert store.front_of([season, board("plain")], date(2026, 11, 30)) is None
-
-
-def test_the_days_are_set_and_taken_away(c):  # noqa: F811
-    d, other = made(c, "margin"), made(c, "revenue")
-    at, today = f"/api/simple/dashboards/{d}", date.today()
-    ok(c.patch(f"/api/simple/dashboards/{other}", json={"front": True}))
-    days = [(today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat()]
-    ok(c.patch(at, json={"front_dates": days}))
-    assert ok(c.get("/api/simple/dashboards"))["front"] == d and seen(c, d)["front_dates"] == days
-    assert c.patch(at, json={"front_dates": days[::-1]}).status_code == 400
-    ok(c.patch(at, json={"front_dates": []}))
-    assert ok(c.get("/api/simple/dashboards"))["front"] == other and seen(c, d)["front_dates"] is None
 
 
 def test_the_editor_keeps_what_the_simple_view_has_in_the_settings(c):  # noqa: F811

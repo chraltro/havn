@@ -10,6 +10,7 @@ import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
+import More from "../parts/More";
 import Shown from "../parts/Shown";
 import { navigate } from "../route";
 import { start } from "../start";
@@ -233,19 +234,13 @@ export default function Export({ name }: { name: string }) {
                 {t("exports.title")}
               </Link>
               {can.make && (
-                <button type="button" className="sv-textlink" disabled={off} onClick={change}>
-                  {t("exports.change")}
-                </button>
-              )}
-              {can.make && can.engineer && (
-                <a className="sv-textlink" href={`/build?file=${encodeURIComponent(data.path)}`}>
-                  {t("exports.engineer")}
-                </a>
-              )}
-              {can.make && (
-                <button type="button" className="sv-textlink" disabled={off} onClick={() => setAsking(true)}>
-                  {t("exports.remove")}
-                </button>
+                <More
+                  items={[
+                    { label: t("exports.change"), off, onPick: change },
+                    can.engineer && { label: t("exports.engineer"), href: `/build?file=${encodeURIComponent(data.path)}` },
+                    { label: t("exports.remove"), off, danger: true, onPick: () => setAsking(true) },
+                  ]}
+                />
               )}
             </>
           }

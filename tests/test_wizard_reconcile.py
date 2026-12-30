@@ -143,7 +143,7 @@ def test_a_second_metric_that_is_zero_everywhere_says_so(conn):
 
 
 @pytest.mark.parametrize("limits,status,detail", [
-    ({"min": 0}, "pass", "no row is below 0"),
+    ({"min": 0}, "pass", "none of the numbers is below 0"),
     ({"min": 0, "max": 10_000_000}, "pass", "every row is between 0 and 10,000,000"),
     ({"min": None, "max": 1.5}, "fail", "cannot be above 1.50"),
 ])

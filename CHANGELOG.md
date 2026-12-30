@@ -4,6 +4,38 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Security
+- A row policy on a view was accepted without having any effect. It now holds, also in what other models read from the view.
+- What Claude is given to answer a question, such as sample rows and lists of values, follows the row policies of the person who asks.
+- An editor with limited rows no longer sees hidden totals in the preview of a link.
+- Groups of too few people are counted over the rows the reader may see. A reader with limited rows could be shown a group of two.
+
+### Added
+- A page for each person under Settings where an administrator picks which rows of each source they see: all, none, or those with chosen values. What belongs to the rows, such as the jobs on a lift, follows along.
+- Somebody who sees a part of the rows is told so beside the number, and an empty answer or export says that the reader lacks access.
+- The last step of connecting a source names the people who have limited access elsewhere and see everything in this one.
+
+### Changed
+- The front page is each person's own. "Add to front page" on an answer or a dashboard concerns only whoever presses it.
+- A single name shows the other number of its row as well, where the chart would have been.
+- The names a report section opens with are not listed once more over a chart that has them.
+- The list of sources has one menu per source, and the page of an export has two buttons and a menu.
+- An answer with several numbers shows a line of SQL for each of them.
+- The last row of a table says how many rows it is of, where it said "All 3".
+
+### Fixed
+- A report could refuse to be made ready with "the figures have changed" when two names had the same number. Names with the same number now always come in the same order.
+- A draft report carries the name of whoever made it, also when somebody else reads it.
+- A chosen month is written as that month, where it said "since November 1".
+- An answer is no longer marked as changed for one person because another one sees fewer rows.
+- Signing in works when the phone writes a capital letter in the user name.
+- A page you may not open says so. It asked you to check your network.
+- A sum that the source check cannot follow is not taken for a count of rows. The answer got a note that it had not been checked.
+- A total has the same decimals as the numbers under it.
+- A chart with several lines has its unit over it, like the others.
+- A tile you have no access to no longer adds that it does not follow the period you chose.
+- Names stand beside their numbers again in the bar charts of the engineer view on a phone.
+
 ## [0.8.11] - 2026-12-29
 
 ### Added

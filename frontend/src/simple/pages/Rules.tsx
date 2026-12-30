@@ -36,7 +36,7 @@ export default function Rules() {
         </>
       )}
       <ActionBar>
-        <ButtonLink kind="primary" href="/simple/settings">
+        <ButtonLink href="/simple/settings">
           {t("settings.title")}
         </ButtonLink>
       </ActionBar>

@@ -407,7 +407,7 @@ def test_a_dashboard_is_on_the_front_page_only_when_somebody_puts_it_there(proje
         connect_sample(c)
         first = ready_set(c)
         assert c.get("/api/simple/dashboards").json()["front"] is None and seen(c, first)["front"] is False
-        assert c.patch(f"/api/simple/dashboards/{first}", json={"front": True}).status_code == 200
+        assert c.put(f"/api/simple/dashboards/{first}/front", json={"on": True}).status_code == 200
         provider["p"] = Planner({"title": "Money", "tiles": [item("answer:outstanding-per-customer", "bars")],
                                  "period": "2026-11", "note": "It cannot be blue."})
         body = typed(c)
@@ -418,7 +418,7 @@ def test_a_dashboard_is_on_the_front_page_only_when_somebody_puts_it_there(proje
         second = opened(c, done)
         assert second["period"]["id"] == "2026-11" and second["front"] is False
         assert c.get("/api/simple/dashboards").json()["front"] == first
-        assert c.patch(f"/api/simple/dashboards/{second['id']}", json={"front": True}).status_code == 200
+        assert c.put(f"/api/simple/dashboards/{second['id']}/front", json={"on": True}).status_code == 200
         assert c.get("/api/simple/dashboards").json()["front"] == second["id"]
         assert seen(c, first)["front"] is False
 

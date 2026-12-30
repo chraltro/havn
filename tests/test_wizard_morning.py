@@ -7,6 +7,7 @@ import smtplib
 import socket
 import ssl
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 import yaml
@@ -16,6 +17,11 @@ from havn.engine.wizard import loading_times, mailing, morning
 from tests.test_wizard_disconnect import ready_answer
 from tests.test_wizard_new_question import connect_sample
 from tests.test_wizard_new_source import client_for, project, provider  # noqa: F401 - fixtures
+
+
+def _today() -> dt.date:
+    """The date where the workspace is, which is another than the server's around midnight."""
+    return dt.datetime.now(ZoneInfo("Europe/Oslo")).date()
 
 
 def job(project) -> dict:  # noqa: F811
@@ -96,7 +102,7 @@ def test_the_answer_comes_once_a_day_after_the_load(project, provider, sent, mon
         for trigger in ("manual", "scheduled", "scheduled"):
             morning.after_job(theirs, trigger, ended, conn, project)
         assert len(sent) == 2 and "ikke hentet" not in sent[1][1].text
-        assert c.get("/api/simple/morning").json()["mail"][0]["sent"] == dt.date.today().isoformat()
+        assert c.get("/api/simple/morning").json()["mail"][0]["sent"] == _today().isoformat()
 
         morning._keep(project, lambda all_: [{**w, "sent": None} for w in all_])
         morning.after_job(theirs, "scheduled", SimpleNamespace(status="failure"), conn, project)
@@ -122,8 +128,8 @@ def test_yesterdays_sales_come_by_themselves_without_an_answer(project, provider
     from havn.engine.wizard import first_number
     from havn.server.deps import _get_shared_conn
 
-    day = dt.date.today() - dt.timedelta(days=1)
-    got = {"from": "shop", "start": day.isoformat(), "end": dt.date.today().isoformat(), "value": 48_665.0, "unit": "kr", "yesterday": True,
+    day = _today() - dt.timedelta(days=1)
+    got = {"from": "shop", "start": day.isoformat(), "end": _today().isoformat(), "value": 48_665.0, "unit": "kr", "yesterday": True,
            "left": "Igjen etter innkjøp og frakt: 17 960 kr", "than_usual": None}
     with_mail(project)
     monkeypatch.setattr(morning, "FROM_HOUR", 0)

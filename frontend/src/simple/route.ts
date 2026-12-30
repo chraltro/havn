@@ -26,6 +26,7 @@ export type Route =
   /** What somebody without a login gets to see of an answer, a dashboard or a report, and the link to it. */
   | { page: "share"; kind: "answer" | "dashboard" | "report"; about: string }
   | { page: "links" }
+  | { page: "person"; username: string }
   /** What the company has decided for all its numbers. */
   | { page: "rules" }
   /** The mail account e-mail is sent from. */
@@ -78,6 +79,7 @@ export function matchRoute(pathname: string, search = ""): Route {
   }
   if (parts.length === 1 && parts[0] === "connect") return { page: "connect" };
   const value = parts.length === 2 ? decode(parts[1]) : null;
+  if (value && parts[0] === "people") return { page: "person", username: value };
   if (value && parts[0] === "exports") return { page: "export", name: value };
   if (value && parts[0] === "new") return { page: "wizard", id: value };
   if (value && parts[0] === "d") return { page: "dashboard", id: value };

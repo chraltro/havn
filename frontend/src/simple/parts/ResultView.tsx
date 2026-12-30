@@ -6,7 +6,7 @@ import { columnLabel, tr, type StringId } from "../strings";
 import { covers } from "../download";
 import { nameBeside } from "../rowsOf";
 import { cell, countedWord, covered, dateText, decimals, isNumeric, isYesterday, measuredAs, numbered, period, whole } from "../format";
-import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, drawsNames, openingLines, unfinishedText, worthSaying } from "../summary";
+import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, drawsNames, openedWith, openingLines, chartHolds, worthSaying } from "../summary";
 import type { Over, Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Button from "./Button";
@@ -95,6 +95,7 @@ export default function ResultView({ title, company, headline, explained, caveat
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const part = !!time && time.id !== "all";
+  const holds = headline && chartHolds(locale, headline);
   const measure = headline?.metric ?? [chart?.y ?? []].flat()[0] ?? null;
   const measureAt = table.columns.findIndex((c) => c.name === measure);
   // "period" is the drill's name for the answer's time column.
@@ -145,7 +146,9 @@ export default function ResultView({ title, company, headline, explained, caveat
     return found.length === 1 ? [{ label: t("answer.behind"), run: () => open(found[0]) }] : [];
   };
 
-  const opening = headline && !headline.impossible ? headline.opening : null;
+  const opening = openedWith(locale, headline);
+  // Whoever sees none of the rows has nothing that was checked, and no list to open.
+  const nothing = !!headline?.yours && !table.rows.length;
   const inChart = !!opening && chart?.type !== "table" && drawsNames(opening, headline?.picture);
   // What somebody has written of it goes before the page's own words.
   const theirs = explained?.text;
@@ -163,7 +166,7 @@ export default function ResultView({ title, company, headline, explained, caveat
   const folded = chart?.type === "table" && !asTable && !headline?.impossible;
   const shownWays = (
     <>
-      {shownAs && shownAs.forms.length > 1 && !headline?.impossible && (
+      {shownAs && shownAs.forms.length > 1 && !headline?.impossible && table.rows.length > 0 && (
         <label className="sv-shown-as">
           <span className="sv-small">{t("tile.form")}</span>
           <select className="sv-btn sv-btn-row" value={shownAs.form} disabled={shownAs.busy} onChange={(e) => shownAs.change(e.target.value)}>
@@ -202,7 +205,7 @@ export default function ResultView({ title, company, headline, explained, caveat
             <p className="sv-cap">{t("figure.impossible")}</p>
           ) : opening ? (
             <>
-              <Opening of={opening} label={title} onOpen={named} bare={inChart} />
+              <Opening of={opening} label={title} onOpen={named} bare={inChart} time={headline?.period && headline.grain ? period(locale, headline.period, headline.grain) : null} />
               {(theirs || explained?.onWrite || explained?.writing || explained?.own?.open) && <Explanation {...explained} fallback={null} />}
             </>
           ) : (
@@ -210,6 +213,7 @@ export default function ResultView({ title, company, headline, explained, caveat
           )}
         </>
       )}
+      {headline?.yours && table.rows.length > 0 && <p className="sv-small">{headline.yours}</p>}
       <Caveat text={caveat} />
       {stars}
       {!folded && shownWays}
@@ -219,14 +223,14 @@ export default function ResultView({ title, company, headline, explained, caveat
         </ChartActions.Provider>
       )}
       {headline?.covers && <p className="sv-small">{headline.covers}</p>}
-      {headline?.unfinished && !headline.so_far && <p className="sv-small sv-hint">{unfinishedText(locale, headline.unfinished, headline.grain)}</p>}
+      {holds && <p className="sv-small sv-hint">{holds}</p>}
       {headline?.comparison && <Change headline={headline} />}
       <div className="sv-folds">
         <div>
-          <ChecksSummary checks={checks} against={against} state={checksState} mended={method.put_right} part={part} />
+          {!nothing && <ChecksSummary checks={checks} against={against} state={checksState} mended={method.put_right} part={part} />}
           {dated && <div className="sv-small sv-dated">{dated}</div>}
         </div>
-        {!asTable && (
+        {!asTable && !nothing && (
           // Without a figure above, the rows are the answer.
           <Disclosure key={String(!!shownAs?.saved)} label={t("answer.rows")} openLabel={t("answer.rows_close")} open={!headline || headline.value === null || (!!shownAs?.saved && chart?.type === "table")}>
             {folded && shownWays}

@@ -124,8 +124,14 @@ table holds is what its model said when it was built). At query time:
   for all columns).
 - A model reading a row-protected table carries the row filter when it passes
   the filter's columns through unchanged (renames are followed). If it does
-  not (it aggregates them away), the policy's subjects see **no rows** of it,
-  unless the model says `@declassify rows: <reason>`.
+  not (it aggregates them away), havn runs the model's query again for the
+  policy's subjects, over the rows they may see: a manager who sees one
+  department gets the totals of that department. This takes a SQL model with
+  `materialized=table` whose file is as it was at the last build. Of any other
+  model (incremental, snapshot, Python, changed since) the policy's subjects see
+  **no rows**, unless the model says `@declassify rows: <reason>`.
+- A policy on a view holds for the view and for what is made from it, and not
+  for the tables the view reads. To cover those as well, put it on the table.
 - Views inherit nothing. havn inlines them, so their rows are filtered at
   the base table and aggregates over them are computed over visible rows.
 

@@ -203,7 +203,7 @@ class TestSampleCompany:
             hidden = {c["name"] for c in by_table["demo_customer"]["columns"] if not c["visible"]}
             assert hidden == {"name", "contact_person", "email", "phone", "postal_address"}
             assert all("reason" in c for c in by_table["demo_customer"]["columns"] if not c["visible"])
-            assert "administrators" in step["body"].lower() and "engineer view" in step["body"]
+            assert "hidden what looks like personal data" in step["body"]
             assert not (project / "ingest/connector_demo_accounting.py").exists()
 
             r = answer(c, body, "save", {"decisions": decisions_of(step)})

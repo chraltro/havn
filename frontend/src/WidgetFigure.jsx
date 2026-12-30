@@ -2,12 +2,15 @@ import React from "react";
 import { changeText, timeBeside } from "./simple/parts/Tile";
 import { tr } from "./simple/strings";
 import { amountIn } from "./simple/format";
-import { besideFigure, largest, saidAlready, unfinishedText } from "./simple/summary";
+import { alsoText, besideFigure, largest, saidAlready, unfinishedText } from "./simple/summary";
 
 const LOCALE = "en";
 const say = (id, words) => tr(LOCALE, id, words);
 /** They say the number themselves. */
 const SAYS_IT = ["gauge", "progress", "bullet", "sparkline"];
+
+/** One sentence after the other, and nothing after one that stands alone. */
+const together = (parts) => parts.filter(Boolean).map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part)).join(" ");
 
 /** The numbers beside the first. Many of them are in the chart, and only the next one is said. */
 const alsoOf = (tile) => {
@@ -26,13 +29,13 @@ export function figureText(widget, tile) {
   return {
     value: figure.text,
     span: [...figure.said, at && !saidAlready(figure.said, at) && at, figure.among].filter(Boolean).join(", "),
-    more: [
+    more: together([
       own.value != null && besideFigure(LOCALE, own.of, write(own.value), own.share, own.lead),
       tile.change && changeText(LOCALE, say, tile.change, { ...tile, look: { amounts: tile.amounts } }),
       ...alsoOf(tile).map((a) => a.when
         ? say("figure.also_when", { label: a.label, when: a.when, value: write(a.value, a.unit), first: a.first, own: write(a.own) })
-        : say("figure.also_alone", { label: a.label, value: write(a.value, a.unit) })),
-    ].filter(Boolean).join(" "),
+        : alsoText(LOCALE, a, write(a.value, a.unit))),
+    ]),
   };
 }
 

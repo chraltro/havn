@@ -208,7 +208,7 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 .hv-bar-name small { display: block; overflow: hidden; color: var(--hv-ink); font-size: 0.8125rem; line-height: 1.35; text-overflow: ellipsis; }
 /* The whole row answers to the button in its name. */
 .hv-bars li:has(button) { position: relative; }
-.hv-bar-name button { display: block; min-width: 0; min-height: 0; max-width: 100%; padding: 0; border: 0; overflow: hidden; background: none; color: inherit; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.hv-bars li > .hv-bar-name button { display: block; min-width: 0; min-height: 0; max-width: 100%; padding: 0; border: 0; overflow: hidden; background: none; color: inherit; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 /* The page's own hover and press effects would shrink that to the name alone. */
 .hv-bar-name button:is(:hover, :active):not(:disabled) { filter: none; transform: none; }
 .hv-bars li:has(button:hover) .hv-bar-name { text-decoration: underline; text-underline-offset: 3px; }

@@ -12,7 +12,6 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import date
 from typing import Any, TypeVar
 
 import duckdb
@@ -188,7 +187,7 @@ def list_dashboards(conn: duckdb.DuckDBPyConnection) -> list[dict]:
 
 def copy(conn: duckdb.DuckDBPyConnection, d: dict, title: Any, *, user: str) -> str:
     """Another dashboard with the same widgets, places and look; returns its id. It is on no front page."""
-    settings = {**{k: v for k, v in d["settings"].items() if k not in (FRONT_DATES, PLACES)}, **NOT_ON_FRONT}
+    settings = {**{k: v for k, v in d["settings"].items() if k != PLACES}, **NOT_ON_FRONT}
     made = create(conn, free_title(conn, title), user=user, description=d.get("description") or "", layout=d.get("layout"),
                   filters=d.get("filters"), settings=settings, widgets=d["widgets"])
     own = d["settings"].get(PLACES)
@@ -262,43 +261,12 @@ def all_or_nothing(conn: duckdb.DuckDBPyConnection, write: Callable[[], _T]) -> 
     raise AssertionError("unreachable")
 
 
-def show_on_front(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
-    """Make it the one the simple view's front page shows. The last one chosen is, so no other has to be changed."""
-    from datetime import datetime, timezone
-
-    update_settings(conn, dashboard_id, {"front": datetime.now(timezone.utc).isoformat()})
-
-
-def take_off_front(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
-    """Back to what the front page had before: the one chosen before it, else none."""
-    update_settings(conn, dashboard_id, {"front": False})
-
-
-#: The setting of a copy, which does not come on the front page with the one it was made from.
+#: The setting of a copy of a dashboard from the time when there was one front page for everybody.
 NOT_ON_FRONT = {"front": False}
 
 
-#: In a dashboard's settings: ``[first day, last day]`` it is on the front page, in place of the one that is there.
-FRONT_DATES = "front_dates"
-
-
-def front_dates(d: dict) -> list[str] | None:
-    dates = d["settings"].get(FRONT_DATES)
-    return [str(x) for x in dates] if isinstance(dates, list) and len(dates) == 2 else None
-
-
-def front_of(dashboards: list[dict], today: date | None = None) -> dict | None:
-    """The one the front page shows: one whose days have come, else the last one chosen for it. None when nobody has chosen any."""
-    day = (today or date.today()).isoformat()
-    there = [d for d in dashboards if d["widgets"]]
-    if now := [d for d in there if (dates := front_dates(d)) and dates[0] <= day <= dates[1]]:
-        # Of two at once the one that began last: a week in the middle of a season.
-        return max(now, key=lambda d: front_dates(d)[0])
-    return max((d for d in there if d["settings"].get("front")), key=lambda d: str(d["settings"]["front"]), default=None)
-
-
 #: What the simple view keeps in a dashboard's settings, and the engineer view's editor knows nothing about.
-OWN_SETTINGS = (CHECKED, "simple", "simple_places", layout.ARRANGED, "own_colours", "front", FRONT_DATES, "theme", "suggestions")
+OWN_SETTINGS = (CHECKED, "simple", "simple_places", layout.ARRANGED, "own_colours", "front", "theme", "suggestions")
 
 
 def saved_settings(conn: duckdb.DuckDBPyConnection, dashboard_id: str, settings: dict) -> dict:

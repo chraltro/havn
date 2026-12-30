@@ -91,8 +91,21 @@ def relations(conn) -> set[str]:
     ).fetchall()}
 
 
-def row_count(conn, schema: str, table: str) -> int:
-    return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)}").fetchall()[0][0])
+def row_count(conn, schema: str, table: str, where: str = "true") -> int:
+    return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)} WHERE {where}").fetchall()[0][0])
+
+
+def most_common(conn, schema: str, table: str, column: str, limit: int) -> list[tuple[str, int]]:
+    """The values of a column as text with how many rows have each, the most common first."""
+    return conn.execute(f"SELECT CAST({_q(column)} AS VARCHAR), count(*) FROM {_q(schema)}.{_q(table)} WHERE {_q(column)} IS NOT NULL "
+                        f"GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {int(limit)}").fetchall()
+
+
+def found_in(conn, column: tuple[str, str, str], reference: tuple[str, str, str]) -> tuple[int, int]:
+    """How many of the different values of ``column`` are in ``reference``, and how many there are. Both are (schema, table, column)."""
+    (s, t, c), (rs, rt, rc) = column, reference
+    return conn.execute(f"SELECT count(*) FILTER (v IN (SELECT {_q(rc)} FROM {_q(rs)}.{_q(rt)})), count(*) "
+                        f"FROM (SELECT DISTINCT {_q(c)} AS v FROM {_q(s)}.{_q(t)} WHERE {_q(c)} IS NOT NULL)").fetchone()
 
 
 def is_unique(conn, schema: str, table: str, column: str) -> bool:

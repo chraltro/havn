@@ -85,7 +85,7 @@ _SIZED: dict[str | None, dict[str, str]] = {"thousand": {"nb": "tusen", "en": "t
 
 
 def amount(value: Any, unit: str | None, locale: str, how: str | None = None) -> str:
-    """"−101 482 kr", with spaces that never break over two lines. Whole from ten kroner up, and from a hundred of anything else.
+    """"−101 482 kr", with spaces that never break over two lines. Whole from ten kroner up, and from a thousand of anything else, as the page writes them.
     ``how`` is what the page writes its amounts in (:mod:`havn.engine.rounding`): "2 685 tusen kr"."""
     from havn.engine.wizard.figures import say
 
@@ -94,7 +94,7 @@ def amount(value: Any, unit: str | None, locale: str, how: str | None = None) ->
         text = f"{rounded(v / size, places([v], unit, how)):,}"
         text = f"{text if locale == 'en' else text.replace(',', ' ').replace('.', ',')} {_SIZED[how][locale]} {unit}"
         return text.replace("-", "\u2212", 1).replace(" ", SAME)
-    if abs(v) >= (10 if unit and unit.lower() in _CODES else 100):
+    if abs(v) >= (10 if unit and unit.lower() in _CODES else 1000):
         v = v.quantize(Decimal(1), rounding=ROUND_HALF_UP)
     # Nine and a half hours are 9,5 and not 9,50.
     return re.sub(r"(?<=[.,]\d)0(?!\d)", "", say(v, unit, locale) or "").replace("-", "\u2212", 1).replace(" ", SAME)
@@ -117,8 +117,8 @@ def when(head: dict, locale: str, today: date | None = None) -> str | None:
             if before := head.get("held_before"):
                 # A growth is between two stretches of time, and is not one of them.
                 return t("open.against", locale, when=say_span(first, end, locale), before=say_span(day_of(before[0]), day_of(before[1]), locale))
-            # The books of a month are done a while after it.
-            if (today.year - end.year) * 12 + today.month - end.month <= 1:
+            # The books of a month are done a while after it. A time somebody chose is said as it was chosen.
+            if end >= today if head.get("chosen") else (today.year - end.year) * 12 + today.month - end.month <= 1:
                 return t("open.since", locale, when=say_period(first, "month" if (today - first).days > _MONTHS_SAID else "day", locale))
             return say_span(first, end, locale)
     day = day_of(head.get("as_of"))
@@ -155,16 +155,22 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     ``amounts`` is what the page writes them in, such as ``"thousand"``, and ``title`` what stands over them there.
     ``total`` is what all of them come to, for a page that shows other names than ``rows``.
     """
-    from havn.engine.wizard.copy import t
+    from havn.engine.dashboards.pictures import said_in
+    from havn.engine.wizard import money
+    from havn.engine.wizard.copy import pick, t
     from havn.engine.wizard.plan import column_labels, scope
 
     if not is_list(answer, form):
         return None
     place = scope(answer, locale)
+    over = title if title is not None else pick(answer.get("title"), locale)
+    # "Heiser i borettslag og sameier" has said "hos borettslag og sameier".
+    if place and said_in(over, re.sub(r"^(i|hos|for|på|in|at|on)\s+", "", place, flags=re.IGNORECASE)):
+        place = None
     # "I nettbutikken siden desember 2024" reads on, and "Utenom varekostnad, juni til november 2026" does not without a comma.
     reads_on = str(at).startswith(("siden ", "since ", "per ", "as of "))
     where = (" " if reads_on else ", ").join(filter(None, [place, at]))
-    out: dict[str, Any] = {"rows": [], "about": about or _measure(answer, by, title, unit, locale), "rest": None, "total": None, "where": f"{where[:1].upper()}{where[1:]}." if where else None}
+    out: dict[str, Any] = {"rows": [], "about": money.named(about, unit) if about else _measure(answer, by, title, unit, locale), "rest": None, "total": None, "where": f"{where[:1].upper()}{where[1:]}." if where else None}
     lowered = [c.lower() for c in columns]
     dim = str(answer["spec"]["dimensions"][0]).lower()
     if dim not in lowered or not by or by.lower() not in lowered:

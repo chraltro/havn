@@ -330,7 +330,7 @@ ask about ready questions.
 The front page asks "What do you want to know?" first. A typed question starts
 at once, and up to four ready questions that have no saved answer yet stand
 under the field. A text that asks for a dashboard goes on to the page that makes
-one, without being typed again. Below is what somebody has put on the front page, and
+one, without being typed again. Below is what you have put on your front page, and
 nothing else: a dashboard, and answers with their figure, a small chart and the
 caveat. Everything that is saved is under "Answers" and "Dashboards" at the top.
 Under the dashboard one line says that
@@ -521,7 +521,7 @@ five fonts. The colour of the text is worked out from the background, so that it
 always be read. Paper gets the same background, and is light when none was chosen.
 
 "More" has what is done with the dashboard as a whole: print it or save it as a PDF,
-show it on the front page, copy it, or delete it. A deleted dashboard lies in the bin
+add it to your front page, copy it, or delete it. A deleted dashboard lies in the bin
 under the list of dashboards for 30 days, and comes back with its tiles, places and
 look. Links to it and reports made from it by themselves stay off. Before a dashboard is
 deleted you are asked whether the answers that are nowhere else shall go too; they lie
@@ -622,7 +622,7 @@ ones are calculated. When something in your description can be read in two ways,
 you are asked first. A number the data cannot give is named with the reason.
 Planning takes about a minute.
 
-The new dashboard opens when it is ready. It is on the front page when you put it there.
+The new dashboard opens when it is ready. It is on your front page when you put it there.
 
 ### Change it in your own words
 
@@ -713,15 +713,15 @@ that browser. The numbers are read again every five minutes.
 
 ### On the front page
 
-"Show to everybody on the front page", under "More", puts a dashboard or an answer there
-for everyone in the workspace, and "Take off the front page" takes it away. Nothing gets
-there by itself. There is room for one dashboard, the last one chosen, and for any number
+Everybody has a front page of their own. "Add to front page", under "More", puts a dashboard or an answer
+on yours, and "Remove from front page" takes it off. It needs no more than `read`, and changes nobody
+else's. Nothing gets there by itself. There is room for one dashboard, the last one chosen, and for any number
 of answers under it, in the order they were put there. An answer that is a tile on that
 dashboard is not shown twice. The dashboard has the same period control and the same widths
-as on its own page.
+as on its own page. The choices are kept in `.havn/wizard/fronts.json`.
 
-"Show to everybody on the front page for a while", under "More", gives it the front page between two
-dates, a season or a campaign. After the last day the usual one is back.
+Before 0.8.12 there was one front page for the whole workspace. What was on it is what everybody
+starts with, until they change their own.
 
 ### In the engineer view
 
@@ -772,6 +772,7 @@ column it does not follow the period chosen here, and the tile says so.
 |--------|-------------|
 | See the front page, an answer, and the rows behind a number | `read` |
 | Open a dashboard | `read` |
+| Put an answer or a dashboard on your own front page | `read` |
 | Make and change dashboards | `write` |
 | Change a dashboard in your own words | `write`, `execute` |
 | Refresh an answer or the numbers on a dashboard now | `execute` |
@@ -825,7 +826,20 @@ light or dark, the size of the text and a form to change your own password.
   `monthly_token_cap`.
 
 On a server without `--auth` there is nobody to invite, and the page says so.
-Changing or removing a person is done in the engineer view.
+A press on a person changes what they may do and see. Removing one is done in the engineer view.
+
+### Which rows a person sees
+
+An administrator opens a person's name under Settings and picks, for each source, all rows, none, or those with chosen
+values in one column, such as Department: Stavanger. Rows in other tables that belong to those follow along: whoever
+sees the lifts in Stavanger sees the jobs on them. The choice is kept as row policies (see
+[governance](governance.md)), so it also holds in the engineer view, in what Claude is given when that person asks, and
+in Power BI, Excel and Tableau. It takes effect at once.
+
+The person is told beside the number that it is only of what they have access to. A finished report keeps the numbers it
+was made with, and leaves out the sections that hold more than the reader may see. A public link is made by an
+administrator, and shows everything on its page. An administrator sees everything, and an editor who writes code can read every row through Python: the page
+says so, and offers to keep that person in the simple view.
 
 ### Put a figure together yourself
 

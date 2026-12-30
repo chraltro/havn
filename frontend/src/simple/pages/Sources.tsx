@@ -126,6 +126,65 @@ function LooseTables({ tables, canDecide }: { tables: SourceTable[]; canDecide: 
   );
 }
 
+/** One source: what it is called and when it was loaded. What can be done with it is in its menu, and stands open only where something is wrong. */
+function Row({ s, data, starting, start, reload }: { s: Source; data: Home; starting: boolean; start: ReturnType<typeof useStart>["start"]; reload: () => void }) {
+  const { locale, t } = useCopy();
+  const [typing, setTyping] = useState(false);
+  const [open, setOpen] = useState(false);
+  const mine = !!(data.can_connect || s.mine);
+  const failed = s.status === "failed";
+  const loads = mine || data.can_load;
+  const again = () => start("new_source", { source: s.name });
+  return (
+    <li>
+      <SourceName source={s} typing={typing} done={() => setTyping(false)} saved={reload}>
+        <More
+          about={s.label}
+          items={[
+            s.tables.length > 0 && { label: t(open ? "contents.close" : "contents.open"), onPick: () => setOpen(!open) },
+            !failed && mine && s.has_login && s.replaceable && { label: t("sources.replace"), off: starting, onPick: again },
+            !failed && loads && { label: t("sources.load"), off: starting, onPick: () => start("load_source", { source: s.name }) },
+            !failed && mine && s.has_login && !s.replaceable && { label: t("sources.login"), off: starting, onPick: again },
+            s.has_tables && data.can_connect && { label: t("sources.tables"), off: starting, onPick: () => start("source_tables", { source: s.name }) },
+            data.can_connect && { label: t("sources.columns"), href: `/simple/sources?columns=${encodeURIComponent(s.name)}` },
+            data.can_connect && !s.outside && { label: t("sources.rename"), onPick: () => setTyping(true) },
+            mine && !s.outside && { label: t("sources.remove"), off: starting, danger: true, onPick: () => start("remove_source", { source: s.name }) },
+          ]}
+        />
+      </SourceName>
+      <span className="sv-line">
+        <Mark tone={s.status === "ok" ? "pass" : failed ? "fail" : "wait"} />
+        <span>{t(s.status === "ok" ? "sources.loaded" : failed ? "sources.failed" : "sources.never", { when: when(locale, s.last_sync_at) })}</span>
+      </span>
+      <Often source={s} can={mine && !s.outside} saved={reload} />
+      {s.company && <span>{s.company}</span>}
+      {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
+      {s.sample && <span className="sv-small">{t("sources.sample")}</span>}
+      {open && (
+        <div role="status">
+          {s.tables.length > 1 && (
+            <p className="sv-small">
+              {s.rows == null ? t("sources.table_count", { tables: s.tables.length }) : t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
+            </p>
+          )}
+          <Contents source={s.name} />
+        </div>
+      )}
+      {s.problem && <p className="sv-why">{s.problem}</p>}
+      {failed && loads && (
+        <span className="sv-choices">
+          <LoadNow source={s} starting={starting} start={start} />
+          {mine && s.has_login && (
+            <Button small disabled={starting} aria-label={t(s.replaceable ? "sources.replace_named" : "sources.login_named", { source: s.label })} onClick={again}>
+              {t(s.replaceable ? "sources.replace" : "sources.login")}
+            </Button>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
 /** The figures somebody ticks off against the system or the file the source came from. */
 function Contents({ source }: { source: string }) {
   const { locale, t } = useCopy();
@@ -146,7 +205,7 @@ function Contents({ source }: { source: string }) {
     <dl className="sv-came-in">
       {data.tables.map((x) => (
         <div key={x.name}>
-          <dt>{x.label}</dt>
+          {data.tables.length > 1 && <dt>{x.label}</dt>}
           <dd>{line(x).join(" ")}</dd>
         </div>
       ))}
@@ -187,59 +246,7 @@ export default function Sources({ source }: { source: string | null }) {
       ) : (
         <ul className="sv-rows sv-sources">
           {data.sources.map((s) => (
-            <li key={s.name}>
-              <SourceName source={s} can={data.can_connect && !s.outside} saved={reload} />
-              <span className="sv-line">
-                <Mark tone={s.status === "ok" ? "pass" : s.status === "failed" ? "fail" : "wait"} />
-                <span>
-                  {t(s.status === "ok" ? "sources.loaded" : s.status === "failed" ? "sources.failed" : "sources.never", {
-                    when: when(locale, s.last_sync_at),
-                  })}
-                </span>
-              </span>
-              <Often source={s} can={!!(data.can_connect || s.mine) && !s.outside} saved={reload} />
-              {s.company && <span>{s.company}</span>}
-              {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
-              {s.sample && <span className="sv-small">{t("sources.sample")}</span>}
-              {s.tables.length > 0 && (
-                <Disclosure label={t("contents.open")}>
-                  <p className="sv-small">
-                    {s.rows == null ? t("sources.table_count", { tables: s.tables.length }) : t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
-                  </p>
-                  <Contents source={s.name} />
-                </Disclosure>
-              )}
-              {s.problem && <p className="sv-why">{s.problem}</p>}
-              {data.can_load && !data.can_connect && !s.mine && (
-                <span className="sv-choices">
-                  <LoadNow source={s} starting={starting} start={start} />
-                </span>
-              )}
-              {(data.can_connect || s.mine) && (
-                <span className="sv-choices">
-                  <LoadNow source={s} starting={starting} start={start} />
-                  {s.has_login && (s.replaceable || s.status === "failed") && (
-                    <Button
-                      small
-                      disabled={starting}
-                      aria-label={t(s.replaceable ? "sources.replace_named" : "sources.login_named", { source: s.label })}
-                      onClick={() => start("new_source", { source: s.name })}
-                    >
-                      {t(s.replaceable ? "sources.replace" : "sources.login")}
-                    </Button>
-                  )}
-                  <More
-                    about={s.label}
-                    items={[
-                      s.has_login && !s.replaceable && s.status !== "failed" && { label: t("sources.login"), off: starting, onPick: () => start("new_source", { source: s.name }) },
-                      s.has_tables && data.can_connect && { label: t("sources.tables"), off: starting, onPick: () => start("source_tables", { source: s.name }) },
-                      data.can_connect && { label: t("sources.columns"), href: `/simple/sources?columns=${encodeURIComponent(s.name)}` },
-                      !s.outside && { label: t("sources.remove"), off: starting, danger: true, onPick: () => start("remove_source", { source: s.name }) },
-                    ]}
-                  />
-                </span>
-              )}
-            </li>
+            <Row key={s.name} s={s} data={data} starting={starting} start={start} reload={reload} />
           ))}
         </ul>
       )}

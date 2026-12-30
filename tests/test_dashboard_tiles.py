@@ -617,9 +617,9 @@ def test_figures_are_the_metric_over_the_period(c):
 
 def test_a_split_with_no_step_of_time_is_added_up_over_the_period(c):
     d = made(c, "by-customer", "standing")
-    # Until somebody picks a period the answer is of the time it was asked about, as on its own page.
+    # It was asked about no time, so it is of the period the page opens with before anybody has picked one.
     itself = seen(c, d)
-    assert itself["own_periods"] and (itself["tiles"][0]["in_period"], itself["tiles"][0]["value"]) == (False, revenue(0, 22))
+    assert itself["own_periods"] and (itself["tiles"][0]["in_period"], itself["tiles"][0]["value"]) == (True, revenue(11, 22))
     got = seen(c, d, "last12")
     # The months come from the numbers behind it, so the page ends where they do.
     assert (got["period"]["first"], got["period"]["last"]) == ("2025-01-01", "2026-11-01")
@@ -1597,43 +1597,60 @@ def test_a_report_holds_the_answers(c):
 # ---------------------------------------------------------------------------
 
 
-def test_one_dashboard_is_chosen_for_the_front_page(c, shop):
+def to_front(c, at: str, on: bool = True, **kw):
+    return ok(c.put(f"/api/simple/{at}/front", json={"on": on}, **kw))
+
+
+@pytest.fixture
+def fronts(shop):
+    kept = shop["project"] / ".havn" / "wizard" / "fronts.json"
+    kept.unlink(missing_ok=True)
+    yield
+    kept.unlink(missing_ok=True)
+
+
+def test_the_dashboard_on_the_front_page_is_each_persons_own(c, shop, fronts):
     a, b = made(c, "revenue", title="A"), made(c, "margin", title="B")
-    first = ok(c.get("/api/simple/dashboards"))["front"]
-    assert first not in (a, b)
-    assert c.patch(f"/api/simple/dashboards/{a}", json={"front": True}, headers=h(shop, "vi")).status_code == 403
-    for chosen in (a, b, a):
-        ok(c.patch(f"/api/simple/dashboards/{chosen}", json={"front": True}, headers=h(shop, "ed")))
-        # It is the workspace's, not one person's.
-        for who in ("admin", "vi", "lo"):
-            assert ok(c.get("/api/simple/dashboards", headers=h(shop, who)))["front"] == chosen
-    assert seen(c, a)["front"] is True and seen(c, b)["front"] is False
+
+    def front(who):
+        return ok(c.get("/api/simple/dashboards", headers=h(shop, who)))["front"]
+
+    assert front("vi") is None and front("ed") is None
+    # Whoever may open it may put it there, and it is on nobody else's.
+    to_front(c, f"dashboards/{a}", headers=h(shop, "vi"))
+    to_front(c, f"dashboards/{a}", headers=h(shop, "ed"))
+    to_front(c, f"dashboards/{b}", headers=h(shop, "ed"))
+    assert (front("vi"), front("ed"), front("lo")) == (a, b, None)
+    # The page is kept between readers with the same rights, and the mark is not kept with it.
+    for who, marked in (("vi", a), ("ed", b)):
+        assert [d for d in (a, b) if ok(c.get(f"/api/simple/dashboards/{d}", headers=h(shop, who)))["front"]] == [marked]
+    to_front(c, f"dashboards/{b}", on=False, headers=h(shop, "ed"))
+    assert front("ed") is None
+    assert not ok(c.get(f"/api/simple/dashboards/{ok(c.post(f'/api/simple/dashboards/{a}/copy', json={}))['id']}", headers=h(shop, "vi")))["front"]
     ok(c.delete(f"/api/simple/dashboards/{a}"))
-    assert ok(c.get("/api/simple/dashboards"))["front"] == b
-    ok(c.delete(f"/api/simple/dashboards/{b}"))
-    assert ok(c.get("/api/simple/dashboards"))["front"] == first
+    assert front("vi") is None
 
 
-def test_the_front_page_changes_only_when_somebody_says_so(c, shop):
-    def front():
-        return ok(c.get("/api/simple/dashboards"))["front"]
+def test_what_was_on_the_shared_front_page_is_there_until_somebody_changes_their_own(c, shop, fronts):
+    from havn.engine.dashboards import store
+    from havn.engine.wizard import answers
+    from havn.server.deps import _get_shared_conn
 
-    for d in ok(c.get("/api/simple/dashboards"))["dashboards"]:
-        ok(c.delete(f"/api/simple/dashboards/{d['id']}"))
-    # The answers are there already, so a new dashboard waits, with its first tile and with the next one.
     a, b = made(c, "revenue", title="A"), made(c, "margin", title="B")
-    assert front() is None and seen(c, a)["front"] is False
-    assert front() is None and ok(c.post(f"/api/simple/dashboards/{a}/copy", json={})) and front() is None
-    for chosen in (a, b):
-        ok(c.patch(f"/api/simple/dashboards/{chosen}", json={"front": True}))
-    # Taken away, the one before it is back, and then the answers.
-    ok(c.patch(f"/api/simple/dashboards/{b}", json={"front": False}))
-    assert front() == a
-    ok(c.patch(f"/api/simple/dashboards/{a}", json={"front": False}))
-    assert front() is None
-    ok(c.delete(f"/api/simple/dashboards/{a}"))
-    ok(c.post(f"/api/simple/dashboards/{a}/take-out"))
-    assert front() is None
+    cur = _get_shared_conn().cursor()
+    store.update_settings(cur, a, {"front": "2026-01-01"})
+    cur.close()
+    answers.update_answer(shop["project"], "owed", front="2026-01-02")
+
+    def front(who):
+        listed = ok(c.get("/api/simple/home", headers=h(shop, who)))["answers"]
+        return ok(c.get("/api/simple/dashboards", headers=h(shop, who)))["front"], [x["slug"] for x in listed if x["front"]]
+
+    assert front("vi") == front("ed") == (a, ["owed"])
+    to_front(c, "answers/owed", on=False, headers=h(shop, "vi"))
+    to_front(c, f"dashboards/{b}", headers=h(shop, "ed"))
+    assert front("vi") == (a, []) and front("ed") == (b, ["owed"])
+    answers.update_answer(shop["project"], "owed", front=None)
 
 
 JOB = """name: {name}
@@ -1943,17 +1960,19 @@ def test_the_page_of_an_answer_has_every_name_and_what_else_is_known_of_it(c, sh
     assert c.get("/api/simple/answers/accounts", headers=h(shop, "vi")).status_code == 403 and picture()["beside"]
 
 
-def test_an_answer_is_on_the_front_page_only_when_somebody_puts_it_there(c, shop):
-    def front() -> list[str]:
-        return [a["slug"] for a in ok(c.get("/api/simple/home"))["answers"] if a.get("front")]
+def test_an_answer_is_on_the_front_page_of_whoever_put_it_there(c, shop, fronts):
+    def front(who) -> list[str]:
+        there = [a for a in ok(c.get("/api/simple/home", headers=h(shop, who)))["answers"] if a["front"]]
+        return [a["slug"] for a in sorted(there, key=lambda a: a["front"])]
 
-    at = "/api/simple/answers/owed"
-    assert front() == []
-    assert c.patch(at, json={"front": True}, headers=h(shop, "vi")).status_code == 403
-    ok(c.patch(at, json={"front": True}))
-    assert front() == ["owed"] and ok(c.get(at))["front"] is True and ok(c.get(at))["answer"]["title"] == "Owed"
-    ok(c.patch(at, json={"front": False}))
-    assert front() == [] and ok(c.get(at))["front"] is False
+    assert front("vi") == []
+    for slug in ("owed", "revenue"):
+        to_front(c, f"answers/{slug}", headers=h(shop, "vi"))
+    assert front("vi") == ["owed", "revenue"] and front("ed") == []
+    assert [ok(c.get("/api/simple/answers/owed", headers=h(shop, who)))["front"] for who in ("vi", "ed", "vi")] == [True, False, True]
+    to_front(c, "answers/owed", on=False, headers=h(shop, "vi"))
+    assert front("vi") == ["revenue"]
+    assert c.put("/api/simple/answers/none/front", json={"on": True}).status_code == 404
 
 
 def test_a_number_without_a_unit_has_the_word_for_what_it_counts():

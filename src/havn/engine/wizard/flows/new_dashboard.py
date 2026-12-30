@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
+import re
 import threading
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Any
@@ -80,6 +81,9 @@ def _at_once(ctx: Ctx) -> str:
     """The answers there are, filled up from the first ready dashboard while they are few. The choice when there is nothing."""
     offered = _offered(ctx)
     own = [{"id": k, "form": v["form"], "size": "small" if v["form"] == "figure" else "wide"} for k, v in offered.items() if k.startswith(SAVED)]
+    # "Heiser med flest stopp 2" is the same question asked again: the newest one stands for them.
+    seen: set[str] = set()
+    own = [i for i in own if (base := re.sub(r" \d+$", "", offered[i["id"]]["title"]).casefold()) not in seen and not seen.add(base)]
     items, name = own[:MOST_AT_ONCE], ctx.t("dashboard.own")
     if len(items) < FEW and (sets := _set_items(ctx, offered)):
         ready, more = sets[0]

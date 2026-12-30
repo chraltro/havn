@@ -265,6 +265,24 @@ class SourceMap:
         found = {s for c in columns_in(tree) for s in self.of_column(relation, c)}
         return found or self.of_relation(relation)
 
+    def counts_rows(self, relation: str, tree: exp.Expression, _seen: frozenset = frozenset()) -> bool:
+        """Whether an aggregate is a count of rows and nothing else: ``COUNT(*)``, or the sum of a column that is one."""
+        if isinstance(tree, exp.Count) and isinstance(tree.this, (exp.Star, exp.Literal)):
+            return True
+        column = tree.this if isinstance(tree, exp.Sum) else tree
+        if not isinstance(column, exp.Column) or relation not in self.queries or relation in _seen:
+            return False
+        try:
+            select = sqlglot.parse_one(self.queries[relation], read="duckdb")
+        except sqlglot.errors.SqlglotError:
+            return False
+        if not isinstance(select, exp.Select) or select.args.get("with") or select.args.get("with_"):
+            return False
+        made = next((e.unalias() for e in select.expressions if e.alias_or_name.lower() == column.name.lower()), None)
+        reads = self._reads(relation)
+        # What is passed on as it is has its meaning where it was made.
+        return made is not None and self.counts_rows(next(iter(reads)) if len(reads) == 1 else "", made, _seen | {relation})
+
     def joins_sources(self, relation: str) -> set[str]:
         """The sources a model joins with each other; empty when it does not."""
         try:

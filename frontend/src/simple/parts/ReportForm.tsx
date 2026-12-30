@@ -80,7 +80,7 @@ function Order({ answers, disabled, onChange }: { answers: Choice[]; disabled?: 
             onChange={(e) => (inIt ? onChange(answers.map((x) => (x === a ? { ...x, selected: e.target.checked } : x))) : add(a))}
           />
           <span className="sv-option-name">{a.title}</span>
-          {a.kind === "as_of" && a.stands !== "own" && <span className="sv-option-text">{t(a.stands === "end" ? "setup.at_period_end" : "setup.as_of")}</span>}
+          {a.kind === "as_of" && a.stands !== "own" && a.stands !== "period" && <span className="sv-option-text">{t(a.stands === "end" ? "setup.at_period_end" : "setup.as_of")}</span>}
           {a.kind === "tile" && <span className="sv-option-text">{t("setup.tile")}</span>}
           {a.how && <span className="sv-option-text">{t("setup.made", { how: a.how })}</span>}
           {a.failed && <span className="sv-option-text">{t("setup.failed")}</span>}

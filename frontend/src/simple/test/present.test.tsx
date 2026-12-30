@@ -272,7 +272,7 @@ describe("the front page", () => {
     show(<Home />);
     const list = await screen.findByRole("combobox", { name: "Annen periode" });
     expect(screen.queryByText(/Ditt valg/)).toBeNull();
-    await userEvent.selectOptions(list, "Perioden hvert svar har");
+    await userEvent.selectOptions(list, "Velg periode");
     await waitFor(() => expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBeFalsy());
   });
 

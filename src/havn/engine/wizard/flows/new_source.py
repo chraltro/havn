@@ -1452,6 +1452,20 @@ def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _open_to(ctx: Ctx, tables: list[str]) -> str | None:
+    """Told to an administrator: the people who see only a part of the other sources see all of a new one."""
+    from havn.engine.wizard import who_sees
+
+    if ctx.user.get("role") != "admin":
+        return None
+    with ctx.rt.read_cursor() as cur:
+        names = [u["display_name"] or u["username"] for u in who_sees.limited(cur, tables)] if cur is not None else []
+    if not names:
+        return None
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {ctx.t('names.and')} {names[-1]}"
+    return ctx.t("source_done.open_to", names=listed)
+
+
 def _source_done_step(ctx: Ctx) -> dict:
     from havn.engine.wizard import answers, loading_times
     from havn.engine.wizard.meeting_schedule import scheduler_runs
@@ -1470,6 +1484,8 @@ def _source_done_step(ctx: Ctx) -> dict:
         text += " " + ctx.t("source_done.empty", tables=", ".join(ctx.data["empty"]))
     if ctx.data.get("partial"):
         text += " " + ctx.t("source_done.partial", rows=num(ctx.data["partial"]["rows"], ctx.locale))
+    if open_to := _open_to(ctx, [f"{t['schema']}.{t['name']}" for t in loaded]):
+        text += " " + open_to
     props: dict = {"tone": "success", "text": text}
     if (loading_times.of_sources(ctx.rt.project_dir).get(str(ctx.data.get("connection"))) or {}).get("selected") == "daily":
         with ctx.rt.read_cursor() as cur:

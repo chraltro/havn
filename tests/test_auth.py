@@ -790,3 +790,13 @@ def test_the_only_administrator_stays_one():
     assert update_user(conn, "kari", role="viewer")
     assert delete_user(conn, "kari")
     conn.close()
+
+
+def test_a_phone_that_writes_a_capital_letter_still_signs_in(api):
+    assert _login(api.app, " Admin", "admin-password").status_code == 200
+    assert _login(api.app, "Admin", "Admin-password").status_code == 401
+    conn = _get_conn()
+    create_user(conn, "kari", "long-enough", "viewer")
+    with pytest.raises(ValueError, match="'kari' already exists"):
+        create_user(conn, "Kari", "long-enough", "viewer")
+    conn.close()

@@ -4,7 +4,7 @@ import { spanText } from "../../charts/format";
 import { isSet, say, valueText } from "../../filters/words";
 import { COLOR_THEMES } from "../../themes";
 import { useCopy } from "../context";
-import { chosenPeriod, dashboardKey, dashboards, madeSize, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
+import { chosenPeriod, dashboardKey, dashboards, madeSize, partsSaid, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
 import Button from "../parts/Button";
 import Cross from "../parts/Cross";
 import Heading from "../parts/Heading";
@@ -274,7 +274,7 @@ export default function Present({ id }: { id: string }) {
         <Logo dark={dark ?? undefined} />
         <Heading name={data.title} />
         {placed?.[shown]?.name && <p>{placed[shown].name}</p>}
-        <p>{[own ? `${shownFor(period)}. ${t("period.yours")}` : shownFor(period), ...(data.said ?? []), ...chosen].join(" · ")}</p>
+        <p>{[own ? `${shownFor(period)}. ${t("period.yours")}` : shownFor(period), ...(data.said ?? []), ...partsSaid(data.tiles), ...chosen].join(" · ")}</p>
         <button type="button" className="sv-close sv-present-end" aria-label={t("present.end")} title={t("present.end")} onClick={leave}>
           <Cross />
         </button>

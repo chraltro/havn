@@ -34,3 +34,11 @@ describe("the number over a saved answer", () => {
     expect(render(<WidgetNotes widget={CHART} />).container.innerHTML).toBe("");
   });
 });
+
+describe("the line beside the figure", () => {
+  it("ends one sentence before the next begins", () => {
+    const tile = { form: "bars", unit: null, change: { kind: "before", percent: 6.5, now: ["2026-11-01", "2026-12-01"], then: ["2026-10-01", "2026-11-01"] }, grain: "month", figure: { value: 164, also: [{ label: "Wait", value: 1.02, unit: "hours", of: null }] } };
+    const { more } = figureText({ widget_type: "chart", config: {} }, tile);
+    expect(more).toMatch(/\S\. Wait: 1\.02/);
+  });
+});

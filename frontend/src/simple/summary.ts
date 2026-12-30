@@ -18,10 +18,8 @@ export function comparisonSentence(locale: Locale, h: Headline, short = false): 
   const way = c.change > 0 ? "up" : c.change < 0 ? "down" : "same";
   const most = short ? "" : largestMover(locale, h);
   if (c.spans) {
-    // "In January to November 2025 to ..." cannot be read, so the periods get a sentence of their own.
     const not = c.holds === false ? `${tr(locale, c.assumed === "up" ? "compare.not_up" : "compare.not_down", all)} ` : "";
-    const held = tr(locale, "compare.spans", { period: sentence(words.period), before: words.before });
-    return `${not}${tr(locale, `compare.${way}_spans`, all)} ${held}${most}`;
+    return `${not}${tr(locale, `compare.${way}_spans`, all)}${most}`;
   }
   if (c.holds !== false) return tr(locale, `compare.${way}`, all) + most;
   return `${tr(locale, c.assumed === "up" ? "compare.not_up" : "compare.not_down", all)} ${tr(locale, `compare.it_${way}`, all)}${most}`;
@@ -158,6 +156,14 @@ export function figureText(locale: Locale, h: Headline): string | null {
   return shown && [shown.text, afterFigure(locale, h, shown)].filter(Boolean).join(shown.apart || h.lead || (!shown.said.length && !h.period) ? ", " : " ");
 }
 
+/** What the answer opens with. A single name has no chart under it, so the other number of its row stands beside it. */
+export function openedWith(locale: Locale, h: Headline | null | undefined): Opening | null {
+  const of = h && !h.impossible ? h.opening ?? null : null;
+  if (!h || !of || of.rows.length !== 1 || h.count !== 1 || of.rest || h.value == null || !h.top?.metric || h.top.metric === h.metric) return of;
+  const said = measuredAs(locale, h.look?.amounts, h.unit)(h.value);
+  return { ...of, rest: h.called && !h.unit?.trim() ? `${counted(said, h)}.` : h.label ? `${h.label}: ${said}.` : null };
+}
+
 /** Whether the chart has a mark for each of the names an answer opens with. The list would say them, and their numbers, once more. */
 export const drawsNames = (opening: Opening, picture?: Picture | null): boolean =>
   opening.rows.length > 1 && !!picture && !picture.grain && !picture.split_grain && opening.rows.every((r) => picture.rows.some((p) => p[0] === r.label));
@@ -171,6 +177,13 @@ export function unfinishedText(locale: Locale, u: Unfinished, grain: string | nu
   const words = { period: sentence(period(locale, u.at, grain ?? null)) };
   const last = u.until ? lastMonth(locale, u.until) : u.day && dayText(locale, u.day, u.at);
   return last ? tr(locale, "chart.unfinished", { ...words, month: last }) : tr(locale, "chart.unfinished_only", words);
+}
+
+/** What the chart holds where the figure is of only a part of each period: "Diagrammet viser hele 2025. 2026 er ikke ferdig ennå ..." */
+export function chartHolds(locale: Locale, h: Headline): string | null {
+  const c = h.comparison;
+  const unfinished = h.unfinished && !h.so_far ? unfinishedText(locale, h.unfinished, h.grain) : null;
+  return c?.spans && unfinished ? tr(locale, "chart.all_of_it", { before: period(locale, c.previous_period, h.grain), unfinished }) : unfinished;
 }
 
 /** How one month or quarter stands against the one before and the same one a year ago. Null when neither is known, or the page says it. */
@@ -240,6 +253,7 @@ export function budgetText(locale: Locale, h: Headline): string | null {
 /** The sentence under a figure. Every part comes from the headline; a missing part is left out. `short` is for a tile. */
 export function headlineSentence(locale: Locale, h: Headline, columns: string[], short = false): string {
   if (h.few && h.value === null) return tr(locale, "tile.few");
+  if (h.yours && h.value === null && !h.count && !h.period) return h.yours;
   const measured = measuredAs(locale, h.look?.amounts, h.unit);
   const parts: string[] = h.comparison ? [comparisonSentence(locale, h, short)] : [];
   if (h.value !== null && !h.comparison) parts.push(...[besideFigure(locale, h.of, counted(measured(h.value), h), h.share, h.lead)].filter(Boolean));
@@ -255,11 +269,11 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
   const told = h.value !== null && !h.comparison && (h.of?.kind === "listed" ? h.of.of : h.of?.kind === "all" ? h.of.count : null);
   // One line is not the largest of anything: it is what the figure is of, which the title says.
   const alone = h.count === 1 && h.value !== null && !h.comparison && !h.period;
-  if (h.count !== null && by.length && told !== h.count && !alone) {
-    const id = `count.${by[0]}`;
+  const known = by.length > 0 && (by.length === 1 || h.top !== null) && `count.${by[0]}` in STRINGS;
+  // "10 rader" says nothing beside a figure: rows of what is only known for a few names.
+  if ((known || (h.value === null && !h.top)) && h.count !== null && by.length && told !== h.count && !alone) {
     // A largest one is named only when the answer has a single dimension; what follows it is more metrics.
-    const known = (by.length === 1 || h.top !== null) && id in STRINGS;
-    parts.push(tr(locale, known ? (id as StringId) : "count.other", { count: figure(locale, h.count) }));
+    parts.push(tr(locale, known ? (`count.${by[0]}` as StringId) : "count.other", { count: figure(locale, h.count) }));
   }
   const all = h.top && !h.lead && !alone ? parts.length : Infinity;
   if (h.top && !h.lead && !alone) {

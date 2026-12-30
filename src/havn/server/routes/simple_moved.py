@@ -22,7 +22,7 @@ def what_moved(
 ) -> dict:
     """Which figures of these answers are not what this person saw last, before and after. ``new``: since the last call only."""
     from havn.engine.currency import project_currency
-    from havn.engine.wizard import answers, money, moved, small_groups, warehouse
+    from havn.engine.wizard import answers, money, moved, small_groups, warehouse, who_sees
     from havn.engine.wizard.copy import pick
     from havn.server.routes.simple import (
         _answer_or_404,
@@ -51,6 +51,8 @@ def what_moved(
             got = answers.read_answer(conn, a, metrics, user, locale, partial(_read, locale=locale))
             table = _table(got, a, locale)
             now = moved.numbers(a, table, _headline(conn, a, metrics, user, got, locale))
+            if now and (rights := who_sees.rights(conn, _get_project_dir(), a, user)):
+                now["rights"] = rights
             unit = money.first(a, metrics, locale, _get_project_dir())
             least = moved.LEAST_MONEY if unit == currency else moved.LEAST
             found = moved.look(conn, username, slug, now, only_new=new, least=least) if now else None

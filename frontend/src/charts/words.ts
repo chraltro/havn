@@ -9,6 +9,7 @@ const WORDS = {
   bars: { nb: "{name}. Størst er {first} med {max}.", en: "{name}. The largest is {first} with {max}." },
   several: { nb: "{name}: {series}.", en: "{name}: {series}." },
   others: { nb: "{count} til", en: "{count} more" },
+  no_room: { nb: "Det er ikke plass til søylene her, så de er tegnet som linjer.", en: "There is no room for the columns here, so they are drawn as lines." },
   period: { nb: "Periode", en: "Period" },
   value: { nb: "Verdi", en: "Value" },
   no_number: { nb: "ingen tall", en: "no number" },

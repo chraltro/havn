@@ -26,6 +26,8 @@ class Viewer:
     on_page: bool = False
     #: A coding agent is reading: no role is exempt from a mask.
     agent: bool = False
+    #: Whoever it is read for, where that is somebody else: their row policies hold too.
+    behalf: "Viewer | None" = None
 
     @property
     def is_admin(self) -> bool:
@@ -43,7 +45,8 @@ class Viewer:
     def cache_key(self) -> tuple:
         """Everything that can change what this viewer sees."""
         attrs = tuple(sorted((str(k), repr(v)) for k, v in (self.attributes or {}).items()))
-        return (self.username, self.role, attrs, self.simple_view, self.on_page, self.agent)
+        return (self.username, self.role, attrs, self.simple_view, self.on_page, self.agent,
+                self.behalf.cache_key() if self.behalf else None)
 
 
 def on_page(user: dict) -> dict:
@@ -91,4 +94,5 @@ def viewer_from_user(user: dict | Viewer | None) -> Viewer:
         simple_view=user.get("simple_view") is True,
         on_page=user.get("on_page") is True,
         agent=user.get("agent") is True,
+        behalf=viewer_from_user(user["behalf"]) if user.get("behalf") else None,
     )

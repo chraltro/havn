@@ -172,11 +172,16 @@ function People({ data, onChange }: { data: Data; onChange: () => void }) {
               <li key={p.username}>
                 <span className="sv-col">{p.name || p.username}</span>
                 <span className="sv-small">
-                  {[p.name && p.name !== p.username && p.username, t(`settings.can_${p.may}`), p.simple_only && t("settings.simple_only"), readsHidden(p.may, !!p.code) && t("settings.reads_hidden")]
+                  {[p.name && p.name !== p.username && p.username, t(`settings.can_${p.may}`), p.simple_only && t("settings.simple_only"), readsHidden(p.may, !!p.code) && t("settings.reads_hidden"), p.limited && t("settings.limited")]
                     .filter(Boolean)
                     .join(". ")}
                 </span>
                 {p.username !== currentUser?.username && <ChangeMay username={p.username} name={p.name || p.username} may={p.may} code={!!p.code} onDone={onChange} />}
+                {p.may !== "connect" && (
+                  <Link className="sv-textlink sv-small" href={`/simple/people/${encodeURIComponent(p.username)}`} aria-label={t("sees.title", { name: p.name || p.username })}>
+                    {t("sees.link")}
+                  </Link>
+                )}
                 <NewPasswordLink username={p.username} name={p.name || p.username} />
               </li>
             ))}

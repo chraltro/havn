@@ -471,6 +471,9 @@ _LOOKUPS = """
 What the tables hold, and looking in them before you decide.
 "values" on a column lists its values with the number of rows that have each, the most used first, and
 "values_left_out" says how many other values there are. "all_rows": true means that sample_rows is the whole table.
+"only_own_rows": true means that the user may see only some of the table's rows, or none, and that the counts, values and
+sample rows are of those. The table has others. Calculate for every row, and never write a filter that stands for that limit:
+havn shows each person their own part.
 Never guess which accounts, categories, channels, products or periods exist. When the message does not show it, and
 lookups_left is above 0, look before you answer, with this object alone:
 {"lookups": [{"why": "which accounts are used for marketing", "sql": "SELECT ..."},

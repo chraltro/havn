@@ -169,6 +169,19 @@ def test_a_table_about_the_same_with_another_number_is_named(conn):
     assert twice.another_number(conn, PLAN, others) is None, "a name that is about nothing the two share"
 
 
+def test_two_numbers_split_the_same_way_are_not_about_the_same(conn):
+    plan = copy.deepcopy(PLAN)
+    plan["files"][0].update(path="transform/gold/overtime_by_department_day.sql", content="@config materialized=table, schema=gold\n@grain department, day\nSELECT 1")
+    plan["files"][1]["content"] = ("metrics:\n  - {name: overtime_hours, model: gold.overtime_by_department_day, measure: SUM(overtime_hours), "
+                                   "dimensions: [department], time_dimension: day}\n")
+    plan["answer"]["spec"] = {"metrics": ["overtime_hours"], "dimensions": ["department"], "grain": "month"}
+    conn.execute("CREATE TABLE gold.overtime_by_department_day AS SELECT CAST(month AS DATE) AS day, grp AS department, sales AS overtime_hours FROM gold.new")
+    for name, number in (("stops_by_department_day", "stops"), ("overtime_cost_by_department_day", "overtime_cost")):
+        conn.execute(f"CREATE TABLE gold.{name} AS SELECT day, department, overtime_hours * 3 AS {number} FROM gold.overtime_by_department_day")
+    assert twice.another_number(conn, plan, ["gold.stops_by_department_day"]) is None
+    assert twice.another_number(conn, plan, ["gold.overtime_cost_by_department_day"])["column"] == "overtime_cost"
+
+
 def test_numbers_that_are_all_alike_say_nothing(conn):
     conn.execute("UPDATE gold.new SET sales = 0; CREATE TABLE gold.old AS SELECT * FROM gold.new")
     assert twice.find(conn, copy.deepcopy(PLAN), ["gold.old"]) is None

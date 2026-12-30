@@ -5,7 +5,7 @@ import { simpleBoard } from "../../print/simpleBoard";
 import { BrandContext, type Brand } from "../../charts/brand";
 import { laidOut, type Dashboard } from "../dashboards";
 import { dateText, moment } from "../format";
-import { drawsNames, figureText, headlineSentence, openingLines } from "../summary";
+import { drawsNames, openedWith, figureText, headlineSentence, openingLines } from "../summary";
 import { hasBackground, themed } from "../themes";
 import type { Chart, Explanation as Text, Headline, SharedReportData, Table } from "../types";
 import { Caveat } from "./Basis";
@@ -56,7 +56,7 @@ function Moves({ of }: { of: Follows }) {
 function Answer({ page }: { page: SharedAnswer }) {
   const { locale, t } = useCopy();
   const { headline, table, chart } = page;
-  const opening = headline && !headline.impossible ? headline.opening : null;
+  const opening = openedWith(locale, headline);
   const rows = (
     <>
       <DataTable table={table} label={page.title} openColumn={null} canOpen={() => false} onOpen={() => {}} asked={chart} />

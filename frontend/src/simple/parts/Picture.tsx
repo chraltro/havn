@@ -241,7 +241,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
         config={split}
         left={p.left}
         caption={caption}
-        measure={p.split || p.series.length === 1 ? measure : null}
+        measure={p.form === "stacked100" && measure ? t("chart.in_shares", { name: measure }) : p.split || p.series.length === 1 ? measure : null}
         locale={locale}
         height={height * (1 + 0.35 * (panels - 1))}
         fill={fill}

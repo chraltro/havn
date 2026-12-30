@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Iterable
 
@@ -929,8 +929,8 @@ def _type_name(col_type: str) -> str:
 _STATS_BATCH = 8
 
 
-def _statistics(conn, rel: str, cols: list[tuple[str, str]], visible: set[str], project_dir) -> tuple[int | None, dict]:
-    """``(row count, {column: (non-null, distinct, min, max)})`` as :data:`AI_IDENTITY` may see them.
+def _statistics(conn, rel: str, cols: list[tuple[str, str]], visible: set[str], project_dir, identity: QueryIdentity = AI_IDENTITY) -> tuple[int | None, dict]:
+    """``(row count, {column: (non-null, distinct, min, max)})`` as :data:`AI_IDENTITY` (for the user it reads for) may see them.
 
     Empty when governance refuses the reading: a model may then know the
     columns' names and types only.
@@ -949,7 +949,7 @@ def _statistics(conn, rel: str, cols: list[tuple[str, str]], visible: set[str], 
             take.append(name)
         select = ", ".join(f"{p} AS s{i}" for i, p in enumerate(parts))
         try:
-            result = run_governed_query(conn, f"SELECT {select} FROM {rel}", AI_IDENTITY, row_cap=1,
+            result = run_governed_query(conn, f"SELECT {select} FROM {rel}", identity, row_cap=1,
                                         project_dir=project_dir, task_label="ai:statistics")
         except GovernedQueryError as e:
             logger.info("No statistics on %s for the model: %s", rel, e)
@@ -975,7 +975,7 @@ def _listed(name: str, col_type: str, filled: int, distinct: int) -> int:
     return MOST_USED_VALUES if filled >= 20 * distinct else 0
 
 
-def _list_values(conn, rel: str, columns: list[dict], filled: dict[str, int], project_dir) -> None:
+def _list_values(conn, rel: str, columns: list[dict], filled: dict[str, int], project_dir, identity: QueryIdentity = AI_IDENTITY) -> None:
     """Puts ``values``, ``[value, rows with it]`` with the most used first, on the columns whose values repeat."""
     from havn.engine.governed_query import GovernedQueryError, run_governed_query
 
@@ -989,7 +989,7 @@ def _list_values(conn, rel: str, columns: list[dict], filled: dict[str, int], pr
         try:
             found = run_governed_query(
                 conn, f"SELECT {col} AS v, count(*) AS n FROM {rel} WHERE {col} IS NOT NULL GROUP BY {col} ORDER BY n DESC, v LIMIT {count}",
-                AI_IDENTITY, row_cap=count, project_dir=project_dir, task_label="ai:values")
+                identity, row_cap=count, project_dir=project_dir, task_label="ai:values")
         except GovernedQueryError as e:
             logger.info("No values of %s for the model: %s", rel, e)
             continue
@@ -997,6 +997,16 @@ def _list_values(conn, rel: str, columns: list[dict], filled: dict[str, int], pr
         room -= len(entry["values"])
         if entry["distinct"] > len(entry["values"]):
             entry["values_left_out"] = entry["distinct"] - len(entry["values"])
+
+
+def _limited(conn, schema: str, table: str, project_dir, identity: QueryIdentity) -> bool:
+    """Whether a policy keeps rows of the table from the one it is read for."""
+    from havn.engine.governance.catalog import get_snapshot
+    from havn.engine.governance.viewer import viewer_from_user
+
+    found = get_snapshot(conn, _project_dir(project_dir), simple_view=True).for_viewer(viewer_from_user(identity.viewer(conn)))
+    behind = {(schema.lower(), table.lower()), *found.snapshot.catalog.closure((schema.lower(), table.lower()))}
+    return any(p.get("read_for") for key in behind for p in found.rows.get(key, ()))
 
 
 def table_context(
@@ -1007,6 +1017,7 @@ def table_context(
     *,
     project_dir=None,
     values: bool = False,
+    user: dict | None = None,
 ) -> dict:
     """What a model may know about ``schema.table``.
 
@@ -1016,6 +1027,9 @@ def table_context(
 
     A column that people do not see on the simple view's pages either says so
     (``never_shown``).
+
+    ``user`` is the one who asks. Rows that a policy keeps from that person are
+    not in anything here, and the table then says ``only_own_rows``.
 
     Visible columns get statistics (and min and max when numeric or a date)
     and appear in the sample rows. Hidden columns (:func:`hidden_columns`) get
@@ -1033,8 +1047,9 @@ def table_context(
     visible_cols = [name for name, _ in cols if name.lower() not in hidden]
     nobody = {p["column_name"].lower() for p in get_snapshot(conn, _project_dir(project_dir), simple_view=True, on_page=True).masks
               if p.get("origin") == SIMPLE_VIEW and (p["schema_name"].lower(), p["table_name"].lower()) == (schema.lower(), table.lower())}
+    identity = replace(AI_IDENTITY, behalf=QueryIdentity.from_user(user)) if user else AI_IDENTITY
     row_count, stats = (None, {}) if _Sees(conn, project_dir).rows_tell(f"{schema}.{table}".lower()) else _statistics(
-        conn, rel, cols, set(visible_cols), project_dir)
+        conn, rel, cols, set(visible_cols), project_dir, identity)
     columns: list[dict] = []
     filled_in: dict[str, int] = {}
     for name, col_type in cols:
@@ -1056,13 +1071,13 @@ def table_context(
     if whole:
         sample_rows = max(row_count, sample_rows)
     elif values:
-        _list_values(conn, rel, columns, filled_in, project_dir)
+        _list_values(conn, rel, columns, filled_in, project_dir, identity)
     samples: list[dict] = []
     if visible_cols and sample_rows > 0:
         sql = f"SELECT {', '.join(_q(c) for c in visible_cols)} FROM {rel} LIMIT {int(sample_rows)}"
         try:
             result = run_governed_query(
-                conn, sql, AI_IDENTITY, row_cap=int(sample_rows), project_dir=project_dir,
+                conn, sql, identity, row_cap=int(sample_rows), project_dir=project_dir,
                 task_label="ai:samples",
             )
             samples = [{c: _plain(v) for c, v in zip(result["columns"], row)} for row in result["rows"]]
@@ -1074,6 +1089,7 @@ def table_context(
         "columns": columns,
         "sample_rows": samples,
         **({"all_rows": True} if whole and len(samples) == row_count else {}),
+        **({"only_own_rows": True} if user and _limited(conn, schema, table, project_dir, identity) else {}),
     }
 
 

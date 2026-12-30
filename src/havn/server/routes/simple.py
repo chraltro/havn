@@ -214,7 +214,7 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
     from havn.engine.dashboards.windows import workspace_today
     from havn.engine.governance.catalog import pinned
     from havn.engine.governed_query import QueryIdentity
-    from havn.engine.wizard import answers, asked, recent, sessions
+    from havn.engine.wizard import answers, asked, front, recent, sessions
     from havn.engine.no_python import is_no_python
     from havn.engine.wizard.access import may_connect
     from havn.engine.wizard.config import model_name
@@ -232,6 +232,7 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
             kept = _home(conn, user, locale, numbers=not quick)
             if not kept.get("pending"):
                 remembered.put(key, kept)
+        there = front.answers_of(project_dir, user)
         return {
             "workspace": {"name": getattr(_get_config(), "name", None) or project_dir.name},
             "can_connect": may_connect(user),
@@ -244,6 +245,7 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
             # Who gets the question, for the line at somebody's first one.
             "claude": model_name(_get_config()) == "Claude",
             **kept,
+            "answers": [{**a, "front": there.get(a["slug"])} for a in kept["answers"]],
             "made": _made(conn, user),
             "sources": _with_times(conn, kept["sources"]),
             "first_number": _first_number(conn, user, first=not kept["answers"], locale=locale),
@@ -516,7 +518,7 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
     items = []
     for a in answers.list_answers(project_dir):
         item = {"slug": a["slug"], "title": pick(a.get("title"), locale), "updated_at": a.get("created_at"),
-                "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": [], "front": a.get("front") or None}
+                "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": []}
         items.append(item)
         if not numbers:
             continue
@@ -594,6 +596,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.dashboards.windows import workspace_today
     from havn.engine.governance.catalog import pinned
     from havn.engine.governed_query import QueryIdentity
+    from havn.engine.wizard import front
 
     a = _answer_or_404(slug)
     locale = _locale(request)
@@ -603,7 +606,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
                                  locale, workspace_today(_get_config()), *filter(None, [time])) if remembered.enabled() else None
         body = remembered.remembered(key, lambda: _answer_page(conn, a, user, locale, time))
     body["refresh"]["running"] = _job_running(a)
-    return body
+    return {**body, "front": slug in front.answers_of(_get_project_dir(), user)}
 
 
 def _as_asked(request: Request, user: dict, slug: str) -> dict:
@@ -670,7 +673,7 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
             "summary": in_text(without_another_time(summary_of(a, locale), a, *_stretch(head)) or "", locale),
             "caveat": caveat_now(conn, a, metrics, user, locale, figure=_stretch(head)) or None,
             "steps": [in_text(s, locale) for s in real_steps(pick(a.get("steps"), locale))],
-            "sql": _line(a, a["spec"]["metrics"][0]) if a["spec"].get("metrics") else None,
+            "sql": _lines(a),
             "assumptions": [in_text(s, locale) for s in [*(pick(a.get("assumptions"), locale) or []), *splitting.said(a, locale)]],
             "sources": list(a.get("sources") or []),
             "read_from": tables.in_words(_get_project_dir(), list(a.get("sources") or []), locale),
@@ -681,7 +684,6 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
             "put_right": [*answers.put_right(None if str(a.get("origin") or "").startswith("playbook:") else a.get("put_right"), locale, figures=bool(checks) and not limited),
                           *answers.mended(stored, locale, figures=bool(checks) and not limited)],
         },
-        "front": bool(a.get("front")),
         "time": a.get("over"),
         # Whose numbers they are, for the name of the file they are downloaded as.
         "company": _company(),
@@ -948,6 +950,16 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
         out.append({"name": name, "kind": node["kind"], "label": label, "words": words, "short": brief, "from": [d for d in node["depends_on"] if d in nodes], "row_count": count,
                     "last_built_at": _stamp(warehouse.last_built(conn, name)) if node["kind"] == "model" else None})
     return out
+
+
+def _lines(a: dict) -> str | None:
+    """:func:`_line` for the number of an answer. One with several numbers has a line for each, with its name, the one it is sorted by first."""
+    metrics = [m for m in a["spec"].get("metrics") or [] if isinstance(m, str)]
+    if len(metrics) < 2:
+        return _line(a, metrics[0]) if metrics else None
+    first = str((a["spec"].get("order_by") or [""])[0]).split(" ")[0].lower()
+    found = [(m, _line(a, m)) for m in sorted(metrics, key=lambda m: m.lower() != first)]
+    return "\n".join(f"{line} AS {m}" for m, line in found if line) or None
 
 
 def _line(a: dict, metric: str) -> str | None:
@@ -1289,8 +1301,6 @@ class RenameRequest(BaseModel):
     form: str | None = Field(default=None, max_length=20)
     #: What the page says about the numbers, in the person's own words. Empty is the page's own sentence.
     text: str | None = Field(default=None, max_length=2000)
-    #: Show it to everybody on the front page, or take it off there.
-    front: bool | None = None
 
 
 @router.patch("/api/simple/answers/{slug}")
@@ -1314,9 +1324,23 @@ def rename_answer(slug: str, body: RenameRequest, request: Request, conn: DbConn
         _own_text(conn, a, body.text.strip(), user, _locale(request))
     if title:
         answers.rename_answer(_get_project_dir(), slug, title, _locale(request))
-    if body.front is not None:
-        answers.show_on_front(_get_project_dir(), slug, body.front)
     return {"slug": slug, **({"title": title} if title else {}), **({"form": body.form} if body.form else {})}
+
+
+class OnFront(BaseModel):
+    on: bool
+
+
+@router.put("/api/simple/answers/{slug}/front")
+def put_on_front(slug: str, body: OnFront, request: Request) -> dict:
+    """Put the answer on the caller's own front page, or take it off."""
+    _require_enabled()
+    user = _require_permission(request, "read")
+    from havn.engine.wizard import front
+
+    _answer_or_404(slug)
+    front.put_answer(_get_project_dir(), user, slug, body.on)
+    return {"front": body.on}
 
 
 def _own_text(conn, a: dict, text: str, user: dict, locale: str) -> None:
@@ -1788,12 +1812,15 @@ def simple_settings(request: Request, conn: DbConn) -> dict:
         return {"can_manage": False, "logins": _get_auth_enabled()}
     from havn.engine.auth import list_users
     from havn.engine.no_python import is_no_python
+    from havn.engine.wizard import who_sees
     from havn.engine.wizard.access import is_simple_only
     from havn.engine.wizard.config import provider_name
 
     may = {role: what for what, role in MAY.items()}
+    limited = {u["username"] for u in who_sees.limited(conn)}
     people = [{"username": u["username"], "name": u["display_name"], "may": may.get(u["role"], "see"), "simple_only": is_simple_only(u),
-               "code": not (is_simple_only(u) or is_no_python(u))}
+               "code": not (is_simple_only(u) or is_no_python(u)),
+               "limited": u["username"] in limited}
               for u in list_users(conn)]
     return {"can_manage": True, "logins": _get_auth_enabled(), "people": people,
             "model": provider_name(_get_config()), "usage": simple_usage(request, conn)}
@@ -2099,7 +2126,9 @@ def make_password_link(username: str, request: Request, conn: DbConn) -> dict:
 
 
 class MayRequest(BaseModel):
-    may: Literal["see", "ask", "connect"]
+    may: Literal["see", "ask", "connect"] | None = None
+    #: Only the simple view, where nobody runs code of their own.
+    simple_only: bool | None = None
 
 
 @router.put("/api/simple/people/{username}")
@@ -2111,7 +2140,92 @@ def change_what_a_person_may(username: str, body: MayRequest, request: Request, 
 
     if username == admin["username"]:
         raise HTTPException(409, "Another administrator has to change what you may do")
+    if body.simple_only is not None:
+        from havn.engine.wizard.access import ATTRIBUTE
+        from havn.server.routes.governance import AttributesUpdate, set_user_attributes_endpoint
+
+        kept = {k: v for k, v in (_limited_person(conn, username).get("attributes") or {}).items() if k != ATTRIBUTE}
+        set_user_attributes_endpoint(request, username, AttributesUpdate(attributes={**kept, **({ATTRIBUTE: True} if body.simple_only else {})}), conn)
+    if body.may is None:
+        return {"status": "updated"}
     return update_user_endpoint(request, username, UpdateUserRequest(role=MAY[body.may]), conn)
+
+
+class SeesRequest(BaseModel):
+    table: str = Field(max_length=400)
+    rows: Literal["all", "some", "none"]
+    column: str | None = Field(default=None, max_length=200)
+    #: As :func:`person_choices` labels them.
+    values: list[str] = Field(default_factory=list, max_length=300)
+
+
+def _limited_person(conn, username: str) -> dict:
+    from havn.engine.auth import list_users
+
+    person = next((u for u in list_users(conn) if u["username"] == username), None)
+    if person is None:
+        raise HTTPException(404, "User not found")
+    return person
+
+
+def _sees_page(conn, person: dict, locale: str) -> dict:
+    from havn.engine.no_python import is_no_python
+    from havn.engine.wizard import who_sees
+    from havn.engine.wizard.access import is_simple_only
+
+    # Whoever runs code on the server reads its files, and an administrator is not limited by any policy.
+    free = "connect" if person["role"] == "admin" else "code" if person["role"] == "editor" and not (is_simple_only(person) or is_no_python(person)) else None
+    return {"username": person["username"], "name": person["display_name"] or person["username"], "free": free,
+            **who_sees.page(conn, _get_project_dir(), person, locale)}
+
+
+@router.get("/api/simple/people/{username}/sees")
+def what_a_person_sees(username: str, request: Request, conn: DbConn) -> dict:
+    """Which rows of each source somebody sees."""
+    _require_enabled()
+    _require_permission(request, "manage_users")
+    return _sees_page(conn, _limited_person(conn, username), _locale(request))
+
+
+@router.get("/api/simple/people/{username}/sees/choices")
+def person_choices(username: str, table: str, request: Request, conn: DbConn) -> dict:
+    """The columns, with their values, that somebody's rows of ``table`` can be picked by."""
+    _require_enabled()
+    _require_permission(request, "manage_users")
+    from havn.engine.wizard import who_sees
+
+    known = who_sees.tables(conn, _get_project_dir(), _locale(request))
+    if table not in known:
+        raise HTTPException(404, "Table not found")
+    return {"columns": [{**c, "values": [{"label": v["label"], "rows": v["rows"]} for v in c["values"]]}
+                        for c in who_sees.choices(conn, table, known[table]["columns"])]}
+
+
+@router.put("/api/simple/people/{username}/sees")
+def decide_what_a_person_sees(username: str, body: SeesRequest, request: Request, conn: DbConn) -> dict:
+    """Every row of a source, none of them, or those with one of some values. It holds in every place the person can read."""
+    _require_enabled()
+    admin = _require_permission(request, "manage_users")
+    from havn.engine.audit import log_audit
+    from havn.engine.wizard import who_sees
+
+    person, locale = _limited_person(conn, username), _locale(request)
+    if person["role"] == "admin":
+        raise HTTPException(409, "An administrator sees everything")
+    known = who_sees.tables(conn, _get_project_dir(), locale)
+    if body.table not in known:
+        raise HTTPException(404, "Table not found")
+    rule: dict[str, Any] = {"rows": body.rows}
+    if body.rows == "some":
+        column = next((c for c in who_sees.choices(conn, body.table, known[body.table]["columns"]) if c["name"] == body.column), None)
+        spelled = [s for v in (column or {}).get("values", []) if v["label"] in body.values for s in v["spelled"]]
+        if not spelled:
+            raise HTTPException(400, "Choose at least one value")
+        rule.update(column=column["name"], values=spelled)
+    who_sees.decide(conn, username, person["role"], body.table, rule, known, admin["username"])
+    log_audit(conn, user=admin["username"], action="row_policy_person", resource=username,
+              detail=f"{body.table}: {body.rows}{f' of {body.column}' if body.rows == 'some' else ''}")
+    return _sees_page(conn, person, locale)
 
 
 @router.delete("/api/simple/people/{username}")

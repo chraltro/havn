@@ -254,6 +254,18 @@ def mid(name: str) -> str:
     return name if name[1:2].isupper() else name[:1].lower() + name[1:]
 
 
+_AVERAGE = re.compile(r"(?:snitt|gjennomsnitt(?:lige?)?|average|avg|mean)\s+(?:av |of )?(?=\S)", re.IGNORECASE)
+
+
+def on_average(name: str, locale: str) -> str:
+    """"Snitt ventetid" as it is said after a number: "1,23 timer ventetid i snitt"."""
+    found = _AVERAGE.match(name)
+    if not found:
+        return name
+    rest = name[found.end():]
+    return f"{rest[0].upper()}{rest[1:]} {'on average' if locale == 'en' else 'i snitt'}"
+
+
 def called(answer: dict, locale: str, metrics: dict | None = None, *, counts: str | None = None, title: str | None = None) -> str | None:
     """What the first metric's number is, for the words after it, so that no number stands alone.
 
@@ -277,7 +289,7 @@ def called(answer: dict, locale: str, metrics: dict | None = None, *, counts: st
         return None
     name = money.named(label, counts)
     if (counts or "").strip():
-        return None if said_in(title, name) else mid(name)
+        return None if said_in(title, name) else mid(on_average(name, locale))
     word = counted_word(name)
     return mid(word) if word else None
 

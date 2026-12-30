@@ -43,11 +43,12 @@ export function Names({ of, label, onOpen }: { of: Found; label: string; onOpen?
 
 /**
  * What an answer to who or which opens with: the names, and what the rest of them have. `bare` is for a place that
- * shows the names itself. `onOpen` gives what a press on one of them does.
+ * shows the names itself, and `time` the period it writes over them. `onOpen` gives what a press on one of them does.
  */
-export default function Opening({ of, label, bare, onOpen }: { of: Found; label: string; bare?: boolean; onOpen?: OnOpen }) {
+export default function Opening({ of, label, bare, time, onOpen }: { of: Found; label: string; bare?: boolean; time?: string | null; onOpen?: OnOpen }) {
   // What the rest have is counted from the names above it. A chart shows other names, and says itself what it leaves out.
-  const after = [bare ? of.total : of.rest, of.where].filter(Boolean).join(" ");
+  const where = bare && time && of.where?.replace(/\.$/, "").toLowerCase() === time.toLowerCase() ? null : of.where;
+  const after = [bare ? of.total : of.rest, where].filter(Boolean).join(" ");
   return (
     <div className="sv-opening">
       {!bare && <Names of={of} label={label} onOpen={onOpen} />}

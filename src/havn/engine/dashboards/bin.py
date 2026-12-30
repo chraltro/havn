@@ -44,8 +44,7 @@ def take_out(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str) -> d
     d = found["dashboard"]
 
     def write() -> None:
-        # Another one is on the front page by now.
-        settings = {**{k: v for k, v in d["settings"].items() if k != store.FRONT_DATES}, **store.NOT_ON_FRONT}
+        settings = {**d["settings"], **store.NOT_ON_FRONT}
         store.create(conn, store.free_title(conn, d["name"]), user=d.get("created_by") or user, description=d["description"],
                      layout=d["layout"], filters=d["filters"], settings=settings, widgets=d["widgets"], as_id=dashboard_id)
         conn.execute("DELETE FROM _havn.dashboard_bin WHERE id = ?", [dashboard_id])

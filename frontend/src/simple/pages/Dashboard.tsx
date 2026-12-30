@@ -15,6 +15,7 @@ import {
   allOf,
   isPicked,
   laidOut,
+  partsSaid,
   NOTHING_PICKED,
   readAhead,
   WIDTHS,
@@ -39,7 +40,6 @@ import BoardPages from "../parts/BoardPages";
 import ChangeBox from "../parts/ChangeBox";
 import Disclosure from "../parts/Disclosure";
 import FilterStrip, { withFilter } from "../parts/FilterStrip";
-import FrontDates from "../parts/FrontDates";
 import GrowingName from "../parts/GrowingName";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
@@ -158,7 +158,6 @@ export default function Dashboard({ id }: { id: string }) {
     if (wasAsking.current && !asking) moreButton.current?.focus();
     wasAsking.current = asking;
   }, [asking]);
-  const [dating, setDating] = useState(false);
   const [starting, setStarting] = useState(false);
   const [note, setNote] = useState<ReactNode>(null);
   const [asked, setAsked] = useState<string | null>(null);
@@ -496,6 +495,16 @@ export default function Dashboard({ id }: { id: string }) {
   const changeBox = data.can.ask && <ChangeBox key="say" busy={starting} onAsk={ask} onText={setTyping} />;
   // The same dashboard, where its charts and their SQL are edited by hand.
   const inEngineer = !!engineer && data.can.change;
+  const toFront = async (on: boolean) => {
+    setNote(null);
+    try {
+      await dashboards.onFront(id, on);
+      setData((d) => d && { ...d, front: on });
+      setNote(t(on ? "answer.on_front" : "answer.off_front"));
+    } catch (e) {
+      setNote(why(e));
+    }
+  };
   // What is done to the dashboard as a whole, in one place on every screen.
   const more = (
     <More
@@ -504,24 +513,14 @@ export default function Dashboard({ id }: { id: string }) {
         // Nobody shows a board on a big screen from a phone every day, and there is little room at the bottom of one.
         narrow && !empty && !edit && { label: t("dash.present"), onPick: present },
         !empty && { label: t("report.print"), onPick: print },
-        data.can.change &&
-          !empty &&
-          (data.front
-            ? { label: t("dash.off_front"), onPick: () => save((d) => ({ ...d, front: false }), () => dashboards.change(id, { front: false }, locale)) }
-            : { label: t("dash.front"), onPick: () => save((d) => ({ ...d, front: true }), () => dashboards.change(id, { front: true }, locale)) }),
-        data.can.change &&
-          !empty && {
-            label: data.front_dates
-              ? t("dash.front_dates_on", { when: spanText(locale, data.front_dates[0], new Date(Date.parse(data.front_dates[1]) + 86_400_000).toISOString().slice(0, 10)) })
-              : t("dash.front_dates"),
-            onPick: () => setDating(true),
-          },
+        !empty && { label: t(data.front ? "dash.off_front" : "dash.front"), onPick: () => void toFront(!data.front) },
         data.can.change && !empty && { label: t("dash.copy"), onPick: copy },
         data.can.change &&
           !empty && { label: t("dash.report"), href: `/simple/reports/new?${new URLSearchParams({ board: id, period: data.period.id })}` },
         inEngineer && { label: t("dash.engineer"), href: withFilters(dashboardPath(id, { edit: true }), chose.filters) },
         inEngineer &&
-          !empty && {
+          !empty &&
+          (edit || data.own_places) && {
             label: t("dash.own_arrangement"),
             on: !!data.own_places,
             title: t("dash.own_arrangement_hint"),
@@ -532,6 +531,7 @@ export default function Dashboard({ id }: { id: string }) {
     />
   );
   const checked = allChecked(data.tiles);
+  const yours = partsSaid(data.tiles);
   const tileEditor = (tile: TileData) => withFilters(dashboardPath(id, { widget: tile.id }), chose.filters);
   // Why no figure says how it stands against the period before.
   const begins = data.tiles.some((x) => x.change) ? null : data.tiles.map((x) => x.begins).find(Boolean);
@@ -574,21 +574,8 @@ export default function Dashboard({ id }: { id: string }) {
         </div>
         {!empty && <FilterStrip board={data} picked={chose} onPick={choose} onView={view} />}
         {!empty && !edit && !waiting && !eachItsOwn && <OwnChoice period={data.period} usual={data.usual_period} mine={data.own_periods && !!chosenPeriod(id)} onPick={pick} onBack={() => pick(null)} />}
-        {edit && (
-          <p className="sv-small">
-            {t("dash.name_hint")} {!empty && t("period.for_all")}
-          </p>
-        )}
-        {dating && (
-          <FrontDates
-            dates={data.front_dates ?? null}
-            close={() => setDating(false)}
-            save={(dates) => {
-              setDating(false);
-              save(null, () => dashboards.change(id, { front_dates: dates }, locale), true);
-            }}
-          />
-        )}
+        {!empty && !edit && yours.map((said) => <p key={said} className="sv-small">{said}</p>)}
+        {edit && !empty && <p className="sv-small">{t("period.for_all")}</p>}
         {edit && !empty && (
           <Disclosure label={t("theme.look")}>
             <ThemePanel theme={data.theme ?? null} change={dress} />

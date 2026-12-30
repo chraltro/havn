@@ -199,20 +199,14 @@ def rename_answer(project_dir: Path, slug: str, title: str, locale: str) -> dict
     return update_answer(project_dir, slug, title={k: title for k in (now if isinstance(now, dict) and now else [locale])})
 
 
-def show_on_front(project_dir: Path, slug: str, on: bool) -> None:
-    """Put the answer on the front page, after those that are there, or take it off."""
-    data = _stored(project_dir, slug)
-    data.pop("front", None)
-    if on:
-        data["front"] = datetime.now(timezone.utc).isoformat()
-    _write(_path(project_dir, slug), data)
-
-
 def delete_answer(project_dir: Path, slug: str) -> bool:
     path = _path(project_dir, slug)
     if not path.is_file():
         return False
     path.unlink()
+    from havn.engine.wizard import front
+
+    front.forget_answer(project_dir, slug)
     return True
 
 
@@ -266,8 +260,9 @@ def answer_spec(answer: dict):
     from havn.engine.ai.spec import OrderTerm, QuerySpec
 
     spec = QuerySpec.from_dict(answer["spec"])
-    if spec.grain and not spec.order_by:
-        spec.order_by = [OrderTerm(spec.grain), OrderTerm(spec.metrics[0])]
+    if spec.grain and all(t.field == spec.grain for t in spec.order_by):
+        # The names within a period stand with the largest first, not in the order they happened to come.
+        spec.order_by = [*(spec.order_by or [OrderTerm(spec.grain)]), OrderTerm(spec.metrics[0])]
     if spec.limit and spec.limit >= RESULT_ROW_CAP:
         # The read stops at the cap by itself, and then says that rows are missing.
         spec.limit = None
@@ -379,7 +374,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale:
              project_dir: Path | None = None) -> dict:
     """The figure that stands for the answer (:func:`_covering`), and in ``opening`` the names it opens with
     where the question is who or which (:mod:`openings`)."""
-    from havn.engine.wizard import small_groups
+    from havn.engine.wizard import small_groups, who_sees
 
     answer = small_groups.guard(conn, project_dir, answer, user)
     out = _covering(conn, answer, metrics, user, table, locale, project_dir)
@@ -392,6 +387,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale:
         out["lead"] = None
     elif out["grain"] == "day" and out["value"] is not None:
         _of_the_day(conn, out, answer, metrics, user, locale, project_dir)
+    out["yours"] = who_sees.said(conn, project_dir, answer, user, locale, out["value"] is None and not table["rows"])
     return out
 
 

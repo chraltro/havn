@@ -55,9 +55,10 @@ def test_a_dashboard_is_worked_out_once_per_period(c, monkeypatch):
     assert ok(c.get(f"/api/simple/dashboards/{d}?locale=nb"))["tiles"][0]["title"] == "Revenue nb" and len(built) == 3
 
 
-def test_the_usual_period_picked_by_hand_is_a_page_of_its_own_where_a_number_has_a_time_of_its_own(c, monkeypatch):
-    # An answer without a step of time is over all of its rows until somebody picks a period.
-    d = made(c, "revenue", "by-customer")
+def test_the_usual_period_picked_by_hand_is_a_page_of_its_own_where_a_number_has_a_time_of_its_own(c, shop, monkeypatch):
+    # An answer that was asked about last year is of last year until somebody picks a period.
+    answers._write(answers._path(shop["project"], "of-2025"), {**answer_file("of-2025", "Customers", {"metrics": ["revenue"], "dimensions": ["customer"]}), "window": "last_year"})
+    d = made(c, "revenue", "of-2025")
     built = counted(monkeypatch, simple_dashboards, "_shown")
     unpicked, picked = seen(c, d), seen(c, d, "last12")
     assert unpicked["tiles"][0] == picked["tiles"][0] and unpicked["tiles"][1]["bars"] != picked["tiles"][1]["bars"]

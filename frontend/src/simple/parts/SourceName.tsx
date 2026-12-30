@@ -1,17 +1,23 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
 import type { Source } from "../types";
 
-/** What a source is called, which an administrator can type over where it stands. An empty name brings back its first. */
-export default function SourceName({ source, can, saved }: { source: Source; can: boolean; saved: () => void }) {
+/** What a source is called, with `children` beside it. `typing` makes it a field, and an empty name brings back its first. */
+export default function SourceName({ source, typing, done, saved, children }: { source: Source; typing: boolean; done: () => void; saved: () => void; children?: ReactNode }) {
   const { locale, t, why } = useCopy();
   const [name, setName] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const dropped = useRef(false);
+  useEffect(() => {
+    dropped.current = false;
+    setName(typing ? source.label : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typing]);
   const save = async () => {
     const next = name?.trim();
     setName(null);
+    done();
     if (dropped.current || next === undefined || next === source.label) return;
     try {
       await simple.renameSource(source.name, next, locale);
@@ -43,11 +49,7 @@ export default function SourceName({ source, can, saved }: { source: Source; can
   return (
     <span className="sv-source-title">
       <span className="sv-col">{source.label}</span>
-      {can && (
-        <button type="button" className="sv-textlink" aria-label={t("sources.rename_named", { source: source.label })} onClick={() => setName(source.label)}>
-          {t("sources.rename")}
-        </button>
-      )}
+      {children}
       {problem && <span role="alert">{problem}</span>}
     </span>
   );

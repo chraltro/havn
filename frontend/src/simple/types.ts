@@ -119,6 +119,8 @@ export interface NotLoaded {
 
 export interface Headline {
   value: number | null;
+  /** Said to somebody who sees only a part of the rows behind it. */
+  yours?: string | null;
   metric: string;
   /** What the answer calls it in words. */
   label?: string | null;
@@ -403,7 +405,7 @@ export interface AnswerCard {
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
   chart?: Chart | null;
-  /** Somebody has put it on the front page: when, which is also the order there. */
+  /** The reader has put it on their front page: when, which is also the order there. */
   front?: string | null;
   /** The three largest rows, for an answer without a time in it. */
   bars?: [string | null, number][];
@@ -537,9 +539,40 @@ export interface Settings {
   can_manage: boolean;
   logins?: boolean;
   /** ``code``: as somebody who may ask questions, they can run code in the engineer view. */
-  people?: { username: string; name: string; may: May; simple_only: boolean; code?: boolean }[];
+  people?: { username: string; name: string; may: May; simple_only: boolean; code?: boolean; /** Some rows are kept from them. */ limited?: boolean }[];
   model?: { provider: string; name: string; ready: boolean; own_sign_in?: boolean };
   usage?: { month: string; questions?: number; tokens: number; cap: number | null; cap_reached: boolean };
+}
+
+/** One table on the page about what somebody sees. */
+export interface SeenTable {
+  table: string;
+  label: string;
+  /** ``follows``: the rows that belong to the ones they see in another table. */
+  rows: "all" | "some" | "none" | "follows";
+  of: number;
+  sees?: number;
+  column?: string;
+  column_label?: string;
+  values?: string[];
+  follows?: string;
+  /** Limited by a policy made in the engineer view too. */
+  elsewhere: boolean;
+}
+
+export interface SeesPage {
+  username: string;
+  name: string;
+  /** Why no choice here holds: an administrator, or somebody who runs code. */
+  free: "connect" | "code" | null;
+  tables: SeenTable[];
+  others: { id: string; table: string; label: string }[];
+}
+
+export interface SeesColumn {
+  name: string;
+  label: string;
+  values: { label: string; rows: number }[];
 }
 
 /** A table a question can read. `source` is null when it was loaded outside this view. */
@@ -678,7 +711,7 @@ export interface Answer {
   checked_at: string | null;
   /** Updated since its checks were run. */
   stale?: boolean;
-  /** It is on the front page, for everybody. */
+  /** It is on the reader's own front page. */
   front?: boolean;
   freshness: { last_built_at: string | null; last_sync_at: string | null };
   /** `failed`: the newest finished run did not go through. */
@@ -771,7 +804,7 @@ export interface ReportChoices {
   company: string;
   period: string;
   periods: ReportPeriod[];
-  answers: { slug: string; title: string; kind: "period" | "as_of" | "tile"; split: boolean; failed: boolean; selected: boolean; how?: string; named?: boolean; stands?: "now" | "end" | "own" }[];
+  answers: { slug: string; title: string; kind: "period" | "as_of" | "tile"; split: boolean; failed: boolean; selected: boolean; how?: string; named?: boolean; stands?: "now" | "end" | "own" | "period" }[];
   /** Whose name is to stand on it, and what goes at its end. */
   author?: string | null;
   appendix?: { figures: boolean; checks: boolean };

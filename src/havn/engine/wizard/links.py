@@ -22,9 +22,12 @@ _MASKED = "***"
 SHOWN_NAMES = 200
 
 
-def reader(names: bool) -> dict:
-    """Whoever opens a link, as a read of the warehouse has it."""
-    return {"username": "link", "role": "viewer", "simple_view": names, "on_page": True}
+def reader(names: bool, shown_to: dict | None = None) -> dict:
+    """Whoever opens a link, as a read of the warehouse has it.
+
+    ``shown_to`` is somebody who is shown beforehand what that will be. The rows that person may not see stay out of it.
+    """
+    return {"username": "link", "role": "viewer", "simple_view": names, "on_page": True, **({"behalf": shown_to} if shown_to else {})}
 
 
 def _strings(value: Any, key: str = "") -> Iterator[tuple[str, str]]:

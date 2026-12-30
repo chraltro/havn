@@ -624,10 +624,16 @@ def _sources_check(metric, controls: list[dict], agreed: dict, sources: SourceMa
     tree, model = expression(metric.measure), metric.model.lower()
     if tree is None:
         return []
-    needed = {s for part in aggregates(tree) for s in sources.of_expression(model, part)}
+    found = cover(metric.measure, [str(c.get("of") or metric.measure) for c in controls])
+    # A count of rows that a control gets from one source alone is of that source: another one that is joined to it
+    # for a name has neither dropped nor doubled a row.
+    counted = {sources.source_of.get(t) for i in (found.used if found else set()) & set(agreed)
+               if (part := expression(str(controls[i].get("of") or metric.measure))) is not None and sources.counts_rows(model, part)
+               for t in table_refs(str(controls[i]["sql"]))[0]}
+    needed = {s for part in aggregates(tree)
+              for s in (sources.counts_rows(model, part) and counted & sources.of_relation(model)) or sources.of_expression(model, part)}
     if len(needed) < 2:
         return []
-    found = cover(metric.measure, [str(c.get("of") or metric.measure) for c in controls])
     covered: set[str] = set()
     for i in (found.used if found else set()) & set(agreed):
         part = expression(str(controls[i].get("of") or metric.measure))

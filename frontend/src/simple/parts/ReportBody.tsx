@@ -1,6 +1,6 @@
 import { measureOf } from "../../charts/measure";
 import { memo, useEffect, useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { agreed, counted, heldText, movedAt, saidAlready } from "../summary";
+import { agreed, counted, drawsNames, heldText, movedAt, saidAlready } from "../summary";
 import { spanText } from "../../charts/format";
 import TimeChart from "../../charts/TimeChart";
 import { CountedIn } from "../../charts/Tooltip";
@@ -418,7 +418,9 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
   if (section.data_until) notes.push(t("report.data_until", { period: period(locale, section.data_until, "month") }));
   if (section.loaded_early) notes.push(t("report.loaded_early"));
   if (section.by_week) notes.push(t("report.by_week"));
-  if (section.limited) notes.push(t("report.limited"));
+  // On a draft the one who reads is the one it was read for.
+  const none = !!write && !!section.limited && value === null;
+  if (section.limited && !none) notes.push(t(write ? "report.limited_you" : "report.limited"));
 
   return (
     <section className={section.new_page ? "sv-answer sv-new-page" : "sv-answer"} id={number ? partId(number) : undefined}>
@@ -440,9 +442,9 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
         ) : section.figure_off ? (
           when && <p className="sv-small">{sentence(when)}</p>
         ) : value === null ? (
-          <p className="sv-cap">{asOf ? t("table.empty") : t("report.no_figure", { period: span(locale, about) })}</p>
+          <p className="sv-cap">{none ? t("report.no_access") : asOf ? t("table.empty") : t("report.no_figure", { period: span(locale, about) })}</p>
         ) : section.opening ? (
-          <Opening of={section.opening} label={section.title} />
+          <Opening of={section.opening} label={section.title} bare={!section.problem && drawsNames(section.opening, section.picture)} />
         ) : (
           <p className={first ? "sv-figure sv-named" : "sv-figure"}>
             {first ? (

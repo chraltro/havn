@@ -117,7 +117,11 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
       const panels = [...new Set(series.map((s) => s.panel))];
       const right = series.some((s) => s.axis === "right");
       if (series.every((s) => s.mark === "stack")) return cartesian(input, room ? (shares ? "stacked100" : "stacked") : shares ? "stacked100_area" : "stacked_area", width, tall, { along, about });
-      if (!right && panels.length === 1 && series.every((_, i) => line(i) === line(0))) return cartesian(input, area ? "area" : line(0) ? "line" : "bar", width, tall, { along, about, zero: true });
+      if (!right && panels.length === 1 && series.every((_, i) => line(i) === line(0))) {
+        const made = cartesian(input, area ? "area" : line(0) ? "line" : "bar", width, tall, { along, about, zero: true });
+        // Somebody chose columns beside each other and gets lines: it says why.
+        return !room && beside > 1 && typeof made !== "string" ? { ...made, note: [made.note, word(locale, "no_room")].filter(Boolean).join(" ") } : made;
+      }
       return panelled(
         input,
         panels.map<Panel>((p, at) => {

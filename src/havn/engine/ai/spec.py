@@ -335,6 +335,8 @@ def compile_spec(spec: QuerySpec, metrics: dict[str, MetricDef]) -> str:
             if field_name not in allowed:
                 raise SemanticError(f"cannot order by {field_name!r}")
             terms.append(f"{_q(field_name)} {'DESC' if descending else 'ASC'} NULLS LAST")
+        ordered = {field_name for field_name, _ in order}
+        terms += [str(i + 1) for i, k in enumerate(keys) if k not in ordered]
         lines.append("ORDER BY " + ", ".join(terms))
     elif keys:
         lines.append("ORDER BY " + ", ".join(str(i + 1) for i in range(len(keys))))

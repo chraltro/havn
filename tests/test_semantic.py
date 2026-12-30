@@ -271,3 +271,15 @@ def test_a_metric_can_say_what_it_is_called(project):
 
     shown = resolve_source({"source": "metric", "source_ref": "margin_pct"}, project, load_metrics(project)[0])
     assert (shown["title"], shown["unit"], shown["labels"]) == ("Gross margin", "%", {"en": {"margin_pct": "Gross margin"}})
+
+
+def test_two_groups_with_the_same_number_have_an_order():
+    from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+    from havn.engine.semantic import MetricDef
+
+    owed = MetricDef(name="owed", model="gold.owed", measure="SUM(amount)", dimensions=["customer"])
+    late = MetricDef(name="late", model="gold.owed", measure="MAX(days)", dimensions=["customer"])
+    assert compile_metric(owed, dimensions=["customer"], order_by=[("owed", True)]).endswith('ORDER BY "owed" DESC, 1')
+    assert compile_metric(owed, dimensions=["customer"], order_by=[("customer", False)]).endswith('ORDER BY "customer" ASC')
+    both = QuerySpec(metrics=["owed", "late"], dimensions=["customer"], order_by=[OrderTerm("owed", "desc")])
+    assert compile_spec(both, {"owed": owed, "late": late}).endswith('ORDER BY "owed" DESC NULLS LAST, 1')

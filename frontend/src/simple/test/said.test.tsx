@@ -140,7 +140,7 @@ describe("a table with the numbers of a chart", () => {
     const said = [...container.querySelectorAll("tbody tr")].map((r) => (r.textContent ?? "").replace(/\s/g, " "));
     expect(said).toHaveLength(55);
     expect(said[0]).toBe("januar 2026214");
-    expect(container.querySelector("tfoot")).toHaveTextContent("Alle 55268");
+    expect(container.querySelector("tfoot")).toHaveTextContent("Samlet, 55 rader268");
     // What is there for the screen alone.
     expect(container.querySelector(".sv-table-foot")).toHaveClass("sv-noprint");
   });

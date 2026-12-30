@@ -25,10 +25,12 @@ export interface ShownChild {
 }
 
 /** A file's columns are shown by the names the file gives them, and one of numbers is set as numbers. */
-function fileColumns(names: string[], rows: any[][]) {
+function fileColumns(names: string[], rows: any[][], file?: string) {
+  // A spreadsheet shows a date the way it is written here. A text file has the characters themselves.
+  const dated = !/\.(csv|tsv|txt|json)$/i.test(file ?? "");
   return names.map((label, i) => {
     const values = rows.map((r) => r[i]).filter((v) => v !== null && v !== undefined);
-    const type = values.length && values.every((v) => typeof v === "number") ? "DOUBLE" : "VARCHAR";
+    const type = values.length && values.every((v) => typeof v === "number") ? "DOUBLE" : dated && values.length && values.every((v) => /^\d{4}-\d\d-\d\d$/.test(String(v))) ? "DATE" : "VARCHAR";
     // Account 6540 is a name, and is not to look like an amount.
     return { name: isCode(label, values) ? `c${i}_id` : `c${i}`, label: label || " ", type };
   });
@@ -73,7 +75,7 @@ export default function Shown({ child, label }: { child: ShownChild; label: stri
     );
   const rows = c.rows ?? [];
   if (c.title !== undefined) {
-    const columns = fileColumns((c.columns ?? []).map(String), rows);
+    const columns = fileColumns((c.columns ?? []).map(String), rows, c.title);
     return (
       <section className="sv-made">
         <h2 className="sv-made-name">{c.title}</h2>

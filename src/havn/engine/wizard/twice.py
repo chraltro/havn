@@ -104,7 +104,8 @@ def find(conn: duckdb.DuckDBPyConnection, plan: dict, others: Iterable[str]) -> 
 
 #: Words in the name of a table that say how it is made and not what it is about.
 _HOW = {"gold", "by", "per", "of", "and", "the", "for", "in", "with", "month", "monthly", "year", "yearly", "quarter", "week", "day", "daily", "date", "total",
-        "totals", "sum", "amount", "summary", "report", "v", "vw", "view", "tbl", "fct", "fact", "dim", "mart", "maned", "mnd", "aar", "og", "av", "i"}
+        "totals", "sum", "amount", "summary", "report", "v", "vw", "view", "tbl", "fct", "fact", "dim", "mart", "maned", "måned", "maaned", "mnd", "aar", "år", "uke", "dag", "dato",
+        "kvartal", "totalt", "og", "av", "i"}
 
 
 def _about(name: str) -> set[str]:
@@ -120,11 +121,13 @@ def another_number(conn: duckdb.DuckDBPyConnection, plan: dict, others: Iterable
     new, ways, _ = held
     metric = plans.first_metric(plan)
     mine = _about(new.split(".", 1)[1]) | _about(metric.name if metric else "")
+    # What two numbers are split by says nothing of whether they are about the same: "overtime by department" and "stops by department".
+    split = {w for way in ways for c in way for w in _about(c)}
     columns = _columns(conn, new)
     found = []
     for other in others:
         its = _about(other.split(".", 1)[1])
-        if not other.startswith("gold.") or len(mine & its) < 2 or len(mine & its) * 3 < len(its) * 2:
+        if not other.startswith("gold.") or not mine & its - split or len(mine & its) < 2 or len(mine & its) * 3 < len(its) * 2:
             continue
         try:
             theirs = _columns(conn, other)

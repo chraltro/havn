@@ -91,7 +91,7 @@ from havn.engine.dashboards.queries import (
 from havn.engine.dashboards.measure import measure_first
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
 from havn.engine.sharing import strip_sql
-from havn.engine.wizard import answers, as_it_stood, coverage, house, missing, money, small_groups, whole, within
+from havn.engine.wizard import answers, as_it_stood, coverage, house, missing, money, small_groups, whole, who_sees, within
 from havn.engine.wizard.figures import percent_of
 from havn.engine.wizard.fixed_dates import the_time, window_of
 from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned, stands_for
@@ -758,11 +758,12 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
     return out
 
 
-def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Path, rows: int | None, amounts: str | None = None, title: str | None = None) -> dict | None:
+def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Path, rows: int | None, amounts: str | None = None, title: str | None = None, chosen: bool = False) -> dict | None:
     """The names the tile opens with, worked out for its own dates (:mod:`havn.engine.wizard.openings`).
 
     ``asked`` is the answer in its own order: another order of the rows is no other question. ``rows`` is how many
     somebody has chosen here, and ``amounts`` what the tile writes its amounts in.
+    ``chosen``: its dates are a period, and not everything there is.
     """
     from havn.engine.wizard import money, openings
 
@@ -781,7 +782,7 @@ def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Pa
     first, by = str(reader.spec["metrics"][0]), openings.asked_metric(asked)
 
     return openings.opening(
-        asked, got["columns"], shown, locale, count=rows, form="table" if form == "figure" else form, at=None if within.beside(asked) else openings.when({"held": [r.start, r.end]} if r else tile, locale), by=by,
+        asked, got["columns"], shown, locale, count=rows, form="table" if form == "figure" else form, at=None if within.beside(asked) else openings.when({"held": [r.start, r.end - _dt.timedelta(days=1) if chosen else r.end], "chosen": chosen} if r else tile, locale), by=by,
         unit=money.units(asked, reader.metrics, locale, reader.currency).get(by),
         about=None if by == first and not pictures.nature(reader.metrics.get(by), asked, locale) else pictures.group_label(by, asked, reader.metrics, locale),
         adds=adds_up(asked, reader.metrics, by), whole=tile["value"] if by == first else None, more=len(few), amounts=amounts, title=title,
@@ -1412,8 +1413,9 @@ class DashboardRun:
         # "Per month this year" is of this year wherever it stands, until somebody picks another time here.
         steps = None if named or dates or self.picked_period else within.of_steps(answer, self.today, self._newest(rows or []))
         named = named or steps
-        # An answer without a step of time is of the time it was asked about until somebody picks another here.
-        its_own = kept or not (self.picked_period or named or dates or spec.get("grain") or answer.get("balance"))
+        # An answer without a step of time is of the time it was asked about until somebody picks another here. One that
+        # was asked about no time is of the page's.
+        its_own = kept or answer.get("window") not in (None, "all") and not (self.picked_period or named or dates or spec.get("grain") or answer.get("balance"))
         if its_own:
             answer = asked = within.put_on(self.conn, asked, self.metrics, self.user, self.locale, today=self.today)
             answer = ordered(asked, order)
@@ -1453,7 +1455,7 @@ class DashboardRun:
                 got.update({"as_of": day, "followed": True} if day else {"apart": True} if chosen and not got.get("about") else {})
             if got and problem is None:
                 with as_it_stood.on(self.project_dir, day):
-                    got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget), (widget.get("config") or {}).get("amounts") or self._usual_amounts(widget, got, counts), title))
+                    got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget), (widget.get("config") or {}).get("amounts") or self._usual_amounts(widget, got, counts), title, chosen=period.kind != "all"))
                 if got["opening"]:
                     got["lead"] = None
             if step == "day" and counts != "%" and (read_day := _day_of(got)):
@@ -1488,7 +1490,8 @@ class DashboardRun:
                 "label": column_labels(answer, self.locale).get(metric.lower()), "unit": counts,
                 "called": pictures.called(answer, self.locale, self.metrics, counts=counts, title=widget.get("title") or title),
                 "among": answers.among(self.project_dir, {**answer, "title": widget.get("title") or title}, self.locale), "timed": bool(spec.get("grain")), "time": (answer.get("over") or {}).get("label"), "in_period": False, "value": None, "change": None,
-                "unfiltered": missed, "why": self.why_not(widget, missed), "problem": problem, "look": money.look(settings, answer, self.metrics, self.locale), **got}
+                "unfiltered": missed, "why": self.why_not(widget, missed), "problem": problem,
+                "yours": _guarded(self._name(widget), lambda: who_sees.said(self.conn, self.project_dir, answer, self.user, self.locale, (got.get("problem") or problem) == "empty"))[0], "look": money.look(settings, answer, self.metrics, self.locale), **got}
 
     # -- columns and rows, for the editor, published pages and reports ----
 
