@@ -1,31 +1,29 @@
 name: CI
 
-# CI on push is intentionally disabled. The full test suite (1300+ tests
-# across DuckDB connections, schema operations, real SQL) runs ~15-20
-# minutes per Python version. Even with pytest-xdist, GitHub's free-tier
-# 2-vCPU runners cap the speedup at ~2x. Since the project doesn't use
-# PRs, CI on push is the only place tests would run on push, and a
-# failure here was always treated as a noisy non-blocker — releases
-# (publish.yml + docker.yml on `release: published`) build their own
-# wheel/image and have never been gated by CI.
-#
-# Coverage is preserved by .github/workflows/nightly.yml which runs the
-# FULL suite (incl. @pytest.mark.slow) across Python 3.10/3.11/3.12 at
-# 03:00 UTC daily.
-#
-# To run CI on demand for a particular commit, use the "Run workflow"
-# button in the Actions UI (`workflow_dispatch` below), or push a PR.
+# The checks that a release waits for: publish.yml calls this file and publishes
+# only when every job here has passed. They also run on pull requests and by
+# hand, not on every push, because the suite takes 20 to 30 minutes on a runner.
+# nightly.yml runs the slow tests too, on every Python version.
 on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      python-versions:
+        description: "The Python versions to test on, as JSON"
+        type: string
+        default: '["3.10", "3.11", "3.12"]'
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ${{ fromJSON(inputs.python-versions || '["3.10", "3.11", "3.12"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -71,37 +69,6 @@ jobs:
           pip install ruff==0.17.8
           ruff check src tests conftest.py benchmarks hatch_build.py
 
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Build frontend
-        working-directory: frontend
-        run: npm install && npm run build
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install -e ".[dev]"
-
-      - name: Check SQL lint
-        run: |
-          # Only lint if there's a project with SQL files
-          if [ -d "transform" ]; then
-            havn lint
-          else
-            echo "No transform directory found, skipping SQL lint"
-          fi
-
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -119,3 +86,11 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+
+      - name: Check types
+        working-directory: frontend
+        run: npm run type-check
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test

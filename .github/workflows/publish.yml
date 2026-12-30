@@ -1,16 +1,47 @@
-name: Publish to PyPI
+name: Release
+
+# Test, then publish: PyPI and the Docker image both wait for the checks and for
+# a wheel that installs. Nothing else in this repository publishes.
+run-name: Release ${{ github.event.release.tag_name || github.ref_name }}
 
 on:
   release:
     types: [published]
-  # Publish the version in pyproject.toml from main by hand, without a release.
+  # Publish the version in pyproject.toml from main by hand, e.g. when a release
+  # failed for a reason outside the release itself.
   workflow_dispatch:
 
 permissions:
-  id-token: write
+  contents: read
 
 jobs:
-  publish:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag and pyproject.toml name the same version
+        id: read
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::The release is $TAG, but pyproject.toml says $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      python-versions: '["3.12"]'
+
+  build:
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,13 +58,49 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-
-      - name: Install build tools
-        run: pip install build
+          python-version: "3.10"
 
       - name: Build wheel and sdist
-        run: python -m build
+        run: pip install build && python -m build
+
+      # On the oldest Python havn supports, away from the source tree.
+      - name: Install the wheel and build a new project with it
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          clean/bin/havn --version
+          clean/bin/havn init tried --empty
+          cd tried
+          mkdir -p transform/gold
+          printf -- '@config materialized=table, schema=gold\n\nSELECT 1 AS id\n' > transform/gold/one.sql
+          ../clean/bin/havn transform
+          ../clean/bin/havn query "SELECT id FROM gold.one"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  docker:
+    needs: [version, test, build]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
