@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.13] - 2026-12-30
+
 ### Security
 - A source connected in the simple view is closed to people who have limited access to other sources, until an administrator opens it for them. It was open to them, with a warning.
 - People who have only the simple view no longer get tables about persons in Power BI, Tableau and Excel, where groups of few people cannot be left out. The page that connects those programs says how many tables are left out.
