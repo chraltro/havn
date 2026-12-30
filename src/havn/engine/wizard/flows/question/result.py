@@ -230,7 +230,7 @@ def _result_actions(ctx: Ctx) -> list[dict]:
     out = [action("confirm", ctx.t("result.confirm"), "primary"), action("wrong", ctx.t("result.wrong"), "secondary")]
     if saved_answer_changed(ctx):
         out.append({**action("swap", ctx.t("result.swap"), "quiet"), "skip_values": True})
-    if ctx.data.get("twice"):
+    if (ctx.data.get("twice") or {}).get("another"):
         out.append({**action("read_there", ctx.t("twice.read_there"), "secondary"), "skip_values": True})
     if before and not before.get("saved"):
         out.append({**action("previous", ctx.t("result.previous"), "quiet"), "skip_values": True})
@@ -262,18 +262,23 @@ def result_step(ctx: Ctx) -> dict:
     saved = saved_answer_changed(ctx)
     names = _names(ctx, plan, head) if saved else []
     ctx.data["same_name"] = _also_to_change(names, ctx.data.get("replaces"))
-    same = _same_figure(ctx, head.get("value")) if not ctx.data.get("twice") else None
+    there = ctx.data.get("twice") or {}
+    same = _same_figure(ctx, head.get("value")) if not there else None
+    if same:
+        there = {"said": ctx.t("twice.same", where=ctx.t("twice.answer", title=same))}
+    already = [there["said"]] if there and not there.get("another") else []
     return make_step(
         "result", "result", ctx.t("result.title"),
-        body=" ".join([there["said"], *([] if there.get("another") else [ctx.t("twice.stored")])]) if (there := ctx.data.get("twice"))
-        else ctx.t("twice.same", where=ctx.t("twice.answer", title=same)) if same else None,
+        # Another number for the same thing is for the reader to know of. That the number is there already is a detail.
+        body=there["said"] if there.get("another") else None,
         props={
             "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": plans.summary_of(plan, ctx.locale) or "",
                        "caveat": " ".join(filter(None, [plans.caveat(plan["answer"], ctx.locale), *head.pop("look_notes")])) or None,
                        "steps": plans.real_steps(pick(plan.get("steps"), ctx.locale)),
                        "sources": plans.source_tables_read(plan),
                        "read_from": read_from_tables(ctx, plan),
-                       "assumptions": [*(pick(plan.get("assumptions"), ctx.locale) or []), *splitting.said(plan["answer"], ctx.locale)],
+                       "assumptions": [*(pick(plan.get("assumptions"), ctx.locale) or []), *splitting.said(plan["answer"], ctx.locale),
+                                       *already],
                        "choices": what_was_chosen(ctx), "origin": origin_of(ctx),
                        "put_right": answers.put_right(ctx.data.get("put_right"), ctx.locale, figures=not hidden_in(ctx, plan) and any("detail" in c for c in checks))},
             "time": head.pop("time", None),

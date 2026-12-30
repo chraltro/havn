@@ -58,15 +58,16 @@ def tiles_of(d: dict, project_dir: Path, locale: str) -> dict[str, dict]:
             step = forms.fit_step(answer, config_of(w).get("step"))
             title = pick(answer.get("title"), locale) or answer["slug"]
             labels = column_labels(answer, locale)
+            form = forms.fit_form(answer, forms.form_of(w, timed=bool(spec_of(answer).grain)), metrics)
             tile.update(
                 answer=answer["slug"], look=look.told(w.get("config"), forms.metrics_of(answer)), shape={k: answer.get(k) for k in ("spec", "chart", "labels")}, rows=forms.rows_of(w, answer),
                 numbers=[labels.get(m.lower()) or m.replace("_", " ") for m in forms.metrics_of(answer)],
                 named=bool(tile["title"]), title=tile["title"] or forms.title_rows(
                     forms.title_per(title, spec_of(answer).grain, step, locale),
                     forms.asked_rows(answer), forms.rows_of(w, answer)),
-                shows=pick(answer.get("summary"), locale) or "", forms=forms.forms_for(answer, metrics),
+                shows=pick(answer.get("summary"), locale) or "", forms=forms.ways_for(answer, metrics),
                 steps=forms.steps_for(answer), step=step,
-                form=forms.fit_form(answer, forms.form_of(w, timed=bool(spec_of(answer).grain)), metrics))
+                form=forms.way_of(form, w.get("chart_type")))
         elif not tile["title"]:
             tile["title"] = (str(w.get("source_ref") or "").replace("_", " ").capitalize()
                              or t("change.text_tile" if text else "change.unnamed_tile", locale))
@@ -126,7 +127,7 @@ def read_change(raw: dict, d: dict, tiles: dict[str, dict], offered: dict[str, d
             if item.get("own_title") and item["own_title"] != tile["title"] and item["own_title"].lower() in text.lower():
                 change["edits"].setdefault(tile["widget"], {})["title"] = item["own_title"]
             # What was not asked for is as on the tile, as far as the new number can be shown so.
-            item["form"] = item.get("form") or (tile["form"] if tile["form"] in forms.FORMS else None)
+            item["form"] = item.get("form") or (tile["form"] if tile["form"] in forms.WAYS else None)
             item["step"] = item.get("step") or tile["step"]
             change["order"].append(tile["widget"])
             added.append(item)
@@ -410,7 +411,7 @@ def _columns(project_dir: Path, widget: dict, edit: dict) -> dict:
         out["title"] = edit["title"]
     answer = _answer(project_dir, widget)
     was = config = config_of(widget)
-    if answer and edit.get("form") in forms.forms_for(answer, _metrics(project_dir)):
+    if answer and edit.get("form") in forms.ways_for(answer, _metrics(project_dir)):
         out["widget_type"], out["chart_type"] = forms.stored_as(edit["form"])
         config = forms.with_form(config, edit["form"])
     if answer and edit.get("step") in forms.steps_for(answer):

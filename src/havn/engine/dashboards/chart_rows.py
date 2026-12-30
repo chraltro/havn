@@ -24,6 +24,8 @@ FAR_APART = 50
 READ = 100_000
 #: So many names are sent along for a page that can show all of them.
 EVERY = 1000
+#: With more names than this, all of them are a list of bars whatever the chart is.
+PIECES = 40
 
 
 def _size(values: list) -> float:
@@ -74,7 +76,8 @@ def shown_unit(reader, name: str) -> str | None:
 
 
 def series_of(reader, metric: str, **more: Any) -> dict:
-    return {"name": metric, "metric": metric, "unit": shown_unit(reader, metric), "panel": 0, "mark": "column", "rest": False, **more}
+    return {"name": metric, "metric": metric, "unit": shown_unit(reader, metric), "type": reader.types.get(metric.lower()),
+            "panel": 0, "mark": "column", "rest": False, **more}
 
 
 def usable(reader, got: dict, names: list[str]) -> dict[str, list]:
@@ -113,11 +116,6 @@ def made_of(names: list, rows: list[list]) -> dict | None:
     listed = sorted(range(len(names)), key=lambda i: -size[i])[:most]
     return {"names": [names[i] for i in listed], "rows": [[row[i] for i in listed] for row in rows],
             "more": len(names) - len(listed)}
-
-
-def every_name(reader, rows: list, shown: int) -> list | None:
-    """All of ``rows``, for a page that opens them, where the chart has only ``shown`` of them."""
-    return [list(row) for row in rows[:EVERY]] if reader.opens and shown < len(rows) else None
 
 
 def left_over(whole: Any, shown: list) -> Any:

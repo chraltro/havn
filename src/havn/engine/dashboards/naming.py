@@ -25,7 +25,7 @@ _NUMBER_OF = re.compile(r"^(antall|number of|no\. of|count of)\s+", re.IGNORECAS
 _NO_THING = re.compile(r"(antall|tall|verdi|sum|total|totalt|count|number|value)", re.IGNORECASE)
 _AVERAGE = re.compile(r"(?:snitt|gjennomsnitt(?:lige?)?|average|avg|mean)\s+(?:av |of )?(?=\S)", re.IGNORECASE)
 _REST = {"nb": "Andre", "en": "Other"}
-_NONE = {"nb": "Ikke oppgitt", "en": "Not given"}
+_NONE = {"nb": "tom", "en": "empty"}
 
 #: A name that says itself that the number is the highest, the lowest or an average.
 _EXTREME = re.compile(r"eldst|nyest|høyest|lavest|størst|minst|lengst|\bmaks|oldest|newest|latest|highest|lowest|largest|smallest|longest|\bmax|\bmin|snitt|average|\bavg|\bmean|\bper\b", re.IGNORECASE)
@@ -170,13 +170,75 @@ def rest_word(locale: str) -> str:
     return word_for(None, True, locale)
 
 
+#: "The 10 largest of 46", as the simple view says it (``chart.*`` in ``frontend/src/simple/strings.ts``).
+_SOME = {
+    "nb": {"desc": ("den største", "de {n} største"), "asc": ("den minste", "de {n} minste"),
+           "own": ("den første", "de {n} første"),
+           "last": ("den siste", "de {n} siste"), "and": "{first} og {last}", "of": "{which} av {total}.",
+           "picked": "{n} av {total} vises.", "rest": "Resten er lagt sammen som Andre."},
+    "en": {"desc": ("the largest", "the {n} largest"), "asc": ("the smallest", "the {n} smallest"),
+           "own": ("the first", "the first {n}"),
+           "last": ("the last", "the last {n}"), "and": "{first} and {last}", "of": "{which} of {total}.",
+           "picked": "{n} of {total} are shown.", "rest": "The rest are added together as Other."},
+}
+_OTHER_END = {"desc": "asc", "asc": "desc", "own": "last"}
+
+
+def _top(words: dict, order: str | None, shown: int, total: int, ends: list | None = None) -> str:
+    """"The 10 largest of 46.", or the first and the last of them where a list has both ends."""
+    order = order or "desc"
+
+    def some(way: str, n: int) -> str:
+        return words[way][n != 1].format(n=n)
+
+    which = some(order, shown)
+    if ends and order != "last":
+        which = words["and"].format(first=some(order, ends[0]), last=some(_OTHER_END[order], ends[1]))
+    said = words["of"].format(which=which, total=total)
+    return said[0].upper() + said[1:]
+
+
+def _counts(got: dict) -> dict:
+    """How many names there are and how many of them ``got`` has, as a chart says it."""
+    if got.get("picture") or got["form"] != "bars":
+        return got.get("picture") or {}
+    return {"names": got.get("bar_count"), "shown": len(got.get("bars") or []),
+            "order": got.get("bar_order"), "ends": got.get("bar_ends")}
+
+
+def _has_rest(drawn: dict) -> bool:
+    return bool(drawn.get("rest") or any(s.get("rest") for s in drawn.get("series") or []))
+
+
+def left_out(got: dict, locale: str) -> str | None:
+    """Which of the names a chart has, where it does not have them all. None where nothing is left out."""
+    words, table = _SOME.get(locale, _SOME["en"]), got.get("table") or {}
+    if got["form"] == "table":
+        shown, total = len(table.get("rows") or []), table.get("row_count") or 0
+        return words["picked"].format(n=shown, total=total) if shown < total else None
+    drawn, said = _counts(got), []
+    names, shown, along, places = (drawn.get(k) or 0 for k in ("names", "shown", "along", "along_shown"))
+    if names > shown > 0:
+        ends = None if drawn.get("split") else drawn.get("ends")
+        said.append(_top(words, drawn.get("split_order") or drawn.get("order"), shown, names, ends))
+        said += [words["rest"]] if _has_rest(drawn) else []
+    if along > places > 0:
+        said.append(words["picked"].format(n=places, total=along) if drawn.get("picked")
+                    else _top(words, drawn.get("order"), places, along, drawn.get("ends")))
+    return " ".join(said) or None
+
+
 def column_names(drawn: dict, locale: str) -> list[str]:
     """The columns of ``drawn`` as a table, for the editor and published pages."""
     return [drawn["x"], *(word_for(s["name"], s["rest"], locale) for s in drawn["series"])]
 
 
 def named_rows(drawn: dict, locale: str) -> list[list]:
+    """The rows of ``drawn`` with the names as text. One that is missing stays so: the chart has a word for it, and a press
+    on it asks for the rows without a name."""
     if drawn["grain"]:
         return drawn["rows"]
-    last = len(drawn["rows"]) - 1
-    return [[word_for(row[0], bool(drawn.get("rest")) and i == last, locale), *row[1:]] for i, row in enumerate(drawn["rows"])]
+    rows = [[None if row[0] is None else str(row[0]), *row[1:]] for row in drawn["rows"]]
+    if rows and drawn.get("rest"):
+        rows[-1][0] = rest_word(locale)
+    return rows

@@ -10,7 +10,7 @@ export function numberIn(v: Cell): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const isDate = (v: Cell) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
+export const isDate = (v: Cell) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
 
 export interface Column {
   name: string;
@@ -184,6 +184,9 @@ export function withoutOrder(names: string[], rest?: string | null): string[] {
   return names.map((n) => found.get(n)?.[2] ?? n);
 }
 
+/** What a value is called where it is a name. A yes or a no has a word. */
+export const textOf = (v: Cell, locale: Locale): string => (typeof v === "boolean" ? word(locale, v ? "yes" : "no") : String(v));
+
 /** The column along the axis as text. */
 export function along(locale: Locale, column: Column | undefined, rows: Row[], config: ChartConfig, empty: string, rest?: string | null): Along {
   const raw = rows.map((r) => r[column?.index ?? 0]);
@@ -202,7 +205,7 @@ export function along(locale: Locale, column: Column | undefined, rows: Row[], c
       ordered: true,
     };
   }
-  const own = withoutOrder(raw.filter((v) => v !== null && v !== undefined && v !== "").map(String), rest);
+  const own = withoutOrder(raw.filter((v) => v !== null && v !== undefined && v !== "").map((v) => textOf(v, locale)), rest);
   let k = 0;
   const text = raw.map((v) => (v === null || v === undefined || v === "" ? empty : own[k++]));
   return { raw, full: text, tick: (i) => text[i], ordered: !!column?.isNumeric };

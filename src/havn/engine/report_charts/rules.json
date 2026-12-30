@@ -22,6 +22,8 @@
     "total": {"nb": "Sum", "en": "Total"},
     "other": {"nb": "Andre", "en": "Other"},
     "none": {"nb": "tom", "en": "empty"},
+    "yes": {"nb": "Ja", "en": "Yes"},
+    "no": {"nb": "Nei", "en": "No"},
     "count": {"nb": "Antall", "en": "Count"},
     "target": {"nb": "Mål", "en": "Target"},
     "beside": {"nb": "{first}. I grått: {others}.", "en": "{first}. In grey: {others}."},

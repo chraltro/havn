@@ -679,7 +679,7 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
     changes: dict = {}
     config = config_of(w)
     if body.form is not None:
-        if store.source_of(w) != "answer" or body.form not in forms.forms_for(
+        if store.source_of(w) != "answer" or body.form not in forms.ways_for(
                 answer_or_404(w["source_ref"]), metrics_here()):
             raise HTTPException(400, "This tile cannot be shown that way")
         changes["widget_type"], changes["chart_type"] = forms.stored_as(body.form)
@@ -699,7 +699,7 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
         config = forms.with_rest(config, body.rest)
     if body.order is not None:
         answer = answer_or_404(w["source_ref"]) if store.source_of(w) == "answer" else {}
-        form = body.form or run_form(w, answer)
+        form = forms.form_named(body.form) if body.form else run_form(w, answer)
         if body.order and body.order not in forms.orders_for(answer, form):
             raise HTTPException(400, "This tile cannot be put in that order")
         config = forms.with_order(config, body.order)
@@ -708,7 +708,8 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
         if source == "answer":
             answer = answer_or_404(w["source_ref"])
             settings, unread = look.read(body.look, answer)
-            changed = look.merged(config, look.spread(settings, body.form or run_form(w, answer), answer))
+            form = forms.form_named(body.form) if body.form else run_form(w, answer)
+            changed = look.merged(config, look.spread(settings, form, answer))
         elif source == "sql" and w["widget_type"] in ("chart", "table"):
             changed, unread = look.by_hand(config, body.look)
         else:

@@ -8,6 +8,7 @@ import time
 import duckdb
 import pytest
 
+from havn.engine.wizard.flows.question import building
 from havn.engine.wizard.plans import already_built
 from tests.test_wizard_new_question import (  # noqa: F401 - fixtures
     ROUTE_BUILD,
@@ -49,32 +50,17 @@ def make_turnover(c, project, rounded: bool = False) -> None:
 
 
 @pytest.mark.parametrize("rounded", [False, True])
-def test_the_number_comes_first_and_can_be_read_from_the_table_there(project, provider, rounded):  # noqa: F811
-    fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), built_plan()],
-                                    repair_plan=[as_view_of("gold.customer_turnover")])
+def test_that_the_number_is_there_already_stands_below_it(project, provider, rounded):  # noqa: F811
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()])
     with client_for(project) as c:
         connect_sample(c)
         make_turnover(c, project, rounded)
         body = step_to(c, ask_typed(c), "build", expect="result")
         step = body["step"]
-        assert step["body"] == (("Nearly the same" if rounded else "The same") + " number is already in the table "
-                                "gold.customer_turnover. If you keep this answer, the number is stored in two places.")
-        assert "read_there" in [a["id"] for a in step["actions"]]
-        if rounded:
-            return
-        figure = step["props"]["headline"]["value"]
-        body = step_to(c, body, "read_there", expect="plan_review")
-        told = next(x for x in reversed(fake.calls) if x["purpose"] in ("build_plan", "repair_plan"))["payload"]
-        assert "gold.customer_turnover" in told["clarifications"][-1]["question"]
-        assert told["existing_models"][0]["table"] == "gold.customer_turnover"
-        assert body["step"]["props"]["sources"] == ["gold.customer_turnover"], "a plan that calculates it again is refused"
-        step = step_to(c, body, "build", expect="result")["step"]
-        assert step["props"]["headline"]["value"] == figure and step["body"] is None
-        step_to(c, {**body, "step": step}, "confirm", expect="question_done")
-        until = time.monotonic() + 30  # it is removed in the background
-        while "wz_invoices" in relations("silver") and time.monotonic() < until:
-            time.sleep(0.05)
-        assert "wz_invoices" not in relations("silver"), "the table nobody kept is gone"
+        assert step["body"] is None, "nobody who asked for something else starts with reading this"
+        assert (("Nearly the same" if rounded else "The same") + " number is already in the table gold.customer_turnover."
+                in step["props"]["answer"]["assumptions"])
+        assert "read_there" not in [a["id"] for a in step["actions"]]
 
 
 def test_a_table_about_the_same_that_says_something_else_is_named(project, provider):  # noqa: F811
@@ -89,6 +75,30 @@ def test_a_table_about_the_same_that_says_something_else_is_named(project, provi
         step = step_to(c, ask_typed(c), "build", expect="result")["step"]
         assert step["body"] == "The table gold.revenue_of_customers is about the same and says something else."
         assert "read_there" in [a["id"] for a in step["actions"]]
+
+
+def test_the_number_can_be_read_from_the_table_that_is_named(project, provider, monkeypatch):  # noqa: F811
+    named = building.table_there_before
+    monkeypatch.setattr(building, "table_there_before", lambda *a: (there := named(*a)) and {**there, "another": True})
+    fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), built_plan()],
+                                    repair_plan=[as_view_of("gold.customer_turnover")])
+    with client_for(project) as c:
+        connect_sample(c)
+        make_turnover(c, project)
+        body = step_to(c, ask_typed(c), "build", expect="result")
+        figure = body["step"]["props"]["headline"]["value"]
+        body = step_to(c, body, "read_there", expect="plan_review")
+        told = next(x for x in reversed(fake.calls) if x["purpose"] in ("build_plan", "repair_plan"))["payload"]
+        assert "gold.customer_turnover" in told["clarifications"][-1]["question"]
+        assert told["existing_models"][0]["table"] == "gold.customer_turnover"
+        assert body["step"]["props"]["sources"] == ["gold.customer_turnover"], "a plan that calculates it again is refused"
+        step = step_to(c, body, "build", expect="result")["step"]
+        assert step["props"]["headline"]["value"] == figure and step["body"] is None
+        step_to(c, {**body, "step": step}, "confirm", expect="question_done")
+        until = time.monotonic() + 30  # it is removed in the background
+        while "wz_invoices" in relations("silver") and time.monotonic() < until:
+            time.sleep(0.05)
+        assert "wz_invoices" not in relations("silver"), "the table nobody kept is gone"
 
 
 def test_the_user_can_keep_a_number_of_its_own(project, provider):  # noqa: F811

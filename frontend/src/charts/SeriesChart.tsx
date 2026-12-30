@@ -32,6 +32,8 @@ export interface SeriesChartProps {
   grain?: string | null;
   /** Pieces as shares of their whole. */
   shares?: boolean;
+  /** Stacks as areas, also where there is room for columns. */
+  areas?: boolean;
   /** What the series are names of, when other charts on the page may have the same ones: each keeps its colour. */
   kind?: string | null;
   /** The places the page is about, from `start` up to, not including, `end`. */
@@ -56,7 +58,7 @@ export interface SeriesChartProps {
 const NOTHING: ChartConfig = {};
 
 /** Several series over time or per name, for a page that knows their units. A panel for each kind of number. */
-export default function SeriesChart({ rows: asked, series: parts, kind, grain, shares, marked, name, config: given, left, caption, measure, locale, height = 240, fill = false, text: usual = usualText(), print = 680, onPick }: SeriesChartProps) {
+export default function SeriesChart({ rows: asked, series: parts, kind, grain, shares, areas, marked, name, config: given, left, caption, measure, locale, height = 240, fill = false, text: usual = usualText(), print = 680, onPick }: SeriesChartProps) {
   const slots = useRef(new Map<string, number>());
   const order = useSteadyOrder(parts.map((s) => s.name), parts.find((s) => s.rest)?.name);
   const [rows, series] = useMemo(
@@ -100,6 +102,7 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
     (width: number, tall: number) => {
       if (!drawn.some((s) => s.values.some((v) => v !== null))) return word(locale, "no_data");
       const places = rows.map((r) => r[0]);
+      const names = places.map((p) => p || word(locale, "none"));
       const along: Along = grain
         ? {
             raw: places,
@@ -107,7 +110,7 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
             tick: (i, before) => tickText(locale, places[i], grain, before === undefined ? undefined : places[before]),
             ordered: true,
           }
-        : { raw: places, full: places, tick: (i) => places[i], ordered: false };
+        : { raw: places.map((p) => p || null), full: names, tick: (i) => names[i], ordered: false };
       const about = grain && start && end ? (i: number) => places[i].slice(0, 10) >= start && places[i].slice(0, 10) < end : undefined;
       const beside = Math.max(...drawn.map((_, i) => series.filter((s) => s.panel === series[i].panel && s.mark === "column").length));
       // Columns that there is no room for become lines, and stacks an area: every period is there either way.
@@ -116,7 +119,7 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
       const area = series.every((s) => s.mark === "area");
       const panels = [...new Set(series.map((s) => s.panel))];
       const right = series.some((s) => s.axis === "right");
-      if (series.every((s) => s.mark === "stack")) return cartesian(input, room ? (shares ? "stacked100" : "stacked") : shares ? "stacked100_area" : "stacked_area", width, tall, { along, about });
+      if (series.every((s) => s.mark === "stack")) return cartesian(input, room && !areas ? (shares ? "stacked100" : "stacked") : shares ? "stacked100_area" : "stacked_area", width, tall, { along, about });
       if (!right && panels.length === 1 && series.every((_, i) => line(i) === line(0))) {
         const made = cartesian(input, area ? "area" : line(0) ? "line" : "bar", width, tall, { along, about, zero: true });
         // Somebody chose columns beside each other and gets lines: it says why.
@@ -154,7 +157,7 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
         { along, about },
       );
     },
-    [input, drawn, series, rows, grain, shares, start, end, locale, look],
+    [input, drawn, series, rows, grain, shares, start, end, locale, look, areas],
   );
-  return <Frame draw={draw} name={name} locale={locale} caption={caption} measure={look.yAxisLabel ? null : measure} legend={look.showLegend} legendAt={look.legendPosition} height={height} fill={fill} text={text} scale={scale} print={print} onPick={onPick && ((raw, part) => onPick(String(raw), part))} />;
+  return <Frame draw={draw} name={name} locale={locale} caption={caption} measure={look.yAxisLabel ? null : measure} legend={look.showLegend} legendAt={look.legendPosition} height={height} fill={fill} text={text} scale={scale} print={print} onPick={onPick && ((raw, part) => onPick(String(raw ?? ""), part))} />;
 }

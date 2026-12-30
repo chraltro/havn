@@ -324,6 +324,11 @@ def word(locale: str, name: str, **values: Any) -> str:
     return WORDS[name][locale].format(**values)
 
 
+def text_of(value: Any, locale: str) -> str:
+    """What a value is called where it is a name. A yes or a no has a word, as ``textOf`` in charts/columns.ts."""
+    return word(locale, "yes" if value else "no") if isinstance(value, bool) else str(value)
+
+
 def readable(name: str) -> str:
     """Readable words for a column name: ``amount_ex_vat`` is "Amount ex vat"."""
     text = re.sub(r"[_\s]+", " ", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)).strip()

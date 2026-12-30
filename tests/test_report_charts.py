@@ -560,3 +560,24 @@ def test_a_split_on_paper_says_what_its_series_count():
     of_answer = {"title": "Channels", "chart_type": "hbar", "columns": ["city", "revenue"], "rows": [["Oslo", 3], ["Bergen", 4]],
                  "tile": {"labels": {"revenue": "Revenue"}, "label": "Revenue", "unit": "kr"}}
     assert measure_of(read(of_answer), of_answer) == "Revenue (kr)"
+
+
+@pytest.mark.parametrize("kind", ["bar", "waterfall", "treemap", "funnel", "donut"])
+def test_numbers_per_month_with_a_bar_for_each_name_have_no_time_along_the_axis(kind):
+    rows = [["empty", 402085], ["1", 346418], ["3", 317279]]
+    w = widget(kind, ["rating", "margin"], rows, tile={"grain": "month", "form": "bars"})
+    assert read(w).grain is None and "empty" in " ".join(texts(drawn(w)))
+    assert read(widget("bar", ["month", "margin"], [["2026-10-01", 1], ["2026-11-01", 2]], tile={"grain": "month"})).grain == "month"
+
+
+def test_a_name_that_is_missing_and_names_left_out_are_said_in_the_table_of_a_saved_answer():
+    from havn.engine import report_render as render
+
+    w = {"id": "w", "title": "Amount per rating", "widget_type": "chart", "chart_type": "bar", "config": {}, "row_count": 2,
+         "columns": ["rating", "amount"], "column_types": ["INTEGER", "DOUBLE"], "rows": [[None, 5], [4, 3]],
+         "tile": {"form": "bars", "top": "De 2 største av 9."}}
+    assert render.table_cells(w, w["rows"], "nb") == ([["tom", "5"], ["4", "3"]], [False, True])
+    data = {"title": "R", "locale": "nb", "widgets": [w]}
+    assert "De 2 største av 9." in render.render_text(data) and "De 2 største av 9." in render.render_html(data)
+    # Rows of somebody's own SQL are as they are.
+    assert render.table_cells({**w, "tile": None}, w["rows"], "nb")[0][0] == ["", "5"]

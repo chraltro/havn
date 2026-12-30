@@ -1,4 +1,4 @@
-"""The ten step components: what a step may carry and what an answer may say.
+"""The step components: what a step may carry and what an answer may say.
 
 The registry is closed. The server refuses to emit a component outside it,
 and every answer is checked against the component of the step it answers,
@@ -16,7 +16,7 @@ from havn.engine.wizard.copy import t
 
 COMPONENTS = (
     "choice", "form", "progress", "column_review", "table_preview",
-    "plan_review", "proposal", "result", "schedule", "message", "compose", "report_setup",
+    "plan_review", "proposal", "result", "schedule", "message", "compose", "report_setup", "findings",
 )
 ACTION_KINDS = ("primary", "secondary", "quiet")
 FIELD_TYPES = ("text", "secret", "number", "select", "url", "file")
@@ -37,6 +37,7 @@ _REQUIRED_PROPS: dict[str, tuple[str, ...]] = {
     "schedule": ("options",),
     "message": ("tone", "text"),
     "compose": ("children",),
+    "findings": ("items",),
     "report_setup": ("title", "company", "period", "periods", "answers"),
 }
 

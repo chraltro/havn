@@ -14,6 +14,19 @@ interface Task {
   detail?: string;
 }
 
+/**
+ * The task that is being worked on. Between two tasks the server reads what the
+ * next one needs, and says that it runs first when it has. A task with a detail
+ * says itself what it waits for, and after one that failed something else may come.
+ */
+export function current(tasks: Task[]): Task | undefined {
+  const running = tasks.find((x) => x.status === "running");
+  if (running) return running;
+  const next = tasks.findIndex((x) => x.status === "waiting");
+  if (next < 0 || tasks[next].detail || (next > 0 && tasks[next - 1].status !== "done")) return undefined;
+  return { ...tasks[next], status: "running" };
+}
+
 const TONE = { waiting: "wait", running: "run", done: "pass", failed: "fail" } as const;
 // A task shorter than this needs no count; one longer should show it is alive.
 const COUNT_FROM_S = 3;
@@ -24,8 +37,8 @@ const FIRST_S = 120;
 
 export default function ProgressStep({ step, session, sending, offline, cancel, note, tell }: StepProps) {
   const { locale, t } = useCopy();
-  const tasks: Task[] = step.props.tasks;
-  const running = tasks.find((x) => x.status === "running");
+  const running = current(step.props.tasks);
+  const tasks: Task[] = step.props.tasks.map((x: Task) => (x.id === running?.id ? running : x));
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     setSeconds(0);

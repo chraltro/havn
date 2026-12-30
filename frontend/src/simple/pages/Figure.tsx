@@ -12,9 +12,11 @@ import ResultChart from "../parts/ResultChart";
 import { Figure as FigureLine } from "../parts/ResultView";
 import { navigate } from "../route";
 import { columnLabel, type StringId } from "../strings";
-import type { ByHand, Locale, NumberChoice, NumberPreview } from "../types";
+import type { ByHand, Locale, NumberChoice, NumberPreview, SplitName } from "../types";
 import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
+
+const NOTHING: Pick<NumberPreview, "names" | "names_as"> = { names: [], names_as: [] };
 
 /** Names shown before the rest are asked for: a page that is all checkboxes hides what they are for. */
 const FIRST_NAMES = 12;
@@ -61,7 +63,7 @@ export default function Figure({ to }: { to: string | null }) {
   const [split, setSplit] = useState("");
   const [step, setStep] = useState("");
   /** The names that are left out; none when all of them are kept. */
-  const [without, setWithout] = useState<(string | null)[]>([]);
+  const [without, setWithout] = useState<SplitName[]>([]);
   const [allNames, setAllNames] = useState(false);
   const [title, setTitle] = useState<string | null>(null);
   const [preview, setPreview] = useState<NumberPreview | null>(null);
@@ -88,7 +90,7 @@ export default function Figure({ to }: { to: string | null }) {
     if (bare) void more();
   }, [bare, more]);
   const number = numbers.find((n) => n.metric === metric) ?? numbers[0];
-  const names = preview?.names ?? [];
+  const { names, names_as: called } = preview ?? NOTHING;
   const choice: ByHand | null = useMemo(
     () =>
       // With no name chosen there is nothing to add up, and an empty list would mean all of them.
@@ -240,14 +242,14 @@ export default function Figure({ to }: { to: string | null }) {
           <legend>{t("figure.names", { kept, total: names.length })}</legend>
           <ul>
             {shown.map((n) => (
-              <li key={n ?? "\u0000"}>
+              <li key={n === null ? "\u0000" : String(n)}>
                 <label className="sv-check">
                   <input
                     type="checkbox"
                     checked={!without.includes(n)}
                     onChange={(e) => setWithout(e.target.checked ? without.filter((x) => x !== n) : [...without, n])}
                   />
-                  <span>{n ?? t("value.none")}</span>
+                  <span>{String(called[names.indexOf(n)] ?? t("value.none"))}</span>
                 </label>
               </li>
             ))}

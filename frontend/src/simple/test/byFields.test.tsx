@@ -16,7 +16,7 @@ const FIELD = number({
     { name: "due", label: "Forfall" },
   ],
 });
-const PREVIEW = { headline: null, names: [], table: { columns: [{ name: "x", type: "DOUBLE" }], rows: [[1]], row_count: 1, truncated: false } };
+const PREVIEW = { headline: null, names: [], names_as: [], table: { columns: [{ name: "x", type: "DOUBLE" }], rows: [[1]], row_count: 1, truncated: false } };
 
 const api = (known: object[]) =>
   serve((at) => ({ body: at.includes("/numbers/fields") ? { numbers: [FIELD] } : at.includes("/preview") ? PREVIEW : { numbers: known } }));
@@ -41,6 +41,22 @@ describe("a figure from the fields of the sources", () => {
     api([]);
     show(<Figure to={null} />);
     expect(await screen.findByLabelText("Tall")).toHaveValue("fields:bronze.post:amount");
+  });
+});
+
+describe("the names a figure is split by", () => {
+  it("says yes, no and empty, and keeps the ones that are ticked", async () => {
+    const own = number({ splits: [{ name: "active", label: "Aktiv" }] });
+    const calls = serve((at) => ({ body: at.includes("/preview") ? { ...PREVIEW, names: [true, false, null], names_as: ["Ja", "Nei", null] } : { numbers: [own] } }));
+    show(<Figure to={null} />);
+    await userEvent.selectOptions(await screen.findByLabelText("Delt på"), "active");
+    expect(await screen.findByRole("checkbox", { name: "Ja" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Nei" })).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "tom" }));
+    await waitFor(() => expect(calls[calls.length - 1].body).toMatchObject({ split: "active", only: [true, false] }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "tom" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Nei" }));
+    await waitFor(() => expect(calls[calls.length - 1].body).toMatchObject({ only: [true, null] }));
   });
 });
 

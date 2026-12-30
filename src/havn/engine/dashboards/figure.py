@@ -304,11 +304,14 @@ def _bars(reader: Reader, parts: list, rows: int | None, locale: str) -> tuple[d
             "bar_ends": list(shown) if shown[1] else None}, shown_as
 
 
-def _needs_picture(reader: Reader, form: str, rest: str | None) -> bool:
+def _needs_picture(reader: Reader, form: str, chosen: dict) -> bool:
     """Whether the form is drawn from more than the points and the bars."""
     if form in ("pie", "combo", *SPLITS) or (len(metrics_of(reader.answer)) > 1 and form in ("line", "column", "bars")):
         return True
-    return form == "bars" and (rest == "together" or bool(chart_rows.sorted_by(reader, names_of(reader.answer))))
+    if form != "bars":
+        return False
+    chosen_so = chosen.get("rest") == "together" or bool(chosen.get("way"))
+    return chosen_so or bool(chart_rows.sorted_by(reader, names_of(reader.answer)))
 
 
 def _figure_of(reader: Reader, form: str, out: dict, rows: int | None) -> Any:
@@ -368,11 +371,13 @@ def figure_of_tile(reader: Reader, form: str, history: list | None, period: Wind
         out.update(bars)
     out["also"] = beside(reader, r)
     out["share"] = pictures.all_or_none(out["value"], reader.answer)
-    if _needs_picture(reader, form, chosen.get("rest")):
+    if _needs_picture(reader, form, chosen):
         # Along time a chart covers what its points do; per name it is what the figure is of.
         along = pictures.along_time(reader, form)
         out["picture"] = pictures.picture(reader, form, _span(out) if along else r, str(out["grain"]) if along else reader.grain, rows,
                                           together, **chosen)
+        if out["picture"] and pictures.below_zero(out["picture"], chosen.get("way")):
+            out["picture"]["not_as"] = chosen["way"]
     # Year by year is every year, not the rows of the one the figure is for.
     yearly = form == "table" and out.get("grain") == "year"
     if form == "table":

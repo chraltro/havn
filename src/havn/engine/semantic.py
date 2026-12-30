@@ -334,6 +334,23 @@ def _value_literal(value: object, label: str) -> str:
     return _sql_literal(str(value), label)
 
 
+def _one_of(col: str, f: DimensionFilter, label: str) -> str:
+    """``in`` and ``not in`` a list of values."""
+    values = f.value if isinstance(f.value, (list, tuple)) else [f.value]
+    # Without a value is one of the names there are, and IN never finds it.
+    empty = f"{col} IS NULL" if f.op == "in" and None in values else None
+    values = [v for v in values if v is not None]
+    if empty and not values:
+        return empty
+    if not values:
+        raise SemanticError(f"{label}: '{f.op}' needs at least one value")
+    if len(values) > _MAX_IN_VALUES:
+        raise SemanticError(f"{label}: at most {_MAX_IN_VALUES} values")
+    items = ", ".join(_value_literal(v, label) for v in values)
+    found = f"{col} {'NOT IN' if f.op == 'not in' else 'IN'} ({items})"
+    return f"({found} OR {empty})" if empty else found
+
+
 def _compile_filter(f: DimensionFilter, metric: MetricDef) -> str:
     allowed = list(metric.dimensions)
     if metric.time_dimension:
@@ -351,14 +368,7 @@ def _compile_filter(f: DimensionFilter, metric: MetricDef) -> str:
     col = quote_identifier(f.dimension)
     label = f"filter on {f.dimension}"
     if f.op in ("in", "not in"):
-        values = f.value if isinstance(f.value, (list, tuple)) else [f.value]
-        values = [v for v in values if v is not None]
-        if not values:
-            raise SemanticError(f"{label}: '{f.op}' needs at least one value")
-        if len(values) > _MAX_IN_VALUES:
-            raise SemanticError(f"{label}: at most {_MAX_IN_VALUES} values")
-        items = ", ".join(_value_literal(v, label) for v in values)
-        return f"{col} {'NOT IN' if f.op == 'not in' else 'IN'} ({items})"
+        return _one_of(col, f, label)
     if f.value is None:
         if f.op == "=":
             return f"{col} IS NULL"

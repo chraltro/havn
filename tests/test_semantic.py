@@ -282,3 +282,16 @@ def test_two_groups_with_the_same_number_have_an_order():
     assert compile_metric(owed, dimensions=["customer"], order_by=[("customer", False)]).endswith('ORDER BY "customer" ASC')
     both = QuerySpec(metrics=["owed", "late"], dimensions=["customer"], order_by=[OrderTerm("owed", "desc")])
     assert compile_spec(both, {"owed": owed, "late": late}).endswith('ORDER BY "owed" DESC NULLS LAST, 1')
+
+
+def test_a_list_of_values_can_hold_the_empty_one(project):
+    metric = get_metric(project, "revenue")
+
+    def where(op, value):
+        return compile_metric(metric, where=[{"dimension": "region", "op": op, "value": value}])
+
+    assert """("region" IN ('eu') OR "region" IS NULL)""" in where("in", ["eu", None])
+    assert '"region" IS NULL' in where("in", [None]) and " IN (" not in where("in", [None])
+    assert "IS NULL" not in where("not in", ["eu", None])
+    with pytest.raises(SemanticError, match="at least one value"):
+        where("not in", [None])

@@ -200,7 +200,8 @@ def _chart(answer: dict, points: list[tuple[_dt.date, Any]], unit: str, p: Perio
         at = add_months(at, step)
     if sum(v is not None for _, v in series) < 2:
         return None
-    form = "line" if (answer.get("chart") or {}).get("type") == "line" else "columns"
+    own = answer.get("chart") or {}
+    form = ("area" if own.get("kind") == "area" else "line") if own.get("type") == "line" else "columns"
     return {"form": form, "grain": "month" if unit == "week" else unit, "points": series}
 
 
@@ -217,10 +218,11 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, ch
             return None
         r, grain = Range(chart["points"][0][0], p.end if p else None), chart["grain"]
     try:
-        drawn = pictures.picture(reader, form, r, grain, together=bool(of_answer(answer).get("oneChart")))
+        way = forms.own_way(answer, metrics)
+        drawn = pictures.picture(reader, form, r, grain, together=bool(of_answer(answer).get("oneChart")), way=way)
         # A report is handed on, and says no more names than its chart shows.
         drawn = drawn and {k: v for k, v in drawn.items() if k not in ("left", "adds", "whole")}
-        return naming.label(drawn, answer, locale)
+        return naming.label(pictures.as_way(drawn, way), answer, locale)
     except Unreadable:
         return None
 

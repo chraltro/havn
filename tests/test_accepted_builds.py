@@ -134,7 +134,7 @@ def test_an_incremental_keeps_what_it_had(project, parallel):
 def test_a_python_model_runs_outside_the_transaction(project, parallel):
     (project.models / "gold" / "ids.sql").unlink()
     project.write("from havn import model\n\n\n@model(schema='gold', materialized='table', grain='id')\n"
-                  "def ids(db):\n    db.execute('BEGIN')\n    rows = db.execute('SELECT id FROM landing.src').df()\n"
+                  "def ids(db):\n    db.execute('BEGIN')\n    rows = db.execute('SELECT id FROM landing.src').to_arrow_table()\n"
                   "    db.execute('COMMIT')\n    return rows\n", "ids.py")
     assert project.run(parallel) == "built"
     project.src(BAD)

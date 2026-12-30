@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import Chart, { type ChartProps } from "./Chart";
-import { analyzeColumns, builtLabel, numberIn, pivotByColor, placeOf, plotted, splitBy } from "./columns";
+import { analyzeColumns, builtLabel, numberIn, pivotByColor, placeOf, plotted, splitBy, textOf } from "./columns";
 import { fold } from "./fold";
 import { calendarDate, date, valueText, type Locale } from "./format";
 import { measureOf } from "./measure";
@@ -65,8 +65,11 @@ function tipText(v: Cell, locale: Locale): string {
   if (v === null || v === undefined || v === "") return word(locale, "no_number");
   const day = typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? calendarDate(v) : null;
   if (day) return date(locale, day, { day: "numeric", month: "short", year: "numeric" });
-  return typeof v === "number" ? valueText(locale, v) : String(v);
+  return typeof v === "number" ? valueText(locale, v) : textOf(v, locale);
 }
+
+/** Charts with a colour for each row and not one for all of them. */
+const EACH_NAME = ["pie", "donut", "treemap"];
 
 /** The value a series was named after, as the query gives it. */
 const cellOf = (columns: string[], rows: Row[], split: string | null, name: string): Cell =>
@@ -95,7 +98,10 @@ export default function SavedChart({ type, columns: all, rows: allRows, config: 
     const counted = pivoted && (by?.y ?? columns.find((c) => c !== by?.x && c !== by?.color));
     // A saved answer comes with the names there are to show.
     const data = every ? { columns, rows, rest, left } : fold(type, (pivoted ?? { columns }).columns, (pivoted ?? { rows }).rows, !!pivoted, config, props.locale ?? "en");
-    const names = displayNames(data.columns, config, props.locale);
+    // A series named after a yes or a no is called that, and is still known by its value.
+    const at = pivoted && by?.color ? columns.indexOf(by.color) : -1;
+    const words = new Map(at < 0 ? [] : rows.flatMap((r) => (typeof r[at] === "boolean" ? [[String(r[at]), textOf(r[at], props.locale ?? "en")] as const] : [])));
+    const names = displayNames(data.columns, config, props.locale).map((n, i) => (n === data.columns[i] ? (words.get(n) ?? n) : n));
     const named = new Map(data.columns.map((c, i) => [c, names[i]]));
     const own = config?.seriesColors;
     const whole = !every && !pivoted && adds?.length ? wholeOf(columns, rows, adds) : null;
@@ -140,9 +146,12 @@ export default function SavedChart({ type, columns: all, rows: allRows, config: 
   }, [all, allRows, columns, rows, only, saved, shown, props.locale]);
   // The series are names here, so none of them says what the numbers are.
   const of = shown.counted ?? (split ? label : null);
+  // A name has one colour in every chart of a saved answer, whichever chart it is.
+  const named = every && !shown.config.colorNames ? (split ?? (EACH_NAME.includes(type) ? columns[0] : null)) : null;
   return (
     <Chart
       {...props}
+      named={named}
       measure={of ? (shown.config.yAxisLabel ? null : measureOf({ label: of, unit: coin(shown.config) ?? unit, unitSaid: !!coin(shown.config) || unitSaid, title: props.name })) : undefined}
       also={also}
       unit={unit}

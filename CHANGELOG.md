@@ -4,6 +4,32 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- The simple view offers every kind of chart that fits the numbers, for an answer and for a tile: area, stacked area, columns, waterfall, treemap, funnel and donut besides the ones it had. A question can ask for them by name.
+- A question can be answered in words: the key findings, why a number moved, a yes or a no, a summing up. Each sentence is checked against the rows it was written from, and those rows are one press away.
+
+### Changed
+- "Show all" keeps the chart it stands under. It turned a pie or a chart with several names into a list of bars. With more than 40 names it is still a list.
+- That a number is in another answer already is said under the answer, not as the first thing on the page.
+- A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
+
+### Fixed
+- A column with yes and no is written "Yes" and "No" in checklists, charts, filters and reports. The checklist of a figure made by hand showed empty lines, and unticking one gave an error.
+- Keeping "empty" together with other names in a filter keeps the rows without a value. They were left out of the number.
+- While an answer is being worked out, the list always shows which step is running. Between two steps it showed one as done and the rest as waiting.
+- Bars per date or month stand by the calendar with the newest first, and are written as dates.
+- A grade from 1 to 5 is written "1" and not "1.00" in the checklist of a figure made by hand, and a missing one is written "empty" in the table.
+- The sum of the names a chart leaves out is only the amount. It had the name of the number after it, as if that was a unit.
+- A waterfall and a treemap have a piece for the names that are not shown, so the pieces come to the total.
+- A treemap, a funnel or a stacked area with numbers below zero is drawn as bars or columns, with a sentence that says why.
+- A name has the same colour in every chart of a dashboard.
+- A dashboard with a number per month, drawn as one column, step or square for each name, did not open.
+- A figure made by hand per name and per month shows both. It showed only the names.
+- A missing name is "empty" everywhere. Some charts called it "Not given".
+- Pressing "empty" in a column, pie, treemap or funnel shows the rows without a name. It gave an error, or no rows.
+- Reports, shared pages and the engineer view say when a chart has only some of the names, such as "The 10 largest of 46.". A missing name is "empty" in the tables of a report as well.
+- The card of a stacked column offers the rows behind its month, and lists the largest of the others first.
+
 ## [0.9.1] - 2026-12-30
 
 ### Added

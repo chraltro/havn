@@ -1020,6 +1020,18 @@ export const STRINGS = {
     nb: "Et kakediagram kan bare vise tall over null. Noen av disse er under, så de vises som stolper.",
     en: "A pie chart can only show numbers above zero. Some of these are below, so they are shown as bars.",
   },
+  "tile.no_treemap": {
+    nb: "Et trekart kan bare vise tall over null. Noen av disse er under, så de vises som stolper.",
+    en: "A treemap can only show numbers above zero. Some of these are below, so they are shown as bars.",
+  },
+  "tile.no_funnel": {
+    nb: "En trakt kan bare vise tall over null. Noen av disse er under, så de vises som stolper.",
+    en: "A funnel can only show numbers above zero. Some of these are below, so they are shown as bars.",
+  },
+  "tile.no_stacked_area": {
+    nb: "Stablet areal kan bare vise tall over null. Noen av disse er under, så de vises som stablede søyler.",
+    en: "Stacked areas can only show numbers above zero. Some of these are below, so they are stacked columns.",
+  },
   "tile.other_form": {
     nb: "Disse tallene kan ikke tegnes som {asked}. De står som {drawn}.",
     en: "These numbers cannot be drawn as {asked}. They are shown as {drawn}.",
@@ -1276,6 +1288,11 @@ export const STRINGS = {
   "table.empty": { nb: "Ingen rader.", en: "No rows." },
   "value.yes": { nb: "Ja", en: "Yes" },
   "value.no": { nb: "Nei", en: "No" },
+  "findings.numbers": { nb: "Se tallene", en: "Show the numbers" },
+  "findings.numbers_hide": { nb: "Skjul tallene", en: "Hide the numbers" },
+  "findings.chart": { nb: "Lag et diagram av dette", en: "Make a chart of this" },
+  "findings.may_differ": { nb: "Skrevet av en språkmodell ut fra tallene. Et nytt forsøk kan trekke frem andre ting.", en: "Written by a language model from the numbers. Another try may bring up other things." },
+
   "value.none": { nb: "tom", en: "empty" },
 
   "chart.one_desc": { nb: "den største", en: "the largest" },
@@ -1301,7 +1318,6 @@ export const STRINGS = {
   "chart.other": { nb: "Andre", en: "Other" },
   "chart.beside": { nb: "{first}. I grått: {others}.", en: "{first}. In grey: {others}." },
   "chart.all": { nb: "Vis alle {count}", en: "Show all {count}" },
-  "chart.again": { nb: "Vis diagrammet igjen", en: "Show the chart again" },
   "chart.all_days": { nb: "Vis alle {count} dagene", en: "Show all {count} days" },
   "chart.last_days": { nb: "Vis de siste {count} dagene", en: "Show the last {count} days" },
   "chart.at": { nb: "{period}: {value}", en: "{period}: {value}" },

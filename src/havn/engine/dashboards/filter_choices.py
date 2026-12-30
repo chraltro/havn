@@ -109,6 +109,7 @@ _WORDS = {
     "until": {"nb": "til {b}", "en": "up to {b}"},
     "more": {"nb": " og {count} til", "en": " and {count} more"},
     "yes": {"nb": "ja", "en": "yes"},
+    "no": {"nb": "nei", "en": "no"},
     "hidden": {"nb": "skjult for deg", "en": "hidden from you"},
 }
 
@@ -124,11 +125,12 @@ def in_words(of: dict, value: Any, locale: str) -> str:
             except ValueError:
                 return str(v)
         if isinstance(v, bool):
-            return _WORDS["yes"][lang]
+            return _WORDS["yes" if v else "no"][lang]
         if isinstance(v, (int, float)):
             text = f"{v:,.2f}".rstrip("0").rstrip(".")
             return text.replace(",", "\u00a0").replace(".", ",") if lang == "nb" else text
-        return str(v)
+        # The choices are text, also those of a column of yes and no.
+        return _WORDS["yes" if v.lower() == "true" else "no"][lang] if str(v).lower() in ("true", "false") else str(v)
 
     if value is None:
         said = _WORDS["hidden"][lang]

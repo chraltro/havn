@@ -304,18 +304,25 @@ def plain_check(sentence: text_check.Sentence, every: list[Figure], locale: str,
     if unknown := [i for i in sentence.uses if i not in by_id]:
         out.append(f"{', '.join(unknown)} is not the id of a figure")
     cited = [by_id[i] for i in dict.fromkeys(sentence.uses) if i in by_id]
-    out += figures.problems(sentence.text, cited, every, locale)
-    if other := [t for t in stand_ins_in(sentence.text) if t not in {f.about for f in every}]:
-        out.append(f"{', '.join(other)} is not a name in the message")
+    out += held_against(sentence.text, cited, every, locale, by_method=by_method)
     if beaten := next((f for f in cited if _NOT_COUNTING in f.what), None):
         own = beaten.what.split(_NOT_COUNTING)[1]
         if not re.search(rf"\b(?:{_OF_SOME[locale]})\b", sentence.text, re.IGNORECASE):
             out.append(f"the page also shows {own} than that; say that it is of the months that are over, or of the other ones")
-    # Only a figure that says what a change is made of lets a sentence say what it came from.
-    if not by_method and (word := figures.names_a_cause(sentence.text, locale)) and not any(f.what.startswith("how much of the change") for f in cited):
-        out.append(f'"{word}" says why something happened, and the figures do not show that')
     if scope and not _says(scope, sentence.text):
         out.append(f'the number covers only a part, and the first sentence must say so: "{scope}"')
+    return out
+
+
+def held_against(text: str, cited: list[Figure], every: list[Figure], locale: str, *,
+                 by_method: bool = False) -> list[str]:
+    """What in ``text`` the figures ``cited`` do not bear out: a number, a period, a name or a cause."""
+    out = figures.problems(text, cited, every, locale)
+    if other := [t for t in stand_ins_in(text) if t not in {f.about for f in every}]:
+        out.append(f"{', '.join(other)} is not a name in the message")
+    # Only a figure that says what a change is made of lets a sentence say what it came from.
+    if not by_method and (word := figures.names_a_cause(text, locale)) and not any(f.what.startswith("how much of the change") for f in cited):
+        out.append(f'"{word}" says why something happened, and the figures do not show that')
     return out
 
 

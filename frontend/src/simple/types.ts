@@ -124,6 +124,8 @@ export interface Headline {
   metric: string;
   /** What the answer calls it in words. */
   label?: string | null;
+  /** The type of the number, which tells an amount from a count. */
+  type?: string | null;
   grain: string | null;
   period: string | null;
   previous: number | null;
@@ -255,6 +257,8 @@ export interface Picture {
     /** The answer's word for a metric. */
     label?: string;
     unit: string | null;
+    /** What the database calls the kind of number it is. */
+    type?: string | null;
     panel: number;
     mark: "column" | "line" | "stack" | "slice";
     /** Read against a scale of its own on the right: someone asked for one chart. */
@@ -278,6 +282,8 @@ export interface Picture {
   split?: string;
   /** What the names along the axis are names of. */
   x?: string | null;
+  /** The chart somebody chose, where it has no room for these numbers. */
+  not_as?: "treemap" | "funnel" | "stacked_area";
   split_grain?: string | null;
   split_order?: "asc" | "desc" | "last";
   /** The same count for the names along the axis, when the series are names too. */
@@ -290,8 +296,10 @@ export interface Picture {
   /** The numbers are parts of a whole, and what that is. */
   adds?: boolean;
   whole?: number | null;
-  /** Every name, in the same order, where the chart shows only some of them. */
-  all?: [string | null, ...(number | null)[]][] | null;
+  /** The same chart with every name, where this one shows only some of them. */
+  all?: Picture | null;
+  /** Another chart of the same numbers than the usual one for its form, such as a donut for a pie. */
+  kind?: "area" | "stacked_area" | "bar" | "waterfall" | "treemap" | "funnel" | "donut";
   /** What else is known of a name in words, such as an address. */
   beside?: Record<string, string>;
 }
@@ -334,6 +342,8 @@ export interface Chart {
   top?: number | null;
   /** And how many from the other end: "de 3 største og de 3 minste". */
   bottom?: number | null;
+  /** Another chart of the same numbers, chosen by hand. */
+  kind?: Picture["kind"];
 }
 
 /** The drill query's parameters from one row; null where the row's cell is empty. */
@@ -386,20 +396,24 @@ export interface NumberChoice {
   dates?: { name: string; label: string }[];
 }
 
+/** A name in the data, as it is there. */
+export type SplitName = string | number | boolean | null;
+
 /** What someone chose: a number, and perhaps a split, a length of time and the names to keep. */
 export interface ByHand {
   metric: string;
   split?: string | null;
   step?: string | null;
-  only?: (string | null)[];
+  only?: SplitName[];
   day?: string | null;
 }
 
 export interface NumberPreview {
   headline: Headline | null;
   table: Table;
-  /** Every name of the split, also those that are left out. */
-  names: (string | null)[];
+  /** Every name of the split, also those that are left out, and what each is called. */
+  names: SplitName[];
+  names_as: SplitName[];
 }
 
 export interface AnswerCard {

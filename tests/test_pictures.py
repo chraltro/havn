@@ -29,6 +29,8 @@ CREATE TABLE gold.places AS SELECT * FROM (VALUES ('Moe', 'Oslo', 9), ('Lie', 'D
 CREATE TABLE gold.days AS SELECT * FROM (VALUES ('1 mandag', 5), ('2 tirsdag', 9), ('3 onsdag', 2)) t(weekday, visits);
 CREATE TABLE gold.marked AS SELECT printf('K%02d', n) AS customer, n AS amount,
        CASE WHEN n > 27 THEN 'Topp 3' WHEN n < 4 THEN 'Bunn 3' ELSE 'Andre kunder' END AS mark FROM range(1, 31) t(n);
+CREATE TABLE gold.towns AS SELECT DATE '2026-01-01' + INTERVAL (m) MONTH AS month, printf('T%02d', n) AS town,
+       CASE WHEN n = 20 THEN -7 ELSE 100 - n END AS profit FROM range(2) t(m), range(1, 21) k(n);
 CREATE TABLE gold.costs AS SELECT DATE '2026-01-01' + INTERVAL (m) MONTH AS month, account, CAST(size AS DECIMAL(18, 2)) AS spent
 FROM range(4) t(m), (VALUES ('Goods', 600), ('Wages', 330), ('Rent', 30), ('Tax', 20), ('Phone', 12), ('Adverts', 8)) k(account, size);
 """
@@ -45,6 +47,8 @@ metrics:
   - {name: highest, model: gold.sales, measure: MAX(income), dimensions: [grp]}
   - {name: visits, model: gold.days, measure: SUM(visits), dimensions: [weekday]}
   - {name: amount, model: gold.marked, measure: SUM(amount), dimensions: [customer, mark]}
+  - {name: profit, model: gold.towns, measure: SUM(profit), dimensions: [town], time_dimension: month}
+  - {name: billed, model: gold.sales, measure: SUM(income), dimensions: [month]}
 """
 
 
@@ -287,3 +291,84 @@ def test_a_group_with_a_colour_is_in_the_chart(shop):
 ])
 def test_why_a_form_cannot_be_had(shop, spec, unit, form, why):
     assert forms.why_not({"spec": spec, "unit": unit}, form, shop[1]) == why
+
+
+def test_the_chart_of_every_name_is_the_same_chart(shop, tmp_path):
+    conn, defined = shop
+
+    def every(chart, dims=("customer",), metric="amount", grain=None):
+        answer = {"slug": "a", "spec": {"metrics": [metric], "dimensions": list(dims), "grain": grain}, "chart": chart}
+        table = answers.read_rows(conn, answers.answer_sql(answer, defined), USER)
+        p = answers.headline(conn, answer, defined, USER, table, project_dir=tmp_path)["picture"]
+        return p, p.get("all")
+
+    pie = {"type": "pie", "x": "customer", "y": "amount"}
+    p, whole = every(pie)
+    assert (p["form"], p["names"], p["rest"]) == ("pie", 30, True) and "all" not in whole
+    assert (whole["form"], len(whole["rows"]), whole["rest"]) == ("pie", 30, False)
+    assert sum(r[1] for r in whole["rows"]) == sum(r[1] for r in p["rows"]) == whole["whole"]
+    p, whole = every({**pie, "kind": "donut"})
+    assert (p["kind"], whole["form"]) == ("donut", "pie")
+    # Over time: a colour each for all of them, and no rest.
+    p, whole = every({"type": "bar", "x": "month", "y": "income", "series": "grp"}, dims=("grp",), metric="income", grain="month")
+    assert p["form"] == whole["form"] == "stacked" and p["grain"] == whole["grain"] and len(p["rows"]) == len(whole["rows"])
+    assert (len(whole["series"]), [s for s in whole["series"] if s["rest"]]) == (9, [])
+
+
+def test_months_as_names_are_written_as_months_and_stand_by_the_calendar(shop):
+    p = head(shop, ["billed"], dims=["month"], chart={"type": "bar", "x": "month", "y": "billed"})["picture"]
+    assert [r[0] for r in p["rows"]][:3] == ["Jun 2026", "May 2026", "Apr 2026"] and p["order"] == "own"
+    p = head(shop, ["billed"], dims=["month"], chart={"type": "bar", "x": "month", "y": "billed"},
+             order=[{"field": "billed", "direction": "desc"}])["picture"]
+    assert p["order"] == "desc"
+    assert numbered.names([D(2026, 1, 5), None], locale="en") == {D(2026, 1, 5): "5 Jan 2026"}
+    assert numbered.names(["2026-01-05 and more"], locale="en") == {}
+
+
+def test_a_chart_of_what_the_names_come_to_has_a_piece_for_those_that_are_not_shown(shop):
+    def drawn(kind, metric="amount", dim="customer"):
+        return head(shop, [metric], dims=[dim], chart={"type": "bar", "x": dim, "y": metric, "kind": kind})["picture"]
+
+    for kind in ("waterfall", "treemap"):
+        p = drawn(kind)
+        assert (p["kind"], p["rest"], p["shown"]) == (kind, True, 10) and sum(r[1] for r in p["rows"]) == p["whole"] == 465
+    assert not drawn("funnel")["rest"]
+    # A step can go down, and the last one still ends where all of them do.
+    p = drawn("waterfall", "profit", "town")
+    assert p["kind"] == "waterfall" and p["rest"] and sum(r[1] for r in p["rows"]) == 2 * (1900 - 190 - 7)
+    # A square cannot be less than nothing: bars, and why.
+    p = drawn("treemap", "profit", "town")
+    assert (p["form"], p.get("kind"), p["not_as"], p["rest"]) == ("bars", None, "treemap", False)
+
+
+def test_an_area_is_not_stacked_out_of_losses(shop):
+    chart = {"type": "stacked", "x": "month", "y": "profit", "series": "town", "kind": "stacked_area"}
+    p = head(shop, ["profit"], ["town"], "month", chart)["picture"]
+    assert (p["form"], p["kind"]) == ("stacked", "stacked_area")
+    assert pictures.as_way({**p, "rows": [[r[0], -1, *r[2:]] for r in p["rows"]]}, "stacked_area")["not_as"] == "stacked_area"
+
+
+def test_a_number_put_together_per_name_and_month_shows_both(shop):
+    p = head(shop, ["income"], ["grp"], "month", origin="by_hand")["picture"]
+    assert (p["form"], p["split"], p["grain"]) == ("stacked", "grp", "month")
+
+
+@pytest.mark.parametrize("got,nb,en", [
+    ({"form": "bars", "bars": [1] * 8, "bar_count": 46, "bar_order": "desc"}, "De 8 største av 46.", "The 8 largest of 46."),
+    ({"form": "bars", "bars": [1], "bar_count": 3, "bar_order": "asc"}, "Den minste av 3.", "The smallest of 3."),
+    ({"form": "bars", "bars": [1] * 5, "bar_count": 9, "bar_order": "desc", "bar_ends": [3, 2]},
+     "De 3 største og de 2 minste av 9.", "The 3 largest and the 2 smallest of 9."),
+    ({"form": "bars", "bars": [1] * 8, "bar_count": 8, "bar_order": "desc"}, None, None),
+    ({"form": "pie", "picture": {"names": 46, "shown": 6, "order": "desc", "rest": True, "series": []}},
+     "De 6 største av 46. Resten er lagt sammen som Andre.", "The 6 largest of 46. The rest are added together as Other."),
+    ({"form": "stacked", "picture": {"names": 9, "shown": 6, "order": "own", "split_order": "desc", "split": "city", "ends": [1, 1],
+                                     "along": 20, "along_shown": 12, "picked": False, "series": [{"rest": False}]}},
+     "De 6 største av 9. Den første og den siste av 20.", "The 6 largest of 9. The first and the last of 20."),
+    ({"form": "table", "table": {"rows": [1] * 8, "row_count": 46}}, "8 av 46 vises.", "8 of 46 are shown."),
+    ({"form": "table", "table": {"rows": [1] * 8, "row_count": 8}, "bars": [1], "bar_count": 9}, None, None),
+    ({"form": "figure", "bars": [1], "bar_count": 9}, None, None),
+])
+def test_the_names_left_out_are_said_the_way_the_simple_view_says_them(got, nb, en):
+    from havn.engine.dashboards.naming import left_out
+
+    assert (left_out(got, "nb"), left_out(got, "en")) == (nb, en)

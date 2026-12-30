@@ -2,6 +2,7 @@ import { dateFormat, number, spanText, valueText } from "../charts/format";
 import { places as shared, rounded, sizeOf } from "../charts/rounding";
 import { amountsOf } from "../charts/style";
 import type { ChartConfig } from "../charts/types";
+import { grainOfName } from "../plainName";
 import { isCode, isShare } from "../table/totals";
 import { columnLabel, tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
@@ -222,7 +223,8 @@ export function cell(locale: Locale, v: unknown, column: Column, places?: number
   const text = column.numbered ? String(v).replace(SORTING, "") : (column.names?.[String(v)] ?? String(v));
   if (/^(DATE|TIMESTAMP)/i.test(column.type ?? "")) {
     const name = column.name.toLowerCase();
-    return GRAINS.includes(name) ? period(locale, text, name) : dateText(locale, text);
+    const grain = GRAINS.includes(name) ? name : grainOfName(name);
+    return grain ? period(locale, text, grain) : dateText(locale, text);
   }
   return text;
 }
@@ -266,7 +268,8 @@ export function countedWord(name: string, type?: string): string | null {
 }
 
 /** What the label of a mark in a chart says after its number: the unit, or the word for what is counted. */
-export const wordOf = (label: string, unit?: string | null): string | null => unit?.trim() || countedWord(label);
+export const wordOf = (label: string, unit?: string | null, type?: string | null): string | null =>
+  unit?.trim() || countedWord(label, type ?? undefined);
 
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

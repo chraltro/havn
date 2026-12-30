@@ -24,7 +24,8 @@ from havn.engine.dashboards.forms import (
     MAX_ROWS,
     WIDTH,
     default_size,
-    fit_form,
+    fit_way,
+    form_named,
     steps_for,
     stored_as,
     with_form,
@@ -581,12 +582,13 @@ def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str =
                   rows: Any = None, settings: dict | None = None) -> dict:
     """A widget that shows a saved answer. ``title``, ``step`` and ``rows`` only when they are to differ from the
     answer's own, and ``settings`` (:mod:`.look`) for what its chart is to look like besides what the answer asks for."""
-    form = fit_form(answer, form)
+    way = fit_way(answer, form)
+    form = form_named(way)
     config = with_rows(with_step(look.merged(look.of_answer(answer, form), settings or {}), answer, step), rows or 0)
     size = size if size in WIDTH else default_size(form)
-    widget_type, chart_type = stored_as(form)
+    widget_type, chart_type = stored_as(way)
     return {"widget_type": widget_type, "chart_type": chart_type, "title": title, "source": "answer",
-            "source_ref": answer["slug"], "config": with_form(config, form),
+            "source_ref": answer["slug"], "config": with_form(config, way),
             "position": {"x": 1, "y": 1, "w": WIDTH[size], "h": HEIGHT[form]}}
 
 
@@ -608,7 +610,7 @@ def add_answer(conn: duckdb.DuckDBPyConnection, d: dict, answer: dict, *, form: 
     if sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
 
-    settings = look.merged(look.of_board(d["widgets"], answer, fit_form(answer, form)), settings or {})
+    settings = look.merged(look.of_board(d["widgets"], answer, form_named(fit_way(answer, form))), settings or {})
     widget = answer_widget(answer, form, size, title, step, rows, settings)
     if d["arranged"] and size not in WIDTH and widget["widget_type"] != "kpi":
         widget["position"]["w"] = GRID_COLUMNS

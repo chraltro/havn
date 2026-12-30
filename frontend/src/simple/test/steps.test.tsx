@@ -28,6 +28,34 @@ function open(step: Step, over: Record<string, unknown> = {}) {
 const recorded = (name: string) => payload(name).step;
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
+describe("findings", () => {
+  const table = { columns: [{ name: "By", type: "VARCHAR" }, { name: "Andel (%)", type: "DOUBLE" }], rows: [["Oslo", 41.6]], row_count: 1, truncated: false };
+  const step = makeStep("findings", {
+    items: [
+      { text: "Oslo står for 41,6 % av omsetningen.", question: "Omsetning per by", table },
+      { text: "Bergen har ikke kjøpt noe siden mai.", question: "Omsetning i Bergen", table: null },
+    ],
+  });
+
+  it("are sentences, with the numbers under each and nothing for what the reader may not see", async () => {
+    const { user } = open(step);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByText("41,6")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Se tallene" })).toHaveLength(1);
+    await user.click(button("Se tallene"));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+  });
+
+  it("can each be asked for as a chart", async () => {
+    const calls = serve(() => ({ status: 503, body: {} }));
+    const { user } = open(step);
+    await user.click(button("Se tallene"));
+    await user.click(button("Lag et diagram av dette"));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    expect(JSON.stringify(calls)).toContain("new_question");
+  });
+});
+
 describe("the keyboard", () => {
   it("goes to the field that was refused", async () => {
     const step = makeStep("form", { fields: [{ name: "token", label: "Nøkkel" }] });
@@ -50,7 +78,7 @@ describe("the keyboard", () => {
 describe("the registry", () => {
   it("has the server's components", () => {
     expect(Object.keys(STEPS).sort()).toEqual(
-      ["choice", "column_review", "compose", "form", "message", "plan_review", "progress", "proposal", "report_setup", "result", "schedule", "table_preview"],
+      ["choice", "column_review", "compose", "findings", "form", "message", "plan_review", "progress", "proposal", "report_setup", "result", "schedule", "table_preview"],
     );
   });
 });
@@ -198,6 +226,24 @@ describe("form", () => {
 });
 
 describe("progress", () => {
+  const words = (tasks: object[]) => {
+    const step = recorded("loading_mid");
+    const { unmount } = open({ ...step, props: { ...step.props, tasks } });
+    const said = screen.getAllByRole("listitem").map((r) => r.getAttribute("data-status"));
+    unmount();
+    return said;
+  };
+
+  it("always shows what is being worked on, also between two tasks", () => {
+    const task = (status: string, more = {}) => ({ id: status + Math.random(), label: "x", status, ...more });
+    expect(words([task("waiting"), task("waiting")])).toEqual(["running", "waiting"]);
+    expect(words([task("done"), task("waiting"), task("waiting")])).toEqual(["done", "running", "waiting"]);
+    expect(words([task("done"), task("running"), task("waiting")])).toEqual(["done", "running", "waiting"]);
+    expect(words([task("done"), task("waiting", { detail: "Venter på en annen kjøring" })])).toEqual(["done", "waiting"]);
+    expect(words([task("failed"), task("waiting")])).toEqual(["failed", "waiting"]);
+    expect(words([task("done"), task("done")])).toEqual(["done", "done"]);
+  });
+
   it("says each task's state in words and can be cancelled", async () => {
     const { user, cancel } = open(recorded("loading_mid"));
     const row = screen.getAllByRole("listitem");

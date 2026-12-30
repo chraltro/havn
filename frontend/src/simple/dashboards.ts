@@ -10,6 +10,7 @@ import type { WidgetData } from "../charts/WidgetChart";
 import type { Place, Size } from "../dashboardFlow";
 import { safeGetItem, safeSetItem } from "../safeStorage";
 import { seen } from "./seen";
+import { type StringId } from "./strings";
 import type { Theme } from "./themes";
 import type { Check, FigureOf, Lead, Locale, OneName, Opening, Picture, Table, Unfinished } from "./types";
 
@@ -18,6 +19,10 @@ export { WITH_THIS_MONTH, choosePeriod, chosenPeriod, forgetPeriod } from "../ch
 /* Dashboards as the server gives them, and the calls that change them. */
 
 export type Form = "figure" | "line" | "column" | "combo" | "stacked" | "grouped" | "stacked100" | "lines" | "bars" | "pie" | "table";
+/** Everything numbers can be shown as: a form, or another chart of the same numbers. */
+export type Way = Form | NonNullable<Picture["kind"]>;
+const CHARTS: Way[] = ["area", "stacked_area", "bar", "waterfall", "treemap", "funnel", "donut"];
+export const wayName = (way: string, t: (id: StringId) => string) => t((CHARTS.includes(way as Way) ? `chart_type.${way}` : `form.${way}`) as StringId);
 export type { Size };
 /** What a width is called: a quarter of the page, a third, half, two thirds, all of it. */
 export const WIDTHS = { quarter: 6, small: 8, half: 12, wide: 16, full: 24 } as const;
@@ -127,7 +132,9 @@ export interface Tile {
   /** The tile has a name of its own. */
   named: boolean;
   form: Form | "chart" | "text";
-  forms: Form[];
+  forms: Way[];
+  /** Its form, or the other chart of the same numbers that was chosen for it. */
+  way?: Way;
   /** How long each point is, and what it can be; none for an answer without a time. */
   step?: Grain | null;
   steps?: Grain[];
@@ -165,6 +172,8 @@ export interface Tile {
   /** As in `Headline`. */
   opening?: Opening | null;
   unit?: string | null;
+  /** The type of the number, as in `Headline`. */
+  type?: string | null;
   /** How the number differs from what was asked. */
   caveat?: string | null;
   /** Which of the periods shown the data has only a part of. */
@@ -414,7 +423,7 @@ export const dashboards = {
   refresh: (id: string) => request(`${at(id)}/refresh`, { method: "POST", accept: [409] }),
   add: (id: string, tile: { answer?: string; text?: string; picture?: string; form?: string; step?: Grain | null; size?: Size; title?: string; at?: number; page?: string }, locale: Locale) =>
     request<Changed & { added: string }>(`${at(id)}/tiles?locale=${locale}`, send("POST", tile)),
-  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Width; w?: number; h?: number; shown?: Record<string, Place>; height?: Height; text?: string; rows?: number; along?: number; rest?: "together" | "out" | ""; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
+  changeTile: (id: string, tile: string, data: { form?: Way; step?: Grain; size?: Width; w?: number; h?: number; shown?: Record<string, Place>; height?: Height; text?: string; rows?: number; along?: number; rest?: "together" | "out" | ""; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
     request<Changed>(`${tileAt(id, tile)}?locale=${locale}`, send("PATCH", data)),
   /** What has been done to it, and what somebody else has done since `seen`. */
   steps: (id: string, seen: number, locale: Locale) => request<Steps>(`${at(id)}/steps?seen=${seen}&page=${PAGE}&locale=${locale}`, { retryable: false }),

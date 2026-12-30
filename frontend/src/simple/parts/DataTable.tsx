@@ -140,8 +140,11 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
   // The names stay in sight while the rest is dragged, and a number further in does too.
   const byName = !isNumeric(columns[0].type);
   const long = columns.map((c, j) => !isNumeric(c.type) && shown.some((r) => typeof r[j] === "string" && r[j].length > SENTENCE && r[j].includes(" ")));
+  // A grade from 1 to 5 that the rows are split by is a name: it stands before the first number that is added up.
+  const adding = columns.findIndex((c) => c.adds);
+  const names = (j: number) => j < adding;
   const classOf = (type: string | undefined, i: number) =>
-    isNumeric(type) ? (i === kept && (!byName || kept > 1) ? "sv-num sv-kept" : "sv-num") : long[i] ? "sv-words" : /^DATE/i.test(type ?? "") ? "sv-one-line" : undefined;
+    isNumeric(type) && !(i === 0 && names(i)) ? (i === kept && (!byName || kept > 1) ? "sv-num sv-kept" : "sv-num") : long[i] ? "sv-words" : /^DATE/i.test(type ?? "") ? "sv-one-line" : undefined;
   const heading = (c: Table["columns"][number]) => headingOf(locale, c);
   const complete = held >= total && !truncated;
   const more = Math.min(PAGE, (onMore && own ? total : rows.length) - shown.length);
@@ -277,7 +280,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                       >
                         {text === "" && (row[j] === null || row[j] === undefined) ? (
                           // A name that is missing is said, and else what is empty is empty.
-                          <span className={j === named ? "sv-none" : "sv-sr"}>{t("value.none")}</span>
+                          <span className={j === named || names(j) ? "sv-none" : "sv-sr"}>{t("value.none")}</span>
                         ) : onOpen && canOpen?.(row, c.name) ? (
                           <button
                             type="button"

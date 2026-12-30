@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
+from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,11 @@ def plain_number(value: Any) -> Any:
     if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float, Decimal))):
         raise Unreadable()
     return value
+
+
+def number_type(values: Iterable[Any]) -> str:
+    """The type of ``values``. A count is whole numbers, and an amount is not, whatever it happens to come to."""
+    return "BIGINT" if all(isinstance(v, int) for v in values if v is not None) else "DOUBLE"
 
 
 def guarded(name: str, read, day: _dt.date | None = None, project_dir: Path | None = None) -> tuple[Any, str | None]:
@@ -87,6 +93,8 @@ class Reader:
         self.rows_of: dict[str, relations.Rows] = {}
         #: How many of the names in :meth:`.parts` that is.
         self.unshown = 0
+        #: The type of every column that has been read, by its name.
+        self.types: dict[str, str] = {}
         #: Which days the data behind the numbers has. Nothing is compared with a period outside them.
         self.cover = cover
 
@@ -116,6 +124,7 @@ class Reader:
 
     def rows(self, sql: str, limit: int = answers.RESULT_ROW_CAP) -> dict:
         got = answers.read_rows(self.conn, sql, self.user, limit=limit)
+        self.types.update(zip((c.lower() for c in got["columns"]), map(str, got["column_types"])))
         if sql in self._specs:
             got = small_groups.hide(self.conn, self.answer, self.metrics, self._specs[sql], got, self.locale)
             self.few = self.few or bool(got.get("few"))

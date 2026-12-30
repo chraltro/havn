@@ -8,8 +8,9 @@ from havn.engine.ai.spec import OrderTerm
 from havn.engine.dashboards import numbered
 from havn.engine.dashboards.chart_rows import (
     COLOURS,
+    EVERY,
     MOST,
-    every_name,
+    PIECES,
     left_over,
     made_of,
     order_of,
@@ -44,15 +45,18 @@ def _told_of(reader, r, dim: str) -> dict:
     return {row[0]: ", ".join(str(row[i]).strip() for i in words if str(row[i] or "").strip()) for row in rows} if words else {}
 
 
-def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = None) -> dict | None:
-    """Every number of the answer per name, in the answer's own order or largest first."""
+def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = None,
+             steps: bool = False) -> dict | None:
+    """Every number of the answer per name, in the answer's own order or largest first. With ``steps`` they are ups and
+    downs on the way to a sum, and those that are not shown can be one step together whatever they come to."""
     dim = names_of(reader.answer)
-    return _PerName(reader, r, dim, form == "pie", rows, rest).drawn() if dim is not None else None
+    return _PerName(reader, r, dim, form == "pie", rows, rest, steps).drawn() if dim is not None else None
 
 
 class _PerName:
-    def __init__(self, reader, r, dim: str, pie: bool, rows: int | None, rest: str | None) -> None:
+    def __init__(self, reader, r, dim: str, pie: bool, rows: int | None, rest: str | None, steps: bool) -> None:
         self.reader, self.r, self.dim, self.pie, self.asked, self.others_as = reader, r, dim, pie, rows, rest
+        self.steps = steps
         self.names = metrics_of(reader.answer)
         if pie and self._adds(reader.metric):
             # A pie has room for one number, and it is the one that stands over it.
@@ -75,6 +79,11 @@ class _PerName:
             self.beside, self.order = None, "desc"
         order = reader.ordering({self.dim, *names}) or [OrderTerm(names[0])]
         self.got = reader.rows(reader.sql(self.r, metrics=names, dimensions=[self.dim], grain=None, order_by=order))
+        dated = reader.types.get(self.dim.lower(), "").upper().startswith(("DATE", "TIMESTAMP"))
+        if dated and not reader.ordering({self.dim, *names}):
+            # Days and months stand by the calendar, the newest first, and not by their size.
+            self.got["rows"].sort(key=lambda row: (row[0] is not None, row[0]), reverse=True)
+            self.order = "own"
 
     def _label(self) -> None:
         """What each row is called, and what else is known of a name for someone who opens it."""
@@ -95,9 +104,16 @@ class _PerName:
         self.adds = self._adds(self.names[0]) and all(first[i] >= 0 for i in self.kept)
         base = {"x": self.dim, "grain": None, "order": self.order, "by": self.by, "names": len(self.kept), "adds": self.adds,
                 "whole": sum(first[i] for i in self.kept) if self.adds else None}
-        if self.pie and self.adds and any(first[i] > 0 for i in self.kept):
-            return {**base, **self._slices()}
-        return {**base, **self._bars()}
+        self.pie = self.pie and self.adds and any(first[i] > 0 for i in self.kept)
+        out = {**base, **(self._slices() if self.pie else self._bars())}
+        if self.reader.opens and out["shown"] < len(self.kept):
+            out["all"] = {**base, **self._every()}
+        return out
+
+    def _every(self) -> dict:
+        """The same with every name, for someone who asks for all of them."""
+        self.asked, self.others_as = min(len(self.kept), EVERY), "out"
+        return self._slices() if self.pie and len(self.kept) <= PIECES else self._bars()
 
     def _slices(self) -> dict:
         first, out = self.values[self.names[0]], self.others_as == "out"
@@ -107,7 +123,6 @@ class _PerName:
         rows = [[k, v] for k, v in shown]
         if others:
             rows.append([None, left_over(sum(v for _, v in parts), [v for _, v in shown])])
-        out_of = every_name(self.reader, parts, len(shown))
         return {
             "form": "pie",
             "shown": len(shown),
@@ -116,7 +131,6 @@ class _PerName:
             "left": made_of([k for k, _ in others], [[v for _, v in others]]),
             "whole": sum(v for _, v in (shown if out else parts)),
             **self.more,
-            **({"all": out_of} if out_of else {}),
             "series": [series_of(self.reader, self.names[0], mark="slice")],
         }
 
@@ -139,7 +153,8 @@ class _PerName:
         names = sorted(self.names, key=lambda n: self.order != "own" and n != self.by)
         drawn = panels([n for n in names if n in values], values, reader.units)
         # Together the others are one more bar, and only of a number that can be added up.
-        others = [i for i in self.kept if i not in set(shown)] if self.others_as == "together" and self.adds else []
+        added = self.others_as == "together" and (self._adds(self.names[0]) if self.steps else self.adds)
+        others = [i for i in self.kept if i not in set(shown)] if added else []
         sums = self._sums(others, drawn) if others else []
         if sums and sums[0] is None:
             others = []
@@ -147,7 +162,6 @@ class _PerName:
         def rows(which: list[int]) -> list[list[Any]]:
             return [[self.labels[i], *(values[n][i] for n in drawn)] for i in which]
 
-        out_of = every_name(reader, rows(self.kept), len(shown))
         left = [values[next(iter(drawn))][i] for i in others]
         return {
             "form": "bars",
@@ -156,7 +170,6 @@ class _PerName:
             "ends": list(first_last) if first_last[1] else None,
             "left": made_of([self.labels[i] for i in others], [left]) if others else None,
             **self.more,
-            **({"all": out_of} if out_of else {}),
             **({"sorted_by": self.beside} if self.beside else {}),
             "series": [series_of(reader, n, panel=p) for n, p in drawn.items()],
             "rows": rows(shown) + ([[None, *sums]] if others else []),

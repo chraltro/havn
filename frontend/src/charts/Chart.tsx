@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type Ref } from "react";
 import { cartesian, combo, boxes, fits, histogram, lines, lyingBars, lyingHeight, lyingStill, waterfall } from "./Cartesian";
 import { useDressed } from "./brand";
-import { analyzeColumns, plotted, withoutOrder } from "./columns";
+import { analyzeColumns, plotted, textOf, withoutOrder } from "./columns";
 import type { Locale } from "./format";
 import type { Left } from "./fold";
 import type { Line } from "./Tooltip";
@@ -129,8 +129,9 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
     // Groups are drawn without the number they are sorted by, and have the colours of their whole names.
     const whole = new Map<string, string>();
     for (const c of cols.filter((c) => !c.isNumeric && !c.isTemporal)) {
-      const names = rows.flatMap((r) => (r[c.index] === null || r[c.index] === "" ? [] : [String(r[c.index])]));
-      withoutOrder(names, rest).forEach((n, i) => n !== names[i] && whole.set(n, names[i]));
+      const cells = rows.map((r) => r[c.index]).filter((v) => v !== null && v !== "");
+      const names = cells.map(String);
+      withoutOrder(cells.map((v) => textOf(v, locale)), rest).forEach((n, i) => n !== names[i] && whole.set(n, names[i]));
     }
     const own = look.seriesColors && whole.size ? Object.fromEntries([...whole].flatMap(([n, w]) => (ownColor(look, w) ? [[n, ownColor(look, w)!]] : []))) : null;
     return {

@@ -27,6 +27,7 @@ CREATE TABLE gold.debt AS SELECT * FROM (VALUES ('Al', 10.0), ('Bo', -4.0)) t(cu
 CREATE TABLE gold.yearly AS SELECT * FROM (VALUES (DATE '2024-01-01', 5.0), (DATE '2025-01-01', 7.0), (DATE '2026-01-01', 6.0)) t(year, amount);
 CREATE TABLE gold.budget AS SELECT DATE '2025-01-01' + INTERVAL (3 * q) MONTH AS quarter_start, 10 + q AS amount FROM range(8) t(q);
 CREATE TABLE gold.spend AS SELECT 'Group ' || (a % 3) AS kind, 'Account ' || a AS account, 100 - a AS amount FROM range(12) t(a);
+CREATE TABLE gold.rated AS SELECT * FROM (VALUES (4, 30), (NULL, 20), (4, 5), (NULL, 7), (1, 9)) t(rating, amount);
 """
 METRICS = """
 metrics:
@@ -37,6 +38,7 @@ metrics:
   - {name: yearly, model: gold.yearly, measure: SUM(amount), time_dimension: year}
   - {name: budget, model: gold.budget, measure: SUM(amount), time_dimension: quarter_start}
   - {name: spend, model: gold.spend, measure: SUM(amount), dimensions: [kind, account]}
+  - {name: rated, model: gold.rated, measure: SUM(amount), dimensions: [rating]}
 """
 
 
@@ -51,6 +53,7 @@ ANSWERS = [
     answer_file("per-customer", "Revenue per customer", {"metrics": ["revenue"], "dimensions": ["customer"], "grain": "month"},
                 labels={"nb": {"revenue": "Omsetning"}, "en": {"revenue": "Turnover"}}),
     answer_file("owed", "Owed", {"metrics": ["owed"], "dimensions": ["customer"]}, "gold.debt"),
+    answer_file("rated", "Sold per rating", {"metrics": ["rated"], "dimensions": ["rating"]}, "gold.rated"),
     answer_file("broken", "Broken", {"metrics": ["gone"], "grain": "month"}),
     answer_file("per-year", "Per year", {"metrics": ["revenue"], "grain": "year"}),
     answer_file("yearly-rows", "Yearly rows", {"metrics": ["yearly"], "grain": "year"}, "gold.yearly"),
@@ -261,6 +264,25 @@ def test_the_chart_the_question_asked_for_is_the_form(chart, want):
 def test_the_number_of_rows_the_question_named(shape, want):
     assert forms.asked_rows(shape) == want
     assert forms.rows_of({"config": {"rows": 7}}, shape) == 7
+
+
+def test_every_chart_that_fits_the_numbers_can_be_chosen():
+    per_name = {"spec": {"metrics": ["m"], "dimensions": ["d"]}}
+    assert forms.ways_for(per_name) == ["figure", "bars", "bar", "waterfall", "treemap", "funnel", "pie", "donut", "table"]
+    # Parts of an average say nothing together.
+    assert forms.ways_for({**per_name, "unit": "%"}) == ["figure", "bars", "bar", "funnel", "table"]
+    assert forms.ways_for({"spec": {"metrics": ["m"], "grain": "month"}}) == ["figure", "column", "line", "area", "table"]
+    split = {"spec": {"metrics": ["m"], "dimensions": ["d"], "grain": "month"}}
+    for way in forms.ways_for(split):
+        kind, chart = forms.stored_as(way)
+        form = forms.form_named(way)
+        stored = {"widget_type": kind, "chart_type": chart, "config": forms.with_form({}, way)}
+        assert forms.form_of(stored, timed=True) == form and forms.way_of(form, chart) == way, way
+        assert forms.drawn_as(stored, form, timed=True)[1] == chart, way
+    # The answer's own chart is kept in its file, and a donut of an average is what it was.
+    donut = {**per_name, "chart": forms.chart_as(per_name, "donut")}
+    assert donut["chart"]["type"] == "pie" and forms.own_way(donut) == "donut" and forms.default_form(donut) == "pie"
+    assert forms.own_way({**donut, "unit": "%"}) == "bars" and "kind" not in forms.chart_as(donut, "pie")
 
 
 def test_every_form_comes_back_from_how_it_is_stored():
@@ -544,7 +566,7 @@ def test_a_dashboard_is_made_and_changed(c):
     tiles = seen(c, d)["tiles"]
     assert [(t["answer"], t["form"], t["size"]) for t in tiles] == [
         ("margin", "column", "wide"), ("revenue", "line", "wide"), ("owed", "figure", "small")]
-    assert tiles[0]["forms"] == ["figure", "column", "line", "table"] and not tiles[0]["named"]
+    assert tiles[0]["forms"] == ["figure", "column", "line", "area", "table"] and not tiles[0]["named"]
 
     ids = [t["id"] for t in tiles]
     ok(c.patch(f"/api/simple/dashboards/{d}", json={"order": [ids[2], ids[0], ids[1]], "title": "Cash"}))
@@ -882,20 +904,28 @@ def test_an_answer_is_given_another_form_on_its_own_page(c, shop):
     from havn.server.routes.simple.base import metrics_here
 
     with_metrics = metrics_here()
-    own = {a["slug"]: forms.own_forms(a, with_metrics) for a in ANSWERS if a["slug"] != "broken"}
-    assert own["revenue"] == ["column", "line", "table"] and own["both"] == ["column", "line", "combo", "table"]
+    own = {a["slug"]: forms.own_ways(a, with_metrics) for a in ANSWERS if a["slug"] != "broken"}
+    assert own["revenue"] == ["column", "line", "area", "table"] and own["both"] == ["column", "line", "area", "combo", "table"]
     # One line for all the names together is a form of a tile: a line in the answer's own chart is one per name.
-    assert own["per-customer"] == ["column", "stacked", "grouped", "stacked100", "lines", "bars", "pie", "table"]
-    assert own["owed"] == own["by-customer"] == ["bars", "pie", "table"]
+    names = ["bars", "bar", "waterfall", "treemap", "funnel", "pie", "donut"]
+    assert own["per-customer"] == ["column", "stacked", "stacked_area", "grouped", "stacked100", "lines", *names, "table"]
+    assert own["owed"] == own["by-customer"] == [*names, "table"]
 
     before = answers.load_answer(shop["project"], "by-customer").get("chart")
     page = ok(c.get("/api/simple/answers/by-customer?locale=en"))
-    assert (page["form"], page["forms"]) == ("bars", ["bars", "pie", "table"])
+    assert (page["form"], page["forms"]) == ("bars", [*names, "table"])
     d = made(c, "by-customer")
     try:
         assert ok(c.patch("/api/simple/answers/by-customer", json={"form": "pie"})) == {"slug": "by-customer", "form": "pie"}
         page = ok(c.get("/api/simple/answers/by-customer?locale=en"))
         assert page["form"] == "pie" and page["headline"]["picture"]["form"] == "pie" and page["answer"]["title"] == "Revenue by customer"
+        assert "kind" not in page["headline"]["picture"]
+        # Another chart of the same numbers, on its page and on a dashboard it is put on now.
+        ok(c.patch("/api/simple/answers/by-customer", json={"form": "donut"}))
+        page = ok(c.get("/api/simple/answers/by-customer?locale=en"))
+        assert page["form"] == "donut" and [page["headline"]["picture"][k] for k in ("form", "kind")] == ["pie", "donut"]
+        tile = seen(c, made(c, "by-customer"))["tiles"][0]
+        assert (tile["form"], tile["way"], tile["made"]["chart_type"]) == ("pie", "donut", "donut")
         # The tile was put on the dashboard as bars, and stays so.
         assert seen(c, d)["tiles"][0]["form"] == "bars"
         assert c.patch("/api/simple/answers/by-customer", json={"form": "lines"}).status_code == 400
@@ -1502,6 +1532,22 @@ def policies(c):
     cur.close()
 
 
+@pytest.mark.parametrize("way", ["bars", "bar", "treemap", "funnel", "pie", "donut", "table"])
+def test_the_rows_without_a_name_are_behind_the_mark_that_is_called_empty(c, way):
+    d = made(c, "rated")
+    t = seen(c, d)["tiles"][0]
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{t['id']}", json={"form": way}))
+    drawn = seen(c, d)["tiles"][0].get("made")
+    if drawn and way != "table":
+        assert [r[0] for r in drawn["rows"]] == ["4", None, "1"]
+    # "empty" is what a series without a name is called in a chart with several.
+    for pressed in (None, "empty"):
+        got = ok(c.post(f"/api/simple/dashboards/{d}/tiles/{t['id']}/rows?locale=en",
+                        json={"mark": {"column": "rating", "value": pressed}, "period": "all"}))
+        rows = got["table"]["rows"] if "table" in got else got["rows"]
+        assert sorted(r[-1] for r in rows) == [7, 20]
+
+
 def test_a_report_holds_the_answers(c):
     from havn.engine import reports
     from havn.engine.governed_query import QueryIdentity
@@ -1864,7 +1910,8 @@ def test_the_page_of_an_answer_has_every_name_and_what_else_is_known_of_it(c, sh
         return ok(c.get("/api/simple/answers/accounts", headers=headers))["headline"]["picture"]
 
     p = picture()
-    assert (len(p["rows"]), len(p["all"]), p["names"]) == (5, 12, 12) and p["all"][:5] == p["rows"]
+    whole = p["all"]
+    assert (len(p["rows"]), len(whole["rows"]), p["names"]) == (5, 12, 12) and whole["rows"][:5] == p["rows"] and whole["form"] == "bars"
     assert p["beside"]["Account 4"] == "Group 1"
     # A card and a tile have no room for either.
     (card,) = [a for a in ok(c.get("/api/simple/home"))["answers"] if a["slug"] == "accounts"]

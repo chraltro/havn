@@ -1,10 +1,11 @@
+import { textOf } from "../../charts/columns";
 import { measureOf } from "../../charts/measure";
 import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
 import { CountedIn } from "../../charts/Tooltip";
 import { useCopy } from "../context";
 import { measuredAs, over, when, wordOf } from "../format";
-import { ofOne } from "../chartLook";
+import { ofOne, overTime } from "../chartLook";
 import { columnLabel } from "../strings";
 import { openedWith, chartHolds, checksLine, headlineSentence, trustLine } from "../summary";
 import type { AnswerCard } from "../types";
@@ -39,10 +40,10 @@ export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; heigh
     if (points.every((p) => p[1] === null)) return null;
     const at = points.findIndex((p) => p[0] === headline.period);
     return (
-      <CountedIn.Provider value={wordOf(columnLabel(locale, headline.metric, headline.label ?? undefined), headline.unit)}>
+      <CountedIn.Provider value={wordOf(columnLabel(locale, headline.metric, headline.label ?? undefined), headline.unit, headline.type)}>
         <TimeChart
           points={points}
-          form={chart?.type === "line" ? "line" : "columns"}
+          form={overTime(chart)}
           grain={headline.grain}
           unit={headline.unit}
           marked={at < 0 ? null : { start: points[at][0].slice(0, 10), end: points[at + 1]?.[0].slice(0, 10) ?? "9999-12-31" }}
@@ -76,7 +77,7 @@ function SmallList({ answer }: { answer: AnswerCard }) {
       <tbody>
         {preview!.rows.map(({ 0: name, [at]: value }, i) => (
           <tr key={i}>
-            <td>{name === null ? t("value.none") : String(name)}</td>
+            <td>{name === null ? t("value.none") : textOf(name, locale)}</td>
             <td className="sv-num">{typeof value === "number" ? measuredAs(locale, headline!.look?.amounts, headline!.unit)(value) : t("value.none")}</td>
           </tr>
         ))}

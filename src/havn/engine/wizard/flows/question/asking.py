@@ -12,7 +12,7 @@ from havn.engine.governed_query import GovernedQueryError
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard import house, jobs, library, prompts, registry, rules
-from havn.engine.wizard.config import model_name
+from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go, WizardProblem
 from havn.engine.wizard.flows.question.files import (
@@ -214,7 +214,7 @@ def planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         handle.task("route", "running")
         nxt = _route(ctx, columns)
         handle.task("route", "done")
-        if nxt == "clarify" or "/" in nxt:
+        if nxt in ("clarify", "looking") or "/" in nxt:
             return nxt
     if ctx.data.get("mode") == "ready":
         handle.task("plan", "done")
@@ -274,6 +274,8 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
                              if f"metrics/{m.source_path}" not in unconfirmed],
         "own_rules": rules.for_model(ctx.rt.project_dir),
     }
+    if told := ctx.data.pop("findings", None):
+        payload.update(told=[{"text": f["text"], "question": f["question"]} for f in told], feedback=list(ctx.data["feedback"]))
     try:
         out = call_model(ctx, "route_question", prompts.ROUTE_QUESTION, payload, prompts.ROUTE_QUESTION_SCHEMA,
                          "router")
@@ -288,6 +290,10 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
         ctx.data.clear()
         ctx.data["typed"] = typed
         return "new_dashboard/proposing"
+    if decision == "findings" and load_wizard_config(ctx.rt.config()).share_results:
+        return "looking"
+    if told and out.get("question") and decision != "clarify":
+        ctx.data.update(goal=str(out["question"])[:300], feedback=[])
     if decision == "playbook" and out.get("playbook_id") in ids:
         ctx.data.update({"mode": "ready", "playbook_id": out["playbook_id"]})
         return "ready"

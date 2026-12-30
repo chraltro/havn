@@ -9,6 +9,9 @@ fits, the model writes a plan; the static checks, verification, the build
 and reconciliation decide whether it stands. A plan that fails is repaired
 at most ``max_repair_rounds`` times, then everything it wrote is undone.
 
+A question that is best answered in words ("five key findings", "why did sales
+fall?") goes from planning to looking and findings (:mod:`.question.findings`).
+
 The user may change the plan or the result in words as often as they like,
 and so for an answer that is saved (follow_up → planning …). The model then
 gets the plan it is to change. The answer that stands (``before`` in the
@@ -36,6 +39,13 @@ from havn.engine.wizard.flows.question.asking import (
 )
 from havn.engine.wizard.flows.question.building import build_the_plan, building_step
 from havn.engine.wizard.flows.question.files import undo_build
+from havn.engine.wizard.flows.question.findings import (
+    findings_handle,
+    findings_step,
+    looking_job,
+    looking_step,
+    looking_tasks,
+)
 from havn.engine.wizard.flows.question.result import (
     proposal_handle,
     proposal_step,
@@ -79,6 +89,8 @@ FLOW = register_flow(Flow(
         "proposal": State("proposal", proposal_step, proposal_handle, index=4),
         "result": State("result", result_step, result_handle, index=4),
         "telling": State("telling", telling_step, job=telling_job, tasks=lambda ctx: [("tell", "task.tell")], index=4),
+        "looking": State("looking", looking_step, job=looking_job, tasks=looking_tasks, index=2),
+        "findings": State("findings", findings_step, findings_handle, index=4),
         "swap": State("swap", swap_step, swap_handle),
         "schedule": State("schedule", schedule_step, schedule_handle),
         "question_done": State("question_done", question_done_step, question_done_handle, terminal=True),

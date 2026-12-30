@@ -25,6 +25,7 @@ const WORDS = {
   from: { nb: "Fra", en: "From" },
   to: { nb: "Til", en: "To" },
   yes: { nb: "Ja", en: "Yes" },
+  no: { nb: "Nei", en: "No" },
   failed: { nb: "Valgene kunne ikke hentes.", en: "The choices could not be read." },
   none: { nb: "Ingen treff", en: "No matches" },
   hidden: { nb: "Skjult for deg", en: "Hidden from you" },
@@ -71,12 +72,14 @@ export const isSet = (value: unknown): boolean =>
 
 export const numberText = (locale: Locale, n: number): string => n.toLocaleString(locale === "nb" ? "nb-NO" : "en-GB");
 
+/** A value to choose, to read. The values come as text, also those of a column of yes and no. */
+export const optionText = (locale: Locale, value: string): string => (/^true$/i.test(value) ? say(locale, "yes") : /^false$/i.test(value) ? say(locale, "no") : value);
+
 /** What a filter is set to, to read. */
 export function valueText(locale: Locale, value: unknown): string {
   if (!isSet(value)) return say(locale, "all");
-  if (Array.isArray(value)) return value.map(String).join(", ");
-  if (value === true) return say(locale, "yes");
-  if (typeof value !== "object") return String(value);
+  if (Array.isArray(value)) return value.map((v) => optionText(locale, String(v))).join(", ");
+  if (typeof value !== "object") return optionText(locale, String(value));
   const range = value as { from?: string | null; to?: string | null; min?: number | null; max?: number | null };
   const date = (d?: string | null) => (d ? periodText(locale, d, "day") : "");
   const number = (n?: number | null) => (n === null || n === undefined ? "" : numberText(locale, n));

@@ -491,6 +491,11 @@ label.sv-option .sv-option-text { grid-column: 2; }
   font: 400 1rem/1.3 var(--havn-font);
 }
 .sv-undecided { margin-top: var(--sv-4); }
+.sv-findings { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sv-3); max-width: 44rem; margin: 0; padding: 0 0 0 1.1em; font-size: 18px; line-height: 1.5; list-style: disc; }
+.sv-findings p { text-wrap: pretty; }
+.sv-findings .sv-fold-body { padding-bottom: var(--sv-2); }
+.sv-findings .sv-btn { margin-top: var(--sv-3); }
+.sv-findings + .sv-dated { margin-top: var(--sv-4); }
 .sv-reply { margin-bottom: var(--sv-4); }
 .sv-reply > * + * { margin-top: var(--sv-2); }
 .sv-bar-ask { flex: 1 1 100%; }
@@ -859,12 +864,15 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-names { border: 0; padding: 0; min-width: 0; }
 .sv-names legend { padding: 0; margin-bottom: var(--sv-2); font-weight: 500; }
 .sv-names ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sv-1) var(--sv-4); }
+.sv label.sv-check.sv-small { display: flex; align-items: center; gap: var(--sv-2); min-height: var(--sv-row-button); }
+.sv label.sv-check.sv-small input { width: 18px; height: 18px; min-height: 0; flex: none; padding: 0; }
 .sv-names .sv-check { display: flex; align-items: center; gap: var(--sv-2); min-height: var(--sv-row-button); font-weight: 400; margin: 0; }
 .sv-names .sv-check input { width: 18px; height: 18px; min-height: 0; flex: none; padding: 0; }
 .sv-names-acts { display: flex; flex-wrap: wrap; gap: var(--sv-2); margin-top: var(--sv-2); }
 .sv-names-acts:empty { display: none; }
 .sv-preview { margin-top: var(--sv-8); padding-top: var(--sv-6); border-top: 1px solid var(--havn-border); }
 .sv-preview h2 { margin-bottom: var(--sv-3); }
+.sv-preview .sv-chart + * { margin-top: var(--sv-6); }
 .sv-preview-old { opacity: 0.55; transition: opacity 120ms; }
 .sv .sv-tile-beside { position: fixed; inset: calc(72px + env(safe-area-inset-top)) auto 88px; max-width: none; height: fit-content; max-height: calc(100vh - 160px); }
 .sv-tile-look { display: grid; align-content: start; gap: var(--sv-2); }

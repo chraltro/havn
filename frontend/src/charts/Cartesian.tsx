@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { along, analyzeColumns, numberIn, type Along } from "./columns";
+import { along, analyzeColumns, numberIn, textOf, type Along } from "./columns";
 import { number } from "./format";
 import type { Drawing, Key, Stop } from "./Frame";
 import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, insideOf, shareText, under, Values, wide, widest, within, type Box, type Input } from "./plot";
@@ -1070,7 +1070,7 @@ export function boxes(input: Input, width: number, height: number): Drawing | st
   for (const r of input.rows) {
     const v = numberIn(r[column]);
     if (v === null) continue;
-    const key = other.length ? String(r[other[0]] ?? word(locale, "none")) : input.columns[column];
+    const key = other.length ? textOf(r[other[0]] ?? word(locale, "none"), locale) : input.columns[column];
     if (!found.has(key)) found.set(key, []);
     found.get(key)!.push(v);
   }

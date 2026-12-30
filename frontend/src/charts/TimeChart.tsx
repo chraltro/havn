@@ -15,7 +15,7 @@ export type Point = [day: string, value: number | null];
 export interface TimeChartProps {
   /** Oldest first, as [first day, number]; null where there is no number, which leaves a gap. */
   points: Point[];
-  form: "columns" | "line";
+  form: "columns" | "line" | "area";
   /** What one point covers: "day", "week", "month", "quarter", "year". */
   grain?: string | null;
   /** What the numbers count: "%", "dager". */
@@ -107,7 +107,7 @@ export default function TimeChart({ points: given, form, grain, unit, marked, na
       const about = start && end ? (i: number) => days[i].slice(0, 10) >= start && days[i].slice(0, 10) < end : undefined;
       // Columns that there is no room for become a line: every period is there either way.
       // A share of income is read against nothing at all, and not against its lowest month.
-      const drawn = points.some((p) => p[1] !== null) ? cartesian(input, form === "line" || !fits(points.length, width) ? "line" : "bar", width, height, { along, about, zero: true }) : word(locale, "no_data");
+      const drawn = points.some((p) => p[1] !== null) ? cartesian(input, form === "area" ? "area" : form === "line" || !fits(points.length, width) ? "line" : "bar", width, height, { along, about, zero: true }) : word(locale, "no_data");
       if (typeof drawn === "string" || !against) return drawn;
       return { ...drawn, stops: drawn.stops.map((s, i) => (points[i] ? { ...s, against: against(points[i][0]) } : s)) };
     },

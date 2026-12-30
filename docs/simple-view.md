@@ -394,6 +394,13 @@ from, such as `LENGTH(city)`. The
 rows have the customer and the text of the voucher when the accounts have them, and
 for unpaid invoices how much is 1 to 30, 31 to 60, 61 to 90 and over 90 days late.
 
+Some questions are best answered in words: the five most important things to
+know, why a number moved, whether one shop sells more than another. The answer
+is then sentences, each with the numbers it was written from under "Show the
+numbers", and "Make a chart of this". A sentence that does not agree with its
+rows is left out. This needs a language model that may see results. These
+answers are on the question's own page and are not saved.
+
 The chart shows what was asked:
 
 - several numbers, such as income and costs per month, stand beside each other.
@@ -460,7 +467,8 @@ A saved answer has a field of its own at the bottom of its page, "Ask more or
 change it". At the end you choose between replacing the answer, which
 dashboards and reports then follow, and keeping both. The name can be changed on
 the page itself, without a language model. So can the chart: "Show as" above it
-offers the forms the numbers can take, such as bars, a pie or a table. A tile
+offers every form the numbers can take, such as bars, a donut, a treemap, a
+waterfall, areas or a table. A tile
 that shows the answer in a form of its own keeps that form.
 
 ### Put a number together yourself

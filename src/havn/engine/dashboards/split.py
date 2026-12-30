@@ -8,9 +8,10 @@ from havn.engine.ai.spec import OrderTerm
 from havn.engine.dashboards import numbered
 from havn.engine.dashboards.chart_rows import (
     COLOURS,
+    EVERY,
     MOST,
+    PIECES,
     READ,
-    every_name,
     every_place,
     left_over,
     made_of,
@@ -46,6 +47,7 @@ class _Split:
         self.most, self.places, self.leaves_out = most, places, others == "out"
         #: Whether time stands along the axis, and whether the series are periods.
         self.timed, self.over = along == own, by == own
+        self.known: dict[str, dict] = {}
         self.metric = metrics_of(reader.answer)[0]
         self.adds = adds_up(reader.answer, reader.metrics, self.metric)
         self.grain = (grain or own) if self.timed or self.over else None
@@ -54,7 +56,9 @@ class _Split:
     def _read(self, dimensions: list[str], per: str | None = None, order: list | None = None) -> list[list]:
         """Rows of the axis, the series and the number, those of the first two that were asked for."""
         reader = self.reader
-        got = reader.rows(reader.sql(self.r, metrics=[self.metric], dimensions=dimensions, grain=per, order_by=order or []), limit=READ)
+        sql = reader.sql(self.r, metrics=[self.metric], dimensions=dimensions, grain=per, order_by=order or [])
+        # The chart of every name asks for the same rows once more.
+        got = self.known[sql] = self.known.get(sql) or reader.rows(sql, limit=READ)
         if got["truncated"]:
             raise OverflowError("too many rows to split")
         at = {c.lower(): i for i, c in enumerate(got["columns"])}
@@ -149,18 +153,31 @@ class _Split:
         gone = list(dict.fromkeys(n for _, n in cells if n not in shown))
         return made_of([names_as.get(n, n) for n in gone], [[cells.get((k, n)) for n in gone] for k in places])
 
-    def _every_name(self, along_as: dict, names_as: dict) -> list | None:
-        """Bars of the names themselves, where there are more of them than colours, or than there is room for along the axis."""
-        if not self.over and self.total > len(self.names):
-            dim, named = self.by, names_as
-        elif not self.timed and len(self.keys) < len(self.every):
-            dim, named = self.along, along_as
-        else:
-            return None
-        sizes = sorted(self._sizes(dim).items(), key=lambda p: -p[1]) if self.reader.opens else []
-        return every_name(self.reader, [[named.get(k, k), v] for k, v in sizes], 0) if len(sizes) > 1 else None
+    def _every(self) -> dict | None:
+        """The same chart with every name, for someone who asks for all of them.
+
+        Bars of the names where they are too many to tell apart.
+        """
+        places = 0 if self.timed else len(self.every)
+        names = 0 if self.over else self.total
+        if max(names, places) <= PIECES:
+            self.most, self.places, self.leaves_out = names or self.most, places or None, True
+            return self._drawn()
+        cut = self.by if names > len(self.names) else self.along
+        sizes = sorted(self._sizes(cut).items(), key=lambda p: -p[1])[:EVERY]
+        named = self._names_as(cut, [k for k, _ in sizes])
+        return {"form": "bars", "x": cut, "grain": None, "rows": [[named.get(k, k), v] for k, v in sizes],
+                "series": [series_of(self.reader, self.metric)], "adds": self.adds,
+                "names": max(names, places), "shown": len(sizes), "order": "desc"}
 
     def drawn(self) -> dict | None:
+        out = self._drawn()
+        cut = (not self.over and self.total > len(self.names)) or (not self.timed and len(self.keys) < len(self.every))
+        if out and self.reader.opens and cut:
+            out["all"] = self._every()
+        return out
+
+    def _drawn(self) -> dict | None:
         self._choose_places()
         self._choose_series()
         cells = self._cells()
@@ -179,9 +196,8 @@ class _Split:
         series = [series_of(self.reader, self.metric, name=names_as.get(n, n), mark=mark) for n in self.names]
         if rest:
             series.append(series_of(self.reader, self.metric, name=None, mark=mark, rest=True))
-        out_of, count = self._every_name(along_as, names_as), None if self.timed else len(self.every)
+        count = None if self.timed else len(self.every)
         return {
-            **({"all": out_of} if out_of else {}),
             "form": form,
             "x": self.x,
             "grain": self.grain if self.timed else None,

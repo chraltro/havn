@@ -499,7 +499,7 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
       )}
       {!section.problem && section.chart && !section.picture?.grain && (
         <div className="sv-chart">
-          <CountedIn.Provider value={wordOf(name, section.unit)}>
+          <CountedIn.Provider value={wordOf(name, section.unit, section.table?.columns.find((c) => c.name === section.metric)?.type)}>
             <TimeChart
               {...section.chart}
               unit={section.unit}

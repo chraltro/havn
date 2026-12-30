@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import ChoiceStep from "./ChoiceStep";
 import ColumnReviewStep from "./ColumnReviewStep";
 import ComposeStep from "./ComposeStep";
+import FindingsStep from "./FindingsStep";
 import FormStep from "./FormStep";
 import MessageStep from "./MessageStep";
 import PlanReviewStep from "./PlanReviewStep";
@@ -27,4 +28,5 @@ export const STEPS: Record<string, ComponentType<StepProps>> = {
   message: MessageStep,
   compose: ComposeStep,
   report_setup: ReportSetupStep,
+  findings: FindingsStep,
 };

@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from havn.engine.dashboards.forms import FORMS, MAX_ROWS, SIZES, STEPS
+from havn.engine.dashboards.forms import MAX_ROWS, SIZES, STEPS, WAYS
 from havn.engine.dashboards.store import MAX_TITLE
 
 MAX_SUGGESTIONS = 8
@@ -180,7 +180,7 @@ def clean_proposal(raw: dict, offered: dict[str, dict], max_new: int, present: d
                 ideas.append(question[:MAX_SUGGESTION])
                 continue
             items.append({**new_item(question, names, tile.get("name"), tile.get("title")),
-                          "form": form if form in FORMS else None, "step": step if step in STEPS else None, "size": size,
+                          "form": form if form in WAYS else None, "step": step if step in STEPS else None, "size": size,
                           "rows": rows, "look": look, **took})
     return {"title": _line(raw.get("title"), MAX_TITLE), "items": items, "suggestions": ideas[:MAX_SUGGESTIONS],
             "note": _line(raw.get("note"), MAX_NOTE)}

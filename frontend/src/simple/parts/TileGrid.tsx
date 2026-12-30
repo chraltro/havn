@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BarContext, useCopy } from "../context";
-import { madeSize, type Form, type Grain, type Height, type Order, type Size, type Tile as TileData, type Width } from "../dashboards";
+import { madeSize, type Grain, type Height, type Order, type Size, type Tile as TileData, type Way, wayName, type Width } from "../dashboards";
 import { sixths, spans, twelfths, type Place } from "../../dashboardFlow";
 import type { StringId } from "../strings";
 import { counted } from "../tileLook";
@@ -20,7 +20,7 @@ export interface Edits {
   move: (id: string, to: number, shown?: Places) => void;
   /** To another place or size in the grid; `now` is where everything stands then. */
   place: (id: string, to: Partial<Place>, now: Places, shown?: Places) => void;
-  form: (id: string, form: Form) => void;
+  form: (id: string, way: Way) => void;
   step: (id: string, step: Grain) => void;
   size: (id: string, size: Width, shown?: Places) => void;
   height: (id: string, height: Height) => void;
@@ -162,11 +162,13 @@ function Tools({ tile, at, total, edits, editor, colours, arranged, pages, close
   const panel = useRef<HTMLElement>(null);
   const title = tileName(tile, t);
   const count = counted(tile, locale);
+  // Picked in the engineer view and no choice here: it is what the tile is now, until something here is chosen instead.
+  const other = !!tile.made && !tile.made.usual && (tile.way ?? tile.form) === tile.form;
   useLayoutEffect(() => {
     // The arrows point where the tile goes: beside it, or above and under it.
     const own = document.querySelector<HTMLElement>(`[data-tile="${CSS.escape(tile.id)}"]`);
-    const other = (el: Element | null | undefined) => el instanceof HTMLElement && !!own && el.offsetTop !== own.offsetTop;
-    const now = [other(own?.previousElementSibling), other(own?.nextElementSibling)];
+    const elsewhere = (el: Element | null | undefined) => el instanceof HTMLElement && !!own && el.offsetTop !== own.offsetTop;
+    const now = [elsewhere(own?.previousElementSibling), elsewhere(own?.nextElementSibling)];
     if (now.some((x, i) => x !== below[i])) setBelow(now);
   });
   // On a wide screen the box stands beside its tile, as high as the screen, and the page stays where it is.
@@ -222,18 +224,17 @@ function Tools({ tile, at, total, edits, editor, colours, arranged, pages, close
             <span className="sv-tile-look-of">{t("tile.form")}</span>
             <select
               className="sv-btn sv-btn-row"
-              value={tile.made && !tile.made.usual ? OTHER : tile.form}
-              onChange={(e) => edits.form(tile.id, e.target.value as Form)}
+              value={other ? OTHER : (tile.way ?? tile.form)}
+              onChange={(e) => edits.form(tile.id, e.target.value as Way)}
             >
-              {/* Picked in the engineer view: it is what the tile is now, until something here is chosen instead. */}
-              {tile.made && !tile.made.usual && (
+              {other && (
                 <option value={OTHER} disabled>
-                  {t(`chart_type.${tile.made.chart_type}` as StringId)}
+                  {t(`chart_type.${tile.made!.chart_type}` as StringId)}
                 </option>
               )}
               {tile.forms.map((f) => (
                 <option key={f} value={f}>
-                  {t(`form.${f}`)}
+                  {wayName(f, t)}
                 </option>
               ))}
             </select>

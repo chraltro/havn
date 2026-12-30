@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from datetime import date, datetime
 from typing import Any
 
 import sqlglot
@@ -16,6 +17,7 @@ from sqlglot import exp
 
 from havn.engine import account_names
 from havn.engine.ai.spec import spec_of
+from havn.engine.report_charts.text import date_text, day_in, grain_of, text_of
 from havn.engine.wizard.plans.plan import sql_body
 
 _NUMBERED = re.compile(r"(\d{1,2})[.:)]?[ \u00a0]+(?=[^\d\s])(.+)", re.DOTALL)
@@ -55,9 +57,22 @@ def names(values: Iterable[Any], known: bool = False, locale: str = "nb", column
     values = list(values)
     if is_numbered(values, known):
         return {v: plain(v) for v in values if v is not None}
+    if any(isinstance(v, bool) for v in values):
+        return {v: text_of(v, locale) for v in values if isinstance(v, bool)}
+    if days := _days(values):
+        grain = grain_of(list(days.values()))
+        return {v: date_text(d, grain, locale) for v, d in days.items()}
     return account_names.names(values, locale, column)
 
 
+def _days(values: list) -> dict[Any, datetime]:
+    """Each of ``values`` as a day, where all of them are dates; else nothing."""
+    known = [v for v in values if v is not None]
+    found = {v: d for v in known if (d := day_in(v)) and (isinstance(v, date) or _DATE.match(v))}
+    return found if len(found) == len(set(known)) else {}
+
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[ T][\d:.+Z-]*)?$")
 _WEEK = {n: i % 7 for names in ("mandag tirsdag onsdag torsdag fredag lørdag søndag", "man tir ons tor fre lør søn",
                                 "monday tuesday wednesday thursday friday saturday sunday", "mon tue wed thu fri sat sun")
          for i, n in enumerate(names.split())}

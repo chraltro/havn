@@ -1,10 +1,14 @@
 import { ownColor } from "../charts/style";
 import type { ChartConfig } from "../charts/types";
+import type { Chart } from "./types";
 
 type Look = ChartConfig | null | undefined;
 
 /** Amounts in this view are whole from a thousand up, until somebody chooses otherwise. */
 const WHOLE = { amounts: "whole" } as const;
+
+/** How one number over time is drawn, as somebody chose for the answer. */
+export const overTime = (chart: Chart | null | undefined) => (chart?.type !== "line" ? "columns" : chart.kind === "area" ? "area" : "line");
 
 /** The look of a chart of one number, whatever the chart calls it. */
 export function ofOne(look: Look, metric: string | null | undefined): ChartConfig | null {

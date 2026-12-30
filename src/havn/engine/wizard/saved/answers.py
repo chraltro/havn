@@ -354,7 +354,9 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, locale: str, grain: 
         start = to_day(day)
         r = Range(start, day_after(start, grain))
     try:
-        return naming.label(pictures.picture(reader, form, r, together=bool(of_answer(answer).get("oneChart"))), answer, locale)
+        way = forms.own_way(answer, metrics)
+        drawn = pictures.picture(reader, form, r, together=bool(of_answer(answer).get("oneChart")), way=way)
+        return naming.label(pictures.as_way(drawn, way), answer, locale)
     except Exception:  # noqa: BLE001 - the figure and the table still show; the reason is logged for the engineer
         logger.warning("No chart for answer %s", answer.get("slug"), exc_info=True)
         return None
@@ -567,6 +569,7 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
         return {**out, "impossible": True}
     if not totals:
         return out
+    out["type"] = str(whole["column_types"][-1])
     at: int | None = 0
     if grain:
         out["periods"] = [[r[0], r[-1]] for r in totals]

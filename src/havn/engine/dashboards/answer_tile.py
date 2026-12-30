@@ -21,7 +21,6 @@ from havn.engine.dashboards.forms import (
     fit_form,
     fit_step,
     form_of,
-    forms_for,
     order_of,
     ordered,
     orders_for,
@@ -30,9 +29,11 @@ from havn.engine.dashboards.forms import (
     steps_for,
     title_per,
     title_rows,
+    way_of,
+    ways_for,
 )
 from havn.engine.dashboards.measure import measure_first
-from havn.engine.dashboards.reader import Reader, day_after, guarded
+from havn.engine.dashboards.reader import Reader, day_after, guarded, number_type
 from havn.engine.dashboards.widget import config_of
 from havn.engine.dashboards.windows import DAYS, Range, Window
 from havn.engine.wizard.copy import pick
@@ -135,6 +136,11 @@ class AnswerTile:
             return chosen, page.range.end - _dt.timedelta(days=1)
         return chosen, None
 
+    def _other_chart(self) -> str | None:
+        """The chart somebody picked in place of the usual one for the form, such as a treemap for bars."""
+        way = way_of(self.form, self.widget.get("chart_type"))
+        return way if way != self.form else None
+
     def _try(self, read: Any, day: _dt.date | None = None) -> tuple[Any, str | None]:
         return guarded(self.run.name_of(self.widget), read, day, self.run.project_dir)
 
@@ -149,7 +155,8 @@ class AnswerTile:
         read, self.problem = self._try(lambda: figure_of_tile(
             reader, self.form, self.history, self.period, run.project_dir, run.locale, self.step, run.today, self.rows,
             bool(config.get("oneChart")),
-            {"series": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget)},
+            {"series": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget),
+             "way": self._other_chart()},
             which=which, page=run.period if self.named and self.named != "all" and not self.steps and self.spec.grain else None,
             last=self.last, summed=config if config.get("showSummary") else None, config=widget.get("config")), day)
         self.got = read or {}
@@ -247,7 +254,7 @@ class AnswerTile:
         return {
             "title": title,
             "form": self.form,
-            "forms": forms_for(answer, run.metrics),
+            "forms": ways_for(answer, run.metrics),
             "rows": self.rows,
             "chosen": {"rows": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget),
                        **({"amounts": own_amounts} if own_amounts else {})},
@@ -259,6 +266,8 @@ class AnswerTile:
             "metric": self.spec.metric,
             "label": column_labels(answer, run.locale).get(self.spec.metric.lower()),
             "unit": self.unit,
+            "type": number_type([self.got.get("value"), *(v for _, v in self.got.get("points") or []),
+                                 *(v for _, v in self.got.get("bars") or [])]),
             "called": naming.called(answer, run.locale, run.metrics, counts=self.unit, title=title),
             "among": answers.among(run.project_dir, {**answer, "title": title}, run.locale),
             "timed": bool(self.spec.grain),

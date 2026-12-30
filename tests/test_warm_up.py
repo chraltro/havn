@@ -22,9 +22,11 @@ def project(tmp_path, monkeypatch):
 
 def test_the_rules_are_there_when_the_first_visitor_comes(project, monkeypatch):
     duckdb.connect(str(project / "warehouse.duckdb")).close()
+    # Room for all three in the memory, and nothing a server of another test asks for at the same time.
+    catalog.clear_cache()
     asked = []
     real = catalog.compute_snapshot
-    monkeypatch.setattr(catalog, "compute_snapshot", lambda *a, **k: asked.append(a) or real(*a, **k))
+    monkeypatch.setattr(catalog, "compute_snapshot", lambda *a, **k: (asked.append(a) if a[1] == project else None) or real(*a, **k))
     warm.warm_up()
     warm.warm_up()
     # Once each: the simple view, a link into it, and the engineer view.

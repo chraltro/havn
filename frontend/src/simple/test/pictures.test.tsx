@@ -114,6 +114,30 @@ describe("a chart of several numbers", () => {
     expect(document.querySelectorAll("path.hv-mark").length).toBeGreaterThan(4);
   });
 
+  it("opens the same chart with every name, and is that chart until it is closed", async () => {
+    const some: PictureData = { ...lowest, form: "pie", kind: "donut", rows: [["Oslo", 6], ["Moss", 3], [null, 3]], series: [series("income", { mark: "slice", label: "Salg" })], names: 4, order: "desc", rest: true, adds: true, whole: 12 };
+    const every: PictureData = { ...some, kind: undefined, rows: [["Oslo", 6], ["Moss", 3], ["Bodø", 2], ["Lom", 1]], shown: 4, rest: false };
+    const { container } = show(<Picture picture={{ ...some, all: every }} name="Salg" measure={null} />);
+    const slices = () => container.querySelectorAll("svg path[data-mark], svg [data-mark]").length || container.querySelectorAll("svg path").length;
+    const before = slices();
+    await userEvent.click(screen.getByRole("button", { name: /Vis alle 4/ }));
+    expect(slices()).toBeGreaterThan(before);
+    expect(document.querySelector(".hv-sr")!.textContent).toContain("Bodø");
+    expect(document.querySelector(".hv-sr")!.textContent).not.toContain("Andre");
+    await userEvent.click(screen.getByRole("button", { name: /Vis færre/ }));
+    expect(slices()).toBe(before);
+  });
+
+  it("draws the other charts of the same numbers", () => {
+    for (const kind of ["bar", "waterfall", "treemap", "funnel"] as const) {
+      const { container } = show(<Picture picture={{ ...lowest, kind, series: lowest.series.slice(0, 1) }} name="Salg" measure={null} />);
+      expect(container.querySelector("svg")?.textContent, kind).toContain("Eide");
+      cleanup();
+    }
+    show(<Picture picture={{ ...split, kind: "stacked_area" }} name="Salg" measure={null} />);
+    expect(legend()).toHaveLength(3);
+  });
+
   it("says that one slice is all of it, and what a list is sorted by", () => {
     const pie: PictureData = { ...lowest, form: "pie", names: 2, order: "desc", rows: [["Med rabatt", 10], ["Uten rabatt", 0]], series: [series("income", { mark: "slice" })] };
     show(<Picture picture={pie} name="Andel" />);
@@ -216,6 +240,28 @@ describe("a tile", () => {
     show(<Tile tile={tile({ picture: both, also: [{ label: "Kostnader", value: 170, unit: null }] })} />);
     expect(screen.getByText("Kostnader: 170.")).toBeInTheDocument();
     expect(heads().slice(1)).toEqual(["Inntekter", "Kostnader", "Margin"]);
+  });
+
+  it("draws a number per month as one bar for each name", () => {
+    const rows = [[null, 402085], ["1", 346418], ["3", 317279]] as Table["rows"];
+    for (const chart_type of ["bar", "waterfall", "treemap", "funnel", "donut"]) {
+      const made = { widget_type: "chart", chart_type, columns: ["rating", "margin"], rows, labels: { rating: "Karakter", margin: "Margin" }, grain: "month" };
+      show(<Tile tile={tile({ form: "bars", grain: "month", points: undefined, chart_type, made } as unknown as Partial<TileData>)} />);
+      expect(document.querySelector(".hv-sr tbody")).toHaveTextContent("tom");
+      cleanup();
+    }
+  });
+
+  it("says why it is not the chart that was picked", () => {
+    show(<Tile tile={tile({ form: "bars", points: undefined, picture: { ...lowest, not_as: "treemap" } })} />);
+    expect(screen.getByText(/^Et trekart/)).toBeInTheDocument();
+  });
+
+  it("puts the grades the rows are split by at the left, as names", () => {
+    const table = { columns: [{ name: "rating", type: "INTEGER", label: "Karakter" }, { name: "margin", type: "DOUBLE", label: "Margin" }], rows: [[null, 5], [1, 7]], row_count: 2 } as unknown as Table;
+    show(<Tile tile={tile({ form: "table", points: undefined, table, metric: "margin" } as unknown as Partial<TileData>)} />);
+    const [name, number] = screen.getAllByRole("columnheader");
+    expect([name.className, number.className]).toEqual(["", "sv-num"]);
   });
 
   it("shows as many rows as were asked for, and says how many are left out", () => {

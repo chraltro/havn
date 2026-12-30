@@ -14,7 +14,7 @@ from havn.engine.ai.providers import LLMProvider, ProviderError
 from havn.engine.wizard import jobs, prompts, sessions
 from havn.engine.wizard.meetings import meeting_text
 from havn.engine.wizard.plans import plan as plans
-from havn.engine.wizard.texts import explain, replies, text_check
+from havn.engine.wizard.texts import explain, findings, replies, text_check
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -29,7 +29,7 @@ from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_pl
 
 PURPOSE_BY_SYSTEM = {
     prompts.ROUTE_QUESTION: "route_question",
-    prompts.ROUTE_REPLY: "route_reply",
+    replies.ROUTE_REPLY: "route_reply",
     prompts.BUILD_PLAN: "build_plan",
     prompts.REPAIR_PLAN: "repair_plan",
     prompts.CHANGE_PLAN: "build_plan",
@@ -44,6 +44,8 @@ PURPOSE_BY_SYSTEM = {
     replies.SYSTEM: "answer_about",
     replies.CHECK: "check_text",
     prompts.WRITE_EXPORT: "write_export",
+    findings.SYSTEM: "find_findings",
+    findings.CHECK: "check_text",
 }
 
 

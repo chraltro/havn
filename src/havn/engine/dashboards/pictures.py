@@ -36,12 +36,17 @@ from havn.engine.dashboards.chart_rows import (
     series_of,
     usable,
 )
-from havn.engine.dashboards.forms import SPLITS, adds_up, asked_rows, axes_of, metrics_of
+from havn.engine.dashboards.forms import SPLITS, adds_up, asked_rows, axes_of, form_named, metrics_of
 from havn.engine.dashboards.per_name import per_name
 from havn.engine.dashboards.reader import to_day
 from havn.engine.dashboards.split import split
 from havn.engine.wizard.plans import parts
 from havn.engine.wizard.plans.plan import bounds
+
+#: Charts that show what the names come to together, and so have a piece for those that are not shown.
+OF_ALL = ("waterfall", "treemap")
+#: Charts whose pieces have a size, and none for a number below zero.
+ABOVE_ZERO = ("treemap", "funnel", "stacked_area")
 
 
 def figure_of(answer: dict, metrics: dict, total: int | None, drawn: dict | None = None,
@@ -101,23 +106,40 @@ def along_time(reader, form: str) -> bool:
 
 
 def picture(reader, form: str, r=None, grain: str | None = None, rows: int | None = None, together: bool = False, *,
-            series: int | None = None, along: int | None = None, rest: str | None = None) -> dict | None:
+            series: int | None = None, along: int | None = None, rest: str | None = None,
+            way: str | None = None) -> dict | None:
     """The chart of ``reader``'s answer as ``form`` over ``r``, with time per ``grain``; None when there is nothing to draw.
 
     ``rows`` is how many bars or slices to show; without it the number the question named, or :data:`.per_name.BARS`. ``series``
     is how many names someone chose to have a colour each, ``along`` how many along the axis beside them, and ``rest``
-    what they chose for the others (:data:`.forms.RESTS`). A reader that ``opens`` gets every name in ``all`` where the chart
-    shows only some, and what else the answer says of each in ``beside``. ``together`` when someone asked for one chart, whatever its
-    numbers count.
+    what they chose for the others (:data:`.forms.RESTS`). A reader that ``opens`` gets the same chart of every name in ``all`` where
+    this one shows only some, and what else the answer says of each in ``beside``. ``together`` when someone asked for one chart, whatever its
+    numbers count. ``way`` is the chart they are to be drawn as, where that is another than the usual one for ``form``.
     """
     dims = reader.spec.dimensions
     if form in ("bars", "pie"):
-        return per_name(reader, form, r, rows, rest)
+        rest = rest or ("together" if way in OF_ALL else None)
+        return per_name(reader, form, r, rows, rest, steps=way == "waterfall")
     if form in SPLITS and dims:
         return split(reader, form, r, grain, series, along, rest)
     if form in ("column", "line", "combo", "stacked") and reader.grain:
         return over_time(reader, form, r, grain or str(reader.grain), together)
     return None
+
+
+def as_way(drawn: dict | None, way: str) -> dict | None:
+    """``drawn`` with ``way`` as its ``kind``, the chart somebody chose for the answer, where its numbers were drawn in
+    that form. One that they cannot be drawn as is in ``not_as``."""
+    if not drawn or way == drawn["form"] or form_named(way) != drawn["form"]:
+        return drawn
+    return {**drawn, "not_as" if below_zero(drawn, way) else "kind": way}
+
+
+def below_zero(drawn: dict, way: str | None) -> bool:
+    """Whether ``way`` has no room for some of the numbers behind ``drawn``, as they are less than nothing."""
+    if way == "treemap" and not drawn["adds"]:
+        return True
+    return way in ABOVE_ZERO and any(v is not None and v < 0 for row in drawn["rows"] for v in row[1:])
 
 
 def over_time(reader, form: str, r, grain: str, together: bool = False) -> dict | None:

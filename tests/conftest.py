@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 from havn import parts
 from havn.engine.database import ensure_meta_table
 
-# What a CI runner says about itself: a service, and a terminal that knows colours.
-for told in ("INVOCATION_ID", "TTY_COMPATIBLE", "FORCE_COLOR"):
+# What a CI runner says about itself: a service, and a terminal that knows colours and has a width.
+for told in ("INVOCATION_ID", "TTY_COMPATIBLE", "FORCE_COLOR", "COLUMNS"):
     os.environ.pop(told, None)
 
 if not parts.every():

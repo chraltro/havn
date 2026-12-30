@@ -36,6 +36,7 @@ from havn.engine.report_charts.text import (
     is_pattern,
     readable,
     rule_color,
+    text_of,
     value_text,
     word,
     write_pattern,
@@ -369,7 +370,8 @@ class Input:
             grain = self.grain if self.grain and column == self.x else grain_of([d for d in days if d])
             return [(saved(d, self.locale) if saved else date_text(d, grain, self.locale)) if d else str(v if v is not None else word(self.locale, "none"))
                     for d, v in zip(days, cells)]
-        shown = without_order([str(v) for v in cells if v is not None and v != ""], self.cfg.get("_rest"))
+        said = [text_of(v, self.locale) for v in cells if v is not None and v != ""]
+        shown = without_order(said, self.cfg.get("_rest"))
         return [word(self.locale, "none") if v is None or v == "" else shown.pop(0) for v in cells]
 
     def series(self, columns: list[int] | None = None) -> list[Series]:
@@ -413,8 +415,10 @@ def read(w: dict, locale: str = "en") -> Input | None:
     read_as = (cfg.get("_visual") or {}).get("readAs")
     by = None if about else split_by(kind, columns, rows, cfg.get("columnEncoding"), read_as, cfg.get("colorNames"))
     turned = pivot(columns, rows, by)
-    counted = None
+    counted, words = None, {}
     if turned:
+        color = place_of(columns, (by or {}).get("color"))
+        words = {str(r[color]): text_of(r[color], locale) for r in rows if isinstance(r[color], bool)}
         counted = (by or {}).get("y") or next((c for c in columns if c not in ((by or {}).get("x"), (by or {}).get("color"))), None)
         columns, rows = turned
     rest = tile.get("rest")
@@ -424,7 +428,7 @@ def read(w: dict, locale: str = "en") -> Input | None:
         rows = [[0 if v is None else v for v in r] for r in rows]
     visual = cfg.get("_visual") or {}
     given = {**(tile.get("labels") or {}), **(visual.get("columnDisplayNames") or {})}
-    names = [given.get(c) or (c if about or (turned and i) else readable(c)) for i, c in enumerate(columns)]
+    names = [given.get(c) or (words.get(c, c) if about or (turned and i) else readable(c)) for i, c in enumerate(columns)]
     # Colours and columns are saved under the names the query gives.
     called = {c.lower(): n for c, n in zip(columns, names)}
     cfg["seriesColors"] = {called.get(str(k).lower(), k): v for k, v in (cfg.get("seriesColors") or {}).items()}
@@ -444,12 +448,15 @@ def read(w: dict, locale: str = "en") -> Input | None:
     if not any(c.numeric for c in cols):
         return None
     for c in cols:
-        whole = [] if c.numeric or c.temporal else [str(r[c.index]) for r in rows if r[c.index] is not None and r[c.index] != ""]
+        known = [] if c.numeric or c.temporal else [v for r in rows if (v := r[c.index]) is not None and v != ""]
         own = {str(k).lower(): v for k, v in cfg["seriesColors"].items()}
-        cfg["seriesColors"].update({n: own[w.lower()] for n, w in zip(without_order(whole, rest), whole) if n != w and w.lower() in own})
+        shown = without_order([text_of(v, locale) for v in known], rest)
+        cfg["seriesColors"].update({n: own[str(v).lower()] for n, v in zip(shown, known) if n != v and str(v).lower() in own})
     x, y = (0, list(range(1, len(columns)))) if about or turned else chosen_places(kind, columns, cols, cfg.get("columnEncoding")) or plotted(cols)
     if not y or (len(columns) < 2 and kind not in ("histogram", "gauge", "progress", "bullet", "boxplot")):
         return None
     if kind == "scatter" and not (turned or about):
         y = y[:1]
-    return Input(kind, names, rows, cols, x, y, cfg, locale if locale in ("nb", "en") else "en", about, grain=tile.get("grain"))
+    # The numbers can be per month while the chart has one bar for each name.
+    grain = tile.get("grain") if cols[x].temporal else None
+    return Input(kind, names, rows, cols, x, y, cfg, locale if locale in ("nb", "en") else "en", about, grain=grain)

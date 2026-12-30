@@ -4,7 +4,7 @@ import { allOf, chosenNow, dashboards, isPicked, NOTHING_PICKED, type Dashboard,
 import { readable } from "../../charts/columns";
 import { periodText } from "../../charts/format";
 import Slicer from "../../filters/Slicer";
-import { shownAs } from "../../filters/words";
+import { optionText, shownAs } from "../../filters/words";
 import { useDismiss, inWindow } from "../../a11y";
 
 /** The filters of a dashboard, what is pressed in its charts, and the choices somebody has saved. Nothing where it has none of them. */
@@ -106,7 +106,7 @@ function Typed({ label, type, value, set, placeholder }: { label: string; type: 
 }
 
 function Choice({ id, filter, value, set, hidden }: { id: string; filter: Filter; value: unknown; hidden?: boolean; set: (value: unknown) => void }) {
-  const { t } = useCopy();
+  const { locale, t } = useCopy();
   const name = filter.label || readable(filter.column);
   const listed = filter.type === "dropdown" || filter.type === "multi_select";
   const [options, setOptions] = useState<string[] | null>(null);
@@ -151,10 +151,10 @@ function Choice({ id, filter, value, set, hidden }: { id: string; filter: Filter
       <span>{name}</span>
       <select className="sv-btn sv-btn-row" value={now} onChange={(e) => set(e.target.value || null)}>
         <option value="">{t(hidden ? "filter.hidden" : failed ? "filter.failed" : "filter.all")}</option>
-        {now && !options?.includes(now) && <option value={now}>{now}</option>}
+        {now && !options?.includes(now) && <option value={now}>{optionText(locale, now)}</option>}
         {options?.filter(Boolean).map((o) => (
           <option key={o} value={o}>
-            {o}
+            {optionText(locale, o)}
           </option>
         ))}
       </select>
@@ -163,7 +163,7 @@ function Choice({ id, filter, value, set, hidden }: { id: string; filter: Filter
 }
 
 function Several({ name, options, chosen, failed, set }: { name: string; options: string[]; chosen: string[]; failed: boolean; set: (all: string[]) => void }) {
-  const { t } = useCopy();
+  const { locale, t } = useCopy();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const list = useId();
@@ -173,7 +173,7 @@ function Several({ name, options, chosen, failed, set }: { name: string; options
       <span id={`${list}-of`}>{name}</span>
       <div className="sv-menu">
         <button type="button" className="sv-btn sv-btn-row" aria-expanded={open} aria-controls={list} aria-describedby={`${list}-of`} onClick={() => setOpen(!open)}>
-          {chosen.length === 0 ? t("filter.all") : chosen.length === 1 ? chosen[0] : t("filter.some", { count: chosen.length })}
+          {chosen.length === 0 ? t("filter.all") : chosen.length === 1 ? optionText(locale, chosen[0]) : t("filter.some", { count: chosen.length })}
         </button>
         {open && (
           <div ref={inWindow} id={list} className="sv-filter-list" role="group" aria-labelledby={`${list}-of`}>
@@ -181,7 +181,7 @@ function Several({ name, options, chosen, failed, set }: { name: string; options
             {options.filter(Boolean).map((o) => (
               <label key={o} className="sv-check">
                 <input type="checkbox" checked={chosen.includes(o)} onChange={(e) => set(e.target.checked ? [...chosen, o] : chosen.filter((x) => x !== o))} />
-                <span>{o}</span>
+                <span>{optionText(locale, o)}</span>
               </label>
             ))}
           </div>

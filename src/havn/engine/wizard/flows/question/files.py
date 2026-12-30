@@ -118,13 +118,24 @@ def unconfirmed_files(ctx: Ctx) -> set[str]:
     Their names are taken. What they calculate is nothing the company has decided on, and it goes
     when its session does, so no other plan is told of it.
     """
-    files = {p for build, _ in other_builds(ctx) for p in files_of_build(build)}
+    return _not_saved(ctx.rt.project_dir, {p for build, _ in other_builds(ctx) for p in files_of_build(build)})
+
+
+def _not_saved(project_dir: Path, files: set[str]) -> set[str]:
     if files:
-        file_of = {n: f"metrics/{m.source_path}" for n, m in load_metrics(ctx.rt.project_dir)[0].items()}
-        for a in answers.list_answers(ctx.rt.project_dir):
+        file_of = {n: f"metrics/{m.source_path}" for n, m in load_metrics(project_dir)[0].items()}
+        for a in answers.list_answers(project_dir):
             files -= {f"transform/{m.replace('.', '/', 1)}.sql" for m in answers.relations_behind(a)}
             files -= {file_of.get(m) for m in spec_of(a).metrics}
     return files
+
+
+def without_drafts(project_dir: Path, metrics: dict) -> dict:
+    """``metrics`` without those of answers that are shown to somebody and not saved: they can be gone tomorrow."""
+    files = {p for s in sessions.all_sessions(project_dir) for version in (s.data, s.data.get("before") or {})
+             for p in files_of_build(version.get("build") or {})}
+    drafts = _not_saved(project_dir, files)
+    return {n: m for n, m in metrics.items() if f"metrics/{m.source_path}" not in drafts}
 
 
 def undo_later(ctx: Ctx, build: dict | None) -> None:

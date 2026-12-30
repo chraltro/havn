@@ -30,6 +30,7 @@ from collections.abc import Callable
 from typing import Any
 
 from havn.engine import differences
+from havn.engine.dashboards.naming import word_for
 from havn.engine.dashboards.widget import config_of
 from havn.engine.report_charts.draw import draw as draw_chart
 from havn.engine.report_charts.draw import literal, rows_tall
@@ -44,6 +45,7 @@ from havn.engine.report_charts.text import (
     decimals,
     grain_of,
     readable,
+    text_of,
     units_note,
     value_text,
 )
@@ -233,8 +235,14 @@ def table_cells(w: dict, rows: list[list], locale: str = "en") -> tuple[list[lis
     found = [column_numbers(w, i, [r[i] for r in rows]) for i in range(len(names))]
     numeric = [n is not None and not is_code(names[i], [x for x in n if x is not None]) for i, n in enumerate(found)]
     nothing = config_of(w).get("nullHandling") if w.get("widget_type") == "table" else None
+    # A saved answer has its names first, and one that is missing has a word in the chart above.
+    named = len(names) > 1 and (w.get("tile") or {}).get("form") not in (None, "figure")
+    if named:
+        numeric[0] = False
 
     def said(v: Any, i: int) -> str:
+        if v is None and not i and named:
+            return word_for(None, False, locale)
         if v is None:
             return "N/A" if nothing == "na" else ways[i](0) if nothing == "zero" and numeric[i] else ""
         return ways[i](v)
@@ -260,7 +268,10 @@ def summed(w: dict) -> tuple[list[float | None], list[dict]]:
 
 
 def table_note(w: dict, data: dict) -> str:
-    """What stands under a table where a row has only one of the two numbers a difference is of."""
+    """What stands under a table: which names it has of all there are, or which rows have only one of the two numbers a
+    difference is of."""
+    if top := (w.get("tile") or {}).get("top"):
+        return top
     if w.get("widget_type") != "table" or not (config_of(w).get("showSummary") or w.get("per")) or not w.get("rows"):
         return ""
     gaps = (w.get("without") or []) if w.get("per") or w.get("totals") else summed(w)[1]
@@ -356,9 +367,7 @@ def _usual_way(w: dict, at: int, name: str, cells: list, locale: str) -> Callabl
             return lambda v: date_text(day_in(v), grain, locale)
         timed = any(d.hour or d.minute for d in days)
         return lambda v: _day(day_in(v), timed, locale)
-    if locale == "nb":
-        return lambda v: {True: "Ja", False: "Nei"}[v] if isinstance(v, bool) else str(v)
-    return lambda v: {True: "Yes", False: "No"}[v] if isinstance(v, bool) else str(v)
+    return lambda v: text_of(v, locale)
 
 
 def _day(d: _dt.datetime, timed: bool, locale: str) -> str:

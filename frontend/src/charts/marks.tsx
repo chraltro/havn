@@ -13,7 +13,7 @@ export function Marked({ column, children }: { column?: string | null; children:
   const marks = useContext(MarkContext);
   const outer = useContext(ChartActions);
   const act = useCallback(
-    (stop: Stop) => [...(marks && column && stop.raw !== undefined && !stop.inside ? marks(column, stop.raw, stop.head) : []), ...(outer?.(stop) ?? [])],
+    (stop: Stop) => [...(marks && column && stop.raw !== undefined ? marks(column, stop.raw, stop.head) : []), ...(outer?.(stop) ?? [])],
     [marks, outer, column],
   );
   if (!marks || !column) return <>{children}</>;

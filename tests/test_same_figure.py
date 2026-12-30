@@ -36,7 +36,10 @@ def test_the_number_is_named_where_it_already_is(project, provider):  # noqa: F8
         connect_sample(c)
         save_total(project)
         step = built(c)["step"]
-        assert step["body"] == "The same number is already in the answer “All we have invoiced”."
+        # A detail, and not what the answer opens with.
+        assert step["body"] is None
+        said = "The same number is already in the answer “All we have invoiced”."
+        assert step["props"]["answer"]["assumptions"][-1] == said
 
 
 def test_an_answer_saved_meanwhile_is_told_of_before_the_second_is_saved(project, provider):  # noqa: F811

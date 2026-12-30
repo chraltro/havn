@@ -33,10 +33,11 @@ export function insideOf(input: Pick<Input, "left" | "rest" | "locale">, at: num
   const { left, rest, locale } = input;
   const row = left?.rows[at];
   if (!left || !rest || !row) return undefined;
-  const items = left.names.flatMap((name, i) => {
-    const v = row[i];
-    if (v === null || v === undefined) return [];
-    return [{ name: name === null || name === "" ? word(locale, "none") : String(name), value: (num.exact ?? num.value)(v), share: whole ? shareText(locale, v / whole, null) : undefined, raw: places ? name : undefined }];
+  const named = left.names.flatMap((name, i) => (row[i] === null || row[i] === undefined ? [] : [{ name, v: row[i] as number }]));
+  // The names are in the order of the whole chart, and at one place of it the largest there comes first.
+  if (!places) named.sort((a, b) => b.v - a.v);
+  const items = named.map(({ name, v }) => {
+    return { name: name === null || name === "" ? word(locale, "none") : String(name), value: (num.exact ?? num.value)(v), share: whole ? shareText(locale, v / whole, null) : undefined, raw: places ? name : undefined };
   });
   items.length = Math.min(items.length, 200);
   return items.length ? { name: rest, items, more: left.more } : undefined;

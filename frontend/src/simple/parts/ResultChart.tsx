@@ -4,7 +4,7 @@ import TimeChart from "../../charts/TimeChart";
 import { CountedIn } from "../../charts/Tooltip";
 import { useCopy } from "../context";
 import { measured, period, sentence, wordOf } from "../format";
-import { ofOne } from "../chartLook";
+import { ofOne, overTime } from "../chartLook";
 import { columnLabel } from "../strings";
 import { movedAt } from "../summary";
 import type { Chart, Headline, Picture as PictureOf, Table } from "../types";
@@ -32,7 +32,7 @@ function useLastDays(periods: string[], own: string | null, grain: string | null
   return { from: shown[0], to: shown[1], more };
 }
 
-function OverTime({ headline, name, line, measure }: { headline: Headline; name: string; line: boolean; measure?: string }) {
+function OverTime({ headline, name, chart: chosen, measure }: { headline: Headline; name: string; chart: Chart | null | undefined; measure?: string }) {
   const { locale, t } = useCopy();
   const every = [...headline.periods].reverse();
   const { from, to, more } = useLastDays(every.map((p) => p[0]), headline.period, headline.grain);
@@ -45,10 +45,10 @@ function OverTime({ headline, name, line, measure }: { headline: Headline; name:
   // Said for days, where an odd one makes the reader wonder whether something is missing.
   const said = headline.grain === "day" && points.length ? [["chart.gaps", points.filter((p) => p[1] === null).length], ["chart.below", points.filter((p) => (p[1] ?? 0) < 0).length]] as const : [];
   const chart = (
-    <CountedIn.Provider value={wordOf(name, headline.unit)}>
+    <CountedIn.Provider value={wordOf(name, headline.unit, headline.type)}>
       <TimeChart
         points={points}
-        form={line ? "line" : "columns"}
+        form={overTime(chosen)}
         grain={headline.grain}
         unit={headline.unit}
         marked={{ start: day.slice(0, 10), end: next ?? "9999-12-31" }}
@@ -119,7 +119,7 @@ export default function ResultChart({ headline, table, chart, title }: { headlin
   if (periods.length < 2 || periods.every((p) => p[1] === null)) return null;
   return (
     <div className="sv-chart">
-      <OverTime headline={headline} name={name.toLowerCase()} line={chart?.type === "line"} measure={measure} />
+      <OverTime headline={headline} name={name.toLowerCase()} chart={chart} measure={measure} />
     </div>
   );
 }

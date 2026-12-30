@@ -35,8 +35,10 @@ from havn.engine.wizard.plans import plan as plans
 logger = logging.getLogger("havn.wizard")
 
 #: Times the model may look before it has to answer, by purpose, and what it may ask for each time.
-ROUNDS = {"build_plan": 5, "repair_plan": 2}
+ROUNDS = {"build_plan": 5, "repair_plan": 2, "find_findings": 4}
 PER_ROUND = 4
+#: The task in the progress list that says what is looked at.
+_TASK = {"build_plan": "plan", "find_findings": "look"}
 #: Lookups in one prompt. Beyond it the oldest give way.
 KEPT = 12
 #: After this many seconds nothing more is looked up: the user is waiting.
@@ -70,8 +72,30 @@ _NO_STAND_INS = ("a stand-in such as [customer_name 1] is only a label for a val
                  "text or in an alternative")
 
 
-def ask(ctx: Ctx, call: Callable[..., dict], purpose: str, system: str, payload: dict, schema: dict) -> dict:
+class Seen:
+    """What was looked up for one text, with the names that are hidden in it. The text may then use both.
+
+    Every result has an id that the model can name it by.
+    """
+
+    def __init__(self) -> None:
+        self.names, self.found, self._count = StandIns(), [], 0
+
+    def add(self, result: dict) -> None:
+        self._count += 1
+        result["told"] = {"id": f"l{self._count}", **result["told"]}
+        self.found = [*self.found, result][-KEPT:]
+
+    def results(self) -> dict[str, dict]:
+        """``{id: what was told}`` of the queries that gave rows."""
+        return {f["told"]["id"]: f["told"] for f in self.found if f["ok"] and f["told"].get("sql")}
+
+
+def ask(ctx: Ctx, call: Callable[..., dict], purpose: str, system: str, payload: dict, schema: dict,
+        seen: Seen | None = None) -> dict:
     """The builder's answer to ``payload``, after it has looked in the data as often as it needed and may.
+
+    ``seen`` is for a text about what was found: it keeps the results, also from one call to the next.
 
     ``call(ctx, purpose, system, payload, schema, tier, columns=)`` makes one model call. With
     ``share_results`` off this is that call and nothing more.
@@ -79,17 +103,20 @@ def ask(ctx: Ctx, call: Callable[..., dict], purpose: str, system: str, payload:
     if not load_wizard_config(ctx.rt.config()).share_results:
         return call(ctx, purpose, system, payload, schema, "builder")
     schema = {**schema, "properties": {**schema["properties"], "lookups": LOOKUPS_SCHEMA}}
-    # One set for everything in one prompt, so that a customer has the same name in all of it.
-    names, left, until = StandIns(), ROUNDS.get(purpose, 0), time.monotonic() + LOOK_FOR_S
-    found = [_look(ctx, request, names) for request in ctx.data.get("lookups") or []]
+    # One set of names for everything in one prompt, so that a customer has the same name in all of it.
+    text, seen = seen is not None, seen or Seen()
+    left, until = ROUNDS.get(purpose, 0), time.monotonic() + LOOK_FOR_S
+    if not seen.found:
+        for request in ctx.data.get("lookups") or []:
+            seen.add(_look(ctx, request, seen.names))
     while True:
         may = left if time.monotonic() < until else 0
-        columns = sorted({c for f in found for c in f["sent"]})
-        out = call(ctx, purpose, system, {**payload, "looked_up": [f["told"] for f in found], "lookups_left": may}, schema,
-                   "builder", columns=columns)
+        columns = sorted({c for f in seen.found for c in f["sent"]})
+        known = {**payload, "looked_up": [f["told"] for f in seen.found], "lookups_left": may}
+        out = call(ctx, purpose, system, known, schema, "builder", columns=columns)
         wanted = [w for w in out.pop("lookups", None) or [] if w.get("sql") or w.get("about")]
-        if not wanted or out.get("files"):
-            if _STAND_IN_RE.search(json.dumps(out, ensure_ascii=False)):
+        if not wanted or out.get("files") or out.get("findings"):
+            if not text and _STAND_IN_RE.search(json.dumps(out, ensure_ascii=False)):
                 raise InvalidModelOutput("", [_NO_STAND_INS])
             return out
         if not may:
@@ -98,11 +125,11 @@ def ask(ctx: Ctx, call: Callable[..., dict], purpose: str, system: str, payload:
         _tell(ctx, purpose, wanted)
         for request in wanted:
             request = {k: str(request[k]) for k in ("why", "sql", "about") if request.get(k)}
-            result = _look(ctx, request, names)
-            found.append(result)
+            result = _look(ctx, request, seen.names)
+            seen.add(result)
             if result["ok"] and request not in (kept := ctx.data.setdefault("lookups", [])):
                 kept.append(request)
-        found, ctx.data["lookups"] = found[-KEPT:], (ctx.data.get("lookups") or [])[-KEPT:]
+        ctx.data["lookups"] = (ctx.data.get("lookups") or [])[-KEPT:]
         left -= 1
 
 
@@ -113,7 +140,7 @@ def _tell(ctx: Ctx, purpose: str, wanted: list[dict]) -> None:
     ctx.handle.check()
     what = "; ".join(dict.fromkeys(str(w["why"]).strip().rstrip(".") for w in wanted))
     text = ctx.t("lookup.now") if _STAND_IN_RE.search(what) or len(what) > 240 else ctx.t("lookup.now_for", what=what)
-    ctx.handle.task("plan" if purpose == "build_plan" else "repair", "running", text)
+    ctx.handle.task(_TASK.get(purpose, "repair"), "running", text)
 
 
 def _look(ctx: Ctx, request: dict, names: Any) -> dict:

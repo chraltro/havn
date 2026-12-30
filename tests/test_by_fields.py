@@ -50,6 +50,26 @@ def test_the_fields_of_a_source_are_offered_as_numbers(c, books, shop):  # noqa:
     assert c.get("/api/simple/numbers/fields", headers=h(shop, "vi")).status_code == 403
 
 
+def test_a_yes_and_a_no_have_words_and_can_be_left_out(c, books):  # noqa: F811
+    from havn.server.deps import get_shared_conn
+
+    cur = get_shared_conn().cursor()
+    cur.execute("""CREATE OR REPLACE TABLE landing.post AS SELECT * FROM (VALUES
+        (1, true, 2024, 100.5), (2, false, 2025, 40.0), (3, NULL, 2025, 110.0)) t(id, active, fiscal_year, amount)""")
+
+    def preview(**body) -> dict:
+        got = ok(c.post("/api/simple/numbers/preview?locale=en", json={"metric": AMOUNT, **body}))
+        return {"names": got["names"], "as": got["names_as"], "sum": round(sum(r[1] for r in got["table"]["rows"]), 2)}
+
+    every = preview(split="active")
+    assert dict(zip(every["names"], every["as"])) == {True: "Yes", False: "No", None: None} and every["sum"] == 250.5
+    for left, total in ((None, 140.5), (True, 150), (False, 210.5)):
+        kept = preview(split="active", only=[n for n in every["names"] if n is not left])
+        assert kept["sum"] == total and sorted(map(str, kept["names"])) == ["False", "None", "True"], left
+    if "fiscal_year" in {s["name"] for n in ok(c.get("/api/simple/numbers/fields"))["numbers"] for s in n["splits"]}:
+        assert preview(split="fiscal_year", only=[2025])["sum"] == 150
+
+
 def test_it_is_looked_at_before_anything_is_written_and_kept_as_an_answer(c, books, shop):  # noqa: F811
     choice = {"metric": AMOUNT, "split": "account_name", "step": "month"}
     before = {p for p in books.rglob("*") if p.is_file() and p.suffix in (".sql", ".yml")}
@@ -82,3 +102,21 @@ def test_it_is_looked_at_before_anything_is_written_and_kept_as_an_answer(c, boo
     assert len(list((books / "transform").rglob("post_fields*.sql"))) == 1
     assert ok(c.get("/api/simple/home?locale=nb"))["by_hand"] is True
     assert ok(c.get("/api/simple/home?locale=nb", headers=h(shop, "ed")))["by_hand"] is False
+
+
+def test_the_number_of_an_answer_nobody_has_saved_is_not_offered(c, books, monkeypatch):  # noqa: F811
+    from havn.engine.wizard.flows.question import files
+    from havn.server.routes.simple.base import metrics_here
+
+    saved = {n["metric"] for n in ok(c.get("/api/simple/numbers"))["numbers"]}
+    path = books / "metrics" / "draft.yml"
+    path.write_text("metrics:\n  - name: draft_number\n    model: gold.nobody\n    measure: SUM(amount)\n")
+    try:
+        draft = {"files": [{"path": "metrics/draft.yml"}]}
+        session = type("Session", (), {"data": {"build": draft}})()
+        monkeypatch.setattr(files.sessions, "all_sessions", lambda project: [session])
+        monkeypatch.setattr(files, "files_of_build", lambda build: {f["path"] for f in build.get("files", [])})
+        kept = files.without_drafts(books, metrics_here())
+        assert "draft_number" not in kept and saved <= set(kept)
+    finally:
+        path.unlink()

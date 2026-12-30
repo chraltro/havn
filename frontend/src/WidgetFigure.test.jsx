@@ -22,6 +22,11 @@ describe("the number over a saved answer", () => {
     expect(figureText({ ...CHART, chart_type: "hbar" }, tile)).toMatchObject({ value: "80", more: "In all: 100." });
   });
 
+  it("says which names the chart has when it does not have them all", () => {
+    render(<WidgetNotes widget={{ ...CHART, chart_type: "pie" }} tile={{ ...TILE, form: "pie", top: "The 6 largest of 46." }} />);
+    expect(screen.getByText("The 6 largest of 46.")).toBeInTheDocument();
+  });
+
   it("can be taken away", () => {
     expect(figureText({ ...CHART, config: { showFigure: false } }, TILE)).toBeNull();
   });

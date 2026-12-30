@@ -40,6 +40,11 @@ _NO_HEIGHT = ("figure", "bars", "table", "text")
 _STORED = {"figure": ("kpi", None), "line": ("chart", "line"), "column": ("chart", "bar"), "combo": ("chart", "combo"),
            "stacked": ("chart", "stacked"), "grouped": ("chart", "grouped"), "stacked100": ("chart", "stacked100"),
            "lines": ("chart", "line"), "bars": ("chart", "hbar"), "pie": ("chart", "pie"), "table": ("table", None)}
+#: Other charts of the same numbers as a form, and whether they need parts that add up. They are chosen like a form is.
+CHARTS_OF = {"area": ("line", False), "stacked_area": ("stacked", True), "bar": ("bars", False),
+             "waterfall": ("bars", True), "treemap": ("bars", True), "funnel": ("bars", False), "donut": ("pie", True)}
+#: All that a person or the language model can ask for.
+WAYS = (*FORMS, *CHARTS_OF)
 _LINES = {"line", "area", "sparkline"}
 _COLUMNS = {"bar", "waterfall"}
 _BARS = {"hbar", "treemap", "funnel"}
@@ -62,13 +67,26 @@ OWN_ORDER = 31
 
 def stored_as(form: str) -> tuple[str, str | None]:
     """``(widget_type, chart_type)`` for ``form``. ``lines`` is also told apart in the widget's settings: :func:`with_form`."""
-    return _STORED[form]
+    return ("chart", form) if form in CHARTS_OF else _STORED[form]
 
 
-def with_form(config: dict, form: str) -> dict:
-    """``config`` of a widget shown as ``form``."""
-    kept = {k: v for k, v in config.items() if k != "split"}
-    return {**kept, "split": True} if form == "lines" else kept
+def form_named(way: str) -> str:
+    """The form whose numbers ``way`` shows: a donut has those of a pie."""
+    return CHARTS_OF[way][0] if way in CHARTS_OF else way
+
+
+def way_of(form: str, chart: Any) -> str:
+    """``form``, or the chart of the same numbers that was chosen for it."""
+    return chart if chart in CHARTS_OF and CHARTS_OF[chart][0] == form else form
+
+
+def with_form(config: dict, way: str) -> dict:
+    """``config`` of a widget shown as ``way``."""
+    kept = {k: v for k, v in config.items() if k not in ("split", "perName")}
+    if way == "lines":
+        return {**kept, "split": True}
+    # Columns of an answer with both names and time are over time, unless the names were chosen.
+    return {**kept, "perName": True} if form_named(way) == "bars" and way in _COLUMNS else kept
 
 
 def form_of(widget: dict, *, timed: bool) -> str | None:
@@ -86,7 +104,7 @@ def form_of(widget: dict, *, timed: bool) -> str | None:
                 return "bars"
             return "lines" if config_of(widget).get("split") else "line"
         if chart in _COLUMNS:
-            return "column" if timed else "bars"
+            return "column" if timed and not config_of(widget).get("perName") else "bars"
         return "bars" if chart in _BARS else _SAME.get(str(chart), "table")
     return "table" if kind == "table" else None
 
@@ -189,6 +207,13 @@ def forms_for(shape: dict, metrics: dict | None = None) -> list[str]:
     return [*forms, "table"]
 
 
+def ways_for(shape: dict, metrics: dict | None = None) -> list[str]:
+    """Everything an answer can be shown as: its forms, each followed by the other charts of the same numbers."""
+    adds = adds_up(shape, metrics)
+    others = [(chart, of) for chart, (of, sums) in CHARTS_OF.items() if adds or not sums]
+    return [way for form in forms_for(shape, metrics) for way in (form, *(chart for chart, of in others if of == form))]
+
+
 def default_form(shape: dict, metrics: dict | None = None) -> str:
     """The form that shows the question: what the answer's own chart is, as far as its numbers can be drawn that way."""
     spec, chart = spec_of(shape), _chart(shape)
@@ -198,7 +223,10 @@ def default_form(shape: dict, metrics: dict | None = None) -> str:
         return kind
     if dims:
         # One number per name: the chart has names along its axis and nothing that splits them.
-        if not chart or (chart.get("x") in dims and not chart.get("series")) or not (grain or len(dims) > 1):
+        if not chart and grain and shape.get("origin") == "by_hand":
+            # Whoever put the number together chose both the name and the month, and sees both.
+            kind = "stacked"
+        elif not chart or (chart.get("x") in dims and not chart.get("series")) or not (grain or len(dims) > 1):
             return "bars"
         wanted = {"line": "lines", "bar": "stacked"}.get(kind, kind)
         return next((f for f in (wanted, "lines", "grouped") if f in can), "bars")
@@ -207,11 +235,22 @@ def default_form(shape: dict, metrics: dict | None = None) -> str:
     return "figure"
 
 
-def chart_as(shape: dict, form: str) -> dict:
-    """The answer's own chart as ``form``: what :func:`default_form` reads back as that form."""
+def own_way(shape: dict, metrics: dict | None = None) -> str:
+    """:func:`default_form`, or the other chart of the same numbers that somebody chose for the answer."""
+    form = default_form(shape, metrics)
+    way = way_of(form, _chart(shape).get("kind"))
+    return way if way in ways_for(shape, metrics) else form
+
+
+def chart_as(shape: dict, way: str) -> dict:
+    """The answer's own chart as ``way``: what :func:`own_way` reads back as that."""
+    return {**_as_form(shape, form_named(way)), **({"kind": way} if way in CHARTS_OF else {})}
+
+
+def _as_form(shape: dict, form: str) -> dict:
     spec = spec_of(shape)
     dims, grain = spec.dimensions, spec.grain
-    kept = {k: v for k, v in _chart(shape).items() if k not in ("type", "x", "series")}
+    kept = {k: v for k, v in _chart(shape).items() if k not in ("type", "kind", "x", "series")}
     if form in ("table", "combo", "pie"):
         return {**kept, "type": form, **({"x": dims[0]} if form == "pie" and dims else {})}
     if dims and form == "bars":
@@ -221,11 +260,11 @@ def chart_as(shape: dict, form: str) -> dict:
     return {**kept, "type": form if form in ("line", "stacked") else "bar"}
 
 
-def own_forms(shape: dict, metrics: dict | None = None) -> list[str]:
-    """The forms an answer's own chart can be given. Its figure stands above whichever it is, and one line for
+def own_ways(shape: dict, metrics: dict | None = None) -> list[str]:
+    """What an answer's own chart can be shown as. Its figure stands above whichever it is, and one line for
     all the names together is a form a tile can have, not the answer."""
-    return [f for f in forms_for(shape, metrics)
-            if f != "figure" and default_form({**shape, "chart": chart_as(shape, f)}, metrics) == f]
+    return [w for w in ways_for(shape, metrics)
+            if w != "figure" and own_way({**shape, "chart": chart_as(shape, w)}, metrics) == w]
 
 
 def default_size(form: str) -> str:
@@ -235,6 +274,11 @@ def default_size(form: str) -> str:
 def fit_form(shape: dict, form: Any, metrics: dict | None = None) -> str:
     """``form`` when the data can take it, else the one havn would pick."""
     return str(form) if form in forms_for(shape, metrics) else default_form(shape, metrics)
+
+
+def fit_way(shape: dict, way: Any, metrics: dict | None = None) -> str:
+    """As :func:`fit_form`, where another chart of the same numbers can be asked for too."""
+    return str(way) if way in ways_for(shape, metrics) else own_way(shape, metrics)
 
 
 def _count(value: Any) -> int | None:

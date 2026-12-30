@@ -47,16 +47,17 @@ from havn.engine.dashboards.answer_tile import AnswerTile, gone
 from havn.engine.dashboards.forms import (
     STEPS,
     along_of,
-    default_form,
     drawn_as,
     form_of,
     height_of,
     metrics_of,
     order_of,
+    own_way,
     rest_of,
     rows_of,
     size_of,
     stored_as,
+    way_of,
 )
 from havn.engine.dashboards.public import strip_sql
 from havn.engine.dashboards.queries import (
@@ -926,7 +927,7 @@ class DashboardRun:
         labels = {**{m: naming.metric_label(m, answer, self.locale) for m in [got["metric"], *metrics_of(answer)] if m}, **labels}
         return {"form": got["form"], "forms": got["forms"], "widget_type": kind, "chart_type": chart, "usual": usual and not details, "series": series, "title": got["title"], "label": labels.get(got["metric"]), "unit": got["unit"], "amounts": (got.get("look") or {}).get("amounts"),
                 "rest": self._rest(got), "left": (got.get("picture") or {}).get("left") if got["form"] != "table" else None,
-                "split": self._split_by(got),
+                "split": self._split_by(got), "top": naming.left_out(got, self.locale),
                 "adds": bool(self._adds(got)), "whole": self._whole(got), "counts": self._counts(got),
                 "labels": labels, "grain": got.get("grain"), "from": got.get("from"), "to": got.get("to"),
                 "in_period": got["in_period"], "period": self.period.id, "change": got.get("change"),
@@ -1026,6 +1027,8 @@ class DashboardRun:
 
     def _drawn_as(self, widget: dict, got: dict) -> tuple[str, str | None]:
         picture = got.get("picture") if got["form"] != "table" else None
+        if picture and picture.get("not_as"):
+            return stored_as(picture["form"])
         return drawn_as(widget, got["form"], timed=bool(got["timed"]), drawn=picture["form"] if picture else None)
 
     @staticmethod
@@ -1057,6 +1060,7 @@ class DashboardRun:
         kind, chart = self._drawn_as(widget, got)
         details, usual = self._set_by_hand(widget, got)
         out["chart_type"] = chart
+        out["way"] = way_of(got["form"], chart)
         if usual and not details:
             return out
         columns, types, rows = self._columns(widget, got)
@@ -1116,5 +1120,5 @@ def new_widget_for(run: DashboardRun, source: str, ref: str, form: str | None = 
     answer = run.source(probe)
     if source == "sql" or answer is None:
         raise store.DashboardError(f"there is no {source} called {ref}")
-    widget = store.answer_widget({**answer, "slug": ref_}, form or default_form(answer, run.metrics))
+    widget = store.answer_widget({**answer, "slug": ref_}, form or own_way(answer, run.metrics))
     return {**widget, "source": source}

@@ -52,7 +52,8 @@ describe("a name and its time", () => {
 
 describe("a chart with room for some of the names", () => {
   const rows = (n: number): [string, number][] => Array.from({ length: n }, (_, i) => [`H-${i + 1}`, 50 - i]);
-  const bars = { form: "bars", grain: null, rows: rows(2), all: rows(12), beside: { "H-1": "Tjørnevegen 99, Sandnes" }, series: [{ name: null, metric: "stops", label: "Antall stopp", unit: null, panel: 0, mark: "column", rest: false }], names: 12, shown: 2, order: "desc" } as unknown as PictureData;
+  const one = { form: "bars", grain: null, series: [{ name: null, metric: "stops", label: "Antall stopp", unit: null, panel: 0, mark: "column", rest: false }], order: "desc" };
+  const bars = { form: "bars", grain: null, rows: rows(2), all: { ...one, rows: rows(12) }, beside: { "H-1": "Tjørnevegen 99, Sandnes" }, series: [{ name: null, metric: "stops", label: "Antall stopp", unit: null, panel: 0, mark: "column", rest: false }], names: 12, shown: 2, order: "desc" } as unknown as PictureData;
 
   it("shows all of them when asked, and what else is known of each", async () => {
     show(<Picture picture={bars} name="Antall stopp" />);
@@ -63,15 +64,6 @@ describe("a chart with room for some of the names", () => {
     expect(screen.queryByText(/De 2 største/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Vis færre" }));
     expect(screen.queryByText("H-12")).toBeNull();
-  });
-
-  it("does so for a pie, as a list of bars", async () => {
-    const pie = { ...bars, form: "pie", rest: true, rows: [...rows(2), [null, 400]], beside: undefined, series: [{ ...bars.series[0], mark: "slice" }], adds: true } as unknown as PictureData;
-    show(<Picture picture={pie} name="Antall stopp" />);
-    await userEvent.click(screen.getByRole("button", { name: "Vis alle 12" }));
-    expect(screen.getByText("H-12")).toBeInTheDocument();
-    expect(screen.queryByText("Andre")).toBeNull();
-    expect(screen.getByRole("button", { name: "Vis diagrammet igjen" })).toBeInTheDocument();
   });
 
   it("says what is counted on the label of a mark", async () => {

@@ -80,7 +80,7 @@ def numbers(conn, project_dir: Path, metrics: dict, user: dict, locale: str) -> 
         out.append({
             "metric": name,
             # Without a word from an answer the page has its own for the columns it knows.
-            "label": labels.get(name.lower()) or _said(m.description, locale),
+            "label": labels.get(name.lower()) or m.label or _said(m.description, locale),
             "description": m.description or None,
             # The answer it was last used in tells two numbers with the same word apart.
             "used_in": pick((known.get(name) or {}).get("title"), locale) or None,
@@ -113,7 +113,7 @@ def draft(conn, project_dir: Path, metrics: dict, user: dict, *, metric: str, sp
     kept = {k: known[k] for k in ("labels", "units", "unit", "number_of") if known.get(k)}
     if split and split in (known.get("numbered") or []):
         kept["numbered"] = [split]
-    return {"title": {locale: title} if title else None, "spec": spec, **kept, "models": [m.model],
+    return {"title": {locale: title} if title else None, "origin": "by_hand", "spec": spec, **kept, "models": [m.model],
             "sources": list(known.get("sources") or []) if m.model in (known.get("models") or []) else []}
 
 
@@ -134,7 +134,6 @@ def save(project_dir: Path, answer: dict, user: str) -> str:
     title = next(iter((answer.get("title") or {}).values()), "")
     wanted = re.sub(r"[^a-z0-9]+", "-", title.lower().replace("æ", "ae").replace("ø", "o").replace("å", "a")).strip("-")[:60]
     slug = answers.free_slug(project_dir, wanted or "figure")
-    data = {"slug": slug, **answer, "origin": "by_hand", "created_by": user,
-            "created_at": now_utc()}
+    data = {"slug": slug, **answer, "created_by": user, "created_at": now_utc()}
     answers.write_file(project_dir, slug, data)
     return slug

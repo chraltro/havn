@@ -142,7 +142,7 @@ def offered_tiles(ctx: Ctx) -> dict[str, dict]:
             continue
         out[SAVED + a["slug"]] = {"title": pick(a.get("title"), ctx.locale) or a["slug"],
                                   "description": pick(a.get("summary"), ctx.locale) or "",
-                                  "forms": forms.forms_for(a), "form": forms.default_form(a),
+                                  "forms": forms.ways_for(a), "form": forms.own_way(a),
                                   "steps": forms.steps_for(a), "numbers": _numbers(a, ctx.locale), "unit": unit(a, ctx.locale), "shape": a}
     saved = _saved_by_question(ctx)
     for pb in shared.eligible_playbooks(ctx, shared.columns_by_relation(ctx)):
@@ -150,7 +150,7 @@ def offered_tiles(ctx: Ctx) -> dict[str, dict]:
             shape = pb.plan["answer"]
             out[READY + pb.id] = {"title": pick(pb.plan.get("title"), ctx.locale),
                                   "description": pick(pb.plan.get("summary"), ctx.locale) or "",
-                                  "forms": forms.forms_for(shape), "form": forms.default_form(shape),
+                                  "forms": forms.ways_for(shape), "form": forms.own_way(shape),
                                   "steps": forms.steps_for(shape), "numbers": _numbers(shape, ctx.locale), "unit": unit(shape, ctx.locale),
                                   "shape": shape}
     return dict(list(out.items())[:MAX_OFFERED])
@@ -480,7 +480,7 @@ def _plan_one(ctx: Ctx, handle: jobs.JobHandle, item: dict, columns: dict[str, s
         else:
             shape, metrics = plan["answer"], _metrics_in(plan)
             title = pick(plan.get("title"), ctx.locale) or item["title"]
-            form = forms.fit_form(shape, item["form"], metrics)
+            form = forms.fit_way(shape, item["form"], metrics)
             item.update(plan=plan, title=title, form=form, form_note=_not_as(ctx, title, item["form"], form, shape, metrics))
     except shared.CannotAnswer as e:
         item.update(why=e.reason, instead=e.alternatives)

@@ -43,9 +43,9 @@ export function figureText(widget, tile) {
 export function figureNotes(widget, tile) {
   const own = tile?.figure;
   // SQL of its own has no figure over it, but may hold fewer months than the period.
-  if (!own) return [tile?.covers].filter(Boolean);
+  if (!own) return [tile?.top, tile?.covers].filter(Boolean);
   const running = own.unfinished && !own.so_far && !tile.covers && widget.widget_type === "chart" && !["bars", "pie"].includes(tile.form);
-  return [own.left_out, tile.covers, running && unfinishedText(LOCALE, own.unfinished, tile.grain)].filter(Boolean);
+  return [tile.top, own.left_out, tile.covers, running && unfinishedText(LOCALE, own.unfinished, tile.grain)].filter(Boolean);
 }
 
 export default function WidgetFigure({ widget, tile }) {

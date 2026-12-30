@@ -32,7 +32,7 @@ import { Caveat } from "./Basis";
 import Link from "./Link";
 import Mark from "./Mark";
 import Opening from "./Opening";
-import Picture, { totalOfAll, useLeftOut } from "./Picture";
+import Picture, { NotAs, totalOfAll, useLeftOut } from "./Picture";
 import { openTile } from "./openTile";
 import { pressedOf, wornBy } from "./pressed";
 import TableScroll from "./TableScroll";
@@ -139,6 +139,9 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
   const table = useMemo(() => nearer(given, of), [given, of]);
   // Only the number the tile is about is known to be an amount in kroner.
   const size = (c: Column) => (c.name !== of ? 1 : sizeOf(amounts));
+  const names = table.columns.map((c) => c.name);
+  // A grade from 1 to 5 that the rows are split by is a name.
+  const numeric = table.columns.map((c, j) => isNumeric(c.type) && !(j === 0 && !!of && names.indexOf(of) > 0));
   const rules = config?.conditionalRules as CellRule[] | undefined;
   const look = tableLook(config, table.columns.map((c) => c.name), table.rows);
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
@@ -154,11 +157,10 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
   const served = (config?.showSummary ? table.totals : null) ?? table.sums;
   const { totals, without } = served
     ? { totals: served, without: table.without }
-    : ofTable(table.columns.map((c) => c.name), table.columns.map((c) => c.label), table.rows, table.columns.map((c, j) => isNumeric(c.type) && !codes[j]), table.columns.map((c, j) => (complete && isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null)));
+    : ofTable(table.columns.map((c) => c.name), table.columns.map((c) => c.label), table.rows, table.columns.map((_, j) => numeric[j] && !codes[j]), table.columns.map((c, j) => (complete && numeric[j] ? totalOf(c.name, table.rows.map((row) => row[j])) : null)));
   const first = totals.findIndex((v) => v === null);
-  const names = table.columns.map((c) => c.name);
   // A number opens its rows where the names and the time in its line say which ones they are.
-  const keys = table.columns.flatMap((c, j) => (isNumeric(c.type) ? [] : [j]));
+  const keys = table.columns.flatMap((_, j) => (numeric[j] ? [] : [j]));
   const opens = !!onOpen && !!of && keys.length > 0 && keys.every((j) => !table.columns[j].hidden);
   const open = (row: any[]) => {
     const parts = keys.map((j) => ({ column: names[j], value: row[j] }));
@@ -178,7 +180,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
           const write = (v: Table["rows"][number][number], c: Column, j: number) => ways[j]?.(v) || cell(locale, v, c, places[j], size(c)) || null;
           return {
             head: heads.map(([name, note]) => (note ? `${name} (${note})` : name)),
-            numeric: table.columns.map((c) => isNumeric(c.type)),
+            numeric,
             rows: lines.map(({ row, sum: s }) => (s ? sum(s.values, s.at, s.of) : table.columns.map((c, j) => write(row![j], c, j)))),
             styles: rules?.length || look || table.per ? lines.map(({ row, i, sum: s }) => table.columns.map((c, j) => (s ? { fontWeight: 600 } : { ...look?.cell(row![j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row![j]) }))) : undefined,
             headStyles: look ? table.columns.map((_, j) => look.head(j)) : undefined,
@@ -201,7 +203,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
           <thead>
             <tr>
               {table.columns.map((c, j) => (
-                <th key={c.name} scope="col" style={look?.head(j)} className={isNumeric(c.type) ? "sv-num" : undefined} data-main={c.name === of ? "" : undefined}>
+                <th key={c.name} scope="col" style={look?.head(j)} className={numeric[j] ? "sv-num" : undefined} data-main={c.name === of ? "" : undefined}>
                   {heads[j][0]}
                   {heads[j][1] && ` (${heads[j][1]})`}
                   {c.hidden && <span className="sv-th-note">{t("table.hidden")}</span>}
@@ -213,7 +215,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             {(withSums(names, shown, table.per) ?? shown.map((row, i) => ({ row, i, sum: undefined }))).map(({ row, i, sum: s }) => s ? (
               <tr key={`sum ${i}`} className="sv-subtotal">
                 {sum(s.values, s.at, s.of).map((text, j) => (
-                  <td key={names[j]} className={isNumeric(table.columns[j].type) ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined}>
+                  <td key={names[j]} className={numeric[j] ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined}>
                     {text}
                   </td>
                 ))}
@@ -221,7 +223,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             ) : (
               <tr key={i}>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} {...counted(c.name, isNumeric(c.type), row[j], codes[j], ways[j] ? cellSize(asked[j]) : size(c))} className={isNumeric(c.type) ? (Number(row[j]) < 0 ? "sv-num sv-minus" : "sv-num") : undefined} style={look ? { ...look.cell(row[j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row[j]) } : ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
+                  <td key={c.name} {...counted(c.name, numeric[j], row[j], codes[j], ways[j] ? cellSize(asked[j]) : size(c))} className={numeric[j] ? (Number(row[j]) < 0 ? "sv-num sv-minus" : "sv-num") : undefined} style={look ? { ...look.cell(row[j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row[j]) } : ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
                     {opens && c.name === of && typeof row[j] === "number" ? (
                       <button type="button" className="sv-cell" aria-label={t("table.open", { value: ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], size(c)) })} onClick={() => open(row)}>
                         {ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], size(c))}
@@ -236,7 +238,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             <tfoot>
               <tr>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined} data-said={j === first ? "" : undefined}>
+                  <td key={c.name} className={numeric[j] ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined} data-said={j === first ? "" : undefined}>
                     {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], size(c)) : j === first ? t("table.sum_of", { count: whole(locale, table.row_count) }) : null}
                   </td>
                 ))}
@@ -364,7 +366,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
     total: tile.lead ? null : totalOfAll(tile.of, tile.value),
     drawn: bars.map((b) => b[1]),
     unit: tile.unit,
-    word: wordOf(columnLabel(locale, tile.metric ?? "", tile.label)),
+    word: wordOf(columnLabel(locale, tile.metric ?? "", tile.label), null, tile.type),
     amounts: tile.look?.amounts,
   });
   if (tile.image) return <img className="hv-image" src={tile.image.src} alt={tile.title} style={{ objectFit: tile.image.fit as "contain" }} />;
@@ -389,7 +391,6 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
       </>
     );
 
-  const at = timeBeside(locale, tile);
   const figure = tile.value === null || tile.value === undefined ? null : figureOf(locale, tile.value, tile.of);
   // Somebody has said that the number is not to stand over the chart, and the names are what it is here.
   const opening = form === "figure" || tile.look?.showFigure !== false ? tile.opening : null;
@@ -400,6 +401,10 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   const say = (v: number, unit = tile.unit) => amountIn(locale, how, v, unit);
   const beside = has ? besideFigure(locale, tile.of, withWord(say(tile.value!), tile), tile.share, tile.lead) : "";
   const top = has ? largest(locale, tile, (v) => say(v)) : null;
+  // "In total" is said once, of the names or of the months.
+  const summed = tile.over === "sum" && !!top?.said.some((s) => s.endsWith(t("figure.sum")));
+  const inWords = (shape: string) => t(`form.${shape}` as StringId).toLowerCase();
+  const at = timeBeside(locale, summed ? { ...tile, over: null } : tile);
   const text = large ? 20 * large : 12.5;
   const marked = tile.mark && (tile.in_period || tile.fixed) && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
   // Another form was just chosen, and its numbers are on their way.
@@ -459,9 +464,10 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
       <Caveat text={tile.caveat} short={plain || fit} />
       {picture && picture.form !== form && (
         <p className="sv-tile-apart">
-          {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: t(`form.${form}` as StringId), drawn: t(`form.${picture.form}` as StringId) })}
+          {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: inWords(form), drawn: inWords(picture.form) })}
         </p>
       )}
+      {chart && picture && <NotAs of={picture} />}
       {chart && !(listed && plain) && (
         <WidgetChart
           type={chart.chart_type ?? "bar"}
@@ -491,10 +497,10 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
           />
         )}
         {!chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
-          <CountedIn.Provider value={wordOf(counts, tile.unit)}>
+          <CountedIn.Provider value={wordOf(counts, tile.unit, tile.type)}>
             <TimeChart
               points={tile.points}
-              form={form === "line" ? "line" : "columns"}
+              form={form === "line" ? (tile.way === "area" ? "area" : "line") : "columns"}
               grain={tile.grain}
               unit={tile.unit}
               marked={marked}

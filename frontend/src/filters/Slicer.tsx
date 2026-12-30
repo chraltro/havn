@@ -3,7 +3,7 @@ import { useBrand } from "../charts/brand";
 import { inkOn } from "../charts/style";
 import { periodText } from "../charts/format";
 import type { Locale } from "../simple/types";
-import { isSet, numberText, RELATIVE, relativeDates, say, shownAs, valueText, type Choices, type PageFilter } from "./words";
+import { isSet, numberText, optionText, RELATIVE, relativeDates, say, shownAs, valueText, type Choices, type PageFilter } from "./words";
 import "./slicer.css";
 
 interface Props {
@@ -77,14 +77,14 @@ function Control({ filter, way, value, set, got, locale, name }: { filter: PageF
     return (
       <span className="hv-slicer-buttons">
         <button type="button" aria-pressed={!chosen.length} onClick={() => set(null)}>{say(locale, "all")}</button>
-        {options.map((o) => <button key={o} type="button" aria-pressed={chosen.includes(o)} onClick={() => toggle(o)}>{o}</button>)}
+        {options.map((o) => <button key={o} type="button" aria-pressed={chosen.includes(o)} onClick={() => toggle(o)}>{optionText(locale, o)}</button>)}
       </span>
     );
   if (way === "list" || several) return <Open options={options} chosen={chosen} toggle={toggle} clear={() => set(null)} several={several} locale={locale} />;
   return (
     <select aria-label={name} value={chosen[0] ?? ""} onChange={(e) => set(e.target.value || null)}>
       <option value="">{say(locale, "all")}</option>
-      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      {options.map((o) => <option key={o} value={o}>{optionText(locale, o)}</option>)}
     </select>
   );
 }
@@ -93,14 +93,14 @@ function Control({ filter, way, value, set, got, locale, name }: { filter: PageF
 function Open({ options, chosen, toggle, clear, several, locale }: { options: string[]; chosen: string[]; toggle: (o: string) => void; clear: () => void; several: boolean; locale: Locale }) {
   const group = useId();
   const [asked, setAsked] = useState("");
-  const found = asked ? options.filter((o) => o.toLowerCase().includes(asked.toLowerCase())) : options;
+  const found = asked ? options.filter((o) => optionText(locale, o).toLowerCase().includes(asked.toLowerCase())) : options;
   return (
     <>
       {options.length > 10 && <input type="search" value={asked} placeholder={say(locale, "search")} aria-label={say(locale, "search")} onChange={(e) => setAsked(e.target.value)} />}
       <span className="hv-slicer-list">
         <label><input type={several ? "checkbox" : "radio"} name={group} checked={!chosen.length} onChange={clear} /><span>{say(locale, "all")}</span></label>
         {found.map((o) => (
-          <label key={o}><input type={several ? "checkbox" : "radio"} name={group} checked={chosen.includes(o)} onChange={() => toggle(o)} /><span>{o}</span></label>
+          <label key={o}><input type={several ? "checkbox" : "radio"} name={group} checked={chosen.includes(o)} onChange={() => toggle(o)} /><span>{optionText(locale, o)}</span></label>
         ))}
         {!found.length && <span className="hv-slicer-note">{say(locale, "none")}</span>}
       </span>

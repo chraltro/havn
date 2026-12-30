@@ -73,6 +73,12 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
   return said.length ? said.map((s, i) => (i < said.length - 1 && !s.endsWith(".") ? `${s}.` : s)).join(" ") : undefined;
 }
 
+/** Why the chart is another than the one somebody chose. */
+export function NotAs({ of }: { of: PictureData }) {
+  const { t } = useCopy();
+  return of.not_as ? <p className="sv-tile-apart">{t(`tile.no_${of.not_as}`)}</p> : null;
+}
+
 /** The chart, and where it has room for only some of the names, a way to all of them as a list of bars. */
 export default function Picture(props: Props) {
   const { locale, t } = useCopy();
@@ -80,33 +86,22 @@ export default function Picture(props: Props) {
   const [open, setOpen] = useState(false);
   // Several numbers in one chart have a name and a unit each.
   const [one] = p.series;
-  const counted = one && p.series.every((s) => s.metric === one.metric) ? wordOf(columnLabel(locale, one.metric, one.label), one.unit) : null;
-  const inWord = (chart: ReactNode) => <CountedIn.Provider value={counted}>{chart}</CountedIn.Provider>;
-  if (!p.all?.length) return inWord(<Drawn {...props} />);
-  const bars = p.form === "bars";
-  const every: PictureData = {
-    ...p,
-    form: "bars",
-    grain: null,
-    split: undefined,
-    split_grain: null,
-    rows: p.all,
-    series: bars ? p.series : [{ ...p.series[0], name: null, mark: "column", panel: 0, rest: false }],
-    names: Math.max(p.names ?? 0, p.all.length),
-    shown: p.all.length,
-    order: bars ? p.order : "desc",
-    ends: null,
-    along: null,
-    along_shown: null,
-    picked: false,
-    rest: false,
-    left: null,
-  };
+  const alone = one && p.series.every((s) => s.metric === one.metric);
+  const counted = alone ? wordOf(columnLabel(locale, one.metric, one.label), one.unit, one.type) : null;
+  const inWord = (chart: ReactNode) => (
+    <>
+      <NotAs of={p} />
+      <CountedIn.Provider value={counted}>{chart}</CountedIn.Provider>
+    </>
+  );
+  if (!p.all?.rows.length) return inWord(<Drawn {...props} />);
+  const every: PictureData = { ...p.all, kind: p.all.form === p.form ? p.kind : undefined };
+  const count = p.split && (p.names ?? 0) <= (p.shown ?? 0) ? p.along : p.names;
   return (
     <>
       {inWord(<Drawn {...props} picture={open ? every : p} marked={open ? null : props.marked} />)}
       <button type="button" className="sv-textlink sv-small sv-noprint" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? t(bars ? "home.open_fewer" : "chart.again") : t("chart.all", { count: whole(locale, p.all.length) })}
+        {open ? t("home.open_fewer") : t("chart.all", { count: whole(locale, count ?? p.all.rows.length) })}
       </button>
     </>
   );
@@ -115,7 +110,9 @@ export default function Picture(props: Props) {
 /** A chart of more than one number over time: several of them, a split, bars per name, or shares of a whole. */
 function Drawn({ picture: p, name, look, marked, caption, measure, height = 240, fill, text, total }: Props) {
   const { locale, t } = useCopy();
-  const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), unit: p.series[0]?.unit, word: p.series[0] && wordOf(columnLabel(locale, p.series[0].metric, p.series[0].label)), amounts: look?.amounts };
+  const first = p.series[0];
+  const word = first && wordOf(columnLabel(locale, first.metric, first.label), null, first.type);
+  const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), unit: first?.unit, word, amounts: look?.amounts };
   const { note, alone } = { note: useLeftOut(p, others), alone: p.form === "pie" ? p.rows.filter((r) => r[1]) : [] };
   const series = useMemo(
     () =>
@@ -127,20 +124,22 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
               ? t("value.none")
               : p.split_grain
                 ? periodText(locale, s.name, p.split_grain)
-                : s.name
+                : String(s.name)
             : columnLabel(locale, s.metric, s.label),
         unit: s.unit,
         panel: s.panel,
-        mark: s.mark === "slice" ? ("column" as const) : s.mark,
+        mark: s.mark === "slice" ? ("column" as const) : p.kind === "area" ? ("area" as const) : s.mark,
         rest: s.rest,
         axis: s.axis,
       })),
     [p, locale, t],
   );
   const rows = useMemo(
-    () => p.rows.map(([at, ...values], i): [string, ...(number | null)[]] => [at === null ? t(p.rest && i === p.rows.length - 1 ? "chart.other" : "value.none") : String(at), ...values]),
+    // A missing name stays null: the chart writes the word for it, and a press on it asks for the rows without a name.
+    () => p.rows.map(([at, ...values], i): [string | null, ...(number | null)[]] => [at !== null ? String(at) : p.rest && i === p.rows.length - 1 ? t("chart.other") : null, ...values]),
     [p, t],
   );
+  const places = useMemo(() => rows.map(([at, ...values]): [string, ...(number | null)[]] => [at ?? "", ...values]), [rows]);
   const config = useMemo(() => ofSeveral(look, p.split || p.form === "pie" ? [] : p.series.map((s, i) => [s.metric, series[i].name]), p.series[0]?.metric), [look, p, series]);
   // Beside a legend that names the numbers, their unit is said once.
   const allIn = ([first, ...more]: { unit: string | null }[]) => (first?.unit?.trim() && more.length && more.every((s) => s.unit === first.unit) ? t("chart.all_in", { unit: first.unit.trim() }) : null);
@@ -151,7 +150,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
     return (
       <>
         <Chart
-          type="pie"
+          type={p.kind ?? "pie"}
           named={p.x}
           columns={["", series[0].name]}
           rows={rows}
@@ -169,6 +168,30 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
           print={680}
         />
         {alone.length === 1 && <p className="sv-small sv-tile-note">{t("chart.one_slice", { name: alone[0][0] ?? t("value.none") })}</p>}
+        {note && <p className="sv-small sv-tile-note">{note}</p>}
+      </>
+    );
+  if (p.form === "bars" && p.kind)
+    return (
+      <>
+        <Chart
+          type={p.kind}
+          columns={["", series[0].name]}
+          rows={rows.map((r) => r.slice(0, 2))}
+          x={0}
+          y={[1]}
+          config={pie}
+          rest={rest}
+          left={p.left}
+          name={name}
+          measure={caption ?? measure ?? null}
+          unit={series[0].unit}
+          locale={locale}
+          height={height}
+          fill={fill}
+          text={text}
+          print={680}
+        />
         {note && <p className="sv-small sv-tile-note">{note}</p>}
       </>
     );
@@ -234,11 +257,12 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
   return (
     <>
       <SeriesChart
-        rows={rows}
+        rows={places}
         series={series}
         kind={p.split_grain ? null : p.split}
         grain={p.grain}
         shares={p.form === "stacked100"}
+        areas={p.kind === "stacked_area"}
         marked={marked}
         name={name}
         config={split}

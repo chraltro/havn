@@ -33,6 +33,8 @@ def test_finish_pending_result_swallows_a_late_error():
     # An error the abandoned result would raise on a later fetch is not the
     # next caller's problem.
     conn = duckdb.connect()
+    # One thread reads the rows in order, so the bad one is met last.
+    conn.execute("SET threads = 1")
     conn.execute("CREATE TABLE t AS SELECT range::VARCHAR AS v FROM range(200000)")
     conn.execute("INSERT INTO t VALUES ('x')")
     conn.execute("SELECT v::INTEGER FROM t").fetchone()

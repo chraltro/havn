@@ -7,8 +7,11 @@ from functools import partial
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine.dashboards import numbered
 from havn.engine.governance.catalog import pinned
 from havn.engine.governance.viewer import on_page
+from havn.engine.wizard.flows.question.files import without_drafts
+from havn.engine.wizard.flows.question.result import summed_columns
 from havn.engine.wizard.numbers import small_groups
 from havn.engine.wizard.plans import by_fields, by_hand
 from havn.engine.wizard.saved import answers
@@ -37,7 +40,7 @@ class ByHand(BaseModel):
     #: The length of time it is shown per, or nothing for all of it added up.
     step: str | None = Field(default=None, max_length=10)
     #: The names of the split to keep; empty keeps them all.
-    only: list[str | None] = Field(default_factory=list, max_length=200)
+    only: list[str | bool | int | float | None] = Field(default_factory=list, max_length=200)
     title: str = Field(default="", max_length=MAX_TITLE)
     #: The date to go by, for a number from a table of a source that has several.
     day: str | None = Field(default=None, max_length=200)
@@ -71,7 +74,9 @@ def list_numbers(request: Request, conn: DbConnReadOnly) -> dict:
     require_enabled()
     user = _require_permission(request, "write")
 
-    return {"numbers": by_hand.numbers(conn, get_project_dir(), metrics_here(), user, locale_of(request))}
+    project_dir = get_project_dir()
+    kept = without_drafts(project_dir, metrics_here())
+    return {"numbers": by_hand.numbers(conn, project_dir, kept, user, locale_of(request))}
 
 
 @router.get("/api/simple/numbers/fields")
@@ -97,8 +102,11 @@ def preview_number(body: ByHand, request: Request, conn: DbConnReadOnly) -> dict
         a = small_groups.guard(conn, get_project_dir(), a, user)
         got = answers.read_answer(conn, a, metrics, user, locale, partial(read_for, locale=locale))
         whole = {**a, "spec": {k: v for k, v in a["spec"].items() if k != "filters"}}
-        return {"headline": headline_of(conn, a, metrics, user, got, locale), "table": table_of(got, a, locale),
-                "names": by_hand.names(conn, whole, metrics, user)}
+        names = by_hand.names(conn, whole, metrics, user)
+        said = numbered.names(names, locale=locale, column=body.split)
+        table = table_of(got, a, locale, summed_columns(a, metrics))
+        return {"headline": headline_of(conn, a, metrics, user, got, locale), "table": table,
+                "names": names, "names_as": [said.get(n, n) for n in names]}
 
 
 @router.post("/api/simple/numbers")

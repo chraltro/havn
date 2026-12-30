@@ -14,10 +14,10 @@ from typing import Any
 import sqlglot
 from sqlglot import exp
 
-from havn.engine import account_names
 from havn.engine.ai.spec import QuerySpec
-from havn.engine.dashboards import store
+from havn.engine.dashboards import numbered, store
 from havn.engine.dashboards.drill import NoDrill, drilled
+from havn.engine.dashboards.naming import word_for
 from havn.engine.dashboards.widget import config_of
 from havn.engine.dashboards.windows import Range
 from havn.engine.governed_query import GovernedQueryError
@@ -98,7 +98,9 @@ def _as_stored(reader, dates: Range, dimension: str, value: Any, locale: str) ->
     if not isinstance(value, str):
         return value
     there = [row[0] for row in reader.rows(reader.sql(dates, metrics=[reader.metric], dimensions=[dimension], grain=None, order_by=[]))["rows"]]
-    said = account_names.names(there, locale, dimension)
+    if None in there and value not in there and value == word_for(None, False, locale):
+        return None
+    said = numbered.names(there, dimension in (reader.answer.get("numbered") or []), locale, dimension)
     return value if value in there else next((raw for raw, name in said.items() if name == value), value)
 
 

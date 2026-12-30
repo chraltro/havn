@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ChartActions } from "../../charts/Card";
 import type { Stop } from "../../charts/Frame";
 import { useCopy } from "../context";
-import { columnLabel, tr, type StringId } from "../strings";
+import { columnLabel, tr } from "../strings";
 import { covers } from "../download";
 import { nameBeside } from "../rowsOf";
 import { cell, countedWord, decimals, isNumeric, isYesterday, measuredAs, numbered, period } from "../format";
@@ -19,6 +19,7 @@ import Explanation, { type OwnWords } from "./Explanation";
 import Disclosure from "./Disclosure";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
 import Method, { Assumed, byModel, type MethodOf } from "./Method";
+import { wayName } from "../dashboards";
 import ResultChart from "./ResultChart";
 
 /** `live` where it is read when it is shown, so that yesterday is called that. */
@@ -171,7 +172,7 @@ export default function ResultView({ title, company, headline, explained, caveat
           <select className="sv-btn sv-btn-row" value={shownAs.form} disabled={shownAs.busy} onChange={(e) => shownAs.change(e.target.value)}>
             {shownAs.forms.map((f) => (
               <option key={f} value={f}>
-                {t(`form.${f}` as StringId)}
+                {wayName(f, t)}
               </option>
             ))}
           </select>
@@ -182,7 +183,7 @@ export default function ResultView({ title, company, headline, explained, caveat
           {t("answer.form_saved")}
         </p>
       )}
-      {shownAs?.form === "pie" && headline?.picture && headline.picture.form !== "pie" && !headline.impossible && (
+      {(shownAs?.form === "pie" || shownAs?.form === "donut") && headline?.picture && headline.picture.form !== "pie" && !headline.impossible && (
         <p className="sv-small sv-hint">{t("tile.no_pie")}</p>
       )}
     </>

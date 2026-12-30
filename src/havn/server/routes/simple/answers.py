@@ -187,8 +187,8 @@ def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None)
         "explanation": text,
         "table": table,
         "chart": a.get("chart"),
-        "form": forms.default_form(a, metrics),
-        "forms": forms.own_forms(a, metrics),
+        "form": forms.own_way(a, metrics),
+        "forms": forms.own_ways(a, metrics),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
         "opens": answers.opens(a),
         "checks": checks,
@@ -301,7 +301,7 @@ def refresh_answer(slug: str, request: Request, conn: DbConn) -> dict:
 
 class RenameRequest(BaseModel):
     title: str | None = Field(default=None, max_length=MAX_TITLE)
-    #: What its own chart is: one of the forms its numbers can take.
+    #: What its own chart is: one of those its numbers can be shown as.
     form: str | None = Field(default=None, max_length=20)
     #: What the page says about the numbers, in the person's own words. Empty is the page's own sentence.
     text: str | None = Field(default=None, max_length=2000)
@@ -321,14 +321,14 @@ def rename_answer(slug: str, body: RenameRequest, request: Request, conn: DbConn
     if body.title is not None and not title:
         raise HTTPException(400, "The answer needs a name")
     if body.form is not None:
-        if body.form not in forms.own_forms(a, metrics_here()):
+        if body.form not in forms.own_ways(a, metrics_here()):
             raise HTTPException(400, "This answer cannot be shown that way")
     locale = locale_of(request)
 
     def stored() -> dict:
         now = answer_or_404(slug)
         written = answer_page(conn, now, user, locale)["explanation"] if "text" in (body.was or {}) else None
-        return {"title": pick(now.get("title"), locale), "form": forms.default_form(now, metrics_here()),
+        return {"title": pick(now.get("title"), locale), "form": forms.own_way(now, metrics_here()),
                 "text": (written or {}).get("text")}
 
     new = {k: v for k, v in (("title", title or None), ("form", body.form), ("text", body.text)) if v is not None}

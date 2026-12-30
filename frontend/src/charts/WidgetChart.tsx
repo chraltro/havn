@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import Bars from "./Bars";
 import { more } from "./more";
-import { builtLabel, nameOf, numberIn } from "./columns";
+import { builtLabel, isDate, nameOf, numberIn, textOf } from "./columns";
 import { decimals, type Locale } from "./format";
 import SavedChart, { withoutNulls, type SavedConfig } from "./SavedChart";
 import { OF_ONE } from "./shared";
@@ -58,7 +58,9 @@ interface Props {
 
 /** The chart of a widget, the same in the engineer view, on a published page and in the simple view. */
 export default function WidgetChart({ type, data, config, name = "", locale = "en", height = 40, fill, text, print, onPick }: Props) {
-  const { columns, rows, labels, series, grain, rest, left, adds, whole, sums, unit, label, above, usual } = data;
+  const { columns, rows, labels, series, rest, left, adds, whole, sums, unit, label, above, usual } = data;
+  // The numbers can be per month while the chart has one bar for each name.
+  const grain = rows.every((r) => r[0] === null || isDate(r[0])) ? data.grain : null;
   const own = useMemo<SavedConfig>(
     () => ({
       ...config,
@@ -84,7 +86,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
     [own.overTime, columns, rows, grain],
   );
   /** The cell a bar's name was written from; a name out of the rest is as it stands. */
-  const cellOf = (raw: string | null): Cell => (raw === null ? null : (rows.find((r) => String(r[0]) === raw)?.[0] ?? raw));
+  const cellOf = (raw: string | null): Cell => (raw === null ? null : (rows.find((r) => textOf(r[0], locale) === raw)?.[0] ?? raw));
   // A percentage and an amount have an axis each, which rows alone do not say.
   const apart = !!series && (new Set(series.map((s) => s.panel)).size > 1 || series.some((s) => s.axis));
   if (apart && OF_ONE.includes(type))
@@ -94,7 +96,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
       <div ref={fill ? more : undefined} className={fill ? "hv-list" : undefined}>
         <Marked column={columns[0]}>
           <Bars
-            rows={rows.map((r) => [r[0] === null ? null : String(r[0]), numberIn(r[1])])}
+            rows={rows.map((r) => [r[0] === null ? null : textOf(r[0], locale), numberIn(r[1])])}
             measure={own.xAxisLabel || measureOf({ label: own._visual?.columnDisplayNames?.[columns[1]] ?? label, unit, unitSaid: above, title: name })}
             // The figure and the line above say what it is; eight times "dager" says no more than once.
             unit={unit === "%" ? "%" : null}
@@ -124,7 +126,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
         <div ref={fill ? more : undefined} className={fill ? "hv-list" : undefined}>
           <Marked column={columns[0]}>
             <Bars
-              rows={rows.map((r) => [r[0] === null ? null : String(r[0]), r[1] === null ? null : Number(r[1])])}
+              rows={rows.map((r) => [r[0] === null ? null : textOf(r[0], locale), r[1] === null ? null : Number(r[1])])}
               aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : numbersOf(locale, own, s.unit, beside[i]).value(Number(r[i + 2])))).join(", "))}
               heads={others.length === 1 ? [word(series[0].name), word(others[0].name)] : undefined}
               caption={say(locale, "beside", { first: word(series[0].name), others: others.map((s) => word(s.name)).join(", ") })}
