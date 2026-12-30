@@ -36,7 +36,7 @@ export function headingId(text) {
   return text
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/[`*]/g, '')
-    .normalize('NFKD').replace(/[^\x00-\x7f]/g, '') // eslint-disable-line no-control-regex
+    .normalize('NFKD').replace(/[^\x00-\x7f]/g, '')
     .replace(/[^\w\s-]/g, '').trim().toLowerCase()
     .replace(/[-\s]+/g, '-');
 }
@@ -59,7 +59,7 @@ function inline(text) {
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => link(label, url))
     .replace(/\*\*(.+?)\*\*/gs, '<strong style="color:var(--havn-text)">$1</strong>')
     .replace(/(^|[^\w*])\*(\S(?:.*?\S)?)\*(?![\w*])/gs, '$1<em>$2</em>');
-  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => spans[Number(i)]); // eslint-disable-line no-control-regex
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => spans[Number(i)]);
 }
 
 /** Split a table row at its pipes, but not at `\|` or inside a code span. */

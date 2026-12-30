@@ -22,7 +22,7 @@ export function extractTableRefs(text) {
  * so both have to arrive at the same key.
  */
 export function relationKey(schema, table) {
-  const clean = (part) => String(part || "").replace(/["`\[\]]/g, "").toLowerCase();
+  const clean = (part) => String(part || "").replace(/["`[\]]/g, "").toLowerCase();
   return `${clean(schema)}.${clean(table)}`;
 }
 

@@ -89,7 +89,7 @@ jobs:
 
       - name: Check types
         working-directory: frontend
-        run: npm run type-check
+        run: npm run type-check && npm run lint
 
       - name: Run frontend tests
         working-directory: frontend

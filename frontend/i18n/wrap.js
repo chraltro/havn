@@ -195,7 +195,7 @@ export function wrap(code, file = "x.jsx") {
       }
       if (/^\$[tf]$/.test(nameOf(n.expression)) && ts.isStringLiteralLike(n.arguments[0])) return (key(n.arguments[0].text), keep(n, (c) => (c === n.arguments[0] ? c.getText(sf) : visit(c))));
       const from = ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "map" ? n.expression.expression : null;
-      if (from && ts.isArrayLiteralExpression(from) && from.elements.length && from.elements.every((e) => /^["'\[.]/.test(e.getText(sf))) && from.elements.some((e) => /^\[?["'][A-Z][a-z]/.test(e.getText(sf)))) return all(from) + code.slice(from.end, n.expression.end) + code.slice(n.expression.end, n.arguments.pos) + n.arguments.map((a) => visit(a)).join(", ") + ")";
+      if (from && ts.isArrayLiteralExpression(from) && from.elements.length && from.elements.every((e) => /^["'[.]/.test(e.getText(sf))) && from.elements.some((e) => /^\[?["'][A-Z][a-z]/.test(e.getText(sf)))) return all(from) + code.slice(from.end, n.expression.end) + code.slice(n.expression.end, n.arguments.pos) + n.arguments.map((a) => visit(a)).join(", ") + ")";
       if (ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "join" && n.arguments.length === 1) return keep(n, (c) => (c === n.arguments[0] ? text(c) : visit(c)));
       const callee = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : nameOf(n.expression);
       if (SAYS.test(callee)) return keep(n, (c) => (n.arguments?.includes(c) ? text(c) : visit(c)));

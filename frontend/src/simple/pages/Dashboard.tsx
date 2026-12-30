@@ -267,7 +267,7 @@ export default function Dashboard({ id }: { id: string }) {
       all.read = false;
       await reload();
     },
-    [id, interrupt, locale, reload, setData, t],
+    [id, interrupt, locale, reload, setData, t, why],
   );
 
   const shownFor = usePeriodSpan();

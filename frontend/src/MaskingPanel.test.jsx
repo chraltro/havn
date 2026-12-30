@@ -15,7 +15,6 @@ vi.mock("./api", () => ({
       id: "p2", schema_name: "landing", table_name: "people", column_name: "email",
       method: "redact", method_config: {}, exempted_roles: ["admin"], origin: "simple_view", people_see: true,
     }]),
-    updateMaskingPolicy: vi.fn(() => Promise.resolve({})),
     listTables: () => Promise.resolve([{ schema: "landing", name: "people" }]),
     describeTable: () => Promise.resolve({ columns: [{ name: "salary", type: "DOUBLE" }, { name: "city", type: "VARCHAR" }] }),
   },

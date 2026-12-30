@@ -97,7 +97,7 @@ export function pruneOpenModels(monaco, recent, keep = MAX_OPEN_MODELS) {
   if (!monaco) return [];
   const disposed = [];
   for (const path of (recent || []).slice(keep)) {
-    let model = null;
+    let model;
     try {
       model = monaco.editor.getModel(monaco.Uri.parse(modelUriFor(path)));
     } catch {

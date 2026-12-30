@@ -110,7 +110,7 @@ export function createEventProcessor(
         const num = data.num as number || 0;
 
         const prefix = totalItems && num ? `(${num}/${totalItems}) ` : "";
-        let msg = "";
+        let msg: string;
         // Prefer server-reported duration: it measures the actual model run.
         // wallMs measures from start-event arrival to end-event arrival, which
         // can be near-zero when SSE events are batched in the same frame and
@@ -545,7 +545,7 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
   }, []);
 
   // Shared helper: start a background operation and connect to SSE
-  const startAndConnect = useCallback((
+  const startAndConnect = useCallback(async (
     startFn: () => Promise<{ status: string }>,
     _label: string,
     asked?: string,
@@ -560,18 +560,17 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
       window.dispatchEvent(evt);
     } catch {}
 
-    return new Promise<void>(async (resolve) => {
-      try {
-        const startResult = await startFn();
-        if (startResult.status === "already_running") {
-          // The server says what holds it: a UI run, or a scheduled one.
-          const msg = (startResult as { message?: string }).message;
-          addOutput("warn", msg || "An operation is already running.");
-          setRunning(false);
-          resolve();
-          return;
-        }
+    try {
+      const startResult = await startFn();
+      if (startResult.status === "already_running") {
+        // The server says what holds it: a UI run, or a scheduled one.
+        const msg = (startResult as { message?: string }).message;
+        addOutput("warn", msg || "An operation is already running.");
+        setRunning(false);
+        return;
+      }
 
+      await new Promise<void>((resolve) => {
         const processor = createEventProcessor(
           addOutput, setProgress, setRunning,
           (next) => setRunSummary(asked && next && typeof next !== "function" ? { ...next, asked } : next),
@@ -594,13 +593,12 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
             }).catch(() => { setRunning(false); resolve(); });
           }
         });
-      } catch (e: unknown) {
-        addOutput("error", (e as Error).message);
-        firstLineMsgRef.current = "";
-        setRunning(false);
-        resolve();
-      }
-    });
+      });
+    } catch (e: unknown) {
+      addOutput("error", (e as Error).message);
+      firstLineMsgRef.current = "";
+      setRunning(false);
+    }
   }, [addOutput, onTablesChanged, onPipelineComplete]);
 
   // The same for what writes to the tables: on a branch it asks first (sharedBuild.js).

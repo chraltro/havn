@@ -283,7 +283,7 @@ export default forwardRef(function Worksheet({
     const ta = textareaRef.current;
     if (ta && typeof document.execCommand === "function") {
       acSuppressRef.current = true;
-      let ok = false;
+      let ok;
       try {
         ta.focus();
         ta.select();

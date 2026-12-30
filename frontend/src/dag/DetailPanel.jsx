@@ -16,9 +16,10 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
   const [keep, setKeep] = useState(true);
 
   const snapshot = snapshotsByRun?.[runId]?.[modelName];
+  const kept = !!snapshot?.file_path;
 
   useEffect(() => {
-    if (!runId || !modelName || !snapshot?.file_path) { setSample(null); return; }
+    if (!runId || !modelName || !kept) { setSample(null); return; }
     // Scrubbing the timeline fires one fetch per run; only the latest may land.
     let stale = false;
     setLoading(true);
@@ -27,7 +28,7 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
       .catch(() => { if (!stale) setSample(null); })
       .finally(() => { if (!stale) setLoading(false); });
     return () => { stale = true; };
-  }, [runId, modelName]);
+  }, [runId, modelName, kept]);
 
   // Row count history across runs
   const history = useMemo(() => {

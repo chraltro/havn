@@ -16,6 +16,7 @@ All notable changes to havn are documented in this file.
 - The next page of an API is found where `pagination_key` says, also in a `Link` header, inside another field or as a relative address. The key is only sent to the API's own host.
 - A poll that is broken off saves nothing. It could save the rows and lose its place, and the next poll saved the same rows again.
 - An assertion with a macro that adds up rows works inside a live refresh.
+- A sample saved while its run is open in the DAG shows up without closing the panel.
 
 ## [0.9.0] - 2026-12-30
 

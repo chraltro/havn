@@ -45,7 +45,7 @@ and is never imported by name. The tests that need somebody else to ask take the
 1. Source is in `frontend/src/`
 2. React 19 + Vite, no TypeScript
 3. Dev server: `cd frontend && npm run dev` (port 5173, proxies to 3000)
-4. Build: `cd frontend && npm run build`
+4. Build: `cd frontend && npm run build`. Checks: `npm test`, `npm run type-check` and `npm run lint`
 5. Text in the engineer view is written in English in the code. The build wraps it, and the Norwegian is in
    `src/words.nb.json`. `node i18n/list.js` lists what has no translation yet; `npm test` fails until it is empty
 

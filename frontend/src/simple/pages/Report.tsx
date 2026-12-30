@@ -216,7 +216,7 @@ export default function Report({ id, version }: { id: string; version?: number }
   const words = draft ? Object.entries(boxes(data)) : [];
   const waiting = words.filter(([, b]) => b.draft && !b.text.trim()) as [string, { draft: { text: string } }][];
   const bare = words.filter(([, b]) => !b.draft && !b.text.trim()).length;
-  const useAll = () => waiting.forEach(([box, b]) => put(box, b.draft.text));
+  const takeAll = () => waiting.forEach(([box, b]) => put(box, b.draft.text));
   const prepare = async () => {
     setUndecided(false);
     setBusy(true);
@@ -261,7 +261,7 @@ export default function Report({ id, version }: { id: string; version?: number }
               <p className="sv-small">{t(writing ? "drafts.writing" : waiting.length ? "drafts.waiting" : "drafts.about")}</p>
               {!writing &&
                 (waiting.length > 0 ? (
-                  <Button small onClick={useAll}>
+                  <Button small onClick={takeAll}>
                     {t("drafts.use_all")}
                   </Button>
                 ) : (
@@ -334,7 +334,7 @@ export default function Report({ id, version }: { id: string; version?: number }
             autoFocus
             disabled={busy}
             onClick={() => {
-              useAll();
+              takeAll();
               prepare();
             }}
           >

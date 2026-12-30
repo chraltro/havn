@@ -195,7 +195,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     const fresh = known.current.here === here ? ids.filter((id) => !known.current.ids.includes(id)) : [];
     known.current = { here, ids };
     if (editMode && fresh.length === 1) gridRef.current?.querySelector(`[data-widget-id="${CSS.escape(fresh[0])}"]`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   // Fullscreen change listener
   useEffect(() => {

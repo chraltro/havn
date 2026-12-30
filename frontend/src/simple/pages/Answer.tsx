@@ -117,7 +117,7 @@ export default function Answer({ slug }: { slug: string }) {
     } finally {
       setBusy(null);
     }
-  }, [slug, locale, setData]);
+  }, [slug, locale, setData, why]);
 
   useProgress(running, () => simple.progress(slug), reload);
 

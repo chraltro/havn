@@ -272,7 +272,7 @@ export default function SortableTable({
     const header = String(saidAll.split("\n")[ci] ?? "").length * LETTER + HEADER_REST + (report ? 0 : resolvedTypes[ci].label.length * 5.5);
     if (columnFormats?.[columns[ci]]?.width) return columnFormats[columns[ci]].width;
     return Math.round(Math.min(Math.max(header, letters * LETTER + 26, 60), Math.max(300, header)));
-  }), [columns, saidAll, rows, colTypes, styles, resolvedTypes, report]);
+  }), [columns, saidAll, rows, colTypes, styles, columnFormats, resolvedTypes, report]);
 
   // The widths on screen, so that nothing moves when they start to be ours.
   const widthsNow = useCallback((th) => {

@@ -10,20 +10,19 @@ vi.mock("./DashboardListPanel", () => ({
 vi.mock("./DashboardFilterBar", () => ({ default: () => null }));
 vi.mock("./DashboardCanvas", async () => {
   const { useDashboard } = await import("./DashboardContext");
-  return {
-    default: ({ onBack, onEditWidget }) => {
-      const { dashboard, editMode } = useDashboard();
-      return (
-        <div>
-          <h2>{dashboard.name}</h2>
-          <span>{editMode ? "editing" : "reading"}</span>
-          <button onClick={onBack}>back</button>
-          <button onClick={() => onEditWidget(dashboard.widgets[0])}>edit first</button>
-          <button onClick={() => onEditWidget({ widget_type: "chart" })}>add one</button>
-        </div>
-      );
-    },
-  };
+  function Canvas({ onBack, onEditWidget }) {
+    const { dashboard, editMode } = useDashboard();
+    return (
+      <div>
+        <h2>{dashboard.name}</h2>
+        <span>{editMode ? "editing" : "reading"}</span>
+        <button onClick={onBack}>back</button>
+        <button onClick={() => onEditWidget(dashboard.widgets[0])}>edit first</button>
+        <button onClick={() => onEditWidget({ widget_type: "chart" })}>add one</button>
+      </div>
+    );
+  }
+  return { default: Canvas };
 });
 vi.mock("./WidgetEditor", () => ({
   default: ({ widget, onClose }) => (

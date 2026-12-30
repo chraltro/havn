@@ -116,7 +116,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     return () => {
       stopped = true;
     };
-  }, [at, attempt, load]);
+  }, [at, attempt, load, why]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -137,9 +137,8 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     if (!got) throw new Error("no rows");
     if (got.rows.length >= got.row_count) return got;
     const rows = [...got.rows];
-    let last = got;
     while (rows.length < got.row_count && rows.length < MOST_ROWS) {
-      last = await load(at.params, rows.length, at.of);
+      const last = await load(at.params, rows.length, at.of);
       if (!last.rows.length) break;
       rows.push(...last.rows);
     }

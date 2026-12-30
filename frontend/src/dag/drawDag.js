@@ -149,11 +149,8 @@ export function drawDag({
       dx = x2 - prev.x;
       dy = y2 - prev.y;
     } else {
-      // Bezier: approximate tangent at endpoint
-      const cpx = (x1 + x2) / 2;
-      dx = x2 - cpx;
-      dy = y2 - y2; // horizontal tangent for simple bezier
-      dx = 1; dy = 0; // fallback horizontal
+      // The curve ends horizontally
+      dx = 1; dy = 0;
     }
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
     const ux = dx / len;

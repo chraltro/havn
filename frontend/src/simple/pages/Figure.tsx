@@ -118,7 +118,7 @@ export default function Figure({ to }: { to: string | null }) {
       }
     }, 200);
     return () => clearTimeout(wait);
-  }, [choice, locale, t]);
+  }, [choice, locale, t, why]);
 
   if (!data || (bare && !fields)) return <LoadState failure={failure} retry={reload} />;
   if (!number)

@@ -193,7 +193,7 @@ export function layoutDAG(nodes, edges) {
       }
       const belowY = ys[ys.length - 1] + NODE_H + ROUTE_MARGIN + 5;
       const d = Math.abs(naturalY - belowY);
-      if (d < bestDist) { bestDist = d; bestGapY = belowY; }
+      if (d < bestDist) bestGapY = belowY;
 
       const safeY = bestGapY ?? naturalY;
       waypoints.push({ x: wpXBefore, y: safeY });

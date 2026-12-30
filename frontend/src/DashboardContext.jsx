@@ -295,7 +295,7 @@ export function DashboardProvider({ children }) {
     return () => {
       if (refreshTimerRef.current) clearInterval(refreshTimerRef.current);
     };
-  }, [autoRefresh, dashboard]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoRefresh, dashboard]);
 
   // Each of these writes one kind of change and shows it once it is saved. Undo and redo use the same ones.
   const id = dashboard?.id;
