@@ -26,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  packages: write # a called file has only what it asks for itself
 
 jobs:
   build-and-push:

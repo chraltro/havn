@@ -8,9 +8,9 @@ name: Release
 # GitHub are made last, when the version is out. A push with a version that has
 # its tag does nothing here.
 #
-# When a check fails nothing is out: mend it and push again. When PyPI has the
-# version and a later step fails, run the failed jobs again: PyPI never takes
-# the same version twice.
+# When something fails, mend it and push again. PyPI never takes the same version
+# twice, so when it has this one the package has to be the same to the last file.
+# It has then passed the tests, and what is left is done: the image and the page.
 run-name: Release ${{ github.event.release.tag_name || github.ref_name }}
 
 on:
@@ -35,6 +35,7 @@ jobs:
     outputs:
       version: ${{ steps.read.outputs.version }}
       publish: ${{ steps.new.outputs.publish }}
+      on_pypi: ${{ steps.pypi.outputs.has }}
     steps:
       - uses: actions/checkout@v4
 
@@ -75,9 +76,21 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Does PyPI have it?
+        id: pypi
+        env:
+          VERSION: ${{ steps.read.outputs.version }}
+        run: |
+          answer=$(curl -s --retry 3 -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/havn/$VERSION/json")
+          case "$answer" in
+            200) echo "has=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "has=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::PyPI answered $answer."; exit 1 ;;
+          esac
+
   test:
     needs: version
-    if: needs.version.outputs.publish == 'true'
+    if: needs.version.outputs.publish == 'true' && needs.version.outputs.on_pypi == 'false'
     uses: ./.github/workflows/ci.yml
     with:
       python-versions: '["3.12"]'
@@ -126,7 +139,10 @@ jobs:
           path: dist/
 
   pypi:
-    needs: [test, build]
+    needs: [version, test, build]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.test.result == 'success' || needs.version.outputs.on_pypi == 'true')
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -136,11 +152,27 @@ jobs:
           name: dist
           path: dist/
 
+      - name: What PyPI has is the same
+        if: needs.version.outputs.on_pypi == 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          pip download --no-deps --only-binary :all: -d there "havn==$VERSION"
+          python3 - dist/*.whl there/*.whl <<'END'
+          import sys, zipfile
+          here, there = ({i.filename: i.CRC for i in zipfile.ZipFile(p).infolist()} for p in sys.argv[1:])
+          other = sorted(n for n in here.keys() | there.keys() if here.get(n) != there.get(n))
+          if other:
+              sys.exit("::error::PyPI has this version with other files, so this is a new version: " + ", ".join(other[:10]))
+          END
+
       - name: Publish to PyPI
+        if: needs.version.outputs.on_pypi == 'false'
         uses: pypa/gh-action-pypi-publish@release/v1
 
   docker:
-    needs: [version, test, build]
+    needs: [version, pypi]
+    if: "!cancelled() && needs.pypi.result == 'success'"
     permissions:
       contents: read
       packages: write
@@ -150,8 +182,8 @@ jobs:
 
   # Last, so that what has a page on GitHub can be installed.
   github:
-    needs: [version, pypi, docker]
-    if: github.event_name == 'push'
+    needs: [version, docker]
+    if: "!cancelled() && needs.docker.result == 'success' && github.event_name == 'push'"
     runs-on: ubuntu-latest
     permissions:
       contents: write
