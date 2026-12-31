@@ -21,7 +21,8 @@ def project(tmp_path):
     return tmp_path
 
 
-def test_the_choice_is_written_and_used_by_the_next_question(project):
+def test_the_choice_is_written_and_used_by_the_next_question(project, monkeypatch):
+    monkeypatch.setattr("havn.engine.ai.providers.shutil.which", lambda name: f"/usr/bin/{name}")
     api = TestClient(server_app.app)
     usual = load_wizard_config(load_project(project))
     now = api.get("/api/config/model").json()
