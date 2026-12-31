@@ -5,7 +5,7 @@ import { problem } from "../simple/problems";
 import { tr, type StringId } from "../simple/strings";
 import type { Locale } from "../simple/types";
 import { tidy, type Group, type How, type Tidy, type Unused } from "./api";
-import MergeCard, { type OfPage } from "./MergeCard";
+import MergeCard from "./MergeCard";
 import { listed, telling, together } from "./say";
 import "./tidy.css";
 
@@ -41,13 +41,30 @@ function Members({ group, t, locale }: { group: Group; t: Say; locale: Locale })
   );
 }
 
-/** One group: how its models go together, what is to be decided, and the merge when one is asked for. */
-function Alike({ group, data, t, locale, busy, act, page }: { group: Group; data: Tidy; t: Say; locale: Locale; busy: boolean; act: Act; page: OfPage }) {
+interface Of {
+  t: Say;
+  locale: Locale;
+  busy: boolean;
+  act: Act;
+}
+
+/** A group and its merge. When the merge is there the group is gone, and the card stays the same one: a press on it is not lost. */
+function Place({ group, session, data, onChanged, ...of }: Of & { group?: Group; session?: string; data: Tidy; onChanged: () => void }) {
+  return (
+    <section className="hv-tidy-group" aria-label={group && listed(of.locale, group.models.map((m) => m.name))}>
+      {group && <Alike group={group} data={data} {...of} />}
+      {session && <MergeCard key={session} id={session} locale={of.locale} onChanged={onChanged} />}
+    </section>
+  );
+}
+
+/** How the models of a group go together, and what is to be decided before a merge is asked for. */
+function Alike({ group, data, t, locale, busy, act }: Of & { group: Group; data: Tidy }) {
   const [choices, setChoices] = useState<Record<string, How>>({});
   const names = group.models.map((m) => m.name);
   const decided = Object.fromEntries(Object.entries(choices).filter(([, how]) => how !== "as_now"));
   return (
-    <section className="hv-tidy-group" aria-label={listed(locale, names)}>
+    <>
       <Members group={group} t={t} locale={locale} />
       {telling(group.pairs).map((p) => <p key={p.models.join("+")}>{together(locale, p)}</p>)}
       {!group.session && group.conditions.map((c) => (
@@ -64,9 +81,7 @@ function Alike({ group, data, t, locale, busy, act, page }: { group: Group; data
           )}
         </div>
       ))}
-      {group.session ? (
-        <MergeCard key={group.session.id} id={group.session.id} locale={locale} {...page} />
-      ) : (
+      {!group.session && (
         <>
           {Object.keys(decided).length > 0 && <p className="hv-tidy-soft">{t("tidy.can_move")}</p>}
           {group.own_rules.length > 0 && <p className="hv-tidy-soft">{t("tidy.own_rules", { models: listed(locale, group.own_rules) })}</p>}
@@ -78,7 +93,7 @@ function Alike({ group, data, t, locale, busy, act, page }: { group: Group; data
           </span>
         </>
       )}
-    </section>
+    </>
   );
 }
 
@@ -109,14 +124,17 @@ export default function TidyPanel({ locale }: { locale: Locale }) {
   const [data, setData] = useState<Tidy>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [ruled, setRuled] = useState<ReadonlySet<string>>(new Set());
-  const load = useCallback(() => tidy.found().then(setData), []);
+  // Which group each merge was of.
+  const [was, setWas] = useState<Record<string, string>>({});
+  const load = useCallback(() => tidy.found().then((now) => {
+    setWas((had) => ({ ...had, ...Object.fromEntries(now.groups.flatMap((g) => (g.session ? [[g.session.id, g.id]] : []))) }));
+    setData(now);
+  }), []);
   const again = useCallback(() => {
     load().catch((e) => setError(problem(locale, e)));
   }, [load, locale]);
   useEffect(again, [again]);
 
-  const page: OfPage = { onChanged: again, ruled, onRuled: (id) => setRuled((had) => new Set(had).add(id)) };
   const act: Act = async (doing) => {
     setBusy(true);
     setError(undefined);
@@ -133,17 +151,17 @@ export default function TidyPanel({ locale }: { locale: Locale }) {
   if (!data) return error ? <p role="alert" className="hv-tidy-error">{error}</p> : <Waiting label={t("tidy.title")} lines={6} />;
   const groups = data.groups.filter((g) => !g.apart || g.session);
   const apart = data.groups.filter((g) => g.apart && !g.session);
+  const of = { t, locale, busy, act, data, onChanged: again };
+  const places = [
+    ...data.sessions.map((s) => ({ key: groups.some((g) => g.id === was[s.id]) ? s.id : (was[s.id] ?? s.id), session: s.id, group: undefined })),
+    ...groups.map((g) => ({ key: g.id, session: g.session?.id, group: g })),
+  ];
   return (
     <div className="hv-tidy">
       <p className="hv-tidy-lead">{t(groups.length ? "tidy.lead" : "tidy.none")}</p>
       {groups.length > 0 && !data.can_merge && <p className="hv-tidy-lead">{t("tidy.no_model")}</p>}
       {error && <p role="alert" className="hv-tidy-error">{error}</p>}
-      {data.sessions.map((s) => (
-        <section key={s.id} className="hv-tidy-group">
-          <MergeCard id={s.id} locale={locale} {...page} />
-        </section>
-      ))}
-      {groups.map((g) => <Alike key={g.id} group={g} data={data} t={t} locale={locale} busy={busy} act={act} page={page} />)}
+      {places.map(({ key, ...place }) => <Place key={key} {...place} {...of} />)}
       {!data.all_seen && <p className="hv-tidy-soft">{t("tidy.not_all")}</p>}
       {apart.length > 0 && (
         <details>
