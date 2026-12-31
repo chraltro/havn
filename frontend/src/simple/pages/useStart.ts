@@ -55,14 +55,14 @@ export function useStart(home: Home | null, resume = false) {
     if (busy.current) return;
     busy.current = true;
     const begun: Begun = kept ?? {};
-    const keep = () => known.ask && keepQuestion({ ask: known.ask, answer: known.answer, at: kept?.at ?? Date.now(), session: begun.session, step: begun.step });
+    const keep = () => known.ask && keepQuestion({ ask: known.ask, answer: known.answer, look: known.look, at: kept?.at ?? Date.now(), session: begun.session, step: begun.step });
     try {
       await open(kind, locale, known, begun, keep);
       keepQuestion(null);
     } catch (e) {
       if (known.ask && !(e instanceof StatusError) && lostNetwork(e)) {
         keep();
-        if (here.current) setWaiting(keptQuestion() ?? { ask: known.ask, answer: known.answer, at: Date.now(), ...begun });
+        if (here.current) setWaiting(keptQuestion() ?? { ask: known.ask, answer: known.answer, look: known.look, at: Date.now(), ...begun });
       } else {
         keepQuestion(null);
         setWaiting(null);
@@ -85,7 +85,7 @@ export function useStart(home: Home | null, resume = false) {
 
   const again = useRef<() => void>(() => {});
   again.current = () => {
-    if (waiting && document.visibilityState !== "hidden") send("new_question", { ask: waiting.ask, answer: waiting.answer }, waiting);
+    if (waiting && document.visibilityState !== "hidden") send("new_question", { ask: waiting.ask, answer: waiting.answer, look: waiting.look }, waiting);
   };
   useEffect(() => {
     if (!waiting) return;

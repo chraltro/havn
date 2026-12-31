@@ -85,6 +85,8 @@ FAR_OFF = Decimal("0.25")
 BOUNDS_CHECK = "within_bounds"
 #: The check that asks the user what to show instead, when a repair does not find the missing part.
 EMPTY_CHECK = "empty_part"
+#: What a check says, first of all, when the answer is worked out and nothing fits.
+NO_ROWS = "the answer query returned no rows"
 NAMED_ROWS = 3
 
 
@@ -232,7 +234,7 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
         return checks
     if not rows:
         checks.append(_check("answer_runs", _t("check.answer_runs"), "fail", _t("check.empty"),
-                             "the answer query returned no rows"))
+                             NO_ROWS))
         return checks
     at = {c.lower(): i for i, c in enumerate(columns)}
     empty = [m for m in spec.metrics if all(r[at[m.lower()]] is None for r in rows)]

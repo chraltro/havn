@@ -9,6 +9,7 @@ import duckdb
 import pytest
 
 import havn.server.app as server_app
+from havn.engine.wizard import sessions
 from havn.engine.wizard.numbers import yesterday
 from havn.server.deps import clear_config_cache, reset_shared_conn
 
@@ -116,6 +117,20 @@ def test_one_press_loads_every_source_that_lacks_yesterday_and_says_what_was_sol
     monkeypatch.setattr(yesterday, "missing", lambda *a, **k: None)
     assert c.post("/api/wizard/sessions", json={"kind": "load_source"}).status_code == 404, "nothing is late"
     reset_shared_conn()
+
+
+def test_a_load_somebody_started_is_seen_until_it_is_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(yesterday, "sources_of", lambda project_dir: SOURCES)
+    load = sessions.Session(id=sessions.new_id(), kind="load_source", user="kari", locale="nb", state="loading")
+    load.data["sources"], load.job = ["shop"], {"status": "running"}
+    sessions.save(tmp_path, load)
+    assert yesterday.loading_by_hand(tmp_path)
+    load.data["sources"] = ["payroll"]
+    sessions.save(tmp_path, load)
+    assert not yesterday.loading_by_hand(tmp_path), "another source has no part in the day"
+    load.data["sources"], load.job = ["shop"], {"status": "done"}
+    sessions.save(tmp_path, load)
+    assert not yesterday.loading_by_hand(tmp_path)
 
 
 def test_a_source_that_loads_by_itself_is_loaded_once_when_somebody_opens_the_page(tmp_path, monkeypatch):

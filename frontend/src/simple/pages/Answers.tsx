@@ -9,23 +9,31 @@ import { homeKey } from "../seen";
 import type { Home } from "../types";
 import { useLoad } from "./useLoad";
 
-/** Every answer by its name: the ones that are saved, and under them what this person has asked and not saved. */
+/** Every answer by its name: the ones that are saved, in words or not, and under them what this person has asked and not saved. */
 export default function Answers() {
   const { locale, t } = useCopy();
   const { data, failure, reload } = useLoad<Home>(() => readHome(locale), [locale], () => homeKey(locale));
   if (!data) return <LoadState failure={failure} retry={reload} />;
-  const loose = (data.recent ?? []).filter((a) => a.id && a.text && !wasCancelled(a.id));
+  const open = (data.recent ?? []).filter((a) => a.id && !wasCancelled(a.id));
+  const loose = open.filter((a) => a.text && !a.kept);
+  const conversation = (id: string) => `/simple/new/${encodeURIComponent(id)}`;
+  const saved = [
+    ...data.answers.map((a) => ({ href: `/simple/a/${encodeURIComponent(a.slug)}`, title: a.title, at: a.updated_at })),
+    ...open.filter((a) => a.kept).map((a) => ({ href: conversation(a.id!), title: a.text ?? t(a.private ? "recent.private" : "recent.nameless"), at: a.at })),
+  ];
+  // With none in words among them they stand in the order the server gives them.
+  if (saved.length > data.answers.length) saved.sort((a, b) => Date.parse(b.at ?? "") - Date.parse(a.at ?? "") || 0);
   return (
     <div className="sv-page">
-      <Heading name={t("home.title")}>{data.answers.length ? undefined : t("home.no_answers_reader")}</Heading>
-      {data.answers.length > 0 && (
+      <Heading name={t("home.title")}>{saved.length ? undefined : t("home.no_answers_reader")}</Heading>
+      {saved.length > 0 && (
         <ul className="sv-rows sv-recent">
-          {data.answers.map((a) => (
-            <li key={a.slug}>
-              <Link className="sv-textlink" href={`/simple/a/${encodeURIComponent(a.slug)}`}>
+          {saved.map((a) => (
+            <li key={a.href}>
+              <Link className="sv-textlink" href={a.href}>
                 {a.title}
               </Link>
-              {a.updated_at && <span className="sv-small">{when(locale, a.updated_at)}</span>}
+              {a.at && <span className="sv-small">{when(locale, a.at)}</span>}
             </li>
           ))}
         </ul>
@@ -36,7 +44,7 @@ export default function Answers() {
           <ul className="sv-rows sv-recent">
             {loose.map((a) => (
               <li key={a.id}>
-                <Link className="sv-textlink" href={`/simple/new/${encodeURIComponent(a.id!)}`}>
+                <Link className="sv-textlink" href={conversation(a.id!)}>
                   {a.text}
                 </Link>
                 <span className="sv-small">{when(locale, a.at)}</span>

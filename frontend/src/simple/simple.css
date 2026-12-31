@@ -495,7 +495,13 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-findings p { text-wrap: pretty; }
 .sv-findings .sv-fold-body { padding-bottom: var(--sv-2); }
 .sv-findings .sv-btn { margin-top: var(--sv-3); }
-.sv-findings + .sv-dated { margin-top: var(--sv-4); }
+.sv-turn { scroll-margin-top: calc(56px + var(--sv-4)); }
+.sv-turn + .sv-turn { margin-top: var(--sv-6); padding-top: var(--sv-6); border-top: 1px solid var(--havn-border); }
+.sv-turn h2 { margin-bottom: var(--sv-3); }
+.sv-turn .sv-lead + .sv-findings { margin-top: var(--sv-3); }
+.sv-asked-from { margin-bottom: var(--sv-4); }
+.sv-follow ~ .sv-line { margin-top: var(--sv-4); }
+.sv-follow ~ .sv-dated { margin-top: var(--sv-4); }
 .sv-reply { margin-bottom: var(--sv-4); }
 .sv-reply > * + * { margin-top: var(--sv-2); }
 .sv-bar-ask { flex: 1 1 100%; }

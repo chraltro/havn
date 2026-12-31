@@ -19,8 +19,8 @@ export default function Recent({ asked, discard, putBack }: { asked: Asked[]; di
             <li key={a.id ?? a.slug ?? a.deleted}>
               {a.deleted ? <span>{text}</span> : <Link className="sv-textlink" href={a.slug ? `/simple/a/${encodeURIComponent(a.slug)}` : `/simple/new/${encodeURIComponent(a.id!)}`}>{text}</Link>}
               <span className="sv-small">
-                {a.deleted ? t("recent.deleted") : a.id ? t("recent.unsaved") : when(locale, a.at)}
-                {a.id && (
+                {a.deleted ? t("recent.deleted") : a.id && !a.kept ? t("recent.unsaved") : when(locale, a.at)}
+                {a.id && !a.kept && (
                   <button type="button" className="sv-textlink" aria-label={t("recent.discard", { text })} onClick={() => discard(a.id!)}>
                     {t("action.discard")}
                   </button>

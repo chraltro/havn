@@ -427,8 +427,12 @@ Some questions are best answered in words: the five most important things to
 know, why a number moved, whether one shop sells more than another. The answer
 is then sentences, each with the numbers it was written from under "Show the
 numbers", and "Make a chart of this". A sentence that does not agree with its
-rows is left out. This needs a language model that may see results. These
-answers are on the question's own page and are not saved.
+rows is left out. This needs a language model that may see results. Under the
+answer you can ask a follow-up, such as "why is that?" or "show the first one as
+a chart". It is answered with what you asked and were told before it in mind, and
+stands under that. "Save the answer" keeps the page among your answers, where
+only you see it. A chart can be asked on in the same way: what the chart itself
+cannot answer is looked for in the data, on a page of its own.
 
 The chart shows what was asked:
 

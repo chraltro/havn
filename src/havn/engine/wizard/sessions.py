@@ -74,7 +74,8 @@ class Session:
             "updated_at": self.updated_at,
             "finished": self.finished,
             # Their own words, back to the one who wrote them.
-            "asked": next((x.strip()[:600] for k in ("change", "typed", "goal") if isinstance(x := self.data.get(k), str) and x.strip()), None),
+            "asked": next((x.strip()[:600] for k in ("asks", "change", "typed", "goal") if isinstance(x := self.data.get(k), str)
+                           and x.strip()), None),
             "job": {"status": self.job.get("status")} if self.job else None,
         }
 
@@ -184,8 +185,9 @@ def prune(project_dir: Path) -> int:
         # Finished ones go first, oldest first; a running session is never dropped.
         keep.sort(key=lambda s: (not s.finished, s.updated_at))
         for s in keep[: len(keep) - MAX_SESSIONS + 1]:
-            if (s.job and s.job.get("status") == "running") or builds(s.data):
-                continue  # a build is removed through its session; see ``Flow.abandon``
+            if (s.job and s.job.get("status") == "running") or builds(s.data) or s.data.get("kept"):
+                # A build is removed through its session; see ``Flow.abandon``. An answer in words is saved in its own.
+                continue
             drop(s)
     return removed
 

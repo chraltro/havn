@@ -1,7 +1,8 @@
 """An answer in words, a sentence for each thing it says.
 
 looking → findings. Each sentence has the rows it was written from under it, read as the person who asked, and a
-question that makes a chart of it. Nothing is built or stored.
+question that makes a chart of it. Nothing is built. What is asked on the page is answered under what stands there
+(:mod:`.turns`), and an answer that is saved stands among the answers of the one who asked.
 """
 
 from __future__ import annotations
@@ -9,19 +10,18 @@ from __future__ import annotations
 import logging
 import re
 
+from havn.engine.ai.gate import stand_ins_in
 from havn.engine.currency import project_currency
 from havn.engine.dashboards.windows import workspace_today
-from havn.engine.governed_query import GovernedQueryError
-from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.wizard import jobs, rules
 from havn.engine.wizard.flows import Answer, Ctx, Go, WizardProblem
 from havn.engine.wizard.flows.question.planning import build_payload, plan_context
 from havn.engine.wizard.flows.question.result import table_payload
 from havn.engine.wizard.flows.question.shared import call_model, columns_by_relation, remember_names
+from havn.engine.wizard.flows.question.turns import asked_now, leave, rows_behind, seeds, told, turns, words_in
 from havn.engine.wizard.llm import InvalidModelOutput
 from havn.engine.wizard.numbers import money
 from havn.engine.wizard.plans import lookup
-from havn.engine.wizard.saved.answers import read_rows
 from havn.engine.wizard.steps import action, make_step
 from havn.engine.wizard.texts import findings, replies, text_check
 
@@ -40,40 +40,67 @@ def looking_tasks(ctx: Ctx) -> list[tuple[str, str]]:
 
 
 def looking_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    """Answer what is asked now, under what has been answered already."""
+    before = list(turns(ctx))
+    turn = {"asked": asked_now(ctx), "asked_for": 0, "findings": []}
+    try:
+        if by_name := _look(ctx, handle, turn):
+            # Only a calculation can choose by a name that the model may not see: it goes on as a chart or a table.
+            goal = by_name if before and not stand_ins_in(by_name) else turn["asked"]
+            leave(ctx)
+            ctx.data.update(goal=goal, mode="build", feedback=[], about=None)
+            return "planning"
+    except (WizardProblem, InvalidModelOutput) as e:
+        # What stands is not taken away because this one could not be answered.
+        if not before:
+            raise
+        turn["said"] = e.message if isinstance(e, WizardProblem) else ctx.t("findings.none")
+    ctx.data["turns"] = [*before, turn]
+    for key in ("asks", "lookups"):
+        ctx.data.pop(key, None)
+    return "findings"
+
+
+def _look(ctx: Ctx, handle: jobs.JobHandle, turn: dict) -> str | None:
+    """Fill in ``turn``, or return the question when it is about somebody whose name is hidden from the model."""
     handle.task("look", "running")
     columns = columns_by_relation(ctx)
     remember_names(ctx, columns, None)
     built = build_payload(ctx, columns, plan_context(ctx, columns, playbook=None))
     payload = findings.payload(built, workspace_today(ctx.rt.config()), rules.for_model(ctx.rt.project_dir),
                                money.symbol(project_currency(ctx.rt.project_dir)))
-    # Another try looks for itself: what the last one saw is not what this one is to be written from.
-    ctx.data.pop("lookups", None)
     seen = lookup.Seen()
+    payload.update(goal=turn["asked"], earlier=told(ctx, seen.names))
+    # Another try at the same looks for itself. A question about what stands begins with the rows that is from.
+    ctx.data["lookups"] = seeds(ctx)
     asked_for: int | None = None
+    by_name: str | None = None
 
     def write(before: list[text_check.Sentence] | None) -> list[dict]:
-        nonlocal asked_for
+        nonlocal asked_for, by_name
         again = {} if before is None else {
             "your_last_findings": [{"text": s.text, "problems": s.wrong} for s in before]}
         got = lookup.ask(ctx, call_model, findings.PURPOSE, findings.SYSTEM, {**payload, **again}, findings.SCHEMA,
                          seen)
         asked_for = int(got.get("asked_for") or 0) if asked_for is None else asked_for
+        by_name = got.get("by_name") or by_name
         return findings.tidy(got, ctx.locale)
 
-    right = _that_hold(ctx, handle, write, seen)
+    right = _that_hold(ctx, handle, write, seen, lambda: by_name)
+    if by_name and not right:
+        return by_name
     handle.task("look_check", "done")
     if not right:
         raise WizardProblem(ctx.t("findings.none"))
     names, results = seen.names, seen.results()
-    ctx.data["findings"] = [findings.finished(f, results, names).kept() for f in right]
-    ctx.data["asked_for"] = asked_for
-    ctx.data.pop("lookups", None)
-    return "findings"
+    turn.update(findings=[findings.finished(f, results, names).kept() for f in right], asked_for=asked_for or 0)
 
 
-def _that_hold(ctx: Ctx, handle: jobs.JobHandle, write, seen: lookup.Seen) -> list[dict]:
-    """The findings that hold, after one more try for those that did not."""
+def _that_hold(ctx: Ctx, handle: jobs.JobHandle, write, seen: lookup.Seen, by_name) -> list[dict]:
+    """The findings that hold, after one more try for those that did not. None when it is asked ``by_name``."""
     first = write(None)
+    if by_name():
+        return []
     right, wrong = _sorted_out(ctx, handle, first, seen)
     if wrong or not first:
         try:
@@ -150,29 +177,33 @@ def _checked(ctx: Ctx, given: list[dict], seen: lookup.Seen) -> list[text_check.
 
 
 def findings_step(ctx: Ctx) -> dict:
-    items = [_item(ctx, f) for f in ctx.data["findings"]]
-    asked = int(ctx.data.get("asked_for") or 0)
-    goal = str(ctx.data.get("goal") or "")
-    title = ctx.t("findings.title") if asked else goal if 0 < len(goal) <= _HEADING else ctx.t("findings.answer")
+    shown = [turn for turn in turns(ctx) if not turn.get("chart")]
+    first, kept = shown[0], bool(ctx.data.get("kept"))
+    goal = str(first["asked"] or "")
+    title = goal if 0 < len(goal) <= _HEADING else ctx.t("findings.answer")
+    home = ctx.t("action.home")
+    actions = [action("home", home, "secondary", href="/simple"), action("save", ctx.t("result.confirm"), "primary")]
+    if kept:
+        actions = [action("unsave", ctx.t("findings.unsave"), "quiet"), action("home", home, "primary", href="/simple")]
     return make_step(
-        "findings", "findings", title,
-        body=ctx.t("findings.fewer", count=len(items), asked=asked) if len(items) < asked else None,
-        props={"items": items[:asked] if asked else items},
-        actions=[action("home", ctx.t("action.home"), "primary", href="/simple"),
-                 action("wrong", ctx.t("result.wrong"), "secondary")],
+        "findings", "findings", ctx.t("findings.title") if first["asked_for"] else title,
+        props={"turns": [_turn(ctx, turn) for turn in shown], "kept": kept, "about": ctx.data.get("about")},
+        actions=[*actions, action("wrong", ctx.t("findings.ask"), "secondary")],
         free_text={"enabled": True, "placeholder": ctx.t("findings.placeholder")},
     )
 
 
+def _turn(ctx: Ctx, turn: dict) -> dict:
+    asked, items = int(turn["asked_for"] or 0), [_item(ctx, f) for f in turn["findings"]]
+    fewer = ctx.t("findings.fewer", count=len(items), asked=asked) if len(items) < asked else None
+    return {"asked": turn["asked"], "items": items[:asked] if asked else items, "said": turn.get("said") or fewer}
+
+
 def _item(ctx: Ctx, finding: dict) -> dict:
     """A finding as its reader sees it. A hidden name is put back only when it is in the rows they may read."""
-    try:
-        with ctx.rt.read_cursor() as cur:
-            got = read_rows(cur, finding["sql"], {**ctx.user, "simple_view": True}, limit=lookup.ROWS)
-    except (GovernedQueryError, MaskedColumnAccessError):
-        got = None
+    got = rows_behind(ctx, finding)
     # A name in the text can stand further down than the rows that are shown.
-    names = [v for row in (got or {}).get("rows") or [] for v in row if isinstance(v, str)]
+    names = words_in(got)
 
     if got:
         got.update(rows=got["rows"][:findings.SHOWN], truncated=got["truncated"] or len(got["rows"]) > findings.SHOWN)
@@ -186,9 +217,12 @@ def _item(ctx: Ctx, finding: dict) -> dict:
 
 
 def findings_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action in ("save", "unsave"):
+        ctx.data["kept"] = answer.action == "save"
+        return Go("findings")
     if not (said := " ".join(str(answer.text or "").split())):
         return Go("findings", error=ctx.t("result.needs_text"))
-    ctx.data.setdefault("feedback", []).append(said)
     # A chart of one of them is asked for here too, so what was written is sorted like any question.
-    ctx.data["mode"] = "route"
+    turns(ctx)
+    ctx.data.update(asks=said, mode="route", clarify_rounds=0)
     return Go("planning")

@@ -37,7 +37,7 @@ _REQUIRED_PROPS: dict[str, tuple[str, ...]] = {
     "schedule": ("options",),
     "message": ("tone", "text"),
     "compose": ("children",),
-    "findings": ("items",),
+    "findings": ("turns",),
     "report_setup": ("title", "company", "period", "periods", "answers"),
 }
 
@@ -225,7 +225,7 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
             raise FieldErrors({"selected": t("field.option", locale)})
         selected = list(dict.fromkeys(selected))
         if not selected and text:
-            return {"selected": []}
+            return {"selected": [], **({"look": True} if values.get("look") is True else {})}
         multiple = bool(props.get("multiple"))
         lo = int(props.get("min") or 1)
         hi = int(props.get("max") or (len(ids) if multiple else 1))
@@ -291,7 +291,7 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
         return {**words, "period": values["period"], "answers": list(dict.fromkeys(chosen))}
 
     if comp == "result":
-        out = {k: True for k in ("change", "redraw") if values.get(k) is True}
+        out = {k: True for k in ("change", "redraw", "look") if values.get(k) is True}
         times = {c["id"] for c in (props.get("time") or {}).get("choices") or []}
         return {**out, "time": values["time"]} if values.get("time") in times else out
 

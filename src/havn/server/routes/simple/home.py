@@ -146,10 +146,12 @@ def _late(conn, may_load: bool = False) -> dict | None:
 
 
 def _loading_yesterday() -> bool:
-    """Whether one of the jobs that load the sales of a day runs now."""
+    """Whether the sales of a day are being loaded now, by one of the jobs or because somebody asked for it."""
+    project_dir = get_project_dir()
+    if yesterday.loading_by_hand(project_dir):
+        return True
     if not (running := running_jobs()):
         return False
-    project_dir = get_project_dir()
     return any(yesterday.loading(project_dir, str(entry.get("script") or "")) & set(running) for _, entry, _ in yesterday.sources_of(project_dir))
 
 

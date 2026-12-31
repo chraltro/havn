@@ -13,7 +13,7 @@ from havn.engine.wizard.saved import answers, deleted_answers
 #: So many are told, the newest first.
 MOST = 30
 #: Where an answer that is not saved waits.
-READY = ("proposal", "result", "swap")
+READY = ("proposal", "result", "swap", "findings")
 
 
 def asked(project_dir: Path, user: str, locale: str, about: Callable) -> list[dict]:
@@ -24,13 +24,14 @@ def asked(project_dir: Path, user: str, locale: str, about: Callable) -> list[di
     """
     out = []
     for s in sessions.list_open(project_dir, user):
-        if s.kind != "new_question" or s.state not in READY:
+        if s.kind != "new_question" or not (s.state in READY or is_kept(s)):
             continue
         said = about(s)
         if said.get("about") and (s.data.get("change") or s.data.get("replaces")):
             # "Per month instead" says nothing by itself: the answer it became has a name.
             said = {**said, "about": pick((s.data.get("plan") or {}).get("title"), locale) or said["about"], "changed": True}
-        out.append({"id": s.id, "text": said.get("about"), "private": bool(said.get("private")), "at": s.updated_at, "changed": bool(said.get("changed"))})
+        out.append({"id": s.id, "text": said.get("about"), "private": bool(said.get("private")),
+                    "at": s.updated_at, "changed": bool(said.get("changed")), "kept": is_kept(s)})
     for a in answers.list_answers(project_dir):
         if a.get("created_by") != user:
             continue
@@ -49,6 +50,15 @@ def asked(project_dir: Path, user: str, locale: str, about: Callable) -> list[di
             seen.add(words)
         told.append(x)
     return told[:MOST]
+
+
+def is_kept(session: sessions.Session) -> bool:
+    """Whether an answer in words is saved: it stands among their own answers."""
+    return bool(session.data.get("kept"))
+
+
+def any_kept(project_dir: Path, user: str) -> bool:
+    return any(is_kept(s) for s in sessions.list_open(project_dir, user))
 
 
 def same(text: str) -> str:

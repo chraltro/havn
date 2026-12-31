@@ -12,6 +12,7 @@ export interface KeptQuestion {
   ask: NonNullable<Known["ask"]>;
   /** The saved answer it goes on from. */
   answer?: string;
+  look?: boolean;
   at: number;
   /** The conversation begun for it, and the step it answers: so that it is asked once, also when only the reply was lost. */
   session?: string;

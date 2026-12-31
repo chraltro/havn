@@ -30,7 +30,7 @@ from havn.engine.transform.discovery import discover_all_models
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows.question.result import explanation, summed_columns
-from havn.engine.wizard.numbers import hidden, sample_data, share_of_table, small_groups
+from havn.engine.wizard.numbers import hidden, sample_data, share_of_table, shared_time, small_groups
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
 from havn.engine.wizard.plans import splitting
 from havn.engine.wizard.plans.fixed_dates import without_another_time
@@ -131,6 +131,11 @@ def as_asked(request: Request, user: dict, slug: str) -> dict:
     return unmasked(user)
 
 
+def _caveat(conn, a: dict, metrics: dict, user: dict, locale: str, head: dict | None, table: dict) -> str | None:
+    own = caveat_now(conn, a, metrics, user, locale, figure=_stretch(head))
+    return " ".join(filter(None, [own, shared_time.said(spec_of(a).metrics, metrics, table, locale)])) or None
+
+
 def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None) -> dict:
     """The answer's page as it stays until the data, the rules or the answer change."""
     from havn.engine.ingest_sources import project_sources
@@ -162,7 +167,7 @@ def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None)
             "slug": slug,
             "title": pick(a.get("title"), locale),
             "summary": in_text(without_another_time(summary_of(a, locale), a, *_stretch(head)) or "", locale),
-            "caveat": caveat_now(conn, a, metrics, user, locale, figure=_stretch(head)) or None,
+            "caveat": _caveat(conn, a, metrics, user, locale, head, table),
             "steps": [in_text(s, locale) for s in real_steps(pick(a.get("steps"), locale))],
             "sql": _lines(a),
             "assumptions": [in_text(s, locale) for s in [*(pick(a.get("assumptions"), locale) or []), *splitting.said(a, locale)]],

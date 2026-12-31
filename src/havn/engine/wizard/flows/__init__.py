@@ -421,9 +421,11 @@ def _abandon(ctx: Ctx) -> None:
 
 
 def _to_problem(ctx: Ctx, failed_state: str, message: str, *, final: bool = False) -> None:
+    # What was asked on failed, and what had been answered in words stands: that is the page to go back to.
+    answered = any(not turn.get("chart") for turn in ctx.data.get("turns") or [])
     ctx.data["_problem"] = {
         "from": failed_state,
-        "back": _previous_state(ctx.session, failed_state),
+        "back": "findings" if answered and failed_state != "findings" else _previous_state(ctx.session, failed_state),
         "message": message,
         "final": final,
     }
@@ -487,6 +489,9 @@ def get(rt: Runtime, session_id: str, user: dict) -> Session:
         if _job_is_gone(s):
             logger.error("The job of wizard session %s ended without a result", session_id)
             _stopped(Ctx(rt, s, {"username": s.user, "role": "admin"}), "problem.unexpected")
+        elif s.state == "findings" and s.user == user.get("username") and "turns" not in s.step["props"]:
+            enter(Ctx(rt, s, user), "findings")  # from before an answer in words could be saved and asked on
+            sessions.save(rt.project_dir, s)
     _check_owner(s, user)
     if s.state == "problem":
         # Written for whoever ran the job, which after a restart is nobody:

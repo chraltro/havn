@@ -130,8 +130,9 @@ def start(session_id: str, target: Callable[[], None], *, after: bool = False) -
 
         # In the caller's context, so a run it starts knows who asked for it.
         thread = threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True, name=f"havn-wizard-{session_id}")
+        # Nobody finds a thread that is not started yet and takes it for one that has ended.
+        thread.start()
         _threads[session_id] = thread
-    thread.start()
     return thread
 
 

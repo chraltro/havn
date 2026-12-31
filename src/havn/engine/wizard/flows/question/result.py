@@ -17,9 +17,9 @@ from havn.engine.dashboards.forms import adds_up, metrics_of
 from havn.engine.dashboards.numbered import is_numbered
 from havn.engine.semantic import TIME_GRAINS, load_metrics
 from havn.engine.utils import error_place
-from havn.engine.wizard import jobs, registry
+from havn.engine.wizard import jobs, registry, sessions
 from havn.engine.wizard.copy import pick
-from havn.engine.wizard.flows import Answer, Ctx, Go
+from havn.engine.wizard.flows import Answer, Ctx, Go, create
 from havn.engine.wizard.flows.question.asking import (
     change_in_words,
     hidden_in,
@@ -51,7 +51,15 @@ from havn.engine.wizard.flows.question.shared import (
     sources_behind,
     user_of,
 )
-from havn.engine.wizard.numbers import left_empty, money, openings, share_of_table, shown_period, small_groups
+from havn.engine.wizard.numbers import (
+    left_empty,
+    money,
+    openings,
+    share_of_table,
+    shared_time,
+    shown_period,
+    small_groups,
+)
 from havn.engine.wizard.numbers.coverage import next_period
 from havn.engine.wizard.numbers.figures import day_of
 from havn.engine.wizard.plans import definitions, same_figure, splitting
@@ -190,6 +198,8 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
                                     money.columns(answer, metrics, ctx.locale, ctx.rt.project_dir)), headline_payload(
             head, money.first(answer, metrics, ctx.locale, ctx.rt.project_dir), ctx.locale, labels)
         head["time"] = answer.get("over")
+        if apart := shared_time.said(metrics_of(answer), metrics, table, ctx.locale):
+            head["look_notes"].append(apart)
         return table, head, explanation(cur, ctx.rt.project_dir, _over(ctx, cur, as_answer(plan), metrics), metrics, ctx.data.get("explanation"),
                                         ctx.user, ctx.locale, table, head)
 
@@ -334,6 +344,10 @@ def result_handle(ctx: Ctx, answer: Answer) -> Go:
         return Go("result")
     if answer.values.get("change"):
         return change_in_words(ctx, answer.text)
+    if answer.values.get("look"):
+        ctx.data["objection"] = answer.text
+        sessions.save(ctx.rt.project_dir, ctx.session)
+        return Go("@session", session=create(ctx.rt, "new_question", ctx.user, ctx.locale, source=ctx.session.id))
     ctx.data.update(objection=answer.text, told=None)
     return Go("telling")
 

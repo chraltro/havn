@@ -28,6 +28,7 @@ from typing import Any, Iterable
 from havn.engine.currency import project_currency
 from havn.engine.orchestration.jobs import discover_jobs
 from havn.engine.starts import job_next_run
+from havn.engine.wizard import sessions
 from havn.engine.wizard import library, warehouse
 from havn.engine.wizard.numbers import money
 from havn.engine.wizard.numbers.figures import day_of, say_period
@@ -94,6 +95,13 @@ def loading(project_dir: Path, script: str) -> set[str]:
     """The names of the jobs that run ``script``."""
     name = Path(script).name
     return {job.name for job in discover_jobs(project_dir) if job.enabled and any(Path(str(t)).name == name for t in job.targets or [job.target])}
+
+
+def loading_by_hand(project_dir: Path) -> bool:
+    """Whether somebody has pressed "Load now" for one of these sources, and it is not done."""
+    ours = {name for name, _, _ in sources_of(project_dir)}
+    loads = [s for s in sessions.all_sessions(project_dir) if s.kind == "load_source"]
+    return any((s.job or {}).get("status") == "running" and ours & set(s.data.get("sources") or []) for s in loads)
 
 
 def _next_load(project_dir: Path, script: str) -> datetime | None:

@@ -8,15 +8,17 @@ from decimal import Decimal
 from difflib import SequenceMatcher
 from urllib.parse import quote
 
+from havn.engine.ai.gate import StandIns, stand_ins_in
 from havn.engine.ai.spec import spec_of
 from havn.engine.governed_query import GovernedQueryError
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.people import has_permission
 from havn.engine.semantic import load_metrics
-from havn.engine.wizard import house, jobs, library, prompts, registry, rules
+from havn.engine.wizard import house, jobs, library, prompts, registry, rules, sessions
 from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go, WizardProblem
+from havn.engine.wizard.flows.question import turns
 from havn.engine.wizard.flows.question.files import (
     back_to_what_stands,
     has_one_to_go_back_to,
@@ -57,6 +59,7 @@ from havn.engine.wizard.numbers.figures import day_of, say
 from havn.engine.wizard.plans import already_built, changes, plan_check, splitting
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.plans.parts import combined
+from havn.engine.wizard.plans.reconcile import NO_ROWS
 from havn.engine.wizard.saved import answers
 from havn.engine.wizard.sources import tables
 from havn.engine.wizard.steps import action, make_step
@@ -153,7 +156,10 @@ def goal_handle(ctx: Ctx, answer: Answer) -> Go:
 
 
 def begin_from_saved(ctx: Ctx, slug: str) -> str:
-    """Start from the saved answer ``slug``, as if it had just been built."""
+    """Start from the saved answer ``slug`` as if just built, or ask on from another conversation's result."""
+    if sessions.valid_id(slug):
+        turns.from_result(ctx, slug)
+        return "planning"
     saved = answers.load_answer(ctx.rt.project_dir, slug)
     origin = str(saved.get("origin") or "")
     plan = changes.saved_plan(ctx.rt.project_dir, saved)
@@ -182,6 +188,9 @@ def follow_up_step(ctx: Ctx) -> dict:
 
 def follow_up_handle(ctx: Ctx, answer: Answer) -> Go:
     text = str(answer.text or "")
+    if answer.values.get("look") and text:
+        turns.from_saved(ctx, ctx.data["replaces"], text)
+        return Go("planning")
     if ctx.data.get("plan"):
         return change_in_words(ctx, text)
     # Its files are gone or were made some other way: plan it again from its words, with the change.
@@ -266,7 +275,7 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
     offered = eligible_playbooks(ctx, columns)
     known, unconfirmed = sources_behind(ctx, columns), unconfirmed_files(ctx)
     payload = {
-        "text": ctx.data.get("goal") or "",
+        "text": turns.asked_now(ctx),
         "clarifications": list(ctx.data.get("clarifications") or []),
         "playbooks": library.describe_for_router(offered, ctx.locale),
         "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
@@ -276,8 +285,8 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
                              if f"metrics/{m.source_path}" not in unconfirmed],
         "own_rules": rules.for_model(ctx.rt.project_dir),
     }
-    if told := ctx.data.pop("findings", None):
-        payload.update(told=[{"text": f["text"], "question": f["question"]} for f in told], feedback=list(ctx.data["feedback"]))
+    if earlier := turns.told(ctx, StandIns()):
+        payload["earlier"] = earlier
     try:
         out = call_model(ctx, "route_question", prompts.ROUTE_QUESTION, payload, prompts.ROUTE_QUESTION_SCHEMA,
                          "router")
@@ -285,6 +294,9 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
         out = {"decision": "build"}
     ids = {pb.id for pb in offered}
     decision = out.get("decision")
+    in_words = load_wizard_config(ctx.rt.config()).share_results
+    if earlier:
+        decision = _in_the_light_of_it(ctx, out, in_words)
     if decision == "dashboard":
         # The other flow starts from what is typed, with what the user has chosen along the way.
         typed = ". ".join([str(ctx.data.get("goal") or ""), *(str(c["answer"]) for c in payload["clarifications"])])
@@ -292,10 +304,8 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
         ctx.data.clear()
         ctx.data["typed"] = typed
         return "new_dashboard/proposing"
-    if decision == "findings" and load_wizard_config(ctx.rt.config()).share_results:
+    if decision == "findings" and in_words:
         return "looking"
-    if told and out.get("question") and decision != "clarify":
-        ctx.data.update(goal=str(out["question"])[:300], feedback=[])
     if decision == "playbook" and out.get("playbook_id") in ids:
         ctx.data.update({"mode": "ready", "playbook_id": out["playbook_id"]})
         return "ready"
@@ -307,6 +317,19 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
         return "clarify"
     ctx.data["mode"] = "build"
     return "build"
+
+
+def _in_the_light_of_it(ctx: Ctx, out: dict, in_words: bool) -> str | None:
+    """What to do with a question asked on. One that is to be a chart leaves the answer it was asked under."""
+    decision, whole = out.get("decision"), str(out.get("question") or "")[:300]
+    # A label for a hidden name says nothing outside the answer it stands in: what was asked is answered in words.
+    if (labels := stand_ins_in(" ".join([whole, *map(str, out.get("options") or [])]))) and in_words:
+        return "findings"
+    if decision not in ("findings", "clarify"):
+        goal = whole if whole and not labels else turns.asked_now(ctx)
+        turns.leave(ctx)
+        ctx.data.update(goal=goal, feedback=[], about=None)
+    return decision
 
 
 def ask_instead(ctx: Ctx, reason: str, alternatives: list[str], *, show_anyway: dict | None = None,
@@ -337,8 +360,10 @@ def ask_after_failure(ctx: Ctx, columns: dict[str, set[str]], e: PlanFailed) -> 
     """No plan held. Say so, and offer what lies closest to the question."""
     by_model = ctx.data.get("plan_source") == "model" or ctx.data.get("mode") != "ready"
     # Trying a ready question again has a plan written for it: its own would fail the same way.
-    ask_instead(ctx, e.message, close_by(ctx, columns, e.failures) if by_model else [],
-                 title="instead.title" if e.final else "instead.failed", retry=not e.final)
+    reason, title = e.message, "instead.title" if e.final else "instead.failed"
+    if e.failures and all(str(f["summary"]).startswith(NO_ROWS) for f in e.failures):
+        reason, title = ctx.t("instead.none_why"), "instead.none"
+    ask_instead(ctx, reason, close_by(ctx, columns, e.failures) if by_model else [], title=title, retry=not e.final)
     return "clarify"
 
 

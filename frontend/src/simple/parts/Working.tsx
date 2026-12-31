@@ -8,7 +8,7 @@ import Mark from "./Mark";
 export const LOOK_EVERY_MS = 3000;
 type Open = Home["open_sessions"][number];
 
-/** The questions that are being worked out. */
+/** The questions that are being worked out, and the data that is being loaded. */
 export default function Working({ running, reload }: { running: Open[]; reload: () => void }) {
   const { t } = useCopy();
   const ids = running.map((s) => s.id).join(" ");
@@ -38,8 +38,7 @@ export default function Working({ running, reload }: { running: Open[]; reload: 
           <span className="sv-line">
             <Mark tone="run" />
             <span>
-              {t("work.running")}
-              {words(s)}
+              {s.kind === "load_source" ? t("late.sources") : `${t("work.running")}${words(s)}`}
             </span>
           </span>
           <ButtonLink small href={`/simple/new/${encodeURIComponent(s.id)}`}>

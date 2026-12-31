@@ -115,7 +115,8 @@ def model_columns(ctx: Ctx, text: str | None = None) -> list[dict]:
     unconfirmed = {plans.model_name(p) for p in unconfirmed_files(ctx)}
     out = [{"table": f"{schema}.{table}".lower(), "source": "calculated", "columns": sorted(c.lower() for c in cols)}
            for (schema, table), cols in found.items() if f"{schema}.{table}".lower() not in unconfirmed]
-    asked = _words_of(" ".join([in_full(ctx), str(ctx.data.get("change") or "")]) if text is None else text)
+    said = [in_full(ctx), *(str(ctx.data.get(k) or "") for k in ("asks", "change"))]
+    asked = _words_of(" ".join(said) if text is None else text)
     chosen = ctx.data.get("read_from")
     out.sort(key=lambda m: (m["table"] != chosen, -len(asked & _words_of(" ".join([m["table"], *m["columns"]]))), m["table"]))
     return out[:2 * MAX_MODELS_DESCRIBED]

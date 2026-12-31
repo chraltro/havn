@@ -47,7 +47,7 @@ const MOVED = 8;
 /** Answers that are read before anybody opens them, after the page itself is done. */
 const AHEAD = 4;
 const AHEAD_MS = 1500;
-const ANSWERED = ["proposal", "result", "swap"];
+const ANSWERED = ["proposal", "result", "swap", "findings"];
 const WORKING = ["planning", "building", "telling"];
 type Deleted = { deleted: string; title: string; whole: boolean };
 
@@ -168,7 +168,9 @@ export default function Home() {
   // An answer that has been read is not work left undone. It is among what was asked before.
   const answeredOnes = begun.filter((s) => s.kind === "new_question" && ANSWERED.includes(s.state));
   const working = begun.filter((s) => s.kind === "new_question" && WORKING.includes(s.state));
-  const open = begun.filter((s) => !answeredOnes.includes(s) && !working.includes(s));
+  // A load that runs is told once: by the line about the day when it brings that, and else by one of its own.
+  const loads = begun.filter((s) => s.kind === "load_source" && s.state === "loading");
+  const open = begun.filter((s) => !answeredOnes.includes(s) && !working.includes(s) && !loads.includes(s));
   const recent = (data.recent ?? []).filter((a) => !a.id || !wasCancelled(a.id));
   const before = (text: string) => recent.find((a) => !a.changed && !a.deleted && a.text && sameWords(a.text) === sameWords(text) && (a.slug || isToday(a.at)));
   const ask = (known: Parameters<typeof start>[1] & object) => {
@@ -270,7 +272,7 @@ export default function Home() {
           </span>
         </p>
       )}
-      <Working running={working} reload={reload} />
+      <Working running={data.late?.loading ? working : [...working, ...loads]} reload={reload} />
       {data.given_password && (
         <p className="sv-line sv-given">
           {t("home.given_password")}{" "}
@@ -345,27 +347,28 @@ export default function Home() {
       {front && !board && !chosen.length && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
       {open.length > 0 && (
         <ul className="sv-rows sv-open">
-          {open.slice(0, allOpen ? undefined : 1).map((s, i) => (
+          {open.slice(0, allOpen ? undefined : 1).map((s) => (
             <li key={s.id}>
               <span>
                 {t(OPEN[s.kind as keyof typeof OPEN] ?? OPEN.new_question)}
                 {s.about ? `: ${s.about}` : s.private ? ` ${t("home.open_private")}` : ""}
-                <span className="sv-small"> {when(locale, s.updated_at)}</span>
-                {" "}
-                <button type="button" className="sv-textlink sv-small" onClick={() => discard(s.id)}>
-                  {t("action.discard")}
-                </button>
+                <span className="sv-small sv-below">{when(locale, s.updated_at)}</span>
               </span>
-              {i === 0 && open.length > 1 && (
-                <Button kind="quiet" small aria-expanded={allOpen} onClick={() => setAllOpen(!allOpen)}>
-                  {allOpen ? t("home.open_fewer") : t("home.open_more", { count: open.length - 1 })}
-                </Button>
-              )}
+              <Button kind="quiet" small onClick={() => discard(s.id)}>
+                {t("action.discard")}
+              </Button>
               <Button small onClick={() => navigate(`/simple/new/${encodeURIComponent(s.id)}`)}>
                 {t("action.resume")}
               </Button>
             </li>
           ))}
+          {open.length > 1 && (
+            <li>
+              <button type="button" className="sv-textlink sv-small" aria-expanded={allOpen} onClick={() => setAllOpen(!allOpen)}>
+                {allOpen ? t("home.open_fewer") : t("home.open_more", { count: open.length - 1 })}
+              </button>
+            </li>
+          )}
         </ul>
       )}
       <SourcesAmiss sources={data.sources} />

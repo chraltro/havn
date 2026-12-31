@@ -654,6 +654,8 @@ export interface Asked {
   private?: boolean;
   /** The text is the answer's name, and not what was asked. */
   changed?: boolean;
+  /** An answer in words that is saved. */
+  kept?: boolean;
   at: string;
 }
 

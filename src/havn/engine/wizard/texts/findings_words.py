@@ -12,6 +12,8 @@ WORDS: dict[str, dict[str, str]] = {
                             "more specific."},
     "findings.fewer": {"nb": "{count} av {asked} funn holdt da tallene ble kontrollert.",
                        "en": "{count} of {asked} findings held when the numbers were checked."},
-    "findings.placeholder": {"nb": "Bare i år, eller vis det første som et diagram …",
-                            "en": "Only this year, or show the first one as a chart …"},
+    "findings.ask": {"nb": "Spør videre", "en": "Ask a follow-up"},
+    "findings.unsave": {"nb": "Ta bort fra lagrede", "en": "Remove from saved"},
+    "findings.placeholder": {"nb": "Hvorfor er det slik, eller vis det første som et diagram …",
+                            "en": "Why is that, or show the first one as a chart …"},
 }

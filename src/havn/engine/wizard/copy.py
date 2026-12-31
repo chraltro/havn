@@ -18,7 +18,7 @@ COPY: dict[str, dict[str, str]] = {
     "action.retry": {"nb": "Prøv igjen", "en": "Try again"},
     "action.back": {"nb": "Gå tilbake", "en": "Go back"},
     "action.engineer": {"nb": "Åpne ingeniørvisningen", "en": "Open the engineer view"},
-    "action.home": {"nb": "Til forsiden", "en": "Go to the first page"},
+    "action.home": {"nb": "Til forsiden", "en": "Go to the front page"},
     "action.cancel": {"nb": "Avbryt", "en": "Cancel"},
     # --- meeting reports ----------------------------------------------------
     "report.title": {"nb": "Møterapport", "en": "Meeting report"},
@@ -835,6 +835,10 @@ COPY: dict[str, dict[str, str]] = {
                       "en": "{count} orders have the same line {times}: {names}. Look at them."},
     "repeated.many": {"nb": "{count} ordrer har samme linje {times}, blant dem {names}. Se på dem.",
                       "en": "{count} orders have the same line {times}, among them {names}. Look at them."},
+    "shared_time": {"nb": "«{one}» dekker en lengre tid enn «{other}». «{change}» gjelder tiden de har "
+                          "felles, og er derfor ikke forskjellen mellom de to.",
+                    "en": "“{one}” covers a longer time than “{other}”. “{change}” is of the time they share, "
+                          "so it is not the difference between the two."},
     "left_empty.of": {"nb": "{where}: {count} av {held} rader har ingenting under {column}, og er ikke med.",
                       "en": "{where}: {count} of {held} rows have nothing under {column}, and are not counted."},
     "left_empty.rows": {"nb": "{count} av {held} rader har ingenting under {column}, og er ikke med.",
@@ -911,6 +915,9 @@ COPY: dict[str, dict[str, str]] = {
         "en": "For example: per year instead",
     },
     "follow_up.back": {"nb": "Tilbake til svaret", "en": "Back to the answer"},
+    "instead.none": {"nb": "Ingenting passer til spørsmålet", "en": "Nothing fits the question"},
+    "instead.none_why": {"nb": "Beregningen fant ingen rader. Det kan være svaret: at det ikke er noen.",
+                         "en": "The calculation found no rows. That can be the answer: that there are none."},
     "instead.failed": {"nb": "Det lot seg ikke regne ut", "en": "It could not be calculated"},
     "instead.retry": {"nb": "Prøv det samme en gang til", "en": "Try the same once more"},
     "instead.title": {"nb": "Dette finnes ikke i dataene", "en": "The data does not have this"},

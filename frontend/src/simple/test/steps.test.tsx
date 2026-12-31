@@ -30,11 +30,34 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
 describe("findings", () => {
   const table = { columns: [{ name: "By", type: "VARCHAR" }, { name: "Andel (%)", type: "DOUBLE" }], rows: [["Oslo", 41.6]], row_count: 1, truncated: false };
-  const step = makeStep("findings", {
-    items: [
-      { text: "Oslo står for 41,6 % av omsetningen.", question: "Omsetning per by", table },
-      { text: "Bergen har ikke kjøpt noe siden mai.", question: "Omsetning i Bergen", table: null },
-    ],
+  const items = [
+    { text: "Oslo står for 41,6 % av omsetningen.", question: "Omsetning per by", table },
+    { text: "Bergen har ikke kjøpt noe siden mai.", question: "Omsetning i Bergen", table: null },
+  ];
+  const act = (id: string, label: string, kind: "primary" | "secondary" | "quiet" = "secondary") => ({ id, label, kind });
+  const first = { asked: "Hvem kjøper mest?", items, said: null };
+  const step = {
+    ...makeStep("findings", { turns: [first], kept: false, about: null }),
+    actions: [{ ...act("home", "Gå til forsiden"), href: "/simple" }, act("save", "Lagre svaret", "primary"), act("wrong", "Spør videre")],
+    free_text: { enabled: true, placeholder: "Hvorfor er det slik …" },
+  } as Step;
+
+  it("are asked on in the field under them, with the button beside it or Enter", async () => {
+    const { user, send } = open({ ...step, id: "st_on" });
+    expect(screen.queryByRole("button", { name: "Spør videre" })).toBeNull();
+    await user.type(screen.getByLabelText("Spør videre"), "hvorfor det?{Enter}");
+    expect(send).toHaveBeenCalledWith("wrong", {}, "hvorfor det?");
+    await user.click(button("Lagre svaret"));
+    expect(send).toHaveBeenLastCalledWith("save", expect.anything(), null);
+  });
+
+  it("stand with what was asked next under them, and what could not be answered said there", () => {
+    const next = { asked: "hvorfor det?", items: [], said: "Ingen av setningene holdt." };
+    open({ ...step, id: "st_two", props: { turns: [first, next], kept: true, about: { title: "Omsetning per by", href: "/simple/a/by" } } });
+    expect(screen.getByRole("heading", { level: 2, name: "hvorfor det?" })).toBeInTheDocument();
+    expect(screen.getByText("Ingen av setningene holdt.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Omsetning per by" })).toHaveAttribute("href", "/simple/a/by");
+    expect(screen.getByText(/Lagret blant svarene dine/)).toBeInTheDocument();
   });
 
   it("are sentences, with the numbers under each and nothing for what the reader may not see", async () => {

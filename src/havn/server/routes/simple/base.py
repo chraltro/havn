@@ -33,7 +33,7 @@ from havn.engine.wizard.numbers import money, shown_period, similar_names
 from havn.engine.wizard.plans import definitions
 from havn.engine.wizard.plans.by_fields import query_of
 from havn.engine.wizard.plans.plan import column_labels, table_refs
-from havn.engine.wizard.saved import answers, written_for
+from havn.engine.wizard.saved import answers, asked_before, written_for
 from havn.engine.wizard.sources import loading_times
 from havn.engine.wizard.texts.explain import TIER
 from havn.engine.write_queue import cursor_for
@@ -180,8 +180,9 @@ def last_sync_of(conn, script: str) -> tuple[Any, Any, str | None]:
 
 
 def what_exists(conn, user: dict) -> dict:
-    edit = has_all(user, "write")
-    return {"answers": bool(answers.list_answers(get_project_dir())),
+    edit, project_dir = has_all(user, "write"), get_project_dir()
+    kept = asked_before.any_kept(project_dir, str(user.get("username")))
+    return {"answers": bool(kept or answers.list_answers(project_dir)),
             "dashboards": any(may_open_dashboard(d, user) for d in store.list_dashboards(conn)),
             "reports": any(edit or r["prepared_at"] for r in meeting_store.list_reports(conn)) or (edit and bool(meeting_store.list_schedules(conn)))}
 

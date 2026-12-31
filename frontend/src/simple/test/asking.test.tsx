@@ -175,7 +175,7 @@ describe("an objection", () => {
     await at({ asked: "det kan ikke stemme", first: null, lines: ["Det er regnet uten mva."], not_here: true });
     expect(await screen.findByText("Det er regnet uten mva.", undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(window.location.pathname).toBe(`/simple/a/${SLUG}`);
-    expect(screen.getByRole("button", { name: "Still det som et nytt spørsmål" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Se etter det i dataene" })).toBeInTheDocument();
   });
 });
 

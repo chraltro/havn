@@ -17,6 +17,8 @@ export interface Known {
   at_once?: boolean;
   /** The saved answer to go on from. */
   answer?: string;
+  /** Look in the data for what is asked about the answer, which stays as it is. */
+  look?: boolean;
 }
 
 /** How far a start has come, so that one that lost its network goes on from there. */
@@ -25,7 +27,7 @@ export interface Begun {
   step?: string;
 }
 
-async function begin(kind: string, locale: Locale, about: Omit<Known, "text" | "ask">, begun: Begun): Promise<Payload> {
+async function begin(kind: string, locale: Locale, about: Omit<Known, "text" | "ask" | "look">, begun: Begun): Promise<Payload> {
   if (begun.session) {
     const again = await simple.session(begun.session).catch((e) => {
       if (e instanceof StatusError) return null;
@@ -40,7 +42,7 @@ async function begin(kind: string, locale: Locale, about: Omit<Known, "text" | "
 }
 
 /** Start a conversation and open it, with what is known already. */
-export async function start(kind: string, locale: Locale, { text, ask, ...about }: Known = {}, begun: Begun = {}, onBegun?: () => void) {
+export async function start(kind: string, locale: Locale, { text, ask, look, ...about }: Known = {}, begun: Begun = {}, onBegun?: () => void) {
   let payload = await begin(kind, locale, about, begun);
   onBegun?.();
   // Past its first step the question has arrived, and only the word back was lost.
@@ -50,7 +52,7 @@ export async function start(kind: string, locale: Locale, { text, ask, ...about 
       .answer(payload.session.id, {
         step_id: payload.step.id,
         action: "continue",
-        values: { selected: ready ? [ask.ready] : [] },
+        values: { selected: ready ? [ask.ready] : [], ...(look && { look }) },
         text: ready ? null : ask.text,
       })
       .catch((e) => {

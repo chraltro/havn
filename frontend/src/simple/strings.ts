@@ -6,7 +6,7 @@ import type { Locale } from "./types";
 export const STRINGS = {
   ...DASH_STRINGS,
   ...JUDGE_STRINGS,
-  "nav.home": { nb: "Forsiden", en: "First page" },
+  "nav.home": { nb: "Forsiden", en: "Front page" },
   "as.viewer": { nb: "Du ser siden slik en som bare kan se, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can only look sees it. Nothing can be changed here." },
   "as.editor": { nb: "Du ser siden slik en som kan lage og endre, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can make and change things sees it. Nothing can be changed here." },
   "as.person": { nb: "Du ser siden slik {name} ser den. Ingenting kan endres her.", en: "You see the page as {name} sees it. Nothing can be changed here." },
@@ -30,7 +30,7 @@ export const STRINGS = {
   "nav.reports": { nb: "Rapporter", en: "Reports" },
   "nav.sign_out": { nb: "Logg ut", en: "Sign out" },
   "action.connect": { nb: "Koble til en datakilde", en: "Connect a data source" },
-  "action.home": { nb: "Til forsiden", en: "Go to the first page" },
+  "action.home": { nb: "Til forsiden", en: "Go to the front page" },
   "action.retry": { nb: "Prøv igjen", en: "Try again" },
   "action.cancel": { nb: "Avbryt", en: "Cancel" },
   "caveat.more": { nb: "Les mer", en: "Read more" },
@@ -78,7 +78,7 @@ export const STRINGS = {
   },
   "state.gone_text": {
     nb: "Økten er slettet eller tilhører noen andre. Start på nytt fra forsiden.",
-    en: "The session was deleted or belongs to someone else. Start again from the first page.",
+    en: "The session was deleted or belongs to someone else. Start again from the front page.",
   },
   "state.refused_title": { nb: "Du mangler tilgang", en: "You do not have access" },
   "state.refused_text": {
@@ -97,7 +97,7 @@ export const STRINGS = {
   "ask.send": { nb: "Spør", en: "Ask" },
   "reply.asked": { nb: "«{text}»", en: "“{text}”" },
   "reply.change": { nb: "Endre tallene etter det jeg skrev", en: "Change the numbers after what I wrote" },
-  "reply.ask": { nb: "Still det som et nytt spørsmål", en: "Ask it as a new question" },
+  "reply.ask": { nb: "Se etter det i dataene", en: "Look in the data for it" },
   "reply.reading": { nb: "Leser det du skrev. Tallene under står som de er.", en: "Reading what you wrote. The numbers below stay as they are." },
   "reply.none": { nb: "havn fikk ikke lest det du skrev nå. Tallene er ikke endret.", en: "havn could not read what you wrote just now. The numbers have not changed." },
   "proposal.before": { nb: "Nå", en: "Now" },
@@ -147,6 +147,7 @@ export const STRINGS = {
   "first.followed": { nb: "Nå ser du dette tallet her hver morgen.", en: "You will see this number here every morning now." },
   "late.day": { nb: "{day} er ikke hentet ennå.", en: "{day} is not loaded yet." },
   "late.loading": { nb: "Henter {day}. Tallene fylles inn her når det er gjort.", en: "Loading {day}. The numbers appear here when it is done." },
+  "late.sources": { nb: "Henter nye data.", en: "Loading new data." },
   "late.next": { nb: "Det hentes {when}.", en: "It will be loaded {when}." },
   "tile.days": { nb: "Dagene før", en: "The days before" },
   "first.keep": { nb: "Følg dette tallet", en: "Follow this number" },
@@ -266,7 +267,7 @@ export const STRINGS = {
   "home.open_new_source": { nb: "Du holdt på å koble til en datakilde", en: "You were connecting a data source" },
   "home.open_new_question": { nb: "Du holdt på med et spørsmål", en: "You were working on a question" },
   "home.open_source_tables": { nb: "Du holdt på å velge tabeller", en: "You were choosing tables" },
-  "home.open_load_source": { nb: "Du hentet en datakilde", en: "You were loading a data source" },
+  "home.open_load_source": { nb: "Data ble ikke hentet", en: "Data was not loaded" },
   "home.open_remove_source": { nb: "Du holdt på å koble fra en datakilde", en: "You were disconnecting a data source" },
   "home.unreadable": {
     nb: "Svaret kunne ikke leses. Åpne det for å se hvorfor.",
@@ -467,9 +468,9 @@ export const STRINGS = {
   "answer.delete": { nb: "Slett svaret", en: "Delete the answer" },
   "answer.delete_ask": {
     nb: "Svaret fjernes fra forsiden. Beregningen blir liggende i ingeniørvisningen.",
-    en: "The answer leaves the first page. The calculation stays in the engineer view.",
+    en: "The answer leaves the front page. The calculation stays in the engineer view.",
   },
-  "answer.delete_short": { nb: "Svaret fjernes fra forsiden.", en: "The answer leaves the first page." },
+  "answer.delete_short": { nb: "Svaret fjernes fra forsiden.", en: "The answer leaves the front page." },
   "answer.delete_on": { nb: "Det blir også borte fra {names}.", en: "It also goes from {names}." },
   "answer.delete_all": { nb: "Slett beregningen og tabellen også. Ingenting annet bruker dem.", en: "Delete the calculation and the table too. Nothing else uses them." },
   "answer.delete_all_jobs": {
@@ -949,7 +950,7 @@ export const STRINGS = {
   "dash.delete": { nb: "Slett dashbordet", en: "Delete the dashboard" },
   "dash.delete_ask": {
     nb: "Dashbordet kan hentes tilbake i 30 dager. Lenker til det slutter å virke. Svarene på det blir liggende på forsiden.",
-    en: "The dashboard can be brought back for 30 days. Links to it stop working. The answers on it stay on the first page.",
+    en: "The dashboard can be brought back for 30 days. Links to it stop working. The answers on it stay on the front page.",
   },
   "dash.delete_short": {
     nb: "Dashbordet kan hentes tilbake i 30 dager. Lenker til det slutter å virke.",
@@ -1304,6 +1305,8 @@ export const STRINGS = {
   "value.no": { nb: "Nei", en: "No" },
   "findings.numbers": { nb: "Se tallene", en: "Show the numbers" },
   "findings.numbers_hide": { nb: "Skjul tallene", en: "Hide the numbers" },
+  "findings.about": { nb: "Spurt ut fra", en: "Asked about" },
+  "findings.kept": { nb: "Lagret blant svarene dine. Bare du ser det.", en: "Saved among your answers. Only you see it." },
   "findings.chart": { nb: "Lag et diagram av dette", en: "Make a chart of this" },
   "findings.may_differ": { nb: "Skrevet av en språkmodell ut fra tallene. Et nytt forsøk kan trekke frem andre ting.", en: "Written by a language model from the numbers. Another try may bring up other things." },
 
@@ -1715,7 +1718,7 @@ export const STRINGS = {
   "auto.title": { nb: "Lag den neste automatisk", en: "Make the next one automatically" },
   "auto.text": {
     nb: "Nye data hentes, og et utkast for den siste avsluttede perioden legges på forsiden.",
-    en: "New data is loaded, and a draft for the last closed period is put on the first page.",
+    en: "New data is loaded, and a draft for the last closed period is put on the front page.",
   },
   "auto.day": { nb: "Dag i måneden", en: "Day of the month" },
   "auto.hour": { nb: "Klokkeslett", en: "Time" },

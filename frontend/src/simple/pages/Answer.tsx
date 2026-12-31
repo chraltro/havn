@@ -304,7 +304,7 @@ export default function Answer({ slug }: { slug: string }) {
         items={[...(shut ? [] : [can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && ShowSomebody && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.mail && { label: t("morning.ask"), onPick: () => setMailing(true) }, can.share && can.rename && { label: t("dash.add_here"), off, onPick: () => (setNote(null), setPlacing(true)) }]), { label: t(data.front ? "dash.off_front" : "dash.front"), off, onPick: () => void toFront(!data.front) }, !shut && { label: t("report.print"), onPick: () => window.print() }, can.refresh && { label: t("answer.refresh"), off, onPick: refresh }, !shut && { label: t("answer.check"), off, onPick: () => void check().then((at) => setCheckedAt(at ?? null)) }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
       />
       {asksAtTop && can.ask && !shut && followUp}
-      {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} ask={can.ask ? () => again("new_question", { ask: { text: reply.asked } }) : undefined} disabled={starting} />}
+      {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} ask={can.ask ? () => again("new_question", { answer: slug, look: true, ask: { text: reply.asked } }) : undefined} disabled={starting} />}
       {shut ? (
         <>
           <p className="sv-lead">{data.shut!.by ? t("answer.shut", { who: data.shut!.by }) : t("answer.shut_by_none")}</p>

@@ -95,7 +95,8 @@ describe("one export", () => {
     serve(server({ schedule: { ...weekly, selected: "manual" } }));
     show(<Export name="kundeliste" />);
     await screen.findByText(/Klokkeslett|Europe/);
-    expect(screen.queryByText(/Ingenting starter av seg selv/)).toBeNull();
+    // What the page showed last stands until the server has answered.
+    await waitFor(() => expect(screen.queryByText(/Ingenting starter av seg selv/)).toBeNull());
   });
 
   it("previews what it would make as files with their rows, and never as a script", async () => {

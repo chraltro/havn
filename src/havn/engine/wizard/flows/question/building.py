@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 from typing import Any
 
@@ -55,7 +56,7 @@ from havn.engine.wizard.flows.question.shared import (
 )
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.plans import plan_check
-from havn.engine.wizard.plans.reconcile import BOUNDS_CHECK, EMPTY_CHECK
+from havn.engine.wizard.plans.reconcile import BOUNDS_CHECK, EMPTY_CHECK, NO_ROWS
 from havn.engine.wizard.steps import make_step
 
 
@@ -210,6 +211,15 @@ def _build_problem(run: dict) -> str:
     return f"{', '.join(run.get('failed') or []) or 'a model'} did not build: {kind}"
 
 
+def _summary(ctx: Ctx, check: dict) -> str:
+    """What was wrong, for the model: of assertions which ones, since how many tells it nothing."""
+    said = scrub_for(ctx, check.get("summary") or check.get("name")) or "failed"
+    failed = [d for d in check.get("details") or [] if check.get("name") == "assertions" and not d.get("passed")]
+    if failed and all(re.match(r"row_count\s*>", str(d["expression"])) for d in failed):
+        said = NO_ROWS
+    return ". ".join([said, *(f"{d['model']} does not hold {d['expression']}" for d in failed)])
+
+
 def attempt_plan(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     """Write, check, build and reconcile ``plan`` once. ``ctx.data["plan"]`` is then the plan under the names it got."""
     from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set
@@ -256,8 +266,7 @@ def attempt_plan(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
         if not report.get("ok"):
             handle.task("check", "failed")
             failed = [c for c in report.get("checks") or [] if c.get("status") == "fail"]
-            out = [{"check": str(c.get("name") or "verify"),
-                    "summary": scrub_for(ctx, c.get("summary") or c.get("name")) or "failed"} for c in failed]
+            out = [{"check": str(c.get("name") or "verify"), "summary": _summary(ctx, c)} for c in failed]
             out = out or [{"check": "verify", "summary": "verification did not pass"}]
             return {"ok": False, "checks": [], "failures": out}
         affected = list(report.get("affected_models") or [])

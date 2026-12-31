@@ -54,6 +54,37 @@ const fromMenu = async (user: ReturnType<typeof userEvent.setup>, name: string) 
 // Somebody has put them on the front page.
 for (const a of fixtures.home.answers as { front?: string }[]) a.front = "2026-12-01T10:00:00+00:00";
 
+const open = (over: object) => ({ id: "ws_9", kind: "new_question", state: "findings", updated_at: "2026-12-31T08:00:00+00:00", expired: false, about: "hva skiller seg ut", ...over });
+
+describe("what is finished and what is being worked on", () => {
+  const words = { id: "ws_9", text: "hva skiller seg ut", at: "2026-12-31T08:00:00+00:00", slug: null };
+
+  it("does not call a finished answer in words unfinished work", async () => {
+    const { user } = await visit("/simple", home({ open_sessions: [open({})], recent: [words] }));
+    await user.click(await screen.findByRole("button", { name: "Dette har du spurt om før" }));
+    expect(screen.getByText(words.text)).toBeInTheDocument();
+    expect(screen.queryByText(/Du holdt på med/)).toBeNull();
+    expect(screen.getByText("Ikke lagret")).toBeInTheDocument();
+  });
+
+  it("has a saved answer in words among the saved ones", async () => {
+    await visit("/simple/answers", home({ recent: [{ ...words, kept: true }] }));
+    expect(await screen.findByRole("link", { name: new RegExp(words.text) })).toHaveAttribute("href", "/simple/new/ws_9");
+    expect(screen.queryByText("Ikke lagret")).toBeNull();
+  });
+
+  it("says that data is being loaded, once", async () => {
+    const load = open({ kind: "load_source", state: "loading", about: null });
+    await visit("/simple", home({ open_sessions: [load], late: null }));
+    expect(await screen.findByRole("link", { name: "Følg med" })).toHaveAttribute("href", "/simple/new/ws_9");
+    cleanup();
+    vi.resetModules();
+    await visit("/simple", home({ open_sessions: [load], late: { day: "2026-12-30", at: null, loading: true } }));
+    await screen.findByRole("status");
+    expect(screen.queryByRole("link", { name: "Følg med" })).toBeNull();
+  });
+});
+
 describe("the first page", () => {
   it("has one sentence and one action before any data is connected", async () => {
     const { calls, user } = await visit("/simple", (at) => {

@@ -602,6 +602,23 @@ class TestBuilt:
             assert body["step"]["props"]["origin"] == "built"
         assert fake.purposes() == ["route_question", "build_plan"]
 
+    @pytest.mark.parametrize(("file", "old", "new"), [
+        (2, "    dimensions:", "    filters: [\"customer_name = 'Nobody'\"]\n    dimensions:"),
+        (1, "GROUP BY customer_id, customer_name", "GROUP BY ALL HAVING SUM(amount_ex_vat) IS NULL"),
+    ])
+    def test_an_answer_with_no_rows_is_told_as_nothing_found(self, project, provider, file, old, new):
+        """Which products did they stop buying: none is an answer, and nothing that could not be confirmed."""
+        none = built_plan()
+        none["files"][file]["content"] = none["files"][file]["content"].replace(old, new)
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[none],
+                                        repair_plan=[none, none, CLOSE])
+        with client_for(project) as c:
+            connect_sample(c)
+            step = step_to(c, ask_typed(c), "build", expect="clarify")["step"]
+            assert step["title"] == "Nothing fits the question"
+            assert fake.calls[2]["payload"]["failures"][0]["summary"].startswith("the answer query returned no rows")
+            assert "found no rows" in step["body"] and "confirmed" not in step["body"]
+
     def test_a_plan_that_never_holds_ends_in_what_lies_close_to_the_question(self, project, provider):
         bad = built_plan()
         bad["files"][1]["content"] = bad["files"][1]["content"].replace("@assert row_count > 0\n", "")

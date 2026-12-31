@@ -5,7 +5,6 @@ import OneName from "../parts/OneName";
 import { WithTime } from "../parts/Over";
 import Reply from "../parts/Reply";
 import ResultView from "../parts/ResultView";
-import { useStart } from "../pages/useStart";
 import type { DrillParams } from "../types";
 import StepShell, { type StepProps } from "./StepShell";
 
@@ -13,12 +12,11 @@ export default function ResultStep(p: StepProps) {
   const { locale, t } = useCopy();
   const { answer, headline, explanation, table, chart, checks, against, drill, drill_params, opens, names, reply, time } = p.step.props;
   const id = p.session.id;
-  const { start: ask, starting } = useStart(null);
   const loadDrill = useCallback((params: DrillParams, skip?: number, of?: string) => simple.sessionDrill(id, params, locale, skip, of), [id, locale]);
   return (
     <StepShell
       flat {...p} asks={{ action: "wrong", back: t("change.back_result") }}>
-      {reply && <Reply to={reply} disabled={p.sending || starting} change={() => p.send("wrong", () => ({ text: reply.asked, values: { change: true } }))} ask={() => ask("new_question", { ask: { text: reply.asked } })} />}
+      {reply && <Reply to={reply} disabled={p.sending} change={() => p.send("wrong", () => ({ text: reply.asked, values: { change: true } }))} ask={() => p.send("wrong", () => ({ text: reply.asked, values: { look: true } }))} />}
       <article className="sv-panel">
       <h2 className="sv-answer-title">
         <WithTime name={answer.title} time={time} disabled={p.sending} pick={(id) => p.send("wrong", () => ({ text: time.choices.find((c: { id: string }) => c.id === id)?.label, values: { time: id } }))} />

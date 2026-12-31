@@ -31,7 +31,8 @@ _DATE = re.compile(r"\b(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b
 SYSTEM = """\
 You answer in words, from a company's data, somebody who owns or runs it and is no analyst. They ask what is worth
 knowing in it, or they ask something a few sentences answer. The user
-message is JSON: "goal" is what they asked for, "feedback" what they have said about earlier findings, "language" (nb
+message is JSON: "goal" is what they ask now, "earlier" what they asked before it and were told, oldest first,
+"language" (nb
 is Norwegian bokmål, en is English), "today", "tables" and "existing_models" with their columns, statistics and
 values, "existing_metrics" with how the company defines its numbers, "own_rules" that go before any usual meaning,
 "currency" that amounts are in, or null when nobody has said, "looked_up" with what you have looked at so far, and
@@ -48,10 +49,20 @@ name when it is null. Names are in the language of the question, as a person
 would write them. Keep periods as dates. Order by what matters and take at most 12 rows. Leave out rows with a status
 such as cancelled, reversed or test. A column may be hidden from you: a name then comes as a label such as
 [customer_name 1]. Do not filter on such a column.
+When what they ask is about one they name, a customer for instance, and that column is hidden from you, you cannot find
+it. Do not say so and do not answer about the others. Answer {"by_name": "..."} alone: the whole question with the name
+as they wrote it, understood without earlier and never with a label in it. It is then answered as a table or a chart,
+where the name can be used.
+
+When earlier has something, goal is asked in the light of it: "it", "that customer", "the first one" and "why" point to
+what was told, last answer first, and looked_up starts with the rows that answer was written from. Look up what the new
+question needs beyond them. Answer that question and leave out what earlier says already, which still stands on their
+page. When they want what was told in another way, such as shorter, for this year only or in another language, write it
+all anew.
 
 Then answer with this object alone:
 {"asked_for": 5, "findings": [{"text": "...", "lookup": "l3", "question": "..."}]}
-- asked_for: how many findings they asked for, 5 when they name no number. 0 when they asked a question: then the first
+- asked_for: how many findings they asked for, 5 when they name no number. 0 for a question, also one asked on: then the first
   text answers it straight, with the yes, no or name it asks for, and one to three more give what a sensible person would
   ask next. Leave out what does not bear on the question.
 - text: one or two sentences, under 35 words in all. Say what is so and give the number that shows it.
@@ -69,6 +80,8 @@ Rules for the text. The server refuses a sentence with a number, period or name 
   shares as percentages, never as "half", "a third" or "twice". When you need another number, look it up while you may.
 - Name whom a number is about, and its period when the result has more than one. Write names exactly as they stand in the
   rows, also when they are in another language than yours.
+- When a word of theirs can be read in more than one way, such as "best", "stopped" or "lately", take the usual meaning
+  and say in the first text which: "bought in 2025 but not so far in 2026".
 - A year may be written only when it is in the rows, in the name of the column or in the WHERE. Else write "the year
   before".
 - Never compare a month, quarter or year that is still running with a whole one. Look up the same days of the year
@@ -85,6 +98,7 @@ SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
         "asked_for": {"type": "integer", "minimum": 0, "maximum": MOST},
+        "by_name": {"type": ["string", "null"], "maxLength": 300},
         "findings": {"type": "array", "maxItems": MOST, "items": {
             "type": "object", "required": ["text", "lookup", "question"], "additionalProperties": False,
             "properties": {"text": {"type": "string", "maxLength": 500},
@@ -216,6 +230,6 @@ def finished(finding: dict, results: dict[str, dict], names: Any) -> Finding:
 
 def payload(built: dict, today: date, own_rules: Any, currency: str | None) -> dict:
     """What the model gets of what a plan would be written from."""
-    keep = ("goal", "clarifications", "feedback", "tables", "existing_models", "existing_metrics")
+    keep = ("goal", "clarifications", "tables", "existing_models", "existing_metrics")
     return {**{k: built[k] for k in keep}, "language": built["locale"], "today": today.isoformat(),
             "own_rules": own_rules, "currency": currency}

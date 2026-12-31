@@ -42,13 +42,15 @@ interface ShellProps extends StepProps {
   onNotReady?: () => void;
   /** An action that needs a sentence from the user first, and the words for the way back from it. */
   asks?: { action: string; back: string };
+  /** An action the step has a place for itself, away from the bar. */
+  apart?: string;
   /** What the step shows stands on the page itself, not in a panel. */
   flat?: boolean;
 }
 
 /** What every step shares: title, place in the flow, error, form and the actions in the bar. */
 export default function StepShell(props: ShellProps) {
-  const { step, session, sending, send, children, left, note, after, answer, notReady, onNotReady, asks, flat } = props;
+  const { step, session, sending, send, children, left, note, after, answer, notReady, onNotReady, asks, apart, flat } = props;
   const { t } = useCopy();
   const leaving = useContext(LeavingContext);
   const [asking, setAsking] = useState(false);
@@ -135,7 +137,8 @@ export default function StepShell(props: ShellProps) {
         </ActionBar>
       ) : (
         <ActionBar left={left} note={note}>
-          {[...step.actions]
+          {step.actions
+            .filter((a) => a.id !== apart)
             .sort((a, b) => ORDER[a.kind] - ORDER[b.kind])
             .map((a) =>
               a.href ? (

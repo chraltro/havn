@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { topInPlace } from "./topInPlace";
 
 export type Route =
   | { page: "home" }
@@ -117,12 +118,14 @@ export function readBefore(f: typeof read): () => void {
 export const readAhead = (path: string) => read?.(path);
 
 /** Show the page the address bar names, once there is something to show on it. */
-function change(from: string, then?: () => void) {
+function change(from: string, { top = false, then }: { top?: boolean; then?: () => void } = {}) {
   const mine = ++going;
   const show = () => {
     if (mine !== going) return;
     held = null;
     delete document.documentElement.dataset.going;
+    // While the page that is left still has somewhere to scroll: afterwards the phone takes no notice of it.
+    if (top) window.scrollTo?.(0, 0);
     listeners.forEach((f) => f());
     then?.();
   };
@@ -139,7 +142,7 @@ const left = new Map<string, number>();
 /** Going back lands where the page was left, once it is tall enough again: its numbers arrive after the page does. */
 function comeBack() {
   const y = left.get(here());
-  if (!y) return;
+  if (!y) return topInPlace();
   const until = performance.now() + 2000;
   const step = () => {
     if (document.documentElement.scrollHeight - window.innerHeight >= y) window.scrollTo(0, y);
@@ -153,7 +156,7 @@ if (typeof window !== "undefined")
   window.addEventListener("popstate", () => {
     const from = held ?? at;
     at = here();
-    change(from, comeBack);
+    change(from, { then: comeBack });
   });
 
 /** `state` stays with the page in the browser's history, and is there again after a reload. */
@@ -163,7 +166,7 @@ export function navigate(path: string, { replace = false, top = false, state = n
   if (replace) window.history.replaceState(state, "", path);
   else window.history.pushState(state, "", path);
   at = here();
-  change(from, top ? () => window.scrollTo?.(0, 0) : undefined);
+  change(from, { top, then: top ? topInPlace : undefined });
 }
 
 export function useRoute(): Route {

@@ -1,4 +1,5 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { topInPlace } from "../topInPlace";
 import { animate, ENTER_MS, HEIGHT_MS, LEAVE_MS, reducedMotion } from "../motion";
 
 /** True for a step on its way out: its actions no longer belong to the current step. */
@@ -27,6 +28,7 @@ export default function StepFrame({ id, children }: { id: string; children: Reac
   useLayoutEffect(() => {
     if (!heightBefore.current || !box.current || !inner.current) return;
     window.scrollTo(0, 0);
+    topInPlace();
     if (reducedMotion()) {
       animate(inner.current, [{ opacity: 0 }, { opacity: 1 }], ENTER_MS);
       return;

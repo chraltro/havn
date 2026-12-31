@@ -4,6 +4,21 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- An answer in words can be asked a follow-up, such as "why is that?" or "show the first one as a chart". The new answer knows what was asked and told before it, and stands under it on the same page. If it cannot be answered, what stands is still there.
+- What an answer with a chart cannot say by itself can be looked for in the data, with that answer in mind.
+- An answer in words can be saved. It then stands among your answers, and only you see it.
+
+### Fixed
+- The top line of the simple view could stand behind the clock on an iPhone, after going from a long page to a short one or after the keyboard had closed.
+- A finished answer in words was listed on the front page as something you were working on.
+- The front page says that new data is being loaded while it is, also when you started it yourself. It said that the data was not loaded.
+- The row for unfinished work on the front page has its buttons beside each other on a phone.
+- When a change is not the difference between the two numbers beside it, because one of them covers a longer time, the page says so.
+- A question about a customer by name, where names are hidden from Claude, is answered as a table or a chart. It was answered with sentences about other customers.
+- When a calculation finds nothing that fits the question, the page says that there may be none. It said that the numbers could not be confirmed.
+- A question that is best answered in words is no longer met with a question about what a word in it means. The usual meaning is taken, and the answer says which.
+
 ## [0.9.2] - 2026-12-31
 
 ### Added
