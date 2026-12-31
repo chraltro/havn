@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import subprocess
 import time
 
@@ -870,6 +871,35 @@ def without_credit_notes(payload: dict) -> dict:
     }
 
 
+def per_year(**changes) -> dict:
+    """The invoiced amount of the newest year, as one figure."""
+    plan = built_plan(title="Invoiced")
+    plan["files"] = [plan["files"][0], {"path": "transform/gold/wz_invoiced.sql", "content": (
+        "@config materialized=table, schema=gold\n@description The invoiced amount of each day\n@assert row_count > 0\n@assert unique(invoice_date)\n\n"
+        "SELECT invoice_date, SUM(amount_ex_vat) AS revenue\nFROM silver.wz_invoices\nGROUP BY invoice_date\n")},
+        {"path": "metrics/wz_revenue.yml", "content": (
+            "metrics:\n  - name: wz_revenue\n    description: Revenue excluding VAT\n    model: gold.wz_invoiced\n"
+            "    measure: SUM(revenue)\n    time_dimension: invoice_date\n")}]
+    plan["answer"] = {**plan["answer"], "slug": "invoiced", "opens": "number", "chart": {"type": "bar", "x": "year", "y": "wz_revenue"},
+                      "spec": {**plan["answer"]["spec"], "dimensions": [], "grain": "year", "order_by": []}}
+    plan["drill"] = {"sql": "SELECT invoice_id, invoice_date, amount_ex_vat FROM silver.wz_invoices "
+                            "WHERE date_trunc('year', invoice_date) = CAST($period AS DATE)",
+                     "params": ["period"], "measure_column": "amount_ex_vat", "aggregate": "sum"}
+    return {**plan, **changes}
+
+
+def per_quarter(payload: dict, only: str = "") -> dict:
+    """The same for each quarter, of ``only`` some of the invoices."""
+    before = payload["previous_plan"]
+    gold = before["files"][1]
+    return {
+        "files": [{**gold, "content": gold["content"].replace("GROUP BY", f"WHERE {only or True}\nGROUP BY")}],
+        "answer": {"spec": {**before["answer"]["spec"], "grain": "quarter"}, "chart": {"type": "bar", "x": "quarter", "y": "wz_revenue"}},
+        "drill": {**before["drill"], "sql": before["drill"]["sql"].replace("'year'", "'quarter'") + f" AND {only or True}"},
+        "controls": [{**before["controls"][0], "sql": before["controls"][0]["sql"] + f" WHERE {only or True}"}],
+    }
+
+
 def breaks_the_control(payload: dict) -> dict:
     """The same without the control following: the numbers no longer agree."""
     return {"files": without_credit_notes(payload)["files"]}
@@ -990,6 +1020,20 @@ class TestChange:
             assert kept["goal"] == "revenue per customer (leave out credit notes)"
             assert {x["status"] for x in c.post("/api/simple/answers/revenue-per-customer/check").json()["checks"]} == {"pass"}
         assert fake.purposes() == ["route_question", "build_plan", "route_reply", "build_plan"]
+
+    @pytest.mark.parametrize("only", ["", "amount_ex_vat > 0"])
+    def test_other_steps_of_time_are_held_against_the_same_time(self, project, provider, only):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[per_year(), lambda p: per_quarter(p, only)])
+        with client_for(project) as c:
+            connect_sample(c)
+            year = "SELECT SUM(amount_ex_vat) FROM bronze.acc_invoice WHERE year(invoice_date) = (SELECT max(year(invoice_date)) FROM bronze.acc_invoice)"
+            was, now = query(year)[0][0], query(f"{year} AND {only or True}")[0][0]
+            asked = step_to(c, start_question(c), "continue", {"selected": []}, text="what have we invoiced this year", expect="plan_review")
+            body = step_to(c, step_to(c, asked, "build", expect="result"), "wrong", text="show it per quarter", expect="plan_review")
+            # The last quarter is less than the year, and no number has changed: there is nothing to ask about.
+            step = step_to(c, body, "build", expect="proposal" if only else "result")["step"]
+        if only:
+            assert [[int(re.sub(r"\D", "", r[k])) for k in ("before", "after")] for r in step["props"]["rows"]] == [[round(was), round(now)]]
 
     def test_a_change_that_does_not_hold_leaves_the_answer(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), breaks_the_control, without_credit_notes],

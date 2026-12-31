@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any, Iterable
 from urllib.parse import quote
 
@@ -14,7 +15,7 @@ from havn.engine.currency import project_currency
 from havn.engine.dashboards import forms, look
 from havn.engine.dashboards.forms import adds_up, metrics_of
 from havn.engine.dashboards.numbered import is_numbered
-from havn.engine.semantic import load_metrics
+from havn.engine.semantic import TIME_GRAINS, load_metrics
 from havn.engine.utils import error_place
 from havn.engine.wizard import jobs, registry
 from havn.engine.wizard.copy import pick
@@ -51,6 +52,8 @@ from havn.engine.wizard.flows.question.shared import (
     user_of,
 )
 from havn.engine.wizard.numbers import left_empty, money, openings, share_of_table, shown_period, small_groups
+from havn.engine.wizard.numbers.coverage import next_period
+from havn.engine.wizard.numbers.figures import day_of
 from havn.engine.wizard.plans import definitions, same_figure, splitting
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.saved import answers, shown_on
@@ -360,29 +363,64 @@ def _said_back(ctx: Ctx, table: dict) -> dict | None:
                               ctx.locale)
 
 
+def _in_one(answer: dict, start: str | None, end: str | None) -> dict:
+    """``answer`` as one figure of the time from ``start`` until ``end``, and not one for each month or year."""
+    spec = spec_of(answer)
+    whole = replace(spec, grain=None, start=start, end=end, order_by=[o for o in spec.order_by if o.field != spec.grain])
+    kept = {k: v for k, v in answer.items() if k not in ("period", "comparison", "window")}
+    return {**kept, "spec": whole.to_dict()}
+
+
+def _over_the_same(both: list[dict], head_of) -> list[dict]:
+    """The two answers over the same time when one has other steps than the other, or none when that cannot be said.
+
+    The last quarter is not what the year has become: "show it per quarter" is held against that year as a whole.
+    """
+    grains = [spec_of(a).grain for a in both]
+    if grains[0] == grains[1]:
+        return both
+    if any(a.get("balance") for a in both):
+        return []
+    longest = both[0] if grains[0] is None or grains[1] and TIME_GRAINS.index(grains[0]) > TIME_GRAINS.index(grains[1]) else both[1]
+    spec = spec_of(longest)
+    start, end = spec.start, spec.end
+    if spec.grain:
+        if (day := day_of(head_of(longest)["period"])) is None:
+            return []
+        start, end = day.isoformat(), next_period(day, spec.grain).isoformat()
+    return [_in_one(a, start, end) for a in both]
+
+
 def _compared(ctx: Ctx) -> list[dict]:
     """What a change does to the figures: ``[{"name", "before", "after"}]``, those of the page first. Empty when the two answers are of different things."""
     metrics, _ = load_metrics(ctx.rt.project_dir)
     currency = project_currency(ctx.rt.project_dir)
 
-    def read(cur, plan: dict) -> tuple[dict, list[dict] | None, str | None]:
-        answer = _over(ctx, cur, small_groups.guard(cur, ctx.rt.project_dir, answer_with_its_question(ctx, plan), ctx.user), metrics)
+    def shown(cur, plan: dict) -> dict:
+        return _over(ctx, cur, small_groups.guard(cur, ctx.rt.project_dir, answer_with_its_question(ctx, plan), ctx.user), metrics)
+
+    def headline_of(cur, answer: dict) -> tuple[dict, dict]:
         got = answers.read_answer(cur, answer, metrics, ctx.user, ctx.locale)
-        head = answers.headline(cur, answer, metrics, ctx.user, got, ctx.locale, project_dir=ctx.rt.project_dir)
+        return got, answers.headline(cur, answer, metrics, ctx.user, got, ctx.locale, project_dir=ctx.rt.project_dir)
+
+    def read(cur, answer: dict) -> tuple[list[dict] | None, str | None]:
+        got, head = headline_of(cur, answer)
         if head["opening"]:
             every = answers.opening_of(cur, answer, metrics, ctx.user, got, head, ctx.locale, ctx.rt.project_dir, count=len(got["rows"]))
-            return answer, [*head["opening"]["rows"], *(every or {}).get("rows", [])], None
+            return [*head["opening"]["rows"], *(every or {}).get("rows", [])], None
         unit = money.units(answer, metrics, ctx.locale, currency).get(head["metric"])
-        return answer, None, openings.amount(head["value"], unit, ctx.locale) if head["value"] is not None and not head["impossible"] else None
+        return None, openings.amount(head["value"], unit, ctx.locale) if head["value"] is not None and not head["impossible"] else None
 
     with ctx.rt.read_cursor() as cur:
-        _, was, one = read(cur, ctx.data["before"]["plan"])
-        answer, now, other = read(cur, ctx.data["plan"])
+        both = _over_the_same([shown(cur, p) for p in (ctx.data["before"]["plan"], ctx.data["plan"])], lambda a: headline_of(cur, a)[1])
+        if not both:
+            return []
+        (was, one), (now, other) = (read(cur, a) for a in both)
     if was is not None and now is not None:
         after = {r["label"]: r["text"] for r in now}
         return [{"name": k, "before": v, "after": after[k]} for k, v in {r["label"]: r["text"] for r in was}.items() if k in after and after[k] != v]
     if was is None and now is None and one and other and one != other:
-        return [{"name": pick(answer.get("title"), ctx.locale), "before": one, "after": other}]
+        return [{"name": pick(both[1].get("title"), ctx.locale), "before": one, "after": other}]
     return []
 
 
