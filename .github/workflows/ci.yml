@@ -1,11 +1,13 @@
 name: CI
 
 # The checks that a release waits for: publish.yml calls this file and publishes
-# only when every job here has passed. They also run on pull requests and by
-# hand, not on every push. The suite takes half an hour on one machine, so it is
-# split over four.
+# only when every job here has passed. They also run on pull requests, by hand
+# and on each push to a claude/ branch, there on one Python version. The suite
+# takes half an hour on one machine, so it is split over four.
 # nightly.yml runs the slow tests too, on every Python version.
 on:
+  push:
+    branches: ["claude/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -19,12 +21,18 @@ on:
 permissions:
   contents: read
 
+# A new push to a claude/ branch stops the run of the one before it. Any other
+# run, a release above all, has a group of its own and is never stopped.
+concurrency:
+  group: ci-${{ startsWith(github.ref, 'refs/heads/claude/') && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ${{ fromJSON(inputs.python-versions || '["3.11", "3.12", "3.13"]') }}
+        python-version: ${{ fromJSON(inputs.python-versions || github.event_name == 'push' && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
         part: [0, 1, 2, 3]
       # Every part tells what fails in it, also when another part failed first.
       fail-fast: false
