@@ -262,7 +262,8 @@ describe("drafts by the language model", () => {
 describe("a draft", () => {
   it("shows figure, comparison, chart, rows and checks, and says when nothing was checked", async () => {
     open(draft());
-    expect(await screen.findByRole("heading", { level: 1, name: "Møterapport" })).toHaveFocus();
+    const top = await screen.findByRole("heading", { level: 1, name: "Møterapport" });
+    await waitFor(() => expect(top).toHaveFocus());
     expect(document.title).toBe("Møterapport, november 2026, Fjord AS");
     const row = screen.getByRole("row", { name: /Oktober 2026/ });
     expect(plain(row.textContent!)).toBe("Oktober 20261 488 151−258 039−17,3 %");

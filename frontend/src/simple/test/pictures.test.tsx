@@ -205,6 +205,21 @@ describe("an answer someone asked to have as a table", () => {
     for (const line of ["Drill 18 V: −101 482 kr", "16 andre går i pluss."]) expect(file).toContain(line);
   });
 
+  it("writes the currency with the name of a number beside the bars", () => {
+    const series = [{ name: "units", label: "Solgte", metric: "units", unit: "stk", type: "BIGINT", panel: 0, mark: "column" }, { name: "amount", label: "Beløp", metric: "amount", unit: "kr", type: "DOUBLE", panel: 1, mark: "column" }];
+    const picture = { form: "bars", series, rows: [["Lykt", 325, 81192], ["Hansker", 235, 22910]], shown: 2, names: 2, order: "desc" } as unknown as PictureData;
+    show(<Picture picture={picture} name="Solgte per produkt" />);
+    expect(screen.getByText("Beløp (kr)")).toBeInTheDocument();
+  });
+
+  it("lists the names once, where a short table has them all", () => {
+    const opening = { rows: [{ label: "4437", value: 49000, text: "49 000" }, { label: "4423", value: 26950, text: "26 950" }], about: "Beløp", rest: "Til sammen 75 950.", total: "Til sammen 75 950.", where: null };
+    const orders = { columns: [{ name: "o", type: "VARCHAR", label: "Ordre" }, { name: "c", type: "VARCHAR", label: "Kunde" }, { name: "m", type: "DOUBLE", label: "Beløp" }], rows: [["4437", "Nord", 49000], ["4423", "Sør", 26950]], row_count: 2, truncated: false } as unknown as Table;
+    show(<ResultView title="Store ordrer" headline={head({ opening })} table={orders} chart={{ type: "table", x: "o", y: "m", series: null } as never} checks={[]} method={{} as never} drillParams={null} loadDrill={vi.fn()} />);
+    expect(screen.getAllByText("4437")).toHaveLength(1);
+    expect(screen.getByText("Til sammen 75 950.")).toBeInTheDocument();
+  });
+
   it("begins with the ends the question named, and has the rest on request", async () => {
     show(view({ top: 3, bottom: 2 }));
     expect(screen.getAllByRole("row")).toHaveLength(6);

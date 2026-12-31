@@ -153,7 +153,9 @@ export default function ResultView({ title, company, headline, explained, caveat
   const opening = openedWith(locale, headline);
   // Whoever sees none of the rows has nothing that was checked, and no list to open.
   const nothing = !!headline?.yours && !table.rows.length;
-  const inChart = !!opening && chart?.type !== "table" && drawsNames(opening, headline?.picture);
+  // A short table has every name of the opening and what else is known of each, so they are not listed twice.
+  const inTable = !!opening && table.rows.length > 1 && table.rows.length <= opening.rows.length;
+  const inChart = !!opening && (chart?.type === "table" ? inTable : drawsNames(opening, headline?.picture));
   // What somebody has written of it goes before the page's own words.
   const theirs = explained?.text;
   const rows = (

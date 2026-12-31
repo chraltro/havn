@@ -9,12 +9,12 @@ import { addsUp, places, sizeOf } from "../../charts/rounding";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
 import { useCopy } from "../context";
-import { cellUnit, measured, sentence, whole, withUnit, wordOf } from "../format";
+import { cellUnit, headingOf, measured, sentence, whole, withUnit, wordOf } from "../format";
 import { CountedIn } from "../../charts/Tooltip";
 import { ofSeveral } from "../chartLook";
 import { columnLabel } from "../strings";
 import { whichOf } from "../summary";
-import type { FigureOf, Picture as PictureData } from "../types";
+import type { Column, FigureOf, Picture as PictureData } from "../types";
 
 interface Props {
   picture: PictureData;
@@ -202,14 +202,16 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
     if (series.length === 1 || alike < series.length) {
       // Five more numbers after every name are a table, which the answer has.
       const others = series.slice(1, series.length > 5 ? 2 : undefined);
+      // The currency stands with the name, once, and the other units after each number.
+      const [first, ...beside] = [series[0], ...others].map((s) => headingOf(locale, { name: s.name, label: s.name, unit: cellUnit(s.unit) ? null : s.unit } as Column));
       const all = others.map((_, i) => p.rows.flatMap((r) => (r[i + 2] === null ? [] : [r[i + 2] as number])));
       return (
         <Bars
           rows={rows.map((r) => [r[0], r[1]])}
           under={p.beside}
           aside={others.length ? p.rows.map(([, , ...values]) => others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], cellUnit(s.unit), all[i]))).join(" · ")) : undefined}
-          heads={others.length === 1 && !caption ? [series[0].name, others[0].name] : undefined}
-          caption={caption ?? (others.length ? t("chart.beside", { first: series[0].name, others: others.map((s) => s.name).join(", ") }) : undefined)}
+          heads={others.length === 1 && !caption ? [first, beside[0]] : undefined}
+          caption={caption ?? (others.length ? t("chart.beside", { first, others: beside.join(", ") }) : undefined)}
           // Eight times "dager" says no more than once in the figure above.
           unit={series[0].unit === "%" ? "%" : null}
           color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}

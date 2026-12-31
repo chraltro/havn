@@ -24,6 +24,9 @@ All notable changes to havn are documented in this file.
 - A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
 
 ### Fixed
+- An amount in a currency nobody has named has no word after it, as if it was counted: "49 000 order amount". The name stands once over the list.
+- Orders or names that a short table has are not listed over it as well.
+- The currency stands with the name of a second number beside the bars.
 - Another time picked over an answer that is not saved is there at once. It was sent to the language model, which took up to half a minute.
 - Findings stand with the most important one first, also when one of them had to be written again, and the same number is not told twice.
 - What Claude writes has no currency when nobody has said which one it is. It could write "kr" while the figure above had none.

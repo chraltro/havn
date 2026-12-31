@@ -104,9 +104,11 @@ def unsaid(name: str, answer: dict, title: Any, locale: str) -> str | None:
 
 
 def counted_word(name: str) -> str | None:
-    """What is counted, to stand after the number: "stopp" for "Antall stopp"."""
+    """What is counted, to stand after the number: "stopp" for "Antall stopp". An amount of money counts nothing."""
     word = _NUMBER_OF.sub("", name.strip())
-    return None if not word or _NO_THING.fullmatch(word) else word
+    if not word or _NO_THING.fullmatch(word) or word == name.strip() and money.amount_column(word, None):
+        return None
+    return word
 
 
 def mid(name: str) -> str:
@@ -143,6 +145,9 @@ def called(answer: dict, locale: str, metrics: dict | None = None, *, counts: st
     name = money.named(label, counts)
     if (counts or "").strip():
         return None if said_in(title, name) else mid(on_average(name, locale))
+    if money.amount_column(name, None):
+        # A title that names several numbers does not say which one this is.
+        return None if len(named) == 1 and said_in(title, name) else mid(name)
     word = counted_word(name)
     return mid(word) if word else None
 

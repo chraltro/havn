@@ -61,7 +61,8 @@ describe("the first page", () => {
       if (at === "POST /wizard/sessions") return { body: payload("choose_source") };
       return { status: 404, body: {} };
     });
-    expect(await screen.findByRole("heading", { name: "Få svar fra egne tall" })).toHaveFocus();
+    const top = await screen.findByRole("heading", { name: "Få svar fra egne tall" });
+    await waitFor(() => expect(top).toHaveFocus());
     expect(screen.getAllByRole("button", { name: "Koble til en datakilde" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Still et nytt spørsmål" })).toBeNull();
     // Words that go nowhere are not a press of the button.
@@ -131,7 +132,8 @@ describe("the first page", () => {
 
   it("has the cursor in the field for somebody sent here to ask, and says when the password is somebody else's", async () => {
     await visit("/simple?ask", home({ given_password: true }));
-    expect(await screen.findByRole("textbox", { name: "Hva vil du vite?" })).toHaveFocus();
+    const field = await screen.findByRole("textbox", { name: "Hva vil du vite?" });
+    await waitFor(() => expect(field).toHaveFocus());
     expect(screen.getByRole("link", { name: "Velg ditt eget" })).toHaveAttribute("href", "/simple/settings");
   });
 

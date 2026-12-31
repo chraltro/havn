@@ -37,35 +37,36 @@
       {
        "label": "Aasen Landskap AS",
        "value": 683606.88,
-       "text": "683 607 forfalt"
+       "text": "683 607"
       },
       {
        "label": "Bråten Trykkeri AS",
        "value": 268978.71,
-       "text": "268 979 forfalt"
+       "text": "268 979"
       },
       {
        "label": "Sande Revisjon AS",
        "value": 185472.02,
-       "text": "185 472 forfalt"
+       "text": "185 472"
       },
       {
        "label": "Tangen Eiendom AS",
        "value": 143549.08,
-       "text": "143 549 forfalt"
+       "text": "143 549"
       },
       {
        "label": "Nordvik Revisjon AS",
        "value": 123967.62,
-       "text": "123 968 forfalt"
+       "text": "123 968"
       }
      ],
-     "about": null,
-     "rest": "13 andre: 826 669. I alt: 2 232 244 forfalt.",
-     "total": "Til sammen 2 232 244 forfalt.",
+     "about": "Forfalt",
+     "rest": "13 andre: 826 669. I alt: 2 232 244.",
+     "total": "Alle 40 til sammen: 2 232 244.",
      "where": "Per 30. november 2026."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -523,35 +524,36 @@
       {
        "label": "Aasen Landskap AS",
        "value": 683606.88,
-       "text": "683,607 overdue"
+       "text": "683,607"
       },
       {
        "label": "Bråten Trykkeri AS",
        "value": 268978.71,
-       "text": "268,979 overdue"
+       "text": "268,979"
       },
       {
        "label": "Sande Revisjon AS",
        "value": 185472.02,
-       "text": "185,472 overdue"
+       "text": "185,472"
       },
       {
        "label": "Tangen Eiendom AS",
        "value": 143549.08,
-       "text": "143,549 overdue"
+       "text": "143,549"
       },
       {
        "label": "Nordvik Revisjon AS",
        "value": 123967.62,
-       "text": "123,968 overdue"
+       "text": "123,968"
       }
      ],
-     "about": null,
-     "rest": "13 others: 826,669. In all: 2,232,244 overdue.",
-     "total": "2,232,244 overdue in total.",
+     "about": "Overdue",
+     "rest": "13 others: 826,669. In all: 2,232,244.",
+     "total": "All 40 together: 2,232,244.",
      "where": "As of 30 November 2026."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -2788,35 +2790,36 @@
       {
        "label": "Aasen Landskap AS",
        "value": 786423.87,
-       "text": "786 424 utestående"
+       "text": "786 424"
       },
       {
        "label": "Bråten Trykkeri AS",
        "value": 268978.71,
-       "text": "268 979 utestående"
+       "text": "268 979"
       },
       {
        "label": "Sande Revisjon AS",
        "value": 214287.33,
-       "text": "214 287 utestående"
+       "text": "214 287"
       },
       {
        "label": "Tangen Eiendom AS",
        "value": 143549.08,
-       "text": "143 549 utestående"
+       "text": "143 549"
       },
       {
        "label": "Fjell Trykkeri AS",
        "value": 126883.95,
-       "text": "126 884 utestående"
+       "text": "126 884"
       }
      ],
      "about": null,
-     "rest": "15 andre: 989 421. I alt: 2 529 544 utestående.",
-     "total": "Til sammen 2 529 544 utestående.",
+     "rest": "15 andre: 989 421. I alt: 2 529 544.",
+     "total": "Alle 20 til sammen: 2 529 544.",
      "where": "Per 30. november 2026."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -3098,35 +3101,36 @@
       {
        "label": "Aasen Landskap AS",
        "value": 786423.87,
-       "text": "786,424 outstanding"
+       "text": "786,424"
       },
       {
        "label": "Bråten Trykkeri AS",
        "value": 268978.71,
-       "text": "268,979 outstanding"
+       "text": "268,979"
       },
       {
        "label": "Sande Revisjon AS",
        "value": 214287.33,
-       "text": "214,287 outstanding"
+       "text": "214,287"
       },
       {
        "label": "Tangen Eiendom AS",
        "value": 143549.08,
-       "text": "143,549 outstanding"
+       "text": "143,549"
       },
       {
        "label": "Fjell Trykkeri AS",
        "value": 126883.95,
-       "text": "126,884 outstanding"
+       "text": "126,884"
       }
      ],
      "about": null,
-     "rest": "15 others: 989,421. In all: 2,529,544 outstanding.",
-     "total": "2,529,544 outstanding in total.",
+     "rest": "15 others: 989,421. In all: 2,529,544.",
+     "total": "All 20 together: 2,529,544.",
      "where": "As of 30 November 2026."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -3725,6 +3729,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -4058,6 +4063,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -5656,6 +5662,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -8436,6 +8443,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -14217,10 +14225,11 @@
      ],
      "about": null,
      "rest": "7 andre: 9 609. I alt: 475 155 økning.",
-     "total": "Til sammen 475 155 økning.",
+     "total": "Alle 13 til sammen: 475 155 økning.",
      "where": "Utenom varekostnad, juni til november 2026 mot juni til november 2025."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": [
@@ -14412,10 +14421,11 @@
      ],
      "about": null,
      "rest": "7 others: 9,609. In all: 475,155 increase.",
-     "total": "475,155 increase in total.",
+     "total": "All 13 together: 475,155 increase.",
      "where": "Apart from the cost of goods, June to November 2026 against June to November 2025."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": [
@@ -14857,35 +14867,36 @@
       {
        "label": "Aasen Landskap AS",
        "value": 683606.88,
-       "text": "683 607 forfalt"
+       "text": "683 607"
       },
       {
        "label": "Bråten Trykkeri AS",
        "value": 268978.71,
-       "text": "268 979 forfalt"
+       "text": "268 979"
       },
       {
        "label": "Sande Revisjon AS",
        "value": 185472.02,
-       "text": "185 472 forfalt"
+       "text": "185 472"
       },
       {
        "label": "Tangen Eiendom AS",
        "value": 143549.08,
-       "text": "143 549 forfalt"
+       "text": "143 549"
       },
       {
        "label": "Nordvik Revisjon AS",
        "value": 123967.62,
-       "text": "123 968 forfalt"
+       "text": "123 968"
       }
      ],
      "about": null,
-     "rest": "13 andre: 826 669. I alt: 2 232 244 forfalt.",
-     "total": "Til sammen 2 232 244 forfalt.",
+     "rest": "13 andre: 826 669. I alt: 2 232 244.",
+     "total": "Alle 18 til sammen: 2 232 244.",
      "where": "Per 30. november 2026."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -15373,35 +15384,36 @@
       {
        "label": "Aasen Landskap AS",
        "value": 683606.88,
-       "text": "683,607 overdue"
+       "text": "683,607"
       },
       {
        "label": "Bråten Trykkeri AS",
        "value": 268978.71,
-       "text": "268,979 overdue"
+       "text": "268,979"
       },
       {
        "label": "Sande Revisjon AS",
        "value": 185472.02,
-       "text": "185,472 overdue"
+       "text": "185,472"
       },
       {
        "label": "Tangen Eiendom AS",
        "value": 143549.08,
-       "text": "143,549 overdue"
+       "text": "143,549"
       },
       {
        "label": "Nordvik Revisjon AS",
        "value": 123967.62,
-       "text": "123,968 overdue"
+       "text": "123,968"
       }
      ],
      "about": null,
-     "rest": "13 others: 826,669. In all: 2,232,244 overdue.",
-     "total": "2,232,244 overdue in total.",
+     "rest": "13 others: 826,669. In all: 2,232,244.",
+     "total": "All 18 together: 2,232,244.",
      "where": "As of 30 November 2026."
     },
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -16651,6 +16663,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -16945,6 +16958,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -17528,6 +17542,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -17824,6 +17839,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -18512,6 +18528,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -18647,6 +18664,7 @@
     "covers": null,
     "opening": null,
     "yours": null,
+    "asks_currency": true,
     "span": null,
     "previous_span": null,
     "held": null,
