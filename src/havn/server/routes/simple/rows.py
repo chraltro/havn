@@ -17,7 +17,8 @@ from havn.engine.transform.discovery import discover_all_models
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows.new_source import source_label
-from havn.engine.wizard.numbers import money, repeated_lines, row_details, rows_behind, small_groups
+from havn.engine.wizard.flows.question.result import table_payload
+from havn.engine.wizard.numbers import money, repeated_lines, row_details, rows_behind, small_groups, vouchers, yesterday
 from havn.engine.wizard.plans import same_name
 from havn.engine.wizard.plans.plan import column_labels, real_steps
 from havn.engine.wizard.saved import answers
@@ -215,6 +216,7 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     out["repeated"] = repeated_lines.in_rows(got["columns"], got["rows"], locale, got.get("masked") or [])
     out["opening"] = got["opening"]
     out["ages"] = got["ages"]
+    out["leads"] = _leads(conn, got, user, locale)
     if not skip and drill.get("aggregate") == "sum" and not got.get("few"):
         found = _beside(conn, a, of or spec_of(a).metrics[0], params, got["value"], user)
         if len(found.get("parts") or []) > len(got["parts"]):
@@ -226,12 +228,15 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
         return {**out, "chain": []}
     out["chain"] = _chain(conn, a, locale, user)
     out["sql"] = line_of(a, of or spec_of(a).metrics[0])
+    out["how"] = [in_text(step, locale) for step in real_steps(pick(a.get("steps"), locale)) or [pick(a.get("summary"), locale)] if step]
+    out["loaded"] = answers.loaded_checks(conn, get_project_dir(), a, user, locale)
+    out["loaded_at"] = stamp_of(yesterday.loaded_at(conn, get_project_dir(), a.get("sources") or []))
     out["about"] = same_name.told(get_project_dir(), a, params, of or spec_of(a).metrics[0], locale,
                                   lambda other: page_of(conn, answer_or_404(other["slug"]), user, locale))
     if rows_behind.of_the_group(partial(read_for, conn, user=user, locale=locale), a, metrics_here(), got):
         # Its rows have nothing to do with how it came to be. How it is worked out does.
         out.update(rows=[], row_count=0, chain=[], made=None, truncated=False, parts=[], opening=None, ages=None, repeated=None,
-                   steps=[in_text(step, locale) for step in real_steps(pick(a.get("steps"), locale)) or [pick(a.get("summary"), locale)] if step])
+                   leads=[], steps=out.pop("how"))
     return out
 
 
@@ -242,3 +247,50 @@ def _beside(conn, a: dict, metric: str, params: dict, value: Any, user: dict) ->
     except Exception:  # noqa: BLE001 - the rows stand without it
         logger.debug("What %s is made of is not known for answer %s", metric, a.get("slug"), exc_info=True)
         return {}
+
+
+def _reader(conn, user: dict, locale: str, limit: int = vouchers.MOST_POSTINGS) -> vouchers.Read:
+    def read(sql: str, params: dict) -> dict | None:
+        try:
+            return read_for(conn, sql, user, locale, params=params, limit=limit)
+        except HTTPException:
+            return None
+
+    return read
+
+
+def _books_kept_back(conn, user: dict) -> bool:
+    """The ledger can be a table about people. Then its rows are opened from a figure or not at all, as groups are counted there."""
+    schema, _, table = vouchers.POSTINGS.partition(".")
+    return small_groups.kept_in(conn, get_project_dir(), user)((schema, table))
+
+
+def _leads(conn, got: dict, user: dict, locale: str) -> list[str]:
+    """The columns of ``got`` whose values open a voucher for this reader."""
+    seen = [c for c in got["columns"] if c not in set(got.get("masked") or [])]
+    if not {c.lower() for c in seen} & {vouchers.VOUCHER, vouchers.INVOICE} or _books_kept_back(conn, user):
+        return []
+    try:
+        return vouchers.leads(seen, warehouse.source_columns(conn), vouchers.of_source(get_project_dir()), _reader(conn, user, locale))
+    except Exception:  # noqa: BLE001 - the rows stand without a way further
+        logger.warning("Whether the rows lead to vouchers could not be told", exc_info=True)
+        return []
+
+
+@router.get("/api/simple/vouchers")
+def get_vouchers(request: Request, conn: DbConnReadOnly, by: str, value: str) -> dict:
+    """The whole voucher behind a voucher's number, or those behind an invoice's: every posting, and where the document is opened."""
+    from havn.engine.wizard.copy import t
+
+    require_enabled()
+    user, locale = _require_permission(request, "read"), locale_of(request)
+    if by not in (vouchers.VOUCHER, vouchers.INVOICE) or not 0 < len(value) <= 100:
+        raise HTTPException(400, "Unknown voucher")
+    own = vouchers.of_source(get_project_dir())
+    found = None if _books_kept_back(conn, user) else vouchers.find(by, value, warehouse.source_columns(conn), own, _reader(conn, user, locale))
+    if found is None:
+        raise HTTPException(403, t("voucher.refused", locale))
+    return {"more": found["more"], "source": pick(own["label"], locale) if own else None, "vouchers": [
+        {"number": v["number"], "day": as_json(v["day"]), "address": v["address"],
+         "table": table_payload(v["got"], {}, None, locale, ["amount"], money.of_rows(v["got"]["columns"], v["got"]["column_types"], get_project_dir()))}
+        for v in found["vouchers"]]}

@@ -725,6 +725,7 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Før {period} var saldoen {before}. {rows|raden|rader} i {period} endret den med {change}, til {after}.",
         "en": "Before {period} the balance was {before}. {rows|row|rows} in {period} changed it by {change}, to {after}.",
     },
+    "voucher.refused": {"nb": "Du har ikke tilgang til bilagene i hovedboken.", "en": "You do not have access to the vouchers in the ledger."},
     "about.customer_name": {"nb": "Kunde", "en": "Customer"},
     "about.description": {"nb": "Tekst", "en": "Text"},
     "drill.not_due": {"nb": "Ingenting er forbi forfallsdato per {day}.", "en": "Nothing is past its due date as of {day}."},

@@ -77,6 +77,16 @@ export default function Answer({ slug }: { slug: string }) {
   const deleteLink = useRef<HTMLButtonElement>(null);
   const text = useWriting(slug, reload);
   const loadDrill = useCallback((params: DrillParams, skip?: number, of?: string) => simple.drill(slug, params, locale, !!revealed, skip, of, time), [slug, locale, revealed, time]);
+  /** The number a link was to. The address is the page's own from then on, until a number is opened. */
+  const [figure] = useState(() => {
+    const asked = new URLSearchParams(window.location.search);
+    const found = asked.get("figure");
+    if (!found) return null;
+    asked.delete("figure");
+    window.history.replaceState(window.history.state, "", window.location.pathname + (asked.size ? `?${asked}` : ""));
+    return found;
+  });
+  const addressOf = useCallback((one: string) => `/simple/a/${encodeURIComponent(slug)}?${new URLSearchParams([...(time ? [["time", time]] : []), ["figure", one]])}`, [slug, time]);
   const loaded = own?.freshness.last_built_at;
   useEffect(() => {
     if (!time) return setOver(null);
@@ -370,6 +380,8 @@ export default function Answer({ slug }: { slug: string }) {
           drillParams={data.drill_params}
           opens={data.opens}
           loadDrill={loadDrill}
+          addressOf={addressOf}
+          figure={!time || over ? figure : null}
           onCurrency={reload}
         />
       </article>

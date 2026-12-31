@@ -762,6 +762,58 @@ def test_the_pages_say_whether_it_agrees(project, provider, fake):  # noqa: F811
         assert books_now()["status"] == "agrees"
 
 
+def test_a_number_among_the_rows_opens_its_whole_voucher(project, provider, fake):  # noqa: F811
+    from havn.engine.wizard.flows import new_source
+    from havn.engine.wizard.numbers import vouchers
+
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
+        body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
+        body = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}).json()
+        body = settle(c, answer(c, body, "continue", {"selected": [*TABLES]}).json())
+        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
+        assert body["step"]["state"] == "source_done", body["step"]
+
+        def opened(by, value):
+            r = c.get("/api/simple/vouchers", params={"by": by, "value": value, "locale": "nb"})
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        ((number, at, invoice),) = query(
+            "SELECT voucher_number || '-' || voucher_year, voucher_id, invoice_number FROM landing.tripletex_ledger_posting "
+            "WHERE customer_id IS NOT NULL AND invoice_number IS NOT NULL AND amount > 0 ORDER BY id LIMIT 1")
+        found = opened("voucher_number", number)
+        (voucher,) = found["vouchers"]
+        assert (voucher["number"], found["source"], found["more"]) == (number, "Tripletex", False)
+        names = [col["name"] for col in voucher["table"]["columns"]]
+        rows = [dict(zip(names, r)) for r in voucher["table"]["rows"]]
+        assert len(rows) > 1 and abs(sum(r["amount"] for r in rows)) < 0.005, "both sides of it are there"
+        assert all(r["account_name"] for r in rows)
+        assert voucher["address"] == f"https://tripletex.no/execute/voucher?act=view&id={at}"
+
+        by_invoice = opened("invoice_number", invoice)["vouchers"]
+        assert by_invoice[0]["number"] == number, "its own voucher first, and then what was paid"
+        assert opened("invoice_number", "no such")["vouchers"] == [] == opened("voucher_number", "x' OR '1'='1")["vouchers"]
+        assert c.get("/api/simple/vouchers", params={"by": "description", "value": "x"}).status_code == 400
+
+        own, posting = vouchers.of_source(project), {vouchers.POSTINGS: {"voucher_number"}, "landing.tripletex_ledger_posting": {"invoice_number"}}
+        some, none = (lambda sql, params: {"rows": [[1]]}), (lambda sql, params: {"rows": []})
+        assert vouchers.leads(["day", "Invoice_Number"], posting, own, some) == ["Invoice_Number"]
+        assert vouchers.leads(["invoice_number"], posting, own, none) == [], "books without the number lead nowhere"
+        assert vouchers.leads(["invoice_number", "voucher_number"], posting, own, some) == ["voucher_number"]
+        assert vouchers.leads(["voucher_number"], {}, own, some) == [] == vouchers.leads(["invoice_number"], posting, None, some)
+
+        entry = new_source.connections(project)["tripletex"]
+        new_source._record_connection(project, "tripletex", {**entry, "test_server": True})
+        assert opened("voucher_number", number)["vouchers"][0]["address"] is None, "what a stand-in has is not in Tripletex"
+        new_source._record_connection(project, "tripletex", entry)
+        settings = project / "project.yml"
+        raw = yaml.safe_load(settings.read_text(encoding="utf-8"))
+        raw["connections"]["tripletex"]["environment"] = "test"
+        settings.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        assert opened("voucher_number", number)["vouchers"][0]["address"] is None, "a test company is not on tripletex.no"
+
+
 def test_one_connected_from_the_command_line_gets_the_wizards_steps(project, provider, fake):  # noqa: F811
     from havn.engine.connector import is_as_made, setup_connector
     from havn.engine.ingest_sources import project_sources

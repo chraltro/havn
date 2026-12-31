@@ -376,8 +376,22 @@ export interface Drill extends Table {
   } | null;
   /** How the number comes from the rows: the column it is counted, added up or an average of, and the one it is divided by. */
   made?: { how: "count" | "sum" | "avg" | "median" | "min" | "max" | "ratio" | "share"; column: string | null; per: string | null } | null;
+  /** The columns whose values open the voucher they belong to. */
+  leads?: string[];
+  /** How the number is worked out, a step for each. */
+  how?: string[];
+  /** Whether everything behind it was loaded, as the source's own totals say it, and when that was. */
+  loaded?: Check[];
+  loaded_at?: string | null;
   /** The tables on the way. `short` is a few words for each, `from` the ones among them it is made from. */
   chain: { name: string; kind: string; label: string; words?: string; short?: string; from?: string[]; row_count: number | null; last_built_at: string | null }[];
+}
+
+/** The vouchers behind a voucher's or an invoice's number, each with all its postings and where it opens in the source. */
+export interface FoundVouchers {
+  vouchers: { number: string; day: string | null; address: string | null; table: Table }[];
+  more: boolean;
+  source: string | null;
 }
 
 /** A number that can be chosen for a figure made by hand: what it can be split by and shown per. */

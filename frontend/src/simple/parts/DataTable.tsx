@@ -40,6 +40,8 @@ interface Props {
   /** Whether the number in the column named opens the rows behind it. */
   canOpen?: (row: any[], column: string) => boolean;
   onOpen?: (row: any[], column: string) => void;
+  /** What a press on a value does, for a reader who cannot see it. */
+  opensWords?: StringId;
   /** How many the question named from each end: those are shown first, and the rest on request. */
   asked?: Pick<Chart, "top" | "bottom"> | null;
   /** Loads the rows after those in `table`, when there are more of them. */
@@ -97,7 +99,7 @@ function writersOf(locale: Locale, { columns, rows, written }: Table): ((v: unkn
   });
 }
 
-export default function DataTable({ table: given, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked, onMore, onAll, still = false, sortable = !still, printed, inFull: every = false, rounded = false, amounts, tools, beside }: Props) {
+export default function DataTable({ table: given, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, opensWords = "table.open", asked, onMore, onAll, still = false, sortable = !still, printed, inFull: every = false, rounded = false, amounts, tools, beside }: Props) {
   const { locale, t, why } = useCopy();
   const [limit, setLimit] = useState(PAGE);
   const [all, setAll] = useState(false);
@@ -285,7 +287,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                           <button
                             type="button"
                             className="sv-cell"
-                            aria-label={t("table.open", { value: text })}
+                            aria-label={t(opensWords, { value: text })}
                             onClick={() => onOpen(row, c.name)}
                           >
                             {text}

@@ -15,6 +15,7 @@ import type {
   Drill,
   DrillParams,
   ExportList,
+  FoundVouchers,
   ExportPage,
   ExportPreview,
   Home,
@@ -154,6 +155,9 @@ export const simple = {
     request<Drill>(`${reportAt(id)}/drill/${encodeURIComponent(slug)}?${drillQuery(params, locale, skip, of)}`, { accept: [403] }),
   drill: (slug: string, params: DrillParams, locale: Locale, reveal = false, skip = 0, of?: string, time?: string | null) =>
     request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale, skip, of)}${reveal ? "&reveal=1" : ""}${timed(time)}`, { accept: [403] }),
+
+  vouchers: (by: string, value: string, locale: Locale) =>
+    request<FoundVouchers>(`/simple/vouchers?${new URLSearchParams({ by, value, locale })}`, { accept: [403] }),
 
   /** What came in from a source: rows, dates, vouchers and sums, table by table. */
   contents: (name: string, locale: Locale) => request<{ tables: TableContents[] }>(`/simple/sources/${encodeURIComponent(name)}/contents?locale=${locale}`),

@@ -1,10 +1,12 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
+import { copyText } from "../../clipboard";
+import { usePrinting } from "../../charts/usePrinting";
 import { useCopy } from "../context";
-import { amount, cell, dateText, decimals, isNumeric, whole, withUnit } from "../format";
+import { amount, cell, dateText, decimals, isNumeric, when, whole, withUnit } from "../format";
 import { columnLabel } from "../strings";
-import type { Drill, DrillParams, Locale } from "../types";
+import type { Check, Drill, DrillParams, Locale } from "../types";
 import { useNarrow } from "../motion";
 import { useBackCloses } from "../useBackCloses";
 import Button from "./Button";
@@ -16,6 +18,7 @@ import Link from "./Link";
 import Mark from "./Mark";
 import { Lines } from "./Method";
 import Statement, { told } from "./Statement";
+import VoucherSheet, { type VoucherAt } from "./VoucherSheet";
 import Way from "./Way";
 
 export interface DrillAt {
@@ -38,6 +41,8 @@ interface Props {
   at: DrillAt;
   load: (params: DrillParams, skip?: number, of?: string) => Promise<Drill>;
   onClose: () => void;
+  /** Where this very number opens again, for a link to it. */
+  address?: string;
 }
 
 /** The columns the panel's own heading already names say the same thing on every row. */
@@ -50,7 +55,7 @@ function without(table: Drill, names: string[]): Drill {
 function once(locale: Locale, table: Drill): [Drill, string] {
   const at = table.columns.map((c, i) => {
     const first = table.rows[0]?.[i];
-    return table.rows.length > 2 && !c.adds && !c.hidden && first !== null && table.rows.every((r) => r[i] === first);
+    return table.rows.length > 2 && !c.adds && !c.hidden && !table.leads?.includes(c.name) && first !== null && table.rows.every((r) => r[i] === first);
   });
   // Something has to be left to tell the rows apart by.
   if (!at.includes(true) || at.filter((same) => !same).length < 2) return [table, ""];
@@ -98,8 +103,10 @@ function About({ of }: { of: NonNullable<Drill["about"]> }) {
 
 /** What a page can sort and look through without standing still. */
 const MOST_ROWS = 10_000;
+/** What is loaded for the paper, where the screen has fewer. */
+const PRINTED = 1000;
 
-export default function DrillPanel({ at, load, onClose }: Props) {
+export default function DrillPanel({ at, load, onClose, address }: Props) {
   const { locale, t, why } = useCopy();
   const title = useId();
   const [got, setGot] = useState<Drill | null>(null);
@@ -126,6 +133,13 @@ export default function DrillPanel({ at, load, onClose }: Props) {
 
   // The phone's Back closes the sheet, as it closes anything that came up over a page.
   useBackCloses(true, onClose);
+  // The place in the history that the sheet was given has its address, so that the browser's own ways to send a page work too.
+  useEffect(() => {
+    if (address) window.history.replaceState(window.history.state, "", address);
+  }, [address]);
+  const printing = usePrinting();
+  const [voucher, setVoucher] = useState<VoucherAt | null>(null);
+  const [copied, setCopied] = useState<boolean | null>(null);
 
   const more = async () => {
     if (!got) return;
@@ -145,6 +159,12 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     const all = { ...got, rows, truncated: rows.length < got.row_count };
     setGot(all);
     return all;
+  };
+
+  const print = async () => {
+    // A thousand rows are some twenty pages. The paper says how many of them it has.
+    if (got && got.rows.length < got.row_count && got.row_count <= PRINTED) await every().catch(() => null);
+    setTimeout(() => window.print(), 0);
   };
 
   const [cents, setCents] = useState(false);
@@ -176,10 +196,40 @@ export default function DrillPanel({ at, load, onClose }: Props) {
       <span>{same ? how : t(got?.steps ? "drill.now" : "drill.sum_differs", { value: say(sum), shown })}</span>
     </p>
   );
+  /** The voucher a value in the rows belongs to. */
+  const lead = got?.leads?.find((name) => bare?.columns.some((c) => c.name === name && !c.hidden));
+  const leadOf = (of: Drill, row: unknown[]) => {
+    const value = lead ? row[of.columns.findIndex((c) => c.name === lead)] : null;
+    return value === null || value === undefined || value === "" ? null : () => setVoucher({ by: lead!.toLowerCase(), value: String(value) });
+  };
+  const keep = (
+    <>
+      <Button kind="quiet" small onClick={() => void print()}>
+        {t("drill.print")}
+      </Button>
+      {address && (
+        <Button kind="quiet" small onClick={async () => setCopied(await copyText(new URL(address, window.location.href).href))}>
+          {t("drill.link")}
+        </Button>
+      )}
+      {copied !== null && (
+        <span className="sv-small" role="status">
+          {t(copied ? "drill.link_copied" : "drill.link_shown")}
+        </span>
+      )}
+    </>
+  );
+  const loaded = got?.loaded ?? [];
+  const checked = (c: Check) => (
+    <p key={c.id} className="sv-line sv-loaded">
+      <Mark tone={c.status} />
+      <span>{c.detail ?? c.label}</span>
+    </p>
+  );
   const sql = got?.sql && <pre className="sv-code" aria-label="SQL" tabIndex={0}>{got.sql}</pre>;
-  const apart = (whole: ReactNode) => (listed ? <Disclosure label={t("drill.all_columns")}>{whole}</Disclosure> : whole);
+  const apart = (whole: ReactNode) => (listed ? <Disclosure label={t("drill.all_columns")} print>{whole}</Disclosure> : whole);
   return createPortal(
-    <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sv sv-shade sv-shade-page" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
         <header className="sv-sheet-head">
           <div>
@@ -238,13 +288,23 @@ export default function DrillPanel({ at, load, onClose }: Props) {
             {same && adds}
             {sum === null && got.truncated && <p className="sv-small">{t("drill.not_added")}</p>}
             {everywhere && <p className="sv-small">{t("drill.every", { values: everywhere })}</p>}
+            {/* What agrees is said with how it was worked out. */}
+            {loaded.filter((c) => c.status !== "pass").map(checked)}
             {got.about && <About of={got.about} />}
             {!got.steps && (
               <>
-                {listed && <Statement table={bare} places={places ?? 0} onMore={got.rows.length < got.row_count ? more : undefined} />}
+                {listed && (
+                  <div className="sv-noprint">
+                    <Statement table={bare} places={places ?? 0} onMore={got.rows.length < got.row_count ? more : undefined} opens={(row) => leadOf(bare, row)} />
+                  </div>
+                )}
                 {apart(<DataTable
                   inFull
+                  printed={printing || undefined}
                   rounded={!cents}
+                  canOpen={(row, column) => column === lead && !!leadOf(table!, row)}
+                  onOpen={(row) => leadOf(table!, row)?.()}
+                  opensWords="voucher.show"
                   tools={
                     <label className="sv-check">
                       <input type="checkbox" checked={cents} onChange={(e) => setCents(e.target.checked)} /> {t("drill.cents")}
@@ -261,18 +321,30 @@ export default function DrillPanel({ at, load, onClose }: Props) {
                   table={bare!}
                   about={[got.saved ? t("drill.saved") : null, got.repeated, got.opening?.text, got.ages]}
                   all={async () => without(await every(), said)}
-                />
+                >
+                  {keep}
+                </Download>
               </>
             )}
-            {!got.steps && sql}
-            {got.chain.length > 0 && (
-              <section className="sv-section">
-                <h3>{t("drill.chain")}</h3>
-                <Way chain={got.chain} number={[at.where, shown].filter(Boolean).join(": ")} />
-              </section>
+            {got.rows.length < got.row_count && <p className="sv-small sv-printonly">{t("drill.printed", { shown: whole(locale, got.rows.length), count: whole(locale, got.row_count) })}</p>}
+            {got.steps && <p className="sv-after-table sv-noprint">{keep}</p>}
+            {(!got.steps || got.chain.length > 0) && (
+              <Disclosure label={t("answer.how")} print>
+                {!got.steps && ((got.how?.length ?? 0) > 1 ? <Lines title="" lines={got.how} numbered /> : got.how?.[0] && <p>{got.how[0]}</p>)}
+                {!got.steps && sql}
+                {loaded.filter((c) => c.status === "pass").map(checked)}
+                {got.loaded_at && <p className="sv-small">{t("drill.loaded", { when: when(locale, got.loaded_at) })}</p>}
+                {got.chain.length > 0 && (
+                  <section className="sv-section">
+                    <h3>{t("drill.chain")}</h3>
+                    <Way chain={got.chain} number={[at.where, shown].filter(Boolean).join(": ")} />
+                  </section>
+                )}
+              </Disclosure>
             )}
           </>
         )}
+        {voucher && <VoucherSheet at={voucher} onClose={() => setVoucher(null)} />}
       </FocusTrap>
     </div>,
     document.body,

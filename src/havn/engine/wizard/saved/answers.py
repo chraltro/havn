@@ -916,10 +916,19 @@ def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user
                   *({**c, "status": "warn"} if c.get("status") == "fail" else c for c in checks)]
     checks += _lost(conn, project_dir, answer, locale)
     checks += own_totals.checks(conn, partial(_behind, project_dir, answer), locale)
-    if is_limited(conn, project_dir, relations_behind(answer), user) or hidden.of_answer(conn, project_dir, answer, {}) \
-            or small_groups.keeps_back(conn, project_dir, answer, user):
+    return _as_seen(conn, project_dir, checks, answer, user, locale)
+
+
+def _as_seen(conn, project_dir: Path, checks: list[dict], answer: dict, user: dict, locale: str) -> list[dict]:
+    if checks and (is_limited(conn, project_dir, relations_behind(answer), user) or hidden.of_answer(conn, project_dir, answer, {})
+                   or small_groups.keeps_back(conn, project_dir, answer, user)):
         return [_without_figures(c, locale) for c in checks]
     return checks
+
+
+def loaded_checks(conn, project_dir: Path, answer: dict, user: dict, locale: str) -> list[dict]:
+    """Whether everything behind ``answer`` was loaded, as its sources' own totals say it. Empty when nobody has compared them."""
+    return _as_seen(conn, project_dir, own_totals.checks(conn, partial(_behind, project_dir, answer), locale), answer, user, locale)
 
 
 #: What a check may say of a calculation without a figure, a name or a value in it.

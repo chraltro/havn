@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { figureIn, figureOf } from "../figureLink";
 import { ChartActions } from "../../charts/Card";
 import type { Stop } from "../../charts/Frame";
 import { Choose, Saving } from "../../charts/Held";
@@ -20,6 +21,7 @@ import Opening from "./Opening";
 import Explanation, { type OwnWords } from "./Explanation";
 import Disclosure from "./Disclosure";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
+import Mark from "./Mark";
 import Method, { Assumed, byModel, type MethodOf } from "./Method";
 import { wayName } from "../dashboards";
 import ResultChart from "./ResultChart";
@@ -90,12 +92,16 @@ interface Props {
   /** The metrics whose numbers have rows behind them; the first one when nothing says it. */
   opens?: string[];
   loadDrill: (params: DrillParams, skip?: number, of?: string) => Promise<Drill>;
+  /** The page's address with `figure` in it, which opens what is behind that one number. */
+  addressOf?: (figure: string) => string;
+  /** The `figure` the page was opened with. */
+  figure?: string | null;
   /** Reads the page again once somebody has said which currency the amounts are in. */
   onCurrency?: () => void;
 }
 
 /** An answer, the same on the result step and the answer page: the number and what it means first, the rest on request. */
-export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, time, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill, onCurrency }: Props) {
+export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, time, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill, addressOf, figure, onCurrency }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const part = !!time && time.id !== "all";
@@ -134,6 +140,19 @@ export default function ResultView({ title, company, headline, explained, caveat
         .join(", "),
     });
   };
+
+  // A link to a number opens the rows behind it, once the page has the number.
+  const [gone, setGone] = useState(false);
+  const followed = useRef(false);
+  useEffect(() => {
+    if (!figure || followed.current) return;
+    followed.current = true;
+    const { params, of } = figureOf(figure);
+    const row = table.rows.find((r) => from.every((f) => f.param in params && f.at >= 0 && (r[f.at] === null ? null : String(r[f.at])) === params[f.param]) && canOpen(r, of ?? measure));
+    if (row) open(row, of ?? measure);
+    else setGone(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [figure]);
 
   /** The row of a name in the opening: the one with that name and that number. */
   const named = (r: { label: string; value: number }) => {
@@ -197,10 +216,17 @@ export default function ResultView({ title, company, headline, explained, caveat
     </>
   );
 
+  const notThere = gone && (
+    <p className="sv-line" role="status">
+      <Mark tone="warn" />
+      <span>{t("drill.gone")}</span>
+    </p>
+  );
   const moved = headline && !opening && movedText(locale, headline);
   const budget = headline && !opening && budgetText(locale, headline);
   return (
     <>
+      {notThere}
       {headline && (
         <>
           {!opening && <Figure headline={headline} live />}
@@ -253,7 +279,7 @@ export default function ResultView({ title, company, headline, explained, caveat
           {last}
         </Disclosure>
       </div>
-      {at && <DrillPanel at={at} load={loadDrill} onClose={() => setAt(null)} />}
+      {at && <DrillPanel at={at} load={loadDrill} onClose={() => setAt(null)} address={addressOf?.(figureIn(at))} />}
     </>
   );
 }

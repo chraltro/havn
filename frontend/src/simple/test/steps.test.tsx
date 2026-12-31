@@ -657,6 +657,44 @@ describe("result", () => {
     expect(within(panel).queryByText(/Radene under/)).toBeNull();
   });
 
+  it("opens the whole voucher from a number in the rows, and stands where it was when that is closed", async () => {
+    const columns = [["posting_date", "DATE"], ["account_number", "INTEGER"], ["account_name", "VARCHAR"], ["customer_name", "VARCHAR"], ["amount", "DECIMAL(18,2)"]];
+    const postings = {
+      columns: columns.map(([name, type]) => ({ name, type, ...(name === "amount" ? { adds: true } : {}) })),
+      rows: [["2025-01-03", 5000, "Lønn", null, 40000], ["2025-01-03", 1920, "Bankinnskudd", null, -40000]],
+      row_count: 2,
+      truncated: false,
+    };
+    const calls = serve((at) => ({
+      body: at.includes("/vouchers")
+        ? { more: false, source: "Tripletex", vouchers: [{ number: "7-2025", day: "2025-01-03", address: "https://tripletex.no/execute/voucher?act=view&id=9", table: postings }] }
+        : { ...fixtures.drill, leads: ["invoice_number"], how: ["Summerer beløp uten mva."], loaded: [{ id: "all_loaded_0", label: "Alt er hentet", status: "pass", detail: "Stemmer med saldobalansen." }] },
+    }));
+    const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
+    await user.click(button(/^293.334, vis radene bak$/));
+    const rows = await screen.findByRole("dialog", { name: "Slik ble tallet til" });
+    const how = await within(rows).findByRole("button", { name: "Slik er det regnet ut" });
+    expect(within(rows).getByText("Stemmer med saldobalansen."), "only what is wrong stands in the open").not.toBeVisible();
+    await user.click(how);
+    expect(within(rows).getByText("Stemmer med saldobalansen.")).toBeVisible();
+    expect(within(rows).getByText("Summerer beløp uten mva.")).toBeVisible();
+    expect(within(rows).queryByRole("button", { name: "Kopier lenke" }), "what is not saved has no address").toBeNull();
+    const [first] = within(rows).getAllByRole("button", { name: /vis bilaget$/ });
+    await user.click(first);
+    const voucher = await screen.findByRole("dialog", { name: /^Bilagene til faktura/ });
+    const link = await within(voucher).findByRole("link", { name: "Åpne bilaget i Tripletex" });
+    expect(link).toHaveAttribute("href", "https://tripletex.no/execute/voucher?act=view&id=9");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(voucher).getByText("Bilag 7-2025, 3. jan. 2025")).toBeInTheDocument();
+    expect(within(voucher).queryByRole("columnheader", { name: "Kunde" }), "a column that is empty on every line").toBeNull();
+    expect(within(voucher).getAllByRole("row")).toHaveLength(4);
+    expect(calls.some((c) => /vouchers\?by=invoice_number&value=\d+/.test(c.at))).toBe(true);
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+    expect(screen.getByRole("dialog", { name: "Slik ble tallet til" })).toBeInTheDocument();
+  });
+
   it("opens the rows behind a number and compares their sum with it", async () => {
     const calls = serve(() => ({ body: fixtures.drill }));
     const { user } = open(recorded("result"));

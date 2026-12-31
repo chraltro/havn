@@ -669,6 +669,18 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-sheet .sv-check { display: flex; align-items: center; gap: var(--sv-2); min-height: var(--sv-row-button); }
 .sv-sheet .sv-check input { width: 18px; height: 18px; }
 [data-opens] { cursor: pointer; }
+.sv-sheet .sv-loaded { margin: var(--sv-3) 0 var(--sv-1); }
+.sv-voucher-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sv-1) var(--sv-3); margin-top: var(--sv-3); }
+@media print {
+  /* The sheet is what goes on paper, and not the page under it. */
+  body:has(> .sv-shade-page) > :not(.sv-shade-page) { display: none !important; }
+  .sv-shade-page { position: static; background: none; animation: none; }
+  .sv-shade-page > .sv-sheet { position: static; width: auto; overflow: visible; border: 0; padding: 0; }
+  .sv-shade-page .sv-sheet-head { position: static; }
+  .sv-shade-page .sv-sheet-head .sv-btn { display: none; }
+  .sv-locked { overflow: visible; }
+  .sv-shade-page .sv-way { break-inside: avoid; }
+}
 @keyframes sv-fade { from { opacity: 0; } }
 
 /* ── Sources ── */
@@ -1318,7 +1330,8 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 @media print {
   .sv-dash { page: board; }
   .sv-dash-tools, .sv-changebox, .sv-dash .sv-section, .sv-follow, .sv-fold-word, .sv-shown-as, .sv-dated button, .sv-fold:not([data-print]):has(> .sv-fold-plain[aria-expanded="false"]) { display: none; }
-  .sv-fold[data-print] > .sv-fold-body { display: block; }
+  /* The picture for the paper is taken before anything has faded in. */
+  .sv-fold[data-print] > .sv-fold-body { display: block; animation: none; }
   .sv-fold[data-print] > .sv-fold-line::after { display: none; }
   .sv-dash .sv-wide { width: auto; max-width: none; margin-inline: 0; }
   .sv-grid-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }

@@ -416,6 +416,30 @@ def test_drill(world):
         assert r.json()["rows"] == []
 
 
+def test_a_voucher_is_read_as_its_reader_may(world):
+    (number,) = query("SELECT voucher_number FROM bronze.acc_ledger_posting WHERE account_number = 3000 ORDER BY posting_id LIMIT 1")[0]
+    ask = {"by": "voucher_number", "value": number, "locale": "en"}
+    with serve(world["project"]) as c:
+        def opened(who):
+            return c.get("/api/simple/vouchers", params=ask, headers=h(world, who))
+
+        def column(body, name):
+            at = [col["name"] for col in body["vouchers"][0]["table"]["columns"]].index(name)
+            return [r[at] for r in body["vouchers"][0]["table"]["rows"]]
+
+        body = opened("vi").json()
+        assert body["vouchers"][0]["address"] is None and any(column(body, "customer_name"))
+        assert abs(sum(column(body, "amount"))) < 0.005 and len(column(body, "amount")) > 1
+        policy = c.post("/api/masking/policies", headers=h(world, "admin"), json={
+            "schema_name": "bronze", "table_name": "acc_customer", "column_name": "customer_name", "method": "redact", "exempted_roles": ["admin"]})
+        assert policy.status_code in (200, 201), policy.text
+        try:
+            assert not {n for n in column(opened("vi").json(), "customer_name") if n} & {n for n in column(opened("admin").json(), "customer_name") if n}
+        finally:
+            c.delete(f"/api/masking/policies/{policy.json()['id']}", headers=h(world, "admin"))
+        assert c.get("/api/simple/vouchers", params=ask).status_code == 401
+
+
 def test_viewer_sees_masked_values(world):
     from havn.engine.masking import create_policy
     from havn.server.deps import get_shared_conn

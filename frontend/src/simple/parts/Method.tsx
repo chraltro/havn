@@ -52,7 +52,7 @@ export function Lines({ title, lines, numbered }: { title: string; lines?: strin
   const items = lines.map((line, i) => <li key={i}>{line}</li>);
   return (
     <section className="sv-part">
-      <h3>{title}</h3>
+      {title && <h3>{title}</h3>}
       {numbered ? <ol className="sv-rows sv-numbered">{items}</ol> : <ul className="sv-rows">{items}</ul>}
     </section>
   );

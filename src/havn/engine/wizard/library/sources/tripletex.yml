@@ -87,6 +87,16 @@ errors:
     nb: Skriv datoen som ÅÅÅÅ-MM-DD, for eksempel 2024-01-31.
     en: Write the date as YYYY-MM-DD, such as 2024-01-31.
 provides: accounting.v1
+vouchers:
+  postings: landing.tripletex_ledger_posting
+  voucher: "CAST(voucher_number || '-' || voucher_year AS VARCHAR)"
+  # A bill from a supplier has a number too, and it can be the same one.
+  invoice: "CASE WHEN customer_id IS NOT NULL THEN CAST(invoice_number AS VARCHAR) END"
+  id: voucher_id
+  # What the button for showing a voucher opens in Tripletex itself. It is not in the documentation:
+  # https://github.com/Tripletex/tripletex-api2/issues/145
+  address: https://tripletex.no/execute/voucher?act=view&id={id}
+  not_where: {environment: test}
 pack:
   files:
     - path: transform/bronze/acc_customer.sql

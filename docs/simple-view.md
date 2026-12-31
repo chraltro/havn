@@ -434,6 +434,14 @@ from, such as `LENGTH(city)`. The
 rows have the customer and the text of the voucher when the accounts have them, and
 for unpaid invoices how much is 1 to 30, 31 to 60, 61 to 90 and over 90 days late.
 
+A voucher number or an invoice number among the rows opens the whole voucher, with every
+posting on it. From Tripletex it has a link that opens the voucher there, with the reader's own login, so
+Tripletex decides who may see the document. Tripletex does not document that address, and the link has not been
+tried against a real company. Books from a test server have no link. "How it was calculated" under
+the rows has the steps, when the data was loaded, whether it agrees with the trial balance and the way from the source.
+"Print" takes all of it, with up to 1000 rows. A figure on a saved answer has an address of its own.
+Whoever opens it sees what their own access allows.
+
 Some questions are best answered in words: the five most important things to
 know, why a number moved, whether one shop sells more than another. The answer
 is then sentences, each with the numbers it was written from under "Show the
