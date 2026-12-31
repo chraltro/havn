@@ -44,7 +44,7 @@ function periods(hold?: string) {
     const period = new URLSearchParams(at.split("?")[1]).get("period") ?? "last12";
     if (period === hold) await held;
     return { body: inPeriod(period, VALUES[period] ?? 9999) };
-  });
+  }, hold !== undefined);
   const asked = (period: string) => calls.filter((c) => c.at.includes(`period=${period}`)).length;
   return { calls, asked, release };
 }
@@ -65,6 +65,7 @@ describe("what the pages have read", () => {
     show(<Dashboard id={ID} />);
     await screen.findByRole("heading", { level: 1 });
     await waitFor(() => expect(asked("all")).toBe(1));
+    await waitFor(() => expect(seen.has(dashboardKey(ID, "this_year", "nb"))).toBe(true));
     expect(figure()).toContain("1111");
 
     // From here on the server is slow, and the page does not wait for it.
@@ -78,8 +79,8 @@ describe("what the pages have read", () => {
   });
 
   it("takes a newer answer from the server over what it had", async () => {
-    seen.put(dashboardKey(ID, null, "nb"), inPeriod("last12", 5555));
     periods();
+    seen.put(dashboardKey(ID, null, "nb"), inPeriod("last12", 5555));
     show(<Dashboard id={ID} />);
     expect(figure()).toContain("5555");
     await waitFor(() => expect(figure()).toContain("1111"));

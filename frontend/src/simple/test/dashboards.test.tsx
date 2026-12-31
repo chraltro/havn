@@ -461,9 +461,11 @@ describe("the period of the board and one's own", () => {
     const calls = serve(answers({ ...d, period: { ...d.period, id: "last_year" } }));
     show(<Dashboard id={ID} />);
     expect(await screen.findByText(/^Ditt valg\./)).toBeInTheDocument();
+    const before = calls.length;
     await userEvent.setup().click(screen.getByRole("button", { name: /^Tilbake til/ }));
     await waitFor(() => expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBe(""));
-    expect(calls.slice(-1)[0].at).not.toContain("period=");
+    // The page reads other periods ahead as well.
+    await waitFor(() => expect(calls.slice(before).some((c) => c.at.startsWith(`GET ${AT}`) && !c.at.includes("period="))).toBe(true));
     expect(sent(calls)).toEqual([]);
   });
 

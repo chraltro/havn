@@ -42,7 +42,9 @@ type Reply = { status?: number; body: unknown } | Error;
 export type Handler = (url: string, init: RequestInit) => Reply | Promise<Reply>;
 
 /** Replace fetch. Returns the calls made, as "METHOD /path" with the parsed body, and what the page said it had before. */
-export function serve(handler: Handler) {
+export function serve(handler: Handler, remember = false) {
+  // Another server: a page opened now is not to show first what an earlier one in the same test left.
+  if (!remember) seen.forget();
   const calls: { at: string; body: any; was?: any }[] = [];
   vi.stubGlobal(
     "fetch",

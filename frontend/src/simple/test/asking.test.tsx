@@ -31,6 +31,7 @@ async function visit(path: string, handler: Handler, state: unknown = null) {
     return handler(at, init);
   });
   const { default: SimpleApp } = await import("../SimpleApp");
+  (await import("../seen")).seen.forget();
   const { AuthProvider: Auth } = await import("../../AuthContext");
   render(
     <Auth>

@@ -31,6 +31,7 @@ async function visit(path: string, handler: Handler = () => ({ status: 404, body
   });
   // A fresh copy per test: the config is read once per page load.
   const { default: SimpleApp } = await import("../SimpleApp");
+  (await import("../seen")).seen.forget();
   const { AuthProvider: Auth } = await import("../../AuthContext");
   render(
     <Auth>
