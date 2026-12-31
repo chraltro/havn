@@ -82,7 +82,9 @@ def _that_hold(ctx: Ctx, handle: jobs.JobHandle, write, seen: lookup.Seen) -> li
             again = []
         had = {f["text"] for f in right}
         held = _sorted_out(ctx, handle, [f for f in again if f["text"] not in had], seen)[0]
-        right = _in_order(first, right, again, held)
+        # All of them written anew say what the first ones said, in other words.
+        whole = len(again) >= len(first) and all(f in held or f["text"] in had for f in again)
+        right = again if whole else _in_order(first, right, again, held)
     return _one_of_each(right)[:findings.MOST]
 
 

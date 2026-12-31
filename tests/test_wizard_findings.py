@@ -123,5 +123,39 @@ def test_a_finding_is_held_against_the_rows_it_names(text, holds):
     assert (findings.problems(text_check.Sentence(text, ["l1"]), RESULT, "nb") == []) == holds
 
 
+CHOSEN = """SELECT name AS "Name", SUM(hours) AS "Hours" FROM bronze.time
+WHERE project = '1001' AND day >= DATE '2026-12-01' AND day < DATE '2027-01-01'
+AND (kind = '77' OR kind <> '88') GROUP BY 1"""
+
+
+@pytest.mark.parametrize(("text", "holds"), [
+    ("Oslo had 120 hours on project 1001 in December 2026.", True),
+    ("Oslo had 120 hours on 15 days.", True),
+    ("Oslo had 120 hours on project 1002.", False),
+    ("Oslo had 120 hours in January 2027.", False),
+    ("Oslo had 120 hours of kind 77.", False),
+])
+def test_what_the_query_chose_its_rows_by_may_be_said(text, holds):
+    columns = [{"name": "Name", "type": "VARCHAR"}, {"name": "Hours", "type": "BIGINT"},
+               {"name": "Days", "type": "BIGINT"}]
+    seen = {"l1": {"sql": CHOSEN, "found": {"columns": columns, "rows": [["Oslo", 120, 15]]}}}
+    assert (findings.problems(text_check.Sentence(text, ["l1"]), seen, "en") == []) == holds
+
+
+def test_all_of_them_written_anew_take_the_place_of_the_first(project, provider):  # noqa: F811
+    def anew(p: dict) -> dict:
+        name, amount = first(p)
+        text = f"{name} buys most, for {float(amount) / 1e6:.2f} million kr."
+        return {"text": text, "lookup": "l1", "question": "Who buys most"}
+
+    provider["p"] = Scripted(route_question=[ROUTE], find_findings=[
+        look, lambda p: {"asked_for": 0, "findings": [invoices(p, 7), customer(p)]},
+        lambda p: {"asked_for": 0, "findings": [invoices(p), anew(p)]}])
+    with client_for(project) as c:
+        connect_sample(c)
+        items = ask_typed(c, "How are we doing?")["step"]["props"]["items"]
+        assert [i["question"] for i in items] == ["Invoices per month", "Who buys most"]
+
+
 def test_a_result_that_is_not_there_bears_nothing_out():
     assert findings.problems(text_check.Sentence("Oslo er størst.", ["l9"]), RESULT, "nb")

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from havn.engine.rounding import adds_up, places, rounded, size_of
+from havn.engine.rounding import adds_up, places, rounded, size_of, unsaid
 
 CASES = json.loads((Path(__file__).parent / "rounding.json").read_text(encoding="utf-8"))
 
@@ -28,6 +28,11 @@ def test_numbers_read_together_have_the_same_decimals_and_none_that_is_not_there
 @pytest.mark.parametrize("how, unit, expected", CASES["size"])
 def test_amounts_in_thousands_or_millions_stand_for_as_much_and_percentages_never(how, unit, expected):
     assert size_of(how, unit) == expected
+
+
+@pytest.mark.parametrize("unit, expected", CASES["unsaid"])
+def test_a_unit_that_is_said_elsewhere_still_says_whether_it_is_money(unit, expected):
+    assert unsaid(unit) == expected
 
 
 @pytest.mark.parametrize("parts, total, digits, expected, size", [[*c, 1][:5] for c in CASES["adds_up"]])

@@ -13,16 +13,24 @@ const draw = (type: string, columns: string[], rows: Row[], extra: object = {}) 
   return { box: container, texts: [...container.querySelectorAll("svg text")].map((t) => t.textContent ?? "") };
 };
 
+test.each(["pie", "funnel", "treemap"])("the numbers of a %s have the decimals they need, all the same, and hours are no amount of money", (type) => {
+  const rows: Row[] = [["Tuesday", 62], ["Monday", 47.5]];
+  const said = (extra: object) => [...draw(type, ["day", "n"], rows, extra).box.querySelectorAll("tbody tr")].map((r) => r.children[1].textContent);
+  expect(said({ unit: "hours" })).toEqual(["62.0", "47.5"]);
+  expect(said({ unit: "kr" })).toEqual(["62.00", "47.50"]);
+  expect(said({ unit: "hours", config: { amounts: "whole" } })).toEqual(["62.0", "47.5"]);
+});
+
 describe("a waterfall", () => {
   const rows: Row[] = [["Result 2025", 805.6], ["More sales", 300], ["Gross profit", 1105.6], ["Wages", -200], ["Result 2026", 905.6]];
   const said = (rows: Row[], config: object = {}) => [...draw("waterfall", ["what", "n"], rows, { config }).box.querySelectorAll("tbody tr")].map((r) => r.lastElementChild!.textContent);
   test("starts from last year's result, and is added to and not an addition itself", () => {
-    expect(said([...rows.slice(0, 2), ...rows.slice(3)])).toEqual(["805.60", "+300", "-200", "905.60"]);
+    expect(said([...rows.slice(0, 2), ...rows.slice(3)])).toEqual(["805.60", "+300.00", "-200.00", "905.60"]);
   });
   test("pauses at a total in the middle, and goes on from there", () => {
-    expect(said(rows, { totalBars: ["Gross profit"] })).toEqual(["805.60", "+300", "1,106", "-200", "905.60"]);
+    expect(said(rows, { totalBars: ["Gross profit"] })).toEqual(["806", "+300", "1,106", "-200", "906"]);
     // Without a last row that is one, what it comes to is counted from the last total.
-    expect(said(rows.slice(2, 4), { totalBars: ["Gross profit"] })).toEqual(["1,106", "-200", "905.60"]);
+    expect(said(rows.slice(2, 4), { totalBars: ["Gross profit"] })).toEqual(["1,106", "-200", "906"]);
   });
   test("counts a first row that is called something else as an addition", () => {
     expect(said([["Sales", 10], ["Wages", -4]])).toEqual(["+10", "-4", "6"]);

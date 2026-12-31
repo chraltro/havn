@@ -69,6 +69,11 @@ def places(values: Iterable[Any], unit: str | None = None, how: str | None = Non
     return 2 if money else needed
 
 
+def unsaid(unit: str | None) -> str | None:
+    """A unit said elsewhere on the page, to go by when the number is written: 47.5 hours are no amount of money."""
+    return None if unit is None or _MONEY.fullmatch(unit) else "%" if unit == "%" else ""
+
+
 def adds_up(parts: Iterable[Any], total: Any, digits: int, size: int = 1) -> bool:
     """Whether ``parts`` as they are written come to ``total`` as it is written. ``size`` is what one of the written numbers stands for."""
     return sum((rounded(exact(p) / size, digits) for p in parts if p is not None), Decimal(0)) == rounded(exact(total) / size, digits)

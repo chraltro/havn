@@ -1,6 +1,7 @@
 import { useCopy } from "../context";
 import { Caveat } from "../parts/Basis";
 import Disclosure from "../parts/Disclosure";
+import Link from "../parts/Link";
 import Mark from "../parts/Mark";
 import Method from "../parts/Method";
 import { columnLabel } from "../strings";
@@ -9,14 +10,21 @@ import StepShell, { type StepProps } from "./StepShell";
 /** What the answer will be, in a few lines. How it is calculated opens with a press. */
 export default function PlanReviewStep(p: StepProps) {
   const { locale, t } = useCopy();
-  const { summary, sources, read_from, steps, assumptions, result_columns, labels, origin, choices, caveat, hidden } = p.step.props;
+  const { summary, sources, read_from, steps, assumptions, result_columns, labels, origin, choices, caveat, hidden, hidden_href } = p.step.props;
   const step = { ...p.step, title: p.step.body || p.step.title, body: null };
   return (
     <StepShell {...p} step={step} asks={{ action: "change", back: t("change.back") }}>
       {hidden && (
         <p className="sv-line sv-plan-hidden">
           <Mark tone="warn" />
-          <span>{hidden}</span>
+          <span>
+            {hidden}{" "}
+            {hidden_href && (
+              <Link className="sv-textlink" href={hidden_href}>
+                {t("plan.who_sees")}
+              </Link>
+            )}
+          </span>
         </p>
       )}
       <p className="sv-cap">{summary}</p>

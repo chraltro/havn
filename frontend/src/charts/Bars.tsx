@@ -66,7 +66,7 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
   const [held, setHeld] = useState<{ at: number; name: string | null; focus: boolean } | null>(null);
   const against = (lines ?? []).flatMap((l) => (numberIn(l.value) === null ? [] : [{ ...l, value: numberIn(l.value)! }]));
   const numbers = rows.map((r) => r[1] ?? 0);
-  const digits = decimals(numbers);
+  const digits = decimals(numbers, unit);
   const chosen = amounts ? amountsOf(locale, amounts, unit, digits) : null;
   const said = write ?? chosen?.value ?? ((v: number) => valueText(locale, v, unit, digits));
   const across = [...numbers, ...against.map((l) => l.value)];

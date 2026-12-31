@@ -11,6 +11,7 @@ import { Marked } from "./marks";
 import SeriesChart, { type SeriesOf } from "./SeriesChart";
 import type { Left } from "./fold";
 import { measureOf } from "./measure";
+import { unsaid } from "./rounding";
 import { numbersOf, restColor } from "./style";
 import { everyPeriod, type Point } from "./TimeChart";
 import type { Cell, Row } from "./types";
@@ -110,7 +111,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
             rows={rows.map((r) => [r[0] === null ? null : textOf(r[0], locale), numberIn(r[1])])}
             measure={own.xAxisLabel || measureOf({ label: own._visual?.columnDisplayNames?.[columns[1]] ?? label, unit, unitSaid: above, title: name })}
             // The figure and the line above say what it is; eight times "dager" says no more than once.
-            unit={unit === "%" ? "%" : null}
+            unit={unsaid(unit)}
             amounts={unit === "%" ? null : own.amounts}
             color={config?.seriesColors?.[columns[1]] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
             colors={config?.seriesColors}
@@ -141,9 +142,9 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
               aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : numbersOf(locale, own, s.unit, beside[i]).value(Number(r[i + 2])))).join(", "))}
               heads={others.length === 1 ? [word(series[0].name), word(others[0].name)] : undefined}
               caption={say(locale, "beside", { first: word(series[0].name), others: others.map((s) => word(s.name)).join(", ") })}
-              unit={series[0].unit === "%" ? "%" : null}
+              unit={unsaid(series[0].unit)}
               amounts={series[0].unit === "%" ? null : own.amounts}
-              write={chosen ? numbersOf(locale, own, series[0].unit === "%" ? "%" : null).value : undefined}
+              write={chosen ? numbersOf(locale, own, unsaid(series[0].unit)).value : undefined}
               color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
               colors={config?.seriesColors}
               lines={config?.referenceLines}

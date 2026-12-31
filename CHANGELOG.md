@@ -25,6 +25,9 @@ All notable changes to havn are documented in this file.
 - A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
 
 ### Fixed
+- The numbers of a chart have the same number of decimals, also in a pie, a funnel and a waterfall. Hours and other things that are no money have only the decimals they need: "47.5" and "62.0", where it said "47.50" and "62".
+- An answer in words could say the same thing twice, once from each of two tries. And a sentence may now name the project or the month the numbers were chosen by. Such a sentence was written once more, which took longer.
+- A question that reads a hidden column has a link to where who sees it is chosen. And where one person uses havn, the page about hidden columns says that they are stars in the engineer view. It said that administrators see them there.
 - An answer over time leads with the last month that has the number it is about. Sales against a budget that ends in April opened with "There are no numbers for November 2026".
 - The note under a table with a difference says once which months lack one of the two numbers. It said it again of the budget itself.
 - An empty file is refused with the words that it is empty. The page said that it did not arrive and asked for it again.

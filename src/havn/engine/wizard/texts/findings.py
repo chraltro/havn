@@ -2,8 +2,8 @@
 
 The language model asks for the numbers it wants to see (:mod:`..plans.lookup`),
 and writes each finding from the rows that came back. A sentence is held
-against the rows of the query it names: every number, period and name in it has
-to be there. Then a second model reads it against the same rows. What does not
+against the query it names: every number, period and name in it has to be in
+its rows, or in what the query chose them by. Then a second model reads it against the same rows. What does not
 hold is written once more, and left out when it still does not.
 """
 
@@ -12,9 +12,12 @@ from __future__ import annotations
 import re
 import secrets
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
+
+import sqlglot
+from sqlglot import exp
 
 from havn.engine.wizard.numbers.figures import Figure, day_of
 from havn.engine.wizard.texts import explain, text_check
@@ -54,7 +57,8 @@ Then answer with this object alone:
   A finding tells the reader something to act on or be surprised by: how much hangs on one customer or product, what
   has moved against the same time last year, what sells and costs nothing, a month, place or group that is unlike the
   others, something that has stopped. A total for a month is no finding, and neither is that a number exists.
-- lookup: the id of the one result in looked_up that holds every number, period and name in the text.
+- lookup: the id of the one result in looked_up that holds every number, period and name in the text, in its rows or in
+  what its WHERE chooses them by.
 - question: one question, in their words, that gives this number as a chart or a table to keep: "Revenue per city this
   year".
 Each finding is about something else than the others. Put the one that matters most first.
@@ -64,7 +68,8 @@ Rules for the text. The server refuses a sentence with a number, period or name 
   shares as percentages, never as "half", "a third" or "twice". When you need another number, look it up while you may.
 - Name whom a number is about, and its period when the result has more than one. Write names exactly as they stand in the
   rows, also when they are in another language than yours.
-- A year may be written only when it is in the rows or in the name of the column. Else write "the year before".
+- A year may be written only when it is in the rows, in the name of the column or in the WHERE. Else write "the year
+  before".
 - Never compare a month, quarter or year that is still running with a whole one. Look up the same days of the year
   before.
 - Do not guess at causes and do not give advice. Asked why a number rose or fell, say which products, places or groups the
@@ -134,6 +139,25 @@ def _of_row(at: str, columns: list[dict], row: list, locale: str) -> list[Figure
     return out + ([Figure(id=at, what="period", value=period, kind="text")] if period and not names else [])
 
 
+def chosen_by(sql: str) -> list[Figure]:
+    """What a query keeps rows by, which holds for all of them: a project, a status, a month. A sentence may name it."""
+    try:
+        wheres = list(sqlglot.parse_one(sql, dialect="duckdb").find_all(exp.Where))
+    except sqlglot.errors.SqlglotError:
+        return []
+    found: dict[str, None] = {}
+    for where in wheres:
+        for holds in where.this.flatten() if isinstance(where.this, exp.And) else [where.this]:
+            if holds.find(exp.Or, exp.Not, exp.NEQ, exp.Case, exp.Query):
+                continue
+            for literal in holds.find_all(exp.Literal):
+                day = day_of(literal.name) if re.match(r"\d{4}-\d\d-\d\d", literal.name) else None
+                # Up to the first of January is up to the end of December.
+                before = day and isinstance(holds, exp.LT) and holds.expression.find(exp.Literal) is literal
+                found[(day - timedelta(days=1)).isoformat() if before else literal.name] = None
+    return [Figure(id="where", what="chosen by", value=v, kind="text") for v in found]
+
+
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
 
@@ -152,7 +176,7 @@ def _kinds(column: dict) -> tuple[str, ...]:
         return ("percent",)
     if unit in ("points", "prosentpoeng", "percentage points"):
         return ("points",)
-    if unit in ("days", "dager"):
+    if unit in ("days", "dager") or not unit and re.search(r"\b(?:days|dager)$", column["name"], re.IGNORECASE):
         return ("days", "count")
     if unit in ("kr", "nok") or re.fullmatch(r"[a-z]{3}|[€$£]", unit):
         return ("money",)
@@ -169,7 +193,7 @@ def problems(finding: text_check.Sentence, results: dict[str, dict], locale: str
     at = finding.uses[0]
     if at not in results:
         return [f"{at} is not the id of a result in looked_up"]
-    cited = figures_of(at, results[at]["found"], locale)
+    cited = figures_of(at, results[at]["found"], locale) + chosen_by(results[at].get("sql") or "")
     return explain.held_against(finding.text, cited, cited, locale)
 
 

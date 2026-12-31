@@ -70,6 +70,7 @@ def test_the_plan_comes_first_when_it_reads_a_hidden_column_that_was_not_there_b
         assert c.put(AT, json={"decisions": shown, "people": {}}).status_code == 200
         body = ask_typed(c)
         assert body["step"]["state"] == "plan_review" and body["step"]["props"]["hidden"]
+        assert body["step"]["props"]["hidden_href"] == "/simple/sources?columns=demo_accounting"
         body = step_to(c, body, "build", expect="result")
         # The same columns are still hidden, and the reader has said yes to that.
         step_to(c, body, "wrong", text="leave out the small ones", expect="result")

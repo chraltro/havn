@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { brought } from "../brought";
 import { useCopy } from "../context";
 import { whole } from "../format";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
@@ -275,7 +276,7 @@ export default function ColumnPicker({ tables, decisions, onChange, people, onPe
     <div ref={root} className="sv-picker">
       <section className="sv-section">
         <h2>{t("columns.hidden")}</h2>
-        <p>{t(rows.length ? "columns.hidden_text" : "columns.none_hidden")}</p>
+        <p>{t(!rows.length ? "columns.none_hidden" : brought().ShowSomebody ? "columns.hidden_text" : "columns.hidden_alone")}</p>
         {long
           ? tables.map((table) => {
               const own = rows.filter((r) => r.table === table);

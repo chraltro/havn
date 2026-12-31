@@ -273,7 +273,7 @@ export const exactText = (locale: Locale, v: number, unit?: string | null): stri
   valueText(locale, v, unit, Number.isInteger(Math.round(v * 1e6) / 1e6) ? 0 : places([v], unit, "ore"));
 
 /** The numbers of a page that says how amounts are written. A percentage is not one of them. Give `beside` for those that are read together. */
-export function amountsOf(locale: Locale, how: ChartConfig["amounts"], unit?: string | null, usual?: number, beside?: number[]): Numbers {
+export function amountsOf(locale: Locale, how: ChartConfig["amounts"], unit?: string | null, usual?: number, beside?: (number | null)[]): Numbers {
   const axis = (v: number, step?: number, top?: number) => axisText(locale, v, step, false, top);
   const inFull = (v: number) => valueText(locale, v, unit, places([v], unit, "ore"));
   if (how === "ore") return { value: inFull, axis, exact: inFull };
@@ -289,19 +289,22 @@ export function amountsOf(locale: Locale, how: ChartConfig["amounts"], unit?: st
   return { value: (v) => valueText(locale, v, unit, usual), axis, exact: (v) => valueText(locale, v, unit) };
 }
 
-export function numbers(locale: Locale, config: ChartConfig): Numbers {
+/** The numbers of a chart. Give `beside` for those that are read together, and `own` for a unit that is said somewhere else. */
+export function numbers(locale: Locale, config: ChartConfig, own?: string | null, beside?: (number | null)[]): Numbers {
   const { numberFormat: format, decimalPrecision: decimals = null, currency, displayUnits } = config;
   const unit = format === "percent" || isPattern(format) ? undefined : unitsOf(config);
   if (unit) {
     const said = (v: number, digits = decimals) => formatNumber(v, format, digits, currency, locale, displayUnits);
     return { value: (v) => said(v), axis: (v, step = 0) => axisText(locale, v / unit.size, step / unit.size, true), exact: (v) => said(v, Math.max(decimals ?? 0, 3)) };
   }
-  if (config.amounts && decimals === null && (!format || format === "auto")) return amountsOf(locale, config.amounts);
+  // The sign of a percentage is said with the unit too.
+  const [bare, usual] = [own === "%" ? null : own, beside && places(beside, own)];
+  if (config.amounts && decimals === null && (!format || format === "auto")) return amountsOf(locale, config.amounts, bare, usual, beside);
   if (!format || format === "auto")
     return {
-      value: (v) => (decimals === null ? valueText(locale, v) : formatNumber(v, "plain", decimals, null, locale)),
+      value: (v) => (decimals === null ? valueText(locale, v, null, usual ?? places([v], own)) : formatNumber(v, "plain", decimals, null, locale)),
       axis: (v, step, top) => axisText(locale, v, step, false, top),
-      exact: (v) => exactText(locale, v),
+      exact: (v) => exactText(locale, v, bare),
     };
   return {
     exact: (v) => formatNumber(v, format === "compact" ? "plain" : format, format === "compact" && Number.isInteger(v) ? 0 : 2, currency, locale),

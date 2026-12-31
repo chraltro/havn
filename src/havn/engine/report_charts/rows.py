@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from havn.engine.dashboards.widget import config_of
@@ -41,6 +42,7 @@ from havn.engine.report_charts.text import (
     word,
     write_pattern,
 )
+from havn.engine.rounding import places, unsaid
 from havn.engine.utils import number_in
 
 
@@ -296,8 +298,16 @@ class Input:
         style = self.cfg.get("numberFormat")
         digits = self.cfg.get("decimalPrecision")
         if style in (None, "", "auto") and digits is None and not self.units:
-            return value_text(v, self.locale)
+            return value_text(v, self.locale, None, self.together)
         return format_number(v, "plain" if style in (None, "", "auto") else style, digits, self.cfg.get("currency"), self.locale, self.units)
+
+    @cached_property
+    def together(self) -> int | None:
+        """The decimals of all the numbers, where they are of one thing. Several can be of different things."""
+        if len(self.y) != 1:
+            return None
+        unit = self.about[0].get("unit") if self.about else None
+        return places([number_in(r[self.y[0]]) for r in self.rows], unsaid(unit))
 
     @property
     def units(self) -> str | None:

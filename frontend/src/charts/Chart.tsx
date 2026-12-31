@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type Ref } from "react";
 import { cartesian, combo, boxes, fits, histogram, lines, lyingBars, lyingHeight, lyingStill, waterfall } from "./Cartesian";
 import { useDressed } from "./brand";
-import { analyzeColumns, plotted, textOf, withoutOrder } from "./columns";
+import { analyzeColumns, numberIn, plotted, textOf, withoutOrder } from "./columns";
 import type { Locale } from "./format";
 import type { Left } from "./fold";
 import type { Line } from "./Tooltip";
@@ -14,6 +14,7 @@ import { bubble, scatter } from "./Points";
 import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
 import { measureOf } from "./measure";
 import { TITLED } from "./shared";
+import { unsaid } from "./rounding";
 import { coin, colorsOf, slotsOf, numbers, oneColor, ownColor, usualText } from "./style";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 import { word } from "./words";
@@ -133,6 +134,9 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
       const names = cells.map(String);
       withoutOrder(cells.map((v) => textOf(v, locale)), rest).forEach((n, i) => n !== names[i] && whole.set(n, names[i]));
     }
+    const drawn = over?.length ? over : found.y;
+    // Several numbers can be of different things, and are written each for itself.
+    const beside = drawn.length === 1 ? rows.map((r) => numberIn(r[drawn[0]])) : undefined;
     const own = look.seriesColors && whole.size ? Object.fromEntries([...whole].flatMap(([n, w]) => (ownColor(look, w) ? [[n, ownColor(look, w)!]] : []))) : null;
     return {
       columns,
@@ -143,7 +147,7 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
       y: over?.length ? over : kind === "scatter" ? found.y.slice(0, 1) : found.y,
       config: own ? { ...look, seriesColors: { ...look.seriesColors, ...own } } : look,
       locale,
-      num: numbers(locale, look),
+      num: numbers(locale, look, unsaid(unit), beside),
       name,
       text,
       rest,
@@ -156,7 +160,7 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
         return (n) => colors.get(whole.get(n) ?? n) ?? "var(--hv-rest)";
       },
     };
-  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named]);
+  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named, unit]);
   const lies = kind === "hbar";
   const [off, setOff] = useState<string[]>([]);
   const names = input.y.map((i) => columns[i]);

@@ -5,7 +5,7 @@ import SeriesChart from "../../charts/SeriesChart";
 import { restColor } from "../../charts/style";
 import { word as say } from "../../charts/words";
 import { inPairs } from "../../charts/columns";
-import { addsUp, places, sizeOf } from "../../charts/rounding";
+import { addsUp, places, sizeOf, unsaid } from "../../charts/rounding";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
 import { useCopy } from "../context";
@@ -163,6 +163,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
           left={p.left}
           name={name}
           measure={measure ?? null}
+          unit={series[0].unit}
           locale={locale}
           height={height}
           fill={fill}
@@ -213,7 +214,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
           heads={others.length === 1 && !caption ? [first, beside[0]] : undefined}
           caption={caption ?? (others.length ? t("chart.beside", { first, others: beside.join(", ") }) : undefined)}
           // Eight times "dager" says no more than once in the figure above.
-          unit={series[0].unit === "%" ? "%" : null}
+          unit={unsaid(series[0].unit)}
           color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
           colors={config?.seriesColors}
           losses={config?.losses}

@@ -34,6 +34,7 @@ from havn.engine.report_charts.rules import (
     CannotDraw,
 )
 from havn.engine.report_charts.text import decimals, value_text, word
+from havn.engine.rounding import unsaid
 from havn.engine.utils import number_in
 
 
@@ -254,7 +255,8 @@ def draw_lying(ax: Any, c: Input) -> None:
         ax.barh([y - whole / 2 + thick * (i + 0.5) for y in range(n)], [v or 0 for v in s.values], height=thick * (1 if one else 0.9), color=colors, zorder=2)
     if bare:
         plain = c.cfg.get("numberFormat") in (None, "", "auto") and c.cfg.get("decimalPrecision") is None
-        unit, digits = "%" if series[0].unit == "%" else None, decimals(series[0].values)
+        unit = unsaid(series[0].unit)
+        digits = decimals(series[0].values, unit)
         said = ["\u2013" if v is None else value_text(v, c.locale, unit, digits) if plain else (c.value_of(series[0]) if unit else c.value)(v) for v in series[0].values]
         if max(len(t) for t in said) > 12:
             said = ["\u2013" if v is None else c.tick(v) for v in series[0].values]

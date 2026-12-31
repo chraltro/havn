@@ -6,10 +6,12 @@ import logging
 import re
 from decimal import Decimal
 from difflib import SequenceMatcher
+from urllib.parse import quote
 
 from havn.engine.ai.spec import spec_of
 from havn.engine.governed_query import GovernedQueryError
 from havn.engine.masking_rewriter import MaskedColumnAccessError
+from havn.engine.people import has_permission
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard import house, jobs, library, prompts, registry, rules
 from havn.engine.wizard.config import load_wizard_config, model_name
@@ -563,6 +565,18 @@ def hidden_in(ctx: Ctx, plan: dict) -> str | None:
     return ctx.t("plan_review.hidden", columns=", ".join(hidden.labels(ctx.rt.project_dir, found))) if found else None
 
 
+def where_hidden(ctx: Ctx, plan: dict) -> str | None:
+    """The page where who sees the hidden columns of a plan is chosen, for the one who may choose it."""
+    from havn.engine.wizard.flows.new_source import connections
+
+    if not has_permission(ctx.user.get("role", ""), "manage_users") or not (found := _hidden_columns(ctx, plan)):
+        return None
+    tables = {relation.split(".")[-1].lower() for relation, _ in found}
+    of = [name for name, entry in connections(ctx.rt.project_dir).items()
+          if tables <= {str(x).lower() for x in entry.get("tables") or []}]
+    return f"/simple/sources?columns={quote(of[0], safe='')}" if of else "/simple/sources"
+
+
 def what_was_chosen(ctx: Ctx) -> list[str]:
     """What the user has answered and asked for along the way."""
     return [str(c.get("answer")) for c in ctx.data.get("clarifications") or [] if c.get("answer")] + list(ctx.data.get("feedback") or [])
@@ -585,6 +599,7 @@ def plan_review_step(ctx: Ctx) -> dict:
             "summary": plans.summary_of(plan, ctx.locale) or "",
             "caveat": plans.caveat(plan["answer"], ctx.locale, as_planned=True),
             "hidden": hidden_in(ctx, plan),
+            "hidden_href": where_hidden(ctx, plan),
             "sources": plans.source_tables_read(plan),
             "read_from": read_from_tables(ctx, plan),
             "steps": plans.real_steps(pick(plan.get("steps"), ctx.locale)),

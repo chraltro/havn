@@ -785,6 +785,10 @@ export const STRINGS = {
     nb: "Språkmodellen ser aldri verdiene i disse. Administratorer ser dem i ingeniørvisningen. Du velger om andre skal se dem.",
     en: "The language model never sees the values in these. Administrators see them in the engineer view. You choose whether others see them.",
   },
+  "columns.hidden_alone": {
+    nb: "Språkmodellen ser aldri verdiene i disse, og i ingeniørvisningen er de stjerner. Du velger om de vises på sidene her.",
+    en: "The language model never sees the values in these, and in the engineer view they are stars. You choose whether they show on the pages here.",
+  },
   "columns.none_hidden": { nb: "Ingen kolonner er skjult.", en: "No columns are hidden." },
   "columns.visible": { nb: "Synlig", en: "Visible" },
   "columns.visible_text": {
@@ -1197,6 +1201,7 @@ export const STRINGS = {
   "plan.steps": { nb: "Fremgangsmåte", en: "Method" },
   "plan.choices": { nb: "Du ba om", en: "You asked for" },
   "plan.sources": { nb: "Leser fra", en: "Reads from" },
+  "plan.who_sees": { nb: "Velg hvem som ser dem", en: "Choose who sees them" },
   "plan.how": { nb: "Slik regnes det ut", en: "How it is calculated" },
   "plan.columns": { nb: "Du får", en: "You get" },
   "plan.origin_ready": { nb: "Et ferdig spørsmål, brukt som det er.", en: "A ready question, used as it is." },

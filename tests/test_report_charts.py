@@ -232,6 +232,16 @@ def test_number_labels_as_percentages_and_where_they_stand():
     assert inside == {"30": 15, "50": 25, "20": 10}
 
 
+@pytest.mark.parametrize("kind", ["pie", "hbar"])
+def test_hours_have_the_decimals_they_need_all_the_same_and_amounts_two(kind):
+    def said(unit):
+        tile = {"series": [{"name": "n", "unit": unit, "panel": 0}]}
+        return " ".join(texts(drawn(widget(kind, ["day", "n"], [["Mon", 47.5], ["Tue", 62]], tile))))
+
+    assert "47.5" in said("hours") and "62.0" in said("hours") and "47.50" not in said("hours")
+    assert "47.50" in said("kr") and "62.00" in said("kr")
+
+
 def test_a_currency_someone_chose_is_that_of_the_amounts():
     tile = {"grain": "month", "series": [{"name": "income", "unit": "kr", "panel": 0, "mark": "column"},
                                          {"name": "margin", "unit": "%", "panel": 1, "mark": "line"}]}

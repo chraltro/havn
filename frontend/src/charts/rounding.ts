@@ -56,6 +56,9 @@ export function places(values: (number | null | undefined)[], unit?: string | nu
   return large || !least ? 0 : money ? 2 : least;
 }
 
+/** A unit that stands somewhere else on the page, to go by when the number is written: 47.5 hours are no amount of money. */
+export const unsaid = (unit?: string | null): "%" | "" | null => (unit === null || unit === undefined || MONEY.test(unit) ? null : unit === "%" ? "%" : "");
+
 /** The most decimals a sum or an average of numbers that stand for `size` each has: one where that is a thousand or more, or a hundredth. */
 export const placesOf = (v: number, size: number): 0 | 1 | 2 => (size === 1 ? places([v], "", "ore") : (needed([v / size], 1) as 0 | 1));
 
