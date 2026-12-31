@@ -8,17 +8,21 @@ import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.clock import stamp
 from havn.engine import judgements
 from havn.engine.dashboards.windows import workspace_today
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
+from havn.engine.ingest_sources import project_sources
 from havn.engine.judgements import Rule, RulesError
 from havn.engine.people import has_permission
 from havn.engine.transform.presence import tables_in
 from havn.engine.transform.quality import run_assertions, save_assertions
 from havn.engine.utils import quote_relation
-from havn.engine.wizard import row_advice
+from havn.engine.wizard import row_advice, warehouse
 from havn.engine.wizard.config import load_wizard_config, model_name
+from havn.engine.wizard.flows.new_source import source_label
 from havn.engine.wizard.numbers import money
+from havn.engine.wizard.saved import answers
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
@@ -29,6 +33,7 @@ from havn.server.deps import (
     get_project_dir,
     require_permission,
 )
+from havn.server.routes.simple.base import locale_of
 from havn.server.wizard_runtime import ServerRuntime
 
 router = APIRouter()
@@ -110,6 +115,8 @@ def _rows(conn, user: dict, model: Any) -> dict:
         said = at["judgement"]
         rows.append({
             "flag": str(cells[key]), "cells": cells, "open": at["open"],
+            # It was to be put right, and nothing has happened to it.
+            "still": bool(at["open"] and said and said["answer"] == "wrong" and said["held"] == at["held"]),
             "judgement": said and {k: said[k] for k in ("answer", "reason", "by", "at")},
             "was": None if not said or kept_back or said["held"] == at["held"] else _values(said["held"]),
             "rule": _shown_rule(at["rule"], masked),
@@ -119,6 +126,40 @@ def _rows(conn, user: dict, model: Any) -> dict:
              for c, kind in zip(got["columns"], got["column_types"])]
     return {"columns": shown, "key": columns[0], "judged_on": columns[1:], "rows": rows,
             "truncated": bool(got.get("truncated")), "masked": bool(masked)}
+
+
+def _cases(body: dict, rows: list[dict]) -> int:
+    """How many things there are to look at in ``rows``: those that belong together are one."""
+    at = next((i for i, c in enumerate(body["columns"]) if c["name"].lower() == judgements.CASE), None)
+    return len({r["flag"] if at is None or r["cells"][at] is None else ("case", r["cells"][at]) for r in rows})
+
+
+def _put_right(conn, user: dict, model: Any, body: dict) -> list[dict]:
+    """The rows that were to be put right and are gone. They were kept as they are, so only one who sees all of them does."""
+    if not _can_judge(user) or body["masked"] or answers.is_limited(conn, get_project_dir(), [model.full_name], user):
+        return []
+    names = [c["name"] for c in body["columns"]]
+    return [{"flag": r["flag"], "cells": [r["row"].get(n) for n in names], "judgement": r["judgement"]}
+            for r in judgements.put_right(conn, model)]
+
+
+def _loaded_from(user: dict, model: Any, locale: str) -> dict | None:
+    """The one source the list is made from, for somebody who can load it again to see whether the rows were put right."""
+    if not has_permission(user.get("role", "viewer"), "execute") or not _can_judge(user) or not load_wizard_config(get_config()).enabled:
+        return None
+    above, seen = {m.full_name.lower(): m for m in discover_models_cached(get_project_dir() / "transform")}, set()
+    left = [model.full_name.lower()]
+    while left:
+        name = left.pop()
+        if name not in seen:
+            seen.add(name)
+            left += [d.lower() for d in (above[name].depends_on if name in above else [])]
+    found = {n: e for n, e in project_sources(get_project_dir()).items()
+             if any(f"landing.{t}".lower() in seen for t in e.get("tables") or [])}
+    if len(found) != 1:
+        return None
+    [(name, entry)] = found.items()
+    return {"name": name, "label": source_label(name, entry, locale)}
 
 
 def _can_judge(user: dict) -> bool:
@@ -192,7 +233,7 @@ def waiting(conn, user: dict) -> list[dict]:
         except HTTPException:
             continue
         fine = {flag for flag, at in given.items() if at["answer"] == "fine"}
-        if left := sum(r["open"] and r["flag"] not in fine for r in body["rows"]):
+        if left := _cases(body, [r for r in body["rows"] if r["open"] and r["flag"] not in fine]):
             out.append({"model": model.full_name, "about": model.description, "open": left})
     return out
 
@@ -227,7 +268,9 @@ def one_list(request: Request, name: str, conn: DbConnReadOnly) -> dict:
     model = _model_or_404(conn, name)
     body = {"model": model.full_name, "about": model.description, "can_judge": _can_judge(user),
             **_advised(conn, user, model, _rows(conn, user, model))}
-    return {**body, "asks": _asks(user, body)}
+    return {**body, "asks": _asks(user, body), "put_right": _put_right(conn, user, model, body),
+            "source": _loaded_from(user, model, locale_of(request)),
+            "looked_at": stamp(warehouse.last_built(conn, model.full_name))}
 
 
 def _who(user: dict) -> str | None:

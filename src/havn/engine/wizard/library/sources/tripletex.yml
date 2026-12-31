@@ -182,8 +182,11 @@ pack:
         @col flag_id: The same every time these books are loaded
         @col kind: same_bill, cost_missing, far_above_normal or payment_as_sale
         @col day: The date of the voucher, or the first day of the month
-        @col about: The vouchers or the account to look at
+        @col about: The text on the voucher, or the account to look at
+        @col voucher_numbers: The vouchers to look at. For a high month, the one with the largest amount
         @col amount: How much money it is about
+        @col case_id: Rows that belong together have the same
+        @col case_amount: How much of the money in the case may be wrong, the same on each of its rows
         @assert unique(flag_id)
         @assert judged(flag_id, amount), severity=warn
 
@@ -199,7 +202,7 @@ pack:
                 p.voucher_id,
                 p.voucher_number || '-' || p.voucher_year AS voucher,
                 CAST(p.date AS DATE) AS day,
-                DATE_TRUNC('month', CAST(p.date AS DATE)) AS month,
+                CAST(DATE_TRUNC('month', CAST(p.date AS DATE)) AS DATE) AS month,
                 p.account_number AS account,
                 p.account_number || ' ' || COALESCE(a.name, '') AS account_name,
                 CAST(p.amount AS DECIMAL(18, 2)) AS amount,
@@ -207,14 +210,49 @@ pack:
             FROM landing.tripletex_ledger_posting AS p
             LEFT JOIN landing.tripletex_ledger_account AS a ON p.account_number = a.number
         ),
-        -- What is owed to suppliers (account 2400), and the bill before with the same text and amount.
-        bill AS (
-            SELECT voucher_id, voucher, day, LOWER(TRIM(description)) AS text, -SUM(amount) AS amount
+        -- What is owed to suppliers (account 2400). A bill is minus there, and what takes one back is plus.
+        voucher_line AS (
+            SELECT voucher_id, voucher, day, account, SUM(amount) AS amount
             FROM posting
-            WHERE account = 2400
             GROUP BY ALL
-            HAVING SUM(amount) < 0
+            HAVING SUM(amount) <> 0
         ),
+        owed AS (
+            SELECT
+                l.voucher_id,
+                l.voucher,
+                l.day,
+                -SUM(l.amount) FILTER (l.account = 2400) AS amount,
+                ANY_VALUE(t.text) AS text,
+                ANY_VALUE(t.as_written) AS as_written,
+                LIST(l.account ORDER BY l.account) FILTER (l.account >= 4000) AS cost_accounts,
+                -- The same accounts and amounts, whichever way they are posted.
+                LIST(l.account || ':' || l.amount * SIGN(b.amount) ORDER BY l.account) AS lines
+            FROM voucher_line AS l
+            INNER JOIN voucher_line AS b ON l.voucher_id = b.voucher_id AND b.account = 2400
+            INNER JOIN (
+                SELECT voucher_id, LOWER(TRIM(description)) AS text, TRIM(description) AS as_written
+                FROM posting
+                WHERE account = 2400
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY voucher_id ORDER BY ABS(amount) DESC, description) = 1
+            ) AS t ON l.voucher_id = t.voucher_id
+            GROUP BY l.voucher_id, l.voucher, l.day
+        ),
+        -- A voucher with the opposite amounts on the same accounts takes back the last such bill before it.
+        still_owed AS (
+            SELECT *, SUM(SIGN(amount)) OVER (PARTITION BY lines ORDER BY day, voucher_id) AS standing
+            FROM owed
+        ),
+        bill AS (
+            SELECT *
+            FROM still_owed
+            QUALIFY
+                amount > 0
+                AND COALESCE(MIN(standing) OVER (
+                    PARTITION BY lines ORDER BY day, voucher_id ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
+                ), standing) >= standing
+        ),
+        -- The bill before with the same text and amount.
         bill_before AS (
             SELECT
                 *,
@@ -238,18 +276,27 @@ pack:
                 'same_bill:' || voucher_id || '-' || before_id AS flag_id,
                 'same_bill' AS kind,
                 day,
-                'Vouchers ' || before_voucher || ' and ' || voucher || ': ' || COALESCE(text, '') AS about,
-                amount
+                COALESCE(as_written, '') AS about,
+                before_voucher || ', ' || voucher AS voucher_numbers,
+                amount,
+                amount AS too_much,
+                'bill:' || COALESCE(text, '') || ':' || amount AS alike,
+                cost_accounts
             FROM bill_rhythm, limits
             WHERE days_since <= same_bill_days AND (times_before < 3 OR days_since < usual_days / 2)
         ),
         -- Every cost account in every month since it was first used, up to the last whole month.
         month_list AS (
-            SELECT UNNEST(GENERATE_SERIES(MIN(month), MAX(month) - INTERVAL 1 MONTH, INTERVAL 1 MONTH)) AS month
+            SELECT CAST(UNNEST(GENERATE_SERIES(MIN(month), MAX(month) - INTERVAL 1 MONTH, INTERVAL 1 MONTH)) AS DATE) AS month
             FROM posting
         ),
         cost_month AS (
-            SELECT u.account, u.account_name, l.month, COALESCE(SUM(p.amount), 0) AS amount
+            SELECT
+                u.account,
+                u.account_name,
+                l.month,
+                COALESCE(SUM(p.amount), 0) AS amount,
+                ARG_MAX(p.voucher, ABS(p.amount)) AS largest_voucher
             FROM (
                 SELECT account, ANY_VALUE(account_name) AS account_name, MIN(month) AS first_month
                 FROM posting
@@ -258,7 +305,7 @@ pack:
             ) AS u
             INNER JOIN month_list AS l ON u.first_month <= l.month
             LEFT JOIN posting AS p ON u.account = p.account AND l.month = p.month
-            GROUP BY ALL
+            GROUP BY u.account, u.account_name, l.month
         ),
         cost_history AS (
             SELECT
@@ -269,29 +316,44 @@ pack:
             FROM cost_month
             WINDOW year_before AS (PARTITION BY account ORDER BY month ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING)
         ),
-        cost_missing AS (
-            SELECT
-                'cost_missing:' || account || '-' || STRFTIME(month, '%Y-%m') AS flag_id,
-                'cost_missing' AS kind,
-                CAST(month AS DATE) AS day,
-                account_name AS about,
-                highest AS amount
-            FROM cost_history, limits
-            WHERE amount = 0 AND months >= months_before_judging AND months_used >= 0.8 * months
-        ),
+        -- A month without a cost that comes nearly every month, and one far above the highest before it.
         -- Also the first large amount on an account that was not in use before.
-        far_above_normal AS (
+        odd_month AS (
             SELECT
-                'far_above_normal:' || account || '-' || STRFTIME(month, '%Y-%m') AS flag_id,
-                'far_above_normal' AS kind,
-                CAST(month AS DATE) AS day,
-                account_name AS about,
-                amount
+                *,
+                CASE
+                    WHEN amount = 0 AND months >= months_before_judging AND months_used >= 0.8 * months THEN 'cost_missing'
+                    WHEN
+                        ABS(amount) > smallest_jump
+                        AND ABS(amount) > times_the_highest * highest
+                        AND month >= (SELECT MIN(month) FROM posting) + TO_MONTHS(months_before_judging)
+                        THEN 'far_above_normal'
+                END AS kind
             FROM cost_history, limits
-            WHERE
-                ABS(amount) > smallest_jump
-                AND ABS(amount) > times_the_highest * highest
-                AND month >= (SELECT MIN(month) FROM posting) + TO_MONTHS(months_before_judging)
+        ),
+        -- Odd months in a row on one account are one case: a cost that comes a month late is missing first and high after.
+        month_case AS (
+            SELECT
+                *,
+                FIRST_VALUE(month) OVER (PARTITION BY account, month - TO_MONTHS(CAST(place AS INTEGER)) ORDER BY month) AS since
+            FROM (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY account ORDER BY month) AS place
+                FROM odd_month
+                WHERE kind IS NOT NULL
+            )
+        ),
+        by_month AS (
+            SELECT
+                kind || ':' || account || '-' || STRFTIME(month, '%Y-%m') AS flag_id,
+                kind,
+                month AS day,
+                account_name AS about,
+                CASE WHEN kind = 'far_above_normal' THEN largest_voucher END AS voucher_numbers,
+                CASE WHEN kind = 'cost_missing' THEN highest ELSE amount END AS amount,
+                CASE WHEN kind = 'cost_missing' THEN highest ELSE ABS(amount) - highest END AS too_much,
+                'account:' || account || '-' || STRFTIME(since, '%Y-%m') AS alike,
+                [account] AS cost_accounts
+            FROM month_case
         ),
         -- Money into the bank and straight to sales, with no invoice in between.
         payment_as_sale AS (
@@ -299,20 +361,56 @@ pack:
                 'payment_as_sale:' || voucher_id AS flag_id,
                 'payment_as_sale' AS kind,
                 MIN(day) AS day,
-                'Voucher ' || ANY_VALUE(voucher) || ': ' || COALESCE(ANY_VALUE(description), '') AS about,
-                SUM(amount) FILTER (account BETWEEN 1900 AND 1999) AS amount
+                COALESCE(ANY_VALUE(description), '') AS about,
+                ANY_VALUE(voucher) AS voucher_numbers,
+                SUM(amount) FILTER (account BETWEEN 1900 AND 1999) AS amount,
+                ABS(SUM(amount) FILTER (account BETWEEN 1900 AND 1999)) AS too_much,
+                -- Payments of one kind have the same text but for its numbers.
+                'payment:' || REGEXP_REPLACE(LOWER(TRIM(COALESCE(ANY_VALUE(description), ''))), '[0-9]+', '', 'g') AS alike,
+                [] AS cost_accounts
             FROM posting
             GROUP BY voucher_id
             HAVING BOOL_OR(account BETWEEN 1900 AND 1999) AND BOOL_OR(account BETWEEN 3000 AND 3999)
+        ),
+        found AS (
+            SELECT * FROM same_bill
+            UNION ALL
+            SELECT * FROM by_month
+            UNION ALL
+            SELECT * FROM payment_as_sale
+        ),
+        -- A bill entered twice in a month where its account is high explains that month, and belongs with it.
+        explains AS (
+            SELECT b.alike, MIN(m.alike) AS month_alike
+            FROM same_bill AS b
+            INNER JOIN by_month AS m
+                ON
+                    m.kind = 'far_above_normal'
+                    AND m.day = DATE_TRUNC('month', b.day)
+                    AND LIST_CONTAINS(b.cost_accounts, m.cost_accounts[1])
+            GROUP BY b.alike
+        ),
+        in_case AS (
+            SELECT f.*, COALESCE(e.month_alike, f.alike) AS case_id
+            FROM found AS f
+            LEFT JOIN explains AS e ON f.alike = e.alike
         )
 
-        SELECT * FROM same_bill
-        UNION ALL
-        SELECT * FROM cost_missing
-        UNION ALL
-        SELECT * FROM far_above_normal
-        UNION ALL
-        SELECT * FROM payment_as_sale
+        SELECT
+            flag_id,
+            kind,
+            day,
+            about,
+            voucher_numbers,
+            amount,
+            case_id,
+            -- Months in a row are different sides of the same money. Bills and payments add up.
+            GREATEST(
+                COALESCE(MAX(too_much) FILTER (kind IN ('cost_missing', 'far_above_normal')) OVER one_case, 0),
+                COALESCE(SUM(too_much) FILTER (kind IN ('same_bill', 'payment_as_sale')) OVER one_case, 0)
+            ) AS case_amount
+        FROM in_case
+        WINDOW one_case AS (PARTITION BY case_id)
   visibility:
     bronze.acc_customer:
       customer_id: [landing.tripletex_customer.id]
@@ -350,5 +448,8 @@ pack:
       flag_id: [landing.tripletex_ledger_posting.voucher_id, landing.tripletex_ledger_posting.account_number]
       kind: [landing.tripletex_ledger_posting.voucher_id]
       day: [landing.tripletex_ledger_posting.date]
-      about: [landing.tripletex_ledger_posting.voucher_number, landing.tripletex_ledger_posting.description, landing.tripletex_ledger_account.name]
+      about: [landing.tripletex_ledger_posting.description, landing.tripletex_ledger_account.name]
+      voucher_numbers: [landing.tripletex_ledger_posting.voucher_number, landing.tripletex_ledger_posting.voucher_year]
       amount: [landing.tripletex_ledger_posting.amount]
+      case_id: [landing.tripletex_ledger_posting.description, landing.tripletex_ledger_posting.account_number, landing.tripletex_ledger_posting.amount]
+      case_amount: [landing.tripletex_ledger_posting.amount]

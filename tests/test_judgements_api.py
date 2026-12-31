@@ -81,6 +81,35 @@ def test_what_a_row_was_judged_on_is_told_when_it_has_changed(shop):
     assert row["open"] and row["was"] == "900.00" and row["judgement"]["reason"] == "Agreed"
 
 
+def test_what_was_to_be_put_right_is_followed(shop):
+    from havn.server.deps import get_shared_conn
+
+    shop.post(ODD, json={"flags": ["a", "c"], "answer": "wrong", "reason": "Reverse it"})
+    conn = get_shared_conn().cursor()
+    conn.execute("DELETE FROM gold.odd WHERE flag_id = 'c'")
+    body = shop.get(ODD).json()
+    [right] = body["put_right"]
+    assert right["cells"][0] == "c" and right["cells"][3] == "Rent" and right["judgement"]["by"] == "admin" and body["looked_at"]
+    assert not by_flag(body)["a"]["open"] and not by_flag(body)["a"]["still"]
+    conn.execute("UPDATE _havn.judgements SET decided_at = decided_at - INTERVAL 8 DAY")
+    row = by_flag(shop.get(ODD).json())["a"]
+    assert row["open"] and row["still"] and row["was"] is None and row["judgement"]["reason"] == "Reverse it"
+    # A row that is gone was kept with what a mask hides, so it is only for those who see all of it.
+    assert shop.get(ODD, headers=shop.viewer).json()["put_right"] == []
+    mask(shop, "about")
+    shop.post("/api/users", json={"username": "ed", "password": "edpass1234", "role": "editor"})
+    token = shop.post("/api/auth/login", json={"username": "ed", "password": "edpass1234"}).json()["token"]
+    seen = shop.get(ODD, headers={"Authorization": f"Bearer {token}"})
+    assert seen.json()["can_judge"] and seen.json()["put_right"] == [] and "Rent" not in seen.text
+
+
+def test_what_belongs_together_is_one_thing_on_the_front_page(shop):
+    from havn.server.deps import get_shared_conn
+
+    get_shared_conn().cursor().execute("CREATE OR REPLACE TABLE gold.odd AS SELECT *, 'one' AS case_id, 900.00 AS case_amount FROM landing.src")
+    assert [j["open"] for j in shop.get("/api/simple/home?quick=true").json()["judge"]] == [1]
+
+
 def test_one_who_only_reads_sees_the_list_and_changes_nothing(shop):
     body = shop.get(ODD, headers=shop.viewer).json()
     assert len(body["rows"]) == 3 and not body["can_judge"]

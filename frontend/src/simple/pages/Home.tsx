@@ -16,6 +16,7 @@ import Heading from "../parts/Heading";
 import Late from "../parts/Late";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
+import { aboutOf } from "../../judge/cells";
 import Mark from "../parts/Mark";
 import Moved from "../parts/Moved";
 import PageFoot from "../parts/PageFoot";
@@ -357,7 +358,7 @@ export default function Home() {
             <li key={j.model}>
               <span>
                 {t("judge.front", { open: j.open })}
-                {j.about && <span className="sv-small sv-below">{j.about}</span>}
+                {j.about && <span className="sv-small sv-below">{aboutOf(locale, j.about)}</span>}
               </span>
               <ButtonLink small href={`/simple/judge/${encodeURIComponent(j.model)}`}>
                 {t("judge.open_list")}

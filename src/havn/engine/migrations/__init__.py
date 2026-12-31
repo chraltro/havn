@@ -87,6 +87,7 @@ from . import (
     _0027_row_advice,
     _0028_model_inputs,
     _0029_control_totals,
+    _0030_judged_rows,
 )
 
 logger = logging.getLogger("havn.migrations")
@@ -136,6 +137,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(27, "row_advice", _0027_row_advice.up),
     Migration(28, "model_inputs", _0028_model_inputs.up),
     Migration(29, "control_totals", _0029_control_totals.up),
+    Migration(30, "judged_rows", _0030_judged_rows.up),
 )
 
 CURRENT_VERSION = MIGRATIONS[-1].version

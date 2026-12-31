@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cell, dateText, decimals, isNumeric, moment, withUnit } from "../simple/format";
 import { problem } from "../simple/problems";
 import { columnLabel, tr, type StringId } from "../simple/strings";
@@ -7,7 +7,7 @@ import { LocaleContext } from "../simple/context";
 import { useWriting } from "../simple/parts/Explanation";
 import Waiting from "../Waiting";
 import { judgements, type JudgeList, type JudgeRow, type JudgeRows } from "./api";
-import { headOf, isDay, wordsOf } from "./cells";
+import { aboutOf, headOf, isDay, wordsOf } from "./cells";
 import JudgeForm, { type Said } from "./JudgeForm";
 import "./judge.css";
 
@@ -15,12 +15,16 @@ type Say = (id: StringId, values?: Record<string, string | number>) => string;
 const AT_ONCE = 50;
 
 /** What is said about a row now, or was said before it changed. */
-function Judged({ row, data, locale }: { row: JudgeRow; data: JudgeRows; locale: Locale }) {
+function Judged({ row, data, locale, right }: { row: JudgeRow; data: JudgeRows; locale: Locale; right?: boolean }) {
   const { judgement, was } = row;
   const rule = row.open ? null : row.rule;
   const { answer, reason, by, at } = rule ? { answer: "fine", ...rule, at: rule.since } : judgement!;
   const about = data.judged_on.length === 1 && data.columns.find((c) => c.name.toLowerCase() === data.judged_on[0].toLowerCase());
-  const said = !row.open
+  const said = right
+    ? tr(locale, "judge.right")
+    : row.still
+    ? tr(locale, "judge.still")
+    : !row.open
     ? tr(locale, answer === "fine" ? "judge.fine" : "judge.wrong")
     : was !== null && about
       ? tr(locale, answer === "fine" ? "judge.was_fine" : "judge.was_wrong", { column: columnLabel(locale, about.name, about.label).toLowerCase(), was: withUnit(locale, cell(locale, was, about), about.unit) })
@@ -29,7 +33,7 @@ function Judged({ row, data, locale }: { row: JudgeRow; data: JudgeRows; locale:
     <div className="hv-judge-said">
       <strong>{said}</strong>
       {reason && <span>{reason}</span>}
-      <small>{[rule && tr(locale, "judge.rule"), [by, at && (rule ? dateText : moment)(locale, at)].filter(Boolean).join(", ")].filter(Boolean).join(". ")}</small>
+      <small>{right ? data.looked_at && tr(locale, "judge.checked_at", { when: moment(locale, data.looked_at) }) : [rule && tr(locale, "judge.rule"), [by, at && (rule ? dateText : moment)(locale, at)].filter(Boolean).join(", ")].filter(Boolean).join(". ")}</small>
     </div>
   );
 }
@@ -45,6 +49,47 @@ function Look({ model, locale, asks, seen, done }: { model: string; locale: Loca
       {failed && <p role="alert" className="hv-judge-error">{why ?? tr(locale, "judge.look_failed")}</p>}
     </>
   );
+}
+
+/** Loading the source again, to see whether what was to be put right is. */
+function LoadAndCheck({ locale, source, cases, done }: { locale: Locale; source: JudgeRows["source"]; cases: JudgeRow[][]; done: () => Promise<JudgeRows> }) {
+  const [said, setSaid] = useState<string>();
+  const looked = useCallback(async () => {
+    const now = new Map((await done()).rows.map((r) => [r.flag, r]));
+    const count = { right: 0, still: 0, changed: 0 };
+    for (const one of cases) {
+      const there = one.flatMap((r) => now.get(r.flag) ?? []);
+      count[!there.length ? "right" : there.some((r) => r.open) ? "changed" : "still"] += 1;
+    }
+    setSaid((["right", "still", "changed"] as const).filter((k) => count[k]).map((k) => tr(locale, `judge.now_${k}`, { count: count[k] })).join(" "));
+  }, [done, cases, locale]);
+  const { start, writing, failed, problem: why } = useWriting(source?.name ?? "", looked, "load_source");
+  return (
+    <div className="hv-judge-look">
+      <p className="hv-judge-soft">{source ? tr(locale, "judge.fix_there", { source: source.label }) : tr(locale, "judge.fix_at_source")}</p>
+      {writing ? <p role="status">{tr(locale, "judge.loading", { source: source!.label })}</p> : said ? <p role="status">{said}</p>
+        : source && <button type="button" className="hv-looks-btn" onClick={() => start()}>{tr(locale, "judge.load")}</button>}
+      {failed && <p role="alert" className="hv-judge-error">{why ?? tr(locale, "judge.load_failed")}</p>}
+    </div>
+  );
+}
+
+/** Said to be wrong, and not put right yet. */
+const isToFix = (r: JudgeRow) => !r.open && !r.rule && r.judgement?.answer === "wrong";
+
+type Tab = "waiting" | "to_fix" | "judged";
+/** So many different things are named of one case. */
+const NAMED = 3;
+
+/** ``rows`` with those that belong together as one, oldest first in each. */
+function casesOf(rows: JudgeRow[], at: number, day: number): JudgeRow[][] {
+  if (at < 0) return rows.map((r) => [r]);
+  const found = new Map<string, JudgeRow[]>();
+  for (const r of rows) {
+    const key = JSON.stringify(r.cells[at] == null ? [r.flag] : [null, r.cells[at]]);
+    found.set(key, [...(found.get(key) ?? []), r]);
+  }
+  return [...found.values()].map((all) => (day < 0 ? all : [...all].sort((a, b) => String(a.cells[day] ?? "").localeCompare(String(b.cells[day] ?? "")))));
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -87,15 +132,18 @@ interface Props {
   locale: Locale;
   /** The list to open, or the first with something in it. */
   model?: string | null;
+  /** Open the voucher with this number. Without it the numbers are only text. */
+  onVoucher?: (number: string) => void;
   /** Something was said, so what is counted elsewhere is out of date. */
   onChanged?: () => void;
 }
 
 /** Going through the rows a model lists for somebody to look at (engine/judgements.py). */
-export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
+export default function JudgePanel({ locale, model: asked, onVoucher, onChanged }: Props) {
   const t: Say = useCallback((id, values) => tr(locale, id, values), [locale]);
   const { lists, model, setModel, data, setData, error, setError } = useLists(asked, locale);
-  const [open, setOpen] = useState(true);
+  const [tab, setTab] = useState<Tab>("waiting");
+  const [whole, setWhole] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
   const [form, setForm] = useState<{ flags: string[]; answer: "fine" | "wrong" } | null>(null);
   const [shown, setShown] = useState(AT_ONCE);
@@ -105,7 +153,11 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
     setChosen([]);
     setForm(null);
     setShown(AT_ONCE);
-  }, [model, open]);
+  }, [model, tab]);
+  useEffect(() => {
+    setTab("waiting");
+    setWhole([]);
+  }, [model]);
 
   const change = async (doing: Promise<JudgeRows>) => {
     setBusy(true);
@@ -130,22 +182,35 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
         : judgements.judge(model!, form!.flags, form!.answer, said.reason),
     );
 
+  // One that is put right is shown as it was then.
+  const right = useMemo(() => new Set(data?.put_right?.map((r) => r.flag)), [data]);
   const rows = useMemo(() => {
     const day = data?.columns.findIndex((c) => isDay(c.type)) ?? -1;
     const newest = (a: JudgeRow, b: JudgeRow) => String(b.cells[day] ?? "").localeCompare(String(a.cells[day] ?? ""));
     // Those that look fine come after those somebody has to look at.
     const fine = (r: JudgeRow) => Number(r.open && r.advice?.answer === "fine");
-    return [...(data?.rows ?? [])].sort((a, b) => fine(a) - fine(b) || (day < 0 ? 0 : newest(a, b)));
+    const gone = (data?.put_right ?? []).map((r): JudgeRow => ({ ...r, open: false, was: null, rule: null }));
+    return [...(data?.rows ?? []), ...gone].sort((a, b) => fine(a) - fine(b) || (day < 0 ? 0 : newest(a, b)));
   }, [data]);
 
   if (!lists && !data && !error) return <Waiting label={t("judge.title")} lines={6} />;
   if (lists && !lists.length && !data) return error ? <p role="alert">{error}</p> : <p>{t("judge.none")}</p>;
-  const now = rows.filter((r) => r.open === open);
+  const where = (name: string) => data?.columns.findIndex((c) => c.name.toLowerCase() === name) ?? -1;
+  const [caseAt, amountAt, dayAt] = [where("case_id"), where("case_amount"), data?.columns.findIndex((c) => isDay(c.type)) ?? -1];
   const waits = rows.filter((r) => r.open);
+  const toFix = rows.filter((r) => isToFix(r) && !right.has(r.flag));
+  const judged = rows.filter((r) => !r.open && !toFix.includes(r));
+  const cases = { waiting: casesOf(waits, caseAt, dayAt), to_fix: casesOf(toFix, caseAt, dayAt), judged: judged.map((r) => [r]) };
+  // What was in a tab that is empty now is somewhere else.
+  const on: Tab = tab === "to_fix" && !toFix.length && !data?.source ? "waiting" : tab;
+  const open = on === "waiting";
+  const now = cases[on].flat();
+  const money = (amount: unknown) => withUnit(locale, cell(locale, amount, data!.columns[amountAt], decimals(data!.rows.map((r) => r.cells[amountAt]), data!.columns[amountAt], true)), data!.columns[amountAt].unit);
+  const risk = amountAt < 0 ? 0 : cases.waiting.reduce((sum, [r]) => sum + (Number(r.cells[amountAt]) || 0), 0);
   const fine = waits.filter((r) => r.advice?.answer === "fine");
   const advised = waits.find((r) => r.advice)?.advice;
   const who = advised?.by ?? tr(locale, "explain.model");
-  const columns = data?.columns.map((c, i) => ({ ...c, i, places: isNumeric(c.type) ? decimals(data.rows.map((r) => r.cells[i]), c, true) : undefined })).filter((c) => c.name.toLowerCase() !== data.key.toLowerCase() || data.columns.length === 1) ?? [];
+  const columns = data?.columns.map((c, i) => ({ ...c, i, places: isNumeric(c.type) ? decimals(data.rows.map((r) => r.cells[i]), c, true) : undefined })).filter((c) => c.i !== caseAt && c.i !== amountAt && (c.name.toLowerCase() !== data.key.toLowerCase() || data.columns.length === 1)) ?? [];
   const mayChoose = !!data?.can_judge && open;
   const suggested = (flags: string[]) => {
     const advice = form?.answer === "fine" && flags.length === 1 && rows.find((r) => r.flag === flags[0])?.advice;
@@ -161,8 +226,40 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
     });
   };
   const looked = async () => {
-    setData(await judgements.rows(model!));
+    const got = await judgements.rows(model!);
+    setData(got);
     onChanged?.();
+    return got;
+  };
+  const adviceOn = (row: JudgeRow) => row.advice && (
+    <div className="hv-judge-said">
+      <strong>{t(row.advice.answer === "fine" ? "judge.looks_fine" : "judge.check")}</strong>
+      <span>{row.advice.text}</span>
+    </div>
+  );
+  /** What there is to know about a case before its rows are shown: what somebody has to look at first. */
+  const saidOf = (all: JudgeRow[]) => {
+    const advice = all.find((r) => r.open && r.advice?.answer === "ask") ?? (all.every((r) => r.advice) ? all[0] : undefined);
+    const before = all.find((r) => r.judgement || r.rule);
+    return <>{advice && adviceOn(advice)}{before && <Judged row={before} data={data!} locale={locale} />}</>;
+  };
+  const isVoucher = (c: { name: string }) => c.name.toLowerCase() === "voucher_numbers";
+  const numbers = (text: string) =>
+    onVoucher && text
+      ? <span>{text.split(", ").map((number, i) => <Fragment key={number}>{i > 0 && ", "}<button type="button" className="hv-judge-link" onClick={() => onVoucher(number)}>{number}</button></Fragment>)}</span>
+      : text;
+  /** What the rows of a case are about, as one row would say it. */
+  const together = (all: JudgeRow[], c: (typeof columns)[number]): string => {
+    if (isNumeric(c.type)) return amountAt >= 0 && data!.judged_on.some((n) => n.toLowerCase() === c.name.toLowerCase()) ? cell(locale, all[0].cells[amountAt], c, c.places) : "";
+    if (isDay(c.type)) return wordsOf(locale, all[all.length - 1].cells[c.i], c);
+    const said = all.flatMap((r) => (r.cells[c.i] == null ? [] : isVoucher(c) ? String(r.cells[c.i]).split(", ") : [wordsOf(locale, r.cells[c.i], c)]));
+    // "Payout 05.01" and "Payout 19.01" are the same thing said twice.
+    const kinds = [...new Map(said.map((x) => [isVoucher(c) ? x : x.replace(/\d+/g, ""), x])).values()];
+    return kinds.length > NAMED ? (isVoucher(c) ? "" : `${kinds.slice(0, NAMED).join(", ")} …`) : kinds.join(", ");
+  };
+  const cellOf = (row: JudgeRow, c: (typeof columns)[number]) => {
+    const text = wordsOf(locale, row.cells[c.i], c, c.places);
+    return isVoucher(c) ? numbers(text) : text;
   };
   const asking = (flags: string[]) => form && form.flags.join("\n") === flags.join("\n") && (
     <JudgeForm key={flags.join("\n")} locale={locale} answer={form.answer} busy={busy} columns={columns} waits={waits}
@@ -187,22 +284,28 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
       {(lists?.length ?? 0) > 1 && (
         <div className="hv-judge-lists" role="group" aria-label={t("judge.title")}>
           {lists!.map((l) => (
-            <button key={l.model} type="button" className="hv-looks-btn" aria-pressed={l.model === model} onClick={() => setModel(l.model)}>{l.about || l.model}</button>
+            <button key={l.model} type="button" className="hv-looks-btn" aria-pressed={l.model === model} onClick={() => setModel(l.model)}>{aboutOf(locale, l.about) || l.model}</button>
           ))}
         </div>
       )}
-      {data && (lists?.length ?? 0) <= 1 && data.about && <p className="hv-judge-soft">{data.about}</p>}
+      {data && (lists?.length ?? 0) <= 1 && data.about && <p className="hv-judge-soft">{aboutOf(locale, data.about)}</p>}
       {error && <p role="alert" className="hv-judge-error">{error}</p>}
       {!data && !error && <Waiting label={t("judge.title")} lines={6} />}
       {data && (
         <>
           <div className="hv-judge-tabs" role="tablist" aria-label={t("judge.title")} ref={tabs}>
-            {[true, false].map((which) => (
-              <button key={String(which)} type="button" role="tab" aria-selected={open === which} onClick={() => setOpen(which)}>
-                {t(which ? "judge.waiting" : "judge.judged", { count: which ? waits.length : rows.length - waits.length })}
+            {(["waiting", "to_fix", "judged"] as const).filter((which) => which !== "to_fix" || toFix.length || on === which).map((which) => (
+              <button key={which} type="button" role="tab" aria-selected={on === which} onClick={() => setTab(which)}>
+                {t(`judge.${which}`, { count: cases[which].length })}
               </button>
             ))}
           </div>
+          {open && risk > 0 && <p>{t("judge.at_risk", { amount: money(risk) })}</p>}
+          {on === "to_fix" && (
+            <LocaleContext.Provider value={locale}>
+              <LoadAndCheck key={model} locale={locale} source={data.source} cases={cases.to_fix} done={looked} />
+            </LocaleContext.Provider>
+          )}
           {mayChoose && (advised || data.asks) && (
             <div className="hv-judge-look">
               {fine.length > 1 && (
@@ -213,7 +316,7 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
               )}
               {data.asks && (
                 <LocaleContext.Provider value={locale}>
-                  <Look key={model} model={model!} locale={locale} asks={data.asks} seen={!!advised} done={looked} />
+                  <Look key={model} model={model!} locale={locale} asks={data.asks} seen={!!advised} done={async () => void (await looked())} />
                 </LocaleContext.Provider>
               )}
               {data.asks && (
@@ -225,13 +328,13 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
               {advised && <p className="hv-judge-soft">{sentence(t("judge.can_be_wrong", { who }))}</p>}
             </div>
           )}
-          {chosen.length > 1 && (
+          {chosen.length > (cases[on].some((c) => c.length > 1) ? 0 : 1) && (
             <div className="hv-judge-bar">
               <span>{t("judge.chosen", { count: chosen.length })}</span>
               {asking(chosen) || actions(chosen)}
             </div>
           )}
-          {!now.length && <p>{t(!rows.length ? "judge.none" : open ? "judge.all_done" : "judge.none_judged")}</p>}
+          {!now.length && on !== "to_fix" && <p>{t(!rows.length ? "judge.none" : open ? "judge.all_done" : "judge.none_judged")}</p>}
           {now.length > 0 && (
             <table className="hv-judge-rows">
               <thead>
@@ -246,8 +349,48 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
                   <th />
                 </tr>
               </thead>
-              {now.slice(0, shown).map((row) => (
-                <tbody key={row.flag}>
+              {cases[on].slice(0, shown).map((all) => {
+                const flags = all.map((r) => r.flag);
+                const several = all.length > 1;
+                const unfolded = whole.includes(flags[0]);
+                const some = several && !unfolded ? [] : all;
+                return (
+                <tbody key={flags[0]} data-case={several || undefined}>
+                  {several && (
+                    <tr>
+                      {mayChoose && (
+                        <td className="hv-judge-pick">
+                          <input type="checkbox" aria-label={t("judge.choose", { row: columns.map((c) => together(all, c)).filter(Boolean).join(", ") })} checked={flags.every((f) => chosen.includes(f))}
+                            onChange={(e) => setChosen([...chosen.filter((f) => !flags.includes(f)), ...(e.target.checked ? flags : [])])} />
+                        </td>
+                      )}
+                      {columns.map((c) => (
+                        <td key={c.name} data-label={headOf(locale, c)} data-day={isDay(c.type) || undefined} data-number={isNumeric(c.type) || undefined}>
+                          {isVoucher(c) ? numbers(together(all, c)) : together(all, c)}
+                        </td>
+                      ))}
+                      <td className="hv-judge-do">{data.can_judge && open && !asking(flags) && actions(flags)}</td>
+                    </tr>
+                  )}
+                  {several && asking(flags) && (
+                    <tr className="hv-judge-more">
+                      {mayChoose && <td />}
+                      <td colSpan={columns.length + 1}>{asking(flags)}</td>
+                    </tr>
+                  )}
+                  {several && (
+                    <tr className="hv-judge-more">
+                      {mayChoose && <td />}
+                      <td colSpan={columns.length + 1}>
+                        {!unfolded && saidOf(all)}
+                        <button type="button" className="hv-judge-link" aria-expanded={unfolded} onClick={() => setWhole(unfolded ? whole.filter((f) => f !== flags[0]) : [...whole, flags[0]])}>
+                          {t(unfolded ? "judge.fold" : "judge.unfold", { count: all.length })}
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                  {some.map((row) => (
+                  <Fragment key={row.flag}>
                   <tr>
                     {mayChoose && (
                       <td className="hv-judge-pick">
@@ -257,40 +400,40 @@ export default function JudgePanel({ locale, model: asked, onChanged }: Props) {
                     )}
                     {columns.map((c) => (
                       <td key={c.name} data-label={headOf(locale, c)} data-day={isDay(c.type) || undefined} data-number={isNumeric(c.type) || undefined}>
-                        {wordsOf(locale, row.cells[c.i], c, c.places)}
+                        {cellOf(row, c)}
                       </td>
                     ))}
-                    <td className="hv-judge-do">{data.can_judge && (open ? !asking([row.flag]) && actions([row.flag]) : undo(row))}</td>
+                    <td className="hv-judge-do">{data.can_judge && !right.has(row.flag) && (open ? !several && !asking([row.flag]) && actions([row.flag]) : undo(row))}</td>
                   </tr>
                   {row.open && row.advice && (
                     <tr className="hv-judge-more">
                       {mayChoose && <td />}
                       <td colSpan={columns.length + 1}>
-                        <div className="hv-judge-said">
-                          <strong>{t(row.advice.answer === "fine" ? "judge.looks_fine" : "judge.check")}</strong>
-                          <span>{row.advice.text}</span>
-                        </div>
+                        {adviceOn(row)}
                       </td>
                     </tr>
                   )}
                   {(row.judgement || row.rule) && (
                     <tr className="hv-judge-more">
                       {mayChoose && <td />}
-                      <td colSpan={columns.length + 1}><Judged row={row} data={data} locale={locale} /></td>
+                      <td colSpan={columns.length + 1}><Judged row={row} data={data} locale={locale} right={right.has(row.flag)} /></td>
                     </tr>
                   )}
-                  {asking([row.flag]) && (
+                  {!several && asking([row.flag]) && (
                     <tr className="hv-judge-more">
                       {mayChoose && <td />}
                       <td colSpan={columns.length + 1}>{asking([row.flag])}</td>
                     </tr>
                   )}
+                  </Fragment>
+                  ))}
                 </tbody>
-              ))}
+                );
+              })}
             </table>
           )}
-          {now.length > shown && (
-            <button type="button" className="hv-looks-btn" onClick={() => setShown(shown + AT_ONCE)}>{t("judge.more", { count: Math.min(AT_ONCE, now.length - shown) })}</button>
+          {cases[on].length > shown && (
+            <button type="button" className="hv-looks-btn" onClick={() => setShown(shown + AT_ONCE)}>{t("judge.more", { count: Math.min(AT_ONCE, cases[on].length - shown) })}</button>
           )}
           {data.truncated && <p className="hv-judge-soft">{t("judge.first", { count: data.rows.length })}</p>}
         </>

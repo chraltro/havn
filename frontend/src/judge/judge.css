@@ -23,6 +23,7 @@
 .hv-judge .hv-judge-rows tr:hover { background: none; }
 .hv-judge-rows .hv-judge-do { width: 1%; padding-right: 0; white-space: nowrap; }
 .hv-judge-rows .hv-judge-do .hv-judge-acts { flex-wrap: nowrap; justify-content: flex-end; }
+.hv-judge-link { padding: 0; background: none; border: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
 .hv-judge-more td { padding-top: 0; }
 .hv-judge-said strong { margin-inline-end: 8px; }
 .hv-judge-said small { display: block; margin-top: 2px; color: var(--havn-text-secondary); font-size: 13px; }

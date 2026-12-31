@@ -85,6 +85,30 @@ def test_a_row_is_open_again_when_what_it_was_judged_on_changes_or_somebody_take
         ("a", "fine", "kari"), ("c", "fine", "kari"), ("c", "open", "ola")]
 
 
+def test_what_is_put_right_is_told_and_what_is_not_is_open_again(books):
+    books.build()
+    judgements.judge(books.conn, books.model, ["a", "c"], "wrong", reason="Paid twice", by="kari")
+    assert books.waiting() == ["b"] and judgements.put_right(books.conn, books.model) == []
+    # In the next load one of them is gone.
+    books.rows("('a', 'cost_missing', DATE '2025-06-01', '5000 Wages', 900.00)")
+    books.build()
+    [right] = judgements.put_right(books.conn, books.model)
+    assert right["flag"] == "c" and right["row"]["about"] == "Rent's twice" and right["judgement"]["reason"] == "Paid twice"
+    assert books.waiting() == []
+    # The other has not been put right in a week. It waits again once the list has been made after that, and not before.
+    books.conn.execute("UPDATE _havn.judgements SET decided_at = decided_at - INTERVAL 8 DAY")
+    assert books.waiting() == ["a"]
+    books.conn.execute("UPDATE _havn.model_state SET last_run_at = last_run_at - INTERVAL 5 DAY")
+    assert books.waiting() == []
+    # Said again, it has another week. What is fine is fine for good.
+    books.build()
+    judgements.judge(books.conn, books.model, ["a"], "wrong", reason="", by="kari")
+    assert books.waiting() == []
+    judgements.judge(books.conn, books.model, ["a"], "fine", reason="As agreed", by="kari")
+    books.conn.execute("UPDATE _havn.judgements SET decided_at = decided_at - INTERVAL 80 DAY")
+    assert books.waiting() == []
+
+
 def test_a_rule_is_of_every_row_like_it_and_stands_in_a_file(books):
     books.build()
     when = judgements.rule_like(books.conn, books.model, "a", ["kind", "about"], "day")

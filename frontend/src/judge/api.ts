@@ -12,6 +12,8 @@ export interface JudgeRow {
   flag: string;
   cells: unknown[];
   open: boolean;
+  /** It was to be put right, and has stood as it was for too long. */
+  still?: boolean;
   judgement: { answer: "fine" | "wrong"; reason: string | null; by: string | null; at: string } | null;
   /** What it was judged on, when that has changed since. */
   was: string | null;
@@ -29,6 +31,12 @@ export interface JudgeRows {
   key: string;
   judged_on: string[];
   rows: JudgeRow[];
+  /** What was to be put right and is no longer in the list. */
+  put_right?: Pick<JudgeRow, "flag" | "cells" | "judgement">[];
+  /** Where the rows are loaded from, for somebody who can load it again. */
+  source?: { name: string; label: string } | null;
+  /** When the list was last made. */
+  looked_at?: string | null;
   truncated: boolean;
 }
 

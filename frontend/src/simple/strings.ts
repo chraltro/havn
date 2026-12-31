@@ -1570,6 +1570,8 @@ export const STRINGS = {
   "column.product_group": { nb: "Varegruppe", en: "Product group" },
   "column.quantity": { nb: "Antall", en: "Quantity" },
   "column.shipping_cost": { nb: "Frakt", en: "Freight" },
+  "column.about": { nb: "Gjelder", en: "About" },
+  "column.voucher_numbers": { nb: "Bilag", en: "Vouchers" },
   "column.voucher_number": { nb: "Bilagsnummer", en: "Voucher number" },
   "column.amount_ex_vat": { nb: "Beløp uten mva", en: "Amount excl. VAT" },
   "column.amount_inc_vat": { nb: "Beløp med mva", en: "Amount incl. VAT" },

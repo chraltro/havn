@@ -63,11 +63,61 @@ def test_ordinary_books_have_nothing_odd(books):
 def test_the_same_bill_twice_is_found_and_not_the_one_that_comes_every_month(books):
     rent = monthly("Rent", 12_000)
     twice = [bill(date(2025, 3, 4), "Paper AS 881", 4_100), bill(date(2025, 3, 19), " paper as 881 ", 4_100)]
-    assert books(rent + twice) == {"same_bill": [("2025-03-19", "Vouchers 13-2025 and 14-2025: paper as 881", 4100.0)]}
+    assert books(rent + twice) == {"same_bill": [("2025-03-19", "paper as 881", 4100.0)]}
     # The rent of June entered once more, five days after.
     assert [d for d, *_ in books(rent + [bill(date(2025, 6, 6), "Rent", 12_000)])["same_bill"]] == ["2025-06-06"]
     # Half a year apart, or another amount, is another bill.
     assert "same_bill" not in books([*rent, twice[0], bill(date(2025, 9, 19), "Paper AS 881", 4_100), bill(date(2025, 3, 6), "Paper AS 881", 4_200)])
+
+
+def cases(books) -> list[tuple[str, int, float]]:
+    """``(the kinds in it, its rows, what may be wrong)`` for each case."""
+    return [(k, n, float(a)) for k, n, a in books.conn.execute(
+        "SELECT STRING_AGG(DISTINCT kind, '+' ORDER BY kind), COUNT(*), ANY_VALUE(case_amount) FROM gold.odd_postings "
+        "GROUP BY case_id ORDER BY 1, 2").fetchall()]
+
+
+def test_a_bill_that_was_reversed_is_no_longer_there_twice(books):
+    day, paper = date(2025, 3, 4), 4_100
+    other_way = [(6300, -paper), (2400, paper)]
+    twice = [bill(day, "Paper AS 881", paper), bill(date(2025, 3, 19), "Paper AS 881", paper)]
+    back = (date(2025, 3, 20), "Reversal of 2-2025", other_way)
+    rest = [bill(date(2025, 4, 5), "Pens", 10)]
+    assert "same_bill" in books(twice + rest) and "same_bill" not in books([*twice, back, *rest])
+    # Three times and reversed once is still twice. A payment, or a reversal of something else, takes nothing back.
+    assert len(books([*twice, bill(date(2025, 3, 19), "Paper AS 881", paper), back, *rest])["same_bill"]) == 1
+    paid = (date(2025, 3, 25), "Paid", [(2400, paper), (1920, -paper)])
+    another = (date(2025, 3, 25), "Reversal", [(6540, -paper), (2400, paper)])
+    assert len(books([*twice, paid, another, *rest])["same_bill"]) == 1
+    # Entered again after the reversal, it is there twice.
+    assert len(books([*twice, back, bill(date(2025, 3, 28), "Paper AS 881", paper), *rest])["same_bill"]) == 1
+    # A bill of every month with one too many, taken back again.
+    rent = monthly("Rent", 12_000)
+    extra = [bill(date(2025, 6, 6), "Rent", 12_000), (date(2025, 6, 9), "Rent", [(6300, -12_000), (2400, 12_000)])]
+    assert "same_bill" in books([*rent, extra[0]]) and "same_bill" not in books([*rent, *extra])
+
+
+def test_what_belongs_together_is_one_case(books):
+    rent, wages = monthly("Rent", 12_000), [w for w in monthly("Wages", 90_000, 5000) if w[0].month not in (9, 10)]
+    # The same bill three times is one case with two bills too many.
+    books([*rent, *(bill(date(2025, 3, d), "Paper", 4_100, 6540) for d in (4, 9, 19))])
+    assert cases(books) == [("same_bill", 2, 8_200)]
+    # A cost that comes a month late is missing first and high after.
+    books([*rent, *wages, bill(date(2025, 10, 1), "Wages", 180_000, 5000)])
+    assert cases(books) == [("cost_missing+far_above_normal", 2, 90_000)]
+    # Two bills too many are why the month is high.
+    books([*rent, bill(date(2025, 8, 5), "Roof", 40_000), bill(date(2025, 8, 9), "Roof", 40_000)])
+    assert cases(books) == [("far_above_normal+same_bill", 2, 80_000)]
+    # Payments of one kind are one case. Another account, or another time of the year, is another case.
+    paid = [(date(2025, m, 5), f"Card payout {m}", [(1920, 1_000), (3000, -1_000)]) for m in (3, 4, 5)]
+    books([*rent, *paid, *(w for w in monthly("Wages", 90_000, 5000) if w[0].month not in (6, 9))])
+    assert cases(books) == [("cost_missing", 1, 90_000)] * 2 + [("payment_as_sale", 3, 3_000)]
+
+
+def test_each_row_names_its_vouchers(books):
+    books([*monthly("Rent", 12_000), bill(date(2025, 8, 5), "Roof", 40_000), bill(date(2025, 8, 9), "Roof", 41_000), bill(date(2025, 8, 9), "Roof", 40_000)])
+    assert books.conn.execute("SELECT kind, voucher_numbers FROM gold.odd_postings ORDER BY 1").fetchall() == [
+        ("far_above_normal", "14-2025"), ("same_bill", "13-2025, 15-2025")]
 
 
 def test_a_month_without_a_cost_that_always_comes(books):
@@ -84,7 +134,7 @@ def test_a_month_far_above_and_a_first_large_amount(books):
 def test_a_payment_entered_as_a_sale(books):
     day = date(2025, 5, 5)
     found = books([*monthly("Rent", 12_000), (day, "Paid by card", [(1920, 1_250), (3000, -1_250)])])
-    assert found == {"payment_as_sale": [("2025-05-05", "Voucher 13-2025: Paid by card", 1250.0)]}
+    assert found == {"payment_as_sale": [("2025-05-05", "Paid by card", 1250.0)]}
 
 
 def test_it_warns_and_stops_nothing_and_says_the_same_again(books):

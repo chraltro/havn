@@ -4,6 +4,11 @@ A model whose rows are each something odd carries ``@assert judged(flag_id, amou
 when every row has a judgement. The first column names the row, and the others are what the judgement was made on: when
 one of them changes, the row is open again.
 
+A row that is wrong is put right where it comes from, and is then no longer in the list. One that is still there when
+the list is made again, :data:`DAYS_TO_PUT_RIGHT` days after somebody said so, is open again.
+
+Rows with the same :data:`CASE` are about the same thing and are gone through as one.
+
 A judgement is of one row and is kept in ``_havn.judgements``, which is only added to. A rule is of every row like it
 and stands in ``rules.yml`` in the project, where it can be read, changed and followed in Git::
 
@@ -36,6 +41,12 @@ ANSWERS = ("fine", "wrong", "open")
 RULES_FILE = "rules.yml"
 #: What a check that waits for people says after its numbers.
 WAITING = "rows waiting for a judgement"
+#: How long a row that is wrong can stand before it waits for somebody again.
+DAYS_TO_PUT_RIGHT = 7
+#: The columns a list can have for what belongs together, and how much money that is about, the same on each of its rows.
+CASE, CASE_AMOUNT = "case_id", "case_amount"
+#: Those that have been put right are told of this long.
+_REMEMBERED = "INTERVAL 90 DAY"
 _CHECK = re.compile(r"judged\(\s*(\w+(?:\s*,\s*\w+)*)\s*\)\s*$")
 _HEADER = "# Rows that need nobody to look at them: the check named judged(...) in a model leaves them out.\n"
 
@@ -164,9 +175,18 @@ def _open(conn: duckdb.DuckDBPyConnection, model: Any, columns: list[str], rules
         parts.append(
             f"NOT EXISTS (SELECT 1 FROM ({_latest(model.full_name)}) AS j WHERE j.answer <> 'open' "
             f"AND j.flag = CAST(judged_row.{quote_identifier(columns[0])} AS VARCHAR) "
-            f"AND j.held = {_held(columns[1:], 'judged_row.')})"
+            f"AND j.held = {_held(columns[1:], 'judged_row.')}"
+            f"{_not_overdue(conn, model.full_name)})"
         )
     return " AND ".join(parts) or "TRUE"
+
+
+def _not_overdue(conn: duckdb.DuckDBPyConnection, model: str) -> str:
+    """That a judgement ``j`` still counts: what was to be put right has not stood here for too long."""
+    if not meta_column_exists(conn, "model_state", "last_run_at"):
+        return ""
+    return (f" AND NOT COALESCE(j.answer = 'wrong' AND j.decided_at + INTERVAL {DAYS_TO_PUT_RIGHT} DAY < "
+            f"(SELECT MAX(last_run_at) FROM _havn.model_state WHERE model_path = {quote_text(model.lower())}), FALSE)")
 
 
 def count(conn: duckdb.DuckDBPyConnection, model: Any, columns: list[str]) -> tuple[int, int]:
@@ -211,6 +231,20 @@ def _last_said(conn: duckdb.DuckDBPyConnection, model: Any) -> dict[str, dict]:
             for flag, held, answer, reason, by, at in found if answer != "open"}
 
 
+def put_right(conn: duckdb.DuckDBPyConnection, model: Any, *, limit: int = 50) -> list[dict]:
+    """The rows somebody said were wrong and that are no longer in the list, the last ones first: ``{flag, row, judgement}``."""
+    columns = columns_of(check_of(model) or "") or []
+    if not columns or not meta_column_exists(conn, "judgements", "row_then"):
+        return []
+    found = conn.execute(
+        f"SELECT flag, row_then, reason, decided_by, decided_at FROM ({_latest(model.full_name)}) AS j "
+        f"WHERE answer = 'wrong' AND row_then IS NOT NULL AND decided_at > now()::TIMESTAMP - {_REMEMBERED} "
+        f"AND flag NOT IN (SELECT CAST({quote_identifier(columns[0])} AS VARCHAR) FROM {model.full_name} "
+        f"WHERE {quote_identifier(columns[0])} IS NOT NULL) ORDER BY decided_at DESC, flag LIMIT {int(limit)}").fetchall()
+    return [{"flag": flag, "row": json.loads(row), "judgement": {"answer": "wrong", "reason": reason, "by": by, "at": stamp(at)}}
+            for flag, row, reason, by, at in found]
+
+
 # -- what people say ---------------------------------------------------------
 
 
@@ -226,9 +260,9 @@ def judge(
     ensure_meta_table(conn)
     key = f"CAST({quote_identifier(columns[0])} AS VARCHAR)"
     return sorted(r[0] for r in conn.execute(
-        f"INSERT INTO _havn.judgements "
-        f"SELECT DISTINCT ON ({key}) ?, {key}, {_held(columns[1:])}, ?, ?, ?, now()::TIMESTAMP "
-        f"FROM {model.full_name} WHERE {key} IN (SELECT UNNEST(?::VARCHAR[])) RETURNING flag",
+        f"INSERT INTO _havn.judgements (model_path, flag, held, answer, reason, decided_by, decided_at, row_then) "
+        f"SELECT DISTINCT ON ({key}) ?, {key}, {_held(columns[1:])}, ?, ?, ?, now()::TIMESTAMP, to_json(judged_row) "
+        f"FROM {model.full_name} AS judged_row WHERE {key} IN (SELECT UNNEST(?::VARCHAR[])) RETURNING flag",
         [model.full_name, answer, reason or None, by, flags],
     ).fetchall())
 

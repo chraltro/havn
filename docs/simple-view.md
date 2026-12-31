@@ -191,9 +191,18 @@ view under "Needs attention". Both open the list, where
 [each row is judged](#going-through-rows). They never stop a build. The limits are at the top of
 `transform/gold/odd_postings.sql`: 60 days, five months of history, 1.6 times and
 20,000. A file you have changed is not replaced when the connection is changed.
-A bill that was entered twice and then reversed is still listed, because the
-loaded tables do not say which voucher reversed which. No language model is used to
-find them.
+No language model is used to find them.
+
+A bill that was entered twice and then reversed is not listed. A voucher counts as a reversal when it
+has the opposite amounts on the same accounts, so a credit note for the whole bill does too. havn finds
+this from the amounts: it does not read which voucher Tripletex says was reversed.
+
+Rows about the same thing are one case, with one answer: the same bill three times, a cost that is missing one
+month and high the next, a month that is high because a bill was entered twice, or payments of one kind booked
+as sales. A case says how much money may be wrong. That is the most it can be, not what is known to be.
+
+A project that has the model from before gets this one when the connection is changed, as long as nobody has
+edited the file.
 
 A project that had Tripletex before 0.9.1 gets the model the next time the
 connection is changed on the sources page. In a model from 0.9.1, change
@@ -206,8 +215,9 @@ those nobody has judged yet, the newest first. For each one:
 
 - "It is fine" asks why. The row does not come back unless the amount changes, and
   then the page says what it was judged on and what was said.
-- "Needs fixing" can have a note. The row leaves the list, and goes for good when
-  it is put right in the books.
+- "Needs fixing" can have a note. The row moves to "To be fixed". When it is put right in the books it goes from
+  there with the next load, and stands under "Judged" as put right. "Load now and check" does it at once. If it is
+  still there a week later, it waits for somebody again. If the amount has changed, it does so straight away.
 - "Say it of every row like it" covers those that are there and those that come
   later. Choose what they have to be alike in, such as the account and the month of
   the year. The page says how many of the waiting rows that is.
@@ -217,6 +227,8 @@ it does so after every scheduled load. It says which rows look fine and what exp
 them, and what to check in the others. The front page then counts only those that need
 somebody. Claude can be wrong, so a row waits until a person has judged it. "Accept all"
 takes those that look fine, with what was written as the reason.
+
+A voucher number opens the whole voucher.
 
 Tick several rows to say the same of all of them. Under "Judged" is who said what,
 when and why, and "Open again" takes it back. Judging takes the permission to write;

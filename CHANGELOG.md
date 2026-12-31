@@ -9,6 +9,8 @@ All notable changes to havn are documented in this file.
 - A voucher number or an invoice number among the rows behind a figure opens the whole voucher, with both sides of it. From Tripletex there is also a link that opens the voucher there, with your own login.
 - "How the number came to be" also says how the figure is calculated, when the data was loaded and whether it agrees with the trial balance. It can be printed or saved as a PDF, and has an address of its own, so that a link to one figure can be sent to somebody.
 - "Income statement" is a ready question. It has the result line by line from the general ledger with the year before beside it, and subtotals on the page, on dashboards, in reports and as formulas in Excel. It is held against the ledger, for both years. Accounts outside the Norwegian standard chart of accounts are asked about before a total is shown, and one that comes into use later is counted on a line of its own until somebody places it.
+- What looks odd in the books is gathered in cases. The same bill entered three times is one case, and so is a cost that is missing one month and high the next. Each says how much money may be wrong, and gets one answer. A bill that has been reversed is no longer listed.
+- What "needs fixing" is followed up. It has a tab of its own, and "Load now and check" fetches from the source and says what is put right, what is still there and what has changed. What still stands after a week waits for somebody again.
 
 ## [0.9.3] - 2026-12-31
 

@@ -11,6 +11,10 @@ export function wordsOf(locale: Locale, value: unknown, column: Column, places?:
   return known in STRINGS ? tr(locale, known as StringId) : cell(locale, value, column, places);
 }
 
+/** What a list is about. The one havn comes with is told in both languages, until somebody describes it anew. */
+export const aboutOf = (locale: Locale, about?: string | null) =>
+  about?.replace(/, one row for each$/, "") === STRINGS["judge.list.odd_postings"].en ? tr(locale, "judge.list.odd_postings") : about;
+
 export const headOf = (locale: Locale, column: Column) => (column.name === "kind" ? tr(locale, "judge.what_now") : headingOf(locale, column));
 
 export const isDay = (type?: string) => /^(DATE|TIMESTAMP)/.test(type ?? "");

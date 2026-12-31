@@ -166,6 +166,21 @@ def test_back_needs_nothing_filled_in(project, provider, fake):  # noqa: F811
         assert not [s for s in sessions.all_sessions(project) if s.finished]
 
 
+def test_the_odd_postings_from_an_earlier_version_are_replaced_when_nobody_has_edited_them(project, provider, fake, monkeypatch):  # noqa: F811
+    from havn.engine.wizard import library
+
+    model = project / "transform/gold/odd_postings.sql"
+    [ours] = [f for f in library.source("tripletex").pack_files if f["path"].endswith("odd_postings.sql")]
+    now = ours["content"]
+    with client_for(project) as c:
+        with monkeypatch.context() as earlier:
+            earlier.setitem(ours, "content", now.replace("60 AS same_bill_days", "61 AS same_bill_days"))
+            connect_tripletex(c, credentials(c))
+            assert "61 AS same_bill_days" in model.read_text()
+        connect_tripletex(c, credentials(c))
+        assert "60 AS same_bill_days" in model.read_text()
+
+
 def test_the_odd_postings_come_with_the_books_and_stay_as_edited(project, provider, fake):  # noqa: F811
     model = project / "transform/gold/odd_postings.sql"
     with client_for(project) as c:

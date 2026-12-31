@@ -79,6 +79,10 @@ The first column names the row and has to be the same after every build. The oth
 
 The rows are gone through on "To go through" under Quality, and in the simple view on the page that the front page links to. Each one gets "It is fine" with a reason or "Needs fixing", and the check counts those that have neither. Everything that was said is kept in `_havn.judgements`, also what was taken back.
 
+A row that needs fixing is listed under "To be fixed" until it is gone from the model. If it is still there in a build more than seven days later, the check counts it again.
+
+Two columns are optional. Rows with the same `case_id` are shown as one, with one answer for all of them. `case_amount` is how much money the case is about, the same on each of its rows.
+
 What holds for every row of a kind is a rule. "Say it of every row like it" writes one to `rules.yml` in the project, where it can be changed by hand and followed in Git:
 
 ```yaml

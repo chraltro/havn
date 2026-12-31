@@ -89,11 +89,67 @@ describe("rows are gone through", () => {
   it("and what was said can be taken back, for one row or for all a reason covers", async () => {
     const user = userEvent.setup();
     render(<JudgePanel locale="en" />);
-    await user.click(await screen.findByRole("tab", { name: "Judged (2)" }));
+    await user.click(await screen.findByRole("tab", { name: "Judged (1)" }));
     expect(lineOf("Milk").textContent).toContain("Said of every row like it. ola, 4 Jul 2025");
-    await user.click(within(lineOf("Fuel")).getByRole("button", { name: "Open again" }));
     await user.click(within(lineOf("Milk")).getByRole("button", { name: "Open again" }));
-    expect(sent().map(([how, path]) => `${how} ${path}`)).toEqual(["POST /judgements/gold.odd", "DELETE /judgements/gold.odd/rules?when=about+%3D+%27Milk%27"]);
+    await user.click(screen.getByRole("tab", { name: "To be fixed (1)" }));
+    await user.click(within(lineOf("Fuel")).getByRole("button", { name: "Open again" }));
+    expect(sent().map(([how, path]) => `${how} ${path}`)).toEqual(["DELETE /judgements/gold.odd/rules?when=about+%3D+%27Milk%27", "POST /judgements/gold.odd"]);
+  });
+
+  it("those that belong together as one, with what may be wrong in all", async () => {
+    const user = userEvent.setup();
+    const onVoucher = vi.fn();
+    const inCase = (r: JudgeRows["rows"][number], numbers: string | null, id: string, amount: string) => ({ ...r, cells: [...r.cells, numbers, id, amount] });
+    list = { ...LIST, columns: [...LIST.columns, { name: "voucher_numbers", type: "VARCHAR" }, { name: "case_id", type: "VARCHAR" }, { name: "case_amount", type: "DECIMAL(18,2)", unit: "kr" }],
+      rows: LIST.rows.slice(0, 5).map((r, i) => inCase(r, r.flag === "d" ? "13-2025, 14-2025" : null, ["wages", "old", "wages", "rent", "fuel"][i], ["90000", "500", "90000", "12.50", "12.50"][i])) };
+    render(<JudgePanel locale="en" onVoucher={onVoucher} />);
+    await screen.findByText("Waiting (3)");
+    expect(screen.getByText(/In all, 90.51\d.kr may be wrong\./)).toBeTruthy();
+    expect(screen.queryByText("wages")).toBeNull();
+    const wages = screen.getByRole("button", { name: "Show the 2 findings" }).closest("tbody")!;
+    expect([...wages.querySelectorAll("[data-label]")].map((d) => d.textContent)).toEqual(["Cost missing", "1 Sept 2025", "5000 Wages", "90,000", ""]);
+    await user.click(screen.getByRole("button", { name: "Show the 2 findings" }));
+    expect([...wages.querySelectorAll("[data-day]")].map((d) => d.textContent)).toEqual(["1 Sept 2025", "1 Jun 2025", "1 Sept 2025"]);
+    // One answer for the case, and not one for each row in it.
+    expect(within(wages).getAllByRole("button", { name: "Needs fixing" })).toHaveLength(1);
+    await user.click(within(wages).getByRole("button", { name: "Needs fixing" }));
+    await user.click(within(wages).getByRole("button", { name: "Save" }));
+    expect(sent()[0][2]).toEqual({ flags: ["a", "c"], answer: "wrong", reason: "" });
+    await user.click(screen.getByRole("button", { name: "14-2025" }));
+    expect(onVoucher).toHaveBeenCalledWith("14-2025");
+  });
+
+  it("what is put right says so, and what still stands there waits again", async () => {
+    const user = userEvent.setup();
+    const wrong = { answer: "wrong" as const, reason: "Paid twice", by: "kari", at: "2025-07-04T10:00:00" };
+    list = { ...LIST, rows: [{ ...LIST.rows[3], was: null, still: true, judgement: wrong }], put_right: [{ flag: "e", cells: LIST.rows[4].cells, judgement: wrong }] };
+    render(<JudgePanel locale="en" />);
+    await screen.findByText("Waiting (1)");
+    expect(lineOf("Rent").textContent).toContain("Was to be fixed, and is still there");
+    expect(screen.queryByRole("tab", { name: /To be fixed/ })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Judged (1)" }));
+    expect(lineOf("Fuel").textContent).toContain("Put rightPaid twice");
+    expect(within(lineOf("Fuel")).queryByRole("button")).toBeNull();
+  });
+
+  it("and it is loaded again to see what became of what was to be fixed", async () => {
+    const user = userEvent.setup();
+    const wrong = { open: false, judgement: { answer: "wrong" as const, reason: "", by: null, at: "2025-07-04T10:00:00" } };
+    list = { ...LIST, source: { name: "tripletex", label: "Tripletex" }, rows: LIST.rows.slice(0, 3).map((r) => ({ ...r, ...wrong })) };
+    api.request.mockImplementation(async (path: string) => {
+      if (path === "/judgements") return [{ model: "gold.odd", about: "", open: 0, rows: 3 }];
+      if (path === "/wizard/sessions") return { session: { id: "s" }, step: { props: {}, pending: true } };
+      if (!path.startsWith("/wizard/")) return list;
+      // The first is gone, the second as it was, and the third has another amount.
+      list = { ...list, rows: [list.rows[1], { ...list.rows[2], open: true, was: "1.00" }], put_right: [list.rows[0]] };
+      return { session: { id: "s" }, step: { props: { tone: "success" }, pending: false } };
+    });
+    render(<JudgePanel locale="en" />);
+    await user.click(await screen.findByRole("tab", { name: "To be fixed (3)" }));
+    await user.click(screen.getByRole("button", { name: "Load now and check" }));
+    expect(await screen.findByText("1 put right. 1 still there. 1 changed, and waiting again.", {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Waiting (1)" })).toBeTruthy();
   });
 
   it("somebody who only reads gets no buttons, and a rule that does not fit is told", async () => {
