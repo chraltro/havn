@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.4] - 2027-01-01
+
 ### Added
 - Each load from Tripletex is held against the trial balance in Tripletex, account by account and month by month. Until now a check could only see the postings that had come. A month that differs is fetched again, so a correction far back is found in the same load and not within a week. What is still different is shown with both amounts on the sources page, on the front page, on answers made of the ledger, and under "Needs attention" in the engineer view.
 - A voucher number or an invoice number among the rows behind a figure opens the whole voucher, with both sides of it. From Tripletex there is also a link that opens the voucher there, with your own login.
