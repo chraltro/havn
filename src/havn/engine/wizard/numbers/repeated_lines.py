@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
-from havn.engine.utils import quote_relation
+from havn.engine.utils import error_place, quote_relation
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.numbers import past_balances
 from havn.engine.wizard.saved import answers
@@ -98,5 +98,5 @@ def said(conn, project_dir: Path | None, answer: dict, user: dict, locale: str, 
             return None
         return text((r[0] for r in got["rows"]), locale, max((int(r[1]) for r in got["rows"]), default=2))
     except Exception as e:  # noqa: BLE001 - the number still shows, without a word about its lines
-        logger.info("The lines behind %s could not be looked at: %s", answer.get("slug"), type(e).__name__)
+        logger.info("The lines behind %s could not be looked at: %s", answer.get("slug"), error_place(e))
         return None

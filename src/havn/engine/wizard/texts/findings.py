@@ -19,13 +19,14 @@ from typing import Any
 import sqlglot
 from sqlglot import exp
 
-from havn.engine.wizard.numbers.figures import Figure, day_of
+from havn.engine.wizard.numbers.figures import Figure, day_of, say_period
 from havn.engine.wizard.texts import explain, text_check
 
 PURPOSE = "find_findings"
 MOST = 10
 #: Rows of a query that a finding shows under it.
 SHOWN = 12
+_DATE = re.compile(r"\b(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b")
 
 SYSTEM = """\
 You answer in words, from a company's data, somebody who owns or runs it and is no analyst. They ask what is worth
@@ -197,11 +198,11 @@ def problems(finding: text_check.Sentence, results: dict[str, dict], locale: str
     return explain.held_against(finding.text, cited, cited, locale)
 
 
-def tidy(got: dict) -> list[dict]:
-    """The findings of the model's answer, with no two the same."""
+def tidy(got: dict, locale: str) -> list[dict]:
+    """The findings of the model's answer, with no two the same, and with dates as a person writes them."""
     out: dict[str, dict] = {}
     for f in got.get("findings") or []:
-        if text := explain.tidy(f["text"]):
+        if text := _DATE.sub(lambda m: say_period(m[0], "day", locale), explain.tidy(f["text"])):
             out.setdefault(text, {**f, "text": text, "question": " ".join(f["question"].split())})
     return list(out.values())
 

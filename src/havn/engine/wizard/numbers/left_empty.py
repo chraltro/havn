@@ -17,7 +17,7 @@ import sqlglot
 from sqlglot import exp
 
 from havn.engine.semantic import SemanticError
-from havn.engine.utils import quote_relation
+from havn.engine.utils import error_place, quote_relation
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.numbers import hidden, past_balances
 from havn.engine.wizard.saved import answers
@@ -116,6 +116,6 @@ def said(conn, project_dir: Path | None, answer: dict, user: dict, locale: str,
                   where=in_words(project_dir, [table], locale)[0],
                   column=hidden.labels(project_dir, [(table, column.lower())])[0])] = None
     except (duckdb.Error, sqlglot.errors.SqlglotError, SemanticError, PermissionError, ValueError) as e:
-        logger.info("What %s leaves out could not be counted: %s", answer.get("slug"), type(e).__name__)
+        logger.info("What %s leaves out could not be counted: %s", answer.get("slug"), error_place(e))
         return None
     return " ".join(out) or None

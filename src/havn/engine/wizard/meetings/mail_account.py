@@ -17,6 +17,7 @@ from typing import Any
 
 from havn.config import SmtpConfig
 from havn.engine.secrets import delete_secret, set_secret
+from havn.engine.utils import error_place
 from havn.engine.wizard.meetings.morning_mail import is_set_up
 
 logger = logging.getLogger("havn.wizard.mailing")
@@ -83,7 +84,7 @@ def trial(smtp: Any, to: str, company: str, locale: str) -> str | None:
                                   text=said, html=f"<p>{html.escape(said)}</p>"), [to], smtp)
     except Exception as e:  # noqa: BLE001 - told to whoever asked
         # The type only: a mail server can repeat what it was sent.
-        logger.warning("A trial e-mail was not sent: %s", type(e).__name__)
+        logger.warning("A trial e-mail was not sent: %s", error_place(e))
         return problem(e)
     return None
 

@@ -22,6 +22,7 @@ import sqlglot
 from sqlglot import exp
 
 from havn.engine.semantic import compile_metric
+from havn.engine.utils import error_place
 from havn.engine.wizard.numbers.coverage import named
 from havn.engine.wizard.warehouse import columns_of
 
@@ -101,7 +102,7 @@ def of_control(conn, sql: str, metric: Any, grain: str | None, same: Callable[[A
             if best is None or len(apart) < len(best):
                 best = apart
     except Exception as e:  # noqa: BLE001 - the total is checked as before; the reason is logged for the engineer
-        logger.info("A control could not be divided into periods: %s", type(e).__name__)
+        logger.info("A control could not be divided into periods: %s", error_place(e))
         return None
     if best is None or len(best) > (1 - MOSTLY) * len(mine):
         return None

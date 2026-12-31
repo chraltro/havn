@@ -58,7 +58,7 @@ def looking_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         got = lookup.ask(ctx, call_model, findings.PURPOSE, findings.SYSTEM, {**payload, **again}, findings.SCHEMA,
                          seen)
         asked_for = int(got.get("asked_for") or 0) if asked_for is None else asked_for
-        return findings.tidy(got)
+        return findings.tidy(got, ctx.locale)
 
     right = _that_hold(ctx, handle, write, seen)
     handle.task("look_check", "done")

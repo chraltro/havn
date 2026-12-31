@@ -31,7 +31,7 @@ from havn.engine.governance.relations import called_functions
 from havn.engine.governance.rewrite import only_rows_of, split_explain
 from havn.engine.governance.viewer import viewer_from_user
 from havn.engine.semantic import load_metrics
-from havn.engine.utils import quote_identifier
+from havn.engine.utils import error_place, quote_identifier
 from havn.engine.wizard import house
 from havn.engine.wizard.access import is_simple_only
 from havn.engine.wizard.numbers import missing_budget, persons
@@ -297,7 +297,7 @@ def hide(conn, answer: dict, metrics: dict, spec, got: dict, locale: str = "en")
             at = [names.index(k.lower()) for k in keys]
             few |= {n for n, row in enumerate(got["rows"]) if (key := tuple(str(row[i]) for i in at)) in small or key not in people}
     except Exception as e:  # noqa: BLE001 - who is behind a number that cannot be told may be one person
-        logger.warning("People could not be counted behind %s: %s", answer.get("slug"), type(e).__name__)
+        logger.warning("People could not be counted behind %s: %s", answer.get("slug"), error_place(e))
         few = set(range(len(got["rows"])))
     if not few:
         return got
@@ -318,7 +318,7 @@ def keeps_back(conn, project_dir: Path | None, answer: dict, user: dict, metrics
         spec, metrics = answer_spec(guarded), metrics or load_metrics(Path(project_dir))[0]
         return any(small for small, _, _ in _few_by_metric(conn, guarded, metrics, spec))
     except Exception as e:  # noqa: BLE001
-        logger.warning("People could not be counted behind %s: %s", answer.get("slug"), type(e).__name__)
+        logger.warning("People could not be counted behind %s: %s", answer.get("slug"), error_place(e))
         return True
 
 
@@ -347,6 +347,6 @@ def few_behind(conn, answer: dict, params: dict) -> int | None:
         together = _counted(conn, rule, f"SELECT {persons.count(known, 'r', over=True)} {source}", params)[0][0]
         fewest = _counted(conn, rule, f"SELECT min(nullif({persons.count(known, 'r')}, 0)) {source}", params)[0][0]
     except Exception as e:  # noqa: BLE001
-        logger.warning("People could not be counted behind %s: %s", answer.get("slug"), type(e).__name__)
+        logger.warning("People could not be counted behind %s: %s", answer.get("slug"), error_place(e))
         return rule["limit"]
     return rule["limit"] if 0 < together < rule["limit"] or (fewest is not None and fewest < rule["limit"]) else None

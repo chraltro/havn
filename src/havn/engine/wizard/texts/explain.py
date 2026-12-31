@@ -275,8 +275,10 @@ def _moved(out: _List, moved: dict, kind: str) -> None:
     for key, of in (("parts", "a part of the number"), ("groups", f"{moved.get('split_by')}")):
         for i, row in enumerate(moved.get(key) or [], 1):
             own = kind if key == "groups" else "amount" if kind == "percent" else kind
-            out.add(number if key == "groups" else of, row["from"], kind=own, name=row["name"], period=before)
-            out.add(number if key == "groups" else of, row["to"], kind=own, name=row["name"], period=now)
+            # The groups of a share have none of their own to give.
+            for side, period in (("from", before), ("to", now)):
+                if side in row:
+                    out.add(number if key == "groups" else of, row[side], kind=own, name=row["name"], period=period)
             most = f", mostly from {row['mostly_from']}" if row.get("mostly_from") else ""
             out.add(f"how much of the change in {number} from {before} to {now} {row['name']} made{most}",
                     row["change_it_made_in_the_number"], kind=step, name=row["name"], period=now, change=True,

@@ -25,7 +25,7 @@ from havn.engine.ai.config import AIConfigError
 from havn.engine.ai.gate import find_values, put_back, result_rows, table_context
 from havn.engine.dashboards.windows import workspace_today
 from havn.engine.transform.discovery import discover_all_models
-from havn.engine.utils import quote_identifier, quote_text
+from havn.engine.utils import error_place, quote_identifier, quote_text
 from havn.engine.wizard import rules, warehouse
 from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.flows import Ctx, WizardProblem
@@ -382,4 +382,4 @@ def after_job(trigger: str, result: Any, conn: Any, project_dir: Path) -> None:
             look(Ctx(rt, session, user), model, again=False)
     except Exception as e:
         # The rows wait as they did. The type only: a message can quote a value.
-        logger.warning("Nobody looked into the new rows: %s", type(e).__name__)
+        logger.warning("Nobody looked into the new rows: %s", error_place(e))

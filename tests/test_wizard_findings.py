@@ -159,3 +159,12 @@ def test_all_of_them_written_anew_take_the_place_of_the_first(project, provider)
 
 def test_a_result_that_is_not_there_bears_nothing_out():
     assert findings.problems(text_check.Sentence("Oslo er størst.", ["l9"]), RESULT, "nb")
+
+
+def test_a_date_is_written_as_people_write_it():
+    found = {"columns": [{"name": "Name", "type": "VARCHAR"}, {"name": "Started", "type": "DATE"},
+                         {"name": "Years", "type": "DOUBLE"}], "rows": [["Oslo", "2010-04-13", 16.7]]}
+    one = {"text": "Oslo åpnet 2010-04-13, for 16,7 år siden.", "lookup": "l1", "question": "Hvor gamle er de?"}
+    text = findings.tidy({"findings": [one]}, "nb")[0]["text"]
+    assert text == "Oslo åpnet 13. april 2010, for 16,7 år siden."
+    assert findings.problems(text_check.Sentence(text, ["l1"]), {"l1": {"found": found}}, "nb") == []

@@ -22,6 +22,7 @@ from typing import Any, Iterable
 from havn.engine.account_names import in_text
 from havn.engine.ai.config import AIConfigError
 from havn.engine.ai.gate import find_values, put_back
+from havn.engine.utils import error_place
 from havn.engine.wizard import jobs, llm
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.copy import pick
@@ -103,7 +104,7 @@ def wants_a_change(ctx: Any, handle: Any, answer: dict, said: str) -> bool:
     except jobs.JobCancelled:
         raise
     except Exception as e:  # noqa: BLE001 - it is then answered in words, and the page has a button that asks for the change
-        logger.warning("What was written under an answer was taken for a question: %s", type(e).__name__)
+        logger.warning("What was written under an answer was taken for a question: %s", error_place(e))
         return False
     handle.check()
     return got["decision"] == "change"
@@ -121,7 +122,7 @@ def words(ctx: Any, handle: Any, answer: dict, metrics: dict, said: str) -> dict
 
         if isinstance(e, jobs.JobCancelled):
             raise
-        logger.warning("No words about an answer: %s", type(e).__name__)
+        logger.warning("No words about an answer: %s", error_place(e))
     out = {"asked": said, "first": None}
     if written:
         return {**out, **written}

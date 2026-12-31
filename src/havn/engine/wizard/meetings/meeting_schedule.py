@@ -22,6 +22,7 @@ from havn.engine import people
 from havn.engine.orchestration import after_which, delete_job, find_job, save_job
 from havn.engine.schedule_history import last_heartbeat
 from havn.engine.semantic import load_metrics
+from havn.engine.utils import error_place
 from havn.engine.wizard.flows.question.schedule import DEFAULT_TIMEZONE, workspace_timezone
 from havn.engine.wizard.meetings import meeting, meeting_text, report_layout, report_tiles
 from havn.engine.wizard.numbers import periods
@@ -155,4 +156,4 @@ def _draft_texts(conn, project_dir: Path, config, report: dict, schedule: dict, 
                            session=SimpleNamespace(user=user["username"], id=None, locale=locale))
     except Exception as e:  # noqa: BLE001
         # The type only: a message can quote a value.
-        logger.warning("No texts were drafted for the report: %s", type(e).__name__)
+        logger.warning("No texts were drafted for the report: %s", error_place(e))

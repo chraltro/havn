@@ -18,6 +18,7 @@ from typing import Any
 
 from havn.engine import meeting_store as store
 from havn.engine.ai.spec import spec_of
+from havn.engine.utils import error_place
 from havn.engine.wizard import jobs, prompts
 from havn.engine.wizard.dashboards import dashboard_sets
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, WizardProblem, new_dashboard, register_flow
@@ -253,7 +254,7 @@ def _draft(ctx: Ctx, handle: jobs.JobHandle, report_id: str) -> None:
         raise
     except Exception as e:  # noqa: BLE001
         why = e.message if isinstance(e, WizardProblem) else ctx.t("draft.none")
-        logger.warning("No texts were drafted for the report: %s", type(e).__name__)
+        logger.warning("No texts were drafted for the report: %s", error_place(e))
         handle.task("draft", "failed", why)
     else:
         handle.task("draft", "done" if written else "failed", None if written else ctx.t("draft.none"))

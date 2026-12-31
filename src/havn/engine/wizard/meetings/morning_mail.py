@@ -20,6 +20,7 @@ from havn.engine import people
 from havn.engine.orchestration import discover_jobs
 from havn.engine.reports import RenderedReport, header_text
 from havn.engine.semantic import load_metrics
+from havn.engine.utils import error_place
 from havn.engine.wizard.flows.new_report import report_company
 from havn.engine.wizard.numbers import first_number, money, openings, shown_period, small_groups, yesterday
 from havn.engine.wizard.numbers.figures import day_of
@@ -208,12 +209,12 @@ def after_job(job: Any, trigger: str, result: Any, conn, project_dir: Path) -> N
                 ready.append((wish, letter(conn, project_dir, config, wish["slug"], user, wish.get("locale") or "nb", loaded=result.status == "success")))
             except Exception as e:  # noqa: BLE001 - the others are sent
                 # The type only: a message can quote a value.
-                logger.warning("The morning mail about %s could not be written: %s", wish["slug"], type(e).__name__)
+                logger.warning("The morning mail about %s could not be written: %s", wish["slug"], error_place(e))
         if ready:
             # A mail server that is slow to answer does not hold the job.
             _aside(_send, project_dir, config, ready, today)
     except Exception as e:  # noqa: BLE001
-        logger.warning("No morning mail was sent: %s", type(e).__name__)
+        logger.warning("No morning mail was sent: %s", error_place(e))
 
 
 def _aside(work, *args: Any) -> None:

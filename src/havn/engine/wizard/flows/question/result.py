@@ -15,6 +15,7 @@ from havn.engine.dashboards import forms, look
 from havn.engine.dashboards.forms import adds_up, metrics_of
 from havn.engine.dashboards.numbered import is_numbered
 from havn.engine.semantic import load_metrics
+from havn.engine.utils import error_place
 from havn.engine.wizard import jobs, registry
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go
@@ -157,7 +158,7 @@ def explanation(conn, project_dir, answer: dict, metrics: dict, kept: dict | Non
     try:
         return explain.shown(conn, answer, metrics, kept, user, project_dir=project_dir, locale=locale, candidates=names)
     except Exception as e:  # noqa: BLE001 - the page has a sentence of its own
-        logger.warning("No text about the answer: %s", type(e).__name__)  # a message can quote a value
+        logger.warning("No text about the answer: %s", error_place(e))  # a message can quote a value
         return None
 
 
@@ -392,7 +393,7 @@ def moves(ctx: Ctx) -> bool:
     try:
         return bool(_compared(ctx))
     except Exception as e:  # noqa: BLE001 - the answer itself says what it is
-        logger.warning("A changed answer was not held against the one before it: %s", type(e).__name__)
+        logger.warning("A changed answer was not held against the one before it: %s", error_place(e))
         return False
 
 

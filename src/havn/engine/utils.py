@@ -6,6 +6,7 @@ import math
 import re
 import sys
 import unicodedata
+from pathlib import Path
 from typing import Any, Iterable
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -91,6 +92,17 @@ def engine_errors() -> tuple[type[Exception], ...]:
         return (duckdb.Error,)
     # The process of a governed script, which python_child.py is the main module of
     return (getattr(sys.modules.get("__main__"), "GovernedError", RuntimeError),)
+
+
+def error_place(e: BaseException) -> str:
+    """What failed and in which line of havn, for the log. Not the message: it can quote a value or a secret."""
+    line = e.__traceback__
+    last = None
+    while line:
+        if "havn" in line.tb_frame.f_code.co_filename:
+            last = line
+        line = line.tb_next
+    return type(e).__name__ + (f" at {Path(last.tb_frame.f_code.co_filename).name}:{last.tb_lineno}" if last else "")
 
 
 def in_transaction(conn) -> bool:

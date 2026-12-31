@@ -11,6 +11,7 @@ import logging
 
 from havn.engine.ai.config import AIConfigError
 from havn.engine.semantic import load_metrics
+from havn.engine.utils import error_place
 from havn.engine.wizard import jobs
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Ctx, Flow, State, WizardProblem, register_flow
@@ -54,7 +55,7 @@ def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict 
         logger.info("No text about the answer: %s", e.message)
     except Exception as e:  # noqa: BLE001
         # The type only: a message can quote a value.
-        logger.warning("No text about the answer: %s", type(e).__name__)
+        logger.warning("No text about the answer: %s", error_place(e))
     return None
 
 

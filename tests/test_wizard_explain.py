@@ -330,6 +330,26 @@ def test_the_most_in_a_stretch_is_not_the_most_there_is(shop):
     assert (told["number_of_periods"], told["since"], told["until"]) == (11, "januar 2026", "november 2026")
 
 
+def test_a_share_that_moved_is_told_of_with_what_moved_it(shop):
+    from havn.engine.ai import gate
+    from havn.engine.semantic import parse_metric
+
+    conn, metrics, root = shop
+    conn.execute("CREATE TABLE gold.wages AS SELECT month, customer AS account, amount, 1000::DECIMAL(18, 2) AS sales FROM gold.sales")
+    gate_columns = {"month": True, "account": True, "amount": True, "sales": True}
+    gate.set_visibility(conn, "gold", "wages", gate_columns, "kari", project_dir=root)
+    metrics["share"] = parse_metric({"name": "share", "model": "gold.wages", "measure": "100 * SUM(amount) / SUM(sales)",
+                                     "time_dimension": "month", "dimensions": ["account"]}, root / "m.yml")
+    behind = "SELECT * FROM gold.wages WHERE month = $period"
+    answer = answer_of(spec={"metrics": ["share"], "dimensions": []}, models=["gold.wages"], unit="%", period="2026-11-01",
+                       drill={"sql": behind, "params": ["period"], "aggregate": "ratio", "measure_column": "amount",
+                              "denominator_column": "sales", "scale": 100})
+    got = explain.prepare(conn, answer, metrics, USER, question="Hvor stor andel?", about={}, locale="nb",
+                          project_dir=root, today=date(2026, 12, 25))
+    assert got.facts["what_moved_it"]["groups"]
+    assert any(f.about == "Kunde 5" and f.change for f in got.figures)
+
+
 def test_an_average_is_no_part_of_a_whole(shop):
     from havn.engine.semantic import parse_metric
 

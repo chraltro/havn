@@ -20,7 +20,7 @@ from sqlglot import exp
 
 from havn.clock import as_date
 from havn.engine.ai.spec import spec_of
-from havn.engine.utils import quote_list
+from havn.engine.utils import error_place, quote_list
 from havn.engine.wizard.numbers import ageing, breakdown, drill_down
 from havn.engine.wizard.numbers.coverage import named
 from havn.engine.wizard.numbers.due_dates import DUE
@@ -117,7 +117,7 @@ def under(conn, project_dir: Path, answer: dict, read_rows: Read, params: dict, 
     try:
         before, after = value(drill), value(opened)
     except Exception as e:  # noqa: BLE001 - some of the tables below are not for this reader, or are gone
-        logger.info("The rows under a saved table could not be read: %s", type(e).__name__)
+        logger.info("The rows under a saved table could not be read: %s", error_place(e))
         return None, saved
     if before is None or after is None or abs(Decimal(str(before)) - Decimal(str(after))) >= Decimal("0.005"):
         return None, saved
@@ -157,7 +157,7 @@ def of_the_group(read_rows: Read, answer: dict, metrics: dict, got: dict) -> boo
             f"CROSS JOIN LATERAL ({rows.sql(dialect='duckdb')}) AS r GROUP BY {by}) AS g", limit=1)
         differing, held = found["rows"][0]
     except Exception as e:  # noqa: BLE001 - the rows stand as they are
-        logger.info("Whose the number is could not be told: %s", type(e).__name__)
+        logger.info("Whose the number is could not be told: %s", error_place(e))
         return False
     return differing == 1 and (held or 0) > 1
 
