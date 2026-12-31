@@ -1668,6 +1668,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Charts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#colours-that-follow-the-number" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Colours that follow the number
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#charts-on-a-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Charts on a map
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2470,6 +2498,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Charts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#colours-that-follow-the-number" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Colours that follow the number
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#charts-on-a-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Charts on a map
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2732,6 +2788,83 @@ rows behind it, show only that on the page, or open another page with it. The sa
 card comes up in the simple view when a mark is pressed.</p>
 <p><strong>The colours of a rule</strong> in a table are the ones you pick, one behind the number
 and one for the number itself.</p>
+<h3 id="colours-that-follow-the-number">Colours that follow the number<a class="headerlink" href="#colours-that-follow-the-number" title="Permanent link">&para;</a></h3>
+<p>A bar, a slice, a circle or an area can have its colour from its number, for
+example green for the lowest and red for the highest. It works on every chart
+where each mark has one number: bars, columns, pies, treemaps, funnels, heat
+maps and maps. "Palette" in the widget editor has the choice, and "Customize"
+on a tile in the simple view. You can also ask for it: "traffic light colours,
+red for high".</p>
+<p>Without limits, the middle colour is the middle number, so one very large
+number does not make the others look alike. Where there are numbers on both
+sides of zero, the middle colour is zero. With limits, each colour begins where
+you say. The setting is <code>valueColors</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"colors"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"#2b9348"</span><span class="p">,</span><span class="w"> </span><span class="s2">"#f0b400"</span><span class="p">,</span><span class="w"> </span><span class="s2">"#d62839"</span><span class="p">],</span><span class="w"> </span><span class="nt">"limits"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">1000000</span><span class="p">,</span><span class="w"> </span><span class="mi">5000000</span><span class="p">]}</span>
+</code></pre></div>
+<p>A name that has a colour of its own keeps it.</p>
+<h3 id="charts-on-a-map">Charts on a map<a class="headerlink" href="#charts-on-a-map" title="Permanent link">&para;</a></h3>
+<p>The type "Map" takes one column that says where, and one number for each place. The
+column can hold continents, groups of countries such as the Nordics, the EU, the
+Middle East or EMEA, countries (names in English or Norwegian, or ISO codes), counties,
+states and provinces, Norwegian municipalities (names or numbers), Norwegian
+postcodes, or towns with more than 5,000 inhabitants anywhere in the world. In
+Norway smaller towns are known too. Columns named <code>lat</code> and <code>lon</code>, or <code>latitude</code>
+and <code>longitude</code>, place the rows directly, and the names can then be anything.</p>
+<p>Areas are shaded: a darker colour is a larger number. Towns, postcodes and points are
+circles, where a larger circle is a larger number, unless they are added together to
+areas with "Drawn as".</p>
+<p>havn finds out from the values and the name of the column what they are. A column
+called <code>kommunenummer</code> or <code>postcode</code> says what a number such as 0301 means. With a
+column of countries beside the towns, Paris can be in Texas. What it cannot place is
+listed under the map with its number.</p>
+<p>The section "Map" in the widget editor has these settings:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Key</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shows</td>
+<td><code>mapView</code></td>
+<td><code>world</code>, or the name of a place: <code>Europe</code>, <code>Nordics</code>, <code>Norway</code>, <code>Oslo</code>. Without it, the map shows the places in the data</td>
+</tr>
+<tr>
+<td>Drawn as</td>
+<td><code>mapBy</code></td>
+<td><code>circles</code>, <code>municipality</code>, <code>region</code>, <code>country</code> or <code>continent</code>. Places in the same area are added together. An average or a share cannot be, so those are shown as one circle per place</td>
+</tr>
+<tr>
+<td>The names are</td>
+<td><code>mapLevel</code></td>
+<td><code>continent</code> (groups of countries too), <code>country</code>, <code>region</code>, <code>municipality</code>, <code>town</code> or <code>postcode</code>, where havn guesses wrong</td>
+</tr>
+<tr>
+<td>Country they are in</td>
+<td><code>mapCountry</code></td>
+<td>A country for all of the names</td>
+</tr>
+<tr>
+<td>Names on the map</td>
+<td><code>mapNames</code></td>
+<td><code>false</code> leaves them out</td>
+</tr>
+<tr>
+<td>Transparent circles</td>
+<td><code>seeThrough</code></td>
+<td>From 0, solid, to 100, only the edge. Also for the dots of a scatter and a bubble chart</td>
+</tr>
+</tbody>
+</table>
+<p>The maps are part of the package. Nothing is fetched from a map service, and no
+service is told which places you look at. The shapes and names are from <a href="https://www.naturalearthdata.com">Natural
+Earth</a> (public domain),
+<a href="https://www.kartverket.no">Kartverket</a> and <a href="https://www.geonames.org">GeoNames</a>
+(both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), made smaller for
+havn. Each map names the ones it uses, in its corner.</p>
 <h2 id="filters">Filters<a class="headerlink" href="#filters" title="Permanent link">&para;</a></h2>
 <p><strong>Filters</strong> in the <strong>⋯</strong> menu holds the filters of the dashboard. Each stands in the
 strip over the page or <strong>on the page</strong>, where it is moved and sized like a chart. It

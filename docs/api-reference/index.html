@@ -3957,6 +3957,30 @@
 </tr>
 <tr>
 <td>GET</td>
+<td><code>/api/tidy</code></td>
+<td>write</td>
+<td>Models about the same thing, how their rows overlap and which conditions set them apart, and the models nothing reads</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/tidy/merge</code></td>
+<td>write</td>
+<td>Have a language model write one model for several. Body: <code>{"models": ["silver.a", "silver.b"], "choices": {}}</code>. <code>choices</code> says of a condition's <code>id</code> whether it is to hold <code>everywhere</code>, <code>nowhere</code> or <code>as_now</code>. Every row is compared before anything is suggested. Returns a session, and nothing changes until its step is answered with <code>apply</code></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/tidy/apart</code></td>
+<td>write</td>
+<td>Say that the models of a group are meant to be different. Body: <code>{"group": "silver.a+silver.b", "apart": true}</code></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/tidy/remove</code></td>
+<td>write</td>
+<td>Delete a model nothing reads, its file and its table. Body: <code>{"model": "silver.a"}</code></td>
+</tr>
+<tr>
+<td>GET</td>
 <td><code>/api/profiles</code></td>
 <td>read</td>
 <td>Row counts, empty and distinct values, for all models</td>
@@ -4745,6 +4769,12 @@
 <td><code>/api/relations/suggest</code></td>
 <td>write</td>
 <td>Relations that seem to be there, tried on the data</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/geo/map</code></td>
+<td>none</td>
+<td>Where places are on a map, with the coastline around them. Body: <code>names</code>, <code>points?</code> (latitude and longitude of each), <code>within?</code> (the country of each), <code>column?</code>, <code>level?</code>, <code>country?</code>, <code>by?</code>, <code>view?</code>. It reads nothing from the workspace</td>
 </tr>
 </tbody>
 </table>
@@ -5616,6 +5646,18 @@
 <td><code>/api/config/currency</code></td>
 <td>write</td>
 <td>Write it in <code>project.yml</code>. Body: <code>currency</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/config/model</code></td>
+<td>read</td>
+<td>The language model that works out answers in the simple view, how much it thinks, and what there is to choose</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/config/model</code></td>
+<td>write</td>
+<td>Write them in <code>project.yml</code>. Body: <code>model</code>, <code>effort</code> (<code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code> or <code>max</code>)</td>
 </tr>
 <tr>
 <td>GET</td>

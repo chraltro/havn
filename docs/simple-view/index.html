@@ -1827,6 +1827,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#numbers-on-a-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Numbers on a map
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#put-a-number-together-yourself" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2047,6 +2058,28 @@
     <span class="md-ellipsis">
       
         Our rules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-havn-should-remember" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What havn should remember
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#descriptions-of-tables-and-columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Descriptions of tables and columns
       
     </span>
   </a>
@@ -3189,6 +3222,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#numbers-on-a-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Numbers on a map
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#put-a-number-together-yourself" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3409,6 +3453,28 @@
     <span class="md-ellipsis">
       
         Our rules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-havn-should-remember" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What havn should remember
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#descriptions-of-tables-and-columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Descriptions of tables and columns
       
     </span>
   </a>
@@ -4203,8 +4269,12 @@ for unpaid invoices how much is 1 to 30, 31 to 60, 61 to 90 and over 90 days lat
 know, why a number moved, whether one shop sells more than another. The answer
 is then sentences, each with the numbers it was written from under "Show the
 numbers", and "Make a chart of this". A sentence that does not agree with its
-rows is left out. This needs a language model that may see results. These
-answers are on the question's own page and are not saved.</p>
+rows is left out. This needs a language model that may see results. Under the
+answer you can ask a follow-up, such as "why is that?" or "show the first one as
+a chart". It is answered with what you asked and were told before it in mind, and
+stands under that. "Save the answer" keeps the page among your answers, where
+only you see it. A chart can be asked on in the same way: what the chart itself
+cannot answer is looked for in the data, on a page of its own.</p>
 <p>The chart shows what was asked:</p>
 <ul>
 <li>several numbers, such as income and costs per month, stand beside each other.
@@ -4265,8 +4335,18 @@ change it". At the end you choose between replacing the answer, which
 dashboards and reports then follow, and keeping both. The name can be changed on
 the page itself, without a language model. So can the chart: "Show as" above it
 offers every form the numbers can take, such as bars, a donut, a treemap, a
-waterfall, areas or a table. A tile
+waterfall, areas, a map or a table. A tile
 that shows the answer in a form of its own keeps that form.</p>
+<h3 id="numbers-on-a-map">Numbers on a map<a class="headerlink" href="#numbers-on-a-map" title="Permanent link">&para;</a></h3>
+<p>A number per town, municipality, county, country or continent can be shown on a map. Choose
+"Map" under "Show as", or ask for it: "Revenue per city on a map". Towns are
+circles, where a larger circle is a larger number. Municipalities, counties,
+countries and continents are areas, where a darker colour is a larger number. Names that are not
+found on the map are listed under it with their numbers.</p>
+<p>"Customize" on a tile has the rest. "The map shows" is the piece of the world:
+the places in the answer, the Nordics, a continent or the whole world. "Drawn as" can
+add the places together to their municipality, county, country or continent. <a href="../dashboards-sharing/#charts-on-a-map">Charts on a
+map</a> says which names havn knows.</p>
 <h3 id="put-a-number-together-yourself">Put a number together yourself<a class="headerlink" href="#put-a-number-together-yourself" title="Permanent link">&para;</a></h3>
 <p>"Put a number together yourself" under "More in havn" on the front page, and in the
 list of answers to add on a dashboard, makes an answer without a language model.
@@ -4461,6 +4541,8 @@ dashboard. It stays among the suggestions until it has its tile.</p>
 in a change to one: "make the costs red", "write the numbers on the bars",
 "remove the grid lines", "draw a line at 500 000 named Goal". What can be set:</p>
 <ul>
+<li><a href="../dashboards-sharing/#colours-that-follow-the-number">colours that follow the number</a>, such as green for low and red for high, with limits of your own if you want them</li>
+<li>how transparent the circles on a map are</li>
 <li>the colour of one number, one name or the whole chart. One colour for a chart
   with several names gives each a shade of it, and no two series get the same</li>
 <li>whether numbers that count different things share one chart</li>
@@ -4518,6 +4600,10 @@ else's. Nothing gets there by itself. There is room for one dashboard, the last 
 of answers under it, in the order they were put there. An answer that is a tile on that
 dashboard is not shown twice. The dashboard has the same period control and the same widths
 as on its own page. The choices are kept in <code>.havn/wizard/fronts.json</code>.</p>
+<p>"Edit front page" gives every answer and graph a grip to drag it by and a cross that takes it off. Without it, hold one for
+a moment and either drag it or choose from the menu that comes up. The others make room while it is moved, Escape puts it
+back, and "Undo" stands in the bar afterwards. A dashboard's own page works the same way for those who may change it. The
+order of the answers is each person's own. A graph moved on a dashboard is moved for everybody who opens it.</p>
 <p>Before 0.8.12 there was one front page for the whole workspace. What was on it is what everybody
 starts with, until they change their own.</p>
 <h3 id="in-the-engineer-view">In the engineer view<a class="headerlink" href="#in-the-engineer-view" title="Permanent link">&para;</a></h3>
@@ -4570,8 +4656,8 @@ which language model is used with its tokens this month against <code>monthly_to
 the company's logo: a PNG or a JPEG of at most 1 MB. It is kept as <code>simple/logo.png</code> or
 <code>simple/logo.jpg</code> and shown on dashboards, reports and PDFs.</p>
 <h3 id="language">Language<a class="headerlink" href="#language" title="Permanent link">&para;</a></h3>
-<p>Pick Norwegian or English under Settings, or in the engineer view under <strong>Settings &gt; Colors
-and fonts</strong>. It is one choice for both views, kept in the browser. Until somebody has chosen, the simple view uses
+<p>Pick Norwegian or English under Settings, or in the engineer view under <strong>Settings &gt;
+Language</strong>. It is one choice for both views, kept in the browser. Until somebody has chosen, the simple view uses
 <code>simple_view.locale</code> and the engineer view is in English. SQL, commands, names in the project, most messages from the
 server and these pages stay as they are.</p>
 <h3 id="put-a-figure-together-yourself">Put a figure together yourself<a class="headerlink" href="#put-a-figure-together-yourself" title="Permanent link">&para;</a></h3>
@@ -4618,6 +4704,39 @@ files the answer wrote, in the name of whoever saved it. A file under <code>simp
 "For whoever maintains havn" on the same page turns it off (<code>commit_answers: false</code>
 in <code>simple/settings.yml</code>). Files that go away when an answer is replaced are not
 committed.</p>
+<h3 id="what-havn-should-remember">What havn should remember<a class="headerlink" href="#what-havn-should-remember" title="Permanent link">&para;</a></h3>
+<p>Notes guide Claude in everything it does here. They are ordinary lines of text that
+you write, change, pause and delete yourself, under Settings in both views. There
+are two lists:</p>
+<ul>
+<li><strong>For everyone</strong>: what holds for all, such as "leave internal customers out of
+  revenue" or "we say order intake, never sales". Those who may change answers
+  write them. Others can suggest one, and it waits until somebody accepts it. The
+  notes are in <code>simple/notes.yml</code> in the project, with who wrote each and when, so
+  Git has their history and an engineer can edit the file.</li>
+<li><strong>Only for you</strong>: how you want your answers, such as "short answers" or "I look
+  after Bergen". Nobody else sees them, administrators included. They are in
+  <code>.havn/wizard/notes.json</code> on the server, and not in the project's files.
+  Whoever can read the server's disk can open that file.</li>
+</ul>
+<p>Without accounts there is one list.</p>
+<p>When you correct an answer in a way that will come up again, such as "no, without
+VAT", the page asks whether havn should remember it, with the text ready to edit
+and a choice of everyone or only you. Nothing is remembered without a press. An
+answer that follows a note says which, with a link to it.</p>
+<p>A note of your own never changes what a number means, or two people would get two
+numbers for one question. When one would, it is not followed, and the page
+offers to make it count for everyone. What is written with an answer and read by
+everybody, such as its explanation and meeting reports, follows only the notes
+for everyone.</p>
+<p>A ready-made question is planned anew when a note for everyone is about it.
+Answers you have saved stay as they are.</p>
+<h3 id="descriptions-of-tables-and-columns">Descriptions of tables and columns<a class="headerlink" href="#descriptions-of-tables-and-columns" title="Permanent link">&para;</a></h3>
+<p>Claude goes by what is written of a table and its columns before what their names
+suggest. It reads <code>@description</code> and <code>@col</code> in a model's file, and the
+descriptions of loaded tables in <a href="../sources/"><code>sources.yml</code></a>. This holds for
+questions, dashboards, reports, exports, lists of rows and the agent in the
+engineer view.</p>
 <h2 id="how-an-answer-is-checked">How an answer is checked<a class="headerlink" href="#how-an-answer-is-checked" title="Permanent link">&para;</a></h2>
 <p>To calculate and check a number, havn writes its models and metrics in the
 project and builds their tables. They are a draft until somebody keeps the
@@ -5140,7 +5259,9 @@ view says so. It does not go on to another vendor's tool; name one with
 <code>provider: codex</code> or <code>provider: gemini</code>, and the models with <code>router_model</code> and
 <code>builder_model</code>.</p>
 <p><code>router_effort</code> and <code>builder_effort</code> say how long Claude Code lets the model think
-before it answers. Both are <code>low</code>: every plan is checked against the data
+before it answers. The model and the effort of the builder can also be chosen under
+Settings, in the simple view and in the engineer view under <strong>Settings &gt; Language model</strong>;
+the next question uses them. Both efforts are <code>low</code> until then: every plan is checked against the data
 whatever the level is, and a higher one mostly makes people wait. A plan that has
 failed twice gets its last try at <code>medium</code> or more. The settings are only for
 Claude Code, and <code>havn ask</code> and the agent in the sidebar do not read them.</p>
@@ -5225,8 +5346,9 @@ sentence. There is one text per language, stored with the answer's checks in
 <p>Whatever is listed here goes to the provider set under <code>ai:</code>. With a hosted
 provider, it leaves the machine.</p>
 <p><strong>Always sent:</strong> the text the user typed, the names of sources, tables, columns,
-models and metrics, the models' descriptions and the metrics' formulas, and row
-counts. Column names are sent for hidden columns too. A change also sends the
+models and metrics, the descriptions of tables, models and columns, the metrics'
+formulas, the notes for everyone and those of whoever asks, and row counts. A
+name in a note that is hidden from the model is sent as "(hidden)". Column names are sent for hidden columns too. A change also sends the
 plan of the answer it changes, with its SQL. When a table has hidden columns, their
 names and the sentences of the plan are sent once more, to find a sentence that says
 such a column is not there. A repair sends the plan the model
@@ -5379,7 +5501,7 @@ inbox/playbooks/        candidates, offered to nobody
 inbox/requests.jsonl    sources and questions it could not handle
 </code></pre></div>
 <p>It is at <code>.havn/registry</code> in the project. Set <code>HAVN_REGISTRY_DIR</code> to share one
-directory between workspaces.</p>
+directory between workspaces. Git leaves out <code>inbox/</code> wherever the registry is.</p>
 <p>When a user confirms an answer the model built, its plan is saved as a
 candidate. Nothing makes a candidate available on its own. A person reads it and
 approves it; from then on it is a ready question in every workspace that uses
