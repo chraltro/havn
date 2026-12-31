@@ -168,10 +168,20 @@ def get_source_contents(name: str, request: Request, conn: DbConnReadOnly) -> di
         for s in got.get("sums") or []:
             s["label"] = (part.get("columns") or {}).get(s["column"]) or s["column"]
             s["sum"] = as_json(s["sum"])
-        if apart := own_totals.differences(conn, get_project_dir(), f"{t['schema']}.{t['name']}", user, locale):
-            got["apart"] = {**apart, "rows": [{k: as_json(v) for k, v in r.items()} for r in apart["rows"]]}
-        out.append({k: as_json(v) if k not in ("sums", "apart") else v for k, v in got.items()} | {"label": label})
+        out.append(
+            {k: as_json(v) if k != "sums" else v for k, v in got.items()}
+            | {"label": label}
+            | _apart(conn, t, user, locale)
+        )
     return {"tables": out}
+
+
+def _apart(conn, table: dict, user: dict, locale: str) -> dict:
+    """Where the table differs from what the source itself says, for somebody who may see it."""
+    found = own_totals.differences(conn, get_project_dir(), f"{table['schema']}.{table['name']}", user, locale)
+    if not found:
+        return {}
+    return {"apart": {**found, "rows": [{k: as_json(v) for k, v in row.items()} for row in found["rows"]]}}
 
 
 @router.get("/api/simple/sources/{name}/visibility")

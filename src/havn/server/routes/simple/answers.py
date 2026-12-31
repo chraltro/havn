@@ -136,19 +136,23 @@ def _caveat(conn, a: dict, metrics: dict, user: dict, locale: str, head: dict | 
     return " ".join(filter(None, [own, shared_time.said(spec_of(a).metrics, metrics, table, locale)])) or None
 
 
-def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None) -> dict:
-    """The answer's page as it stays until the data, the rules or the answer change."""
+def _syncs_behind(conn, a: dict) -> list[tuple]:
+    """The last load of each source the answer reads."""
     from havn.engine.ingest_sources import project_sources
 
+    read = {s.lower() for s in a.get("sources") or []}
+    return [last_sync_of(conn, str(entry.get("script") or "")) for entry in project_sources(get_project_dir()).values()
+            if any(f"landing.{table}".lower() in read for table in entry.get("tables") or [])]
+
+
+def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None) -> dict:
+    """The answer's page as it stays until the data, the rules or the answer change."""
     slug = a["slug"]
     metrics = metrics_here()
     a = over_time_of(conn, small_groups.guard(conn, get_project_dir(), a, user), metrics, user, locale, time)
     got = answers.read_answer(conn, a, metrics, user, locale, partial(read_for, locale=locale))
     stored = answers.load_checks(get_project_dir(), slug)
-    synced = []
-    for entry in project_sources(get_project_dir()).values():
-        if any(f"landing.{t}".lower() in {s.lower() for s in a.get("sources") or []} for t in entry.get("tables") or []):
-            synced.append(last_sync_of(conn, str(entry.get("script") or "")))
+    synced = _syncs_behind(conn, a)
     loads = [loaded for loaded, _, _ in synced if loaded is not None]
     head = headline_of(conn, a, metrics, user, got, locale)
     got["whole"] = share_of_table.shares(conn, a, metrics, user, QuerySpec.from_dict(a["spec"]), got)

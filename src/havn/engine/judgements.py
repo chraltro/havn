@@ -43,7 +43,8 @@ RULES_FILE = "rules.yml"
 WAITING = "rows waiting for a judgement"
 #: How long a row that is wrong can stand before it waits for somebody again.
 DAYS_TO_PUT_RIGHT = 7
-#: The columns a list can have for what belongs together, and how much money that is about, the same on each of its rows.
+#: The columns a list can have for what belongs together, and how much money that is about,
+#: the same on each of its rows.
 CASE, CASE_AMOUNT = "case_id", "case_amount"
 #: Those that have been put right are told of this long.
 _REMEMBERED = "INTERVAL 90 DAY"
@@ -232,7 +233,10 @@ def _last_said(conn: duckdb.DuckDBPyConnection, model: Any) -> dict[str, dict]:
 
 
 def put_right(conn: duckdb.DuckDBPyConnection, model: Any, *, limit: int = 50) -> list[dict]:
-    """The rows somebody said were wrong and that are no longer in the list, the last ones first: ``{flag, row, judgement}``."""
+    """The rows somebody said were wrong and that are no longer in the list, the last ones first.
+
+    Each is ``{flag, row, judgement}``.
+    """
     columns = columns_of(check_of(model) or "") or []
     if not columns or not meta_column_exists(conn, "judgements", "row_then"):
         return []
@@ -240,9 +244,16 @@ def put_right(conn: duckdb.DuckDBPyConnection, model: Any, *, limit: int = 50) -
         f"SELECT flag, row_then, reason, decided_by, decided_at FROM ({_latest(model.full_name)}) AS j "
         f"WHERE answer = 'wrong' AND row_then IS NOT NULL AND decided_at > now()::TIMESTAMP - {_REMEMBERED} "
         f"AND flag NOT IN (SELECT CAST({quote_identifier(columns[0])} AS VARCHAR) FROM {model.full_name} "
-        f"WHERE {quote_identifier(columns[0])} IS NOT NULL) ORDER BY decided_at DESC, flag LIMIT {int(limit)}").fetchall()
-    return [{"flag": flag, "row": json.loads(row), "judgement": {"answer": "wrong", "reason": reason, "by": by, "at": stamp(at)}}
-            for flag, row, reason, by, at in found]
+        f"WHERE {quote_identifier(columns[0])} IS NOT NULL) ORDER BY decided_at DESC, flag LIMIT {int(limit)}"
+    ).fetchall()
+    return [
+        {
+            "flag": flag,
+            "row": json.loads(row),
+            "judgement": {"answer": "wrong", "reason": reason, "by": by, "at": stamp(at)},
+        }
+        for flag, row, reason, by, at in found
+    ]
 
 
 # -- what people say ---------------------------------------------------------

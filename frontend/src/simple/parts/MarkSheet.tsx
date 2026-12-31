@@ -40,7 +40,7 @@ export default function MarkSheet({ at, load, onClose }: { at: MarkAt; load: (at
   const said = t("drill.title", { value: at.name });
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
+      <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose}>
         <header className="sv-sheet-head">
           <div>
             <h2 id={title}>{said}</h2>

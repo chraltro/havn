@@ -79,7 +79,7 @@ export default function VoucherSheet({ at, onClose }: { at: VoucherAt; onClose: 
   useBackCloses(true, onClose);
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
+      <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose}>
         <header className="sv-sheet-head">
           <div>
             <h2 id={title}>{t(invoice ? "voucher.of_invoice" : "voucher.title", { number: at.value })}</h2>

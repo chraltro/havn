@@ -74,8 +74,11 @@ def _plain(value: Any, decimal: str) -> str:
 
 @dataclass(frozen=True)
 class SumAbove:
-    """A cell that adds up the ``rows`` cells right over it, as a formula. ``value`` is what they add up to, for programs that do not calculate.
-    ``but`` are the rows among them that are sums themselves, counted upwards from this one: 1 is the one right over it."""
+    """A cell that adds up the ``rows`` cells right over it, as a formula.
+
+    ``value`` is what they add up to, for programs that do not calculate. ``but`` are the rows among them that are
+    sums themselves, counted upwards from this one: 1 is the one right over it.
+    """
 
     rows: int
     value: int | float | Decimal
@@ -142,7 +145,9 @@ def _cell(ref: str, value: Any, head: bool = False, code: bool = False, long: bo
         column, row = re.fullmatch(r"([A-Z]+)(\d+)", ref).groups()
         xml, width = _cell(ref, value.value)
         breaks = [value.rows + 1, *sorted(value.but, reverse=True), 0]
-        parts = [f"{column}{int(row) - a + 1}:{column}{int(row) - b - 1}" for a, b in zip(breaks, breaks[1:]) if a - b > 1]
+        parts = [
+            f"{column}{int(row) - a + 1}:{column}{int(row) - b - 1}" for a, b in zip(breaks, breaks[1:]) if a - b > 1
+        ]
         return xml.replace("<v>", f"<f>SUM({','.join(parts)})</f><v>", 1), width
     if isinstance(value, bool):
         return f'<c r="{ref}" t="b"><v>{int(value)}</v></c>', 5
@@ -199,18 +204,29 @@ def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = (), filter
         f'<col min="{i + 1}" max="{i + 1}" width="{min(max(w + 2, 8), _WIDEST)}" customWidth="1"/>' for i, w in enumerate(widths)
     )
     return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
-        + (f'<sheetViews><sheetView workbookViewId="0"><pane ySplit="{top}" topLeftCell="A{top + 1}" activePane="bottomLeft" state="frozen"/>'
-           "</sheetView></sheetViews>" if top <= _IN_VIEW else "")
-        + (f"<cols>{cols}</cols>" if cols else "")
-        + f'<sheetData>{"".join(lines)}</sheetData>'
-        + (f'<autoFilter ref="A{top}:{_letters(len(columns) - 1)}{top + held}"/>' if filters and columns and held > 1 and sums < 2 else "")
-        # As wide as the page, and as long as it takes.
-        + f'<pageSetup paperSize="9" orientation="{"landscape" if len(columns) > 5 else "portrait"}" fitToWidth="1" fitToHeight="0"/>'
-        f"<headerFooter><oddFooter>{escape(_footer(above))}</oddFooter></headerFooter></worksheet>"
-    ), count
+        (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+            + (
+                f'<sheetViews><sheetView workbookViewId="0"><pane ySplit="{top}" topLeftCell="A{top + 1}" activePane="bottomLeft" state="frozen"/>'
+                "</sheetView></sheetViews>"
+                if top <= _IN_VIEW
+                else ""
+            )
+            + (f"<cols>{cols}</cols>" if cols else "")
+            + f"<sheetData>{''.join(lines)}</sheetData>"
+            + (
+                f'<autoFilter ref="A{top}:{_letters(len(columns) - 1)}{top + held}"/>'
+                if filters and columns and held > 1 and sums < 2
+                else ""
+            )
+            # As wide as the page, and as long as it takes.
+            + f'<pageSetup paperSize="9" orientation="{"landscape" if len(columns) > 5 else "portrait"}" fitToWidth="1" fitToHeight="0"/>'
+            f"<headerFooter><oddFooter>{escape(_footer(above))}</oddFooter></headerFooter></worksheet>"
+        ),
+        count,
+    )
 
 
 def _footer(above: Sequence[str]) -> str:

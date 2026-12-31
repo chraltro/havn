@@ -129,6 +129,9 @@ describe.each(Object.entries(library))("%s", (_, a) => {
         expect(c.value, span(locale, c.period)).toBeCloseTo(facts.find((f) => f.period === c.period.start)!.value!, 2);
         expect(c.difference).toBeCloseTo(s.value - c.value, 2);
       }
+    } else if (!s.as_of) {
+      // What is added up over the report's own period says that period, and no day.
+      expect([s.period.start, s.period.end, s.held]).toEqual(["2026-10-01", "2026-11-01", null]);
     } else {
       // What stands at a moment is taken at the end of the report's period, or has another day beside it.
       expect(s.as_of).toBe(s.period_end ? "2026-10-31" : a.headline[locale].as_of);

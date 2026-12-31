@@ -62,8 +62,13 @@ def _table(table: dict | None, notes: list[str] | None, locale: str) -> list[lis
     return [heads, *rows, *sums] if kept else []
 
 
-def _with_stops(rows: list[list], held: list[list], sums: list[list], stops: dict[int, str]) -> tuple[list[list], list[list]]:
-    """``rows`` with the sum so far after some of them, and the last sum under its own name. ``held`` is the rows without comments."""
+def _with_stops(
+    rows: list[list], held: list[list], sums: list[list], stops: dict[int, str]
+) -> tuple[list[list], list[list]]:
+    """``rows`` with the sum so far after some of them, and the last sum under its own name.
+
+    ``held`` is the rows without comments.
+    """
     adds = [j for j, v in enumerate(sums[0]) if isinstance(v, SumAbove)]
     name = next((j for j in range(len(sums[0])) if j not in adds), None)
     out: list[list] = []
@@ -72,7 +77,11 @@ def _with_stops(rows: list[list], held: list[list], sums: list[list], stops: dic
     def so_far(n: int) -> list:
         line: list = [None] * len(sums[0])
         for j in adds:
-            line[j] = SumAbove(len(out), sum((exact(r[j]) for r in held[:n] if r[j] is not None), Decimal(0)), tuple(len(out) - i for i in at))
+            line[j] = SumAbove(
+                len(out),
+                sum((exact(r[j]) for r in held[:n] if r[j] is not None), Decimal(0)),
+                tuple(len(out) - i for i in at),
+            )
         if name is not None:
             line[name] = stops.get(n) or sums[0][name]
         return line

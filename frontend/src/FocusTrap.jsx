@@ -11,6 +11,8 @@ const FOCUSABLE_SELECTOR =
  * - On unmount: restores focus to the previously focused element.
  * - Adds role="dialog" and aria-modal="true" to the container.
  *
+ * @param {{ children?: any, labelledBy?: any, style?: any, className?: any, onClick?: any, onEscape?: any }} props
+ *
  * Props:
  *   children   — dialog content
  *   labelledBy — id of the title element (for aria-labelledby)

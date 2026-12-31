@@ -74,15 +74,20 @@ def _relation(table: str) -> str:
 def _fingerprint(conn: duckdb.DuckDBPyConnection, of: Added) -> str:
     """The same for the same rows in any order, as far as the totals go."""
     of_row = ", ".join(quote_identifier(c) for c in (of.day, of.key, of.amount))
-    return "{}:{}".format(*conn.execute(f"SELECT COUNT(*), CAST(SUM(hash({of_row})) AS VARCHAR) FROM {_relation(of.table)}").fetchone())
+    return "{}:{}".format(
+        *conn.execute(f"SELECT COUNT(*), CAST(SUM(hash({of_row})) AS VARCHAR) FROM {_relation(of.table)}").fetchone()
+    )
 
 
 def loaded(conn: duckdb.DuckDBPyConnection, of: Added, first: date, end: date) -> Totals:
     """The sums of what is in the table, for the days from ``first`` up to, not including, ``end``."""
     day, key, amount = (quote_identifier(c) for c in (of.day, of.key, of.amount))
     rows = conn.execute(
-        f"SELECT CAST(date_trunc('month', {day}) AS DATE), CAST({key} AS VARCHAR), CAST(SUM({amount}) AS DECIMAL(24, 2)) "
-        f"FROM {_relation(of.table)} WHERE {day} >= ? AND {day} < ? AND {key} IS NOT NULL GROUP BY 1, 2", [first, end]).fetchall()
+        f"SELECT CAST(date_trunc('month', {day}) AS DATE), "
+        f"CAST({key} AS VARCHAR), CAST(SUM({amount}) AS DECIMAL(24, 2)) "
+        f"FROM {_relation(of.table)} WHERE {day} >= ? AND {day} < ? AND {key} IS NOT NULL GROUP BY 1, 2",
+        [first, end],
+    ).fetchall()
     return {(max(period, first), k): total or Decimal(0) for period, k, total in rows}
 
 
@@ -95,7 +100,10 @@ def apart(stated: Totals, here: Totals) -> Totals:
 
 def keep(conn: duckdb.DuckDBPyConnection, of: Added, source: str, first: date, end: date, stated: Totals | None,
          names: dict[str, str] | None = None, problem: str | None = None) -> None:
-    """Write down how the table compares with ``stated``, or why the source was not compared with. ``names`` are what the keys are called."""
+    """Write down how the table compares with ``stated``, or why the source was not compared with.
+
+    ``names`` are what the keys are called.
+    """
     ensure_meta_table(conn)
     table = of.table.lower()
     here = loaded(conn, of, first, end) if stated is not None else {}
@@ -103,11 +111,23 @@ def keep(conn: duckdb.DuckDBPyConnection, of: Added, source: str, first: date, e
         conn.execute(f"DELETE FROM _havn.{kept} WHERE table_name = ?", [table])
     conn.execute("INSERT INTO _havn.control_runs VALUES (?, ?, ?, ?, ?, ?, ?, now()::TIMESTAMP)",
                  [table, source, first, end, " ".join((of.day, of.key, of.amount)), _fingerprint(conn, of), problem])
-    rows = [(table, period, key, (names or {}).get(key), (stated or {}).get((period, key), Decimal(0)), here.get((period, key), Decimal(0)))
-            for period, key in sorted((stated or {}).keys() | here.keys())]
+    rows = [
+        (
+            table,
+            period,
+            key,
+            (names or {}).get(key),
+            (stated or {}).get((period, key), Decimal(0)),
+            here.get((period, key), Decimal(0)),
+        )
+        for period, key in sorted((stated or {}).keys() | here.keys())
+    ]
     for at in range(0, len(rows), 500):
         some = rows[at:at + 500]
-        conn.execute(f"INSERT INTO _havn.control_totals VALUES {', '.join(['(?, ?, ?, ?, ?, ?)'] * len(some))}", [v for row in some for v in row])
+        conn.execute(
+            f"INSERT INTO _havn.control_totals VALUES {', '.join(['(?, ?, ?, ?, ?, ?)'] * len(some))}",
+            [v for row in some for v in row],
+        )
 
 
 def standing(conn: duckdb.DuckDBPyConnection, table: str) -> Standing | None:
@@ -115,7 +135,11 @@ def standing(conn: duckdb.DuckDBPyConnection, table: str) -> Standing | None:
     if not meta_column_exists(conn, "control_runs"):
         return None
     name = table.lower()
-    run = conn.execute("SELECT source, first_day, end_day, columns, fingerprint, problem, checked_at FROM _havn.control_runs WHERE table_name = ?", [name]).fetchall()
+    run = conn.execute(
+        "SELECT source, first_day, end_day, columns, fingerprint, problem, checked_at "
+        "FROM _havn.control_runs WHERE table_name = ?",
+        [name],
+    ).fetchall()
     if not run:
         return None
     source, first, end, columns, fingerprint, problem, at = run[0]
@@ -128,7 +152,9 @@ def standing(conn: duckdb.DuckDBPyConnection, table: str) -> Standing | None:
     differences = [] if problem else [Difference(*row) for row in conn.execute(
         "SELECT period, key, name, stated, loaded FROM _havn.control_totals WHERE table_name = ? AND stated <> loaded "
         "ORDER BY abs(stated - loaded) DESC, period, key", [name]).fetchall()]
-    keys = conn.execute("SELECT COUNT(DISTINCT key) FROM _havn.control_totals WHERE table_name = ?", [name]).fetchone()[0]
+    keys = conn.execute("SELECT COUNT(DISTINCT key) FROM _havn.control_totals WHERE table_name = ?", [name]).fetchone()[
+        0
+    ]
     return Standing(name, source, first, end, stamp(at), problem, keys, tuple(columns.split(" ")), differences)
 
 
@@ -142,9 +168,14 @@ def compared(conn: duckdb.DuckDBPyConnection) -> list[str]:
     """The tables that have been held against their source, those that are still here."""
     if not meta_column_exists(conn, "control_runs"):
         return []
-    return [r[0] for r in conn.execute(
-        "SELECT table_name FROM _havn.control_runs WHERE table_name IN "
-        "(SELECT lower(table_schema || '.' || table_name) FROM information_schema.tables WHERE table_catalog = current_database()) ORDER BY 1").fetchall()]
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT table_name FROM _havn.control_runs WHERE table_name IN "
+            "(SELECT lower(table_schema || '.' || table_name) FROM information_schema.tables "
+            "WHERE table_catalog = current_database()) ORDER BY 1"
+        ).fetchall()
+    ]
 
 
 def copy_out(conn: duckdb.DuckDBPyConnection, to: str, tables: list[str]) -> None:
@@ -153,7 +184,11 @@ def copy_out(conn: duckdb.DuckDBPyConnection, to: str, tables: list[str]) -> Non
         return
     conn.execute(f"CREATE SCHEMA IF NOT EXISTS {to}._havn")
     for kept in ("control_runs", "control_totals"):
-        conn.execute(f"CREATE OR REPLACE TABLE {to}._havn.{kept} AS SELECT * FROM _havn.{kept} WHERE list_contains(?, table_name)", [_names(tables)])
+        conn.execute(
+            f"CREATE OR REPLACE TABLE {to}._havn.{kept} AS "
+            f"SELECT * FROM _havn.{kept} WHERE list_contains(?, table_name)",
+            [_names(tables)],
+        )
 
 
 def copy_in(conn: duckdb.DuckDBPyConnection, of: str, tables: list[str]) -> None:
@@ -168,7 +203,10 @@ def copy_in(conn: duckdb.DuckDBPyConnection, of: str, tables: list[str]) -> None
     for kept in ("control_runs", "control_totals"):
         conn.execute(f"DELETE FROM _havn.{kept} WHERE list_contains(?, table_name)", [_names(tables)])
         if kept in there:
-            conn.execute(f"INSERT INTO _havn.{kept} BY NAME SELECT * FROM {of}._havn.{kept} WHERE list_contains(?, table_name)", [_names(tables)])
+            conn.execute(
+                f"INSERT INTO _havn.{kept} BY NAME SELECT * FROM {of}._havn.{kept} WHERE list_contains(?, table_name)",
+                [_names(tables)],
+            )
 
 
 def _names(tables: list[str]) -> list[str]:
@@ -179,5 +217,10 @@ def known_differences(conn: duckdb.DuckDBPyConnection, table: str) -> Totals:
     """What differed the last time, which fetching the same months once more did not mend."""
     if not meta_column_exists(conn, "control_totals"):
         return {}
-    return {(period, key): by for period, key, by in conn.execute(
-        "SELECT period, key, stated - loaded FROM _havn.control_totals WHERE table_name = ? AND stated <> loaded", [table.lower()]).fetchall()}
+    return {
+        (period, key): by
+        for period, key, by in conn.execute(
+            "SELECT period, key, stated - loaded FROM _havn.control_totals WHERE table_name = ? AND stated <> loaded",
+            [table.lower()],
+        ).fetchall()
+    }

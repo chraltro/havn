@@ -96,7 +96,7 @@ export default function ClashDialog() {
   // Ten settings of one look are one choice.
   const lines = rows.filter((r, i) => r.plain || rows.findIndex((x) => !x.plain && x.name === r.name) === i);
   return (
-    <FocusTrap labelledBy="havn-clash" className="clash-over" style={undefined} onClick={undefined} onEscape={() => choose(false)}>
+    <FocusTrap labelledBy="havn-clash" className="clash-over" onEscape={() => choose(false)}>
       <div className="clash">
         <h2 id="havn-clash">{say("title")}</h2>
         <p>{say("text")}</p>

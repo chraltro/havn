@@ -1,10 +1,12 @@
 /* Every string the client itself shows. Step text comes finished from the server. */
 import { JUDGE_STRINGS } from "../judge/words";
 import { TIDY_STRINGS } from "../tidy/words";
+import { BOOK_STRINGS } from "./bookStrings";
 import { DASH_STRINGS } from "./dashStrings";
 import type { Locale } from "./types";
 
 export const STRINGS = {
+  ...BOOK_STRINGS,
   ...DASH_STRINGS,
   ...JUDGE_STRINGS,
   ...TIDY_STRINGS,
@@ -448,8 +450,6 @@ export const STRINGS = {
     nb: "Det er hentet nyere data som ikke er med i alle tallene ennå.",
     en: "Newer data has been loaded, and it is not in all of the numbers yet.",
   },
-  "answer.unplaced": { nb: "Noen kontoer har ikke fått en linje ennå. De står nederst.", en: "Some accounts have not been given a line yet. They stand last." },
-  "answer.place": { nb: "Plasser dem", en: "Place them" },
   "answer.refresh": { nb: "Oppdater tallene", en: "Update the numbers" },
   "answer.refreshing": { nb: "Oppdaterer. Tallene over er fra forrige oppdatering.", en: "Updating. The numbers above are from the previous update." },
   "answer.refresh_failed": {
@@ -841,27 +841,6 @@ export const STRINGS = {
   "task.done": { nb: "Ferdig", en: "Done" },
   "task.failed": { nb: "Feilet", en: "Failed" },
 
-  "books.agrees": { nb: "Stemmer med saldobalansen i {source}", en: "Agrees with the trial balance in {source}" },
-  "books.differs": {
-    nb: "{accounts|konto|kontoer} stemmer ikke med saldobalansen i {source}",
-    en: "{accounts|account does|accounts do} not agree with the trial balance in {source}",
-  },
-  "books.unknown": { nb: "Ikke sammenlignet med saldobalansen i {source}.", en: "Not compared with the trial balance in {source}." },
-  "books.see": { nb: "Se forskjellene", en: "See the differences" },
-  "books.why": {
-    nb: "havn har hentet disse månedene på nytt, og forskjellen er der fortsatt. Sjekk at brukeren bak API-nøkkelen ser alle bilag i {source}.",
-    en: "havn has loaded these months again, and the difference is still there. Check that the user behind the API token can see every voucher in {source}.",
-  },
-  "books.account": { nb: "Konto", en: "Account" },
-  "books.month": { nb: "Måned", en: "Month" },
-  "books.stated": { nb: "I {source}", en: "In {source}" },
-  "books.loaded": { nb: "Hentet hit", en: "Loaded here" },
-  "books.difference": { nb: "Forskjell", en: "Difference" },
-  "books.more": { nb: "De {shown} største av {count} vises.", en: "The {shown} largest of {count} are shown." },
-  "home.source_differs": {
-    nb: "{source}: {accounts|konto|kontoer} stemmer ikke med saldobalansen der.",
-    en: "{source}: {accounts|account does|accounts do} not agree with the trial balance there.",
-  },
   "contents.close": { nb: "Skjul hva som kom inn", en: "Hide what came in" },
   "contents.open": { nb: "Se hva som kom inn", en: "See what came in" },
   "contents.rows": { nb: "{rows|rad|rader}.", en: "{rows|row|rows}." },
@@ -1472,23 +1451,6 @@ export const STRINGS = {
   "chart.at": { nb: "{period}: {value}", en: "{period}: {value}" },
 
   "drill.title": { nb: "Slik ble tallet til", en: "How the number came to be" },
-  "drill.loaded": { nb: "Hentet {when}.", en: "Loaded {when}." },
-  "drill.print": { nb: "Skriv ut", en: "Print" },
-  "drill.link": { nb: "Kopier lenke", en: "Copy link" },
-  "drill.link_copied": { nb: "Lenken er kopiert.", en: "The link is copied." },
-  "drill.link_shown": { nb: "Lenken kunne ikke kopieres. Den står i adressefeltet.", en: "The link could not be copied. It is in the address bar." },
-  "drill.gone": { nb: "Tallet lenken gikk til, finnes ikke lenger i svaret.", en: "The number the link was to is no longer in the answer." },
-  "drill.printed": { nb: "{shown} av {count} rader er skrevet ut.", en: "{shown} of {count} rows are printed." },
-  "voucher.title": { nb: "Bilag {number}", en: "Voucher {number}" },
-  "voucher.of_invoice": { nb: "Bilagene til faktura {number}", en: "The vouchers of invoice {number}" },
-  "voucher.loading": { nb: "Henter bilaget", en: "Loading the voucher" },
-  "voucher.failed": { nb: "Bilaget kunne ikke hentes.", en: "The voucher could not be loaded." },
-  "voucher.none": { nb: "Ingen bilag i hovedboken har dette nummeret.", en: "No voucher in the ledger has this number." },
-  "voucher.more": { nb: "De {count} første vises.", en: "The first {count} are shown." },
-  "voucher.cut": { nb: "Ikke alle posteringene vises.", en: "Not all the postings are shown." },
-  "voucher.open": { nb: "Åpne bilaget i {source}", en: "Open the voucher in {source}" },
-  "voucher.login": { nb: "Du må være logget inn i {source}.", en: "You need to be logged in to {source}." },
-  "voucher.show": { nb: "{value}, vis bilaget", en: "{value}, show the voucher" },
   "drill.loading": { nb: "Henter radene", en: "Loading the rows" },
   "drill.sum_same": { nb: "Tallet stemmer med radene under.", en: "The number agrees with the rows below." },
   "drill.made_count": { nb: "Tallet er antallet rader under.", en: "The number is how many rows there are below." },
@@ -1570,8 +1532,6 @@ export const STRINGS = {
   "column.product_group": { nb: "Varegruppe", en: "Product group" },
   "column.quantity": { nb: "Antall", en: "Quantity" },
   "column.shipping_cost": { nb: "Frakt", en: "Freight" },
-  "column.about": { nb: "Gjelder", en: "About" },
-  "column.voucher_numbers": { nb: "Bilag", en: "Vouchers" },
   "column.voucher_number": { nb: "Bilagsnummer", en: "Voucher number" },
   "column.amount_ex_vat": { nb: "Beløp uten mva", en: "Amount excl. VAT" },
   "column.amount_inc_vat": { nb: "Beløp med mva", en: "Amount incl. VAT" },

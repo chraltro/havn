@@ -35,8 +35,19 @@ logger = logging.getLogger("havn.server")
 #: The line a failed build named, as in "pre-build validation (line 26): ...".
 _NAMED_LINE = re.compile(r"\(line (\d+)\)")
 #: Errors first, then by kind, newest first.
-_KIND_ORDER = {"config": -1, "deploy": 0, "answer": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "control": 4,
-               "anomaly": 5, "held": 6, "unscheduled": 7}
+_KIND_ORDER = {
+    "config": -1,
+    "deploy": 0,
+    "answer": 0,
+    "build": 1,
+    "assertion": 2,
+    "contract": 3,
+    "freshness": 4,
+    "control": 4,
+    "anomaly": 5,
+    "held": 6,
+    "unscheduled": 7,
+}
 #: Kinds whose details come from rows, which a policy may keep from the reader.
 _FROM_ROWS = ("assertion", "build", "contract", "anomaly")
 
@@ -226,13 +237,26 @@ class Attention:
             found = control_totals.standing(self.conn, table)
             if found is None or not found.differences:
                 continue
-            most, keys, told = found.differences[0], len({d.key for d in found.differences}), own_totals.may_see(self.conn, self.project_dir, found, self.user)
-            self.add("control", "error", f"{table} differs from {found.source}", table,
-                     f"{keys} account(s) do not agree with the trial balance. Largest: {most.key} {most.name or ''} in {most.period:%Y-%m}, "
-                     f"{most.stated:,} in {found.source} and {most.loaded:,} here" if told else DETAILS_KEPT_BACK,
-                     at=found.at, sql=control_totals.differences_sql(table) if told else None,
-                     # Another load with the same differences is no news.
-                     since=[[d.period.isoformat(), d.key, str(d.stated - d.loaded)] for d in found.differences])
+            most, keys, told = (
+                found.differences[0],
+                len({d.key for d in found.differences}),
+                own_totals.may_see(self.conn, self.project_dir, found, self.user),
+            )
+            self.add(
+                "control",
+                "error",
+                f"{table} differs from {found.source}",
+                table,
+                f"{keys} account(s) do not agree with the trial balance. "
+                f"Largest: {most.key} {most.name or ''} in {most.period:%Y-%m}, "
+                f"{most.stated:,} in {found.source} and {most.loaded:,} here"
+                if told
+                else DETAILS_KEPT_BACK,
+                at=found.at,
+                sql=control_totals.differences_sql(table) if told else None,
+                # Another load with the same differences is no news.
+                since=[[d.period.isoformat(), d.key, str(d.stated - d.loaded)] for d in found.differences],
+            )
 
     def _anomalies(self) -> None:
         """What was unusual in the last seven days and has not gone back to normal."""
@@ -267,7 +291,11 @@ class Attention:
             stored = answers.load_checks(self.project_dir, a["slug"])
             checks = answers.shown_checks(self.conn, self.project_dir, stored.get("checks") or [], a, self.user, "en")
             # What a source has more of is said once, and not of every answer that reads it.
-            off = [c for c in checks if c.get("status") in ("fail", "warn") and not str(c.get("id")).startswith("all_loaded_")]
+            off = [
+                c
+                for c in checks
+                if c.get("status") in ("fail", "warn") and not str(c.get("id")).startswith("all_loaded_")
+            ]
             off.sort(key=lambda c: c["status"] != "fail")
             if off:
                 self.add("answer", "error" if off[0]["status"] == "fail" else "warn",

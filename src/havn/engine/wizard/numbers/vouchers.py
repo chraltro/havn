@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from havn.config import read_raw_project
+from havn.engine.ingest_sources import project_sources
 from havn.engine.wizard import library
 
 POSTINGS, ACCOUNTS, CUSTOMERS = "bronze.acc_ledger_posting", "bronze.acc_ledger_account", "bronze.acc_customer"
@@ -29,10 +31,10 @@ Read = Callable[[str, dict], dict | None]
 
 
 def of_source(project_dir: Path) -> dict | None:
-    """How the connected books lead to a voucher: the source's own ``vouchers``, without the address when what is loaded is not the real system."""
-    from havn.config import read_raw_project
-    from havn.engine.ingest_sources import project_sources
+    """How the connected books lead to a voucher: the source's own ``vouchers``.
 
+    Without the address when what is loaded is not the real system.
+    """
     for name, entry in project_sources(project_dir).items():
         src = library.source(entry.get("connector") or "")
         if not src or not src.vouchers:
@@ -48,7 +50,10 @@ def of_source(project_dir: Path) -> dict | None:
 
 
 def leads(columns: list[str], known: dict[str, set[str]], own: dict | None, read: Read) -> list[str]:
-    """The columns among ``columns`` whose values lead to a voucher. ``known`` are the source's tables with their columns."""
+    """The columns among ``columns`` whose values lead to a voucher.
+
+    ``known`` are the source's tables with their columns.
+    """
     here = {c.lower(): c for c in columns}
     out = []
     if VOUCHER in known.get(POSTINGS, set()):
@@ -68,8 +73,11 @@ def _numbers(by: str, value: str, own: dict | None, read: Read) -> list[str]:
         return [value]
     if not own or not own.get("invoice"):
         return []
-    got = read(f"SELECT {own['voucher']} AS voucher, MIN(date) AS day FROM {own['postings']} WHERE {own['invoice']} = $value "
-               f"GROUP BY 1 HAVING voucher IS NOT NULL ORDER BY day, voucher LIMIT {MOST_VOUCHERS + 1}", {"value": value})
+    got = read(
+        f"SELECT {own['voucher']} AS voucher, MIN(date) AS day FROM {own['postings']} WHERE {own['invoice']} = $value "
+        f"GROUP BY 1 HAVING voucher IS NOT NULL ORDER BY day, voucher LIMIT {MOST_VOUCHERS + 1}",
+        {"value": value},
+    )
     return [str(r[0]) for r in got["rows"]] if got else []
 
 
@@ -77,16 +85,21 @@ def _addresses(numbers: list[str], own: dict | None, read: Read) -> dict[str, st
     if not own or not own.get("address"):
         return {}
     marks = {f"n{i}": n for i, n in enumerate(numbers)}
-    got = read(f"SELECT {own['voucher']} AS voucher, MIN({own['id']}) AS id FROM {own['postings']} "
-               f"WHERE {own['voucher']} IN ({', '.join('$' + m for m in marks)}) GROUP BY 1 HAVING COUNT(DISTINCT {own['id']}) = 1", marks)
+    got = read(
+        f"SELECT {own['voucher']} AS voucher, MIN({own['id']}) AS id FROM {own['postings']} "
+        f"WHERE {own['voucher']} IN ({', '.join('$' + m for m in marks)}) "
+        f"GROUP BY 1 HAVING COUNT(DISTINCT {own['id']}) = 1",
+        marks,
+    )
     if not got or got.get("masked"):
         return {}
     return {str(number): own["address"].replace("{id}", quote(str(at), safe="")) for number, at in got["rows"]}
 
 
 def find(by: str, value: str, known: dict[str, set[str]], own: dict | None, read: Read) -> dict[str, Any] | None:
-    """``{"vouchers": [{"number", "day", "address", "got"}], "more"}`` for a voucher's or an invoice's number, where ``got``
-    has the postings as rows. None when the reader may not read them."""
+    """``{"vouchers": [{"number", "day", "address", "got"}], "more"}`` for a voucher's or an invoice's number.
+
+    ``got`` has the postings as rows. None when the reader may not read them."""
     if VOUCHER not in known.get(POSTINGS, set()):
         return {"vouchers": [], "more": False}
     numbers = _numbers(by, value, own, read)
@@ -111,7 +124,19 @@ def find(by: str, value: str, known: dict[str, set[str]], own: dict | None, read
     for number in numbers:
         rows = [r[1:] for r in got["rows"] if str(r[0]) == number]
         if rows:
-            out.append({"number": number, "day": min((r[0] for r in rows if r[0] is not None), default=None), "address": addresses.get(number),
-                        "got": {**got, "columns": got["columns"][1:], "column_types": got["column_types"][1:], "rows": rows,
-                                "row_count": len(rows), "truncated": got["truncated"]}})
+            out.append(
+                {
+                    "number": number,
+                    "day": min((r[0] for r in rows if r[0] is not None), default=None),
+                    "address": addresses.get(number),
+                    "got": {
+                        **got,
+                        "columns": got["columns"][1:],
+                        "column_types": got["column_types"][1:],
+                        "rows": rows,
+                        "row_count": len(rows),
+                        "truncated": got["truncated"],
+                    },
+                }
+            )
     return {"vouchers": out, "more": more}

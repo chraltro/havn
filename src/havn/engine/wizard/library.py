@@ -114,8 +114,8 @@ class SourceDef:
     config: dict = field(default_factory=dict)
     #: The currency of its amounts, for accounts that are kept in one.
     currency: str | None = None
-    #: How its books lead to a voucher (:mod:`.numbers.vouchers`): the table of ``postings``, SQL for the ``voucher`` and the
-    #: ``invoice`` as they are written in the shared shape, the voucher's ``id`` and the ``address`` that opens it.
+    #: How its books lead to a voucher (:mod:`.numbers.vouchers`): the table of ``postings``, SQL for the ``voucher``
+    #: and the ``invoice`` as they are written in the shared shape, the voucher's ``id`` and the ``address`` that opens it.
     vouchers: dict = field(default_factory=dict)
     #: Its rows are invented, for trying havn out.
     sample: bool = False

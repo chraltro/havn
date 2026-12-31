@@ -72,7 +72,8 @@ def leaves(answer: dict, got: dict) -> bool:
 
 def _list(plan: dict) -> dict:
     """The file of ``plan`` that has the list."""
-    where = f"transform/{str(((plan.get('answer') or {}).get('statement') or {}).get('list') or '').replace('.', '/', 1)}.sql"
+    name = str(((plan.get("answer") or {}).get("statement") or {}).get("list") or "")
+    where = f"transform/{name.replace('.', '/', 1)}.sql"
     file = next((f for f in plan.get("files") or [] if f.get("path") == where), None)
     if file is None:
         raise NotAList(where)
@@ -81,11 +82,16 @@ def _list(plan: dict) -> dict:
 
 def _row(node: Any) -> tuple[int, int, str] | None:
     values = [e.this for e in node.expressions if isinstance(e, exp.Literal)] if isinstance(node, exp.Tuple) else []
-    return (int(values[0]), int(values[1]), values[2]) if len(values) == len(node.expressions) == 3 and values[0].isdigit() and values[1].isdigit() else None
+    if not len(values) == len(node.expressions) == 3 or not values[0].isdigit() or not values[1].isdigit():
+        return None
+    return int(values[0]), int(values[1]), values[2]
 
 
 def ranges(plan: dict) -> list[tuple[int, int, str]]:
-    """``(first account, last account, line)`` for each row of the list. :class:`NotAList` when somebody has made it something else."""
+    """``(first account, last account, line)`` for each row of the list.
+
+    :class:`NotAList` when somebody has made it something else.
+    """
     try:
         tree = sqlglot.parse_one(sql_body(str(_list(plan)["content"])), read="duckdb")
     except sqlglot.errors.SqlglotError as e:
@@ -98,7 +104,10 @@ def ranges(plan: dict) -> list[tuple[int, int, str]]:
 
 
 def line_of(account: int, held: list[tuple[int, int, str]]) -> str | None:
-    """The line ``account`` is on, the way the SQL finds it: by its own number or the first four digits, narrowest range first."""
+    """The line ``account`` is on, the way the SQL finds it.
+
+    That is by its own number or the first four digits, narrowest range first.
+    """
     numbers = {account, int(str(account)[:4])}
     fits = [(last - first, line) for first, last, line in held if any(first <= n <= last for n in numbers)]
     return min(fits)[1] if fits else None
@@ -128,7 +137,10 @@ def place(plan: dict, chosen: dict[tuple[int, int], str]) -> dict:
         raise NotAList("the list is not where it was")
     indent = " " * (found.start() - text.rfind("\n", 0, found.start()) - 1)
     written = f",\n{indent}".join(f"""({a}, {b}, '{line.replace("'", "''")}')""" for a, b, line in sorted(held))
-    files = [{**f, "content": text[:found.start()] + written + text[found.end():]} if f is file else f for f in plan["files"]]
+    files = [
+        {**f, "content": text[: found.start()] + written + text[found.end() :]} if f is file else f
+        for f in plan["files"]
+    ]
     return {**plan, "files": files, "controls": controls({**plan, "files": files})}
 
 

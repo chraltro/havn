@@ -254,7 +254,11 @@ def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bou
     out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics),
                         money.columns(answer, metrics, locale, project_dir))
     # A statement with some of its lines left out does not add up.
-    shown = [len(out["rows"]), 0] if out.get("stops") else ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
+    shown = (
+        [len(out["rows"]), 0]
+        if out.get("stops")
+        else ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
+    )
     every = _every(conn, answer, metrics, user, out, cut(list(range(len(out["rows"]))), shown), changes or [], locale)
     if sum(shown) < len(out["rows"]):
         out["ends"] = list(shown)

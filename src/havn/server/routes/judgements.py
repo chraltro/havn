@@ -135,7 +135,10 @@ def _cases(body: dict, rows: list[dict]) -> int:
 
 
 def _put_right(conn, user: dict, model: Any, body: dict) -> list[dict]:
-    """The rows that were to be put right and are gone. They were kept as they are, so only one who sees all of them does."""
+    """The rows that were to be put right and are gone.
+
+    They were kept as they are, so only one who sees all of them does.
+    """
     if not _can_judge(user) or body["masked"] or answers.is_limited(conn, get_project_dir(), [model.full_name], user):
         return []
     names = [c["name"] for c in body["columns"]]
@@ -144,8 +147,12 @@ def _put_right(conn, user: dict, model: Any, body: dict) -> list[dict]:
 
 
 def _loaded_from(user: dict, model: Any, locale: str) -> dict | None:
-    """The one source the list is made from, for somebody who can load it again to see whether the rows were put right."""
-    if not has_permission(user.get("role", "viewer"), "execute") or not _can_judge(user) or not load_wizard_config(get_config()).enabled:
+    """The one source the list is made from.
+
+    For somebody who can load it again to see whether the rows were put right.
+    """
+    may_load = has_permission(user.get("role", "viewer"), "execute") and _can_judge(user)
+    if not may_load or not load_wizard_config(get_config()).enabled:
         return None
     above, seen = {m.full_name.lower(): m for m in discover_models_cached(get_project_dir() / "transform")}, set()
     left = [model.full_name.lower()]

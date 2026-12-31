@@ -47,16 +47,18 @@ def _accounts_handle(ctx: Ctx, answer: Answer) -> Go:
     return Go("placing")
 
 
-def _placing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+def _write_lines(ctx: Ctx) -> str:
+    """Put the accounts on the lines somebody chose, and return the model that holds the list."""
     rt = ctx.rt
-    handle.task("write", "running")
     with files_lock:
         before = _plan(ctx)
         plan = statement.place(before, {(a, b): line for a, b, line in ctx.data["lines"]})
         old = {f["path"]: f["content"] for f in before["files"]}
         files = [{"path": f["path"], "content": f["content"]} for f in plan["files"] if f["content"] != old[f["path"]]]
         if files:
-            cs = create_change_set(rt.project_dir, files, source="wizard", title=ctx.t("accounts.change", title=ctx.data["title"]))
+            cs = create_change_set(
+                rt.project_dir, files, source="wizard", title=ctx.t("accounts.change", title=ctx.data["title"])
+            )
             if not (rt.verify(cs.id, str(ctx.user.get("role") or "viewer")).report or {}).get("ok"):
                 discard_change_set(rt.project_dir, cs.id)
                 raise WizardProblem(ctx.t("accounts.failed"))
@@ -67,8 +69,17 @@ def _placing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         name = str(plan["answer"]["statement"]["list"])
         for a in answers.list_answers(rt.project_dir):
             if (a.get("statement") or {}).get("list") == name:
-                answers.update_answer(rt.project_dir, a["slug"], controls=statement.controls({**plan, "controls": a.get("controls")}))
+                answers.update_answer(
+                    rt.project_dir, a["slug"], controls=statement.controls({**plan, "controls": a.get("controls")})
+                )
     rt.invalidate()
+    return name
+
+
+def _placing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    rt = ctx.rt
+    handle.task("write", "running")
+    name = _write_lines(ctx)
     handle.task("write", "done")
     handle.task("build", "running")
     models = discover_all_models(rt.project_dir, rt.config())
@@ -89,17 +100,39 @@ def _placing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     return "placed"
 
 
-FLOW = register_flow(Flow(
-    kind="place_accounts",
-    start="accounts",
-    total=1,
-    begin=_begin,
-    states={
-        "accounts": State("accounts", lambda ctx: accounts.step(ctx, "accounts", _plan(ctx), [_back(ctx, "quiet")]), _accounts_handle),
-        "placing": State("placing", lambda ctx: make_step("placing", "progress", ctx.t("accounts.placing"), props={"tasks": []}), job=_placing_job,
-                         tasks=lambda ctx: [("write", "task.write"), ("build", "task.build"), ("reconcile", "task.reconcile")]),
-        "placed": State("placed", lambda ctx: make_step(
-            "placed", "message", ctx.t("accounts.placed"), props={"tone": "success", "text": ctx.t("accounts.placed_text"), "forward": f"/simple/a/{ctx.data['slug']}"},
-            actions=[_back(ctx, "primary")]), terminal=True),
-    },
-))
+FLOW = register_flow(
+    Flow(
+        kind="place_accounts",
+        start="accounts",
+        total=1,
+        begin=_begin,
+        states={
+            "accounts": State(
+                "accounts",
+                lambda ctx: accounts.step(ctx, "accounts", _plan(ctx), [_back(ctx, "quiet")]),
+                _accounts_handle,
+            ),
+            "placing": State(
+                "placing",
+                lambda ctx: make_step("placing", "progress", ctx.t("accounts.placing"), props={"tasks": []}),
+                job=_placing_job,
+                tasks=lambda ctx: [("write", "task.write"), ("build", "task.build"), ("reconcile", "task.reconcile")],
+            ),
+            "placed": State(
+                "placed",
+                lambda ctx: make_step(
+                    "placed",
+                    "message",
+                    ctx.t("accounts.placed"),
+                    props={
+                        "tone": "success",
+                        "text": ctx.t("accounts.placed_text"),
+                        "forward": f"/simple/a/{ctx.data['slug']}",
+                    },
+                    actions=[_back(ctx, "primary")],
+                ),
+                terminal=True,
+            ),
+        },
+    )
+)

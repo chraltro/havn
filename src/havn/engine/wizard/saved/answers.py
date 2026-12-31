@@ -40,7 +40,7 @@ from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.people import has_permission
 from havn.engine.read_path import run_read_query
 from havn.engine.semantic import load_metrics
-from havn.engine.utils import quote_identifier, quote_path
+from havn.engine.utils import or_without, quote_identifier, quote_path
 from havn.engine.wizard import library, warehouse
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers import (
@@ -62,7 +62,7 @@ from havn.engine.wizard.plans import by_period, fixed_dates
 from havn.engine.wizard.plans.fixed_dates import with_the_data
 from havn.engine.wizard.plans.plan import ANSWER_EXTRAS, column_labels, scope, sql_body, table_refs
 from havn.engine.wizard.plans.reconcile import in_locale, mostly_outside, out_of_bounds
-from havn.engine.wizard.saved import answer_file, front_page, written_for
+from havn.engine.wizard.saved import answer_file, behind, front_page, written_for
 from havn.engine.wizard.sources import own_totals, who_sees
 
 logger = logging.getLogger("havn.wizard")
@@ -657,7 +657,9 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     if form in LISTS and out["value"] is not None:
         out["of"] = pictures.figure_of(answer, metrics, out["count"] if len(dims) == 1 else None, out["picture"])
     label_at = names.index(dims[0].lower()) if len(dims) == 1 and dims[0].lower() in names else None
-    if rows and label_at is not None and dims[0].lower() not in {m.lower() for m in table.get("masked") or []}:
+    # The lines of a statement are income and costs of one result, and none of them is its largest.
+    masked = {m.lower() for m in table.get("masked") or []}
+    if rows and label_at is not None and not answer.get("statement") and dims[0].lower() not in masked:
         # The question's own order says which of them it is about: the first of the lowest, or the largest.
         terms = [t for t in QuerySpec.from_dict(answer["spec"]).order_by if t.field in spec_metrics]
         lowest = bool(terms) and terms[0].direction == "asc"
@@ -813,11 +815,8 @@ def held(conn, answer: dict, metrics: dict, user: dict) -> tuple[list[date], lis
         return None
     if not reader.dated:
         return _held_behind(conn, answer, user)
-    try:
-        days = [d for d, _ in reader.series("day")]
-    except Exception:  # noqa: BLE001 - the figure still shows, with the day it stands at
-        logger.warning("The dates behind answer %s could not be read", answer.get("slug"), exc_info=True)
-        return None
+    days = or_without([], lambda: [d for d, _ in reader.series("day")],
+                      logger, "The dates behind answer %s could not be read", answer.get("slug"))
     if not days:
         return None
     unit = stands_for(days, reader.metrics[reader.metric].time_dimension)
@@ -915,20 +914,33 @@ def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user
         checks = [{"id": "calculation_changed", "label": t("check.calculation_changed", locale), "status": "warn"},
                   *({**c, "status": "warn"} if c.get("status") == "fail" else c for c in checks)]
     checks += _lost(conn, project_dir, answer, locale)
-    checks += own_totals.checks(conn, partial(_behind, project_dir, answer), locale)
+    checks += own_totals.checks(conn, partial(behind.tables, project_dir, answer), locale)
     return _as_seen(conn, project_dir, checks, answer, user, locale)
 
 
 def _as_seen(conn, project_dir: Path, checks: list[dict], answer: dict, user: dict, locale: str) -> list[dict]:
-    if checks and (is_limited(conn, project_dir, relations_behind(answer), user) or hidden.of_answer(conn, project_dir, answer, {})
-                   or small_groups.keeps_back(conn, project_dir, answer, user)):
+    if checks and (
+        is_limited(conn, project_dir, relations_behind(answer), user)
+        or hidden.of_answer(conn, project_dir, answer, {})
+        or small_groups.keeps_back(conn, project_dir, answer, user)
+    ):
         return [_without_figures(c, locale) for c in checks]
     return checks
 
 
 def loaded_checks(conn, project_dir: Path, answer: dict, user: dict, locale: str) -> list[dict]:
-    """Whether everything behind ``answer`` was loaded, as its sources' own totals say it. Empty when nobody has compared them."""
-    return _as_seen(conn, project_dir, own_totals.checks(conn, partial(_behind, project_dir, answer), locale), answer, user, locale)
+    """Whether everything behind ``answer`` was loaded, as its sources' own totals say it.
+
+    Empty when nobody has compared them.
+    """
+    return _as_seen(
+        conn,
+        project_dir,
+        own_totals.checks(conn, partial(behind.tables, project_dir, answer), locale),
+        answer,
+        user,
+        locale,
+    )
 
 
 #: What a check may say of a calculation without a figure, a name or a value in it.
@@ -956,43 +968,17 @@ def tell_figures(checks: list[dict], locale: str) -> bool:
     return any("detail" in c and not _only_words(c, locale) for c in checks)
 
 
-def _reads_behind(project_dir: Path, answer: dict) -> dict[str, list[str]]:
-    """Every table the answer is made of, however far back, and what each of them reads."""
-    from havn.engine.transform.discovery import discover_all_models
-
-    reads = {m.full_name.lower(): [d.lower() for d in m.depends_on] for m in discover_all_models(project_dir)}
-    seen: set[str] = set()
-    left = [*(str(m).lower() for m in answer.get("models") or []), *(str(s).lower() for s in answer.get("sources") or [])]
-    while left:
-        if (name := left.pop()) not in seen:
-            seen.add(name)
-            left += reads.get(name, [])
-    return {name: reads.get(name, []) for name in seen}
-
-
-def _behind(project_dir: Path, answer: dict) -> set[str]:
-    return set(_reads_behind(project_dir, answer))
-
-
-def _joined_behind(project_dir: Path, answer: dict) -> set[str]:
-    """The answer's models, and every model behind them that puts tables together. An empty column in one that reads
-    a single table may be one the answer has no use for."""
-    own = {str(m).lower() for m in answer.get("models") or []}
-    return own | {name for name, reads in _reads_behind(project_dir, answer).items() if len(reads) > 1}
-
-
 def _lost(conn, project_dir: Path, answer: dict, locale: str) -> list[dict]:
     """A note for each column behind the answer that lost its values: the checks may read the same empty column, and agree."""
     from havn.engine.anomaly import lost_values
     from havn.engine.wizard.copy import t
 
-    try:
+    def lost() -> list[dict]:
         found = lost_values(conn)
-        behind = _joined_behind(project_dir, answer) if found else set()
-        found = [f for f in found if f["model"].lower() in behind]
-    except Exception:  # noqa: BLE001 - the answer is what the page is for
-        logger.warning("Whether a table behind %s lost values could not be told", answer.get("slug"), exc_info=True)
-        return []
+        merged = behind.joined(project_dir, answer) if found else set()
+        return [f for f in found if f["model"].lower() in merged]
+
+    found = or_without([], lost, logger, "Whether a table behind %s lost values could not be told", answer.get("slug"))
     return [{
         "id": f"lost_{i}", "status": "warn", "label": t("check.lost_values", locale),
         "detail": t("check.lost_all" if f["share"] >= 100 else "check.lost_more", locale, column=f["column"], table=f["model"]),

@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import sys
 import unicodedata
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable, TypeVar
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+_Found = TypeVar("_Found")
+
+
+def or_without(instead: _Found, find: Callable[[], _Found], log: logging.Logger, what: str, *of: Any) -> _Found:
+    """What ``find`` gives, or ``instead`` when it fails, with ``what`` in the log: for what a page can do without."""
+    try:
+        return find()
+    except Exception:  # noqa: BLE001 - whatever is wrong with it, the page stands
+        log.warning(what, *of, exc_info=True)
+        return instead
 
 
 _PLAIN_LETTERS = str.maketrans({"æ": "ae", "ø": "o", "å": "a", "ß": "ss", "đ": "d", "ł": "l"})

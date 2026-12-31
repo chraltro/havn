@@ -44,8 +44,16 @@ def not_placed(ctx: Ctx, plan: dict) -> list[dict]:
         # Somebody has written the list another way, and places the accounts there.
         logger.info("No accounts to ask about: %s", e)
         return []
-    return [{"first": first, "last": last, "accounts": len(found), "names": [used[n][0] for n in found[:NAMED] if used[n][0]],
-             "amount": str(-sum(used[n][1] for n in found))} for (first, last), found in _together(missing).items()]
+    return [
+        {
+            "first": first,
+            "last": last,
+            "accounts": len(found),
+            "names": [used[n][0] for n in found[:NAMED] if used[n][0]],
+            "amount": str(-sum(used[n][1] for n in found)),
+        }
+        for (first, last), found in _together(missing).items()
+    ]
 
 
 def _together(accounts: list[int]) -> dict[tuple[int, int], list[int]]:
@@ -69,12 +77,28 @@ def step(ctx: Ctx, state: str, plan: dict, others: list[dict]) -> dict:
         one = a["first"] == a["last"]
         amount = (say(Decimal(a["amount"]), unit, ctx.locale) or "").replace("-", "−")
         names = ", ".join(a["names"]) + (" …" if a["accounts"] > len(a["names"]) else "")
-        fields.append({
-            "name": f"{a['first']}-{a['last']}", "type": "select", "required": True, "options": options,
-            "label": " ".join(filter(None, [str(a["first"]), *a["names"]])) if one else ctx.t("accounts.many", first=a["first"], last=a["last"], count=a["accounts"]),
-            "help": ctx.t("accounts.amount", amount=amount) if one else f"{names}. {ctx.t('accounts.amount', amount=amount)}"})
-    return make_step(state, "form", ctx.t("accounts.title" if len(fields) > 1 else "accounts.title_one"), body=ctx.t("accounts.text"), props={"fields": fields},
-                     actions=[action("continue", ctx.t("accounts.go"), "primary"), *others])
+        fields.append(
+            {
+                "name": f"{a['first']}-{a['last']}",
+                "type": "select",
+                "required": True,
+                "options": options,
+                "label": " ".join(filter(None, [str(a["first"]), *a["names"]]))
+                if one
+                else ctx.t("accounts.many", first=a["first"], last=a["last"], count=a["accounts"]),
+                "help": ctx.t("accounts.amount", amount=amount)
+                if one
+                else f"{names}. {ctx.t('accounts.amount', amount=amount)}",
+            }
+        )
+    return make_step(
+        state,
+        "form",
+        ctx.t("accounts.title" if len(fields) > 1 else "accounts.title_one"),
+        body=ctx.t("accounts.text"),
+        props={"fields": fields},
+        actions=[action("continue", ctx.t("accounts.go"), "primary"), *others],
+    )
 
 
 def chosen(ctx: Ctx, answer: Answer) -> dict[tuple[int, int], str] | None:

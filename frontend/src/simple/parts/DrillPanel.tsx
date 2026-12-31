@@ -230,7 +230,7 @@ export default function DrillPanel({ at, load, onClose, address }: Props) {
   const apart = (whole: ReactNode) => (listed ? <Disclosure label={t("drill.all_columns")} print>{whole}</Disclosure> : whole);
   return createPortal(
     <div className="sv sv-shade sv-shade-page" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
+      <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose}>
         <header className="sv-sheet-head">
           <div>
             <h2 id={title}>{t("drill.title")}</h2>

@@ -1,4 +1,7 @@
-"""Migration 29: what a source itself says its totals are, to hold what was loaded against (``engine/control_totals.py``)."""
+"""Migration 29: what a source itself says its totals are (``engine/control_totals.py``).
+
+What was loaded is held against them.
+"""
 
 from __future__ import annotations
 

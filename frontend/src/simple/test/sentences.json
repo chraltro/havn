@@ -19016,5 +19016,204 @@
     "value": 1230111.78
    }
   ]
+ },
+ "income-statement": {
+  "title": {
+   "nb": "Resultatregnskap",
+   "en": "Income statement"
+  },
+  "columns": [
+   "account_line",
+   "result",
+   "result_year_before"
+  ],
+  "headline": {
+   "nb": {
+    "value": 1298003.01,
+    "metric": "result",
+    "label": "Resultat",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 4,
+    "impossible": false,
+    "share": null,
+    "called": "resultat",
+    "among": null,
+    "look": {
+     "losses": true
+    },
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "type": "DECIMAL(38,2)",
+    "stands": null,
+    "covers": null,
+    "opening": null,
+    "yours": null,
+    "asks_currency": true,
+    "span": null,
+    "previous_span": null,
+    "held": [
+     "2024-12-01",
+     "2026-12-01"
+    ],
+    "held_before": null,
+    "also": [
+     {
+      "label": "Året før",
+      "value": 1096195.26,
+      "previous": null,
+      "unit": null,
+      "of": "all"
+     }
+    ],
+    "comparison": null,
+    "top": null,
+    "periods": [],
+    "unit": null,
+    "picture": null,
+    "of": {
+     "kind": "all",
+     "count": 4,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 1298003.01,
+    "metric": "result",
+    "label": "Result",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 4,
+    "impossible": false,
+    "share": null,
+    "called": "result",
+    "among": null,
+    "look": {
+     "losses": true
+    },
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "type": "DECIMAL(38,2)",
+    "stands": null,
+    "covers": null,
+    "opening": null,
+    "yours": null,
+    "asks_currency": true,
+    "span": null,
+    "previous_span": null,
+    "held": [
+     "2024-12-01",
+     "2026-12-01"
+    ],
+    "held_before": null,
+    "also": [
+     {
+      "label": "Year before",
+      "value": 1096195.26,
+      "previous": null,
+      "unit": null,
+      "of": "all"
+     }
+    ],
+    "comparison": null,
+    "top": null,
+    "periods": [],
+    "unit": null,
+    "picture": null,
+    "of": {
+     "kind": "all",
+     "count": 4,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "income-statement",
+    "title": "Resultatregnskap",
+    "kind": "as_of",
+    "metric": "result",
+    "label": "Resultat",
+    "called": "resultat",
+    "unit": null,
+    "value": -91507.95,
+    "changes": [],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
+    "period": {
+     "id": "month:2026-10",
+     "kind": "month",
+     "start": "2026-10-01",
+     "end": "2026-11-01"
+    },
+    "period_end": null,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "income-statement",
+    "title": "Income statement",
+    "kind": "as_of",
+    "metric": "result",
+    "label": "Result",
+    "called": "result",
+    "unit": null,
+    "value": -91507.95,
+    "changes": [],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
+    "period": {
+     "id": "month:2026-10",
+     "kind": "month",
+     "start": "2026-10-01",
+     "end": "2026-11-01"
+    },
+    "period_end": null,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "result",
+    "name": null,
+    "period": null,
+    "value": 1298003.01
+   },
+   {
+    "metric": "result",
+    "names": 4
+   },
+   {
+    "metric": "result_year_before",
+    "name": null,
+    "period": null,
+    "value": 1096195.26
+   },
+   {
+    "metric": "result_year_before",
+    "names": 4
+   }
+  ]
  }
 }

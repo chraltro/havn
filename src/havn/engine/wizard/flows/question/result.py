@@ -97,8 +97,14 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
     # A sum without what is hidden or left out would be a wrong one.
     summed = {n.lower() for n in adds} - {n.lower() for n in masked} if not few else set()
     whole = got.get("whole") or {}
-    english = {n: {v: name if n in sorting else f"{name} ({v})" for v, name in account_names.names([row[i] for row in got["rows"]], locale, n).items()}
-               for i, n in enumerate(got["columns"]) if locale == "en" and n not in masked}
+    english = {
+        n: {
+            v: name if n in sorting else f"{name} ({v})"
+            for v, name in account_names.names([row[i] for row in got["rows"]], locale, n).items()
+        }
+        for i, n in enumerate(got["columns"])
+        if locale == "en" and n not in masked
+    }
     return {
         "columns": [{"name": n, "type": t, **({"hidden": True} if n in masked else {}),
                      **({"names": english[n]} if english.get(n) else {}),

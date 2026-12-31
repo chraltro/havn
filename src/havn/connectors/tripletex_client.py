@@ -21,6 +21,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from havn.connectors.loading import columns_of, left_out, position_store, transaction
 from havn.connectors.tripletex_tables import tables as every_table
+from havn.engine import control_totals
 
 BASE_URLS = {
     "production": "https://tripletex.no/v2",
@@ -282,7 +283,13 @@ class Tripletex:
         out: dict[tuple[date, str], Decimal] = {}
         names: dict[str, str] = {}
         for first, last in _months(start, end):
-            found = self.list("/balanceSheet", "account(id,number,name),balanceChange", by_id=False, dateFrom=first.isoformat(), dateTo=last.isoformat())
+            found = self.list(
+                "/balanceSheet",
+                "account(id,number,name),balanceChange",
+                by_id=False,
+                dateFrom=first.isoformat(),
+                dateTo=last.isoformat(),
+            )
             _need(found, "line of the trial balance", "account", "balanceChange")
             _need([r["account"] for r in found], "account in the trial balance", "number")
             for r in found:
@@ -523,14 +530,7 @@ def load(db, tables: list[str], schema: str, client: Tripletex, start: date, *,
                 positions.update_watermark(db, "tripletex", target, "recent_months",
                                            f"{last_full.isoformat()} {whose}", rows_synced=len(rows))
     if positions and _LEDGER in fetched:
-        kept = [i for i, (c, _) in enumerate(shapes[_LEDGER]) if c.lower() not in left_out(db, _LEDGER) - {"id", DATED[_LEDGER]}]
-        read = client.rows if shapes[_LEDGER] is TABLES[_LEDGER] else client.every_column
-        try:
-            _hold_against_trial_balance(db, f"{schema}.{_LEDGER}", client, start, end,
-                                        lambda first, last: [tuple(row[i] for i in kept) for row in read(_LEDGER, first, last)],
-                                        {shapes[_LEDGER][i][0] for i in kept})
-        except Exception as e:  # noqa: BLE001 - the rows are in, and whoever runs this may not be allowed to write down a comparison
-            print(f"Not held against the trial balance in Tripletex ({type(e).__name__})")
+        _compare_ledger(db, schema, client, start, end, shapes[_LEDGER])
     for name, why in refused.items():
         print(f"Not loaded: {name}. {why}")
     stale = [name for name in refused if columns_of(db, schema, name)]
@@ -539,7 +539,10 @@ def load(db, tables: list[str], schema: str, client: Tripletex, start: date, *,
 
 
 def _make_room(db, target: str, day: str, spans: list[tuple[date, date]], rows: list[tuple]) -> None:
-    """Take out what ``rows``, everything Tripletex has in ``spans``, will replace. A row that has got another date is found by its id."""
+    """Take out what ``rows``, everything Tripletex has in ``spans``, will replace.
+
+    A row that has got another date is found by its id.
+    """
     for first, last in spans:
         db.execute(f"DELETE FROM {target} WHERE {day} >= ? AND {day} < ?", [first, last])
     ids = [row[0] for row in rows]
@@ -548,14 +551,29 @@ def _make_room(db, target: str, day: str, spans: list[tuple[date, date]], rows: 
         db.execute(f"DELETE FROM {target} WHERE id IN ({', '.join('?' for _ in some)})", some)
 
 
-def _hold_against_trial_balance(db, target: str, client: Tripletex, start: date, end: date, read, columns: set[str]) -> None:
+def _compare_ledger(db, schema: str, client: Tripletex, start: date, end: date, shape: list[tuple]) -> None:
+    """Hold the ledger, with the columns of ``shape`` that are kept, against the trial balance."""
+    away = left_out(db, _LEDGER) - {"id", DATED[_LEDGER]}
+    kept = [i for i, (c, _) in enumerate(shape) if c.lower() not in away]
+    all_of = client.rows if shape is TABLES[_LEDGER] else client.every_column
+
+    def read(first: date, last: date) -> list[tuple]:
+        return [tuple(row[i] for i in kept) for row in all_of(_LEDGER, first, last)]
+
+    try:
+        _hold_against_trial_balance(db, f"{schema}.{_LEDGER}", client, start, end, read, {shape[i][0] for i in kept})
+    except Exception as e:  # noqa: BLE001 - the rows are in, and whoever runs this may not write a comparison down
+        print(f"Not held against the trial balance in Tripletex ({type(e).__name__})")
+
+
+def _hold_against_trial_balance(
+    db, target: str, client: Tripletex, start: date, end: date, read, columns: set[str]
+) -> None:
     """Compare every account in every month with the trial balance in Tripletex, and keep what was found.
 
     A month that differs is fetched once more: somebody has corrected it, or posted while it was being loaded. One that
     differed by the same the last time is not, since that did not help then.
     """
-    from havn.engine import control_totals
-
     if not columns.issuperset(_ADDED):
         return  # the script leaves out what it would be compared by
     of, stated, problem = control_totals.Added(target, *_ADDED), None, None
@@ -564,7 +582,9 @@ def _hold_against_trial_balance(db, target: str, client: Tripletex, start: date,
         stated, names = client.trial_balance(start, end)
         apart = control_totals.apart(stated, control_totals.loaded(db, of, start, end))
         known = control_totals.known_differences(db, target)
-        again = sorted({max(month, start) for (month, account), by in apart.items() if known.get((month, account)) != by})
+        again = sorted(
+            {max(month, start) for (month, account), by in apart.items() if known.get((month, account)) != by}
+        )
         spans = [(first, last) for first, last in _months(start, end) if first in again]
         if spans:
             rows = [row for first, last in spans for row in read(first, last)]
@@ -583,8 +603,11 @@ def _hold_against_trial_balance(db, target: str, client: Tripletex, start: date,
         return
     left = control_totals.apart(stated, control_totals.loaded(db, of, start, end))
     accounts = {account for _, account in stated} | {account for _, account in left}
-    print(f"Differs from the trial balance in Tripletex on {len({a for _, a in left})} of {len(accounts)} accounts" if left
-          else f"Agrees with the trial balance in Tripletex on all {len(accounts)} accounts")
+    print(
+        f"Differs from the trial balance in Tripletex on {len({a for _, a in left})} of {len(accounts)} accounts"
+        if left
+        else f"Agrees with the trial balance in Tripletex on all {len(accounts)} accounts"
+    )
 
 
 def _made(column: str, kind: str, values: list) -> str:
