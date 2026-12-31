@@ -36,6 +36,10 @@ DATED = {"tripletex_invoice": "invoice_date", "tripletex_ledger_posting": "date"
 RETRIES = 5
 _A_DAY = re.compile(r"\d{4}-\d\d-\d\d$")
 
+#: What the trial balance in Tripletex is the sum of.
+_LEDGER = "tripletex_ledger_posting"
+_ADDED = ("date", "account_number", "amount")
+
 TABLES = {
     "tripletex_customer": [
         ("id", "BIGINT"), ("customer_number", "INTEGER"), ("name", "VARCHAR"), ("organization_number", "VARCHAR"),
@@ -272,6 +276,21 @@ class Tripletex:
         self.get("/ledger/account", count=1, fields="id")
         self.get("/invoice", invoiceDateFrom=days["dateFrom"], invoiceDateTo=days["dateTo"], count=1, fields="id")
 
+    def trial_balance(self, start: date, end: date) -> tuple[dict[tuple[date, str], Decimal], dict[str, str]]:
+        """What Tripletex itself says each account changed by in each month, ``{(first day, account number): amount}``,
+        and what the accounts are called."""
+        out: dict[tuple[date, str], Decimal] = {}
+        names: dict[str, str] = {}
+        for first, last in _months(start, end):
+            found = self.list("/balanceSheet", "account(id,number,name),balanceChange", by_id=False, dateFrom=first.isoformat(), dateTo=last.isoformat())
+            _need(found, "line of the trial balance", "account", "balanceChange")
+            _need([r["account"] for r in found], "account in the trial balance", "number")
+            for r in found:
+                at = first, str(r["account"]["number"])
+                names[at[1]] = r["account"].get("name")
+                out[at] = out.get(at, Decimal(0)) + Decimal(str(r["balanceChange"]))
+        return out, names
+
     def rows(self, table: str, start: date, end: date) -> list[tuple]:
         """The rows of one of :data:`TABLES`, in its column order."""
         return getattr(self, "_" + table.removeprefix("tripletex_"))(start, end)
@@ -447,6 +466,9 @@ def load(db, tables: list[str], schema: str, client: Tripletex, start: date, *,
     company does not pay for the module or the user may not see it, does not
     stop the others. One that has been loaded before is an error at the end.
 
+    Last, the ledger is held against the trial balance in Tripletex, which
+    finds a correction further back in the same load.
+
     ``every_column`` is False in scripts from before havn offered them all:
     their tables keep the columns they were made with.
     """
@@ -495,21 +517,74 @@ def load(db, tables: list[str], schema: str, client: Tripletex, start: date, *,
             if spans is None:
                 db.execute(f"CREATE OR REPLACE TABLE {target} ({', '.join(_made(*shapes[name][i], [row[at] for row in rows]) for at, i in enumerate(kept))})")
             else:
-                for first, last in spans:
-                    db.execute(f"DELETE FROM {target} WHERE {DATED[name]} >= ? AND {DATED[name]} < ?", [first, last])
-                ids = [row[0] for row in rows]
-                for at in range(0, len(ids), 500):
-                    some = ids[at:at + 500]
-                    db.execute(f"DELETE FROM {target} WHERE id IN ({', '.join('?' for _ in some)})", some)
+                _make_room(db, target, DATED[name], spans, rows)
             fill(db, target, rows)
             if positions and name in DATED:
                 positions.update_watermark(db, "tripletex", target, "recent_months",
                                            f"{last_full.isoformat()} {whose}", rows_synced=len(rows))
+    if positions and _LEDGER in fetched:
+        kept = [i for i, (c, _) in enumerate(shapes[_LEDGER]) if c.lower() not in left_out(db, _LEDGER) - {"id", DATED[_LEDGER]}]
+        read = client.rows if shapes[_LEDGER] is TABLES[_LEDGER] else client.every_column
+        try:
+            _hold_against_trial_balance(db, f"{schema}.{_LEDGER}", client, start, end,
+                                        lambda first, last: [tuple(row[i] for i in kept) for row in read(_LEDGER, first, last)],
+                                        {shapes[_LEDGER][i][0] for i in kept})
+        except Exception as e:  # noqa: BLE001 - the rows are in, and whoever runs this may not be allowed to write down a comparison
+            print(f"Not held against the trial balance in Tripletex ({type(e).__name__})")
     for name, why in refused.items():
         print(f"Not loaded: {name}. {why}")
     stale = [name for name in refused if columns_of(db, schema, name)]
     if stale:
         raise TripletexError(f"Tripletex no longer gives {', '.join(stale)}. {refused[stale[0]]}", "forbidden")
+
+
+def _make_room(db, target: str, day: str, spans: list[tuple[date, date]], rows: list[tuple]) -> None:
+    """Take out what ``rows``, everything Tripletex has in ``spans``, will replace. A row that has got another date is found by its id."""
+    for first, last in spans:
+        db.execute(f"DELETE FROM {target} WHERE {day} >= ? AND {day} < ?", [first, last])
+    ids = [row[0] for row in rows]
+    for at in range(0, len(ids), 500):
+        some = ids[at:at + 500]
+        db.execute(f"DELETE FROM {target} WHERE id IN ({', '.join('?' for _ in some)})", some)
+
+
+def _hold_against_trial_balance(db, target: str, client: Tripletex, start: date, end: date, read, columns: set[str]) -> None:
+    """Compare every account in every month with the trial balance in Tripletex, and keep what was found.
+
+    A month that differs is fetched once more: somebody has corrected it, or posted while it was being loaded. One that
+    differed by the same the last time is not, since that did not help then.
+    """
+    from havn.engine import control_totals
+
+    if not columns.issuperset(_ADDED):
+        return  # the script leaves out what it would be compared by
+    of, stated, problem = control_totals.Added(target, *_ADDED), None, None
+    names: dict[str, str] = {}
+    try:
+        stated, names = client.trial_balance(start, end)
+        apart = control_totals.apart(stated, control_totals.loaded(db, of, start, end))
+        known = control_totals.known_differences(db, target)
+        again = sorted({max(month, start) for (month, account), by in apart.items() if known.get((month, account)) != by})
+        spans = [(first, last) for first, last in _months(start, end) if first in again]
+        if spans:
+            rows = [row for first, last in spans for row in read(first, last)]
+            for first, last in spans:
+                now, called = client.trial_balance(first, last)
+                stated, names = {at: v for at, v in stated.items() if at[0] != first} | now, names | called
+            with transaction(db):
+                _make_room(db, target, DATED[_LEDGER], spans, rows)
+                fill(db, target, rows)
+    except TripletexError as e:
+        stated, problem = None, e.reason
+        print(f"Not held against the trial balance in Tripletex. {e}")
+    with transaction(db):
+        control_totals.keep(db, of, "Tripletex", start, end, stated, names, problem)
+    if stated is None:
+        return
+    left = control_totals.apart(stated, control_totals.loaded(db, of, start, end))
+    accounts = {account for _, account in stated} | {account for _, account in left}
+    print(f"Differs from the trial balance in Tripletex on {len({a for _, a in left})} of {len(accounts)} accounts" if left
+          else f"Agrees with the trial balance in Tripletex on all {len(accounts)} accounts")
 
 
 def _made(column: str, kind: str, values: list) -> str:

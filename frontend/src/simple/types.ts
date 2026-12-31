@@ -460,6 +460,8 @@ export interface TableContents {
   sums?: { column: string; label: string; sum: number }[];
   /** Somebody keeps some of the rows from this reader. */
   withheld?: boolean;
+  /** Where it differs from the source's own trial balance, the largest first. `count` is of them all. */
+  apart?: { with: string; count: number; rows: { account: string; month: string; stated: number; loaded: number; difference: number }[] } | null;
 }
 
 export interface Source {
@@ -484,6 +486,8 @@ export interface Source {
   sample?: boolean;
   /** Whose books these are, with the organisation number, when the system tells. */
   company?: string | null;
+  /** What was loaded, held against the source's own trial balance (engine/control_totals.py). `accounts` is how many differ. */
+  books?: { status: "agrees" | "differs" | "unknown"; with: string; at: string | null; accounts: number; problem: string | null } | null;
   /** A spreadsheet: another file can take its place. */
   /** A file this reader uploaded. */
   mine?: boolean;

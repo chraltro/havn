@@ -19,6 +19,7 @@ import yaml
 from havn.connectors import tripletex as connector
 from havn.connectors import tripletex_client
 from havn.connectors.tripletex_client import TABLES, Tripletex, TripletexError
+from havn.engine import control_totals
 from havn.engine.connector import get_connector, validate_connector_config
 from havn.engine.wizard import library, sessions
 from havn.engine.wizard.flows import new_source
@@ -442,17 +443,18 @@ class TestLoadsWhatIsRecent:
         assert value(loaded, unpaid) == before - 1
         assert value(loaded, "SELECT COUNT(*) FROM landing.tripletex_invoice") == count
 
-    def test_a_correction_far_back_is_found_within_a_week(self, loaded, fake, monkeypatch):
-        fake.data["/ledger/posting"][0]["amount"] = 12345.0
-        amount = f"SELECT amount FROM landing.tripletex_ledger_posting WHERE id = {fake.data['/ledger/posting'][0]['id']}"
+    def test_a_new_text_far_back_is_found_within_a_week(self, loaded, fake, monkeypatch):
+        """It changes no amount, so the trial balance says nothing of it."""
+        fake.data["/ledger/posting"][0]["description"] = "Rettet"
+        text = f"SELECT description FROM landing.tripletex_ledger_posting WHERE id = {fake.data['/ledger/posting'][0]['id']}"
         assert load(loaded, monkeypatch, write=False)["status"] == "success"
-        assert value(loaded, amount) != 12345
+        assert value(loaded, text) != "Rettet"
         conn = duckdb.connect(str(loaded / "warehouse.duckdb"))
         old = (date.today() - timedelta(days=8)).isoformat()
         conn.execute("UPDATE _havn.cdc_state SET watermark_value = ? || substr(watermark_value, 11)", [old])
         conn.close()
         assert load(loaded, monkeypatch, write=False)["status"] == "success"
-        assert value(loaded, amount) == 12345
+        assert value(loaded, text) == "Rettet"
 
     def test_a_recent_posting_that_has_gone_makes_it_fetch_everything(self, loaded, fake, monkeypatch):
         row = posted_today(fake)
@@ -472,6 +474,146 @@ class TestLoadsWhatIsRecent:
         fake.calls.clear()
         assert load(loaded, monkeypatch, write=False)["status"] == "success"
         assert any(p.get("dateFrom") == "2025-06-01" for _, p in fake.calls)
+
+
+def standing(root) -> control_totals.Standing:
+    conn = duckdb.connect(str(root / "warehouse.duckdb"), read_only=True)
+    try:
+        return control_totals.standing(conn, "landing.tripletex_ledger_posting")
+    finally:
+        conn.close()
+
+
+def fetched_months(fake) -> set[str]:
+    return {p["dateFrom"] for at, p in fake.calls if at == "/ledger/posting"}
+
+
+class TestTheTrialBalance:
+    """What was loaded, held against what Tripletex says each account changed by in each month."""
+
+    @pytest.fixture
+    def loaded(self, tmp_path, fake, monkeypatch):
+        root = _scaffold(tmp_path)
+        assert load(root, monkeypatch)["status"] == "success"
+        fake.calls.clear()
+        return root
+
+    def test_it_agrees(self, loaded):
+        found = standing(loaded)
+        assert (found.status, found.source, found.keys, str(found.first)) == ("agrees", "Tripletex", 5, "2025-01-01")
+
+    @pytest.mark.parametrize("change", ["amount", "date", "account", "new", "gone"])
+    def test_a_correction_far_back_is_found_in_the_same_load(self, loaded, fake, monkeypatch, change):
+        rows = fake.data["/ledger/posting"]
+        if change == "amount":
+            rows[0]["amount"] = 12345.0
+        elif change == "date":
+            rows[0]["date"] = "2025-09-09"
+        elif change == "account":
+            rows[0]["account"] = {"id": 6920, "number": 1920}
+        elif change == "new":
+            rows.append({**rows[0], "id": 990001})
+        else:
+            rows.pop(0)
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert standing(loaded).status == "agrees"
+        assert "2025-01-01" in fetched_months(fake) and "2025-03-01" not in fetched_months(fake)
+        assert value(loaded, POSTINGS) == len(rows)
+        assert value(loaded, "SELECT SUM(amount) FROM landing.tripletex_ledger_posting") == sum(Decimal(str(r["amount"])) for r in rows)
+
+    def test_postings_that_never_come_are_named_by_account_and_month(self, loaded, fake, monkeypatch):
+        fake.unlisted = [{"date": "2025-04-07", "amount": 900.5, "account": {"number": 5000}},
+                         {"date": "2025-04-07", "amount": -900.5, "account": {"number": 1920}}]
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        found = standing(loaded)
+        assert found.status == "differs"
+        assert [(str(d.period), d.key, d.name, d.stated - d.loaded) for d in found.differences] == [
+            ("2025-04-01", "1920", "Bankinnskudd", Decimal("-900.50")), ("2025-04-01", "5000", "Lønn", Decimal("900.50"))]
+        assert "2025-04-01" in fetched_months(fake)
+        # Fetching April again did not help, and is not tried at every load.
+        fake.calls.clear()
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert standing(loaded).status == "differs" and "2025-04-01" not in fetched_months(fake)
+        # Until the difference is another than it was.
+        fake.unlisted[0]["amount"] = 1000
+        fake.calls.clear()
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert standing(loaded).status == "differs" and "2025-04-01" in fetched_months(fake)
+
+    def test_what_is_posted_during_the_load_is_no_difference(self, loaded, fake, monkeypatch):
+        ask, posted = Tripletex.trial_balance, []
+
+        def slow(self, start, end):
+            if not posted:
+                posted.append(posted_today(fake))
+            return ask(self, start, end)
+
+        monkeypatch.setattr(Tripletex, "trial_balance", slow)
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert standing(loaded).status == "agrees"
+        assert value(loaded, f"SELECT COUNT(*) FROM landing.tripletex_ledger_posting WHERE id = {posted[0]['id']}") == 1
+
+    def test_a_load_stands_when_the_trial_balance_is_refused(self, loaded, fake, monkeypatch):
+        fake.has_trial_balance = False
+        posted_today(fake)
+        before = value(loaded, POSTINGS)
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert value(loaded, POSTINGS) == before + 1
+        found = standing(loaded)
+        assert (found.status, found.problem, found.differences) == ("unknown", "forbidden", [])
+        fake.has_trial_balance = True
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert standing(loaded).status == "agrees"
+
+    def test_a_load_stands_when_the_comparison_may_not_be_written_down(self, loaded, fake, monkeypatch):
+        def refuse(*args, **kwargs):
+            raise RuntimeError("_havn is havn's own")
+
+        monkeypatch.setattr(control_totals, "keep", refuse)
+        posted_today(fake)
+        before = value(loaded, POSTINGS)
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert value(loaded, POSTINGS) == before + 1
+        assert (standing(loaded).status, standing(loaded).problem) == ("unknown", "changed")
+
+    def test_rows_loaded_without_a_comparison_are_not_said_to_agree(self, loaded):
+        conn = duckdb.connect(str(loaded / "warehouse.duckdb"))
+        conn.execute("UPDATE landing.tripletex_ledger_posting SET amount = amount + 1 WHERE id = 700000")
+        conn.close()
+        assert (standing(loaded).status, standing(loaded).problem) == ("unknown", "changed")
+
+    def test_an_answer_made_of_the_ledger_says_it_and_another_does_not(self, loaded, fake, monkeypatch):
+        from havn.engine.wizard.saved import answers
+
+        def said(model: str, locale: str = "nb") -> list[tuple]:
+            conn = duckdb.connect(str(loaded / "warehouse.duckdb"), read_only=True)
+            try:
+                got = answers.shown_checks(conn, loaded, [], {"slug": "a", "models": [model]}, {"username": "a", "role": "admin", "permissions": ["read"]}, locale)
+                return [(c["status"], c["label"], c["detail"]) for c in got]
+            finally:
+                conn.close()
+
+        apply_files(loaded, library.source("tripletex").pack_files, "Tripletex")
+        assert said("bronze.acc_ledger_posting") == [
+            ("pass", "Alt som er bokført i Tripletex, er hentet", "hver konto stemmer med saldobalansen i Tripletex, måned for måned")]
+        assert said("bronze.acc_invoice") == []
+        fake.unlisted = [{"date": "2025-04-07", "amount": 900.5, "account": {"number": 5000}},
+                         {"date": "2025-04-07", "amount": -900.5, "account": {"number": 1920}}]
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert said("gold.odd_postings", "en") == [
+            ("warn", "Everything posted in Tripletex has been loaded",
+             "2 accounts do not agree with the trial balance in Tripletex. The largest difference: 1920 Bank deposits in April 2025, -900.50")]
+        fake.has_trial_balance = False
+        assert load(loaded, monkeypatch, write=False)["status"] == "success"
+        assert said("bronze.acc_ledger_posting") == []
+
+    def test_a_start_in_the_middle_of_a_month(self, tmp_path, fake, monkeypatch):
+        root = _scaffold(tmp_path)
+        assert load(root, monkeypatch)["status"] == "success"
+        path = root / "ingest/connector_tripletex.py"
+        path.write_text(path.read_text().replace("date(2025, 1, 1)", "date(2025, 6, 17)"))
+        assert load(root, monkeypatch, write=False)["status"] == "success"
+        assert (standing(root).status, str(standing(root).first)) == ("agrees", "2025-06-17")
 
 
 def test_a_script_with_its_own_copy_is_pointed_out_and_made_anew_on_request(tmp_path):
@@ -584,6 +726,40 @@ def test_through_the_wizard(project, provider, fake):  # noqa: F811
         shown = dict(query("SELECT column_name, visible FROM _havn.ai_column_visibility "
                            "WHERE schema_name = 'bronze' AND table_name = 'acc_customer'"))
         assert shown["customer_name"] is False and shown["customer_id"] is True
+
+
+def test_the_pages_say_whether_it_agrees(project, provider, fake):  # noqa: F811
+    fake.unlisted = [{"date": "2025-04-07", "amount": 900.5, "account": {"number": 5000}},
+                     {"date": "2025-04-07", "amount": -900.5, "account": {"number": 1920}}]
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
+        body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
+        body = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}).json()
+        body = settle(c, answer(c, body, "continue", {"selected": [*TABLES]}).json())
+        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
+        assert body["step"]["state"] == "source_done", body["step"]
+
+        def books_now() -> dict:
+            (source,) = c.get("/api/simple/home").json()["sources"]
+            return {k: source["books"][k] for k in ("status", "with", "accounts", "problem")}
+
+        assert books_now() == {"status": "differs", "with": "Tripletex", "accounts": 2, "problem": None}
+        ledger = next(t for t in c.get("/api/simple/sources/tripletex/contents?locale=nb").json()["tables"] if t["name"] == "tripletex_ledger_posting")
+        assert ledger["apart"]["count"] == 2 and ledger["apart"]["rows"][0] == {
+            "account": "1920 Bankinnskudd", "month": "2025-04-01", "stated": -40900.5, "loaded": -40000.0, "difference": -900.5}
+        (entry,) = [a for a in c.get("/api/home").json()["attention"] if a["kind"] == "control"]
+        assert (entry["title"], entry["severity"]) == ("landing.tripletex_ledger_posting differs from Tripletex", "error")
+        ran = c.post("/api/query", json={"sql": entry["sql"]})
+        assert ran.status_code == 200 and len(ran.json()["rows"]) == 2, ran.text
+        assert c.post("/api/home/dismiss", json={"key": entry["key"]}).status_code == 200
+        assert not [a for a in c.get("/api/home").json()["attention"] if a["kind"] == "control"]
+
+        fake.unlisted, fake.has_trial_balance = [], False
+        settle(c, c.post("/api/wizard/sessions", json={"kind": "load_source", "locale": "nb", "source": "tripletex"}).json())
+        assert books_now()["status"] == "unknown"
+        fake.has_trial_balance = True
+        settle(c, c.post("/api/wizard/sessions", json={"kind": "load_source", "locale": "nb", "source": "tripletex"}).json())
+        assert books_now()["status"] == "agrees"
 
 
 def test_one_connected_from_the_command_line_gets_the_wizards_steps(project, provider, fake):  # noqa: F811

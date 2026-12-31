@@ -201,6 +201,42 @@ describe("the first page", () => {
     expect(screen.getByText("Dataene kommer fra en testserver, ikke fra Fiken.")).toBeInTheDocument();
   });
 
+  describe("a ledger held against the source's own trial balance", () => {
+    const [source] = fixtures.home.sources;
+    const books = (over: object) => [{ ...source, name: "a", label: "Tripletex", status: "ok", books: { status: "agrees", with: "Tripletex", at: null, accounts: 0, problem: null, ...over } }];
+
+    it("says nothing on the front page when it agrees, and says it on the page of the sources", async () => {
+      await visit("/simple", home({ sources: books({}) }));
+      await screen.findByRole("textbox", { name: "Hva vil du vite?" });
+      expect(screen.queryByText(/saldobalansen/)).toBeNull();
+      cleanup();
+      await visit("/simple/sources", home({ sources: books({}) }));
+      expect(await screen.findByText("Stemmer med saldobalansen i Tripletex")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Se forskjellene" })).toBeNull();
+    });
+
+    it("names what differs, and shows both amounts first of all when asked", async () => {
+      const rows = [{ account: "1920 Bankinnskudd", month: "2025-04-01", stated: -40900.5, loaded: -40000, difference: -900.5 }];
+      const serve = (at: string, init: RequestInit) => at.includes("/contents")
+        ? { body: { tables: [{ name: "c", label: "Kunder", rows: 12 }, { name: "p", label: "Hovedbok", rows: 826, apart: { with: "Tripletex", count: 60, rows } }] } }
+        : home({ sources: books({ status: "differs", accounts: 2 }) })(at, init);
+      await visit("/simple", serve);
+      expect(await screen.findByText(/^Tripletex: 2 kontoer stemmer ikke med saldobalansen der\./)).toBeInTheDocument();
+      cleanup();
+      const { user } = await visit("/simple/sources", serve);
+      await user.click(await screen.findByRole("button", { name: "Se forskjellene" }));
+      const table = await screen.findByRole("table");
+      expect(within(table).getByRole("row", { name: /1920 Bankinnskudd april 2025/ })).toHaveTextContent(/−900,50.*−40.900,50.*−40.000,00/);
+      expect(screen.getByText("De 1 største av 60 vises.")).toBeInTheDocument();
+      expect(table.compareDocumentPosition(screen.getByText("Kunder")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("says why nothing was compared", async () => {
+      await visit("/simple/sources", home({ sources: books({ status: "unknown", problem: "Tripletex svarte ikke." }) }));
+      expect(await screen.findByText("Ikke sammenlignet med saldobalansen i Tripletex. Tripletex svarte ikke.")).toBeInTheDocument();
+    });
+  });
+
   it("switches to dark and back, and remembers it for the simple view alone", async () => {
     const { user } = await visit("/simple", home());
     await user.click(await screen.findByRole("button", { name: "Meny" }));

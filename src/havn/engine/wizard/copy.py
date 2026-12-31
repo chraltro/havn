@@ -751,6 +751,23 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{label}: did not agree on {failed}. The calculation or the sources were changed, and on {passed} it agreed.",
     },
     "check.mended_was": {"nb": "Da sto det:", "en": "It said:"},
+    "check.all_loaded": {"nb": "Alt som er bokført i {source}, er hentet", "en": "Everything posted in {source} has been loaded"},
+    "check.all_loaded_yes": {
+        "nb": "hver konto stemmer med saldobalansen i {source}, måned for måned",
+        "en": "every account agrees with the trial balance in {source}, month by month",
+    },
+    "check.all_loaded_no": {
+        "nb": "{accounts|konto|kontoer} stemmer ikke med saldobalansen i {source}. Størst forskjell: {account} i {month}, {amount}",
+        "en": "{accounts|account does|accounts do} not agree with the trial balance in {source}. The largest difference: {account} in {month}, {amount}",
+    },
+    "books.forbidden": {
+        "nb": "Brukeren bak nøkkelen får ikke se saldobalansen i {source}.",
+        "en": "The user behind the token may not see the trial balance in {source}.",
+    },
+    "books.changed": {"nb": "Hovedboken er endret her etter forrige sammenligning. Hent på nytt.",
+                      "en": "The ledger was changed here after the last comparison. Load it again."},
+    "books.other": {"nb": "{source} svarte ikke. havn prøver igjen neste gang det hentes.",
+                    "en": "{source} did not answer. havn tries again the next time it loads."},
     "check.lost_values": {
         "nb": "En tabell bak tallet har mistet verdier, så det kan være feil selv om kontrollene stemmer",
         "en": "A table behind the figure has lost values, so it may be wrong even where the checks agree",

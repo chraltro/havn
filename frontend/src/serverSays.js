@@ -16,6 +16,8 @@ export const SERVER_SAYS = [
   "last load {0} ago, expected within {1} · read by {2}",
   "read by {0}",
   "Source late: {0}",
+  "{0} differs from {1}",
+  "{0} account(s) do not agree with the trial balance. Largest: {1}, {2} in {3} and {4} here",
   "{0} lost its values in {1}",
   "Unusual {0} in {1}",
   "{0} is held",

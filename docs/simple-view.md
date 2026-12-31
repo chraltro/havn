@@ -119,11 +119,22 @@ payroll, travel expenses, stock, VAT returns and more. Lists with dates are load
 until today. A list from a module the company does not have is skipped, and the load says which.
 
 After the first load, havn fetches the last three months again each time, and
-older months with an unpaid invoice. Tripletex does not say what has changed in
-the ledger, so everything is fetched once a week to find what was corrected
-further back. A correction in an older month can therefore take up to a week to
-show. To change that, give `load()` in `ingest/connector_tripletex.py`
+older months with an unpaid invoice. Everything is fetched once a week. To
+change that, give `load()` in `ingest/connector_tripletex.py`
 `recent_months` or `everything_every_days`.
+
+Each load ends with a comparison: what every account changed by in every month is held
+against the trial balance ("saldobalanse"), which Tripletex adds up itself. A month that
+differs is fetched again, so a correction far back is in place after the same load. A new
+text on an old voucher changes no amount and can take up to a week.
+
+If a difference is left, some postings did not arrive. The front page and the sources page
+name the source, "Se forskjellene" / "See the differences" lists the accounts and months with both amounts,
+an answer made of the ledger gets a note among its checks, and "Needs attention" in the
+engineer view has it as an error. The usual reason is that the user behind the token cannot
+see some vouchers. A user who may not see the trial balance can still load; the sources page
+then says that nothing was compared. How Tripletex counts the closing of a year in its trial balance has not been
+seen against a real company.
 
 A script made by an older havn has its own copy of the connector's code. It works
 as before, fetches everything each time and gets no corrections from havn. Data >

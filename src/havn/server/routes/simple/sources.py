@@ -23,7 +23,7 @@ from havn.engine.wizard.flows.new_source import (
     source_label,
 )
 from havn.engine.wizard.saved import answers
-from havn.engine.wizard.sources import loading_times
+from havn.engine.wizard.sources import loading_times, own_totals
 from havn.engine.wizard.sources.what_came_in import table_contents
 from havn.engine.wizard.steps import FieldErrors, validate_answer
 from havn.server.deps import DbConn, DbConnReadOnly, counts_withheld_from, get_config, get_project_dir
@@ -168,7 +168,9 @@ def get_source_contents(name: str, request: Request, conn: DbConnReadOnly) -> di
         for s in got.get("sums") or []:
             s["label"] = (part.get("columns") or {}).get(s["column"]) or s["column"]
             s["sum"] = as_json(s["sum"])
-        out.append({k: as_json(v) if k != "sums" else v for k, v in got.items()} | {"label": label})
+        if apart := own_totals.differences(conn, get_project_dir(), f"{t['schema']}.{t['name']}", user, locale):
+            got["apart"] = {**apart, "rows": [{k: as_json(v) for k, v in r.items()} for r in apart["rows"]]}
+        out.append({k: as_json(v) if k not in ("sums", "apart") else v for k, v in got.items()} | {"label": label})
     return {"tables": out}
 
 

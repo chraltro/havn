@@ -18,6 +18,7 @@ from typing import Any
 
 import duckdb
 
+from havn.engine import control_totals
 from havn.engine.database import ensure_meta_table
 from havn.engine.sql_safety import parser_conn
 from havn.engine.utils import quote_identifier, quote_path, validate_identifier
@@ -214,6 +215,7 @@ def copy_out(conn, path, names: list[str]) -> list[str]:
                     raise
                 continue
             done.append(name)
+        control_totals.copy_out(conn, alias, done)
     return done
 
 
@@ -231,6 +233,7 @@ def copy_in(conn, path, names: list[str]) -> None:
                 if name in views:
                     conn.execute(f"DROP VIEW {quote_path(schema, table)}")
                 conn.execute(f"CREATE OR REPLACE TABLE {quote_path(schema, table)} AS SELECT * FROM {alias}.{quote_path(schema, table)}")
+            control_totals.copy_in(conn, alias, names)
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")

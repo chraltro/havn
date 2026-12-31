@@ -451,3 +451,28 @@ def test_what_is_watched_has_no_figures(env):
     seen = read(env, "viewer", "/api/anomalies/watched")
     assert seen["enabled"] is True and seen["builds_needed"] == 4
     assert all(set(m) == {"model", "builds", "checked_at", "summed", "not_summed"} for m in seen["models"])
+
+
+def test_where_a_ledger_differs_from_its_source_is_kept_from_a_filtered_reader(env):
+    from datetime import date
+    from decimal import Decimal
+
+    from havn.engine import control_totals
+    from havn.engine.row_policies import create_row_policy
+    from havn.server.deps import get_write_queue
+
+    env["admin"].get("/api/overview")
+    c = get_write_queue().conn
+    c.execute("CREATE TABLE landing.ledger AS SELECT DATE '2025-04-07' AS day, 1920 AS account, 100.00 AS amount")
+    control_totals.keep(c, control_totals.Added("landing.ledger", "day", "account", "amount"), "Tripletex", date(2025, 1, 1), date(2025, 7, 1),
+                        {(date(2025, 4, 1), "1920"): Decimal("4711.25")}, {"1920": "Bank"})
+
+    def told(who) -> dict:
+        (entry,) = [a for a in read(env, who, "/api/home")["attention"] if a["kind"] == "control"]
+        return entry
+
+    assert "4,711.25" in told("viewer")["detail"]
+    create_row_policy(c, schema_name="landing", table_name="ledger", filter_sql="amount > 100", applies_to_roles=["viewer"])
+    assert "4,711.25" in told("admin")["detail"]
+    kept = told("viewer")
+    assert "711" not in str(kept) and "1920" not in str(kept) and kept["sql"] is None

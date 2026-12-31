@@ -12,7 +12,7 @@ from typing import Any
 import duckdb
 
 from havn.clock import stamp
-from havn.engine import dismissals, judgements
+from havn.engine import control_totals, dismissals, judgements
 from havn.engine.anomaly import back_to_usual
 from havn.engine.contracts import discover_contracts
 from havn.engine.dashboards.store import list_dashboards
@@ -27,6 +27,7 @@ from havn.engine.transform.presence import tables_in
 from havn.engine.transform.quality import checks_not_run, current_assertion_results, waits_for_checks
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.saved import answers
+from havn.engine.wizard.sources import own_totals
 from havn.server.deps import DETAILS_KEPT_BACK, details_withheld_from
 
 logger = logging.getLogger("havn.server")
@@ -34,7 +35,7 @@ logger = logging.getLogger("havn.server")
 #: The line a failed build named, as in "pre-build validation (line 26): ...".
 _NAMED_LINE = re.compile(r"\(line (\d+)\)")
 #: Errors first, then by kind, newest first.
-_KIND_ORDER = {"config": -1, "deploy": 0, "answer": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4,
+_KIND_ORDER = {"config": -1, "deploy": 0, "answer": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "control": 4,
                "anomaly": 5, "held": 6, "unscheduled": 7}
 #: Kinds whose details come from rows, which a policy may keep from the reader.
 _FROM_ROWS = ("assertion", "build", "contract", "anomaly")
@@ -90,6 +91,7 @@ class Attention:
         self._builds()
         self._contracts()
         self._late_sources()
+        self._or_log(self._not_all_loaded, "what the sources say themselves could not be read")
         self._anomalies()
         self._or_log(self._answers, "the checks of the saved answers could not be read")
         self._held()
@@ -218,6 +220,20 @@ class Attention:
             self.add("freshness", _severity(severity), f"Source late: {table}", table, detail,
                      at=stamp(checked_at), path=self._path(model_path))
 
+    def _not_all_loaded(self) -> None:
+        """A table that does not add up to what its source says itself."""
+        for table in control_totals.compared(self.conn):
+            found = control_totals.standing(self.conn, table)
+            if found is None or not found.differences:
+                continue
+            most, keys, told = found.differences[0], len({d.key for d in found.differences}), own_totals.may_see(self.conn, self.project_dir, found, self.user)
+            self.add("control", "error", f"{table} differs from {found.source}", table,
+                     f"{keys} account(s) do not agree with the trial balance. Largest: {most.key} {most.name or ''} in {most.period:%Y-%m}, "
+                     f"{most.stated:,} in {found.source} and {most.loaded:,} here" if told else DETAILS_KEPT_BACK,
+                     at=found.at, sql=control_totals.differences_sql(table) if told else None,
+                     # Another load with the same differences is no news.
+                     since=[[d.period.isoformat(), d.key, str(d.stated - d.loaded)] for d in found.differences])
+
     def _anomalies(self) -> None:
         """What was unusual in the last seven days and has not gone back to normal."""
         tables = tables_in(self.conn)
@@ -250,7 +266,8 @@ class Attention:
         for a in answers.list_answers(self.project_dir):
             stored = answers.load_checks(self.project_dir, a["slug"])
             checks = answers.shown_checks(self.conn, self.project_dir, stored.get("checks") or [], a, self.user, "en")
-            off = [c for c in checks if c.get("status") in ("fail", "warn")]
+            # What a source has more of is said once, and not of every answer that reads it.
+            off = [c for c in checks if c.get("status") in ("fail", "warn") and not str(c.get("id")).startswith("all_loaded_")]
             off.sort(key=lambda c: c["status"] != "fail")
             if off:
                 self.add("answer", "error" if off[0]["status"] == "fail" else "warn",

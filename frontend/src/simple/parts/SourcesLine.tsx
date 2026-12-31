@@ -29,7 +29,7 @@ export default function SourcesLine({ sources }: { sources: Source[] }) {
 /** A source that did not load, or is not the real system, is named in a line of its own. This is never folded away. */
 export function SourcesAmiss({ sources }: { sources: Source[] }) {
   const { locale, t } = useCopy();
-  if (sources.every((s) => s.status === "ok" && !s.test_server)) return null;
+  if (sources.every((s) => s.status === "ok" && !s.test_server && s.books?.status !== "differs")) return null;
   return (
     <div className="sv-sources-line sv-sources-amiss">
       {sources
@@ -38,6 +38,19 @@ export function SourcesAmiss({ sources }: { sources: Source[] }) {
           <p key={s.name} className="sv-line">
             <Mark tone={s.status === "failed" ? "fail" : "wait"} />
             <span>{t(s.status === "failed" ? "home.source_failed" : "home.source_never", { source: s.label, when: when(locale, s.last_sync_at) })}</span>
+          </p>
+        ))}
+      {sources
+        .filter((s) => s.books?.status === "differs")
+        .map((s) => (
+          <p key={s.name} className="sv-line">
+            <Mark tone="fail" />
+            <span>
+              {t("home.source_differs", { source: s.label, accounts: s.books!.accounts })}{" "}
+              <Link className="sv-textlink" href="/simple/sources">
+                {t("books.see")}
+              </Link>
+            </span>
           </p>
         ))}
       {sources

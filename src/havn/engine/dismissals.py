@@ -15,7 +15,7 @@ from typing import Any
 
 from havn.clock import now_utc
 
-KINDS = ("build", "assertion", "contract", "freshness", "anomaly", "answer")
+KINDS = ("build", "assertion", "contract", "freshness", "anomaly", "answer", "control")
 _lock = threading.Lock()
 
 

@@ -2580,6 +2580,8 @@
 "landing": "landing",
 "landing · {0}": "landing · {0}",
 "last backup {0} · {1}": "siste sikkerhetskopi {0} · {1}",
+"{0} differs from {1}": "{0} stemmer ikke med {1}",
+"{0} account(s) do not agree with the trial balance. Largest: {1}, {2} in {3} and {4} here": "{0} konto(er) stemmer ikke med saldobalansen. Størst: {1}, {2} i {3} og {4} her",
 "last load {0} ago, expected within {1} · read by {2}": "sist lastet for {0} siden, ventet innen {1} · leses av {2}",
 "limit {0}": "grense {0}",
 "live model": "live-modell",

@@ -839,6 +839,27 @@ export const STRINGS = {
   "task.done": { nb: "Ferdig", en: "Done" },
   "task.failed": { nb: "Feilet", en: "Failed" },
 
+  "books.agrees": { nb: "Stemmer med saldobalansen i {source}", en: "Agrees with the trial balance in {source}" },
+  "books.differs": {
+    nb: "{accounts|konto|kontoer} stemmer ikke med saldobalansen i {source}",
+    en: "{accounts|account does|accounts do} not agree with the trial balance in {source}",
+  },
+  "books.unknown": { nb: "Ikke sammenlignet med saldobalansen i {source}.", en: "Not compared with the trial balance in {source}." },
+  "books.see": { nb: "Se forskjellene", en: "See the differences" },
+  "books.why": {
+    nb: "havn har hentet disse månedene på nytt, og forskjellen er der fortsatt. Sjekk at brukeren bak API-nøkkelen ser alle bilag i {source}.",
+    en: "havn has loaded these months again, and the difference is still there. Check that the user behind the API token can see every voucher in {source}.",
+  },
+  "books.account": { nb: "Konto", en: "Account" },
+  "books.month": { nb: "Måned", en: "Month" },
+  "books.stated": { nb: "I {source}", en: "In {source}" },
+  "books.loaded": { nb: "Hentet hit", en: "Loaded here" },
+  "books.difference": { nb: "Forskjell", en: "Difference" },
+  "books.more": { nb: "De {shown} største av {count} vises.", en: "The {shown} largest of {count} are shown." },
+  "home.source_differs": {
+    nb: "{source}: {accounts|konto|kontoer} stemmer ikke med saldobalansen der.",
+    en: "{source}: {accounts|account does|accounts do} not agree with the trial balance there.",
+  },
   "contents.close": { nb: "Skjul hva som kom inn", en: "Hide what came in" },
   "contents.open": { nb: "Se hva som kom inn", en: "See what came in" },
   "contents.rows": { nb: "{rows|rad|rader}.", en: "{rows|row|rows}." },

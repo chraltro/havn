@@ -39,8 +39,8 @@ def planted(table: str, column: str, kind: str):
         return "2026-12-27 10:00:00"
     if column.startswith("steps_") or column in ("lineage_impact", "contract_results"):
         return None if kind == "JSON" else 1  # how many steps there were, names of models, and never written
-    if kind in NUMBERS:
-        return ROWS if re.search("row|count|value|size|affected|before|after|synced|total", column) else 1
+    if kind in NUMBERS or kind.startswith("DECIMAL"):
+        return ROWS if re.search("row|count|value|size|affected|before|after|synced|total|stated", column) else 1
     if table == "deploys" and kind == "JSON":
         return json.dumps({"models": [TABLE], "results": {TABLE: "error"},
                            "failed": {TABLE: {"status": "error", "error": SAID}}})

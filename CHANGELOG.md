@@ -4,6 +4,9 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Each load from Tripletex is held against the trial balance in Tripletex, account by account and month by month. Until now a check could only see the postings that had come. A month that differs is fetched again, so a correction far back is found in the same load and not within a week. What is still different is shown with both amounts on the sources page, on the front page, on answers made of the ledger, and under "Needs attention" in the engineer view.
+
 ## [0.9.3] - 2026-12-31
 
 ### Added

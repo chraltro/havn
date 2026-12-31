@@ -17,7 +17,7 @@ import re
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from functools import reduce
+from functools import partial, reduce
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -63,7 +63,7 @@ from havn.engine.wizard.plans.fixed_dates import with_the_data
 from havn.engine.wizard.plans.plan import ANSWER_EXTRAS, column_labels, scope, sql_body, table_refs
 from havn.engine.wizard.plans.reconcile import in_locale, mostly_outside, out_of_bounds
 from havn.engine.wizard.saved import answer_file, front_page, written_for
-from havn.engine.wizard.sources import who_sees
+from havn.engine.wizard.sources import own_totals, who_sees
 
 logger = logging.getLogger("havn.wizard")
 
@@ -915,6 +915,7 @@ def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user
         checks = [{"id": "calculation_changed", "label": t("check.calculation_changed", locale), "status": "warn"},
                   *({**c, "status": "warn"} if c.get("status") == "fail" else c for c in checks)]
     checks += _lost(conn, project_dir, answer, locale)
+    checks += own_totals.checks(conn, partial(_behind, project_dir, answer), locale)
     if is_limited(conn, project_dir, relations_behind(answer), user) or hidden.of_answer(conn, project_dir, answer, {}) \
             or small_groups.keeps_back(conn, project_dir, answer, user):
         return [_without_figures(c, locale) for c in checks]
@@ -946,20 +947,29 @@ def tell_figures(checks: list[dict], locale: str) -> bool:
     return any("detail" in c and not _only_words(c, locale) for c in checks)
 
 
-def _joined_behind(project_dir: Path, answer: dict) -> set[str]:
-    """The answer's models, and every model behind them that puts tables together. An empty column in one that reads
-    a single table may be one the answer has no use for."""
+def _reads_behind(project_dir: Path, answer: dict) -> dict[str, list[str]]:
+    """Every table the answer is made of, however far back, and what each of them reads."""
     from havn.engine.transform.discovery import discover_all_models
 
     reads = {m.full_name.lower(): [d.lower() for d in m.depends_on] for m in discover_all_models(project_dir)}
-    own = {str(m).lower() for m in answer.get("models") or []}
     seen: set[str] = set()
-    left = [*own, *(str(s).lower() for s in answer.get("sources") or [])]
+    left = [*(str(m).lower() for m in answer.get("models") or []), *(str(s).lower() for s in answer.get("sources") or [])]
     while left:
         if (name := left.pop()) not in seen:
             seen.add(name)
             left += reads.get(name, [])
-    return own | {name for name in seen if len(reads.get(name, [])) > 1}
+    return {name: reads.get(name, []) for name in seen}
+
+
+def _behind(project_dir: Path, answer: dict) -> set[str]:
+    return set(_reads_behind(project_dir, answer))
+
+
+def _joined_behind(project_dir: Path, answer: dict) -> set[str]:
+    """The answer's models, and every model behind them that puts tables together. An empty column in one that reads
+    a single table may be one the answer has no use for."""
+    own = {str(m).lower() for m in answer.get("models") or []}
+    return own | {name for name, reads in _reads_behind(project_dir, answer).items() if len(reads) > 1}
 
 
 def _lost(conn, project_dir: Path, answer: dict, locale: str) -> list[dict]:

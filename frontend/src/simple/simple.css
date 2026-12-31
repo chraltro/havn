@@ -675,6 +675,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 
 .sv-sources > li { display: grid; justify-items: start; gap: var(--sv-1); padding: var(--sv-4) 0; }
 .sv-sources .sv-fold { justify-self: stretch; }
+.sv-sources > li > div { min-width: 0; }
+.sv-apart { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sv-3); margin: var(--sv-2) 0 var(--sv-5); }
 .sv-came-in { display: grid; gap: var(--sv-3); font-variant-numeric: tabular-nums; }
 .sv-came-in dt { font-weight: 500; }
 .sv-came-in dd { margin: 0; color: var(--sv-soft); }

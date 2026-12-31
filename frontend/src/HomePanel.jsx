@@ -268,7 +268,7 @@ function Tile({ label, value, unit, detail, onClick, action }) {
   return <div style={s.tileWithAction}>{tile}{action}</div>;
 }
 
-const KIND_ICON = { answer: "?", deploy: "↺", build: "!", assertion: "!", judge: "?", contract: "!", freshness: "⏱", anomaly: "~", held: "‖", backup: "!", unscheduled: "⏱" };
+const KIND_ICON = { answer: "?", deploy: "↺", build: "!", assertion: "!", judge: "?", contract: "!", freshness: "⏱", control: "≠", anomaly: "~", held: "‖", backup: "!", unscheduled: "⏱" };
 
 function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, onNavigate, onRestoreDeploy, onRelease, restoring, restoreError }) {
   const can = useCan();

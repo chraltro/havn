@@ -68,6 +68,7 @@ FIELDS = {
         accountantOrSimilar address changes companyMigration currency displayName email endDate faxNumber id
         invoiceShowDeliveryDate name organizationNumber phoneNumber phoneNumberMobile startDate type url version
     """.split(),
+    "BalanceSheetAccount": "account balanceChange balanceIn balanceOut endDate startDate".split(),
     "WhoAmI": """
         actualEmployeeId company companyId employee employeeId employeeIsProxy language loggedInWithConnect
     """.split(),
@@ -105,6 +106,11 @@ PARAMS = {
     "/ledger/postingByDate": ("""
         dateFrom dateTo from count sorting fields
     """.split(), ('dateFrom', 'dateTo')),
+    "/balanceSheet": ("""
+        dateFrom dateTo accountNumberFrom accountNumberTo customerId employeeId departmentId projectId
+        includeSubProjects includeActiveAccountsWithoutMovements customerIds employeeIds departmentIds projectIds
+        freeDimension1 freeDimension2 freeDimension3 from count sorting fields
+    """.split(), ('dateFrom', 'dateTo')),
     "/token/session/>whoAmI": ("""
         fields
     """.split(), ()),
@@ -113,7 +119,7 @@ PARAMS = {
     """.split(), ()),
 }
 SCHEMA = {"/customer": "Customer", "/invoice": "Invoice", "/ledger/account": "Account", "/ledger/posting": "Posting",
-          "/ledger/postingByDate": "Posting", "/token/session/>whoAmI": "WhoAmI", "/company/>withLoginAccess": "Company"}
+          "/ledger/postingByDate": "Posting", "/balanceSheet": "BalanceSheetAccount", "/token/session/>whoAmI": "WhoAmI", "/company/>withLoginAccess": "Company"}
 
 
 def books(credit_sign: int = -1) -> dict:
@@ -199,6 +205,9 @@ class FakeTripletex:
         self.trouble: list[Refused] = []      # answered first, one per request
         self.hidden: set[str] = set()         # fields the user may not see
         self.sees_all_vouchers = True
+        self.has_trial_balance = True
+        #: Postings the lists do not give, and the trial balance counts.
+        self.unlisted: list[dict] = []
         self.company = {"id": 1, "name": "Prøveselskapet AS", "organizationNumber": "000000001"}
         # An accounting office's token (OFFICE_TOKEN) reaches these and not the office itself.
         self.clients: list[dict] = []
@@ -276,6 +285,8 @@ class FakeTripletex:
         if office and user == "0" and path not in ("/token/session/>whoAmI", "/company/>withLoginAccess"):
             raise Refused(403, 9000, "Company owned users(employeeToken) can only access /token/session/>whoAmI & "
                                      "/company/>withLoginAccess in their own company")
+        if path == "/balanceSheet" and not self.has_trial_balance:
+            raise Refused(403, 9000, "You do not have permission to access this feature.")
         if path not in PARAMS and path not in self.data:
             raise Refused(403, 9000, "You do not have permission to access this feature.")
         known, required = PARAMS.get(path) or (list(params), ())
@@ -292,11 +303,21 @@ class FakeTripletex:
             raise Refused(422, 23000, "Limit reached")
         first, count = int(params.get("from", 0)), int(params.get("count", 1000))
         wanted = parse_fields(params.get("fields", "*"), SCHEMA.get(path, path))
-        page = sorted(rows, key=lambda r: r["id"])[first:first + count]
+        page = sorted(rows, key=lambda r: r["id"] if "id" in r else r["account"]["number"])[first:first + count]
         return {"fullResultSize": min(len(rows), count) + 1, "from": first, "count": len(page),
                 "values": [self._shape(r, wanted) for r in page]}
 
+    def _balances(self, params: dict) -> list[dict]:
+        change: Counter = Counter()
+        for p in [*self.data["/ledger/posting"], *self.unlisted]:
+            if params["dateFrom"] <= p["date"] < params["dateTo"]:
+                change[p["account"]["number"]] += round(p["amount"] * 100)
+        names = {a["number"]: a["name"] for a in self.data["/ledger/account"]}
+        return [{"account": {"id": 5000 + n, "number": n, "name": names.get(n)}, "balanceChange": ore / 100} for n, ore in change.items()]
+
     def _matching(self, path: str, params: dict) -> list[dict]:
+        if path == "/balanceSheet":
+            return self._balances(params)
         rows = self.clients if path == "/company/>withLoginAccess" else self.data[path]
         if path in ("/company/>withLoginAccess", "/ledger/account"):
             return rows

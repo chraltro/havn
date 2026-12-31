@@ -25,7 +25,7 @@ from havn.engine.wizard.numbers import first_number, hidden, small_groups, yeste
 from havn.engine.wizard.plans import plan
 from havn.engine.wizard.plans.plan import caveat
 from havn.engine.wizard.saved import answers, asked_before, front_page
-from havn.engine.wizard.sources import loading_times
+from havn.engine.wizard.sources import loading_times, own_totals
 from havn.server.deps import DbConnReadOnly, counts_withheld_from, get_config, get_project_dir
 from havn.server.deps import require_simple_permission as _require_permission
 from havn.server.routes import judgements
@@ -321,6 +321,7 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
             "test_server": bool(entry.get("test_server")) and not showcase,
             "sample": bool(getattr(library.source(entry.get("connector") or ""), "sample", False)) and not showcase,
             "company": company_text(entry.get("company"), locale),
+            "books": own_totals.of_source(conn, list(entry.get("tables") or []), locale) if rows is not None else None,
         })
 
     metrics = metrics_here()

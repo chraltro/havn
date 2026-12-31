@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { amount as money, dateText, when, whole } from "../format";
+import { amount as money, dateText, period, when, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
 import Asleep from "../parts/Asleep";
 import Button, { ButtonLink } from "../parts/Button";
@@ -14,6 +14,7 @@ import Mark from "../parts/Mark";
 import More from "../parts/More";
 import Often from "../parts/Often";
 import SourceName from "../parts/SourceName";
+import TableScroll from "../parts/TableScroll";
 import type { Decisions, Home, ReviewTable, SeenByPeople, Source, SourceTable, TableContents } from "../types";
 import { readHome } from "../home";
 import { homeKey, pageKey } from "../seen";
@@ -155,6 +156,19 @@ function Row({ s, data, starting, start, reload }: { s: Source; data: Home; star
         <Mark tone={s.status === "ok" ? "pass" : failed ? "fail" : "wait"} />
         <span>{t(s.status === "ok" ? "sources.loaded" : failed ? "sources.failed" : "sources.never", { when: when(locale, s.last_sync_at) })}</span>
       </span>
+      {s.books && (
+        <span className="sv-line">
+          <Mark tone={s.books.status === "agrees" ? "pass" : s.books.status === "differs" ? "fail" : "warn"} />
+          <span>
+            {t(`books.${s.books.status}`, { source: s.books.with, accounts: s.books.accounts })} {s.books.problem}
+            {s.books.status === "differs" && !open && (
+              <button type="button" className="sv-textlink" onClick={() => setOpen(true)}>
+                {t("books.see")}
+              </button>
+            )}
+          </span>
+        </span>
+      )}
       <Often source={s} can={mine && !s.outside} saved={reload} />
       {s.company && <span>{s.company}</span>}
       {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
@@ -201,14 +215,53 @@ function Contents({ source }: { source: string }) {
           ...(x.sums ?? []).map((s) => t("contents.sum", { column: s.label, sum: amount(s.sum) })),
         ].filter(Boolean);
   return (
-    <dl className="sv-came-in">
-      {data.tables.map((x) => (
-        <div key={x.name}>
-          {data.tables.length > 1 && <dt>{x.label}</dt>}
-          <dd>{line(x).join(" ")}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      {data.tables.map((x) => x.apart && <Apart key={x.name} apart={x.apart} />)}
+      <dl className="sv-came-in">
+        {data.tables.map((x) => (
+          <div key={x.name}>
+            {data.tables.length > 1 && <dt>{x.label}</dt>}
+            <dd>{line(x).join(" ")}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+/** Every account and month that does not agree with the source's own trial balance. */
+function Apart({ apart }: { apart: NonNullable<TableContents["apart"]> }) {
+  const { locale, t } = useCopy();
+  const source = apart.with;
+  return (
+    <div className="sv-apart">
+      <p className="sv-small">{t("books.why", { source })}</p>
+      <TableScroll label={t("books.see")} columns={5}>
+        <table className="sv-table">
+          <thead>
+            <tr>
+              <th scope="col">{t("books.account")}</th>
+              <th scope="col">{t("books.month")}</th>
+              <th scope="col" className="sv-num">{t("books.difference")}</th>
+              <th scope="col" className="sv-num">{t("books.stated", { source })}</th>
+              <th scope="col" className="sv-num">{t("books.loaded")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {apart.rows.map((r) => (
+              <tr key={`${r.account} ${r.month}`}>
+                <td>{r.account}</td>
+                <td>{period(locale, r.month, "month")}</td>
+                {[r.difference, r.stated, r.loaded].map((n, i) => (
+                  <td key={i} className="sv-num">{money(locale, n, "DECIMAL", 2)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+      {apart.count > apart.rows.length && <p className="sv-small">{t("books.more", { shown: apart.rows.length, count: apart.count })}</p>}
+    </div>
   );
 }
 
