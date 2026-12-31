@@ -39,6 +39,24 @@ def test_acquire_sync_failing_task_marks_failed():
     assert "boom" in (snap["recent"][0]["error"] or "")
 
 
+def test_what_is_stopped_from_outside_is_no_longer_running():
+    """A step stopped at its time limit raises what no ``except Exception`` catches."""
+    import asyncio
+
+    manager = ResourceManager()
+
+    async def given_up():
+        async with manager.acquire("query", "given up"):
+            raise asyncio.CancelledError
+
+    with pytest.raises(SystemExit), manager.acquire_sync("query", "stopped"):
+        raise SystemExit
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(given_up())
+    assert not manager.active_tasks()
+    assert [t["status"] for t in manager.snapshot()["recent"]] == ["cancelled", "cancelled"]
+
+
 def test_update_budget_replaces_semaphore_max_concurrent():
     m = ResourceManager()
     m.update_budget("query", CategoryBudget(memory_gb=1, threads=2, max_concurrent=1))

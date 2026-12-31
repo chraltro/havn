@@ -12,6 +12,9 @@ All notable changes to havn are documented in this file.
 - What looks odd in the books is gathered in cases. The same bill entered three times is one case, and so is a cost that is missing one month and high the next. Each says how much money may be wrong, and gets one answer. A bill that has been reversed is no longer listed.
 - What "needs fixing" is followed up. It has a tab of its own, and "Load now and check" fetches from the source and says what is put right, what is still there and what has changed. What still stands after a week waits for somebody again.
 
+### Fixed
+- A notebook step that was stopped at its time limit was counted as running until havn was restarted, and havn did not close the warehouse when it was shut down.
+
 ## [0.9.3] - 2026-12-31
 
 ### Added

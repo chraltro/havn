@@ -227,6 +227,9 @@ class ResourceManager:
             task.error = str(e)[:500]
             self._finish_task(task, "failed")
             raise
+        except BaseException:  # a step stopped at its time limit, or a request that was given up
+            self._finish_task(task, "cancelled")
+            raise
         finally:
             _current_task.reset(token)
             sem.release()
@@ -256,6 +259,9 @@ class ResourceManager:
         except Exception as e:
             task.error = str(e)[:500]
             self._finish_task(task, "failed")
+            raise
+        except BaseException:  # a step stopped at its time limit, or a request that was given up
+            self._finish_task(task, "cancelled")
             raise
         finally:
             _current_task.reset(token)
