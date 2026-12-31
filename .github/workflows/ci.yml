@@ -2,7 +2,8 @@ name: CI
 
 # The checks that a release waits for: publish.yml calls this file and publishes
 # only when every job here has passed. They also run on pull requests and by
-# hand, not on every push, because the suite takes 20 to 30 minutes on a runner.
+# hand, not on every push. The suite takes half an hour on one machine, so it is
+# split over four.
 # nightly.yml runs the slow tests too, on every Python version.
 on:
   pull_request:
@@ -24,6 +25,9 @@ jobs:
     strategy:
       matrix:
         python-version: ${{ fromJSON(inputs.python-versions || '["3.11", "3.12", "3.13"]') }}
+        part: [0, 1, 2, 3]
+      # Every part tells what fails in it, also when another part failed first.
+      fail-fast: false
     steps:
       - uses: actions/checkout@v4
 
@@ -50,7 +54,12 @@ jobs:
         # @pytest.mark.slow-skipped here; nightly runs them with --runslow.
         # If a test isn't parallel-safe, mark it @pytest.mark.serial or
         # use a unique tmp_path / database fixture.
-        run: pytest tests/ -n auto
+        # Each machine takes every fourth file.
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
+          pytest $files -n auto
 
   python-lint:
     runs-on: ubuntu-latest

@@ -2,9 +2,20 @@ name: Release
 
 # Test, then publish: PyPI and the Docker image both wait for the checks and for
 # a wheel that installs. Nothing else in this repository publishes.
+#
+# A push to main with a version in pyproject.toml that has no tag is a release.
+# Its text is in .github/releases/<version>.md, and the tag and the release on
+# GitHub are made last, when the version is out. A push with a version that has
+# its tag does nothing here.
+#
+# When a check fails nothing is out: mend it and push again. When PyPI has the
+# version and a later step fails, run the failed jobs again: PyPI never takes
+# the same version twice.
 run-name: Release ${{ github.event.release.tag_name || github.ref_name }}
 
 on:
+  push:
+    branches: [main]
   release:
     types: [published]
   # Publish the version in pyproject.toml from main by hand, e.g. when a release
@@ -14,11 +25,16 @@ on:
 permissions:
   contents: read
 
+# One at a time, and never stopped half way.
+concurrency:
+  group: release
+
 jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.read.outputs.version }}
+      publish: ${{ steps.new.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
 
@@ -34,14 +50,41 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Is this version to be published?
+        id: new
+        env:
+          VERSION: ${{ steps.read.outputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 0: the tag is there. 2: it is not. Anything else: nobody answered.
+          found=0
+          git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" || found=$?
+          if [ "$found" = 0 ]; then
+            echo "$VERSION is out already."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "$found" != 2 ]; then
+            echo "::error::Could not ask which tags there are."
+            exit 1
+          elif [ ! -s ".github/releases/$VERSION.md" ]; then
+            echo "::error::$VERSION has no text in .github/releases/$VERSION.md."
+            exit 1
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     needs: version
+    if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/ci.yml
     with:
       python-versions: '["3.12"]'
 
   build:
     needs: version
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,3 +147,21 @@ jobs:
     uses: ./.github/workflows/docker.yml
     with:
       version: ${{ needs.version.outputs.version }}
+
+  # Last, so that what has a page on GitHub can be installed.
+  github:
+    needs: [version, pypi, docker]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "havn $VERSION" \
+            --notes-file ".github/releases/$VERSION.md"
