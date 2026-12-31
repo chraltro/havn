@@ -5,7 +5,7 @@ import { problem } from "../simple/problems";
 import { tr, type StringId } from "../simple/strings";
 import type { Locale } from "../simple/types";
 import { tidy, type Group, type How, type Tidy, type Unused } from "./api";
-import MergeCard from "./MergeCard";
+import MergeCard, { type OfPage } from "./MergeCard";
 import { listed, telling, together } from "./say";
 import "./tidy.css";
 
@@ -42,7 +42,7 @@ function Members({ group, t, locale }: { group: Group; t: Say; locale: Locale })
 }
 
 /** One group: how its models go together, what is to be decided, and the merge when one is asked for. */
-function Alike({ group, data, t, locale, busy, act, onChanged }: { group: Group; data: Tidy; t: Say; locale: Locale; busy: boolean; act: Act; onChanged: () => void }) {
+function Alike({ group, data, t, locale, busy, act, page }: { group: Group; data: Tidy; t: Say; locale: Locale; busy: boolean; act: Act; page: OfPage }) {
   const [choices, setChoices] = useState<Record<string, How>>({});
   const names = group.models.map((m) => m.name);
   const decided = Object.fromEntries(Object.entries(choices).filter(([, how]) => how !== "as_now"));
@@ -65,7 +65,7 @@ function Alike({ group, data, t, locale, busy, act, onChanged }: { group: Group;
         </div>
       ))}
       {group.session ? (
-        <MergeCard key={group.session.id} id={group.session.id} locale={locale} onChanged={onChanged} />
+        <MergeCard key={group.session.id} id={group.session.id} locale={locale} {...page} />
       ) : (
         <>
           {Object.keys(decided).length > 0 && <p className="hv-tidy-soft">{t("tidy.can_move")}</p>}
@@ -109,12 +109,14 @@ export default function TidyPanel({ locale }: { locale: Locale }) {
   const [data, setData] = useState<Tidy>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [ruled, setRuled] = useState<ReadonlySet<string>>(new Set());
   const load = useCallback(() => tidy.found().then(setData), []);
   const again = useCallback(() => {
     load().catch((e) => setError(problem(locale, e)));
   }, [load, locale]);
   useEffect(again, [again]);
 
+  const page: OfPage = { onChanged: again, ruled, onRuled: (id) => setRuled((had) => new Set(had).add(id)) };
   const act: Act = async (doing) => {
     setBusy(true);
     setError(undefined);
@@ -138,10 +140,10 @@ export default function TidyPanel({ locale }: { locale: Locale }) {
       {error && <p role="alert" className="hv-tidy-error">{error}</p>}
       {data.sessions.map((s) => (
         <section key={s.id} className="hv-tidy-group">
-          <MergeCard id={s.id} locale={locale} onChanged={again} />
+          <MergeCard id={s.id} locale={locale} {...page} />
         </section>
       ))}
-      {groups.map((g) => <Alike key={g.id} group={g} data={data} t={t} locale={locale} busy={busy} act={act} onChanged={again} />)}
+      {groups.map((g) => <Alike key={g.id} group={g} data={data} t={t} locale={locale} busy={busy} act={act} page={page} />)}
       {!data.all_seen && <p className="hv-tidy-soft">{t("tidy.not_all")}</p>}
       {apart.length > 0 && (
         <details>

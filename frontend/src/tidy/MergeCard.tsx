@@ -66,40 +66,48 @@ function Files({ id, locale }: { id: string; locale: Locale }) {
   );
 }
 
-function Rule({ text, locale }: { text: string; locale: Locale }) {
-  const [state, setState] = useState<"open" | "busy" | "added">("open");
+function Rule({ text, locale, added, onAdded }: { text: string; locale: Locale; added: boolean; onAdded: () => void }) {
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const add = async () => {
-    setState("busy");
+    setBusy(true);
     setError(undefined);
     try {
       await simple.addNote("everyone", text, locale);
-      setState("added");
+      onAdded();
     } catch (e) {
       setError(problem(locale, e));
-      setState("open");
+    } finally {
+      setBusy(false);
     }
   };
-  if (state === "added") return <p role="status">{tr(locale, "tidy.rule_added")}</p>;
+  if (added) return <p role="status">{tr(locale, "tidy.rule_added")}</p>;
   return (
     <div className="hv-tidy-rule">
       <p>{tr(locale, "tidy.rule")}</p>
       <blockquote>{text}</blockquote>
-      <button type="button" className="hv-looks-btn" disabled={state === "busy"} onClick={add}>{tr(locale, "tidy.rule_add")}</button>
+      <button type="button" className="hv-looks-btn" disabled={busy} onClick={add}>{tr(locale, "tidy.rule_add")}</button>
       {error && <p role="alert" className="hv-tidy-error">{error}</p>}
     </div>
   );
 }
 
-interface Props {
-  id: string;
-  locale: Locale;
+/** What a card shares with the page it is on. */
+export interface OfPage {
   /** Something is in place, taken back or closed, so the list is out of date. */
   onChanged: () => void;
+  /** The merges whose rule is among the notes. The card is made anew when the list is read again, so the page remembers. */
+  ruled: ReadonlySet<string>;
+  onRuled: (id: string) => void;
+}
+
+interface Props extends OfPage {
+  id: string;
+  locale: Locale;
 }
 
 /** One merge from it is asked for until it is closed. The server does the work, and this follows it. */
-export default function MergeCard({ id, locale, onChanged }: Props) {
+export default function MergeCard({ id, locale, onChanged, ruled, onRuled }: Props) {
   const [step, setStep] = useState<Step>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -176,7 +184,7 @@ export default function MergeCard({ id, locale, onChanged }: Props) {
       {wrong && <p role="alert">{step.props.details || step.props.text}</p>}
       {merge && !wrong && <What merge={merge} state={state!} locale={locale} />}
       {merge && !wrong && <Files id={merge.change_set} locale={locale} />}
-      {merge?.rule && state === "done" && <Rule text={merge.rule} locale={locale} />}
+      {merge?.rule && state === "done" && <Rule text={merge.rule} locale={locale} added={ruled.has(id)} onAdded={() => onRuled(id)} />}
       {error && <p role="alert" className="hv-tidy-error">{error}</p>}
       {!step.pending && (
         <span className="hv-tidy-acts">

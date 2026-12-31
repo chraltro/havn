@@ -157,6 +157,32 @@ describe("a merge", () => {
     await screen.findByRole("button", { name: "Suggest a merge" });
   });
 
+  it("remembers that the rule was added when the list is read again after it", async () => {
+    const user = userEvent.setup();
+    found = { ...FOUND, groups: [{ ...GROUP, session: { id: "ws1", state: "proposal" } }] };
+    steps = [PROPOSAL];
+    const works = api.request.getMockImplementation()!;
+    render(<TidyPanel locale="en" />);
+    await screen.findByRole("button", { name: "Merge" });
+    answers = { apply: { ...DONE, props: { merge: { ...MERGE, rule: "Only open bills count." } } } };
+    steps = [answers.apply];
+    let read = () => {};
+    api.request.mockImplementation(async (path: string, o?: object) => {
+      if (path.startsWith("/tidy") && !path.startsWith("/tidy/")) {
+        await new Promise<void>((go) => { read = go; });
+        return { ...FOUND, groups: [], sessions: [{ id: "ws1", state: "done" }] };
+      }
+      return works(path, o);
+    });
+    await user.click(screen.getByRole("button", { name: "Merge" }));
+    await user.click(await screen.findByRole("button", { name: "Add the rule" }));
+    await screen.findByText(/The rule is added/);
+    read();
+    await screen.findByText(/There is nothing to merge/);
+    await screen.findByText(/The rule is added/);
+    expect(screen.queryByRole("button", { name: "Add the rule" })).toBeNull();
+  });
+
   it("says what was wrong, and can be tried again or closed", async () => {
     const user = userEvent.setup();
     found = { ...FOUND, groups: [{ ...GROUP, session: { id: "ws1", state: "problem" } }] };
