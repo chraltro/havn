@@ -54,6 +54,7 @@ export const SENTENCES: [RegExp, string][] = [
   [/^a dashboard holds at most (\d+) answers$/, "Det er plass til $1 svar på et dashbord. Ta bort et først."],
   [/^The text is about figures you see only a part of$/, "Teksten handler om tall du bare ser en del av."],
   [/^Unknown number$/, "Dette tallet finnes ikke i svaret lenger. Last siden på nytt."],
+  [/^Unknown voucher$/, "Dette bilaget finnes ikke. Last siden på nytt."],
   [/^a dashboard needs a name$/, "Dashbordet trenger et navn."],
   [/^User not found$/, "Brukeren finnes ikke lenger. Last siden på nytt."],
   [/^Table not found$/, "Tabellen finnes ikke lenger. Last siden på nytt."],

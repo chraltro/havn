@@ -70,3 +70,11 @@ def test_an_answer_and_a_dashboard_in_english(c, costs):  # noqa: F811
     tile = ok(c.get(f"/api/simple/dashboards/{board}?locale=en", headers={"Accept-Language": "en"}))["tiles"][0]
     drawn = [r[0] for r in (tile.get("picture") or {}).get("rows") or tile["bars"]]
     assert drawn == ["Purchases of goods for resale", "Advertising", OWN]
+
+
+def test_a_line_of_a_statement_is_named_without_its_number():
+    from havn.engine.dashboards import numbered
+
+    lines = ["1 Salgsinntekt", "6 Annen driftskostnad", "7 Vårt eget"]
+    assert numbered.names(lines, True, "en", "account_line") == dict(zip(lines, ["Sales revenue", "Other operating expenses", "Vårt eget"]))
+    assert numbered.names(lines, True, "nb", "account_line")["1 Salgsinntekt"] == "Salgsinntekt"

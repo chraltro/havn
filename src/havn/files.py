@@ -74,10 +74,12 @@ def _plain(value: Any, decimal: str) -> str:
 
 @dataclass(frozen=True)
 class SumAbove:
-    """A cell that adds up the ``rows`` cells right over it, as a formula. ``value`` is what they add up to, for programs that do not calculate."""
+    """A cell that adds up the ``rows`` cells right over it, as a formula. ``value`` is what they add up to, for programs that do not calculate.
+    ``but`` are the rows among them that are sums themselves, counted upwards from this one: 1 is the one right over it."""
 
     rows: int
     value: int | float | Decimal
+    but: tuple[int, ...] = ()
 
 
 def write_xlsx(path: str | Path | IO[bytes], columns: Sequence[str] | Mapping[str, tuple[Sequence[str], Rows]],
@@ -139,7 +141,9 @@ def _cell(ref: str, value: Any, head: bool = False, code: bool = False, long: bo
     if isinstance(value, SumAbove):
         column, row = re.fullmatch(r"([A-Z]+)(\d+)", ref).groups()
         xml, width = _cell(ref, value.value)
-        return xml.replace("<v>", f"<f>SUM({column}{int(row) - value.rows}:{column}{int(row) - 1})</f><v>", 1), width
+        breaks = [value.rows + 1, *sorted(value.but, reverse=True), 0]
+        parts = [f"{column}{int(row) - a + 1}:{column}{int(row) - b - 1}" for a, b in zip(breaks, breaks[1:]) if a - b > 1]
+        return xml.replace("<v>", f"<f>SUM({','.join(parts)})</f><v>", 1), width
     if isinstance(value, bool):
         return f'<c r="{ref}" t="b"><v>{int(value)}</v></c>', 5
     if isinstance(value, int):
@@ -182,10 +186,13 @@ def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = (), filter
     top = len(above) + 2 if above else 1
     line(top, list(columns), head=True)
     count = held = 0
+    sums = 0
     for row in rows:
         count += 1
         # A sum and what stands under it are not among the rows that are filtered.
-        if held == count - 1 and row and not any(isinstance(v, SumAbove) for v in row):
+        is_sum = any(isinstance(v, SumAbove) for v in row)
+        sums += is_sum
+        if held == count - 1 and row and not is_sum:
             held = count
         line(top + count, list(row))
     cols = "".join(
@@ -199,7 +206,7 @@ def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = (), filter
            "</sheetView></sheetViews>" if top <= _IN_VIEW else "")
         + (f"<cols>{cols}</cols>" if cols else "")
         + f'<sheetData>{"".join(lines)}</sheetData>'
-        + (f'<autoFilter ref="A{top}:{_letters(len(columns) - 1)}{top + held}"/>' if filters and columns and held > 1 else "")
+        + (f'<autoFilter ref="A{top}:{_letters(len(columns) - 1)}{top + held}"/>' if filters and columns and held > 1 and sums < 2 else "")
         # As wide as the page, and as long as it takes.
         + f'<pageSetup paperSize="9" orientation="{"landscape" if len(columns) > 5 else "portrait"}" fitToWidth="1" fitToHeight="0"/>'
         f"<headerFooter><oddFooter>{escape(_footer(above))}</oddFooter></headerFooter></worksheet>"

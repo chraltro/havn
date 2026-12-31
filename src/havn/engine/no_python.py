@@ -61,7 +61,7 @@ _MAY_CHANGE = tuple(re.compile(pattern + r"\Z", re.IGNORECASE) for pattern in (
 #: script for a file is havn's own, and what the person chose is in it as values (``connectors/spreadsheet.py``).
 #: Which files are theirs is up to ``wizard/access.py``.
 WIZARD_KINDS = frozenset({"new_question", "explain_answer", "ask_about", "draft_report", "look_through", "new_dashboard", "new_report",
-                          "new_source", "remove_source", "tidy_models"})
+                          "new_source", "remove_source", "tidy_models", "place_accounts"})
 
 
 def is_no_python(user: object) -> bool:

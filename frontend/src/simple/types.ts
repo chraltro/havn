@@ -81,6 +81,8 @@ export interface Table {
   sums?: (number | null)[];
   /** The column it has a sum for each value of from the start, where that was asked for. */
   by?: string;
+  /** What all the rows down to one of them come to, by its own name. The one after the last names the sum of the table. */
+  stops?: { after: number; name: string }[];
   /** The row the figure over the table is from, where the rows keep their own order. */
   marked?: any[];
   /** What each column comes to for all the rows, where a line of totals was asked for in the engineer view. */
@@ -767,6 +769,8 @@ export interface Answer {
     outside?: { table: string; file: string | null } | null;
   };
   headline: Headline | null;
+  /** Some of the rows are of accounts that nobody has given a line. */
+  unplaced?: boolean;
   company?: string | null;
   explanation?: Explanation | null;
   /** The columns that stand as stars to everybody. */

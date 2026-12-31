@@ -130,7 +130,7 @@ def create_session(body: CreateRequest, request: Request):
             raise HTTPException(404, "Answer not found") from None
     if flow.kind == "tidy_models":  # begun from its own page, with the models it is about (routes/tidy.py)
         raise HTTPException(400, "Begin a merge with POST /api/tidy/merge")
-    if flow.kind in ("explain_answer", "ask_about"):
+    if flow.kind in ("explain_answer", "ask_about", "place_accounts"):
         answer_or_404(body.source or "")
     elif flow.kind == "draft_report":
         check_can_draft(body.source or "")

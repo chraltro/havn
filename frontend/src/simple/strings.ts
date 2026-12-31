@@ -448,6 +448,8 @@ export const STRINGS = {
     nb: "Det er hentet nyere data som ikke er med i alle tallene ennå.",
     en: "Newer data has been loaded, and it is not in all of the numbers yet.",
   },
+  "answer.unplaced": { nb: "Noen kontoer har ikke fått en linje ennå. De står nederst.", en: "Some accounts have not been given a line yet. They stand last." },
+  "answer.place": { nb: "Plasser dem", en: "Place them" },
   "answer.refresh": { nb: "Oppdater tallene", en: "Update the numbers" },
   "answer.refreshing": { nb: "Oppdaterer. Tallene over er fra forrige oppdatering.", en: "Updating. The numbers above are from the previous update." },
   "answer.refresh_failed": {

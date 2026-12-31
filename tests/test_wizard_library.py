@@ -255,7 +255,7 @@ class TestPack:
 class TestPlaybooks:
     def test_playbooks_load_in_the_order_an_owner_asks(self):
         assert list(library.playbooks()) == [
-            "revenue_per_month", "gross_margin_per_month", "bank_balance_per_month", "overdue_per_customer", "cost_growth",
+            "income_statement", "revenue_per_month", "gross_margin_per_month", "bank_balance_per_month", "overdue_per_customer", "cost_growth",
             "revenue_per_customer_month", "margin_per_product_group_month", "outstanding_per_customer",
             "days_late_per_customer", "how_customers_pay"]
         for pb in library.playbooks().values():

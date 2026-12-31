@@ -52,6 +52,7 @@ from havn.engine.wizard.numbers import (
     share_of_table,
     shown_period,
     small_groups,
+    statement,
 )
 from havn.engine.wizard.numbers.figures import percent_of, say_period, say_span
 from havn.engine.wizard.numbers.periods import MONTHS_IN, Period, add_months, aligned, compared_with
@@ -249,9 +250,11 @@ def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bou
     openings.asked_first(answer, got)
     got["whole"] = share_of_table.shares(conn, answer, metrics, user, spec, got)
     got["by"] = share_of_table.subtotals(answer, got)
+    got["stops"] = statement.stops(answer, got, locale)
     out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics),
                         money.columns(answer, metrics, locale, project_dir))
-    shown = ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
+    # A statement with some of its lines left out does not add up.
+    shown = [len(out["rows"]), 0] if out.get("stops") else ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
     every = _every(conn, answer, metrics, user, out, cut(list(range(len(out["rows"]))), shown), changes or [], locale)
     if sum(shown) < len(out["rows"]):
         out["ends"] = list(shown)

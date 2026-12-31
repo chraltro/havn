@@ -8,6 +8,7 @@ All notable changes to havn are documented in this file.
 - Each load from Tripletex is held against the trial balance in Tripletex, account by account and month by month. Until now a check could only see the postings that had come. A month that differs is fetched again, so a correction far back is found in the same load and not within a week. What is still different is shown with both amounts on the sources page, on the front page, on answers made of the ledger, and under "Needs attention" in the engineer view.
 - A voucher number or an invoice number among the rows behind a figure opens the whole voucher, with both sides of it. From Tripletex there is also a link that opens the voucher there, with your own login.
 - "How the number came to be" also says how the figure is calculated, when the data was loaded and whether it agrees with the trial balance. It can be printed or saved as a PDF, and has an address of its own, so that a link to one figure can be sent to somebody.
+- "Income statement" is a ready question. It has the result line by line from the general ledger with the year before beside it, and subtotals on the page, on dashboards, in reports and as formulas in Excel. It is held against the ledger, for both years. Accounts outside the Norwegian standard chart of accounts are asked about before a total is shown, and one that comes into use later is counted on a line of its own until somebody places it.
 
 ## [0.9.3] - 2026-12-31
 

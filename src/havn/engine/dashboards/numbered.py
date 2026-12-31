@@ -56,7 +56,9 @@ def names(values: Iterable[Any], known: bool = False, locale: str = "nb", column
     """Each of ``values`` in ``column`` with how it is shown in ``locale``, where that is another way."""
     values = list(values)
     if is_numbered(values, known):
-        return {v: plain(v) for v in values if v is not None}
+        shown = {v: plain(v) for v in values if v is not None}
+        said = account_names.names(shown.values(), locale, column)
+        return {v: said.get(name, name) for v, name in shown.items()}
     if any(isinstance(v, bool) for v in values):
         return {v: text_of(v, locale) for v in values if isinstance(v, bool)}
     if days := _days(values):

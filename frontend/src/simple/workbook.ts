@@ -80,21 +80,36 @@ function sheet(locale: Locale, table: Table, about: string[]): string {
   const names = at.map((i) => columnLabel(locale, table.columns[i].name, table.columns[i].label));
   lines.push(`<row r="${head}">${names.map((name, k) => words(`${letters(k)}${head}`, name, STYLE.bold)).join("")}</row>`);
   const parts = at.map((i) => /^DECIMAL/i.test(table.columns[i].type ?? "") || table.rows.some((r) => (numberOf(r[i], table.columns[i]) ?? 0) % 1 !== 0));
+  const sum = !table.truncated && table.rows.length > 1 && at.some((i) => table.columns[i].adds);
+  const stops = sum ? (table.stops ?? []) : [];
+  const between = stops.filter((s) => s.after < table.rows.length);
+  /** The rows of the sheet the first `n` rows of the table are on, without the sums between them. */
+  const cells = (n: number) => {
+    const breaks = [0, ...between.map((s) => s.after).filter((x) => x < n), n];
+    return (column: string) => breaks.slice(1).map((to, i) => `${column}${head + 1 + breaks[i] + i}:${column}${head + to + i}`).join(",");
+  };
+  const summed = (ref: string, column: string, i: number, k: number, n: number) => {
+    const total = table.rows.slice(0, n).reduce((so_far, r) => so_far + (numberOf(r[i], table.columns[i]) ?? 0), 0);
+    return `<c r="${ref}" s="${parts[k] ? STYLE.partsSum : STYLE.wholeSum}"><f>SUM(${cells(n)(column)})</f><v>${Math.round(total * 1e6) / 1e6}</v></c>`;
+  };
+  const nameAt = at.findIndex((i) => !table.columns[i].adds);
   table.rows.forEach((row, n) => {
-    const r = head + 1 + n;
+    const over = between.filter((s) => s.after <= n).length;
+    const r = head + 1 + n + over;
     lines.push(`<row r="${r}">${at.map((i, k) => value(locale, `${letters(k)}${r}`, row[i], table.columns[i], parts[k])).join("")}</row>`);
+    const stop = between.find((s) => s.after === n + 1);
+    if (stop) lines.push(`<row r="${r + 1}">${at.map((i, k) => (table.columns[i].adds ? summed(`${letters(k)}${r + 1}`, letters(k), i, k, n + 1) : k === nameAt ? words(`${letters(k)}${r + 1}`, stop.name, STYLE.bold) : "")).join("")}</row>`);
   });
-  const last = head + table.rows.length;
-  if (table.rows.length > 1 && !table.truncated && at.some((i) => table.columns[i].adds)) {
-    const named = at.findIndex((i) => !table.columns[i].adds);
+  const last = head + table.rows.length + between.length;
+  if (sum) {
+    const whole = stops.find((s) => s.after === table.rows.length)?.name ?? tr(locale, "table.sum");
     const { totals, without, parts: apart } = sumsOf(table, table.rows);
     const sums = at.map((i, k) => {
       const ref = `${letters(k)}${last + 1}`;
       // A share of all the rows, and a difference that some rows have only one side of, are not the sum of the cells above.
       if ((apart[i] || !table.columns[i].adds) && totals[i] !== null) return `<c r="${ref}" s="${parts[k] ? STYLE.partsSum : STYLE.wholeSum}"><v>${Math.round(totals[i]! * 1e6) / 1e6}</v></c>`;
-      if (!table.columns[i].adds) return k === named ? words(ref, tr(locale, "table.sum"), STYLE.bold) : "";
-      const sum = table.rows.reduce((total, r) => total + (numberOf(r[i], table.columns[i]) ?? 0), 0);
-      return `<c r="${ref}" s="${parts[k] ? STYLE.partsSum : STYLE.wholeSum}"><f>SUM(${letters(k)}${head + 1}:${letters(k)}${last})</f><v>${Math.round(sum * 1e6) / 1e6}</v></c>`;
+      if (!table.columns[i].adds) return k === nameAt ? words(ref, whole, STYLE.bold) : "";
+      return summed(ref, letters(k), i, k, table.rows.length);
     });
     lines.push(`<row r="${last + 1}">${sums.join("")}</row>`);
     const column = (name: string) => table.columns.find((c) => c.name === name)!;
@@ -105,7 +120,7 @@ function sheet(locale: Locale, table: Table, about: string[]): string {
   return (
     `${HEAD}<worksheet xmlns="${MAIN}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="${head}" topLeftCell="A${head + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
     `<cols>${widths.map((w, k) => `<col min="${k + 1}" max="${k + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${lines.join("")}</sheetData>` +
-    (table.rows.length ? `<autoFilter ref="A${head}:${letters(at.length - 1)}${last}"/>` : "") +
+    (table.rows.length && !between.length ? `<autoFilter ref="A${head}:${letters(at.length - 1)}${last}"/>` : "") +
     '<pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>'
   );
 }

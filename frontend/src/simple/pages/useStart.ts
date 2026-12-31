@@ -11,6 +11,7 @@ import type { Home } from "../types";
 const FIRST_STATES: Record<string, string[]> = {
   new_source: ["choose_source", "choose_more", "unsupported", "upload"],
   new_question: ["goal", "follow_up"],
+  place_accounts: ["accounts"],
   new_dashboard: ["pick"],
   new_report: ["describe"],
   new_export: ["describe", "change"],
@@ -20,7 +21,7 @@ const FIRST_STATES: Record<string, string[]> = {
 
 export const isUnused = (s: Home["open_sessions"][number]) => !!FIRST_STATES[s.kind]?.includes(s.state);
 
-type Kind = "new_source" | "new_question" | "new_dashboard" | "new_export" | "remove_source" | "source_tables" | "load_source";
+type Kind = "new_source" | "new_question" | "new_dashboard" | "new_export" | "remove_source" | "source_tables" | "load_source" | "place_accounts";
 
 /**
  * The sessions to clear away when something new is started. One this tab began is dropped at once.

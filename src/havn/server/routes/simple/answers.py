@@ -30,7 +30,7 @@ from havn.engine.transform.discovery import discover_all_models
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows.question.result import explanation, summed_columns
-from havn.engine.wizard.numbers import hidden, sample_data, share_of_table, shared_time, small_groups
+from havn.engine.wizard.numbers import hidden, sample_data, share_of_table, shared_time, small_groups, statement
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
 from havn.engine.wizard.plans import splitting
 from havn.engine.wizard.plans.fixed_dates import without_another_time
@@ -153,6 +153,7 @@ def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None)
     head = headline_of(conn, a, metrics, user, got, locale)
     got["whole"] = share_of_table.shares(conn, a, metrics, user, QuerySpec.from_dict(a["spec"]), got)
     got["by"] = share_of_table.subtotals(a, got)
+    got["stops"] = statement.stops(a, got, locale)
     table = table_of(got, a, locale, summed_columns(a, metrics))
     checks = answers.shown_checks(conn, get_project_dir(), stored.get("checks") or [], a, user, locale,
                                   (head or {}).get("period"))
@@ -185,6 +186,7 @@ def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None)
         "company": company_name(),
         "headline": head,
         "hidden": stars,
+        "unplaced": statement.leaves(a, got),
         "shut": hidden.shut(conn, get_project_dir(), a,
                             metrics) if stars and (head or {}).get("value") is None else None,
         "samples": sample_data.behind(get_project_dir(), [a], locale),

@@ -52,10 +52,37 @@ def _table(table: dict | None, notes: list[str] | None, locale: str) -> list[lis
     heads = [_word(c, locale) for _, c in kept]
     rows = [[_cell(row[i], c) for i, c in kept] for row in table["rows"]]
     sums = _sums(table, kept, rows, locale)
+    stops = {s["after"]: s["name"] for s in table.get("stops") or []} if sums else {}
+    held = list(rows)
     if notes:
         heads.append(t("report.file.comment", locale))
         rows = [[*row, note or None] for row, note in zip(rows, notes)]
+    if stops:
+        rows, sums = _with_stops(rows, held, sums, stops)
     return [heads, *rows, *sums] if kept else []
+
+
+def _with_stops(rows: list[list], held: list[list], sums: list[list], stops: dict[int, str]) -> tuple[list[list], list[list]]:
+    """``rows`` with the sum so far after some of them, and the last sum under its own name. ``held`` is the rows without comments."""
+    adds = [j for j, v in enumerate(sums[0]) if isinstance(v, SumAbove)]
+    name = next((j for j in range(len(sums[0])) if j not in adds), None)
+    out: list[list] = []
+    at: list[int] = []
+
+    def so_far(n: int) -> list:
+        line: list = [None] * len(sums[0])
+        for j in adds:
+            line[j] = SumAbove(len(out), sum((exact(r[j]) for r in held[:n] if r[j] is not None), Decimal(0)), tuple(len(out) - i for i in at))
+        if name is not None:
+            line[name] = stops.get(n) or sums[0][name]
+        return line
+
+    for n, row in enumerate(rows, 1):
+        out.append(row)
+        if n in stops and n < len(rows):
+            out.append(so_far(n))
+            at.append(len(out) - 1)
+    return out, [so_far(len(rows)), *sums[1:]]
 
 
 def _sums(table: dict, kept: list[tuple[int, dict]], rows: list[list], locale: str) -> list[list]:

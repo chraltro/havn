@@ -59,7 +59,7 @@ logger = logging.getLogger("havn.server.simple")
 router = APIRouter()
 
 #: Work that has a page of its own to go back to.
-_NOT_ON_HOME = ("explain_answer", "ask_about", "draft_report", "look_through", "tidy_models")
+_NOT_ON_HOME = ("explain_answer", "ask_about", "draft_report", "look_through", "tidy_models", "place_accounts")
 
 #: How many ready questions stand under the field on the first page.
 READY_QUESTIONS = 4

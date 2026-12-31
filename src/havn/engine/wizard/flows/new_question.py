@@ -24,6 +24,8 @@ import logging
 
 from havn.engine.wizard.flows import Flow, State, register_flow
 from havn.engine.wizard.flows.question.asking import (
+    accounts_handle,
+    accounts_step,
     begin_from_saved,
     clarify_handle,
     clarify_step,
@@ -82,6 +84,7 @@ FLOW = register_flow(Flow(
         "goal": State("goal", goal_step, goal_handle, index=1),
         "follow_up": State("follow_up", follow_up_step, follow_up_handle, index=1, unused=True),
         "planning": State("planning", planning_step, job=planning_job, tasks=planning_tasks, index=2),
+        "accounts": State("accounts", accounts_step, accounts_handle, index=2),
         "clarify": State("clarify", clarify_step, clarify_handle, index=2),
         "plan_review": State("plan_review", plan_review_step, plan_review_handle, index=2),
         "building": State("building", building_step, job=build_the_plan,

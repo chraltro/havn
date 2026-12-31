@@ -34,6 +34,21 @@ function opened(data: Uint8Array): Record<string, string> {
 describe("a table as an Excel file", () => {
   const sheet = (t = table) => opened(workbook("nb", t, ["Omsetning per kunde", "Kontrollert mot regnskapet."]))["xl/worksheets/sheet1.xml"];
 
+  it("adds up the lines and not the sums between them", () => {
+    const lines: Table = {
+      columns: [{ name: "line", type: "VARCHAR", label: "Linje" }, { name: "result", type: "DOUBLE", label: "Resultat", adds: true }],
+      rows: [["Salg", 100], ["Annet", 10], ["Varer", -40], ["Lønn", -30]],
+      row_count: 4,
+      truncated: false,
+      stops: [{ after: 2, name: "Sum inntekter" }, { after: 3, name: "Brutto" }, { after: 4, name: "Resultat i alt" }],
+    };
+    const xml = sheet(lines);
+    const formulas = [...xml.matchAll(/<f>SUM\(([^)]*)\)<\/f><v>([^<]*)</g)].map((m) => [m[1].split(",").length, m[2]]);
+    expect(formulas).toEqual([[1, "110"], [2, "70"], [3, "40"]]);
+    expect(xml).toContain(">Resultat i alt<");
+    expect(xml).not.toContain("autoFilter");
+  });
+
   it("says what it is, and has numbers as numbers and dates as dates", () => {
     const xml = sheet();
     expect(new DOMParser().parseFromString(xml, "application/xml").querySelector("parsererror")).toBeNull();

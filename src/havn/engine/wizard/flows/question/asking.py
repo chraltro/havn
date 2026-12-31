@@ -18,7 +18,7 @@ from havn.engine.wizard import house, jobs, library, notes, prompts, registry, r
 from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go, WizardProblem
-from havn.engine.wizard.flows.question import turns
+from havn.engine.wizard.flows.question import accounts, turns
 from havn.engine.wizard.flows.question.files import (
     back_to_what_stands,
     has_one_to_go_back_to,
@@ -53,7 +53,7 @@ from havn.engine.wizard.flows.question.shared import (
     sources_behind,
 )
 from havn.engine.wizard.llm import InvalidModelOutput
-from havn.engine.wizard.numbers import compare, hidden
+from havn.engine.wizard.numbers import compare, hidden, statement
 from havn.engine.wizard.numbers.coverage import named
 from havn.engine.wizard.numbers.figures import day_of, say
 from havn.engine.wizard.plans import already_built, changes, plan_check, splitting
@@ -253,7 +253,25 @@ def planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
             return "clarify"
         _new_version(ctx, plan, ctx.data.get("plan_source") if same_numbers else "model")
     remember_names(ctx, columns, ctx.data["plan"])
-    return _read_first(ctx, ctx.data["plan"], known)
+    first = _read_first(ctx, ctx.data["plan"], known)
+    # Accounts nobody has placed are asked about before there is a total to believe in.
+    if waiting := accounts.not_placed(ctx, ctx.data["plan"]):
+        ctx.data.update(accounts=waiting, then=first)
+        return "accounts"
+    return first
+
+
+def accounts_step(ctx: Ctx) -> dict:
+    return accounts.step(ctx, "accounts", ctx.data["plan"], [a for a in (_keep_action(ctx),) if a])
+
+
+def accounts_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action == "keep":
+        return _keep(ctx)
+    if (lines := accounts.chosen(ctx, answer)) is None:
+        return Go("accounts", error=ctx.t("accounts.missing"))
+    ctx.data["plan"] = statement.place(ctx.data["plan"], lines)
+    return Go(str(ctx.data["then"]))
 
 
 def _show_differently(ctx: Ctx, plan: dict) -> str:
@@ -508,7 +526,7 @@ def ready_plan(ctx: Ctx, handle: jobs.JobHandle, columns: dict[str, set[str]]) -
     if pb is None or not library.is_eligible(pb, columns):
         raise WizardProblem(ctx.t("problem.unexpected"))
     pctx = plan_context(ctx, columns, playbook=True)
-    plan = free_names(ctx, library.plan_of(pb), pctx)
+    plan = free_names(ctx, statement.as_here(ctx.rt.project_dir, library.plan_of(pb)), pctx)
     said = [pick(pb.plan.get(k), lang) for k in ("title", "summary") for lang in ("nb", "en")]
     ruled = _has_model(ctx) and (rules.about(ctx.rt.project_dir, *said) or notes.about(ctx.rt.project_dir, *said))
     found = plan_check.check_plan(plan, pctx)

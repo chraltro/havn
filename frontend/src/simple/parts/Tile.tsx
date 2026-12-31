@@ -166,8 +166,18 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
     const parts = keys.map((j) => ({ column: names[j], value: row[j] }));
     onOpen!({ ...parts[0], ...(parts.length > 1 && { also: parts.slice(1) }), name: keys.map((j) => cell(locale, row[j], table.columns[j], 0) || t("value.none")).join(", ") });
   };
-  const sum = (values: (number | null)[], at: number, of: unknown) =>
-    table.columns.map((c, j) => (j === at ? t("table.sum_in", { group: cell(locale, of, c, 0) || t("value.none") }) : values[j] === null || values[j] === undefined ? null : ways[j]?.(values[j]) || cell(locale, values[j], c, places[j], size(c))));
+  // What all the rows down to one of them come to, where the table is a statement.
+  const stops = complete && !table.per ? (table.stops ?? []) : [];
+  const stopAt = (after: number) => stops.find((s) => s.after === after)?.name;
+  const laid = (rows: Table["rows"]) =>
+    withSums(names, rows, table.per) ??
+    rows.flatMap((row, i) => {
+      const name = i + 1 < table.rows.length && stopAt(i + 1);
+      const so_far = () => totals.map((v, j) => (v === null ? null : table.rows.slice(0, i + 1).reduce((n, r) => n + (Number(r[j]) || 0), 0)));
+      return [{ row, i, sum: undefined }, ...(name ? [{ row: undefined, i, sum: { values: so_far(), at: first, of: undefined, name } }] : [])];
+    });
+  const sum = ({ values, at, of, name }: { values: (number | null)[]; at: number; of: unknown; name?: string }) =>
+    table.columns.map((c, j) => (j === at ? (name ?? t("table.sum_in", { group: cell(locale, of, c, 0) || t("value.none") })) : values[j] === null || values[j] === undefined ? null : ways[j]?.(values[j]) || cell(locale, values[j], c, places[j], size(c))));
   const summed = !!config?.showSummary || (!!table.sums && !plain);
   const column = (name: string) => table.columns[names.indexOf(name)];
   const left = summed || table.per ? withoutText(summed ? without : table.without, locale, (c) => columnLabel(locale, c, column(c).label), (c, v) => cell(locale, v, column(c), 0)) : "";
@@ -176,17 +186,17 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
       <Written
         title={label}
         make={() => {
-          const lines = withSums(names, table.rows, table.per) ?? table.rows.map((row, i) => ({ row, i, sum: undefined }));
+          const lines = laid(table.rows);
           const write = (v: Table["rows"][number][number], c: Column, j: number) => ways[j]?.(v) || cell(locale, v, c, places[j], size(c)) || null;
           return {
             head: heads.map(([name, note]) => (note ? `${name} (${note})` : name)),
             numeric,
-            rows: lines.map(({ row, sum: s }) => (s ? sum(s.values, s.at, s.of) : table.columns.map((c, j) => write(row![j], c, j)))),
-            styles: rules?.length || look || table.per ? lines.map(({ row, i, sum: s }) => table.columns.map((c, j) => (s ? { fontWeight: 600 } : { ...look?.cell(row![j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row![j]) }))) : undefined,
+            rows: lines.map(({ row, sum: s }) => (s ? sum(s) : table.columns.map((c, j) => write(row![j], c, j)))),
+            styles: rules?.length || look || table.per || stops.length ? lines.map(({ row, i, sum: s }) => table.columns.map((c, j) => (s ? { fontWeight: 600 } : { ...look?.cell(row![j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row![j]) }))) : undefined,
             headStyles: look ? table.columns.map((_, j) => look.head(j)) : undefined,
             size: look?.table?.fontSize,
             note: left,
-            total: summed ? table.columns.map((c, j) => (totals[j] !== null ? write(totals[j], c, j) ?? "" : j === first ? t("table.sum_of", { count: whole(locale, table.row_count) }) : "")) : null,
+            total: summed ? table.columns.map((c, j) => (totals[j] !== null ? write(totals[j], c, j) ?? "" : j === first ? (stopAt(table.rows.length) ?? t("table.sum_of", { count: whole(locale, table.row_count) })) : "")) : null,
             sums: lines.flatMap(({ sum: s }, i) => (s ? [i] : [])),
             count: table.row_count,
           };
@@ -212,9 +222,9 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             </tr>
           </thead>
           <tbody>
-            {(withSums(names, shown, table.per) ?? shown.map((row, i) => ({ row, i, sum: undefined }))).map(({ row, i, sum: s }) => s ? (
+            {laid(shown).map(({ row, i, sum: s }) => s ? (
               <tr key={`sum ${i}`} className="sv-subtotal">
-                {sum(s.values, s.at, s.of).map((text, j) => (
+                {sum(s).map((text, j) => (
                   <td key={names[j]} className={numeric[j] ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined}>
                     {text}
                   </td>
@@ -223,7 +233,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             ) : (
               <tr key={i}>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} {...counted(c.name, numeric[j], row[j], codes[j], ways[j] ? cellSize(asked[j]) : size(c))} className={numeric[j] ? (Number(row[j]) < 0 ? "sv-num sv-minus" : "sv-num") : undefined} style={look ? { ...look.cell(row[j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row[j]) } : ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
+                  <td key={c.name} {...counted(c.name, numeric[j], row[j], codes[j], ways[j] ? cellSize(asked[j]) : size(c))} className={numeric[j] ? (Number(row[j]) < 0 && !stops.length ? "sv-num sv-minus" : "sv-num") : undefined} style={look ? { ...look.cell(row[j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row[j]) } : ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
                     {opens && c.name === of && typeof row[j] === "number" ? (
                       <button type="button" className="sv-cell" aria-label={t("table.open", { value: ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], size(c)) })} onClick={() => open(row)}>
                         {ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], size(c))}
@@ -239,7 +249,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
               <tr>
                 {table.columns.map((c, j) => (
                   <td key={c.name} className={numeric[j] ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined} data-said={j === first ? "" : undefined}>
-                    {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], size(c)) : j === first ? t("table.sum_of", { count: whole(locale, table.row_count) }) : null}
+                    {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], size(c)) : j === first ? (stopAt(table.rows.length) ?? t("table.sum_of", { count: whole(locale, table.row_count) })) : null}
                   </td>
                 ))}
               </tr>

@@ -333,6 +333,7 @@ both sources before it builds the answer.
 
 | Question | Needs |
 |----------|-------|
+| Income statement, with the year before | ledger |
 | Revenue per month | invoices, ledger |
 | Gross profit per month, with the margin in percent | ledger |
 | Bank balance per month, and how many months it lasts | ledger with opening balances |
@@ -356,6 +357,19 @@ project, the language model writes one for the same question.
 Overdue days are counted to the latest invoice date in the data, not to today,
 so the number and the control it is compared with stay the same between two
 loads.
+
+### The income statement
+
+"Income statement" adds up the general ledger line by line, with the same days a year earlier beside
+it, and subtotals such as gross profit and operating result. A file in Excel has the subtotals as formulas.
+Accounts are put on a line by the first four digits of their number, by the Norwegian standard chart of
+accounts. The allocation of the result for the year (8800 to 8999) is left out.
+
+An account that is in use and fits no line, such as one in the 9000s, is asked about before any total is
+shown. More than eight of them are asked about by the hundred. When a new one comes into use later, it stands
+on a line called "Not placed", which is part of the total, so the result still agrees with the ledger. The page
+then has a link to place it. The choices are kept in `transform/silver/result_lines.sql`, which an engineer can
+edit: where two ranges hold an account, the narrowest counts.
 
 ## Disconnect a source
 

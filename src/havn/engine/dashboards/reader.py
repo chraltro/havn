@@ -22,7 +22,7 @@ from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.utils import number_in
 from havn.engine.wizard.flows.question.result import summed_columns, table_payload
 from havn.engine.wizard.flows.question.shared import json_value
-from havn.engine.wizard.numbers import coverage, money, openings, past_balances, share_of_table, small_groups
+from havn.engine.wizard.numbers import coverage, money, openings, past_balances, share_of_table, small_groups, statement
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months, aligned, stands_for
 from havn.engine.wizard.plans.plan import column_labels
 from havn.engine.wizard.saved import answers
@@ -193,6 +193,7 @@ class Reader:
         got["masked"] = answers.masked_columns(self.conn, project_dir, sql, got["columns"], self.user, got["rows"])
         openings.asked_first(self.answer, got)
         own = "own" if order[0].field in (*dims, grain) else "desc"
+        got["stops"] = statement.stops(self.answer, got, locale) if not grain else []
         payload = table_payload(got, column_labels(self.answer, locale), self.answer.get("numbered"), locale, summed_columns(self.answer, self.metrics),
                                 money.columns(self.answer, self.metrics, locale, project_dir))
         adds = [i for i, c in enumerate(payload["columns"]) if c.get("adds")]
@@ -220,7 +221,11 @@ class Reader:
                 payload["per"], most, own = per, subtotals.ROWS, "own"
             else:
                 every = payload["rows"]
+        if payload["dropped"] or payload.get("per") or payload.get("totals"):
+            payload.pop("stops", None)
         payload.pop("dropped")
+        if payload.get("stops"):
+            most, rows = len(every), None
         # Whether a name has a number for the sorting takes all of them to see.
         payload["rows"] = cut(every, ends(self.answer if not grain and not payload.get("per") else {}, len(every), own, most, rows))
         return payload

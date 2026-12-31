@@ -167,6 +167,9 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
   };
   const column = (name: string) => columns.findIndex((c) => c.name === name);
   const left = last && withoutText(last.without, locale, (c) => columnLabel(locale, c, columns[column(c)].label), (c, v) => say(v, column(c)));
+  // Another order, or some of the rows, has no sums on the way down.
+  const stops = own && sums && !parts && shown.length === rows.length ? (table.stops ?? []) : [];
+  const stopAt = (after: number) => stops.find((s) => s.after === after)?.name;
   const adds = (j: number) => !!columns[j].adds && !(last && !worked && last.totals[j] === null);
   const apart = roundsApart(columns, rows, places, sums) || (!!parts && parts.some((g) => roundsApart(columns, g.rows, places, true)));
   /** Another order or some of the rows: of all there are, so the rest is loaded first. */
@@ -264,6 +267,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
           <tbody>
             {(onPaper ? rows : shown).map((row, i) => {
               const group = parts?.find((g) => g.rows[g.rows.length - 1] === row);
+              const stop = i + 1 < rows.length ? stopAt(i + 1) : undefined;
               return (
                 <Fragment key={i}>
                 <tr className={bare.has(row) ? "sv-noprint" : onPaper && !onPaper.has(row) ? "sv-printonly" : undefined} aria-current={table.marked === row || undefined}>
@@ -277,7 +281,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                         key={c.name}
                         data-opens={byIt ? "" : undefined}
                         onClick={byIt ? () => onOpen(row, openColumn) : undefined}
-                        className={isNumeric(c.type) && Number(row[j]) < 0 ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}
+                        className={isNumeric(c.type) && Number(row[j]) < 0 && !stops.length ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}
                         {...counted(c.name, isNumeric(c.type), row[j], codes[j], table.written ? cellSize(table.written.columnFormats?.[c.name] ?? { format: table.written.numberFormat, units: table.written.displayUnits }) : 1)}
                       >
                         {text === "" && (row[j] === null || row[j] === undefined) ? (
@@ -300,6 +304,15 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                   })}
                   {beside && <td className="sv-words">{beside.cell(table.rows.indexOf(row))}</td>}
                 </tr>
+                {stop && (
+                  <tr className="sv-subtotal">
+                    {columns.map((c, j) => !same.includes(j) && (
+                      <td key={c.name} className={adds(j) && sumIn(rows.slice(0, i + 1), j) < 0 ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}>
+                        {adds(j) ? say(sumIn(rows.slice(0, i + 1), j), j) : j === named && stop}
+                      </td>
+                    ))}
+                  </tr>
+                )}
                 {group && (
                   <tr className="sv-subtotal">
                     {columns.map((c, j) => !same.includes(j) && (
@@ -320,7 +333,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                   <td key={c.name} className={classOf(c.type, j)}>
                     {last!.totals[j] !== null
                       ? say(last!.totals[j], j)
-                      : j === named && (worked || (/^(DATE|TIMESTAMP)/i.test(c.type ?? "") && shown.length === rows.length) || rows.length < table.rows.length ? t("table.sum") : t("table.sum_of", { count: whole(locale, rows.length) }))}
+                      : j === named && stopAt(rows.length) ? stopAt(rows.length) : j === named && (worked || (/^(DATE|TIMESTAMP)/i.test(c.type ?? "") && shown.length === rows.length) || rows.length < table.rows.length ? t("table.sum") : t("table.sum_of", { count: whole(locale, rows.length) }))}
                   </td>
                 ))}
                 {beside && <td />}

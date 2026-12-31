@@ -310,6 +310,9 @@ def free_names(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> dict:
     mine = playbooks.get(ctx.data.get("playbook_id") or "") if pctx.playbook else None
     reserved = {str(f["path"]): str(f.get("content") or "") for pb in [*playbooks.values(), *([mine] if mine else [])]
                 for f in pb.plan.get("files") or []}
+    # The list of accounts is the company's own as soon as somebody has placed one.
+    if held := (plan.get("answer") or {}).get("statement"):
+        reserved.pop(f"transform/{str(held['list']).replace('.', '/', 1)}.sql", None)
     return changes.with_free_names(plan, pctx, reserved)
 
 

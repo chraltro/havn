@@ -162,6 +162,7 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
 .sv-mark-wait { background: none; border: 1.5px solid var(--havn-text-dim); }
 .sv-line { display: flex; gap: var(--sv-2); align-items: baseline; }
 .sv-line > .sv-btn { margin-left: auto; }
+.sv-panel > .sv-line:first-child { margin-bottom: var(--sv-4); }
 .sv-error { margin-bottom: var(--sv-6); }
 .sv-message { font-size: 1.03125rem; }
 .sv-details {

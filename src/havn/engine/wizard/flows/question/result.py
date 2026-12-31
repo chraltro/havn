@@ -59,6 +59,7 @@ from havn.engine.wizard.numbers import (
     shared_time,
     shown_period,
     small_groups,
+    statement,
 )
 from havn.engine.wizard.numbers.coverage import next_period
 from havn.engine.wizard.numbers.figures import day_of
@@ -96,7 +97,7 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
     # A sum without what is hidden or left out would be a wrong one.
     summed = {n.lower() for n in adds} - {n.lower() for n in masked} if not few else set()
     whole = got.get("whole") or {}
-    english = {n: {v: f"{name} ({v})" for v, name in account_names.names([row[i] for row in got["rows"]], locale, n).items()}
+    english = {n: {v: name if n in sorting else f"{name} ({v})" for v, name in account_names.names([row[i] for row in got["rows"]], locale, n).items()}
                for i, n in enumerate(got["columns"]) if locale == "en" and n not in masked}
     return {
         "columns": [{"name": n, "type": t, **({"hidden": True} if n in masked else {}),
@@ -112,6 +113,7 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
         "row_count": got["row_count"],
         "truncated": got["truncated"],
         **({"by": got["by"]} if got.get("by") else {}),
+        **({"stops": got["stops"]} if got.get("stops") else {}),
     }
 
 
@@ -194,6 +196,7 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
         got["masked"] = answers.masked_columns(cur, ctx.rt.project_dir, answers.answer_sql(answer, metrics), got["columns"], ctx.user, got["rows"])
         got["whole"] = share_of_table.shares(cur, answer, metrics, ctx.user, QuerySpec.from_dict(answer["spec"]), got)
         got["by"] = share_of_table.subtotals(as_answer(plan), got)
+        got["stops"] = statement.stops(answer, got, ctx.locale)
         table, head = table_payload(got, labels, answer.get("numbered"), ctx.locale, summed_columns(answer, metrics),
                                     money.columns(answer, metrics, ctx.locale, ctx.rt.project_dir)), headline_payload(
             head, money.first(answer, metrics, ctx.locale, ctx.rt.project_dir), ctx.locale, labels)

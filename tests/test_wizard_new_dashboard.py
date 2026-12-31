@@ -394,7 +394,7 @@ def test_the_model_is_sent_names_and_no_values(project, provider):
     assert all(set(i) == {"id", "title", "description", "numbers", "unit", "forms", "steps"} for i in sent["items"])
     assert {i["id"] for i in sent["items"]} == {
         "answer:revenue-per-month", "answer:outstanding-per-customer", "answer:revenue-per-customer-per-month",
-        "answer:overdue-per-customer", "ready:gross_margin_per_month", "ready:cost_growth",
+        "answer:overdue-per-customer", "ready:income_statement", "ready:gross_margin_per_month", "ready:cost_growth",
         "ready:bank_balance_per_month", "ready:days_late_per_customer", "ready:how_customers_pay"}
     text = json.dumps(sent, ensure_ascii=False)
     names = [r[0] for r in query("SELECT DISTINCT customer_name FROM bronze.acc_customer WHERE customer_name IS NOT NULL")]

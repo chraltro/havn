@@ -37,6 +37,19 @@ describe("a table", () => {
     expect(container.querySelector("[data-tall]")).toBeNull();
   });
 
+  it("adds up on the way down where the lines do, as long as all of them are there in their own order", async () => {
+    const lines = [["Salg", 100, "1.00"], ["Varer", -40, "1.00"], ["Lønn", -80, "1.00"], ["Renter", -5, "1.00"]];
+    const stops = [{ after: 2, name: "Bruttofortjeneste" }, { after: 3, name: "Driftsresultat" }, { after: 4, name: "Resultat" }];
+    show(<DataTable table={{ ...table, rows: lines, row_count: 4, stops }} label="Resultat" />);
+    expect(firsts()).toEqual(["Salg", "Varer", "Bruttofortjeneste", "Lønn", "Driftsresultat", "Renter"]);
+    const amounts = within(screen.getAllByRole("rowgroup")[1]).getAllByRole("row").map((r) => within(r).getAllByRole("cell")[1]);
+    expect(amounts[2]).toHaveTextContent("60");
+    // Costs are always minus here, so only a sum that is a loss is in red.
+    expect(amounts[1].className).not.toContain("sv-minus");
+    expect(amounts[4].className).toContain("sv-minus");
+    expect(sum()[0]).toBe("Resultat");
+  });
+
   it("says which rows the total of a variance is not of, and leaves it out where it follows from nothing", async () => {
     const month = { name: "month", type: "VARCHAR", label: "Måned" };
     const amount = (name: string, label: string) => ({ name, type: "DOUBLE", label, adds: true });

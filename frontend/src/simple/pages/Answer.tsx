@@ -13,6 +13,7 @@ import AnswerTitle from "../parts/AnswerTitle";
 import { useWriting } from "../parts/Explanation";
 import FollowUp from "../parts/FollowUp";
 import LoadState from "../parts/LoadState";
+import Mark from "../parts/Mark";
 import Morning from "../parts/Morning";
 import Moved from "../parts/Moved";
 import { saidOnCard, type Opened } from "../parts/pressed";
@@ -322,6 +323,19 @@ export default function Answer({ slug }: { slug: string }) {
         </>
       ) : (
       <article className="sv-panel">
+        {data.unplaced && (
+          <p className="sv-line">
+            <Mark tone="warn" />
+            <span>
+              {t("answer.unplaced")}{" "}
+              {can.ask && (
+                <button type="button" className="sv-textlink sv-noprint" disabled={starting} onClick={() => again("place_accounts", { source: slug })}>
+                  {t("answer.place")}
+                </button>
+              )}
+            </span>
+          </p>
+        )}
         <ResultView
           title={answer.title}
           company={data.company}

@@ -1,0 +1,200 @@
+id: income_statement
+version: 1
+order: 5
+provider: accounting.v1
+requires:
+  - table: bronze.acc_ledger_posting
+    columns: [posting_id, voucher_number, posting_date, account_number, amount, description]
+  - table: bronze.acc_ledger_account
+    columns: [account_number, account_name]
+examples:
+  nb:
+    - Resultatregnskap
+    - Hvordan ser resultatregnskapet ut?
+    - Går vi med overskudd i år?
+    - Hva er driftsresultatet hittil i år?
+  en:
+    - Income statement
+    - What does our profit and loss statement look like?
+    - Are we making a profit this year?
+    - What is the operating result so far this year?
+plan:
+  title: {nb: Resultatregnskap, en: Income statement}
+  summary:
+    nb: Inntekter og kostnader linje for linje, med resultatet til slutt og samme tid året før ved siden av. Tallene kommer fra hovedboken.
+    en: Income and costs line by line, with the result at the end and the same time a year earlier beside it. The numbers come from the general ledger.
+  steps:
+    nb:
+      - Setter hver konto på en linje etter de fire første sifrene i nummeret.
+      - Snur fortegnet, så inntekter er pluss og kostnader minus.
+      - Legger sammen linjene for tiden du ser på, og for de samme dagene året før.
+      - Sammenligner resultatet med hovedboken.
+    en:
+      - Puts each account on a line by the first four digits of its number.
+      - Turns the sign, so that income is positive and costs are negative.
+      - Adds up the lines for the time you look at, and for the same days a year earlier.
+      - Compares the result with the general ledger.
+  assumptions:
+    nb:
+      - Kontoene følger norsk standard kontoplan. De som ikke gjør det, er plassert av dere.
+      - Bare det som er bokført, er med. Mangler det kostnader for siste måned, ser resultatet for godt ut.
+      - Disponering av årsresultatet (konto 8800 til 8999) er ikke med.
+    en:
+      - The accounts follow the Norwegian standard chart of accounts. You have placed those that do not.
+      - Only what is booked is counted. If costs are missing for the last month, the result looks too good.
+      - The allocation of the result for the year (accounts 8800 to 8999) is left out.
+  files:
+    - path: transform/silver/result_lines.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Which line of the income statement an account belongs on, by the first four digits of its number
+        @col first_account: The first account of the range
+        @col last_account: The last account of the range. Where two ranges hold an account, the narrowest counts
+        @col account_line: The line, with the number it is in order by. 0 is not part of the result
+
+        SELECT first_account, last_account, account_line
+        FROM (
+            VALUES
+            (1000, 2999, '0 Ikke med i resultatet'),
+            (3000, 3599, '1 Salgsinntekt'),
+            (3600, 3999, '2 Annen driftsinntekt'),
+            (4000, 4999, '3 Varekostnad'),
+            (5000, 5999, '4 Lønnskostnad'),
+            (6000, 6099, '5 Av- og nedskrivninger'),
+            (6100, 7999, '6 Annen driftskostnad'),
+            (8000, 8099, '7 Finansinntekter'),
+            (8100, 8199, '8 Finanskostnader'),
+            (8300, 8399, '9 Skattekostnad'),
+            (8800, 8999, '0 Ikke med i resultatet')
+        ) AS ranges (first_account, last_account, account_line)
+    - path: transform/silver/result_postings.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Ledger postings that are part of the result, one row per posting, with the line each belongs on
+        @col account_line: The line of the income statement. 99 holds the accounts that nobody has placed
+        @col result_effect: What the posting adds to the result; income is positive and costs negative
+        @assert unique(posting_id)
+
+        WITH placed AS (
+            SELECT
+                a.account_number,
+                ARG_MIN(l.account_line, l.last_account - l.first_account) AS account_line
+            FROM (SELECT DISTINCT account_number FROM bronze.acc_ledger_posting) AS a
+            INNER JOIN silver.result_lines AS l
+                ON a.account_number BETWEEN l.first_account AND l.last_account
+                OR CAST(LEFT(CAST(a.account_number AS VARCHAR), 4) AS INTEGER) BETWEEN l.first_account AND l.last_account
+            GROUP BY a.account_number
+        ),
+        named AS (
+            SELECT account_number, ANY_VALUE(account_name) AS account_name
+            FROM bronze.acc_ledger_account
+            GROUP BY account_number
+        )
+        SELECT
+            p.posting_id,
+            p.voucher_number,
+            p.posting_date,
+            COALESCE(l.account_line, '99 Ikke plassert') AS account_line,
+            concat_ws(' ', p.account_number, n.account_name) AS account,
+            p.description,
+            -p.amount AS result_effect
+        FROM bronze.acc_ledger_posting AS p
+        LEFT JOIN placed AS l ON l.account_number = p.account_number
+        LEFT JOIN named AS n ON n.account_number = p.account_number
+        WHERE COALESCE(l.account_line, '') <> '0 Ikke med i resultatet'
+    - path: transform/gold/income_statement.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description The result per line and day from the general ledger, beside the same day a year earlier
+        @col statement_date: The day the amount is counted on. What was booked a year earlier stands on the same day a year later
+        @col result: What the line adds to the result that day; income is positive and costs negative
+        @col result_year_before: The same a year earlier
+        @assert row_count > 0
+        @grain statement_date, account_line
+
+        WITH counted AS (
+            SELECT posting_date AS statement_date, account_line, result_effect AS result, NULL AS result_year_before
+            FROM silver.result_postings
+            UNION ALL
+            SELECT CAST(posting_date + INTERVAL 1 YEAR AS DATE), account_line, NULL, result_effect
+            FROM silver.result_postings
+            WHERE CAST(posting_date + INTERVAL 1 YEAR AS DATE) <= (SELECT MAX(posting_date) FROM bronze.acc_ledger_posting)
+        )
+        SELECT statement_date, account_line, SUM(result) AS result, SUM(result_year_before) AS result_year_before
+        FROM counted
+        GROUP BY statement_date, account_line
+    - path: metrics/income_statement.yml
+      content: |
+        metrics:
+          - name: result
+            description: Income less costs, by what is booked in the general ledger
+            model: gold.income_statement
+            measure: SUM(result)
+            time_dimension: statement_date
+            dimensions: [account_line]
+          - name: result_year_before
+            description: Income less costs on the same days a year earlier
+            model: gold.income_statement
+            measure: SUM(result_year_before)
+            time_dimension: statement_date
+            dimensions: [account_line]
+  answer:
+    slug: income-statement
+    spec: {metrics: [result, result_year_before], dimensions: [account_line], grain: null, filters: [], start: null, end: null, order_by: [account_line asc], limit: 5000}
+    chart: {type: table}
+    window: now
+    opens: number
+    statement:
+      list: silver.result_lines
+      none: 99 Ikke plassert
+      stops:
+        2: {nb: Sum driftsinntekter, en: Total operating income}
+        3: {nb: Bruttofortjeneste, en: Gross profit}
+        6: {nb: Driftsresultat, en: Operating result}
+        8: {nb: Resultat før skatt, en: Result before tax}
+        9: {nb: Resultat etter skatt, en: Result after tax}
+        99: {nb: Resultat med det som ikke er plassert, en: Result with what is not placed}
+    labels:
+      nb: {account_line: Linje, result: Resultat, result_year_before: Året før, posting_date: Dato, voucher_number: Bilag, account: Konto, description: Tekst, result_effect: Virkning på resultatet, statement_date: Sammenlignes med}
+      en: {account_line: Line, result: Result, result_year_before: Year before, posting_date: Date, voucher_number: Voucher, account: Account, description: Text, result_effect: Effect on the result, statement_date: Compared with}
+  drill:
+    sql: >-
+      SELECT posting_date, voucher_number, account, description, result_effect
+      FROM silver.result_postings
+      WHERE account_line = $account_line
+      ORDER BY posting_date DESC, voucher_number, account
+    params: [account_line]
+    measure_column: result_effect
+    aggregate: sum
+    also:
+      - metric: result_year_before
+        sql: >-
+          SELECT posting_date, CAST(posting_date + INTERVAL 1 YEAR AS DATE) AS statement_date, voucher_number, account, description, result_effect
+          FROM silver.result_postings
+          WHERE account_line = $account_line
+            AND CAST(posting_date + INTERVAL 1 YEAR AS DATE) <= (SELECT MAX(posting_date) FROM bronze.acc_ledger_posting)
+          ORDER BY posting_date DESC, voucher_number, account
+        measure_column: result_effect
+        aggregate: sum
+  controls:
+    - id: ledger_result
+      label:
+        nb: Alle kontoer i hovedboken som hører til resultatet
+        en: All accounts in the general ledger that are part of the result
+      sql: >-
+        SELECT -SUM(amount) AS value FROM bronze.acc_ledger_posting
+        WHERE CAST(LEFT(CAST(account_number AS VARCHAR), 4) AS INTEGER) NOT BETWEEN 1000 AND 2999
+          AND CAST(LEFT(CAST(account_number AS VARCHAR), 4) AS INTEGER) NOT BETWEEN 8800 AND 8999
+      strict: true
+    - id: ledger_result_year_before
+      label:
+        nb: De samme kontoene i hovedboken frem til samme dag året før
+        en: The same accounts in the general ledger up to the same day a year earlier
+      sql: >-
+        SELECT -SUM(amount) AS value
+        FROM (SELECT account_number, posting_date, amount, MAX(posting_date) OVER () AS last_day FROM bronze.acc_ledger_posting) AS postings
+        WHERE CAST(posting_date + INTERVAL 1 YEAR AS DATE) <= last_day
+          AND CAST(LEFT(CAST(account_number AS VARCHAR), 4) AS INTEGER) NOT BETWEEN 1000 AND 2999
+          AND CAST(LEFT(CAST(account_number AS VARCHAR), 4) AS INTEGER) NOT BETWEEN 8800 AND 8999
+      of: SUM(result_year_before)
+      strict: true

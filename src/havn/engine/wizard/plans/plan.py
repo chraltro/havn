@@ -40,7 +40,7 @@ MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
 ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered", "divided",
-                 "window", "opens", "fixed_time")
+                 "window", "opens", "fixed_time", "statement")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat", "scope")
 _LINK_TEXTS = ("rows", "finds")

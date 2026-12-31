@@ -368,7 +368,7 @@ def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
             library.OPTIONAL[view] if view == "bronze.acc_invoice" else []), view
     offered = library.eligible_playbooks({v: {r[0] for r in conn.execute(f"DESCRIBE {v}").fetchall()} for v in library.ACCOUNTING_V1})
     conn.close()
-    assert [pb.id for pb in offered] == ["revenue_per_month", "gross_margin_per_month", "overdue_per_customer",
+    assert [pb.id for pb in offered] == ["income_statement", "revenue_per_month", "gross_margin_per_month", "overdue_per_customer",
                                          "cost_growth", "revenue_per_customer_month", "outstanding_per_customer",
                                          "days_late_per_customer", "how_customers_pay"]
     for pb in offered:
@@ -812,6 +812,72 @@ def test_a_number_among_the_rows_opens_its_whole_voucher(project, provider, fake
         raw["connections"]["tripletex"]["environment"] = "test"
         settings.write_text(yaml.safe_dump(raw), encoding="utf-8")
         assert opened("voucher_number", number)["vouchers"][0]["address"] is None, "a test company is not on tripletex.no"
+
+
+def book(fake, number: int, name: str, amount: float, day: str) -> None:
+    """``amount`` on an account of the company's own, paid from the bank."""
+    accounts, postings = fake.data["/ledger/account"], fake.data["/ledger/posting"]
+    if not any(a["number"] == number for a in accounts):
+        accounts.append({"id": 5000 + number, "number": number, "name": name, "type": "OPERATING_EXPENSES", "isInactive": False})
+    voucher = 90000 + len(postings)
+    for n, kr in ((number, amount), (1920, -amount)):
+        postings.append({"id": 900000 + len(postings), "date": day, "amount": kr, "voucher": {"id": voucher, "number": voucher, "year": int(day[:4])},
+                         "account": {"id": 5000 + n, "number": n}, "customer": None, "description": name, "invoiceNumber": ""})
+
+
+def test_an_account_with_no_line_is_asked_about_before_and_after(project, provider, fake):  # noqa: F811
+    book(fake, 9100, "Interne timer", 15000, "2026-03-05")
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
+        body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
+        body = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}).json()
+        body = settle(c, answer(c, body, "continue", {"selected": [*TABLES]}).json())
+        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
+        assert body["step"]["state"] == "source_done", body["step"]
+
+        def asked() -> dict:
+            now = settle(c, c.post("/api/wizard/sessions", json={"kind": "new_question", "locale": "nb"}).json())
+            return settle(c, answer(c, now, "continue", {"selected": ["income_statement"]}).json())
+
+        def shown() -> dict:
+            return c.get("/api/simple/answers/income-statement?locale=nb").json()
+
+        body = asked()
+        assert body["step"]["state"] == "accounts", body["step"]
+        (field,) = body["step"]["props"]["fields"]
+        assert (field["name"], field["label"]) == ("9100-9100", "9100 Interne timer") and "−15 000 kr" in field["help"].replace("\xa0", " ")
+        assert [field["options"][0]["label"], field["options"][-1]["label"]] == ["Salgsinntekt", "Ikke med i resultatet"]
+        assert answer(c, body, "continue", {"fields": {}}).status_code == 400
+        body = settle(c, answer(c, body, "continue", {"fields": {"9100-9100": "0 Ikke med i resultatet"}}).json())
+        for state, press in (("plan_review", "build"), ("result", "confirm")):
+            if body["step"]["state"] == state:
+                body = settle(c, answer(c, body, press).json())
+        assert body["step"]["state"] == "question_done", body["step"]
+        before = shown()
+        assert before["unplaced"] is False and [r[0] for r in before["table"]["rows"]] == ["1 Salgsinntekt", "4 Lønnskostnad"]
+        assert not [k for k in before["checks"] if k["status"] == "fail"], before["checks"]
+
+        # Another account comes into use. It is in the result, on a line that says nobody has placed it.
+        book(fake, 9200, "Konserninterne tjenester", 2000, "2026-04-05")
+        settle(c, c.post("/api/wizard/sessions", json={"kind": "load_source", "locale": "nb", "source": "tripletex"}).json())
+        now = shown()
+        assert now["unplaced"] is True and now["table"]["rows"][-1][:2] == ["99 Ikke plassert", -2000]
+        assert now["table"]["stops"][-1]["name"] == "Resultat med det som ikke er plassert"
+        assert not [k for k in now["checks"] if k["status"] == "fail"], now["checks"]
+
+        body = c.post("/api/wizard/sessions", json={"kind": "place_accounts", "locale": "nb", "source": "income-statement"}).json()
+        assert [f["name"] for f in body["step"]["props"]["fields"]] == ["9200-9200"], body["step"]
+        body = settle(c, answer(c, body, "continue", {"fields": {"9200-9200": "6 Annen driftskostnad"}}).json())
+        assert body["step"]["state"] == "placed" and body["step"]["props"]["forward"] == "/simple/a/income-statement", body["step"]
+        after = shown()
+        assert after["unplaced"] is False and after["table"]["rows"][-1][:2] == ["6 Annen driftskostnad", -2000]
+        assert not [k for k in after["checks"] if k["status"] == "fail"], after["checks"]
+
+        # Both choices are in the one list, and a new report does not ask about them again.
+        assert "(9100, 9100, '0 Ikke med i resultatet')" in (text := (project / "transform/silver/result_lines.sql").read_text(encoding="utf-8"))
+        assert "(9200, 9200, '6 Annen driftskostnad')" in text
+        assert asked()["step"]["state"] != "accounts"
+        assert not list((project / "transform/silver").glob("result_lines_*"))
 
 
 def test_one_connected_from_the_command_line_gets_the_wizards_steps(project, provider, fake):  # noqa: F811

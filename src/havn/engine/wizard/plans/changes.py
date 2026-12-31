@@ -151,6 +151,9 @@ def _rename_model(plan: dict, path: str, new_path: str) -> dict:
         drill["sql"] = _with_table(str(drill["sql"]), old, new)
     if drill.get("also"):
         drill["also"] = [{**a, "sql": _with_table(str(a["sql"]), old, new)} if a.get("sql") else a for a in drill["also"]]
+    answer = plan.get("answer") or {}
+    if (held := answer.get("statement")) and str(held.get("list")).lower() == old:
+        plan = {**plan, "answer": {**answer, "statement": {**held, "list": new}}}
     return {**plan, "files": files, "drill": drill}
 
 
