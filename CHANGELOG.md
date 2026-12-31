@@ -16,6 +16,7 @@ All notable changes to havn are documented in this file.
 - What havn should remember: notes Claude follows in both views. Some are for everyone, such as "leave internal customers out of revenue", and some only for you, such as "short answers". You write, change, pause and delete them yourself under Settings. When you correct an answer, the page asks whether to remember it, and an answer says which notes it followed.
 - Claude reads the descriptions of tables and columns wherever it chooses between them, those of loaded tables in `sources.yml` included. It had them only for some questions.
 - The agent in the engineer view and `havn ask` follow the company's own rules. Only the simple view did.
+- "Tidy up models" under Quality in the engineer view finds models that hold rows about the same thing, and models nobody reads. Claude writes a merge, and havn builds everything both ways and compares every row before you see it. Where only one model leaves some rows out, you choose whether all of them should, and see which numbers that changes. A merge can be undone, answers and dashboards included, until you close it.
 - Under Settings, in both views, you choose the language model that works out answers and how much it thinks.
 
 ### Changed

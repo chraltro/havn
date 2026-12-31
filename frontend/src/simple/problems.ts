@@ -35,6 +35,8 @@ export const SENTENCES: [RegExp, string][] = [
     /^This warehouse has accounts, and havn by itself/,
     "Dette lageret har brukere, og havn alene spør ikke hvem som spør. Åpne det der folk logger inn, eller åpne et prosjekt som bare er ditt.",
   ],
+  [/^There is no language model to write it$/, "Ingen språkmodell er koblet til."],
+  [/^Something reads this model now, or it is gone$/, "Noe leser denne modellen nå, eller så er den borte. Last siden på nytt."],
   [/^(\S+) has no rows to judge$/, "$1 har ingen rader å gå gjennom."],
   [/^The row is no longer in the list$/, "Raden er ikke lenger i listen. Last siden på nytt."],
   [/^The row has changed since the page was opened$/, "Raden er endret etter at siden ble åpnet. Last siden på nytt."],

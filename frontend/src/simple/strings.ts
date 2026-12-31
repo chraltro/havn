@@ -1,11 +1,13 @@
 /* Every string the client itself shows. Step text comes finished from the server. */
 import { JUDGE_STRINGS } from "../judge/words";
+import { TIDY_STRINGS } from "../tidy/words";
 import { DASH_STRINGS } from "./dashStrings";
 import type { Locale } from "./types";
 
 export const STRINGS = {
   ...DASH_STRINGS,
   ...JUDGE_STRINGS,
+  ...TIDY_STRINGS,
   "nav.home": { nb: "Forsiden", en: "Front page" },
   "as.viewer": { nb: "Du ser siden slik en som bare kan se, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can only look sees it. Nothing can be changed here." },
   "as.editor": { nb: "Du ser siden slik en som kan lage og endre, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can make and change things sees it. Nothing can be changed here." },

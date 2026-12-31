@@ -11,9 +11,10 @@ import LoadError, { loadErrorMessage } from './LoadError';
 import WideTable from './WideTable';
 import AllChecks from './AllChecks';
 import JudgePanel from './judge/JudgePanel';
+import TidyPanel from './tidy/TidyPanel';
 import { clockText } from "./timeAgo";
 
-const SUB_TABS = ['All checks', 'Freshness', 'Profiles', 'Assertions', 'To go through', 'Contracts', 'Anomalies'];
+const SUB_TABS = ['All checks', 'Freshness', 'Profiles', 'Assertions', 'To go through', 'Contracts', 'Anomalies', 'Tidy up models'];
 
 function SortTh({ label, sortKey, current, dir, onToggle, style }) {
   const active = current === sortKey;
@@ -39,7 +40,8 @@ function freshLabel(m) {
 
 export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQuery, onOpenFile } = {}) {
   const pipeline = usePipeline();
-  const canRun = useCan()('execute');
+  const can = useCan();
+  const canRun = can('execute');
   const addOutput = addOutputProp || pipeline.addOutput;
   const [tab, setTab] = useState('All checks');
   const [freshness, setFreshness] = useState([]);
@@ -380,13 +382,15 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
           </div>
         </div>
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Quality views">
-          {SUB_TABS.filter(t => t !== 'To go through' || t === tab || assertions.some(a => /^judged\(/.test(a.expression))).map(t => (
+          {SUB_TABS.filter(t => t !== 'Tidy up models' || can('write')).filter(t => t !== 'To go through' || t === tab || assertions.some(a => /^judged\(/.test(a.expression))).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} style={{ ...s.tab, ...(tab === t ? s.tabActive : {}) }} onClick={() => setTab(t)}>{$t(t)}</button>
           ))}
         </div>
       </div>
       <div style={s.content} ref={scroller}>
-        {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label={`Loading ${awaited.join(", ") || "quality data"}`} /></p> : (
+        {/* It has its own reading, and goes on while the rest is read again after a build. */}
+        {tab === 'Tidy up models' && <TidyPanel locale={$locale()} />}
+        {tab === 'Tidy up models' ? null : loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label={`Loading ${awaited.join(", ") || "quality data"}`} /></p> : (
           <>
             {tabFailures.map(([what, message]) => (
               <LoadError key={what} what={what} error={message} onRetry={loadAll} style={{ marginBottom: 12 }} />

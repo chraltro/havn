@@ -1,0 +1,54 @@
+/* Models that could be one, and models nobody reads. */
+.hv-tidy { container-type: inline-size; display: flex; flex-direction: column; gap: 18px; max-width: 1000px; color: var(--havn-text); font-size: 14px; line-height: 1.5; }
+.hv-tidy :is(p, h3, ul, ol, blockquote) { margin: 0; }
+.hv-tidy h3 { font-size: 16px; font-weight: 600; }
+.hv-tidy .hv-tidy-lead { max-width: 72ch; }
+.hv-tidy-soft { color: var(--havn-text-secondary); }
+.hv-tidy-error { color: var(--havn-red); }
+.hv-tidy-group { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px 0 18px; border-top: 1px solid var(--havn-border); }
+.hv-tidy section[aria-labelledby] { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--havn-border); }
+.hv-tidy-models { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.hv-tidy-models th:nth-child(1) { width: 32%; }
+.hv-tidy-models th:nth-child(2) { width: 9%; }
+.hv-tidy-models th:nth-child(3) { width: 33%; }
+.hv-tidy-models :is(th, td) { padding: 6px 16px 6px 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.hv-tidy-models th { color: var(--havn-text-secondary); font-size: 13px; font-weight: 500; }
+.hv-tidy-models [data-number] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hv-tidy .hv-tidy-models tr:hover { background: none; }
+.hv-tidy :is(td, li) small { color: var(--havn-text-secondary); font-size: 13px; }
+.hv-tidy-models td small, .hv-tidy-about { display: block; }
+.hv-tidy-condition { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 100%; }
+.hv-tidy-condition code { max-width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 6px; background: var(--havn-bg-secondary); font: 13px/1.5 var(--havn-font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.hv-tidy-condition label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hv-tidy-condition select { min-height: 32px; padding: 0 8px; background: var(--havn-bg); color: inherit; border: 1px solid var(--havn-border-light); border-radius: 6px; font: inherit; }
+.hv-tidy-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hv-tidy-merge { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; }
+.hv-tidy-merge ul { padding-left: 20px; }
+.hv-tidy-tasks { display: flex; flex-direction: column; gap: 4px; padding: 0; list-style: none; color: var(--havn-text-secondary); }
+.hv-tidy-tasks li::before { content: "\25CB"; display: inline-block; width: 1.5em; }
+.hv-tidy-tasks [data-status="running"] { color: var(--havn-text); font-weight: 600; }
+.hv-tidy-tasks [data-status="running"]::before { content: "\25CF"; color: var(--havn-accent); }
+.hv-tidy-tasks [data-status="done"]::before { content: "\2713"; color: var(--havn-green); }
+.hv-tidy-files { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
+.hv-tidy-files > div { width: 100%; }
+.hv-tidy-link { padding: 4px 0; background: none; border: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.hv-tidy-rule { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.hv-tidy-rule blockquote { font-weight: 600; }
+.hv-tidy summary { cursor: pointer; }
+.hv-tidy-list { padding: 0; list-style: none; }
+.hv-tidy-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--havn-border); }
+.hv-tidy-list li > span { min-width: 0; overflow-wrap: anywhere; }
+.hv-tidy .hv-tidy-danger { color: var(--havn-red); border-color: var(--havn-red); }
+
+/* No room for the columns: each model is a block with the name of each value beside it. */
+@container (max-width: 640px) {
+  .hv-tidy-models, .hv-tidy-models :is(tbody, tr, td) { display: block; }
+  .hv-tidy-models thead { display: none; }
+  .hv-tidy-models tr { padding: 8px 0; }
+  .hv-tidy-models td { padding: 2px 0; }
+  .hv-tidy-models td[data-label] { display: grid; grid-template-columns: 6.5em 1fr; gap: 10px; text-align: left; white-space: normal; }
+  .hv-tidy-models td[data-label]::before { content: attr(data-label); color: var(--havn-text-secondary); }
+  .hv-tidy-models td[data-label]:empty { display: none; }
+  .hv-tidy :is(.hv-looks-btn, .hv-tidy-link, select) { min-height: 44px; }
+  .hv-tidy select { font-size: 16px; }
+}

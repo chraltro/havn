@@ -9,7 +9,7 @@ havn has four kinds of checks on data:
 
 Two more check the SQL itself, without looking at the data: the [bind pass](#validation-and-type-resolution) below, and [unit tests](unit-tests.md) on rows you write yourself.
 
-In the web UI, all of this is on the **Quality** page under **Observe**, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies. The first view, **All checks**, lists every check of every kind, unit tests and [schema drift](sentinel.md) too: where it is written, when it is checked, and how it went the last time. **Check** in the **Run** menu runs validation, assertions and contracts at once.
+In the web UI, all of this is on the **Quality** page under **Observe**, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies, and one for [tidying up models](#tidying-up-models). The first view, **All checks**, lists every check of every kind, unit tests and [schema drift](sentinel.md) too: where it is written, when it is checked, and how it went the last time. **Check** in the **Run** menu runs validation, assertions and contracts at once.
 
 ## Assertions
 
@@ -167,6 +167,22 @@ havn freshness --sources        # also the sources named in @source_freshness li
 `--alert` sends one alert that lists the stale models. `--source-min-rows N` also marks a model as stale when one of its sources has fewer than N rows. The API is `GET /api/freshness?max_hours=24`.
 
 For the age of the data in tables from outside, see [Sources](sources.md#freshness).
+
+## Tidying Up Models
+
+**Tidy up models** under Quality lists models that could be one, and models nobody reads. It takes write access.
+
+Models are in the same group when they have the same key, made of the same raw columns, and have rows in common. For each group the page says how the rows go together, who reads each model, and which conditions only some of them have.
+
+**Suggest a merge** has the language model write one model in place of the group, and point what reads the old ones at the new one: other models and saved answers. havn then builds all of it both ways in a scratch copy and compares every row. A suggestion that gives other rows goes back to the language model, three times at most, and is never shown as ready. Tests and contracts run too. You see what will happen and every changed file, and nothing is written until you press **Merge**.
+
+- **A condition only some of the models have** stays with those that have it. You can say that it holds for all of them, or for none. Numbers can then change, and the page says which models get other rows before you approve. What you decided can be added to "Our rules", so that new answers follow it.
+- **A model that something outside the models reads by name**, such as an export, a contract or a dashboard with SQL of its own, stays as a view on the new model.
+- **Undo** puts the files, the answers and the tables back, until you close the merge or somebody edits one of the files. After that, use Git.
+- **Keep them apart** takes the group off the list. It comes back when another model joins it.
+- **Models nobody reads** are those no model, answer, dashboard or file in the project names. havn cannot see a spreadsheet or a BI tool that reads the table directly, so check before you delete one.
+
+Models with row policies, masking or columns hidden from the language model are not merged. Move those rules by hand first. The language model gets the SQL and the columns of the models, and no rows.
 
 ## Validation and type resolution
 

@@ -247,6 +247,34 @@ def test_a_condition_decided_for_all_says_what_moves(firm):
     assert rows(firm, "gold.hours_per_town") == [["Bergen", "4.5"], ["Oslo", "2.0"]]
 
 
+def test_a_condition_decided_for_none_lets_every_row_in(firm):
+    (kind,) = firm.get("/api/tidy").json()["groups"][0]["conditions"]
+    asked = firm.says(merged(repair="SELECT job_id, town, hours * 60 AS minutes FROM silver.job", rule="Every job counts."))
+    body = merge(firm, {kind["id"]: "nowhere"})
+    assert body["step"]["state"] == "proposal", body["step"]
+    assert body["step"]["props"]["merge"]["moved"] == [{"model": "gold.repairs_per_town", "rows_before": 2, "rows_after": 3}]
+    assert "none of them" in str(asked.calls[0]["messages"])
+
+
+def test_a_build_that_fails_leaves_everything_as_it_was(firm, monkeypatch):
+    from havn.engine.wizard.flows import tidy_models
+
+    before, tables = files(firm.root), {t: rows(firm, t) for t in ("silver.job", "silver.repair", "gold.repairs_per_town")}
+    real, tried = tidy_models._build, []
+
+    def fails_once(ctx, targets):
+        why = real(ctx, targets)
+        tried.append(targets)
+        return "Out of Memory" if len(tried) == 1 else why
+
+    monkeypatch.setattr(tidy_models, "_build", fails_once)
+    firm.says(merged())
+    body = press(firm, merge(firm), "apply")
+    assert body["step"]["state"] == "problem" and "put back" in str(body["step"]["props"]), body["step"]
+    assert len(tried) == 2 and files(firm.root) == before
+    assert {t: rows(firm, t) for t in tables} == tables
+
+
 def test_a_file_edited_after_the_proposal_is_never_written_over(firm):
     firm.says(merged())
     body = merge(firm)
