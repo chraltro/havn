@@ -381,7 +381,7 @@ def _over_the_same(both: list[dict], head_of) -> list[dict]:
         return both
     if any(a.get("balance") for a in both):
         return []
-    longest = both[0] if grains[0] is None or grains[1] and TIME_GRAINS.index(grains[0]) > TIME_GRAINS.index(grains[1]) else both[1]
+    longest = max(both, key=lambda a: TIME_GRAINS.index(g) if (g := spec_of(a).grain) else len(TIME_GRAINS))
     spec = spec_of(longest)
     start, end = spec.start, spec.end
     if spec.grain:
@@ -397,7 +397,8 @@ def _compared(ctx: Ctx) -> list[dict]:
     currency = project_currency(ctx.rt.project_dir)
 
     def shown(cur, plan: dict) -> dict:
-        return _over(ctx, cur, small_groups.guard(cur, ctx.rt.project_dir, answer_with_its_question(ctx, plan), ctx.user), metrics)
+        answer = small_groups.guard(cur, ctx.rt.project_dir, answer_with_its_question(ctx, plan), ctx.user)
+        return _over(ctx, cur, answer, metrics)
 
     def headline_of(cur, answer: dict) -> tuple[dict, dict]:
         got = answers.read_answer(cur, answer, metrics, ctx.user, ctx.locale)
@@ -409,10 +410,12 @@ def _compared(ctx: Ctx) -> list[dict]:
             every = answers.opening_of(cur, answer, metrics, ctx.user, got, head, ctx.locale, ctx.rt.project_dir, count=len(got["rows"]))
             return [*head["opening"]["rows"], *(every or {}).get("rows", [])], None
         unit = money.units(answer, metrics, ctx.locale, currency).get(head["metric"])
-        return None, openings.amount(head["value"], unit, ctx.locale) if head["value"] is not None and not head["impossible"] else None
+        known = head["value"] is not None and not head["impossible"]
+        return None, openings.amount(head["value"], unit, ctx.locale) if known else None
 
     with ctx.rt.read_cursor() as cur:
-        both = _over_the_same([shown(cur, p) for p in (ctx.data["before"]["plan"], ctx.data["plan"])], lambda a: headline_of(cur, a)[1])
+        both = [shown(cur, p) for p in (ctx.data["before"]["plan"], ctx.data["plan"])]
+        both = _over_the_same(both, lambda a: headline_of(cur, a)[1])
         if not both:
             return []
         (was, one), (now, other) = (read(cur, a) for a in both)
