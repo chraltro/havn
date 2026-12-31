@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 import threading
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from havn.engine.ai.providers import LLMProvider
+from havn.engine.dashboards import windows
 from havn.engine.wizard import library, prompts
 from havn.engine.wizard.dashboards.dashboard_sets import MAX_PROPOSED, SETS, clean_proposal, offered_sets
 from havn.engine.wizard.prompts import MAX_NEW_TILES
@@ -511,8 +514,17 @@ def test_a_saved_answer_is_used_only_when_it_is_what_was_asked_for(wish, kept):
     assert kept or got["question"] == "Margin per product group?"
 
 
-def test_two_years_beside_each_other_are_not_this_year_against_the_last(project, provider):
+class December(dt.datetime):
+    """The last days of 2026, the year the sample books end in."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 30, 12, tzinfo=tz)
+
+
+def test_two_years_beside_each_other_are_not_this_year_against_the_last(project, provider, monkeypatch):
     """A saved answer about this year, asked for as two years, and one without words in the user's language."""
+    monkeypatch.setattr(windows, "_dt", SimpleNamespace(**{**vars(dt), "datetime": December}))
     fake = provider["p"] = Planner(None)
     with client_for(project) as c:
         connect_sample(c)
