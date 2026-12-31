@@ -28,6 +28,7 @@ from havn.engine.clash import Clash
 from havn.engine.dashboards.queries import FilterValueError
 from havn.engine.embed import frame_ancestors_policy
 from havn.engine.local_state import ensure_ignored
+from havn.engine.wizard.registry import ignore_inbox
 from havn.engine.project_check import of_project
 from havn.engine.resource_manager import get_resource_manager
 from havn.engine.run_gate import EXCLUSIVE, gate_for
@@ -127,6 +128,7 @@ async def _lifespan(app: FastAPI):
         logger.warning("project.yml, line %d: %s", u.line, u.message)
 
     ensure_ignored(PROJECT_DIR)
+    ignore_inbox(PROJECT_DIR)
     try:
         from havn.engine.streaming.maintenance import MaintenanceConfig, MaintenanceScheduler
         from havn.engine.write_queue import cursor_for

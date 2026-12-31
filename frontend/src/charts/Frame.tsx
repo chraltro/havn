@@ -116,6 +116,7 @@ export default function Frame({ draw, name, locale, caption, measure, legend, le
   const plot = useRef<SVGSVGElement | null>(null);
   const finger = useRef(false);
   const touched = useRef<number | null>(null);
+  const slid = useRef(false);
   const pressedAt = usePressed();
   const hand = useHeld(() => touched.current !== null && hold(touched.current, false));
   const height = fill ? Math.max(least, room, Math.min(need, close)) : Math.max(least, need);
@@ -142,10 +143,17 @@ export default function Frame({ draw, name, locale, caption, measure, legend, le
     finger.current = e.pointerType !== "mouse" && !!e.pointerType;
     setAt(under(e));
   };
+  /** A finger that slides over the marks reads one after the other, in the card a press on them opens. */
+  const slide = (e: PointerEvent<SVGSVGElement>) => {
+    if (!finger.current || !hand.move(e) || document.documentElement.dataset.lifting !== undefined) return;
+    slid.current = true;
+    const i = under(e);
+    if (i !== null && i !== kept?.at) hold(i, false);
+  };
   const press = (e: MouseEvent<SVGSVGElement>) => {
     // The chart is there to be read. What it stands in is opened from its title.
     e.stopPropagation();
-    if (hand.held()) return;
+    if (hand.held() || slid.current) return;
     const i = under(e);
     if (i === null || !stops[i] || kept?.at === i) return setHeld(null);
     // A mouse has read the mark by now; a finger has not, and is shown it first.
@@ -166,6 +174,7 @@ export default function Frame({ draw, name, locale, caption, measure, legend, le
   };
   const step = (e: KeyboardEvent) => {
     if (last < 0) return;
+    finger.current = false;
     if (isMenuKey(e)) {
       e.preventDefault();
       return hold(read ?? 0, true);
@@ -220,10 +229,11 @@ export default function Frame({ draw, name, locale, caption, measure, legend, le
             role="img"
             aria-label={drawing.label}
             tabIndex={0}
-            onPointerMove={(e) => (point(e), hand.move(e))}
+            onPointerMove={(e) => (point(e), slide(e))}
             onPointerDown={(e) => {
               point(e);
               touched.current = under(e);
+              slid.current = false;
               hand.down(e);
             }}
             onPointerUp={hand.stop}
@@ -237,7 +247,7 @@ export default function Frame({ draw, name, locale, caption, measure, legend, le
           >
             {read === null ? drawing.body(...pressedAt(stops.map((s) => s.raw))) : drawing.body(read)}
           </svg>
-          {stop && !kept && <Tooltip x={stop.x} y={stop.y} width={width} height={height} head={stop.head} lines={stop.lines} />}
+          {stop && !kept && !finger.current && <Tooltip x={stop.x} y={stop.y} width={width} height={height} head={stop.head} lines={stop.lines} />}
           {stop && kept && (
             <Card
               key={kept.at}

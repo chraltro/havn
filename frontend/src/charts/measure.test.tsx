@@ -39,6 +39,12 @@ describe("what a chart measures", () => {
     expect(line(container)).toBe("Letters in the name");
   });
 
+  it.each(["bar", "line", "area", "combo", "boxplot"])("is not said again at the axis of a %s that has it above", (type) => {
+    const { container } = render(<Chart type={type} columns={["city", "Name length (characters)"]} rows={cities} measure="Name length (characters)" name="Longest city names" />);
+    expect(container.textContent!.split("Name length (characters)").length - 1 - container.querySelectorAll(".hv-sr th").length).toBeLessThanOrEqual(1);
+    expect([...container.querySelectorAll("svg .hv-title")].map((t) => t.textContent)).not.toContain("Name length (characters)");
+  });
+
   it.each(["bar", "line", "area", "stacked"])("is at the axis of a %s and not said twice", (type) => {
     const { container } = render(<Chart type={type} columns={["city", "Letters in the name"]} rows={cities} name="Longest city names" />);
     expect(line(container)).toBeNull();

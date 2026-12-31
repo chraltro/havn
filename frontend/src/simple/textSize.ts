@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { leaveZoom } from "../fitScreen";
 import { safeGetItem, safeSetItem } from "../safeStorage";
 
 /*
@@ -61,9 +62,8 @@ export function useTextSizes() {
  * Two fingers make the page larger while this one is open: what is there to be
  * read. Every other page keeps its size on a phone, and gets it back here.
  *
- * The page's own rule is let go only when two fingers are there. Changed while a
- * page opens, it makes a browser that shows pages smaller than usual forget that
- * on a reload, and the page comes back wider than the screen.
+ * The page's own rule is let go only when two fingers are there: while it is, an
+ * iPhone enlarges the page for a field with small letters too.
  */
 export function useZoom() {
   useEffect(() => {
@@ -79,6 +79,7 @@ export function useZoom() {
       document.removeEventListener("touchstart", fingers);
       root.classList.remove("sv-zoom");
       if (view && before && view.content !== before) view.content = before;
+      leaveZoom();
     };
   }, []);
 }

@@ -50,6 +50,28 @@ describe("a mark that was pressed", () => {
     expect(card()).toBeNull();
   });
 
+  it("has one label for a finger, whether it taps, stays or slides, and the small one for a mouse", () => {
+    show("bar");
+    const chart = screen.getByRole("img");
+    chart.getBoundingClientRect = () => ({ left: 0, top: 0, right: 680, bottom: 240, width: 680, height: 240, x: 0, y: 0 }) as DOMRect;
+    const [tip, touch] = [() => document.querySelector(".hv-tip"), { pointerType: "touch", clientY: 120 }];
+    fireEvent.pointerMove(chart, { pointerType: "mouse", clientX: 120, clientY: 120 });
+    expect(tip()).not.toBeNull();
+    fireEvent.pointerLeave(chart);
+    fireEvent.pointerDown(chart, { ...touch, clientX: 120 });
+    expect([tip(), card()]).toEqual([null, null]);
+    fireEvent.pointerUp(chart, touch);
+    fireEvent.click(chart, { clientX: 120, clientY: 120 });
+    expect(plain(card()?.textContent)).toMatch(/Oslo.*50/);
+    fireEvent.pointerDown(chart, { ...touch, clientX: 120 });
+    fireEvent.pointerMove(chart, { ...touch, clientX: 640 });
+    expect(tip()).toBeNull();
+    expect(plain(card()?.textContent)).toMatch(/Voss.*5/);
+    fireEvent.pointerUp(chart, touch);
+    fireEvent.click(chart, { clientX: 640, clientY: 120 });
+    expect(plain(card()?.textContent)).toMatch(/Voss.*5/);
+  });
+
   it("is not marked on paper, so that the same page printed twice is the same", () => {
     const { container } = show("bar");
     const drawn = () => container.querySelector("svg")!.innerHTML;

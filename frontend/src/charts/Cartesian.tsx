@@ -461,7 +461,8 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
     ? zeroScale(spread.some((v) => v) ? spread.map((v) => Math.round(v * 1e6) / 1e6) : [100], 4)
     : scaleFor(spread, config, height, (kind !== "line" && kind !== "dots") || !!options.zero || !!config.overTime);
   const labels = whole ? scale.ticks.map((v) => number(locale, v / 100, { style: "percent" })) : ticksOf(locale, config, num, scale);
-  const title = config.yAxisLabel || (series.length === 1 && !options.along ? named(config, series[0].name) : coin(config));
+  const byItself = series.length === 1 && !options.along;
+  const title = config.yAxisLabel || unlessAbove(input, byItself ? series[0].name : coin(config), byItself ? named(config, series[0].name) : coin(config));
   /** The width one number over a mark has. */
   const room = (band: number) => (kind === "bar" && series.length > 1 ? thickness(series.length, band, text).thick : band);
   const framed = (over: number) => frame(input, width, height, labels, n, a, title, over);
@@ -747,6 +748,9 @@ function twoScales(input: Input, bars: Series[], lines: Series[]): Panel | undef
   const right = asked.map(share);
   return { bars, lines: own, config, zero: true, title: config.yAxisLabel || said([...bars, ...own]), right: { lines: right, title: said(right) } };
 }
+
+/** The words for the axis, where what stands over the chart does not have the name in it. */
+const unlessAbove = (input: Input, name: string | undefined, words: string | undefined) => (name && input.above?.includes(name) ? undefined : words);
 
 /** Lines, with those on the right against a scale of their own. */
 export function lines(input: Input, width: number, height: number): Drawing | string {
@@ -1095,7 +1099,7 @@ export function boxes(input: Input, width: number, height: number): Drawing | st
   const labels = ticksOf(locale, input.config, num, scale);
   const cells = groups.map((g) => [g.name]);
   const a = along(locale, analyzeColumns([""], cells)[0], cells, config, word(locale, "none"));
-  const title = config.yAxisLabel || named(config, input.columns[column]);
+  const title = config.yAxisLabel || unlessAbove(input, input.columns[column], named(config, input.columns[column]));
   const { box, band, x, below } = frame(input, width, height, labels, n, a, title);
   const y = heightIn(box, scale);
   const half = Math.min(20, band * 0.3);

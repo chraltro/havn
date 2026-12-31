@@ -47,8 +47,11 @@ export function useHeld(open: () => void) {
         open();
       }, HELD_MS);
     },
-    move: (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - from.current.x, e.clientY - from.current.y) > SLIP) stop();
+    /** Whether the finger has left the place it was put down at. */
+    move: (e: PointerEvent): boolean => {
+      const away = Math.hypot(e.clientX - from.current.x, e.clientY - from.current.y) > SLIP;
+      if (away) stop();
+      return away;
     },
     stop,
     held: () => {

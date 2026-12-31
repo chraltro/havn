@@ -23,6 +23,7 @@ from havn.clock import now_utc
 from havn.engine.ai.gate import scrub_text
 from havn.engine.wizard.library import LibraryError, parse_playbook, playbooks
 from havn.engine.wizard.plans.plan import sql_body
+from havn.engine.wizard.sessions import private_dir
 
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,119}")
 _append_lock = threading.Lock()
@@ -34,8 +35,21 @@ def registry_dir(project_dir: Path) -> Path:
     return Path(raw) if raw else Path(project_dir) / ".havn" / "registry"
 
 
+def inbox_dir(project_dir: Path) -> Path:
+    return registry_dir(project_dir) / "inbox"
+
+
+def ignore_inbox(project_dir: Path) -> None:
+    """Keep an inbox that is there out of git: havn writes in it by itself, and it is nobody's change."""
+    if inbox_dir(project_dir).is_dir():
+        try:
+            private_dir(inbox_dir(project_dir))
+        except OSError:
+            logging.getLogger("havn.wizard").warning("Could not keep the registry's inbox out of git", exc_info=True)
+
+
 def requests_path(project_dir: Path) -> Path:
-    return registry_dir(project_dir) / "inbox" / "requests.jsonl"
+    return inbox_dir(project_dir) / "requests.jsonl"
 
 
 def append_request(project_dir: Path, kind: str, text: str | None) -> None:
@@ -47,7 +61,7 @@ def append_request(project_dir: Path, kind: str, text: str | None) -> None:
     }
     path = requests_path(project_dir)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(path.parent)
         with _append_lock, path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
     except OSError:
@@ -60,7 +74,7 @@ def playbooks_dir(project_dir: Path) -> Path:
 
 
 def candidates_dir(project_dir: Path) -> Path:
-    return registry_dir(project_dir) / "inbox" / "playbooks"
+    return inbox_dir(project_dir) / "playbooks"
 
 
 def _load_dir(folder: Path) -> dict:
@@ -331,8 +345,9 @@ def write_candidate(project_dir: Path, plan: dict, *, goal: str, locale: str, se
         # That a zero is right was said about this workspace's data.
         "plan": _without_look({k: v for k, v in plan.items() if k != "accepts_zero"}),
     }
+    private_dir(inbox_dir(project_dir))
     folder = candidates_dir(project_dir)
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(exist_ok=True)
     path = folder / f"{cid}.yml"
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")

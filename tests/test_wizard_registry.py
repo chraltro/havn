@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import shutil
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -179,3 +180,25 @@ def test_the_default_directory_and_the_request_list(tmp_path, monkeypatch):
     out = run(app, ["registry", "list"]).output
     assert "our old [Visma] system" in out
     assert (tmp_path / ".havn/registry/inbox/requests.jsonl").is_file()
+
+
+def test_the_inbox_stays_out_of_git_wherever_the_registry_is(tmp_path, monkeypatch):
+    def seen() -> str:
+        return subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.setenv("HAVN_REGISTRY_DIR", str(tmp_path / ".registry"))
+    registry.ignore_inbox(tmp_path)
+    assert not (tmp_path / ".registry").exists()
+    # One written by an earlier version.
+    waiting = tmp_path / ".registry/inbox/playbooks/revenue-ws-1.yml"
+    waiting.parent.mkdir(parents=True)
+    waiting.write_text("id: revenue-ws-1\n")
+    assert "revenue-ws-1" in seen()
+    registry.ignore_inbox(tmp_path)
+    registry.append_request(tmp_path, "source", "Visma")
+    assert seen() == ""
+    approved = tmp_path / ".registry/playbooks/revenue.yml"
+    approved.parent.mkdir()
+    approved.write_text("id: revenue\n")
+    assert "playbooks/revenue.yml" in seen()

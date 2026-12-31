@@ -158,6 +158,7 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
       left,
       chosen: x !== undefined,
       hint: named ?? source[x ?? -1],
+      above: measure,
       unit,
       paint: (shown) => {
         const names = shown.map((n) => whole.get(n) ?? n);
@@ -167,7 +168,7 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
         return (n) => colors.get(whole.get(n) ?? n) ?? "var(--hv-rest)";
       },
     };
-  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named, unit, source]);
+  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named, unit, source, measure]);
   const asked = useMemo(() => (kind === "map" ? askOf(settled) : null), [kind, settled]);
   const map = useMapOf(asked);
   const input = useMemo<Input>(() => (kind === "map" ? { ...settled, x: asked && asked.column >= 0 ? asked.column : settled.x, y: asked && asked.value >= 0 ? [asked.value] : settled.y, places: { asked, map } } : settled), [kind, settled, asked, map]);
@@ -196,7 +197,7 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
         draw={draw}
         name={name}
         locale={locale}
-        measure={measure === undefined ? ownMeasure(kind, input, name, unit, unitSaid) : measure}
+        measure={measure === undefined ? ownMeasure(kind, input, name, unit, unitSaid) : look.yAxisLabel && TITLED.includes(kind) ? null : measure}
         legend={look.showLegend}
         legendAt={look.legendPosition}
         height={height}

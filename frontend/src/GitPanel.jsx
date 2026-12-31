@@ -16,6 +16,17 @@ import Name, { FOLDS } from "./Name";
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
+/** A file by its name, with the folder it is in under it. */
+function FileName({ path }) {
+  const cut = path.lastIndexOf("/") + 1;
+  return (
+    <>
+      <Name>{path.slice(cut)}</Name>
+      {cut > 0 && <span style={st.fileFolder}><Name>{path.slice(0, cut - 1)}</Name></span>}
+    </>
+  );
+}
+
 const STATUS_LABELS = { M: "Modified", A: "Added", D: "Deleted", R: "Renamed", C: "Copied", U: "Untracked" };
 const STATUS_COLORS = {
   M: "var(--havn-yellow, #eab308)",
@@ -467,7 +478,7 @@ export default function GitPanel({ showConfirm }) {
                     {...clickable(() => handleViewDiff(f.path, true), `View diff of ${f.path}`)}
                     aria-expanded={isShown(f.path, true)}
                     title={f.path}
-                  ><Name>{f.path}</Name></span>
+                  ><FileName path={f.path} /></span>
                   <span
                     style={{ ...st.statusBadge, color: STATUS_COLORS[f.status] || "var(--havn-text-dim)" }}
                     title={STATUS_LABELS[f.status] || f.status}
@@ -509,7 +520,7 @@ export default function GitPanel({ showConfirm }) {
                     {...clickable(() => handleViewDiff(f.path, false), `View diff of ${f.path}`)}
                     aria-expanded={isShown(f.path, false)}
                     title={f.path}
-                  ><Name>{f.path}</Name></span>
+                  ><FileName path={f.path} /></span>
                   {f.masked && <span style={st.maskedNote} title="A table with a mask was loaded from this file">holds masked columns</span>}
                   <span
                     style={{ ...st.statusBadge, color: STATUS_COLORS[f.status] || "var(--havn-text-dim)" }}
@@ -526,7 +537,7 @@ export default function GitPanel({ showConfirm }) {
                       onMouseEnter={(e) => e.currentTarget.style.color = "var(--havn-red)"}
                       onMouseLeave={(e) => e.currentTarget.style.color = "var(--havn-text-dim)"}
                     >
-                      {"\u21A9"}
+                      Discard
                     </button>
                   )}
                 </div>
@@ -806,6 +817,7 @@ const st = {
     flex: 1, fontFamily: "var(--havn-font-mono)", fontSize: "12px", color: "var(--havn-text)",
     ...FOLDS,
   },
+  fileFolder: { display: "block", fontFamily: "var(--havn-font)", fontSize: "11px", color: "var(--havn-text-dim)" },
   maskedNote: { fontSize: 11, color: "var(--havn-yellow)", whiteSpace: "nowrap" },
   statusBadge: {
     fontSize: "10px", fontWeight: 700, fontFamily: "var(--havn-font-mono)", flexShrink: 0,
@@ -813,7 +825,7 @@ const st = {
   },
   discardBtn: {
     background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer",
-    fontSize: "12px", padding: "0 2px", flexShrink: 0,
+    fontSize: "11px", fontFamily: "inherit", padding: "0 2px", flexShrink: 0,
   },
   emptyHint: { padding: "8px 4px", color: "var(--havn-text-dim)", fontSize: "12px" },
   cleanState: {

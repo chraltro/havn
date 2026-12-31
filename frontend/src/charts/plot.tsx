@@ -31,6 +31,8 @@ export interface Input {
   /** Somebody chose the column along the axis, what the names in it are called elsewhere, and what the numbers are counted in. */
   chosen?: boolean;
   hint?: string | null;
+  /** What stands over the drawing already, so that it is not written at the axis too. */
+  above?: string | null;
   unit?: string | null;
   /** What a map asks of its places, and the map that came. */
   places?: { asked: Asked | null; map: GeoMap | null | "failed" | undefined };
