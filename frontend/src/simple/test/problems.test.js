@@ -18,7 +18,7 @@ function refusals() {
   return found.map((s) => s.replace(/\{[^{}]*\}/g, "7"));
 }
 // Only the engineer's editor, the project's own files and calls made by hand can cause these.
-const NEVER = /^(source must be|source_ref must|Invalid widget_type|unknown widget fields|unknown dashboard field|Not found$|7$|; $)/;
+const NEVER = /^(source must be|source_ref must|Invalid widget_type|unknown widget fields|unknown dashboard field|Not found$|7$|; $|Begin a merge with POST)/;
 
 describe("what went wrong", () => {
   it("has a Norwegian sentence for everything the server refuses with", () => {
