@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
+import { byValue } from "./byValue";
 import { along, analyzeColumns, numberIn, textOf, type Along } from "./columns";
 import { number } from "./format";
 import type { Drawing, Key, Stop } from "./Frame";
 import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, insideOf, shareText, under, Values, wide, widest, within, type Box, type Input } from "./plot";
 import type { Line } from "./Tooltip";
 import { logScale, niceScale, zeroScale, type Scale } from "./scale";
-import { coin, inkOn, lossColor, named, numbersOf, ownColor, restColor, stepColors, ticksOf, type Numbers, topOf } from "./style";
+import { coin, dot, inkOn, lossColor, named, numbersOf, ownColor, restColor, stepColors, ticksOf, type Numbers, topOf } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -487,7 +488,10 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
   });
 
   const marks = { series, box, band, x, y, about: options.about, text };
-  const tone = (i: number) => (series.length > 1 || config.byName ? undefined : input.rest && a.full[i] === input.rest ? restColor(config, input.rest) : (ownColor(config, a.full[i]) ?? lossColor(config, series[0].values[i])));
+  const alone = series.length === 1 && !config.byName;
+  const scaled = alone ? byValue(config, series[0].values.filter((_, i) => a.full[i] !== input.rest)) : null;
+  const follows = (i: number) => (series[0].values[i] === null ? undefined : scaled?.color(series[0].values[i]!));
+  const tone = (i: number) => (series.length > 1 || config.byName ? undefined : input.rest && a.full[i] === input.rest ? restColor(config, input.rest) : (ownColor(config, a.full[i]) ?? follows(i) ?? lossColor(config, series[0].values[i])));
   const body = (at: number | null, only?: (name: string) => boolean) => (
     <>
       <References config={config} box={box} y={y} text={text} lines={false} />
@@ -502,7 +506,7 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
       {(kind === "line" || kind === "area") && <Lines {...marks} at={at} />}
       {kind === "dots" &&
         series.map((s, si) =>
-          s.values.map((v, i) => v !== null && <circle key={`${si} ${i}`} className={at === i ? "hv-point hv-on" : "hv-point"} style={{ "--hv-c": s.color } as object} cx={x(i)} cy={y(v)} r={4} />),
+          s.values.map((v, i) => v !== null && <circle key={`${si} ${i}`} {...dot(config, s.color, at === i)} cx={x(i)} cy={y(v)} r={4} />),
         )}
       {area && (
         <>
@@ -809,6 +813,7 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
   const known = series.flatMap((s) => s.values.filter((v) => v !== null));
   if (!known.length) return a.full.length ? word(locale, "need", { what: word(locale, "need_number") }) : word(locale, "no_data");
   const one = series.length === 1;
+  const scaled = one ? byValue(config, series[0].values.filter((_, i) => a.full[i] !== input.rest)) : null;
   // One number per name is written at its bar, and then there is no need for an axis.
   const bare = one && config.showDataLabels !== false;
   const saying = (say: (v: number) => string) => (bare ? series[0].values.map((v) => (v === null ? word(locale, "no_number") : say(v))) : []);
@@ -901,7 +906,7 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
                   <path
                     key={si}
                     className={at !== null && at !== i ? "hv-mark hv-quiet" : "hv-mark"}
-                    style={{ "--hv-c": (one && ownColor(config, name)) || s.color } as object}
+                    style={{ "--hv-c": (one && (ownColor(config, name) ?? (name === input.rest ? undefined : scaled?.color(to)))) || s.color } as object}
                     d={lying(from, middle + each * (si - series.length / 2), Math.max(1, Math.abs(x(to) - x(0))), one ? each : Math.max(1, each - 1.5), to < 0)}
                   />
                 );

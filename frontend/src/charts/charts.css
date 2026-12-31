@@ -321,3 +321,17 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
   height: auto;
   overflow: visible;
 }
+
+/* How much one sees through the circles (looks/SeeThrough.tsx). */
+.hv-through { display: grid; grid-template-columns: 1fr minmax(90px, 160px) 3.2em; gap: 8px; align-items: center; font-size: 0.875rem; }
+.hv-through input { width: 100%; min-height: 32px; accent-color: var(--havn-accent); touch-action: pan-y; }
+.hv-through output { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Colours that follow the number, and where each begins (looks/ValueColors.tsx). */
+.hv-steps { display: grid; gap: 6px; justify-items: start; font-size: 0.875rem; }
+.hv-steps > div { display: flex; align-items: center; gap: 8px; }
+.hv-steps label { display: flex; align-items: center; gap: 8px; }
+.hv-steps input[type="text"] { width: 8.5em; }
+.hv-steps > div > button { min-width: 32px; min-height: 32px; padding: 0; text-decoration: none; }
+.hv-steps p { margin: 0; }
+.hv-steps-of { display: grid; gap: 4px; font-size: 12px; }

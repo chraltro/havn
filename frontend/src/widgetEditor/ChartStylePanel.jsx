@@ -1,18 +1,30 @@
 import { useState } from "react";
 import { splitBy } from "../charts/columns";
 import { DARK, LIGHT } from "../charts/shared";
-import { isPattern, ownColor, shownColor, stepColors } from "../charts/style";
-import { boxSays, coloured, standing, uses } from "../charts/settings";
+import { isPattern, ownColor, seenThrough, shownColor, stepColors } from "../charts/style";
+import { boxSays, coloured, oneEach, standing, uses } from "../charts/settings";
 import { DEFAULT_COLOR } from "../charts/rules";
 import { clickable } from "../a11y";
 import UnitNumber, { useUnitWord } from "../UnitNumber";
 import { dressed, useBrand } from "../charts/brand";
 import ColorField from "../looks/ColorField";
+import SeeThrough from "../looks/SeeThrough";
+import ValueColors from "../looks/ValueColors";
+import { useLanguage } from "../simple/language";
 import { useTr } from "../widgetEditorCopy";
 import { DateFormat, NumberFormat, Pattern } from "../NumberFormat";
 import { MapFields } from "./MapFields";
 import { st } from "./styles";
 import { CurrencyField, named, PlainColor, REST_GREY } from "./fields";
+
+/** How the choice of colours that follow the number looks among the others here. */
+const SCALE_LOOK = {
+  row: { className: "hv-steps-of" },
+  select: { style: st.select },
+  input: { style: st.input },
+  swatch: { style: st.swatch },
+  button: { style: st.addSmallBtn },
+};
 
 /** What the numbers on a chart are written as when nobody has chosen. */
 const usualLabel = (chartType) => (chartType === "pie" || chartType === "donut" ? "both" : "value");
@@ -43,9 +55,12 @@ export function TotalBars({ chartType, widgetConfig, setWidgetConfig, data }) {
 
 export function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData }) {
   const tr = useTr();
+  const locale = useLanguage(undefined) ?? "en";
   const brand = useBrand();
   // Only what changes something on a chart of this type.
   const has = (...some) => some.some((setting) => uses(chartType, setting));
+  const { columns: names = [], rows = [] } = previewData || {};
+  const follows = names.length > 0 && oneEach(chartType, names, rows, widgetConfig.columnEncoding, widgetConfig._visual?.readAs);
   const [openSections, setOpenSections] = useState({});
   const toggle = (key) => setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
   const upd = (patch) => setWidgetConfig({ ...widgetConfig, ...patch });
@@ -114,6 +129,17 @@ export function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, prev
             <option value="sequential">{tr("Sequential")}</option>
             <option value="diverging">{tr("Diverging")}</option>
           </select>
+          {follows && (
+            <ValueColors
+              value={widgetConfig.valueColors}
+              locale={locale}
+              look={SCALE_LOOK}
+              onChange={(valueColors) => upd({ valueColors })}
+            />
+          )}
+          {has("through") && (
+            <SeeThrough locale={locale} value={seenThrough(widgetConfig)} onChange={(seeThrough) => upd({ seeThrough })} />
+          )}
         </div>
       )}
 

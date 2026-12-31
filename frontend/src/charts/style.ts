@@ -143,6 +143,16 @@ export function slotsOf(kind: string, names: string[]): Map<string, number> {
   return new Map(names.map((n) => [n, all.get(n)! % PALETTES.default.length]));
 }
 
+/** How much one sees through the circles and dots of a chart, in percent. Colours with a meaning are more solid. */
+export const seenThrough = (config?: Pick<ChartConfig, "seeThrough" | "valueColors"> | null): number =>
+  Math.min(100, Math.max(0, config?.seeThrough ?? (config?.valueColors ? 25 : 55)));
+
+/** A circle or a dot. The one that is pointed at is solid. */
+export const dot = (config: ChartConfig, color: string, on: boolean) => ({
+  className: on ? "hv-point hv-on" : "hv-point",
+  style: { "--hv-c": color, ...(!on && { fillOpacity: 1 - seenThrough(config) / 100 }) } as object,
+});
+
 /** One hex value for a colour setting, for a control that knows nothing of variables or pairs. */
 export function plainColor(color: string | null | undefined): string | undefined {
   const slot = Number(/^var\(--hv-(\d)\)$/.exec(color ?? "")?.[1]) - 1;
@@ -345,6 +355,9 @@ export function inkOn(color: string): string {
   if (color === "var(--havn-accent)") return "var(--havn-on-accent)";
   const mixed = /^color-mix\(in srgb, .+ (\d+)%, var\((--[\w-]+)\)\)$/.exec(color);
   if (mixed) return mixed[2] === "--havn-text" ? "var(--hv-page)" : inkMixed(Number(mixed[1]) / 100);
+  // Between two colours of a scale: the one it is nearest.
+  const between = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(color);
+  if (between) return inkOn(between[Number(between[2]) >= 50 ? 1 : 3]);
   const slot = Number(/^var\(--hv-(\d)\)$/.exec(color)?.[1]) - 1;
   return LIGHT[slot] ? `light-dark(${autoContrast(LIGHT[slot])}, ${autoContrast(DARK[slot])})` : INK;
 }

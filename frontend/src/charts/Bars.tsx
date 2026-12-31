@@ -1,4 +1,5 @@
 import { useRef, useState, type CSSProperties } from "react";
+import { byValue } from "./byValue";
 import Card from "./Card";
 import { isMenuKey, useHeld } from "./marks";
 import { numberIn, withoutOrder } from "./columns";
@@ -34,6 +35,8 @@ export interface BarsProps {
   /** A colour for all of the bars, and for those with one of their own by name. */
   color?: string;
   colors?: Record<string, string> | null;
+  /** Or one for each that follows its number. */
+  scaled?: ChartConfig["valueColors"];
   /** The numbers are earnings, and one below zero is a loss. */
   losses?: boolean | null;
   /** Numbers to hold the bars against, each a mark on every one of them. */
@@ -55,7 +58,7 @@ export interface BarsProps {
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, under, aside, heads, caption, measure, unit, write, name, locale, color, colors, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
+export default function Bars({ rows, under, aside, heads, caption, measure, unit, write, name, locale, color, colors, scaled, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
   const list = useRef<HTMLOListElement>(null);
   const finger = useRef(false);
   const touched = useRef<number | null>(null);
@@ -77,6 +80,7 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
   const total = adds ? (whole ?? numbers.reduce((t, v) => t + v, 0)) : 0;
   const loss = (v: number | null) => lossColor({ losses, seriesColors: colors }, v);
   const isRest = (i: number) => !!rest && i === rows.length - 1 && rows[i][0] === rest;
+  const follows = byValue({ valueColors: scaled }, rows.map((r, i) => (isRest(i) ? null : r[1])));
   const exact = chosen?.exact ?? ((v: number) => exactText(locale, v, unit));
   const stopOf = (i: number): Stop => {
     const [label, v] = rows[i];
@@ -159,7 +163,7 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
               <span className="hv-bar-track" aria-hidden="true">
                 <span
                   className={(v ?? 0) < 0 ? (loss(v) ? "hv-bar-below hv-bar-loss" : "hv-bar-below") : undefined}
-                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: isRest(i) ? restColor({ seriesColors: colors }, text) : (ownColor({ seriesColors: colors }, whole) ?? color ?? loss(v) ?? usual) }}
+                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: isRest(i) ? restColor({ seriesColors: colors }, text) : (ownColor({ seriesColors: colors }, whole) ?? (v === null ? undefined : follows?.color(v)) ?? color ?? loss(v) ?? usual) }}
                 />
                 {against.map((l, at) => (
                   <span key={at} className="hv-bar-line" style={{ left: `${zero + (l.value / span) * 100}%`, background: l.color }} />

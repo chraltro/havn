@@ -18,7 +18,7 @@ from havn.engine.report_charts.axes import (
     title_up,
     value_axis,
 )
-from havn.engine.report_charts.colors import colors_of, mix
+from havn.engine.report_charts.colors import colors_of, filled, mix
 from havn.engine.report_charts.rows import Input
 from havn.engine.report_charts.rules import GRID, INK, SURFACE, CannotDraw
 from havn.engine.report_charts.text import in_groups, word
@@ -99,7 +99,8 @@ def draw_scatter(ax: Any, c: Input) -> None:
         known = known_values(series)
         style_axes(ax, c)
         for s in series:
-            ax.scatter(range(len(s.values)), gaps_as_nan(s.values), s=26, color=s.color, alpha=0.75, linewidths=0, zorder=3, clip_on=ends_are_set(c))
+            ax.scatter(range(len(s.values)), gaps_as_nan(s.values), s=26, **filled(c.cfg, s.color, 0.75),
+                       linewidths=0.6, zorder=3, clip_on=ends_are_set(c))
         value_axis(ax, c, known, zero=False)
         place_names(ax, c, len(c.rows))
         axis_titles(ax, c, title_up(c, series))
@@ -115,7 +116,8 @@ def draw_scatter(ax: Any, c: Input) -> None:
     style_axes(ax, c)
     for s in series:
         dots = [(x, y) for x, y in zip(along, s.values) if x is not None and y is not None]
-        ax.scatter([x for x, _ in dots], [y for _, y in dots], s=26, color=s.color, alpha=0.7, linewidths=0, zorder=3, clip_on=ends_are_set(c))
+        ax.scatter([x for x, _ in dots], [y for _, y in dots], s=26, **filled(c.cfg, s.color, 0.7),
+                   linewidths=0.6, zorder=3, clip_on=ends_are_set(c))
         held += dots
     _plane(ax, c, held, series[0].name)
     _left_out(c, len(c.rows) * len(series) - len(held))
@@ -163,7 +165,8 @@ def draw_bubble(ax: Any, c: Input) -> None:
     dots.sort(key=lambda d: -d[2])
     most = dots[0][2] if dots else 1
     style_axes(ax, c)
-    ax.scatter([d[0] for d in dots], [d[1] for d in dots], s=[12 + 500 * d[2] / (most or 1) for d in dots], color=[d[3] for d in dots], alpha=0.55, linewidths=0, zorder=3)
+    ax.scatter([d[0] for d in dots], [d[1] for d in dots], s=[12 + 500 * d[2] / (most or 1) for d in dots],
+               **filled(c.cfg, [d[3] for d in dots], 0.55), linewidths=0.6, zorder=3)
     _plane(ax, c, [(d[0], d[1]) for d in dots], c.columns[yi], xi)
     _left_out(c, len(c.rows) - len(dots))
     if label is not None and len(dots) <= 15:

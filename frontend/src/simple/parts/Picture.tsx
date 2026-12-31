@@ -219,6 +219,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
           unit={unsaid(series[0].unit)}
           color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
           colors={config?.seriesColors}
+          scaled={config?.valueColors}
           losses={config?.losses}
           lines={config?.referenceLines}
           textSize={config?.textSize}

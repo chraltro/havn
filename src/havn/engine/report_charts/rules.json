@@ -40,7 +40,10 @@
     "more_rows": {"nb": "{shown} av {total} rader er tegnet.", "en": "{shown} of {total} rows are drawn."},
     "map_without": {"nb": "Ikke på kartet: {names}.", "en": "Not on the map: {names}."},
     "map_place": {"nb": "Sted", "en": "Place"},
-    "others": {"nb": "{count} til", "en": "{count} more"}
+    "others": {"nb": "{count} til", "en": "{count} more"},
+    "below_value": {"nb": "under {value}", "en": "below {value}"},
+    "from_value": {"nb": "fra {value}", "en": "from {value}"},
+    "see_through": {"nb": "Gjennomsiktige sirkler", "en": "Transparent circles"}
   },
   "sizes": {
     "en": ["K", "M", "B", "T"],

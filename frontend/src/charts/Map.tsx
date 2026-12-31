@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
+import { byValue } from "./byValue";
 import type { Drawing, Inside, Key, Stop } from "./Frame";
 import type { Locale } from "./format";
 import { sumOf, type GeoMap, type Named } from "./geo";
-import { shareText, wide, type Input } from "./plot";
+import { keysOf, shareText, wide, type Input } from "./plot";
 import { tagged } from "./Points";
 import { shade } from "./Shares";
+import { dot } from "./style";
 import type { Cell } from "./types";
 import { word } from "./words";
 
@@ -115,7 +117,8 @@ export function placesOnMap(input: Input, width: number, height: number): Drawin
   const alike = spots.every((s) => s.value === spots[0].value);
   const most = Math.abs(spots[0].value!) || 1;
   const radius = (s: Spot) => (s.area ? 0 : alike ? 5 : 3 + (largest - 3) * Math.sqrt(Math.abs(s.value!) / most));
-  const color = (s: Spot) => own(s) ?? (s.area ? tone(s.value!) : hue(s.value!));
+  const scaled = byValue(config, spots.map((s) => s.value));
+  const color = (s: Spot) => own(s) ?? scaled?.color(s.value!) ?? (s.area ? tone(s.value!) : hue(s.value!));
   const whole = asked.adds && asked.value >= 0 && !spots.some((s) => s.value! < 0) ? (config.whole ?? spots.reduce((t, s) => t + s.value!, 0)) : null;
 
   const stops: Stop[] = spots.map((s) => ({
@@ -152,7 +155,7 @@ export function placesOnMap(input: Input, width: number, height: number): Drawin
         {at !== null && spots[at]?.area && <path className="hv-place hv-read" fill="none" d={layers.find((l) => l.i === at)?.d} />}
       </g>
       </svg>
-      {spots.map((s, i) => !s.area && <circle key={i} className={at === i ? "hv-point hv-on" : "hv-point"} style={{ "--hv-c": color(s) } as object} cx={s.x} cy={s.y} r={radius(s)} />)}
+      {spots.map((s, i) => !s.area && <circle key={i} {...dot(config, color(s), at === i)} cx={s.x} cy={s.y} r={radius(s)} />)}
       {tags.map(({ i, x, y, end }) => (
         <text key={i} x={x} y={y} dy="0.32em" textAnchor={end} className="hv-name hv-halo">
           {names[i].name}
@@ -163,7 +166,9 @@ export function placesOnMap(input: Input, width: number, height: number): Drawin
       </text>
     </>
   );
-  const keys: Key[] | undefined = filled.length > 1 && !alike ? ends.map((v) => ({ name: num.axis(v), color: tone(v) })) : undefined;
+  const keys: Key[] | undefined = scaled
+    ? keysOf(input, scaled)
+    : filled.length > 1 && !alike ? ends.map((v) => ({ name: num.axis(v), color: tone(v) })) : undefined;
   const nowhere: Named[] = asked.nowhere.length ? [{ text: word(locale, "none"), rows: asked.nowhere }] : [];
   const left_ = [...nowhere, ...map.unknown.map((i) => asked.names[i])];
   const missing = left_.map((n) => {

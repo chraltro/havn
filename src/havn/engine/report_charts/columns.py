@@ -22,7 +22,7 @@ from havn.engine.report_charts.axes import (
     value_axis,
     write_labels,
 )
-from havn.engine.report_charts.colors import ink_on
+from havn.engine.report_charts.colors import by_value, ink_on
 from havn.engine.report_charts.rows import Input, Series
 from havn.engine.report_charts.rules import (
     INK,
@@ -38,6 +38,13 @@ from havn.engine.rounding import unsaid
 from havn.engine.utils import number_in
 
 
+def _by_value(c: Input, names: list[str], values: list[float | None]) -> dict[int, str]:
+    """The colour of each bar that follows its number, where somebody asked for that. The rest together has its own."""
+    held = {i: v for i, (t, v) in enumerate(zip(names, values)) if v is not None and t != c.cfg.get("_rest")}
+    found = by_value(c.cfg, list(held.values()))
+    return {i: found[0](v) for i, v in held.items()} if found else {}
+
+
 def _bars(ax: Any, c: Input, series: list[Series], n: int) -> None:
     from havn.engine.dashboards.look import on_paper
 
@@ -46,7 +53,10 @@ def _bars(ax: Any, c: Input, series: list[Series], n: int) -> None:
     given = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()} if len(series) == 1 and not c.cfg.get("_by_name") else {}
     for i, s in enumerate(series):
         # One that stands out among columns of one colour.
-        colors = [on_paper(given.get(t.lower())) or s.color for t in c.names(c.x)[:n]] if given else s.color
+        follows = _by_value(c, c.names(c.x)[:n], s.values) if len(series) == 1 and not c.cfg.get("_by_name") else {}
+        colors = s.color
+        if given or follows:
+            colors = [on_paper(given.get(t.lower())) or follows.get(i) or s.color for i, t in enumerate(c.names(c.x)[:n])]
         at = [x - whole / 2 + width * (i + 0.5) for x in range(n)]
         ax.bar(at, gaps_as_nan(s.values), width=width * (0.92 if len(series) > 1 else 1), color=colors, zorder=2)
         write_labels(ax, c, at, series, s, width, n, columns=True)
@@ -251,7 +261,10 @@ def draw_lying(ax: Any, c: Input) -> None:
     from havn.engine.dashboards.look import on_paper
 
     for i, s in enumerate(series):
-        colors = [on_paper(own.get(t.lower())) or s.color for t in names] if one else s.color
+        follows = _by_value(c, names, s.values) if one else {}
+        colors = s.color
+        if one:
+            colors = [on_paper(own.get(t.lower())) or follows.get(i) or s.color for i, t in enumerate(names)]
         ax.barh([y - whole / 2 + thick * (i + 0.5) for y in range(n)], [v or 0 for v in s.values], height=thick * (1 if one else 0.9), color=colors, zorder=2)
     if bare:
         plain = c.cfg.get("numberFormat") in (None, "", "auto") and c.cfg.get("decimalPrecision") is None

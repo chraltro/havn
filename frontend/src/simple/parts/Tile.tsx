@@ -523,6 +523,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             name={name}
             color={Array.isArray(own?.palette) ? own.palette[0] : undefined}
             colors={tile.look?.seriesColors}
+            scaled={tile.look?.valueColors}
             losses={tile.look?.losses}
             lines={tile.look?.referenceLines}
             textSize={tile.look?.textSize}

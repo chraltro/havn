@@ -37,6 +37,9 @@ logger = logging.getLogger("havn.engine.dashboards")
 COLOURS = {"teal": "var(--hv-1)", "orange": "var(--hv-2)", "blue": "var(--hv-3)", "yellow": "var(--hv-4)",
            "pink": "var(--hv-5)", "green": "var(--hv-6)", "purple": "var(--hv-7)", "red": "var(--hv-8)",
            "grey": "light-dark(#7b8088, #8b9098)", "black": "var(--havn-text)"}
+#: The same words among colours that follow the number. Between green and red the usual yellow is brown.
+SCALED = {"green": "light-dark(#2b9348, #3fb160)", "yellow": "light-dark(#f0b400, #f5c542)",
+          "red": "light-dark(#d62839, #f0525f)"}
 #: What the variables are on paper and in an e-mail.
 ON_PAPER = {"var(--hv-1)": "#17907a", "var(--hv-2)": "#d95a1a", "var(--hv-3)": "#257de0", "var(--hv-4)": "#a97a00",
             "var(--hv-5)": "#d8528f", "var(--hv-6)": "#4d8b12", "var(--hv-7)": "#7a4fd8", "var(--hv-8)": "#c93a3a",
@@ -47,14 +50,16 @@ PAGES = ("#ffffff", "#0c1014")
 #: Contrast to the page below which a mark is not seen, and what one gets that takes its place.
 UNSEEN, SEEN = 1.4, 3.0
 
-MAX_COLOURS, MAX_LINES, MAX_TEXT = 200, 5, 80
+MAX_COLOURS, MAX_LINES, MAX_TEXT, MAX_STEPS = 200, 5, 80, 7
 
 #: Words of a look, each with the setting it stands for.
-SETTINGS = {"colors": "seriesColors", "palette": "palette", "values": "showDataLabels", "grid": "showGridlines",
+SETTINGS = {"colors": "seriesColors", "palette": "palette", "scale": "valueColors",
+            "values": "showDataLabels", "grid": "showGridlines",
             "legend": "showLegend", "legend_at": "legendPosition", "lines": "referenceLines", "x_title": "xAxisLabel", "y_title": "yAxisLabel",
             "min": "yMin", "max": "yMax", "one_chart": "oneChart", "text": "textSize",
             "amounts": "amounts", "figure": "showFigure", "subtotals": "subtotalBy",
-            "map_view": "mapView", "map_by": "mapBy", "map_names": "mapNames"}
+            "map_view": "mapView", "map_by": "mapBy", "map_names": "mapNames",
+            "transparent": "seeThrough"}
 #: The sizes the text of a chart can have besides its usual one.
 TEXT_SIZES = ("small", "large", "huge")
 #: Where the key to the colours can stand.
@@ -75,6 +80,11 @@ _WORDS = {v: k for k, v in SETTINGS.items()}
 _NOT_IN = {"pie": ("grid", "lines", "x_title", "y_title", "min", "max"),
            "bars": ("palette", "legend", "legend_at", "x_title", "y_title", "min", "max")}
 
+#: What there is to say of a map only.
+_ON_MAPS = ("map_view", "map_by", "map_names", "transparent")
+#: Charts where each mark has one number, and with it a colour that can follow the number.
+_ONE_EACH = ("column", "bar", "bars", "pie", "donut", "treemap", "funnel", "map", "heatmap")
+
 _BY_ITSELF: dict[str, dict] = {"pie": {"grid": False}, "bars": {"grid": False, "values": True}}
 
 _COLOUR = {"type": "string", "maxLength": 20}
@@ -86,6 +96,9 @@ SCHEMA = {
             "type": "object", "required": ["color"], "additionalProperties": False,
             "properties": {"of": {"type": ["string", "null"], "maxLength": 200}, "color": _COLOUR}}},
         "palette": {"type": ["array", "null"], "items": _COLOUR},
+        "scale": {"type": ["object", "null"], "required": ["colors"], "additionalProperties": False, "properties": {
+            "colors": {"type": "array", "items": _COLOUR},
+            "limits": {"type": ["array", "null"], "items": {"type": "number"}}}},
         "values": _CHOICE, "grid": _CHOICE, "legend": _CHOICE, "figure": _CHOICE,
         "legend_at": {"type": ["string", "null"], "enum": [*PLACES, None]},
         "lines": {"type": ["array", "null"], "items": {
@@ -97,6 +110,7 @@ SCHEMA = {
         "text": {"type": ["string", "null"], "enum": [*TEXT_SIZES, None]},
         "amounts": {"type": ["string", "null"], "enum": [*AMOUNTS, None]}, "subtotals": {**_TEXT, "maxLength": 200},
         "map_view": {**_TEXT, "maxLength": 80}, "map_names": _CHOICE,
+        "transparent": {"type": ["number", "null"]},
         "map_by": {"type": ["string", "null"], "enum": [*MAP_AREAS, None]},
         "auto": {"type": ["array", "null"], "items": {"type": "string", "enum": list(SETTINGS)}},
     },
@@ -158,7 +172,7 @@ def own_colours(config: dict | None) -> list[str]:
 
 def _given(setting: Any) -> str:
     """The word a colour was given as; the setting itself for one the engineer view has set."""
-    for name, value in COLOURS.items():
+    for name, value in (*COLOURS.items(), *SCALED.items()):
         if value == setting:
             return name
     pair = re.findall(r"#[0-9a-f]{6}", str(setting))
@@ -294,8 +308,12 @@ def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
         out["seriesColors"] = {ALL: None, **colours} if "seriesColors" in out else colours
     if palette := [p for p in map(colour_of, (raw.get("palette") or [])[:MAX_COLOURS]) if p]:
         out["palette"] = palette
+    if scale := _scale(raw.get("scale"), colour_of):
+        out["valueColors"] = scale
     ticked = ("values", "grid", "legend", "one_chart", "figure", "map_names")
     out.update({SETTINGS[k]: raw[k] for k in ticked if isinstance(raw.get(k), bool)})
+    if (through := _number(raw.get("transparent"))) is not None:
+        out["seeThrough"] = round(min(100, max(0, through)))
     if raw.get("legend_at") in PLACES:
         # To move it is to show it.
         out.update({"showLegend": None, "legendPosition": raw["legend_at"]})
@@ -321,10 +339,28 @@ def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
     return out, unread
 
 
+def _scale(raw: Any, colour_of: Any) -> dict | None:
+    """Colours from the lowest number to the highest, with the numbers between them where somebody gave those."""
+    given = raw if isinstance(raw, dict) else {}
+    words = [str(w or "").strip().lower() for w in (given.get("colors") or [])[:MAX_STEPS]]
+    colours = [c for w in words if (c := SCALED.get(w) or colour_of(w))]
+    if len(colours) < 2:
+        return None
+    limits = sorted({float(n) for v in given.get("limits") or [] if (n := _number(v)) is not None})[:len(colours) - 1]
+    return {"colors": colours[:len(limits) + 1], "limits": limits} if limits else {"colors": colours}
+
+
+def _with_whole(config: dict, settings: dict) -> dict:
+    """``settings``, where new colours for the whole take the place of those that follow the number."""
+    whole = settings.get("palette") or ALL in (settings.get("seriesColors") or {})
+    gone = whole and config.get("valueColors") and "valueColors" not in settings
+    return {**settings, "valueColors": None} if gone else settings
+
+
 def merged(config: dict, settings: dict) -> dict:
     """``config`` with ``settings`` on top: a colour for one name leaves the others' alone, None takes away."""
     out = dict(config)
-    for key, value in settings.items():
+    for key, value in _with_whole(config, settings).items():
         if value is None:
             out.pop(key, None)
         elif key == "seriesColors":
@@ -338,7 +374,7 @@ def merged(config: dict, settings: dict) -> dict:
 
 
 #: What the simple view can set on a chart or a table with a query of its own.
-_BY_HAND = ("colors", "values", "legend", "legend_at", "text", "map_view", "map_by", "map_names", "auto")
+_BY_HAND = ("colors", "scale", "values", "legend", "legend_at", "text", *_ON_MAPS, "auto")
 
 
 def by_hand(config: dict, raw: dict) -> tuple[dict, list[str]]:
@@ -360,7 +396,7 @@ def by_hand(config: dict, raw: dict) -> tuple[dict, list[str]]:
 
 def news(settings: dict, config: dict) -> dict:
     """The part of ``settings`` that ``config`` does not have already."""
-    out = {k: v for k, v in settings.items() if (k in config if v is None else config.get(k) != v)}
+    out = {k: v for k, v in _with_whole(config, settings).items() if (k in config if v is None else config.get(k) != v)}
     if out.get("seriesColors"):
         was = config.get("seriesColors") or {}
         gone = ALL in out["seriesColors"] and bool(set(was) - set(out["seriesColors"]))
@@ -526,6 +562,8 @@ def told(config: dict | None, metrics: list[str] | None = None) -> dict | None:
             value = [{"of": name, "color": _given(c)} for name, c in value.items() if c and (metrics is None or name in metrics)] or None
         elif word == "palette":
             value = [_given(c) for c in value] if isinstance(value, list) else None
+        elif word == "scale":
+            value = {"colors": [_given(c) for c in value.get("colors") or []], "limits": value.get("limits") or None}
         elif word == "lines":
             value = [{"value": line.get("value"), "label": line.get("label"),
                       "color": _given(line["color"]) if line.get("color") else None} for line in value]
@@ -542,6 +580,13 @@ def told(config: dict | None, metrics: list[str] | None = None) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
+def _one_each(form: str | None, shape: dict) -> bool:
+    """Whether each mark of a chart has one number of its own, and so can have its colour from it."""
+    if form is None or (shape.get("chart") or {}).get("kind") == "heatmap":
+        return True
+    return form in _ONE_EACH and len(metrics_of(shape)) < 2
+
+
 def misplaced(settings: dict, form: str | None, shape: dict) -> list[str]:
     """The words of ``settings`` that ``form`` has no place for."""
     asked = [_WORDS[k] for k, v in settings.items() if v is not None]
@@ -549,7 +594,8 @@ def misplaced(settings: dict, form: str | None, shape: dict) -> list[str]:
         # The number itself can be written larger.
         return [w for w in asked if w not in (("amounts", "text") if form == "figure" else ("amounts", "figure", "subtotals"))]
     several = len(metrics_of(shape)) > 1
-    away = ("subtotals", *_NOT_IN.get(str(form), ()), *(() if form == "bars" else ("map_view", "map_by", "map_names")))
+    away = ("subtotals", *_NOT_IN.get(str(form), ()), *(() if form in ("bars", "map") else _ON_MAPS),
+            *(() if _one_each(form, shape) else ("scale",)))
     out = [w for w in asked if w in away and not (w == "palette" and several)]
     if settings.get("amounts") in ("thousand", "million") and several:
         # One of them may be a count.
@@ -602,13 +648,24 @@ def _amount(value: Any, locale: str) -> str:
     return text.replace(",", "\u00a0").replace(".", ",") if locale == "nb" else text
 
 
+def _scale_said(scale: dict, locale: str) -> str:
+    names, limits = [_colour_word(c, locale) for c in scale["colors"]], scale.get("limits") or []
+    if not limits:
+        return t("look.scale", locale, colors=", ".join(names))
+    parts = [t("look.scale_below", locale, color=names[0], value=_amount(limits[0], locale)),
+             *(t("look.scale_from", locale, color=c, value=_amount(v, locale)) for c, v in zip(names[1:], limits))]
+    return t("look.scale_limits", locale, parts=", ".join(parts))
+
+
 def said(settings: dict, shape: dict, locale: str) -> list[str]:
     """``settings`` in plain words, one short sentence each."""
     labels, metrics, out = column_labels(shape, locale), metrics_of(shape), []
     for key, value in settings.items():
         word = _WORDS[key]
         if value is None:
-            out.append(t(f"look.auto_{word}", locale))
+            # New colours say by themselves that the old ones are gone.
+            if word != "scale" or not (settings.get("seriesColors") or settings.get("palette")):
+                out.append(t(f"look.auto_{word}", locale))
         elif word == "colors":
             if ALL in value:
                 # New colours for all of it say by themselves that the old ones are gone.
@@ -623,6 +680,8 @@ def said(settings: dict, shape: dict, locale: str) -> list[str]:
             out.append(t("look.shades", locale, color=_colour_word(value[0], locale)))
         elif word == "palette":
             out.append(t("look.palette", locale, colors=", ".join(_colour_word(c, locale) for c in value), count=len(value)))
+        elif word == "scale":
+            out.append(_scale_said(value, locale))
         elif word in ("values", "grid", "legend", "one_chart", "figure", "map_names"):
             out.append(t(f"look.{word}_{'on' if value else 'off'}", locale))
         elif word in ("text", "amounts", "legend_at", "map_by") or (word == "map_view" and value in MAP_VIEWS):
@@ -641,9 +700,11 @@ def said(settings: dict, shape: dict, locale: str) -> list[str]:
 def unseen(settings: dict, locale: str) -> list[str]:
     """One sentence for each colour that has another in its place on a light or a dark page."""
     used = [*(c for c in (settings.get("seriesColors") or {}).values() if c), *(settings.get("palette") or []),
+            *((settings.get("valueColors") or {}).get("colors") or []),
             *(line["color"] for line in settings.get("referenceLines") or [] if line.get("color"))]
     out = []
-    for c in dict.fromkeys(c for c in used if str(c).startswith("light-dark(") and c not in COLOURS.values()):
+    known = {*COLOURS.values(), *SCALED.values()}
+    for c in dict.fromkeys(c for c in used if str(c).startswith("light-dark(") and c not in known):
         given, (light, dark) = _given(c), re.findall(r"#[0-9a-f]{6}", c)
         for page, stands in (("light", light), ("dark", dark)):
             if stands != given:

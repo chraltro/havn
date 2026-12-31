@@ -2,9 +2,12 @@ import { useState } from "react";
 import { useBrand } from "../../charts/brand";
 import { number } from "../../charts/format";
 import { Choose, Tick } from "../../charts/Held";
-import { uses } from "../../charts/settings";
-import { usualText } from "../../charts/style";
+import { oneEach, uses } from "../../charts/settings";
+import type { SavedConfig } from "../../charts/SavedChart";
+import { seenThrough, usualText } from "../../charts/style";
 import ColorField from "../../looks/ColorField";
+import SeeThrough from "../../looks/SeeThrough";
+import ValueColors from "../../looks/ValueColors";
 import { useCopy } from "../context";
 import { COLOURS, UNSIZED, VALUES_ON, colourChange, colourNow, colourShown, coloured, counted, lookOf } from "../tileLook";
 import { columnLabel, type StringId } from "../strings";
@@ -39,6 +42,24 @@ const named = <K extends string>(of: Record<K, number>, n: number): K | undefine
 
 /** Names that have a colour to choose before the others are asked for. */
 const MANY = 8;
+
+const SCALE_LOOK = {
+  of: { className: "sv-tile-look-of" },
+  select: { className: "sv-btn sv-btn-row" },
+  button: { className: "sv-textlink sv-small" },
+};
+
+/** Whether the colours of a tile can follow its numbers: each mark has one of its own. */
+function canFollow(tile: TileData): boolean {
+  if (tile.problem || !tile.form) return false;
+  if (tile.source === "sql") {
+    const config = tile.config as SavedConfig | undefined;
+    const { columns = [], rows = [] } = tile.result ?? {};
+    return tile.form === "chart" && !!rows.length && oneEach(tile.chart_type ?? "", columns, rows, config?.columnEncoding, config?._visual?.readAs);
+  }
+  const several = !!tile.also?.length || !!tile.picture?.split || (tile.picture?.series.length ?? 1) > 1;
+  return tile.way === "heatmap" || (["bars", "column", "pie"].includes(tile.form) && !several);
+}
 
 /** Which piece of the world a map shows and what its places are drawn as. */
 function MapLook({ look, change }: { look: ReturnType<typeof lookOf>; change: (look: Record<string, unknown>) => void }) {
@@ -75,8 +96,10 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
   const { locale, t } = useCopy();
   const brand = useBrand();
   const look = lookOf(tile);
-  // Drawn as areas, a map has the shades of one colour.
-  const items = coloured(tile, locale).filter((i) => i.whole || !look?.mapBy || look.mapBy === "circles");
+  const follows = canFollow(tile);
+  const scaled = follows && !!look?.valueColors;
+  // Drawn as areas, a map has the shades of one colour. Colours that follow the numbers are nobody's own.
+  const items = scaled ? [] : coloured(tile, locale).filter((i) => i.whole || !look?.mapBy || look.mapBy === "circles");
   const [mixing, setMixing] = useState<string | null>(null);
   const [every, setEvery] = useState(false);
   const count = counted(tile, locale);
@@ -88,6 +111,7 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
   // A chart with SQL of its own takes what its type has in the widget editor.
   const drawn = tile.source === "sql" && !tile.problem && tile.form === "chart" ? tile.chart_type : null;
   const mapped = (drawn ?? tile.way) === "map";
+  const circles = mapped ? !look?.mapBy || look.mapBy === "circles" : !!drawn && uses(drawn, "through");
   const always = drawn === "hbar";
   const values = drawn ? uses(drawn, "labels") : tile.source !== "sql" && !!tile.form && VALUES_ON.includes(tile.form);
   const single = !tile.also?.length && (!!tile.picture?.split || (tile.picture?.series.length ?? 1) < 2);
@@ -119,6 +143,9 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
         </label>
       )}
       {mapped && <MapLook look={look} change={(to) => change(tile.id, to)} />}
+      {circles && (
+        <SeeThrough locale={locale} value={seenThrough(look)} onChange={(transparent) => change(tile.id, { transparent })} />
+      )}
       {!mapped && !!tile.orders?.length && (
         <label>
           <span className="sv-tile-look-of">{t("tile.order")}</span>
@@ -131,6 +158,14 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
             ))}
           </Choose>
         </label>
+      )}
+      {follows && (
+        <ValueColors
+          value={look?.valueColors}
+          locale={locale}
+          look={SCALE_LOOK}
+          onChange={(to) => change(tile.id, to ? { scale: to } : { auto: ["scale"] })}
+        />
       )}
       {(every ? items : few).map((item) => {
         const now = colourNow(look, item);

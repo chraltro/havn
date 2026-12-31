@@ -115,6 +115,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
             amounts={unit === "%" ? null : own.amounts}
             color={config?.seriesColors?.[columns[1]] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
             colors={config?.seriesColors}
+            scaled={config?.valueColors}
             lines={config?.referenceLines}
             textSize={config?.textSize}
             adds={adds}
@@ -147,6 +148,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
               write={chosen ? numbersOf(locale, own, unsaid(series[0].unit)).value : undefined}
               color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
               colors={config?.seriesColors}
+              scaled={config?.valueColors}
               lines={config?.referenceLines}
               textSize={config?.textSize}
               adds={adds}

@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
+import type { ByValue } from "./byValue";
 import { along, type Along, type Column } from "./columns";
 import type { Left } from "./fold";
 import type { Asked, GeoMap } from "./geo";
 import { number, type Locale } from "./format";
-import type { Inside } from "./Frame";
+import type { Inside, Key } from "./Frame";
 import type { Scale } from "./scale";
 import type { Numbers } from "./style";
 import type { ChartConfig, Row } from "./types";
@@ -195,6 +196,13 @@ function namedPlaces(a: Along, band: number, text: number, lines: (s: string) =>
     return { every, at, shown };
   }
 }
+
+/** What the colours of a scale stand for: the number each is the colour of, or the stretch it is for. */
+export const keysOf = ({ locale, num }: Input, scaled: ByValue): Key[] =>
+  scaled.marks.map(({ color, at, from }, i) => {
+    const value = num.axis(at);
+    return { color, name: from ? word(locale, "from_value", { value }) : scaled.marks[i + 1]?.from ? word(locale, "below_value", { value }) : value };
+  });
 
 /**
  * The names under the columns. Dates and numbers keep level and leave some

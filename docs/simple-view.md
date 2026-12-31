@@ -739,6 +739,8 @@ Say how a chart is to look, in a question, in the description of a dashboard or
 in a change to one: "make the costs red", "write the numbers on the bars",
 "remove the grid lines", "draw a line at 500 000 named Goal". What can be set:
 
+- [colours that follow the number](dashboards-sharing.md#colours-that-follow-the-number), such as green for low and red for high, with limits of your own if you want them
+- how transparent the circles on a map are
 - the colour of one number, one name or the whole chart. One colour for a chart
   with several names gives each a shade of it, and no two series get the same
 - whether numbers that count different things share one chart

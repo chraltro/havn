@@ -895,7 +895,17 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-tile-look > label > select { max-width: 200px; }
 .sv-tile-look > .sv-textlink { justify-self: start; }
 .sv-tile-look > label.sv-tile-look-colour { grid-template-columns: 14px minmax(0, 1fr) auto; }
+.sv-tile-look > label.hv-through { grid-template-columns: minmax(0, 1fr) minmax(90px, 150px) 3em; }
 .sv-tile-look > label.sv-check { grid-template-columns: auto 1fr; }
+.sv-tile-look .hv-steps input[type="text"] {
+  min-height: var(--sv-row-button);
+  padding: 0 var(--sv-3);
+  border: 1px solid var(--sv-line);
+  border-radius: var(--havn-radius);
+  background: var(--sv-surface);
+  color: var(--havn-text);
+  font: inherit;
+}
 .sv-tile-look-of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-swatch { width: 14px; height: 14px; border-radius: 3px; }
 /* A tile that is held, and the others that make room for it (parts/lift.ts). */

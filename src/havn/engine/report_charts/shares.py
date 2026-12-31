@@ -5,8 +5,8 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from havn.engine.report_charts.axes import blank_axes, outline, scale_key, shorten, style_axes
-from havn.engine.report_charts.colors import colors_of, ink_on, mix
+from havn.engine.report_charts.axes import blank_axes, key_by_value, outline, scale_key, shorten, style_axes
+from havn.engine.report_charts.colors import by_value, colors_of, ink_on, mix
 from havn.engine.report_charts.rows import Input
 from havn.engine.report_charts.rules import (
     GRID,
@@ -38,11 +38,22 @@ def _parts(c: Input) -> tuple[list[tuple[str, float]], int]:
     return list_, value
 
 
+def _by_value(c: Input, parts: list[tuple[str, float]]) -> dict[str, str]:
+    """The colour of each part that follows its number, where somebody asked for that. The rest together has its own."""
+    held = {t: v for t, v in parts if t != c.cfg.get("_rest")}
+    found = by_value(c.cfg, list(held.values()))
+    return {t: found[0](v) for t, v in held.items()} if found else {}
+
+
 def draw_pie(hole: bool) -> Callable[[Any, Input], None]:
     def go(ax: Any, c: Input) -> None:
         parts, _ = _parts(c)
         colors = colors_of(c.cfg, [t for t, _ in parts]) if len(parts) > 1 else [colors_of(c.cfg, [parts[0][0]])[0]]
         past = 0
+        if follows := _by_value(c, parts):
+            given = {str(k).lower() for k in c.cfg.get("seriesColors") or {}}
+            colors = [color if t.lower() in given else follows.get(t, REST_COLOR)
+                      for (t, _), color in zip(parts, colors)]
         for i, color in enumerate(colors):
             # Past the colours there are, the same again and lighter. Grey is for what the rest come to.
             if color == REST_COLOR and parts[i][0] != c.cfg.get("_rest"):
@@ -89,9 +100,10 @@ def draw_treemap(ax: Any, c: Input) -> None:
     base = colors_of(c.cfg, [c.columns[value]])[0]
     several = c.cfg.get("palette") not in (None, "", "default")
     named = colors_of(c.cfg, [t for t, _ in parts]) if several else []
+    follows = _by_value(c, parts)
     own = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()}
     for i, ((name, v), (left, top, w, h)) in enumerate(zip(parts, _squares([v for _, v in parts], wide, tall))):
-        color = on_paper(own.get(name.lower())) or (named[i] if several else mix(base, SURFACE, 0.65 - 0.65 * math.sqrt(v / parts[0][1])))
+        color = on_paper(own.get(name.lower())) or follows.get(name) or (named[i] if several else mix(base, SURFACE, 0.65 - 0.65 * math.sqrt(v / parts[0][1])))
         ax.bar([left + 0.7], [max(0, h - 1.4)], bottom=[top + 0.7], width=max(0, w - 1.4), align="edge", color=color)
         most = int((w - 10) / (c.text * 0.56))
         if h > c.text * 1.8 and (most > 4 or len(name) <= most):
@@ -142,13 +154,14 @@ def draw_funnel(ax: Any, c: Input) -> None:
     most = max(v for _, v in parts)
     color = colors_of(c.cfg, [c.columns[value]])[0]
     own = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()}
+    follows = _by_value(c, parts)
     style_axes(ax, c, lying=True)
     ax.spines["left"].set_visible(False)
     said = [c.value(v) for _, v in parts]
     if max(len(t) for t in said) > 14:
         said = [c.tick(v) for _, v in parts]
     for i, (name, v) in enumerate(parts):
-        fill = on_paper(own.get(name.lower())) or color
+        fill = on_paper(own.get(name.lower())) or follows.get(name) or color
         ax.barh([i], [v / most], left=[-v / most / 2], height=0.72, color=fill, zorder=2)
         if i < len(parts) - 1:
             after = parts[i + 1][1] / most / 2
@@ -206,13 +219,20 @@ def draw_heatmap(ax: Any, c: Input) -> None:
     for side in ax.spines.values():
         side.set_visible(False)
 
+    follows = by_value(c.cfg, list(held.values()))
+
     def shade(v: float) -> str:
+        if follows:
+            return follows[0](v)
         share = abs(v) / far if both else 1 if high == low else (v - low) / (high - low)
         return mix(SERIES_COLORS[1] if both and v < 0 else base, SURFACE, 0.88 - 0.88 * share)
 
     if not written and c.cfg.get("showLegend") is not False:
         # Where the numbers have no room, the ends of the scale say what a shade is.
-        scale_key(ax, c, [low, high], shade, (-0.02, -0.02))
+        if follows:
+            key_by_value(ax, c, follows[1], (-0.02, -0.02))
+        else:
+            scale_key(ax, c, [low, high], shade, (-0.02, -0.02))
     for y, name in enumerate(rows):
         for x, beside in enumerate(across):
             v = held.get((name, beside))

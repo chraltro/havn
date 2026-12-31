@@ -37,6 +37,7 @@ test_dashboard_ui.mjs
 .playwright-mcp/
 dashboard-*.png
 *.png
+!frontend/public/*.png
 qa-*.md
 temp_*
 internal_*

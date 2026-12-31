@@ -28,7 +28,8 @@ export type Setting =
   | "axisFormat"
   | "totals"
   | "angle"
-  | "map";
+  | "map"
+  | "through";
 
 const AXES: Setting[] = ["titles", "nulls", "palette", "limits", "hideX", "hideY", "grid"];
 const OVER_PLACES: Setting[] = [...AXES, "legend", "legendPlace", "labelSeries", "dates", "labels", "labelPlace", "labelFormat", "lines", "bands", "log", "axisFormat", "angle"];
@@ -43,8 +44,8 @@ const USED: Record<ChartType, Setting[]> = {
   stacked: [...without("labelPlace", "log"), "totals"],
   stacked100: without("labelPlace", "limits", "log", "axisFormat"),
   stacked_area: without("labels", "labelPlace", "labelFormat", "labelSeries", "log"),
-  scatter: without("legend", "legendPlace"),
-  bubble: [...AXES, "lines", "bands", "log"],
+  scatter: [...without("legend", "legendPlace"), "through"],
+  bubble: [...AXES, "lines", "bands", "log", "through"],
   hbar: without("limits", "hideX", "hideY", "labelPlace", "labelFormat", "labelSeries", "log", "angle"),
   waterfall: [...AXES, "dates", "lines", "bands", "axisFormat", "angle"],
   boxplot: [...AXES, "dates", "lines", "bands", "axisFormat", "log", "angle"],
@@ -52,7 +53,7 @@ const USED: Record<ChartType, Setting[]> = {
   pie: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
   donut: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
   treemap: ["palette", "dates"],
-  map: ["nulls", "palette", "labels", "map"],
+  map: ["nulls", "palette", "labels", "map", "through"],
   funnel: ["palette", "dates"],
   heatmap: ["nulls", "palette"],
   sankey: ["palette"],
@@ -91,6 +92,13 @@ export function standing(type: string, columns: string[], rows: Row[], encoding?
   const y = encoding?.y ? [placeOf(columns, encoding.y)] : found.y;
   if (y.length !== 1 || y[0] < 0 || x < 0 || !cols[x]?.isText) return null;
   return { series: columns[y[0]], names: [...new Set(rows.map((r) => r[x]).filter((v) => v !== null && v !== undefined && v !== "").map(String))] };
+}
+
+/** Whether each mark of the chart has one number of its own, and with it a colour that can follow the number. */
+export function oneEach(...of: Parameters<typeof coloured>): boolean {
+  const [type] = of;
+  if (["pie", "donut", "treemap", "funnel", "heatmap", "map"].includes(type)) return true;
+  return ["bar", "grouped", "hbar"].includes(type) && !splitBy(...of) && (!!standing(...of) || coloured(...of).length === 1);
 }
 
 /** Types with a colour per row, by the name in it. */

@@ -221,3 +221,69 @@ def test_a_colour_finds_the_number_the_plan_has_called_something_longer():
     settings, why = settle({"colors": [{"of": "sales", "color": "#12355b"}, {"of": "budget", "color": "#e4572e"}]}, plan, "column")
     assert set(settings["seriesColors"]) == {"sales_vs_budget_sales", "sales_vs_budget_budget"} and why == []
     assert settle({"colors": [{"of": "margin", "color": "red"}]}, plan, "column")[1] == ["Fant ikke «margin» i «Salg», så den fargen er ikke tatt med."]
+
+
+TRAFFIC = {"scale": {"colors": ["green", "yellow", "red"]}}
+
+
+@pytest.mark.parametrize("form", ["bars", "column", "pie", "map", "treemap", "funnel", "heatmap"])
+def test_colours_can_follow_the_number_where_each_mark_has_one(form):
+    """Traffic lights were answered with one green for the whole map."""
+    one = {"spec": {"metrics": ["sales"], "dimensions": ["city"]}}
+    settings, why = look.settle(TRAFFIC, one, form, "Salg", "en")
+    assert not why
+    assert settings == {"valueColors": {"colors": [look.SCALED[c] for c in ("green", "yellow", "red")]}}
+    assert look.said(settings, one, "en") == ["Coloured by the number, from the lowest to the highest: green, yellow, red"]
+    assert look.told(settings, ["sales"]) == {"scale": {"colors": ["green", "yellow", "red"], "limits": None}}
+
+
+def test_a_scale_has_the_limits_somebody_gives_it():
+    one = {"spec": {"metrics": ["sales"], "dimensions": ["city"]}}
+    settings, _ = look.settle({"scale": {"colors": ["green", "yellow", "red"], "limits": [5e6, 1e6]}}, one, "bars", "Salg", "en")
+    assert settings["valueColors"]["limits"] == [1e6, 5e6]
+    assert look.said(settings, one, "en") == ["Coloured by the number: green below 1,000,000, yellow from 1,000,000, red from 5,000,000"]
+
+
+def test_a_line_and_several_numbers_have_no_scale_and_say_so():
+    one, two = ({"spec": {"metrics": m, "dimensions": ["city"]}} for m in (["sales"], ["sales", "cost"]))
+    for shape, form in ((one, "line"), (one, "table"), (two, "bars")):
+        settings, why = look.settle(TRAFFIC, shape, form, "Sales", "en")
+        assert not settings and "colours that follow the number" in why[0]
+
+
+def test_one_colour_for_all_of_it_takes_the_place_of_a_scale():
+    one = {"spec": {"metrics": ["sales"], "dimensions": ["city"]}}
+    scaled = look.merged({"seriesColors": {"sales": look.COLOURS["blue"]}}, look.settle(TRAFFIC, one, "bars", "Sales", "en")[0])
+    blue, _ = look.settle({"colors": [{"of": None, "color": "blue"}]}, one, "bars", "Sales", "en")
+    assert look.news(blue, scaled) == {"valueColors": None}
+    assert "valueColors" not in look.merged(scaled, blue)
+    assert look.merged(scaled, look.read({"colors": [{"of": "Oslo", "color": "pink"}]}, one)[0])["valueColors"], "one name leaves the rest"
+
+
+def test_a_report_works_out_the_same_colours_as_the_page():
+    """The numbers of frontend/src/charts/byValue.test.ts."""
+    from havn.engine.report_charts.colors import by_value
+
+    scale = {"valueColors": {"colors": ["#00ff00", "#ffff00", "#ff0000"]}}
+    color, marks = by_value(scale, [1, 2, 3, 100, None])
+    assert [color(v) for v in (1, 2.5, 100)] == ["#00ff00", "#ffff00", "#ff0000"]
+    assert [at for at, _ in marks.values()] == [1, 2.5, 100]
+    assert by_value(scale, [-10, 5])[0](0) == "#ffff00"
+    assert by_value(scale, [4, 4])[0](4) == "#ffff00"
+    color, marks = by_value({"valueColors": {**scale["valueColors"], "limits": [10, 50]}}, [1, 10, 49, 50])
+    assert [color(v) for v in (1, 10, 49, 50)] == ["#00ff00", "#ffff00", "#ffff00", "#ff0000"]
+    assert list(marks.values()) == [(10, False), (10, True), (50, True)]
+    assert by_value({}, [1, 2]) is None
+
+
+def test_circles_can_be_seen_through():
+    from havn.engine.report_charts.colors import filled
+
+    one = {"spec": {"metrics": ["sales"], "dimensions": ["city"]}}
+    settings, why = look.settle({"transparent": 80}, one, "map", "Sales", "en")
+    assert settings == {"seeThrough": 80} and not why
+    assert look.said(settings, one, "en") == ["The circles are 80% transparent"]
+    assert look.told(settings, ["sales"]) == {"transparent": 80}
+    assert not look.settle({"transparent": 80}, one, "pie", "Sales", "en")[0]
+    assert filled({}, "#ff0000", 0.75, "#ffffff") == {"color": "#ff0000", "alpha": 0.75, "edgecolors": "#ffffff"}
+    assert filled({"seeThrough": 80}, "#ff0000", 0.75)["facecolors"] == [(1.0, 0.0, 0.0, pytest.approx(0.2))]

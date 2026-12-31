@@ -35,6 +35,8 @@ export interface ChartConfig {
   /** One of PALETTES, or colours of its own in the order of the series. */
   palette?: string | string[] | null;
   seriesColors?: Record<string, string> | null;
+  /** Each mark has the colour its number comes to: colours from the lowest to the highest, and where each begins. */
+  valueColors?: { colors: string[]; limits?: number[] | null } | null;
   /** The numbers are earnings: one below zero is a loss, and has a colour of its own. */
   losses?: boolean | null;
   /** The names there were when the colours were settled, so that each keeps its own when a filter takes some of them away. */
@@ -124,6 +126,8 @@ export interface ChartConfig {
   mapCountry?: string | null;
   /** False leaves the names off the map. */
   mapNames?: boolean | null;
+  /** How much one sees through circles and dots, in percent: 0 is solid, 100 leaves the edge. */
+  seeThrough?: number | null;
   [key: string]: unknown;
 }
 

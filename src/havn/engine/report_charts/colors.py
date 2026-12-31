@@ -1,6 +1,8 @@
 """Which colour a name gets."""
 from __future__ import annotations
 
+from collections.abc import Callable
+from statistics import median
 from typing import Any
 
 from havn.engine.report_charts.rules import INK, PALETTES, REST_COLOR, SERIES_COLORS, SURFACE
@@ -62,6 +64,53 @@ def colors_of(cfg: dict, names: list[str]) -> list[str]:
             into, at = ((SURFACE, 0.48), (INK, 0.38), (SURFACE, 0.7))[past // len(SERIES_COLORS) % 3]
             out[i] = mix(SERIES_COLORS[past % len(SERIES_COLORS)], into, at)
     return [str(c) for c in out]
+
+
+def filled(cfg: dict, colors: Any, usual: float, edge: Any = "none") -> dict:
+    """How circles and dots are filled: as far as somebody has chosen to see through them, which leaves the edge."""
+    through = cfg.get("seeThrough")
+    if not isinstance(through, (int, float)):
+        return {"color": colors, "alpha": usual, "edgecolors": edge}
+    share = 1 - min(100, max(0, through)) / 100
+    many = [colors] if isinstance(colors, str) else colors
+    return {"facecolors": [(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)), share) for c in many], "edgecolors": many}
+
+
+#: The colour of a number, and what each colour stands for: ``(a number, whether the colour begins there)``.
+Scale = tuple[Callable[[float], str], dict[str, tuple[float, bool]]]
+
+
+def by_value(cfg: dict, values: list[float | None]) -> Scale | None:
+    """The colours that follow the number, where somebody asked for them. Worked out as in charts/byValue.ts."""
+    from havn.engine.dashboards.look import on_paper
+
+    asked = cfg.get("valueColors") or {}
+    colors = [c for c in map(on_paper, asked.get("colors") or []) if c]
+    known = sorted(v for v in values if v is not None)
+    if len(colors) < 2 or not known:
+        return None
+    if limits := sorted(asked.get("limits") or [])[:len(colors) - 1]:
+        marks = {c: (limits[max(0, i - 1)], i > 0) for i, c in enumerate(colors[:len(limits) + 1])}
+        return lambda v: colors[sum(v >= n for n in limits)], marks
+    least, most, middle = known[0], known[-1], 0.0 if known[0] < 0 < known[-1] else median(known)
+
+    def color(v: float) -> str:
+        if least == most:
+            share = 0.5
+        elif v <= least or v >= most:
+            share = 0.0 if v <= least else 1.0
+        else:
+            share = (v - least) / (middle - least) / 2 if v <= middle else 0.5 + (v - middle) / (most - middle) / 2
+        at = share * (len(colors) - 1)
+        first = min(len(colors) - 2, int(at))
+        return mix(colors[first], colors[first + 1], at - first)
+
+    def number(at: float) -> float:
+        return least + (middle - least) * 2 * at if at <= 0.5 else middle + (most - middle) * (2 * at - 1)
+
+    if least == most:
+        return color, {color(least): (least, False)}
+    return color, {c: (number(i / (len(colors) - 1)), False) for i, c in enumerate(colors)}
 
 
 def ink_on(color: str) -> str:

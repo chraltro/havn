@@ -52,6 +52,18 @@ def scale_key(ax: Any, c: Input, values: list[float], shade: Callable[[float], s
               bbox_to_anchor=at, ncol=len(marks), handlelength=1.1, handleheight=0.9, columnspacing=1.2, borderaxespad=0.1)
 
 
+def key_by_value(ax: Any, c: Input, marks: dict[str, tuple[float, bool]], at: tuple[float, float]) -> None:
+    """What the colours that follow the number stand for (:func:`.colors.by_value`)."""
+    said, stepped = [], any(begins for _, begins in marks.values())
+    for value, begins in marks.values():
+        stretch = "from_value" if begins else "below_value" if stepped else None
+        said.append(word(c.locale, stretch, value=c.tick(value)) if stretch else c.tick(value))
+    handles = [ax.bar([0], [0], color=color, label=t) for color, t in zip(marks, said)]
+    ax.legend(handles=handles, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="upper left",
+              bbox_to_anchor=at, ncol=len(handles), handlelength=1.1, handleheight=0.9,
+              columnspacing=1.2, borderaxespad=0.1)
+
+
 def blank_axes(ax: Any) -> None:
     ax.set_axis_off()
 

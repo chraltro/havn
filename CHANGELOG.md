@@ -11,6 +11,8 @@ All notable changes to havn are documented in this file.
 - Hold a graph, on the front page or on a dashboard, to move it, change it or take it off. It follows the finger, and the others make room while it is moved. What was done can be undone.
 - The front page has an "Edit front page" button. Every answer and graph then has a grip and a cross, and each person arranges their own page.
 - Numbers can be shown on a map, in answers, dashboards and reports. Areas are shaded by their number: continents and groups such as the Nordics, the EU and EMEA, countries, counties and states, and Norwegian municipalities. Circles show Norwegian postcodes, towns all over the world, and rows with a latitude and a longitude, and they can be added together to any of the areas. Ask for a map, or choose "Map" where you choose the chart. The maps are part of havn, so nothing is sent to a map service.
+- Colours can follow the number, such as green for low and red for high, on bars, columns, pies, treemaps, funnels, heat maps and maps, and in reports. Ask for it or choose it in the settings of the chart, with limits of your own if you want them. A question that asked for it got one colour for everything.
+- The circles on a map, and the dots of a scatter or bubble chart, can be made more or less transparent.
 - Under Settings, in both views, you choose the language model that works out answers and how much it thinks.
 
 ### Changed

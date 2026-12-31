@@ -79,6 +79,26 @@ card comes up in the simple view when a mark is pressed.
 **The colours of a rule** in a table are the ones you pick, one behind the number
 and one for the number itself.
 
+### Colours that follow the number
+
+A bar, a slice, a circle or an area can have its colour from its number, for
+example green for the lowest and red for the highest. It works on every chart
+where each mark has one number: bars, columns, pies, treemaps, funnels, heat
+maps and maps. "Palette" in the widget editor has the choice, and "Customize"
+on a tile in the simple view. You can also ask for it: "traffic light colours,
+red for high".
+
+Without limits, the middle colour is the middle number, so one very large
+number does not make the others look alike. Where there are numbers on both
+sides of zero, the middle colour is zero. With limits, each colour begins where
+you say. The setting is `valueColors`:
+
+```json
+{"colors": ["#2b9348", "#f0b400", "#d62839"], "limits": [1000000, 5000000]}
+```
+
+A name that has a colour of its own keeps it.
+
 ### Charts on a map
 
 The type "Map" takes one column that says where, and one number for each place. The
@@ -107,6 +127,7 @@ The section "Map" in the widget editor has these settings:
 | The names are | `mapLevel` | `continent` (groups of countries too), `country`, `region`, `municipality`, `town` or `postcode`, where havn guesses wrong |
 | Country they are in | `mapCountry` | A country for all of the names |
 | Names on the map | `mapNames` | `false` leaves them out |
+| Transparent circles | `seeThrough` | From 0, solid, to 100, only the edge. Also for the dots of a scatter and a bubble chart |
 
 The maps are part of the package. Nothing is fetched from a map service, and no
 service is told which places you look at. The shapes and names are from [Natural

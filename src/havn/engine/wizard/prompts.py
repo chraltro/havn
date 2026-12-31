@@ -135,13 +135,17 @@ _LOOK = """\
 Give only the fields the text speaks of, the others null:
 {"colors": [{"of": the number or the product group, customer or the like that gets it, as the user calls it, or null for
 the only one there is, "color"}], "palette": [colors] for the series in their order, when the user names no series ("shades
-of blue"), "values": true to write the numbers at the marks, false to take them away, "grid": false to take the grid lines
+of blue"), "scale": {"colors": two or more colors from the lowest number to the highest, "limits": the numbers where
+one color gives way to the next, one fewer than the colors, only when the user gives them, else null} for bars, columns,
+slices, circles, areas of a map or cells whose color follows how large the number is ("red for high and green for low",
+traffic lights: ["green", "yellow", "red"]), "values": true to write the numbers at the marks, false to take them away, "grid": false to take the grid lines
 away, "legend": false to take the key to the colors away, "legend_at": "top", "right", "bottom" or "left" of the chart, where that key is to stand, "figure": false to take away the large number over the chart, "subtotals": the column of a table, by its heading, to have a sum for each value of, "lines": [{"value", "label", "color"}] a line across the chart at a
 number the user gives, such as a goal, "x_title" and "y_title": text at the axes, "min" and "max": where the axis of numbers
 starts and ends, "one_chart": true when the text asks for numbers of different kinds, such as an amount and a count, "in the
 same chart": the second then gets an axis of its own on the right; without it they are drawn in a chart each, "text": "small", "large" or "huge" when the text asks for smaller, larger or very large text in the chart or a larger number, "map_view": the piece of the world a map is to show ("world", "europe", "nordics", "north_america", "south_america", "asia", "africa", "oceania" or the name of a country,
 county or town), "map_by": "circles" to draw each place as a circle, or "continent", "country", "region" (a county or a state) or
-"municipality" to count the places in such areas and colour them, "map_names": false to take the names off a map, "amounts": "ore" when the text asks for amounts with øre or decimals, "thousand" when it asks for them in 1000 kroner, "auto": [names of these fields] that are to go back to how charts usually are}.
+"municipality" to count the places in such areas and colour them, "map_names": false to take the names off a map, "transparent": how
+much one sees through the circles of a map, from 0 (solid) to 100 (only their edge), "amounts": "ore" when the text asks for amounts with øre or decimals, "thousand" when it asks for them in 1000 kroner, "auto": [names of these fields] that are to go back to how charts usually are}.
 A color is one of "teal", "orange", "blue", "yellow", "pink", "green", "purple", "red", "grey", "black", or a hex value such
 as "#8b5a2b" for any other, and always when the user gives one. Any wish for a color can be met this way."""
 

@@ -3,7 +3,7 @@ import { cartesian, References, scaleFor, without } from "./Cartesian";
 import type { Drawing, Key } from "./Frame";
 import { cut, gridStyle, height as heightIn, nearest, roles, Values, wide, widest, type Box, type Input } from "./plot";
 import type { Scale } from "./scale";
-import { named, topOf } from "./style";
+import { dot, named, topOf } from "./style";
 import { word } from "./words";
 
 /*
@@ -189,7 +189,7 @@ function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number,
       <>
         {p.under}
         {dots.map((d, i) => (
-          <circle key={i} className={at !== null && order[at] === i ? "hv-point hv-on" : "hv-point"} style={{ "--hv-c": d.color } as object} cx={spots[i].x} cy={spots[i].y} r={radius(d)} />
+          <circle key={i} {...dot(input.config, d.color, at !== null && order[at] === i)} cx={spots[i].x} cy={spots[i].y} r={radius(d)} />
         ))}
         {named &&
           tagged(dots, spots, (i) => radius(dots[i]), p.box, text).map(({ i, x, y, end }) => (

@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from havn.engine.report_charts.axes import outline, scale_key
-from havn.engine.report_charts.colors import colors_of, mix
+from havn.engine.report_charts.axes import key_by_value, outline, scale_key
+from havn.engine.report_charts.colors import by_value, colors_of, filled, mix
 from havn.engine.report_charts.points import tag
 from havn.engine.report_charts.rows import Input
 from havn.engine.report_charts.rules import PLACES, SERIES_COLORS, SURFACE, CannotDraw
@@ -146,8 +146,12 @@ def draw_places(ax: Any, c: Input) -> None:
     _land(ax, found.lines, facecolor="none", edgecolor=BORDER, linewidth=0.4, zorder=2)
     base = colors_of(c.cfg, [c.columns[asked.value]])[0]
     own = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()}
-    _areas(ax, c, [s for s in spots if s.mark.area], base, own, per)
+    if follows := by_value(c.cfg, [s.value for s in spots]):
+        own = {**{s.name.lower(): follows[0](s.value) for s in spots}, **own}
+    _areas(ax, c, [s for s in spots if s.mark.area], base, own, per, keyed=not follows)
     _circles(ax, c, [s for s in spots if not s.mark.area], base, own)
+    if follows and c.cfg.get("showLegend") is not False:
+        key_by_value(ax, c, follows[1], (0, -0.01))
     _notes(c, asked, found)
 
 
@@ -162,7 +166,7 @@ def _frame(ax: Any, c: Input, found: Map, air: float) -> float:
     return per
 
 
-def _areas(ax: Any, c: Input, spots: list[_Spot], base: str, own: dict[str, str], per: float) -> None:
+def _areas(ax: Any, c: Input, spots: list[_Spot], base: str, own: dict[str, str], per: float, *, keyed: bool) -> None:
     if not spots:
         return
     share = _share(spots)
@@ -174,7 +178,7 @@ def _areas(ax: Any, c: Input, spots: list[_Spot], base: str, own: dict[str, str]
     for s in sorted(spots, key=lambda s: -_wide(s.mark)):
         color = own.get(s.name.lower()) or shade(s.value)
         _land(ax, s.mark.rings, facecolor=color, edgecolor=BORDER, linewidth=0.5, zorder=3)
-    if len({s.value for s in spots}) > 1 and c.cfg.get("showLegend") is not False:
+    if keyed and len({s.value for s in spots}) > 1 and c.cfg.get("showLegend") is not False:
         scale_key(ax, c, [s.value for s in spots], shade, (0, -0.01))
     # A name that is much wider than its area could be of any of them.
     named = [(s, said) for s, said in _names(c, spots) if _wide(s.mark) / per > len(said) * c.text * 0.3]
@@ -188,8 +192,8 @@ def _circles(ax: Any, c: Input, spots: list[_Spot], base: str, own: dict[str, st
     alike = len({s.value for s in spots}) == 1
     sizes = [4.0 if alike else 2 + (largest - 2) * math.sqrt(abs(s.value) / most) for s in spots]
     colors = [own.get(s.name.lower()) or (SERIES_COLORS[1] if s.value < 0 else base) for s in spots]
-    ax.scatter([s.mark.x for s in spots], [s.mark.y for s in spots], s=[math.pi * r ** 2 for r in sizes], color=colors,
-               alpha=0.75, edgecolors=SURFACE, linewidths=0.6, zorder=4)
+    ax.scatter([s.mark.x for s in spots], [s.mark.y for s in spots], s=[math.pi * r ** 2 for r in sizes],
+               **filled(c.cfg, colors, 0.75, SURFACE), linewidths=0.6, zorder=4)
     tag(ax, c, [(s.mark.x, s.mark.y, r, said) for (s, said), r in zip(_names(c, spots), sizes)])
 
 

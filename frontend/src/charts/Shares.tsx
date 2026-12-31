@@ -1,6 +1,7 @@
+import { byValue } from "./byValue";
 import { along, analyzeColumns, numberIn } from "./columns";
 import type { Drawing, Stop } from "./Frame";
-import { cut, inside, insideOf, pairs, roles, shareText, wedge, wide, widest, within, type Box, type Input } from "./plot";
+import { cut, inside, insideOf, keysOf, pairs, roles, shareText, wedge, wide, widest, within, type Box, type Input } from "./plot";
 import { MOST_PARTS } from "./shared";
 import { inkMixed, inkOn, ownColor, restColor, tint } from "./style";
 import type { Cell } from "./types";
@@ -71,7 +72,10 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
     const color = paint(name);
     return color === "var(--hv-rest)" && !ownColor(config, name) ? tint(past++, config.branded ? config.palette : null) : color;
   };
-  const colors = list.map((p) => (isRest(input, p) ? restColor(config, p.name) : own(p.name)));
+  const scaled = byValue(config, list.filter((p) => !isRest(input, p)).map((p) => p.value));
+  const colors = list.map((p) =>
+    isRest(input, p) ? restColor(config, p.name) : scaled ? (ownColor(config, p.name) ?? scaled.color(p.value)) : own(p.name),
+  );
   const outer = Math.max(8, Math.min(width, height) / 2 - 4);
   const inner = hole ? outer * 0.64 : 0;
   const [cx, cy] = [width / 2, height / 2];
@@ -178,8 +182,9 @@ export function treemap(input: Input, width: number, height: number): Drawing | 
   // The size says how much and the name says what: a colour for each would only add noise.
   const one = input.paint([input.columns[found.value]])(input.columns[found.value]);
   const named = config.palette && config.palette !== "default" ? input.paint(list.map((p) => p.name)) : null;
-  const color = (i: number) => config.seriesColors?.[list[i].name] ?? (named ? named(list[i].name) : shade(one, 0.35 + 0.65 * Math.sqrt(list[i].value / list[0].value)));
-  const ink = (i: number) => (config.seriesColors?.[list[i].name] || named ? inkOn(color(i)) : inkMixed(0.35 + 0.65 * Math.sqrt(list[i].value / list[0].value), one));
+  const scaled = byValue(config, list.map((p) => (isRest(input, p) ? null : p.value)));
+  const color = (i: number) => config.seriesColors?.[list[i].name] ?? (scaled ? (isRest(input, list[i]) ? restColor(config) : scaled.color(list[i].value)) : named ? named(list[i].name) : shade(one, 0.35 + 0.65 * Math.sqrt(list[i].value / list[0].value)));
+  const ink = (i: number) => (config.seriesColors?.[list[i].name] || named || scaled ? inkOn(color(i)) : inkMixed(0.35 + 0.65 * Math.sqrt(list[i].value / list[0].value), one));
   return {
     body: (at) =>
       list.map((p, i) => {
@@ -222,6 +227,7 @@ export function funnel(input: Input, width: number, height: number): Drawing | s
   const list = found.list.slice(0, Math.max(1, Math.floor(height / (text * 1.25))));
   const most = Math.max(...list.map((p) => p.value));
   const color = input.paint([input.columns[found.value]])(input.columns[found.value]);
+  const scaled = byValue(config, list.map((p) => (isRest(input, p) ? null : p.value)));
   const left = Math.min(widest(list.map((p) => p.name), text), width * 0.4) + 12;
   const parted = list.map((p) => p.value / list[0].value);
   const shares = parted.map((v) => percent(input, v, parted));
@@ -250,7 +256,7 @@ export function funnel(input: Input, width: number, height: number): Drawing | s
           <path key={i} className="hv-between" d={`M${x(i)} ${y(i) + thick}h${long[i]}L${x(i + 1) + long[i + 1]} ${y(i + 1)}h${-long[i + 1]}z`} />
         ))}
         {list.map((p, i) => {
-          const own = config.seriesColors?.[p.name] ?? color;
+          const own = config.seriesColors?.[p.name] ?? (isRest(input, p) ? undefined : scaled?.color(p.value)) ?? color;
           const said = numbers[i];
           const fits = !crowded && wide(said, text) + 10 < long[i];
           return (
@@ -319,7 +325,8 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
   const far = Math.max(Math.abs(min), Math.abs(max));
   const share = (v: number) => (both ? Math.abs(v) / far : max === min ? 1 : (v - min) / (max - min));
   const one = input.paint([input.columns[found.value]])(input.columns[found.value]);
-  const color = (v: number) => shade(both && v < 0 ? "var(--hv-2)" : one, share(v));
+  const scaled = byValue(config, known);
+  const color = (v: number) => scaled?.color(v) ?? shade(both && v < 0 ? "var(--hv-2)" : one, share(v));
   const left = Math.min(widest(up.full, text), width * 0.3) + 10;
   const top = Math.ceil(text * 1.9);
   const [w, h] = [Math.max(1, (width - left) / over.full.length), Math.max(1, (height - top) / up.full.length)];
@@ -327,7 +334,8 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
   const every = Math.max(1, Math.ceil(Math.min(widest(ticks, text), text * 6) / w));
   const written = h > text * 1.6 && widest(known.map((v) => num.axis(v)), text) + 6 < w;
   // Where the numbers have no room, the ends of the scale say what a shade is.
-  const keys = written ? undefined : [...new Set(both ? [min, 0, max] : [min, max])].map((v) => ({ name: num.axis(v), color: color(v) }));
+  const keys = written ? undefined : scaled ? keysOf(input, scaled) :
+    [...new Set(both ? [min, 0, max] : [min, max])].map((v) => ({ name: num.axis(v), color: color(v) }));
   const cells: (Stop & { row: number; col: number })[] = [];
   grid.forEach((line, row) =>
     line.forEach((v, col) => {
@@ -372,7 +380,7 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
                 rx={2}
               />
               {written && v !== null && (
-                <text x={left + w * (c.col + 0.5)} y={top + h * (c.row + 0.5)} dy="0.32em" textAnchor="middle" style={{ fill: inkMixed(share(v)) }}>
+                <text x={left + w * (c.col + 0.5)} y={top + h * (c.row + 0.5)} dy="0.32em" textAnchor="middle" style={{ fill: scaled ? inkOn(color(v)) : inkMixed(share(v)) }}>
                   {num.axis(v)}
                 </text>
               )}

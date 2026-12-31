@@ -42,6 +42,7 @@ const TRIED: Record<Setting | "textSize" | "currency", [SavedConfig, SavedConfig
   labelSeries: [[{ ...labels, labelSeries: ["b"] }, labels]],
   dates: [[{ dateFormat: "YYYY-MM-DD" }]],
   map: [[{ mapLevel: "town" }], [{ mapBy: "region" }], [{ mapView: "world" }], [{ mapCountry: "NO" }], [{ mapNames: false }]],
+  through: [[{ seeThrough: 80 }]],
   // Lying bars have their numbers from the start.
   labels: [[labels, { showDataLabels: false }]],
   labelPlace: [[{ ...labels, dataLabelPosition: "center" }, labels]],
