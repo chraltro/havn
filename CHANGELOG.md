@@ -16,6 +16,7 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 - A notebook step that was stopped at its time limit was counted as running until havn was restarted, and havn did not close the warehouse when it was shut down.
+- The list of tables in the engineer view no longer changes shape when the row counts arrive. The vouchers, debit and credit of a ledger are shown on the sources page, where they are checked, and no longer there.
 
 ## [0.9.3] - 2026-12-31
 

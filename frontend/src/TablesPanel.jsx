@@ -24,7 +24,6 @@ function splitTableName(qualified) {
 }
 
 const count = (n) => whole(n, "");
-const money = (n) => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // A table smaller than a block takes a whole one, so nothing under a megabyte is given as a number.
 const bytes = (n) => (n == null ? "" : n < 1024 ** 2 ? "under 1 MB" : size(n));
 const COLS = [
@@ -37,11 +36,10 @@ const COLS = [
   ["Made by", (c) => c.made_by || ""],
 ];
 
-// The tables of a schema with how much is in each. A ledger also says its vouchers, debit and credit.
+// The tables of a schema with how much is in each. The rows stand where they will stand before that is known.
 function ContentsTable({ schema, tables, contents, name, phone }) {
-  const known = tables.some((t) => contents[`${schema}.${t.name}`]);
-  if (!known) return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{tables.map((t) => <React.Fragment key={t.name}>{name(t)}</React.Fragment>)}</div>;
-  const cols = phone ? COLS.slice(0, 1) : COLS;
+  const known = contents === null || tables.some((t) => contents[`${schema}.${t.name}`]);
+  const cols = !known ? [] : phone ? COLS.slice(0, 1) : COLS;
   const cell = { padding: "4px 14px 4px 0", fontSize: 12, textAlign: "left", verticalAlign: "middle" };
   return (
     <table style={{ borderCollapse: "collapse" }}>
@@ -54,19 +52,12 @@ function ContentsTable({ schema, tables, contents, name, phone }) {
       </thead>
       <tbody>
         {tables.map((t) => {
-          const c = contents[`${schema}.${t.name}`] || {};
+          const c = contents?.[`${schema}.${t.name}`];
           return (
             <tr key={t.name}>
-              <td style={cell}>
-                {name(t)}
-                {c.vouchers != null && (
-                  <div style={{ marginTop: 3, color: "var(--havn-text-secondary)" }}>
-                    {count(c.vouchers)} vouchers{c.debit != null && c.credit != null ? `, debit ${money(c.debit)}, credit ${money(c.credit)}` : ""}
-                  </div>
-                )}
-              </td>
+              <td style={cell}>{name(t)}</td>
               {cols.map(([h, text, right]) => (
-                <td key={h} style={{ ...cell, textAlign: right ? "right" : "left", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{text(c)}</td>
+                <td key={h} style={{ ...cell, textAlign: right ? "right" : "left", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c && text(c)}</td>
               ))}
             </tr>
           );
@@ -136,14 +127,16 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
       setDocsMap(map);
     }).catch(() => {});
   }, []);
-  // How much is in each table, for the list of all of them. Without it the names still stand there.
-  const [contents, setContents] = useState({});
+  // How much is in each table, for the list of all of them: null until it is here. Without it the names still stand there.
+  const [contents, setContents] = useState(null);
   useEffect(() => {
     if (selectedTable) return;
     let stopped = false;
-    api.listTableContents?.().then((list) => {
+    api.listTableContents().then((list) => {
       if (!stopped) setContents(Object.fromEntries(list.map((t) => [`${t.schema}.${t.name}`, t])));
-    }).catch(() => {});
+    }).catch(() => {
+      if (!stopped) setContents((before) => before ?? {});
+    });
     return () => { stopped = true; };
   }, [selectedTable, tables]);
   const setHintTrigger = useHintTriggerFn();
