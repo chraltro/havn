@@ -295,6 +295,9 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
     ids = {pb.id for pb in offered}
     decision = out.get("decision")
     in_words = load_wizard_config(ctx.rt.config()).share_results
+    if out.get("form") == "words" and in_words and out.get("about") is None and decision != "dashboard":
+        # What has to be calculated, or could be meant in two ways, tempts a model to forget how it was asked.
+        decision = out["decision"] = "findings"
     if earlier:
         decision = _in_the_light_of_it(ctx, out, in_words)
     if decision == "dashboard":

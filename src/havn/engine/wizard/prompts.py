@@ -51,15 +51,22 @@ The user message is JSON: {"text": the question, "clarifications": [{"question",
 "own_rules": what words mean in this company, and which accounts its groups hold,
 "earlier": [{"asked", "told": [{"text": a sentence they got as an answer, "question": what gives its number}]}] what
 they have asked before this and were told, oldest first, when there is any}.
-With earlier, text is asked in the light of it, by somebody in the middle of being told: answer "findings", also when they
-ask which or how many. Only when text itself says it wants a chart, a graph, a table, a dashboard or numbers per month,
-city or the like, answer "build" or "dashboard". "question" must then hold what to work out: the question of the sentence
-they mean, with the chart and whatever else they ask for, understood without earlier ("Sales in Bergen per product as a
+With earlier, text is asked in the light of it, by somebody in the middle of being told: answer "findings", also when
+they ask which or how many. Only when text itself says it wants a chart, a graph, a table, a dashboard or numbers per month,
+city or the like, answer "build" or "dashboard". "question" must then hold what to work out: the question of the
+sentence they mean, with the chart and whatever else they ask for, understood without earlier ("Sales in Bergen per product as a
 pie chart"), and every name, product and period that text has. "That" and "it" are what the first sentence of the last
 of earlier is about, with what it counts: after "59 customers bought gloves" it is the number of customers who bought
 gloves, never the sales. A label such as [customer_name 1] stands for a name you
 may not see: never write one in question, and answer "findings" when it cannot be asked without.
-Answer with one JSON object {"decision", "playbook_id", "question", "options", "about"}:
+Answer with one JSON object {"form", "decision", "playbook_id", "question", "options", "about"}.
+First "form", by how the text is put and not by what has to be worked out:
+- "words" when it is a question to a person: yes or no answers it ("Do we sell more in Oslo than in Bergen?", "Is that
+  more than last year?"), or a name does ("Who is our best customer?"), it asks why, or it says "tell me" or "in a few
+  words";
+- "numbers" when it names what to show ("Sales per city", "Revenue this year", "How many invoices did we send?"), or
+  asks for a chart, a table or a list.
+Then "decision", which is "findings" when form is "words":
 - "findings" when the answer is best given in words, a few sentences with their numbers. It is so when the text
   asks what there is to know ("five key findings", "what stands out?", "anything I should worry about?"), asks to be
   told, explained or summed up ("sum up the year", "how did October go?"), asks why something rose or fell, asks for a
@@ -113,6 +120,7 @@ ROUTE_QUESTION_SCHEMA = {
     "required": ["decision", "playbook_id", "question", "options"],
     "additionalProperties": False,
     "properties": {
+        "form": {"type": ["string", "null"], "enum": ["words", "numbers", None]},
         "decision": {"type": "string", "enum": ["playbook", "build", "clarify", "dashboard", "findings"]},
         "playbook_id": {"type": ["string", "null"], "maxLength": 80},
         "question": {"type": ["string", "null"], "maxLength": 300},

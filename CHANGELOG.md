@@ -17,7 +17,7 @@ All notable changes to havn are documented in this file.
 - When a change is not the difference between the two numbers beside it, because one of them covers a longer time, the page says so.
 - A question about a customer by name, where names are hidden from Claude, is answered as a table or a chart. It was answered with sentences about other customers.
 - When a calculation finds nothing that fits the question, the page says that there may be none. It said that the numbers could not be confirmed.
-- A question that is best answered in words is no longer met with a question about what a word in it means. The usual meaning is taken, and the answer says which.
+- "Do more customers buy boots than jackets?", "who is our best customer?" and "tell me in a few words" are answered in words. They often gave a chart, or a question about what a word meant. The usual meaning is taken, and the answer says which.
 
 ## [0.9.2] - 2026-12-31
 

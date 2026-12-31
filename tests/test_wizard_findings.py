@@ -305,3 +305,14 @@ def test_the_first_question_about_somebody_hidden_is_kept_as_it_was_typed(projec
         connect_sample(c)
         assert ask_typed(c, "What does Nordbygg AS owe?")["step"]["component"] == "plan_review"
         assert told_of(fake, "build_plan")[0]["goal"] == "What does Nordbygg AS owe?"
+
+
+@pytest.mark.parametrize("decision", ["build", "clarify"])
+def test_what_is_asked_in_words_is_answered_in_words(project, provider, decision):  # noqa: F811
+    """Whatever the model would rather do with it, unless only the user knows whether money is counted twice."""
+    route = {**ROUTE, "form": "words", "decision": decision, "question": "Best by what?", "options": ["Sales"]}
+    provider["p"] = Scripted(route_question=[route], find_findings=[
+        look, lambda p: {"asked_for": 0, "findings": [invoices(p)]}])
+    with client_for(project) as c:
+        connect_sample(c)
+        assert ask_typed(c, "Who is our best customer?")["step"]["component"] == "findings"
