@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, configure, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Handler } from "./helpers";
 import { fixtures, payload, serve, show } from "./helpers";
@@ -12,7 +12,6 @@ const NO_NETWORK = new TypeError("Failed to fetch");
 // As one person has it: what is for several is tried where it is.
 vi.mock("../brought", () => ({ brought: () => ({}) }));
 
-configure({ asyncUtilTimeout: 5000 });
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
   vi.resetModules();
@@ -145,7 +144,7 @@ describe("the first page", () => {
     });
     expect(await screen.findByText(/Jobber med svaret/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/Jobber med svaret/)).toBeNull(), { timeout: 8000 });
-  }, 12_000);
+  });
 
   it("gives a deleted answer back", async () => {
     const { calls, user } = await visit("/simple", (path) => {

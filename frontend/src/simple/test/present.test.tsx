@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
@@ -37,7 +37,6 @@ const home = {
   open_sessions: [],
 };
 
-configure({ asyncUtilTimeout: 4000 });
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
   window.innerWidth = 1920;

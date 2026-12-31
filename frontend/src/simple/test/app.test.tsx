@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Handler } from "./helpers";
 import { fixtures, payload, serve } from "./helpers";
@@ -9,9 +9,6 @@ const SLUG = "revenue-per-customer-per-month";
 
 // As one person has it: what is for several is tried where it is.
 vi.mock("../brought", () => ({ brought: () => ({}) }));
-
-// Each test loads the view afresh, which can take more than the default second on a busy machine.
-configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
@@ -520,7 +517,7 @@ describe("an answer", () => {
     // The numbers themselves are read once before and once after: only the progress is asked for on the way.
     expect(polls).toBe(2);
     expect(calls.filter((c) => c.at.startsWith(`GET /simple/answers/${SLUG}?`))).toHaveLength(2);
-  }, 10_000);
+  });
 
   const TEXT = { text: "Ole Berg skylder mest.", written_at: "2026-12-22T05:00:00+00:00", by: "Claude" };
   const writing = (pending: boolean, tone = "success") => ({
@@ -547,7 +544,7 @@ describe("an answer", () => {
     await user.click(await screen.findByRole("button", { name: /^La språkmodellen skrive/ }));
     expect(await screen.findByText(/skriver om tallene/)).toBeInTheDocument();
     expect(await screen.findByText(TEXT.text, {}, { timeout: 5000 })).toBeInTheDocument();
-  }, 10_000);
+  });
 
   it("lets the text be written where it stands, and leaves it alone after an update", async () => {
     const mine = { text: "Ole Berg skylder mest, og har fått purring.", written_at: "2026-12-22T05:00:00+00:00", by: "Ingrid", own: true };
@@ -569,7 +566,7 @@ describe("an answer", () => {
     await user.click(await screen.findByRole("button", { name: "Mer" }));
     await user.click(screen.getByRole("menuitem", { name: "Rediger teksten" }));
     expect((screen.getByRole("textbox", { name: "Rediger teksten" }) as HTMLTextAreaElement).value).not.toBe("");
-  }, 15_000);
+  });
 
   it("says when no text came of it, and keeps its own sentence", async () => {
     const can = { refresh: true, delete: true, explain: true };
@@ -579,7 +576,7 @@ describe("an answer", () => {
     await user.click(await screen.findByRole("button", { name: /^La språkmodellen skrive/ }));
     expect(await screen.findByText(/^Det ble ingen tekst/, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(document.querySelector(".sv-cap")?.textContent).toBeTruthy();
-  }, 10_000);
+  });
 
   it("writes the text again after an update that changed the numbers", async () => {
     let polls = 0;
@@ -593,7 +590,7 @@ describe("an answer", () => {
     });
     await fromMenu(user, "Oppdater tallene");
     await waitFor(() => expect(calls.some((c) => c.at.endsWith("/wizard/sessions"))).toBe(true), { timeout: 6000 });
-  }, 10_000);
+  });
 
   it("says when an update did not go through", async () => {
     const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) =>

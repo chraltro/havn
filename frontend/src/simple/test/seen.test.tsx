@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, configure, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
@@ -24,7 +24,6 @@ const inPeriod = (id: string, value: number): DashboardData => {
 const VALUES: Record<string, number> = { last12: 1111, this_year: 2222, last_year: 3333, all: 4444 };
 const figure = () => (document.querySelector("article")?.textContent ?? "").replace(/[\u00a0\u202f\s]/g, "");
 
-configure({ asyncUtilTimeout: 4000 });
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
 });

@@ -87,6 +87,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    // Only a test that hangs meets this. GitHub's machines take twice as long as a laptop, and longer when they are busy.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     setupFiles: "./src/test-setup.js",
     include: ["src/**/*.{test,spec}.{js,jsx,ts,tsx}"],
     exclude: ["e2e/**", "node_modules/**", "dist/**"],

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AddToDashboard from "../parts/AddToDashboard";
 import PageChecked from "../parts/PageChecked";
@@ -23,7 +23,6 @@ const list = (over: Partial<DashboardList> = {}) => ({ ...(structuredClone(recor
 const ID = recorded.dashboard.id;
 const AT = `/simple/dashboards/${ID}`;
 
-configure({ asyncUtilTimeout: 4000 });
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
 });

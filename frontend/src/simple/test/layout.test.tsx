@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Dashboard from "../pages/Dashboard";
 import { placedScreens } from "../pages/Present";
@@ -23,7 +23,6 @@ const PAGES = [{ id: "p1", name: "Oversikt" }, { id: "p2", name: "Detaljer" }];
 const board = (over: Partial<DashboardData> = {}) =>
   ({ ...(structuredClone(recorded.dashboard) as unknown as DashboardData), arranged: true, places: PLACES, pages: PAGES, ...over }) as DashboardData;
 
-configure({ asyncUtilTimeout: 4000 });
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
 });

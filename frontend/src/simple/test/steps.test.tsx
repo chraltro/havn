@@ -697,7 +697,7 @@ describe("result", () => {
     }
     await waitFor(() => expect(within(panel).getAllByRole("row")).toHaveLength(521));
     expect(calls.filter((c) => c.at.includes("skip="))).toHaveLength(1);
-  }, 20_000);
+  });
 
   it("closes the rows behind a number on the browser's Back, and stays on the page", async () => {
     serve(() => ({ body: fixtures.drill }));
