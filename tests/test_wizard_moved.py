@@ -57,3 +57,13 @@ def test_other_columns_and_long_answers_compare_the_total_alone(conn):
     assert moved_since.look(conn, "ingrid", "masked", _now([["***", 1], ["***", 9]], 10))["rows"] == [], "nobody knows which is which"
     hidden = {"columns": [{"name": "customer"}, {"name": "overdue", "hidden": True}], "rows": []}
     assert moved_since.numbers({"spec": {"metrics": ["overdue"]}}, hidden, None) is None
+
+
+def test_names_in_another_language_have_not_moved(conn):
+    def seen(name, number, language):
+        return {"measure": moved_since.OPENING, "split": ["account"], "rows": [[name, number]], "total": None,
+                "period": None, "language": language}
+
+    assert moved_since.look(conn, "ingrid", "costs", seen("Lønn", 100, "nb")) is None
+    assert moved_since.look(conn, "ingrid", "costs", seen("Wages", 100, "en")) is None
+    assert moved_since.look(conn, "ingrid", "costs", seen("Wages", 130, "en"))["rows"] == [["Wages", 100, 130]]

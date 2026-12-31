@@ -95,8 +95,8 @@ def look(conn: duckdb.DuckDBPyConnection, username: str, slug: str, now: dict, *
         warehouse.keep_seen_numbers(conn, username, slug, (json.dumps(now), at, None, None, None))
         return None
     last, seen_at, before, before_at, moved_at = found
-    if json.loads(last).get("rights") != now.get("rights"):
-        # Another part of the rows is theirs to see: the numbers have not moved, and there is nothing to compare with.
+    if any(json.loads(last).get(part) != now.get(part) for part in ("rights", "language")):
+        # Another part of the rows is theirs to see, or the names are in another language: "Lønn" has not become "Wages".
         warehouse.keep_seen_numbers(conn, username, slug, (json.dumps(now), at, None, None, None))
         return None
     news = compared(json.loads(last), now, least)

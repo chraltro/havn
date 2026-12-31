@@ -52,6 +52,8 @@ def what_moved(
             got = answers.read_answer(conn, a, metrics, user, locale, partial(read_for, locale=locale))
             table = table_of(got, a, locale)
             now = moved_since.numbers(a, table, headline_of(conn, a, metrics, user, got, locale))
+            if now and now["measure"] == moved_since.OPENING:
+                now["language"] = locale
             if now and (rights := who_sees.rights(conn, get_project_dir(), a, user)):
                 now["rights"] = rights
             unit = money.first(a, metrics, locale, get_project_dir())
