@@ -79,11 +79,12 @@ describe("the top of the page on a phone", () => {
   it.each([
     [100, 402, 402],
     [2000, 473, 402],
-    [30000, 473, 402],
+    // A browser that says the screen is as wide as the page.
+    [12000, 473, 473],
   ])("is put back after a pull to refresh whose spinner leaves after %i ms, %i wide on a screen of %i", (after, inner, screen) => {
     wide(inner, screen);
     const stop = started();
-    const { slips } = phone((60 * inner) / screen);
+    const { slips } = phone((60 * inner) / 402);
     // The finger that pulled is often still there, and touches the new page.
     finger("touchstart", 1);
     finger("touchend", 0);
@@ -116,10 +117,10 @@ describe("the top of the page on a phone", () => {
     vi.advanceTimersByTime(8000);
     expect(window.scrollY).toBe(60);
     go(0);
-    vi.advanceTimersByTime(1000);
-    go(40);
+    vi.advanceTimersByTime(1100);
+    go(130);
     vi.advanceTimersByTime(8000);
-    expect(window.scrollY).toBe(40);
+    expect(window.scrollY).toBe(130);
     stop();
   });
 
@@ -147,7 +148,7 @@ describe("the top of the page on a phone", () => {
   it("gives the page as much to scroll as the spinner takes", () => {
     wide(473, 402);
     const stop = started();
-    expect(document.documentElement.style.getPropertyValue("--spinner")).toBe("79px");
+    expect(document.documentElement.style.getPropertyValue("--spinner")).toBe("83px");
     stop();
   });
 });

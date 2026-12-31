@@ -4,10 +4,10 @@
  * the clock's strip is high: the top line stands behind the strip, and there is nothing to scroll back. The
  * page reads 0 all the while, so asking for 0 changes nothing. A scroll there and back does.
  *
- * When the page is pulled down to load it again, the browser makes room for its spinner. The new page is put at its
- * top without that room, and when the room is taken away the page is moved up by as much, some time after it has
- * loaded. simple.css gives every page more than that to scroll, so the top line stays in reach and the page is told of
- * the move. A page that has come to rest exactly that far down, with no finger in it, is put back.
+ * A browser's own spinner, for loading the page again, moves the page up by its height some time after the page has
+ * loaded. pullToLoad.ts keeps that spinner away where it does harm. For one that opens all the same, simple.css gives
+ * every page a little to scroll, so the top line stays in reach, and a page just loaded that stands a little down with
+ * no finger having taken it there is put back.
  */
 const touch = () => !!window.matchMedia?.("(pointer: coarse)").matches;
 
@@ -15,13 +15,15 @@ const touch = () => !!window.matchMedia?.("(pointer: coarse)").matches;
 const SPINNER = 60;
 const AFTER_A_FINGER = 300;
 const FINGER = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
-const AFTER_LOADING = [350, 800, 1500, 2500, 4000, 6000];
+const AFTER_LOADING = [350, 800, 1500, 2500, 4000, 6000, 9000];
+/** Later than this, something on the page itself has moved it. */
+const JUST_LOADED = 15_000;
 
-/** The spinner's room in the page's measure: a browser set to show pages smaller has more of the page in it. */
-function room(): number {
+/** The spinner's room in the page's measure, and a little more: a browser set to show pages smaller has more of the page in it. */
+function most(): number {
   const { width, height } = window.screen;
   const across = window.innerWidth > window.innerHeight ? Math.max(width, height) : Math.min(width, height);
-  return across > 0 ? (SPINNER * window.innerWidth) / across : SPINNER;
+  return Math.ceil(SPINNER * Math.max(1.25, across > 0 ? window.innerWidth / across : 1)) + 8;
 }
 
 let under = false;
@@ -59,12 +61,13 @@ export function keepTopInPlace(): () => void {
   let lifted = -Infinity;
   // Whether it was a finger that took the page away from its top.
   let byHand = false;
+  let since = 0;
 
   const putBack = () => {
     // Below its top the page is still held down by the spinner, or by somebody who pulls it again.
     if (window.scrollY < -1 || down || byHand || writing() || (window.visualViewport?.scale ?? 1) > 1.01) return;
     if (window.scrollY <= 1) return topInPlace();
-    if (Math.min(Math.abs(window.scrollY - room()), Math.abs(window.scrollY - SPINNER)) > 4) return;
+    if (window.scrollY > most() || performance.now() - since > JUST_LOADED) return;
     window.scrollTo(0, 0);
     // The browser may still be moving the page, and then it wins.
     rest(400);
@@ -88,7 +91,8 @@ export function keepTopInPlace(): () => void {
   };
   const loaded = () => {
     loading.forEach(clearTimeout);
-    document.documentElement.style.setProperty("--spinner", `${Math.ceil(Math.max(SPINNER, room())) + 8}px`);
+    since = performance.now();
+    document.documentElement.style.setProperty("--spinner", `${most()}px`);
     loading = AFTER_LOADING.map((ms) => setTimeout(putBack, ms));
   };
   // The keyboard takes a moment to leave, and moves the page while it does.

@@ -42,6 +42,7 @@ import { useCellSum } from "../table/cellSum";
 import { matchRoute, readBefore, useRoute } from "./route";
 import CompanyBrand from "../looks/CompanyBrand";
 import { useTextSizes } from "./textSize";
+import { pullToLoad } from "./pullToLoad";
 import { keepTopInPlace } from "./topInPlace";
 import { keepScreenFit } from "../fitScreen";
 import { keepWritingInView } from "../whileWriting";
@@ -268,6 +269,7 @@ export default function SimpleApp() {
   useTextSizes();
   useEffect(followDevice, []);
   useEffect(keepTopInPlace, []);
+  useEffect(() => pullToLoad(), []);
   useEffect(keepWritingInView, []);
   useEffect(keepScreenFit, []);
 

@@ -9,6 +9,7 @@ import HomePanel from "./HomePanel";
 import NavRail from "./NavRail";
 import { keepScreenFit } from "./fitScreen";
 import { keepWritingInView } from "./whileWriting";
+import { pullToLoad } from "./simple/pullToLoad";
 import { keepTopInPlace } from "./simple/topInPlace";
 import { TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed, tabName } from "./navigation";
 import RunSummary, { concerns } from "./RunSummary";
@@ -103,6 +104,7 @@ function AppContent() {
   useEffect(keepWritingInView, []);
   useEffect(keepScreenFit, []);
   useEffect(keepTopInPlace, []);
+  useEffect(() => pullToLoad(), []);
   const currentSectionDef = sections.find(s => s.id === activeSection);
   const subTabs = currentSectionDef?.tabs || [];
   // A link or a shortcut to a page the role cannot use goes home, and the page is never
