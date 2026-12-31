@@ -3770,7 +3770,7 @@
 <td>GET</td>
 <td><code>/api/history/runs/{pipeline_run_id}</code></td>
 <td>read</td>
-<td>The models of one run</td>
+<td>The models of one run, each with the <code>reason</code> it was built or left as it was</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3918,6 +3918,42 @@
 <td><code>/api/assertions/{model_name}</code></td>
 <td>read</td>
 <td>The same for one model</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/judgements</code></td>
+<td>read</td>
+<td>The <a href="../quality/#rows-people-go-through">lists of rows people go through</a>, and how many wait in each</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/judgements/{name}</code></td>
+<td>read</td>
+<td>The rows of one list, what was said of each, and its rules</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/judgements/{name}</code></td>
+<td>write</td>
+<td>Judge rows. Body: <code>{"flags": [...], "answer": "fine", "reason": "..."}</code>. <code>answer</code> is <code>fine</code>, <code>wrong</code>, <code>open</code> to take it back, or <code>advised</code> to agree with the language model</td>
+</tr>
+<tr>
+<td>PUT</td>
+<td><code>/api/judgements/{name}/after-loads</code></td>
+<td>write</td>
+<td>Have the language model look into new rows after every scheduled load. Body: <code>{"on": true}</code></td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/judgements/{name}/rules</code></td>
+<td>write</td>
+<td>Say the same of every row like one. Body: <code>{"flag": "...", "same": ["about"], "month_of": "day", "reason": "..."}</code></td>
+</tr>
+<tr>
+<td>DELETE</td>
+<td><code>/api/judgements/{name}/rules</code></td>
+<td>write</td>
+<td>Remove a rule. <code>?when=</code> is its condition</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -4085,7 +4121,7 @@
 <td>POST</td>
 <td><code>/api/lint/file</code></td>
 <td>write</td>
-<td>Check one file. Body: <code>path</code>, <code>fix?</code>, <code>content?</code></td>
+<td>Check one file: a SQL file, or the settings in <code>project.yml</code>. Body: <code>path</code>, <code>fix?</code>, <code>content?</code></td>
 </tr>
 <tr>
 <td>GET</td>
@@ -5736,7 +5772,7 @@
 <li><code>tiles.checks</code>: <code>passed</code>, <code>failed</code>, <code>warned</code>, <code>contracts_failed</code>, from the latest result of each check that is still in its model</li>
 <li><code>tiles.last_run</code>: the latest run</li>
 <li><code>tiles.warehouse</code>: <code>size_bytes</code> and <code>last_backup</code></li>
-<li><code>attention</code>: up to 25 items <code>{kind, severity, title, subject, detail, at, path, sql}</code>, errors first. <code>kind</code> is <code>build</code>, <code>assertion</code>, <code>contract</code>, <code>freshness</code>, <code>anomaly</code> or <code>answer</code> (a saved answer with a check that does not hold, as the simple view shows it), or one of <code>config</code>, <code>deploy</code>, <code>held</code> and <code>backup</code>, which have no <code>key</code> and cannot be put away. A failure of a file that is gone is left out. <code>sql</code> gives the rows that fail a check</li>
+<li><code>attention</code>: up to 25 items <code>{kind, severity, title, subject, detail, at, path, sql}</code>, errors first. <code>kind</code> is <code>build</code>, <code>assertion</code>, <code>contract</code>, <code>freshness</code>, <code>anomaly</code> or <code>answer</code> (a saved answer with a check that does not hold, as the simple view shows it), or one of <code>config</code>, <code>deploy</code>, <code>held</code> and <code>backup</code>, which have no <code>key</code> and cannot be put away. A failure of a file that is gone is left out. <code>sql</code> gives the rows that fail a check. <code>earlier_rows</code> is there when the check stopped a build: <code>true</code> when the table still has the rows of the last build that passed, <code>false</code> when there is no table yet</li>
 <li><code>dismissed</code>: the entries somebody has put away, with <code>dismissed_by</code></li>
 <li><code>attention_total</code>: how many there are without the limit of 25</li>
 <li><code>runs</code>: the runs of the last 24 hours, oldest first</li>

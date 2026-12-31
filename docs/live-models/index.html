@@ -2594,8 +2594,12 @@ order. The built-in streaming ingest stamps and announces every commit:</p>
 <li>the Postgres logical-replication consumer, which you have to complete and
   start yourself; see <a href="../streaming/#postgres-changes-from-the-log">Streaming</a>.</li>
 </ul>
-<p>Any other writer (an ingest script, the script of a connector, an external
-tool) announces its rows the same way:</p>
+<p>An ingest script needs nothing for this. When havn has run one, also the script
+of a connector, the new rows in each table a live model reads are stamped and
+announced, however the script was started. That holds for a script that failed
+after it loaded some of its tables.</p>
+<p>A writer that havn does not run, such as a program of your own, announces its
+rows itself:</p>
 <div class="highlight"><pre><span></span><code><span class="n">db</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"INSERT INTO landing.orders (order_id, amount) SELECT ..."</span><span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">havn.engine.live</span><span class="w"> </span><span class="kn">import</span> <span class="n">advance_source</span>
 <span class="n">advance_source</span><span class="p">(</span><span class="n">db</span><span class="p">,</span> <span class="s2">"landing.orders"</span><span class="p">)</span>
@@ -2763,8 +2767,11 @@ model), <code>live_advances</code> (one row per commit, pruned once consumed),
 <code>live_consumed</code> (per model and input), <code>live_state</code> (pause, failures, counters).</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Full-refresh loads (a source table replaced wholesale) are not live
-  sources: they have no ordering a watermark could follow.</li>
+<li>A load that replaces a whole table gives it new rows only, as far as the
+  sequence tells. A <code>merge</code> or <code>delete+insert</code> model reads all of them again,
+  and keeps the rows whose keys are gone from the source. An <code>append</code> model is
+  not refreshed by such a load, since it would hold every row twice; the log
+  says so.</li>
 <li>The in-process event bus wakes the runner instantly; writes from another
   process are seen at the next <code>poll_interval</code>.</li>
 <li>Turning an existing <code>append</code> model live re-reads its whole input on the

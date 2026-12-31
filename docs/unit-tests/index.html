@@ -1444,6 +1444,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#incremental-models-and-snapshots" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Incremental models and snapshots
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#how-a-test-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2452,6 +2463,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#incremental-models-and-snapshots" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Incremental models and snapshots
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#how-a-test-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2657,6 +2679,10 @@ columns of that model, to fill in. In the page it is under <strong>New &gt; Unit
 <td>Lists (positional) or mappings (by name).</td>
 </tr>
 <tr>
+<td><code>then</code></td>
+<td>The loads after the first, for a model that builds on what it has. See <a href="#incremental-models-and-snapshots">Incremental models and snapshots</a>.</td>
+</tr>
+<tr>
 <td><code>expect.rows</code></td>
 <td>The rows the model must produce, with the columns the test is about. The others are not compared.</td>
 </tr>
@@ -2671,6 +2697,10 @@ columns of that model, to fill in. In the page it is under <strong>New &gt; Unit
 <tr>
 <td><code>expect.ordered</code></td>
 <td><code>true</code> compares row N to row N. Default <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>expect.same_as_full_build</code></td>
+<td><code>true</code> compares with the same model built once. Needs <code>then</code>. Default <code>false</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -2698,6 +2728,66 @@ columns of that model, to fill in. In the page it is under <strong>New &gt; Unit
 </code></pre></div>
 <p>An empty field is NULL. Fields that look like numbers become numbers;
 everything else stays a string and is cast to the column's type on insert.</p>
+<h2 id="incremental-models-and-snapshots">Incremental models and snapshots<a class="headerlink" href="#incremental-models-and-snapshots" title="Permanent link">&para;</a></h2>
+<p><code>given</code> is the first load, when the model has no table yet. What goes wrong with
+an incremental model usually goes wrong later: a filter that skips a row that came
+late, or a key that lets the same row in twice. <code>then</code> has the loads after the
+first, and they are run one at a time by the same code as a build, with the
+model's own strategy, <code>unique_key</code>, <code>incremental_filter</code> or <code>watermark</code>, and
+<code>on_schema_change</code>.</p>
+<div class="highlight"><pre><span></span><code><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">silver.orders</span>
+<span class="nt">tests</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">a late change replaces the row</span>
+<span class="w">    </span><span class="nt">given</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">bronze.orders</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">columns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">INTEGER</span><span class="p p-Indicator">,</span><span class="nt"> amount</span><span class="p">:</span><span class="w"> </span><span class="nv">INTEGER</span><span class="p p-Indicator">,</span><span class="nt"> changed</span><span class="p">:</span><span class="w"> </span><span class="nv">DATE</span><span class="p p-Indicator">}</span>
+<span class="w">        </span><span class="nt">rows</span><span class="p">:</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">10</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">2024-01-01</span><span class="p p-Indicator">]</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">20</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">2024-01-02</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">then</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">add</span><span class="p">:</span><span class="w">                       </span><span class="c1"># rows that have come since</span>
+<span class="w">          </span><span class="nt">bronze.orders</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">rows</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[[</span><span class="nv">1</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">15</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">2024-01-03</span><span class="p p-Indicator">]]</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w">                            </span><span class="c1"># a load where nothing new has come</span>
+<span class="w">    </span><span class="nt">expect</span><span class="p">:</span><span class="w">                        </span><span class="c1"># after the last load</span>
+<span class="w">      </span><span class="nt">rows</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">,</span><span class="nt"> amount</span><span class="p">:</span><span class="w"> </span><span class="nv">15</span><span class="p p-Indicator">}</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">2</span><span class="p p-Indicator">,</span><span class="nt"> amount</span><span class="p">:</span><span class="w"> </span><span class="nv">20</span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p>Each entry can have:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>add</code></td>
+<td>Rows that are put into the tables before this load.</td>
+</tr>
+<tr>
+<td><code>given</code></td>
+<td>What the tables hold at this load instead of what they held before. It can have other columns, to try <code>on_schema_change</code>.</td>
+</tr>
+<tr>
+<td><code>expect</code></td>
+<td>What the model holds after this load. The one at the end of the test is after the last load.</td>
+</tr>
+</tbody>
+</table>
+<p>A table that an entry does not name holds what it held.</p>
+<p>Instead of writing the rows out, a test can ask for what the model would have
+held if it had been built once from everything: <code>expect: {same_as_full_build: true}</code>.
+It compares the columns, their types and the rows, and a row that is there twice
+counts twice. It suits a model that is meant to end up the same either way, and it
+finds the ones that do not. It is not for snapshots, which hold more than their
+query gives.</p>
+<p>A failure says which load it came after: <code>after load 2 of 3: 1 expected row(s)
+missing, 1 unexpected row(s)</code>. Microbatch and <a href="../live-models/">live</a> models cannot be
+tested with <code>then</code>: what they load depends on today's date, or on what the server
+has counted as new.</p>
 <h2 id="how-a-test-runs">How a test runs<a class="headerlink" href="#how-a-test-runs" title="Permanent link">&para;</a></h2>
 <ol>
 <li>A fresh <code>:memory:</code> DuckDB connection is opened and your <code>macros/</code> are
@@ -2717,7 +2807,7 @@ everything else stays a string and is cast to the column's type on insert.</p>
 <li>the live warehouse catalog, when a warehouse exists (the CLI, API and MCP
    all pass one in),</li>
 <li>the Python types of the fixture values (<code>1</code> is BIGINT, <code>5.0</code> is DOUBLE,
-   <code>"x"</code> is VARCHAR, a bare date is DATE).</li>
+   <code>"x"</code> is VARCHAR, a bare date is DATE). A column with both <code>1</code> and <code>2.5</code> is DOUBLE.</li>
 </ol>
 <p>Declaring <code>columns:</code> is worth the lines. It pins the fixture to the shape you
 mean, and it keeps the test reproducible on a machine where the warehouse has
@@ -2756,10 +2846,9 @@ If a test seems to need a file read, put the rows it would have read into a
 <code>given</code> block, in the inline <code>csv:</code> form when there are a lot of columns.</p>
 <h2 id="limitations">Limitations<a class="headerlink" href="#limitations" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Incremental models are tested as a full refresh.</strong> The model's query runs
-  as written; <code>incremental_filter</code>, <code>unique_key</code> and the merge strategy are
-  not exercised, because there is no prior state to merge into. Test the
-  transformation logic here and the incremental behaviour with <code>havn diff</code>.</li>
+<li><strong>Without <code>then</code>, an incremental model is tested as at its first load.</strong> The
+  model's query runs as written, and <code>incremental_filter</code>, <code>unique_key</code> and the
+  strategy have nothing to work on yet.</li>
 <li><strong><code>SELECT *</code> models are only as wide as the mock.</strong> A mock that declares
   three columns makes a star model produce three columns, and the test then
   passes against a narrower fiction. When a warehouse is available, havn warns

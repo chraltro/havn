@@ -1683,10 +1683,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#demonstrate-without-an-account" class="md-nav__link">
+  <a href="#postings-that-look-odd" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Demonstrate without an account
+        Postings that look odd
       
     </span>
   </a>
@@ -1694,10 +1694,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#postings-that-look-odd" class="md-nav__link">
+  <a href="#going-through-rows" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Postings that look odd
+        Going through rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#demonstrate-without-an-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Demonstrate without an account
       
     </span>
   </a>
@@ -3034,10 +3045,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#demonstrate-without-an-account" class="md-nav__link">
+  <a href="#postings-that-look-odd" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Demonstrate without an account
+        Postings that look odd
       
     </span>
   </a>
@@ -3045,10 +3056,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#postings-that-look-odd" class="md-nav__link">
+  <a href="#going-through-rows" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Postings that look odd
+        Going through rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#demonstrate-without-an-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Demonstrate without an account
       
     </span>
   </a>
@@ -3905,7 +3927,6 @@ Tripletex test account, is set up from the engineer view or with
 developer pages. It has loaded an invented company in Tripletex's test environment,
 and has not yet been run against a real company, neither with the company's own token
 nor with an accounting office's.</p>
-<h3 id="demonstrate-without-an-account">Demonstrate without an account<a class="headerlink" href="#demonstrate-without-an-account" title="Permanent link">&para;</a></h3>
 <h3 id="postings-that-look-odd">Postings that look odd<a class="headerlink" href="#postings-that-look-odd" title="Permanent link">&para;</a></h3>
 <p>With the ledger and the chart of accounts comes a model, <code>gold.odd_postings</code>. It
 is built after every load and has one row for each thing worth a look:</p>
@@ -3935,14 +3956,39 @@ is built after every load and has one row for each thing worth a look:</p>
 </tr>
 </tbody>
 </table>
-<p>When there are any, the engineer view's Home shows them under "Needs attention", with the rows
-behind. They never stop a build. The limits are at the top of
+<p>When there are any, the front page says how many, and so does Home in the engineer
+view under "Needs attention". Both open the list, where
+<a href="#going-through-rows">each row is judged</a>. They never stop a build. The limits are at the top of
 <code>transform/gold/odd_postings.sql</code>: 60 days, five months of history, 1.6 times and
 20,000. A file you have changed is not replaced when the connection is changed.
 A bill that was entered twice and then reversed is still listed, because the
-loaded tables do not say which voucher reversed which. No language model is used.</p>
+loaded tables do not say which voucher reversed which. No language model is used to
+find them.</p>
 <p>A project that had Tripletex before 0.9.1 gets the model the next time the
-connection is changed on the sources page.</p>
+connection is changed on the sources page. In a model from 0.9.1, change
+<code>@assert row_count = 0</code> to <code>@assert judged(flag_id, amount)</code> to judge its rows.</p>
+<h3 id="going-through-rows">Going through rows<a class="headerlink" href="#going-through-rows" title="Permanent link">&para;</a></h3>
+<p>A model can list rows for somebody to look at. The page "To go through" shows
+those nobody has judged yet, the newest first. For each one:</p>
+<ul>
+<li>"It is fine" asks why. The row does not come back unless the amount changes, and
+  then the page says what it was judged on and what was said.</li>
+<li>"Needs fixing" can have a note. The row leaves the list, and goes for good when
+  it is put right in the books.</li>
+<li>"Say it of every row like it" covers those that are there and those that come
+  later. Choose what they have to be alike in, such as the account and the month of
+  the year. The page says how many of the waiting rows that is.</li>
+</ul>
+<p>Claude can look into them first: press "Have Claude look into" the rows, or tick that
+it does so after every scheduled load. It says which rows look fine and what explains
+them, and what to check in the others. The front page then counts only those that need
+somebody. Claude can be wrong, so a row waits until a person has judged it. "Accept all"
+takes those that look fine, with what was written as the reason.</p>
+<p>Tick several rows to say the same of all of them. Under "Judged" is who said what,
+when and why, and "Open again" takes it back. Judging takes the permission to write;
+others see the list. Any model can have such a list:
+<a href="../quality/#rows-people-go-through">Rows people go through</a> shows how.</p>
+<h3 id="demonstrate-without-an-account">Demonstrate without an account<a class="headerlink" href="#demonstrate-without-an-account" title="Permanent link">&para;</a></h3>
 <p>Whoever runs havn can set <code>HAVN_TRIPLETEX_URL</code> in the environment of
 <code>havn serve</code> to the address of a server that stands in for Tripletex, for
 example <code>http://tripletex-mock:8080/v2</code>. Every request then goes there, token
@@ -3965,9 +4011,11 @@ says how many values would be lost. havn finds the row with the headers, also
 under a title, and it can be picked by hand.</p>
 <ul>
 <li><code>1 234,50</code>, <code>(100)</code>, <code>45,00-</code>, <code>kr 12,-</code> and <code>25 %</code> are numbers. An amount with
-  decimals becomes <code>DECIMAL</code>, 25 % becomes 0.25.</li>
+  decimals becomes <code>DECIMAL</code>. A column with nothing but percentages is in percent:
+  25 % becomes 25, and the name of the column says percent.</li>
 <li>Organisation numbers, phone numbers, bank accounts, order numbers and anything
-  with leading zeros stay text.</li>
+  with leading zeros stay text. So do whole numbers in a column that is called
+  "Project", "Department" or another word for one thing.</li>
 <li><code>31.12.2026</code> and the other usual ways to write a date become <code>DATE</code>, or
   <code>TIMESTAMP</code> when there is a time of day.</li>
 <li><code>7:30</code> in a column of hours is 7.5, and <code>1/7-26</code> is a date. The step says in how
@@ -4151,6 +4199,12 @@ worked out and no rows. Under it, or under the rows, stands the line of SQL it c
 from, such as <code>LENGTH(city)</code>. The
 rows have the customer and the text of the voucher when the accounts have them, and
 for unpaid invoices how much is 1 to 30, 31 to 60, 61 to 90 and over 90 days late.</p>
+<p>Some questions are best answered in words: the five most important things to
+know, why a number moved, whether one shop sells more than another. The answer
+is then sentences, each with the numbers it was written from under "Show the
+numbers", and "Make a chart of this". A sentence that does not agree with its
+rows is left out. This needs a language model that may see results. These
+answers are on the question's own page and are not saved.</p>
 <p>The chart shows what was asked:</p>
 <ul>
 <li>several numbers, such as income and costs per month, stand beside each other.
@@ -4210,7 +4264,8 @@ the number of changes other than <code>monthly_token_cap</code>.</p>
 change it". At the end you choose between replacing the answer, which
 dashboards and reports then follow, and keeping both. The name can be changed on
 the page itself, without a language model. So can the chart: "Show as" above it
-offers the forms the numbers can take, such as bars, a pie or a table. A tile
+offers every form the numbers can take, such as bars, a donut, a treemap, a
+waterfall, areas or a table. A tile
 that shows the answer in a form of its own keeps that form.</p>
 <h3 id="put-a-number-together-yourself">Put a number together yourself<a class="headerlink" href="#put-a-number-together-yourself" title="Permanent link">&para;</a></h3>
 <p>"Put a number together yourself" under "More in havn" on the front page, and in the
@@ -4321,7 +4376,8 @@ when nothing else in the project names them. Files you have edited are never tak
   numbers, the largest one says which it is. A highest, lowest or average says so.</li>
 <li><strong>What a number leaves out</strong> stands in full on its tile.</li>
 <li><strong>The currency</strong> stands once, after the large figure, when the number is an amount
-  of money and the project or its accounts say which currency it is in. A count has the word for
+  of money and the project or its accounts say which currency it is in. When nothing
+  says it, the answer asks once, and <strong>Our rules</strong> has the choice. A count has the word for
   what is counted after it: "27 stops". So have the label of a bar you press and
   the rows behind a number.</li>
 <li><strong>The others.</strong> Under a chart that shows the largest only, a line says how many
@@ -4974,7 +5030,7 @@ script is written to <code>export/</code> with an entry in the audit log.</p>
 <p>The ready questions need no language model, and get a text about their numbers
 when there is one. Neither does connecting the sample
 sources, refreshing and checking an answer, or making a dashboard from a ready
-set. A model is used for ten things:</p>
+set. A model is used for these things:</p>
 <table>
 <thead>
 <tr>
@@ -5012,6 +5068,21 @@ set. A model is used for ten things:</p>
 <tr>
 <td><code>explain_answer</code></td>
 <td>An answer is calculated, or its text is written again</td>
+<td>builder</td>
+</tr>
+<tr>
+<td><code>answer_about</code></td>
+<td>The user asks about an answer, and nothing is to be calculated</td>
+<td>builder</td>
+</tr>
+<tr>
+<td><code>find_findings</code></td>
+<td>A question is answered in words</td>
+<td>builder</td>
+</tr>
+<tr>
+<td><code>look_through_rows</code></td>
+<td>The user has it look into rows that wait, or a scheduled load brought new ones</td>
 <td>builder</td>
 </tr>
 <tr>

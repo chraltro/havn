@@ -3696,15 +3696,29 @@ written with a space instead of a comma.</p>
 <p>New code should use the <code>@</code>-prefixed form.</p>
 <h2 id="change-detection">Change Detection<a class="headerlink" href="#change-detection" title="Permanent link">&para;</a></h2>
 <p>havn uses SHA256 hashing to detect when a model's SQL has changed. Each model's normalized SQL (whitespace-insensitive) is hashed and compared against <code>_havn.model_state</code>, together with a combined hash of all its transitive upstreams.</p>
-<p>On each <code>havn transform</code> run a model is <strong>rebuilt</strong> when any of these holds, and <strong>skipped</strong> otherwise:</p>
+<p>On each <code>havn transform</code> run a model has a reason to be <strong>rebuilt</strong> when any of these holds, and is <strong>skipped</strong> otherwise:</p>
 <ul>
 <li>its SQL, or the SQL of anything upstream of it, changed;</li>
 <li>its last build was taken back because an error-severity <code>@assert</code> failed (it stays blocked until a build passes);</li>
+<li>its table is gone;</li>
 <li>it is a snapshot, or an incremental that is safe to re-run (<code>merge</code>, <code>delete+insert</code>, <code>microbatch</code>, or <code>append</code> with an <code>incremental_filter</code>);</li>
 <li>a parent was rebuilt earlier in the same run;</li>
-<li>it is a <code>table</code> whose inputs hold newer data than its last build: an input model was built after it (say, by <code>havn transform silver.x</code> on its own), or it reads a raw source such as <code>landing.*</code> and a successful ingest, import, connector sync or seed was logged since.</li>
+<li>it is a <code>table</code> whose inputs may hold newer data than its last build: an input model was run after it (say, by <code>havn transform silver.x</code> on its own), it reads a raw source such as <code>landing.*</code> and a successful ingest, import, connector sync or seed was logged since, or a table it was built from has another number of rows.</li>
 </ul>
-<p>The raw-source rule is deliberately coarse: the run log records that raw data arrived, not which table changed, so any successful load rebuilds every <code>table</code> that reads a source directly. Data written into <code>landing</code> outside havn (another tool, an ad-hoc query) is not seen; use <code>--force</code> after it. Views always read their inputs live, and a plain <code>append</code> incremental is never re-run on new data (it would duplicate rows).</p>
+<p>For the last two, a <code>table</code> is compared before it is built. havn keeps with each build what every table it read held: the number of rows, the columns and a sum over the hash of all rows. If they are the same now, the build would give the same table and is skipped. A load of ten tables where one changed rebuilds the models that read that one, and a model that comes out the same stops the rebuild there.</p>
+<p>A model is not compared, and is built whenever it may have new data, when:</p>
+<ul>
+<li>it is a Python model, or reads through a view that cannot be compared;</li>
+<li>its query or a check on it uses something that changes by itself, such as <code>current_date</code>, <code>now()</code>, <code>random()</code>, <code>read_csv(...)</code>, or a function that is not DuckDB's own;</li>
+<li>it has a <code>source_freshness</code> setting;</li>
+<li>it reads a table of more than 50 million rows, or the warehouse is a DuckLake.</li>
+</ul>
+<p>Data written into <code>landing</code> outside havn (another tool, an ad-hoc query) is seen when it changes the number of rows. A row that was changed in place that way is not seen until the next load; use <code>--force</code> after it. Views always read their inputs live, and a plain <code>append</code> incremental is never re-run on new data (it would duplicate rows).</p>
+<p>Every run says why. <code>havn transform</code> writes it after the model, and it stands with each model of a run under <strong>Runs</strong>:</p>
+<div class="highlight"><pre><span></span><code>  done  silver.orders (table) (1,204 rows, 12ms) landing.orders changed
+  skip  silver.customers (table) New data was loaded, with the same rows as before
+  done  gold.overdue (table) (31 rows, 9ms) New build of silver.orders, and it uses current_date
+</code></pre></div>
 <p>Most <code>havn transform</code> runs only rebuild what has actually changed, making iterative development fast.</p>
 <h2 id="dag-ordering">DAG Ordering<a class="headerlink" href="#dag-ordering" title="Permanent link">&para;</a></h2>
 <p>Models are automatically sorted in topological order based on their dependencies (auto-extracted from SQL or declared via <code>@depends_on</code>). This ensures upstream tables exist before downstream models try to read from them.</p>
@@ -3717,7 +3731,7 @@ bronze.orders ─────┘
 <h3 id="build-all-models">Build All Models<a class="headerlink" href="#build-all-models" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform
 </code></pre></div>
-<p>Only rebuilds models whose SQL changed, whose inputs have newer data, or whose upstream dependencies were rebuilt (see <a href="#change-detection">Change Detection</a>).</p>
+<p>Only rebuilds models whose SQL changed or whose inputs hold other data than when they were built (see <a href="#change-detection">Change Detection</a>).</p>
 <h3 id="force-rebuild-everything">Force Rebuild Everything<a class="headerlink" href="#force-rebuild-everything" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform<span class="w"> </span>--force
 </code></pre></div>

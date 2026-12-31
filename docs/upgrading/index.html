@@ -707,6 +707,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#try-it-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Try it first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-where-a-warehouse-stands" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2329,6 +2340,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#try-it-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Try it first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-where-a-warehouse-stands" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2402,6 +2424,12 @@ both spellings it keeps the lowercase one and deletes the other. Your own
 schemas (<code>landing</code>, <code>bronze</code>, <code>silver</code>, <code>gold</code>, ...) are never touched.</p>
 <p>Warehouses created by any 0.2.x or 0.3.x release upgrade the same way,
 whichever havn features they used.</p>
+<h2 id="try-it-first">Try it first<a class="headerlink" href="#try-it-first" title="Permanent link">&para;</a></h2>
+<p>After installing the new release, and before anything else:</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>doctor
+</code></pre></div>
+<p>When the bookkeeping has to be upgraded, it does that on a copy of the warehouse, checks that your own tables have as many rows as before, and throws the copy away. The warehouse itself is only read. If the upgrade does not work, it says why and which release to go back to.</p>
+<p>It needs free disk space for the copy. A DuckLake warehouse is not tried on a copy.</p>
 <h2 id="check-where-a-warehouse-stands">Check where a warehouse stands<a class="headerlink" href="#check-where-a-warehouse-stands" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>status
 </code></pre></div>
@@ -2410,8 +2438,10 @@ whichever havn features they used.</p>
 metadata schema: version 0 of 2, 2 pending (1 baseline, 2 lowercase_model_keys); applied the next time havn opens the warehouse for writing
 </code></pre></div>
 <h2 id="back-up-first">Back up first<a class="headerlink" href="#back-up-first" title="Permanent link">&para;</a></h2>
-<p>Upgrades are designed to be safe, but the warehouse is your data. Take a
-backup before installing a new release:</p>
+<p>havn copies the warehouse to <code>_backups/</code> before it upgrades it, and keeps the
+last two of those copies. Without room on the disk for a copy it upgrades
+anyway and says so in the log, so take one yourself before installing a new
+release:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>backup
 </code></pre></div>
 <p>and restore it with <code>havn backup-restore &lt;path&gt;</code> if you need to go back.</p>

@@ -1399,6 +1399,34 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#rows-people-go-through" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rows People Go Through
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Rows People Go Through">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#having-the-language-model-look-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Having the Language Model Look First
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2451,6 +2479,34 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#rows-people-go-through" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rows People Go Through
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Rows People Go Through">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#having-the-language-model-look-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Having the Language Model Look First
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2656,6 +2712,10 @@
 <td>Every value is in the list</td>
 </tr>
 <tr>
+<td><code>judged(key, column)</code></td>
+<td>Somebody has judged every row. See <a href="#rows-people-go-through">Rows People Go Through</a></td>
+</tr>
+<tr>
 <td>Any SQL condition, such as <code>amount &gt;= 0</code></td>
 <td>It is true for every row</td>
 </tr>
@@ -2679,6 +2739,34 @@ curl<span class="w"> </span>http://localhost:3000/api/assertions<span class="w">
 curl<span class="w"> </span>http://localhost:3000/api/assertions/gold.customer_summary<span class="w">    </span><span class="c1"># one model</span>
 </code></pre></div>
 <p>Results are stored in <code>_havn.assertion_results</code>.</p>
+<h3 id="rows-people-go-through">Rows People Go Through<a class="headerlink" href="#rows-people-go-through" title="Permanent link">&para;</a></h3>
+<p>Some models list rows that may be wrong and need a person to say so: a bill that looks like it was entered twice, a customer with two accounts. Give such a model a <code>judged</code> check:</p>
+<div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">config</span><span class="w"> </span><span class="n">materialized</span><span class="o">=</span><span class="k">table</span><span class="p">,</span><span class="w"> </span><span class="k">schema</span><span class="o">=</span><span class="n">gold</span>
+<span class="o">@</span><span class="n">description</span><span class="w"> </span><span class="n">Customers</span><span class="w"> </span><span class="n">that</span><span class="w"> </span><span class="n">may</span><span class="w"> </span><span class="n">be</span><span class="w"> </span><span class="n">the</span><span class="w"> </span><span class="n">same</span><span class="w"> </span><span class="n">one</span><span class="w"> </span><span class="n">twice</span>
+<span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="k">unique</span><span class="p">(</span><span class="n">pair_id</span><span class="p">)</span>
+<span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="n">judged</span><span class="p">(</span><span class="n">pair_id</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">other_name</span><span class="p">),</span><span class="w"> </span><span class="n">severity</span><span class="o">=</span><span class="n">warn</span>
+
+<span class="k">SELECT</span><span class="w"> </span><span class="n">pair_id</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">other_name</span><span class="p">,</span><span class="w"> </span><span class="n">city</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">silver</span><span class="p">.</span><span class="n">customer_pairs</span>
+</code></pre></div>
+<p>The first column names the row and has to be the same after every build. The others are what the judgement is made on: when one of them changes, the row is open again.</p>
+<p>The rows are gone through on "To go through" under Quality, and in the simple view on the page that the front page links to. Each one gets "It is fine" with a reason or "Needs fixing", and the check counts those that have neither. Everything that was said is kept in <code>_havn.judgements</code>, also what was taken back.</p>
+<p>What holds for every row of a kind is a rule. "Say it of every row like it" writes one to <code>rules.yml</code> in the project, where it can be changed by hand and followed in Git:</p>
+<div class="highlight"><pre><span></span><code><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gold.odd_postings</span>
+<span class="w">  </span><span class="nt">when</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">kind = 'cost_missing' AND about = '5000 Wages' AND MONTH(day) = 6</span>
+<span class="w">  </span><span class="nt">reason</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Holiday pay is paid instead of wages in June</span>
+<span class="w">  </span><span class="nt">by</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">kari</span>
+<span class="w">  </span><span class="nt">since</span><span class="p">:</span><span class="w"> </span><span class="s">'2026-12-31'</span>
+</code></pre></div>
+<p><code>when</code> is one SQL condition on the columns of the model. A rule that cannot be read, or names a column that is not there, fails the check with the reason and does not stop the build. Judgements and rules go by the name of the model, so a model that gets a new name starts with every row open.</p>
+<h4 id="having-the-language-model-look-first">Having the Language Model Look First<a class="headerlink" href="#having-the-language-model-look-first" title="Permanent link">&para;</a></h4>
+<p>With the <a href="../simple-view/">simple view</a> turned on, the list has a button that lets the language model look into the rows that wait. It looks things up in the tables the list is made from, with the rights of whoever asked, and answers for each row:</p>
+<ul>
+<li><strong>Looks fine</strong>, and what in the data explains it. "Accept all" judges these rows as fine, each with its text as the reason.</li>
+<li><strong>Check this</strong>, and what is odd about it. This is also the answer when it is not sure.</li>
+</ul>
+<p>Every number, date and name in a text has to be in the row or in the result it was written from, and a second model reads it. A text that does not pass is left out. The model decides nothing: the check counts the row until a person has judged it. The texts are in <code>_havn.row_advice</code>, and one is dropped when what the row is judged on changes.</p>
+<p>With "after every scheduled load" ticked it looks into new rows when a scheduled job has gone well, with the rights of whoever ticked it. No model is called when there are none, and <code>ai.wizard.monthly_token_cap</code> holds here too. It takes 40 rows at a time, the newest first.</p>
+<p>It needs <code>ai.wizard.share_results</code>, and the column that names the row has to be one <a href="../simple-view/#who-sees-a-hidden-column">the model may see</a>.</p>
 <h2 id="profiles">Profiles<a class="headerlink" href="#profiles" title="Permanent link">&para;</a></h2>
 <p>After building a model as a table, <code>incremental</code> or <code>snapshot</code>, havn counts its rows and columns, and for each column the share of nulls and the number of distinct values. Views are not profiled.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>profile<span class="w">                            </span><span class="c1"># every model</span>

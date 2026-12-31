@@ -2204,6 +2204,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#havn-doctor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn doctor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#havn-context" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3558,6 +3569,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#havn-doctor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn doctor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#havn-context" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4858,6 +4880,11 @@ arity mismatches. It does not catch value conversions such as
 <p>The <code>metadata schema</code> line says whether havn's own tables are up to date, how
 many migrations are pending, or that a newer havn has opened the warehouse.
 It reads only; see <a href="../upgrading/">Upgrading</a>.</p>
+<h3 id="havn-doctor">havn doctor<a class="headerlink" href="#havn-doctor" title="Permanent link">&para;</a></h3>
+<p>Look for what is wrong with the project and the warehouse, and say what to do about it. Nothing is changed.</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>doctor<span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+</code></pre></div>
+<p>It looks at <code>project.yml</code>, whether the warehouse opens, the newest backup, the free disk space and the last run of everything on a schedule. When an upgrade waits, it tries it on a copy of the warehouse first; see <a href="../upgrading/#try-it-first">Upgrading</a>. The exit code is 1 when something has to be put right.</p>
 <h3 id="havn-context">havn context<a class="headerlink" href="#havn-context" title="Permanent link">&para;</a></h3>
 <p>Generate a project summary to paste into any AI assistant.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>context<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>

@@ -2650,7 +2650,7 @@
 <p>Only the name is needed to begin with:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-project</span>
 </code></pre></div>
-<p>Three things that older versions had in <code>project.yml</code> have files of their own: jobs are in <code>orchestration/*.yml</code> (<a href="../orchestration-jobs/">Orchestration Jobs</a>), sources in <code>sources.yml</code> (<a href="../sources/#declaring-sources">Sources</a>) and exposures in <code>exposures.yml</code> (<a href="../sources/#exposures">Sources</a>). A setting that havn does not know is ignored without a message, so check the spelling when something has no effect.</p>
+<p>Three things that older versions had in <code>project.yml</code> have files of their own: jobs are in <code>orchestration/*.yml</code> (<a href="../orchestration-jobs/">Orchestration Jobs</a>), sources in <code>sources.yml</code> (<a href="../sources/#declaring-sources">Sources</a>) and exposures in <code>exposures.yml</code> (<a href="../sources/#exposures">Sources</a>). A setting that havn does not know does nothing. <code>havn validate</code>, the editor and the log of <code>havn serve</code> say which ones there are, on which line, and the name that was probably meant.</p>
 <h2 id="all-sections">All Sections<a class="headerlink" href="#all-sections" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
