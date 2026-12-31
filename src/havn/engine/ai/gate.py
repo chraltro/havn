@@ -63,7 +63,7 @@ from havn.engine.audit import log_audit
 from havn.engine.connector import get_connector, list_connectors
 from havn.engine.database import ensure_meta_table
 from havn.engine.governance import origins
-from havn.engine.governance.catalog import get_snapshot, project_models
+from havn.engine.governance.catalog import get_snapshot, pinned, project_models
 from havn.engine.governance.relations import called_functions
 from havn.engine.governance.trace import fully_read, spell_out
 from havn.engine.governance.viewer import Viewer, viewer_from_user
@@ -1007,6 +1007,7 @@ def _limited(conn, schema: str, table: str, project_dir, identity: QueryIdentity
     return any(p.get("read_for") for key in behind for p in found.rows.get(key, ()))
 
 
+@pinned()
 def table_context(
     conn: duckdb.DuckDBPyConnection,
     schema: str,

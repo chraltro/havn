@@ -32,6 +32,7 @@ from havn.engine.dashboards.forms import adds_up, cut, ends
 from havn.engine.dashboards.look import of_answer
 from havn.engine.dashboards.reader import Reader, Unreadable
 from havn.engine.dashboards.windows import Range, workspace_today
+from havn.engine.governance.catalog import pinned
 from havn.engine.governance.viewer import on_page
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.rounding import rounded
@@ -513,6 +514,7 @@ def period_of(section: dict, p: Period) -> Period:
     return Period(own["kind"], _day(own["start"]), _day(own["end"])) if own else p
 
 
+@pinned()
 def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p: Period, locale: str) -> dict:
     """One answer in period ``p``, read as ``user``."""
     loaded, own = loaded_at(conn, project_dir, answer), _named(answer)

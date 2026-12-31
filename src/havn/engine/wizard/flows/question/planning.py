@@ -7,6 +7,7 @@ from functools import partial
 
 from havn.clock import now_utc
 from havn.engine.ai.gate import table_context
+from havn.engine.governance.catalog import pinned
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard import jobs, prompts, rules, warehouse
 from havn.engine.wizard.config import load_wizard_config
@@ -61,7 +62,7 @@ def build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanContex
     tables = []
     # What a bronze model passes on is listed there, once.
     again = {d.lower() for m in models_here(ctx) if m.schema.lower() == "bronze" for d in m.depends_on}
-    with ctx.rt.read_cursor() as cur:
+    with ctx.rt.read_cursor() as cur, pinned():
         for key in sorted(columns):
             schema, table = key.split(".", 1)
             shown = table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir,
@@ -134,7 +135,7 @@ def _existing_models(ctx: Ctx, pctx: plans.PlanContext) -> list:
     names = [m["table"] for m in model_columns(ctx) if m["table"] not in own
              and m["table"] in pctx.existing_models | pctx.existing_relations]
     out: list = []
-    with ctx.rt.read_cursor() as cur:
+    with ctx.rt.read_cursor() as cur, pinned():
         for name in names[:MAX_MODELS_DESCRIBED]:
             shown = table_context(cur, *name.split(".", 1), 2, project_dir=ctx.rt.project_dir, user=ctx.user)
             if name in known and known[name].description:
@@ -249,7 +250,7 @@ def _hidden_called_missing(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> lis
 
     if not pctx.sources or not (said := plans.sentences(plan)):
         return []
-    with ctx.rt.read_cursor() as cur:
+    with ctx.rt.read_cursor() as cur, pinned():
         hidden = {t: hidden_columns(cur, *t.split(".", 1), ctx.rt.project_dir) for t in pctx.sources.columns if t.startswith(("bronze.", "silver.", "gold."))} \
             if cur is not None else {}
     hidden = {t: sorted(c) for t, c in sorted(hidden.items()) if c}

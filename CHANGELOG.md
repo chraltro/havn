@@ -33,6 +33,7 @@ All notable changes to havn are documented in this file.
 - An answer in words has its dates written out: "13. april 2010" where it said "2010-04-13" and was refused.
 - Changing the language no longer makes a dashboard say that "4 lines have other numbers", with "Lønn" gone and "Wages" new.
 - "Show it per quarter" of a year no longer asks whether the year should become its last quarter. The two are held against each other over the same time.
+- A question to Claude and a meeting report are prepared faster. The rules for hidden columns are read once for each piece of work that only reads, where they were read again for every table and number.
 - When a text could not be made, the log says in which line of havn it failed, and still not what it was about.
 - A number that is counted is no longer shown as money because of its name: the number of credit notes was "3 kr".
 - The sentences the language model writes under an answer and in a report have the unit the page has. The model was not told the project's currency, so a sentence could say "at 2,034,030", and a sentence with an amount and no currency is now sent back to be written again.

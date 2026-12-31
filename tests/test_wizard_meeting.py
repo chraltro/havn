@@ -452,8 +452,11 @@ db.execute("CREATE OR REPLACE TABLE landing.sales AS SELECT DATE '2025-01-05' AS
 def scheduled(tmp_path, monkeypatch):
     """A project whose one source can be made to fail, with a schedule and today set to 10 December 2026."""
     from havn.config import load_project
+    from havn.engine.orchestration import execute
     from havn.engine.wizard.flows import new_source
 
+    # The minute between two tries is havn's own, and nothing here is about how long it is.
+    monkeypatch.setattr(execute, "_interruptible_sleep", lambda *_: "ok")
     flag = tmp_path / "down"
     for path, text in {
         "project.yml": "name: shop\ndatabase:\n  path: warehouse.duckdb\n",
