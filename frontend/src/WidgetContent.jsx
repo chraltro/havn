@@ -22,6 +22,9 @@ import { totalOf } from "./table/totals";
 /** What each column is called for somebody who reads: the name it was given, else readable words. */
 export const headings = (columns, config) => displayNames(columns, config, $locale()).map(plainName);
 
+/** Whether the first column holds what the numbers of a saved answer are of. */
+const namedFirst = ({ columns, tile }) => !!tile?.form && tile.form !== "figure" && columns.length > 1;
+
 /** Widgets that show what they are given and have no query. */
 export const isStill = (widget) => ["text", "image", "divider", "filter"].includes(widget.widget_type);
 
@@ -54,7 +57,7 @@ function OnPaper({ widget, data, rows, config, totals }) {
   const { locale } = useContext(PaperContext);
   const table = useMemo(() => writtenReport({
     columns: data.columns, labels: headings(data.columns, config), rows, columnTypes: data.column_types, hiddenColumns: data.masked, columnFormats: config.columnFormats, currency: config.currency,
-    totals, without: data.without, locale, showSummary: config.showSummary, conditionalRules: config.conditionalRules, count: data.truncated ? Math.max(data.row_count ?? 0, rows.length + 1) : Math.max(data.tile?.counts?.names ?? 0, rows.length), sort: asLeft.get(widget.id)?.sort, look: config, per: data.per,
+    totals, without: data.without, locale, showSummary: config.showSummary, conditionalRules: config.conditionalRules, count: data.truncated ? Math.max(data.row_count ?? 0, rows.length + 1) : Math.max(data.tile?.counts?.names ?? 0, rows.length), sort: asLeft.get(widget.id)?.sort, look: config, per: data.per, named: namedFirst(data),
   }), [data, rows, config, widget.id, totals, locale]);
   return <PaperTable table={table} title={widget.title || data.tile?.title || ""} />;
 }
@@ -84,6 +87,7 @@ function Result({ widget, data, onPick }) {
       onSort={(sort) => leave(widget.id, { sort })}
       fill
       report
+      named={namedFirst(data)}
       columns={data.columns}
       labels={headings(data.columns, config)}
       columnTypes={data.column_types}

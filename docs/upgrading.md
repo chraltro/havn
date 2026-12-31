@@ -26,6 +26,18 @@ schemas (`landing`, `bronze`, `silver`, `gold`, ...) are never touched.
 Warehouses created by any 0.2.x or 0.3.x release upgrade the same way,
 whichever havn features they used.
 
+## Try it first
+
+After installing the new release, and before anything else:
+
+```bash
+havn doctor
+```
+
+When the bookkeeping has to be upgraded, it does that on a copy of the warehouse, checks that your own tables have as many rows as before, and throws the copy away. The warehouse itself is only read. If the upgrade does not work, it says why and which release to go back to.
+
+It needs free disk space for the copy. A DuckLake warehouse is not tried on a copy.
+
 ## Check where a warehouse stands
 
 ```bash
@@ -41,8 +53,10 @@ metadata schema: version 0 of 2, 2 pending (1 baseline, 2 lowercase_model_keys);
 
 ## Back up first
 
-Upgrades are designed to be safe, but the warehouse is your data. Take a
-backup before installing a new release:
+havn copies the warehouse to `_backups/` before it upgrades it, and keeps the
+last two of those copies. Without room on the disk for a copy it upgrades
+anyway and says so in the log, so take one yourself before installing a new
+release:
 
 ```bash
 havn backup

@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import { flushSync } from "react-dom";
 import { usePrinting } from "./usePrinting";
 import { PaperContext } from "../print/onPaper";
@@ -29,14 +29,13 @@ function follow(el: Element, measure: () => void) {
  * page is printed, and whether it is being printed. A drawing scaled to the paper would have its text scaled too.
  */
 export function useSize<T extends HTMLElement = HTMLElement>(print?: number) {
-  const ref = useRef<T>(null);
   const [size, setSize] = useState({ width: 720, height: 0 });
   const printing = usePrinting();
   // On a sheet that is as wide on the screen as on the paper there is nothing to change.
   const sheet = useContext(PaperContext);
   const paper = useContext(PrintedSize);
-  useLayoutEffect(() => {
-    const el = ref.current;
+  // Run for each element there comes to be: a chart that had nothing to draw has none until it does.
+  const ref = useCallback((el: T | null) => {
     if (!el) return;
     const measure = () => {
       const { clientWidth: width, clientHeight: height } = el;

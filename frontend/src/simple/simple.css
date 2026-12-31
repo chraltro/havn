@@ -856,6 +856,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-grip { flex: none; width: 28px; height: 34px; margin-left: -6px; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--havn-text-secondary) 1.5px, transparent 1.7px) center / 7px 7px; background-clip: content-box; padding: 7px; }
 .sv-grip:active { cursor: grabbing; }
 .sv-shown-as { display: flex; align-items: center; gap: var(--sv-2); margin: var(--sv-4) 0 var(--sv-2); }
+.sv-ask-currency > label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-2); margin: var(--sv-3) 0; }
+.sv-ask-currency label, .sv-ask-currency select { max-width: 100%; }
 .sv-tile-add-own { display: flex; flex-wrap: wrap; gap: var(--sv-2) var(--sv-4); margin-top: var(--sv-3); }
 .sv-tile-write { flex-basis: 100%; }
 .sv-tile-write textarea, .sv-tile-words { width: 100%; }

@@ -94,7 +94,7 @@ export function ConnectorSetupWizard({
           <h3 style={st.sectionTitle}>Connection Test</h3>
           <div style={{
             ...st.testResult,
-            borderColor: testResult.success ? "var(--havn-green)" : "var(--havn-red)",
+            border: `1px solid var(--havn-${testResult.success ? "green" : "red"})`,
             background: testResult.success ? "rgba(46, 160, 67, 0.08)" : "rgba(248, 81, 73, 0.08)",
           }}>
             <span style={{ color: testResult.success ? "var(--havn-green)" : "var(--havn-red)", fontWeight: 600 }}>

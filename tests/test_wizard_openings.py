@@ -136,7 +136,7 @@ def test_a_list_says_what_its_numbers_are_unless_the_title_does(title, about):
     assert [r["text"] for r in found["rows"]][:1] == ["12"]
     assert found["about"] == about and found["rest"] == "2 others." and found["total"] is None
     summed = openings.opening(answer, ["city", "length"], CITIES, "en", form="bars", unit="kr", at=None, by="length", adds=True, title=title)
-    assert plain(summed["total"]) == "53 kr in total."
+    assert plain(summed["total"]) == "All 7 together: 53 kr."
     assert "2 others" in summed["rest"] and "others" not in summed["total"]
 
 
@@ -145,7 +145,7 @@ def test_one_word_for_what_is_counted_stands_after_every_number_and_not_over_the
               "spec": {"metrics": ["stops"], "dimensions": ["city"], "order_by": ["stops desc"]}, "opens": "names"}
     found = openings.opening(answer, ["city", "stops"], CITIES, "en", form="bars", unit=None, at=None, by="stops", adds=True)
     assert found["about"] is None and found["rows"][0]["text"] == "12 breakdowns"
-    assert plain(found["rest"]).endswith("53 breakdowns.") and plain(found["total"]) == "53 breakdowns in total."
+    assert plain(found["rest"]).endswith("53 breakdowns.") and plain(found["total"]) == "All 7 together: 53 breakdowns."
 
 
 def test_the_same_names_and_words_in_every_place(c):

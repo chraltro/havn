@@ -4,7 +4,7 @@ import { api } from "../api";
 import { useDashboard } from "../DashboardContext";
 import { hasQuery, widgetName } from "../widgetSource";
 import Slicer from "./Slicer";
-import { RELATIVE, say, shownAs, waysOf } from "./words";
+import { EMPTY, RELATIVE, say, shownAs, waysOf } from "./words";
 
 const WAYS = { menu: "A field", buttons: "Buttons", list: "A list", slider: "A slider" };
 const OWN = "own";
@@ -23,7 +23,7 @@ export default function FilterPlace({ filter, pageId, onChange, st }) {
   const load = useCallback(async () => {
     if (!filter.options_sql) return { options: filter.options || [] };
     const got = await api.runQuery(filter.options_sql);
-    return { options: (got?.rows || []).map((r) => String(r[0] ?? "")) };
+    return { options: (got?.rows || []).map((r) => (r[0] === null ? EMPTY : String(r[0]))) };
   }, [filter.options_sql, filter.options]);
   const relative = RELATIVE.includes(filter.start);
   const dates = filter.type === "date_range";

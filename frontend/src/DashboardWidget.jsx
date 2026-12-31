@@ -22,7 +22,7 @@ import { drillSteps, openedWidget, stepText } from "./widgetDrill";
 import WidgetFigure, { WidgetNotes } from "./WidgetFigure";
 import { canTakeLook } from "./widgetLook";
 import { csvText, fileName, saveFile } from "./csv";
-import { datesOf, describedBy, hasQuery, drawnInstead, plainError, widgetName } from "./widgetSource";
+import { dated, describedBy, hasQuery, drawnInstead, plainError, widgetName } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
@@ -51,8 +51,7 @@ export default function DashboardWidget({
   const { editMode: changing, widgetData, refreshWidget, setCrossFilter, crossFilters, updateWidget, dashboard, showToast, readOnly, globalFilters, parameters, period } = useDashboard();
   // On paper there is nothing to press.
   const editMode = changing && !paper;
-  const widget = describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error);
-  const dates = datesOf(widgetData[saved.id]?.tile, $locale(), widgetData[saved.id]);
+  const { widget, dates } = dated(describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error), widgetData[saved.id]?.tile, widgetData[saved.id]);
   const units = widget.widget_type === "table" ? null : unitsNote(withUnits({ ...widget.config, ...widgetData[saved.id]?.written }), widgetName(widget, widgetData[saved.id]?.tile?.title), $locale());
   const instead = drawnInstead(saved, widgetData[saved.id]?.tile);
   const [showMenu, setShowMenu] = useState(false);
@@ -230,18 +229,20 @@ export default function DashboardWidget({
               onPointerDown={(e) => e.stopPropagation()}
             />
           ) : (
-            <span
-              style={paper ? st.wholeTitle : st.title}
-              onDoubleClick={editMode ? () => { setTitleValue(widget.title || ""); setEditingTitle(true); } : undefined}
-              title={name}
-            >
-              {name}
-            </span>
-          )}
-          {units && !editingTitle && <span style={st.dates}>{units}</span>}
-          {dates && !editingTitle && (
-            <span style={st.dates} title="The dates this figure is added up over: the dashboard's period, or a date filter above">
-              {dates}
+            <span className={paper ? "havn-tile-name paper" : "havn-tile-name"}>
+              <span
+                style={paper ? st.wholeTitle : st.title}
+                onDoubleClick={editMode ? () => { setTitleValue(widget.title || ""); setEditingTitle(true); } : undefined}
+                title={[name, units, dates].filter(Boolean).join(", ")}
+              >
+                {name}
+              </span>
+              {units && <span style={st.dates}>{units}</span>}
+              {dates && (
+                <span style={st.dates} title="The dates this figure is added up over: the dashboard's period, or a date filter above">
+                  {dates}
+                </span>
+              )}
             </span>
           )}
           {!hasError && data?.undated && !editingTitle && (
@@ -476,6 +477,7 @@ const st = {
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+    maxWidth: "100%",
     cursor: "default",
   },
   badge: { background: "none", border: "none", padding: 0, cursor: "pointer", textDecoration: "underline" },

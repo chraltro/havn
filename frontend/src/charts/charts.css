@@ -288,3 +288,29 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
   .hv-line { stroke-width: 3.5; }
 }
 .hv-bar-quiet .hv-bar-track > span:first-child { opacity: 0.4; }
+
+/* The name of a widget in its title bar. The dates after it are there whole or not at all: they wrap out of sight. */
+.havn-tile-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 18px;
+  line-height: 18px;
+  overflow: hidden;
+}
+.havn-tile-name > :first-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.havn-tile-name.paper > :first-child {
+  white-space: normal;
+}
+.havn-tile-name.paper {
+  height: auto;
+  overflow: visible;
+}

@@ -45,6 +45,8 @@ from havn.engine.wizard.plans.plan import bounds
 
 #: Charts that show what the names come to together, and so have a piece for those that are not shown.
 OF_ALL = ("waterfall", "treemap")
+#: Names down a heat map. They have a row each and need no colour of their own, so there is room for more.
+ROWS_OF_COLOUR = 12
 #: Charts whose pieces have a size, and none for a number below zero.
 ABOVE_ZERO = ("treemap", "funnel", "stacked_area")
 
@@ -120,6 +122,9 @@ def picture(reader, form: str, r=None, grain: str | None = None, rows: int | Non
     if form in ("bars", "pie"):
         rest = rest or ("together" if way in OF_ALL else None)
         return per_name(reader, form, r, rows, rest, steps=way == "waterfall")
+    if form in SPLITS and dims and way == "heatmap":
+        # What the others come to together would be the darkest row, and say nothing.
+        return split(reader, form, r, grain, series or ROWS_OF_COLOUR, along, rest or "out")
     if form in SPLITS and dims:
         return split(reader, form, r, grain, series, along, rest)
     if form in ("column", "line", "combo", "stacked") and reader.grain:

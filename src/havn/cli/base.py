@@ -51,7 +51,7 @@ class _HavnTyper(typer.Typer):
             ):
                 console.print(f"[red]{escape(str(e))}[/red]")
                 raise SystemExit(1) from None
-            held = _held_warehouse(e) or _has_accounts(e)
+            held = _held_warehouse(e) or _has_accounts(e) or _not_upgraded(e)
             if held:
                 console.print(f"[red]{escape(held)}[/red]", soft_wrap=True)
                 raise SystemExit(1) from None
@@ -62,6 +62,12 @@ def _has_accounts(error: BaseException) -> str:
     """What to say when a command was about to change the warehouse of several people, or ""."""
     people = sys.modules.get("havn.engine.people")
     return str(error) if people is not None and isinstance(error, people.NotForOnePerson) else ""
+
+
+def _not_upgraded(error: BaseException) -> str:
+    """What to say when the warehouse could not be brought up to this release, or ""."""
+    migrations = sys.modules.get("havn.engine.migrations")
+    return str(error) if migrations is not None and isinstance(error, migrations.MigrationError) else ""
 
 
 def _held_warehouse(error: BaseException) -> str:

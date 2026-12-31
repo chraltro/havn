@@ -21,7 +21,7 @@ export { WITH_THIS_MONTH, choosePeriod, chosenPeriod, forgetPeriod } from "../ch
 export type Form = "figure" | "line" | "column" | "combo" | "stacked" | "grouped" | "stacked100" | "lines" | "bars" | "pie" | "table";
 /** Everything numbers can be shown as: a form, or another chart of the same numbers. */
 export type Way = Form | NonNullable<Picture["kind"]>;
-const CHARTS: Way[] = ["area", "stacked_area", "bar", "waterfall", "treemap", "funnel", "donut"];
+const CHARTS: Way[] = ["area", "stacked_area", "heatmap", "bar", "waterfall", "treemap", "funnel", "donut"];
 /** What a way is called in a list of `all` of them: columns can stand for the months or for the names. */
 export const wayName = (way: string, t: (id: StringId) => string, all: string[]) =>
   t(way === "bar" && all.includes("column") ? "form.columns_named" : ((CHARTS.includes(way as Way) ? `chart_type.${way}` : `form.${way}`) as StringId));

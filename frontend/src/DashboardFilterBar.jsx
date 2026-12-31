@@ -655,7 +655,7 @@ const st = {
   presetPillActive: {
     background: "var(--havn-accent)",
     color: "var(--havn-on-accent)",
-    borderColor: "var(--havn-accent)",
+    border: "1px solid var(--havn-accent)",
   },
   dateRow: {
     display: "flex",

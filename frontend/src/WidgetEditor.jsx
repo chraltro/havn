@@ -689,7 +689,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
 
           {/* Right: Live Preview */}
           <div className="havn-widget-preview" style={st.previewPane}>
-            <div style={st.previewHeader}>
+            <div className="havn-widget-seen-head" style={st.previewHeader}>
               <span style={st.previewLabel}>{tr("Preview")}</span>
               {!still && mode === "visual" && selectedTable && selectedColumns.length > 0 && (
                 <button style={st.previewSqlBtn} aria-expanded={seesSql} onClick={() => setSeesSql(!seesSql)}>

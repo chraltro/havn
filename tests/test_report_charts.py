@@ -590,3 +590,37 @@ def test_a_name_that_is_missing_and_names_left_out_are_said_in_the_table_of_a_sa
     assert "De 2 største av 9." in render.render_text(data) and "De 2 største av 9." in render.render_html(data)
     # Rows of somebody's own SQL are as they are.
     assert render.table_cells({**w, "tile": None}, w["rows"], "nb")[0][0] == ["", "5"]
+
+
+@pytest.mark.parametrize("kind", ["histogram", "boxplot"])
+def test_how_an_answer_is_spread_is_about_its_numbers_also_when_its_names_are_numbers(kind):
+    rows = [["1", 900.0], ["2", 1100.0], ["3", 800.0]]
+    columns = ["rating", "amount"]
+    of_answer = read(widget(kind, columns, rows, {"label": "Amount"}))
+    assert of_answer.numeric == [1]
+    assert read(widget(kind, columns, rows)).numeric == [0, 1], "a query of one's own is read as it is"
+
+
+def test_a_histogram_says_what_it_counts_and_what_the_numbers_are():
+    rows = [["Oslo", 900.0], ["Bergen", 1100.0], ["Hamar", 800.0]]
+    fig = drawn(widget("histogram", ["city", "amount"], rows))
+    assert {"Count (City)", "Amount"} <= set(texts(fig))
+    fig = drawn(widget("histogram", ["city", "amount"], [*rows, ["Oslo", 5.0]]))
+    assert "Number of rows" in texts(fig)
+
+
+def test_a_heat_map_of_an_answer_has_a_row_per_name_and_says_what_a_shade_is():
+    rows = [[f"20{y}-{m:02d}-01", 100000.0 * y + m, None, 5.0] for y in range(24, 27) for m in range(1, 13)]
+    each = {"unit": None, "panel": 0, "mark": "column", "rest": False}
+    tile = {"label": "Amount", "split": "city", "grain": "month",
+            "series": [{"name": n, **each} for n in ("Oslo", "Bergen", "Hamar")]}
+    fig = drawn(widget("heatmap", ["month", "Oslo", "Bergen", "Hamar"], rows, tile))
+    said = texts(fig)
+    assert {"Oslo", "Bergen", "Hamar", "Jan 2024", "5", "2.6M"} <= set(said), said
+
+
+def test_points_without_a_number_are_counted_under_the_chart():
+    fig = drawn(widget("scatter", ["rating", "amount"], [[1, 5.0], [None, 9.0], [3, 7.0]]))
+    assert "1 without a number left out." in texts(fig)
+    fig = drawn(widget("bubble", ["name", "a", "b", "c"], [["x", 1, 2, 3], [None, 40, 50, 6], ["y", 4, None, 6]]))
+    assert {"empty", "1 without a number left out."} <= set(texts(fig))

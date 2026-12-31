@@ -60,8 +60,11 @@ export function reportStyle(values, colType, grain) {
   return { digits: 2, most: values.some((v) => Math.abs(Number(v)) >= 1) ? 2 : 4 };
 }
 
-/** What stands where a report has no value: a word where it is one of the names the numbers are of, as in the charts. */
-export const missingText = (colTypes, i) => (i < colTypes.indexOf(TYPE_NUMBER) ? optionText(cellLocale, EMPTY) : "\u2013");
+/**
+ * What stands where a report has no value: a word where it is one of the names the numbers are of, as in the charts.
+ * `named` when the first column is one, also where the names are numbers.
+ */
+export const missingText = (colTypes, i, named) => ((named && !i) || i < colTypes.indexOf(TYPE_NUMBER) ? optionText(cellLocale, EMPTY) : "\u2013");
 
 /** A number or its text, in the reader's way of writing them, or the way `write` has. Text holds more digits than a number can. */
 export const formatNumber = (value, { digits = 0, most, write } = {}) =>

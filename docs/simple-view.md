@@ -621,7 +621,8 @@ when nothing else in the project names them. Files you have edited are never tak
   numbers, the largest one says which it is. A highest, lowest or average says so.
 - **What a number leaves out** stands in full on its tile.
 - **The currency** stands once, after the large figure, when the number is an amount
-  of money and the project or its accounts say which currency it is in. A count has the word for
+  of money and the project or its accounts say which currency it is in. When nothing
+  says it, the answer asks once, and **Our rules** has the choice. A count has the word for
   what is counted after it: "27 stops". So have the label of a bar you press and
   the rows behind a number.
 - **The others.** Under a chart that shows the largest only, a line says how many

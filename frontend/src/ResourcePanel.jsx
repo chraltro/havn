@@ -66,7 +66,7 @@ function CategoryCard({ category, onUpdate }) {
   }
 
   return (
-    <div className="resource-category-card" style={{ borderColor: color }}>
+    <div className="resource-category-card" style={{ border: `1px solid ${color}` }}>
       <div className="resource-category-head">
         <span
           className="resource-category-dot"

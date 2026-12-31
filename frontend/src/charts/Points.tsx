@@ -1,4 +1,4 @@
-import { numberIn } from "./columns";
+import { along, numberIn } from "./columns";
 import { cartesian, References, scaleFor, without } from "./Cartesian";
 import type { Drawing, Key } from "./Frame";
 import { cut, gridStyle, height as heightIn, nearest, roles, Values, wide, widest, type Box, type Input } from "./plot";
@@ -84,14 +84,15 @@ export function scatter(input: Input, width: number, height: number): Drawing | 
   const ys = input.y.filter((i) => i !== x && cols[i]?.isNumeric);
   if (!ys.length) return word(locale, "need", { what: word(locale, "need_two") });
   const paint = input.paint(ys.map((i) => columns[i]));
+  const names = namesIn(input, other[0]);
   const all: Dot[] = ys.flatMap((yi) =>
-    rows.flatMap((r) => {
+    rows.flatMap((r, i) => {
       const [vx, vy] = [numberIn(r[x]), numberIn(r[yi])];
       if (vx === null || vy === null) return [];
       return {
         x: vx,
         y: vy,
-        name: other.length ? String(r[other[0]] ?? "") : columns[yi],
+        name: names?.[i] ?? columns[yi],
         color: paint(columns[yi]),
         lines: [
           { name: columns[x], value: num.value(vx), exact: (num.exact ?? num.value)(vx) },
@@ -105,7 +106,7 @@ export function scatter(input: Input, width: number, height: number): Drawing | 
   const radius = dots.length > 400 ? 3 : 4;
   const p = plane(input, width, height, dots, columns[x], columns[ys[0]], radius + 2);
   const keys: Key[] | undefined = ys.length > 1 ? ys.map((i) => ({ name: columns[i], color: paint(columns[i]) })) : undefined;
-  return finish(input, p, dots, () => radius, all.length, keys, [columns[x], ...ys.map((i) => columns[i])], rows.map((r) => [x, ...ys].map((i) => said(input, r[i]))));
+  return finish(input, p, dots, () => radius, all.length, rows.length * ys.length, keys, [columns[x], ...ys.map((i) => columns[i])], rows.map((r) => [x, ...ys].map((i) => said(input, r[i]))));
 }
 
 /** A scatter where the area of a point is a third number, and a fourth column names it. */
@@ -116,10 +117,11 @@ export function bubble(input: Input, width: number, height: number): Drawing | s
   const [xi, yi, si] = input.y.length === 2 && ![input.x, ...input.y].some((i) => !numeric.includes(i)) && input.y[0] !== input.x && input.y[1] !== input.x ? [input.x, ...input.y] : numeric;
   const label = other[0] ?? numeric[3];
   const color = input.paint([columns[yi]])(columns[yi]);
-  const all: Dot[] = rows.flatMap((r) => {
+  const names = namesIn(input, label);
+  const all: Dot[] = rows.flatMap((r, i) => {
     const [x, y, size] = [xi, yi, si].map((i) => numberIn(r[i]));
     if (x === null || y === null) return [];
-    const name = label === undefined ? undefined : String(r[label] ?? "");
+    const name = names?.[i];
     const shown = [xi, yi, si].map((i) => ({ name: columns[i], value: said(input, r[i]) }));
     return { x, y, size: Math.abs(size ?? 0), name, color: (name && input.config.seriesColors?.[name]) || color, lines: shown };
   });
@@ -131,8 +133,12 @@ export function bubble(input: Input, width: number, height: number): Drawing | s
   const radius = (d: Dot) => 3 + (largest - 3) * Math.sqrt(d.size! / most);
   const p = plane(input, width, height, dots, columns[xi], columns[yi], largest + 2);
   const head = [xi, yi, si, ...(label === undefined ? [] : [label])];
-  return finish(input, p, dots, radius, all.length, undefined, head.map((i) => columns[i]), rows.map((r) => head.map((i) => said(input, r[i]))), dots.length <= 15);
+  return finish(input, p, dots, radius, all.length, rows.length, undefined, head.map((i) => columns[i]), rows.map((r) => head.map((i) => said(input, r[i]))), dots.length <= 15);
 }
+
+/** What each point is called: the cells of a column, written for a reader. */
+const namesIn = ({ locale, cols, rows, config }: Input, column?: number) =>
+  column === undefined ? undefined : along(locale, cols[column], rows, config, word(locale, "none")).full;
 
 const said = (input: Input, v: unknown) => {
   const n = numberIn(v);
@@ -168,7 +174,7 @@ function tagged(dots: Dot[], spots: { x: number; y: number }[], radius: (d: Dot)
   return out;
 }
 
-function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number, total: number, keys: Key[] | undefined, head: string[], table: string[][], named = false): Drawing {
+function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number, total: number, asked: number, keys: Key[] | undefined, head: string[], table: string[][], named = false): Drawing {
   const { text, locale, name } = input;
   const spots = dots.map((d) => ({ x: p.x(d.x), y: p.y(d.y) }));
   // From left to right for the arrow keys.
@@ -197,6 +203,6 @@ function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number,
     label: word(locale, "several", { name, series: head.join(", ") }),
     table: { head, rows: table },
     keys,
-    note: dots.length < total ? word(locale, "more_rows", { shown: dots.length, total }) : undefined,
+    note: dots.length < total ? word(locale, "more_rows", { shown: dots.length, total }) : total < asked ? word(locale, "no_place", { count: asked - total }) : undefined,
   };
 }

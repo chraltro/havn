@@ -561,8 +561,7 @@ export default function GitPanel({ showConfirm }) {
             style={st.commitTextarea}
             rows={3}
             aria-label="Commit message"
-            onFocus={(e) => e.target.style.borderColor = "var(--havn-accent)"}
-            onBlur={(e) => e.target.style.borderColor = "var(--havn-border)"}
+            data-havn-lift
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleCommit();
             }}

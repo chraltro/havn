@@ -168,7 +168,7 @@ class MigrationError(RuntimeError):
         super().__init__(
             f"Upgrading havn's metadata schema failed at migration "
             f"{migration.version} ({migration.name}) on {database}: {cause}. "
-            f"{outcome} Restore a backup or report this error with the message above."
+            f"{outcome} havn doctor shows what to do."
         )
 
 
@@ -313,8 +313,10 @@ def on_writable_connect(conn: duckdb.DuckDBPyConnection) -> None:
         _apply_locked(conn, path)
 
 
-def apply_migrations(conn: duckdb.DuckDBPyConnection) -> list[Migration]:
+def apply_migrations(conn: duckdb.DuckDBPyConnection, *, copy_first: bool = True) -> list[Migration]:
     """Apply every pending migration now and return the ones applied.
+
+    ``copy_first`` is off for a warehouse that is a copy itself.
 
     Unlike :func:`ensure_migrated` this always reads the applied versions.
     Raises ``duckdb.InvalidInputException`` on a read-only connection.
@@ -325,10 +327,10 @@ def apply_migrations(conn: duckdb.DuckDBPyConnection) -> list[Migration]:
             "Cannot apply metadata migrations on a read-only connection"
         )
     with _lock:
-        return _apply_locked(conn, path)
+        return _apply_locked(conn, path, copy_first)
 
 
-def _apply_locked(conn: duckdb.DuckDBPyConnection, path: str | None) -> list[Migration]:
+def _apply_locked(conn: duckdb.DuckDBPyConnection, path: str | None, copy_first: bool = True) -> list[Migration]:
     label = path or "an in-memory database"
     applied = _read_applied(conn)
     if applied is None:
@@ -367,7 +369,7 @@ def _apply_locked(conn: duckdb.DuckDBPyConnection, path: str | None) -> list[Mig
 
     ctx = MigrationContext(is_lake=is_ducklake_connection(conn))
     version = _havn_version()
-    if not fresh and path is not None and not ctx.is_lake and not _in_transaction(conn):
+    if copy_first and not fresh and path is not None and not ctx.is_lake and not _in_transaction(conn):
         _copy_first(conn, Path(path), version)
     done: list[Migration] = []
     for migration in pending:

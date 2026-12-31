@@ -11,7 +11,7 @@ import { ofTable, withoutText } from "../table/differences";
 import { isCode, totalOf } from "../table/totals";
 
 /** A table of the engineer view as SortableTable writes it for a report, every cell in words. `sort` is how the reader has it on the screen. */
-export function writtenReport({ columns, labels, rows, columnTypes, columnFormats, currency, showSummary, totals, without, conditionalRules, count, sort = [], look: asked, per, hiddenColumns, locale = "en" }) {
+export function writtenReport({ columns, labels, rows, columnTypes, columnFormats, currency, showSummary, totals, without, conditionalRules, count, sort = [], look: asked, per, hiddenColumns, named, locale = "en" }) {
   const look = tableLook(asked, columns, rows);
   const values = columns.map((_, i) => rows.map((r) => r[i]));
   const types = columns.map((_, i) => (columnTypes?.[i] && dbTypeToCategory(columnTypes[i])) || inferColumnType(rows, i));
@@ -22,7 +22,7 @@ export function writtenReport({ columns, labels, rows, columnTypes, columnFormat
     const write = cellWriter(columnFormats?.[c], cellLocale, currency);
     return write ? { ...style, write } : style;
   });
-  const said = (v, i) => formatCell(v, kinds[i], styles[i]) ?? (hiddenColumns?.[columns[i]] ? tr(cellLocale, "table.hidden") : missingText(kinds, i));
+  const said = (v, i) => formatCell(v, kinds[i], styles[i]) ?? (hiddenColumns?.[columns[i]] ? tr(cellLocale, "table.hidden") : missingText(kinds, i, named));
   const ordered = sort.length
     ? [...rows].sort((a, b) => {
         for (const { colIndex, dir } of sort) {

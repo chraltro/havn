@@ -12,6 +12,7 @@ import type { Over, Chart, Check, Drill, DrillParams, Explanation as Text, Headl
 import { Caveat } from "./Basis";
 import Change from "./Change";
 import ChecksSummary from "./ChecksSummary";
+import AskCurrency from "./Currency";
 import DataTable from "./DataTable";
 import Download from "./Download";
 import Late from "./Late";
@@ -89,10 +90,12 @@ interface Props {
   /** The metrics whose numbers have rows behind them; the first one when nothing says it. */
   opens?: string[];
   loadDrill: (params: DrillParams, skip?: number, of?: string) => Promise<Drill>;
+  /** Reads the page again once somebody has said which currency the amounts are in. */
+  onCurrency?: () => void;
 }
 
 /** An answer, the same on the result step and the answer page: the number and what it means first, the rest on request. */
-export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, time, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill }: Props) {
+export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, time, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill, onCurrency }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const part = !!time && time.id !== "all";
@@ -216,6 +219,7 @@ export default function ResultView({ title, company, headline, explained, caveat
           )}
         </>
       )}
+      {headline?.asks_currency && onCurrency && <AskCurrency onSaved={onCurrency} />}
       {headline?.yours && table.rows.length > 0 && <p className="sv-small">{headline.yours}</p>}
       <Caveat text={caveat} />
       {stars}

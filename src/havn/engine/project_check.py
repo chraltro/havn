@@ -6,6 +6,8 @@ What it knows is read off the models in ``havn.config``. Names are told and neve
 from __future__ import annotations
 
 import difflib
+import os
+import re
 import typing
 from collections.abc import Iterator
 from dataclasses import dataclass, fields
@@ -128,3 +130,14 @@ def of_project(project_dir: Path) -> list[Unknown]:
         return unknown_settings(read_project_text(Path(project_dir) / "project.yml"))
     except (OSError, ValueError):
         return []
+
+
+def unset_variables(project_dir: Path) -> list[str]:
+    """The ``${NAME}`` of a project's own file that nothing gives a value, comments aside."""
+    try:
+        text = read_project_text(Path(project_dir) / "project.yml")
+    except (OSError, ValueError):
+        return []
+    lines = (line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    used = {name for line in lines for name in re.findall(r"\$\{(\w+)\}", line)}
+    return sorted(name for name in used if not os.environ.get(name))

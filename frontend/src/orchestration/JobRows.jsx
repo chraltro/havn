@@ -278,7 +278,7 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
                       <div style={{ flex: 1 }}>
                         <div style={{ display: "flex", gap: 6 }}>
                           <input
-                            style={{ ...s.input, flex: 1, fontFamily: "var(--havn-font-mono)", borderColor: isInvalid ? "var(--havn-red)" : undefined }}
+                            style={{ ...s.input, flex: 1, fontFamily: "var(--havn-font-mono)", border: `1px solid var(--havn-${isInvalid ? "red" : "border-light"})` }}
                             value={sched}
                             onChange={(e) => updateSchedule(i, e.target.value)}
                             placeholder="0 6 * * *"

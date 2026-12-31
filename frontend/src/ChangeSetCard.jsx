@@ -52,7 +52,7 @@ function Check({ check }) {
         // A check with details is an expander the keyboard can open too.
         {...(details.length ? { ...clickable(toggle), "aria-expanded": open } : {})}
       >
-        <span style={{ ...st.badge, color: STATUS_COLOR[check.status], borderColor: STATUS_COLOR[check.status] }}>
+        <span style={{ ...st.badge, color: STATUS_COLOR[check.status], border: `1px solid ${STATUS_COLOR[check.status]}` }}>
           {check.status}
         </span>
         <span style={st.checkName}>{CHECK_LABELS[check.name] || check.name}</span>

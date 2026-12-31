@@ -37,6 +37,7 @@ export default function ResultStep(p: StepProps) {
         drillParams={drill ? (drill_params ?? []) : null}
         opens={opens}
         loadDrill={loadDrill}
+        onCurrency={() => p.send("wrong", { redraw: true })}
       />
       <OneName names={names} />
       </article>

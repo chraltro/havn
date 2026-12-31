@@ -240,7 +240,6 @@ def test_a_planned_run_can_be_stopped_while_it_waits_and_while_it_runs(project, 
 def test_a_stopping_scheduler_breaks_off_what_does_not_end_by_itself(project, scheduler):
     _model(project, "big", ENDLESS)
     scheduler.start()
-    _start(scheduler, project)
     _until(gate_for(project).holders)
     time.sleep(1)
     began = time.monotonic()

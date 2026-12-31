@@ -12,6 +12,7 @@ from havn.cli import (  # noqa: F401
     connectors,
     deploy,
     diff,
+    doctor,
     env,
     governance,
     jobs,

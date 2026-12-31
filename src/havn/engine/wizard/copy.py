@@ -1327,6 +1327,7 @@ COPY: dict[str, dict[str, str]] = {
     "open.rest": {"nb": "{count|annen|andre}.", "en": "{count|other|others}."},
     "open.rest_sum": {"nb": "{count|annen|andre}: {rest}. I alt: {total}.", "en": "{count|other|others}: {rest}. In all: {total}."},
     "open.sum": {"nb": "Til sammen {total}.", "en": "{total} in total."},
+    "open.sum_all": {"nb": "Alle {count} til sammen: {total}.", "en": "All {count} together: {total}."},
     "over.this_year": {"nb": "I år", "en": "This year"},
     "over.last12_now": {"nb": "Siste 12 måneder og denne", "en": "Last 12 months and this one"},
     "over.last_year": {"nb": "I fjor", "en": "Last year"},

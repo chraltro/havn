@@ -1021,7 +1021,7 @@ const s = {
   header: { display: 'flex', flexDirection: 'column', padding: '8px 12px', borderBottom: '1px solid var(--havn-border)' },
   cards: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(104px, 1fr))', gap: 10, marginBottom: 16 },
   card: { background: 'var(--havn-bg-secondary)', border: '1px solid var(--havn-border)', borderRadius: 8, padding: '10px 14px' },
-  cardAlert: { borderColor: 'color-mix(in srgb, var(--havn-red) 40%, var(--havn-border))' },
+  cardAlert: { border: '1px solid color-mix(in srgb, var(--havn-red) 40%, var(--havn-border))' },
   cardLabel: { fontSize: 10, color: 'var(--havn-text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600, marginBottom: 2 },
   cardValue: { fontSize: 22, fontWeight: 700, color: 'var(--havn-text)', lineHeight: 1.2 },
   cardDetail: { fontSize: 11, color: 'var(--havn-text-dim)', marginTop: 2 },

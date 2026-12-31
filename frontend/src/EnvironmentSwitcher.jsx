@@ -303,19 +303,19 @@ const st = {
   // Production is loud: red text and border, so a run there is never a surprise.
   prodPill: {
     color: "var(--havn-red)",
-    borderColor: "var(--havn-red)",
+    border: "1px solid var(--havn-red)",
     fontWeight: 600,
   },
   // A branch warehouse is the accent colour: the data on screen is the
   // branch's, not the base's.
   branchPill: {
     color: "var(--havn-accent)",
-    borderColor: "var(--havn-accent)",
+    border: "1px solid var(--havn-accent)",
     fontWeight: 600,
   },
   pendingPill: {
     color: "var(--havn-yellow)",
-    borderColor: "var(--havn-yellow)",
+    border: "1px solid var(--havn-yellow)",
   },
   branchName: {
     maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",

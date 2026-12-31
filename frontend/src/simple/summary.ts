@@ -39,10 +39,11 @@ type Ends = Pick<Picture, "order" | "ends">;
 
 /** Which of the names are shown or added up: "de 3 største og de 3 minste". */
 export function whichOf(locale: Locale, order: Picture["order"] | "last", shown: number, ends?: Ends["ends"]): string {
-  const some = (way: "asc" | "desc" | "own" | "last", count: number) => tr(locale, `chart.${count === 1 ? "one" : "some"}_${way}`, { count: whole(locale, count) });
+  const some = (way: "asc" | "desc" | "least" | "own" | "last", count: number) => tr(locale, `chart.${count === 1 ? "one" : "some"}_${way}`, { count: whole(locale, count) });
   if (!ends || order === "last") return some(order, shown);
-  const other = { desc: "asc", asc: "desc", own: "last" } as const;
-  return tr(locale, "list.and", { first: some(order, ends[0]), last: some(other[order], ends[1]) });
+  // "The largest and the smallest" are a pair, and alone the lowest of numbers below zero is no small one.
+  const other = { desc: "least", asc: "desc", own: "last" } as const;
+  return tr(locale, "list.and", { first: some(order === "asc" ? "least" : order, ends[0]), last: some(other[order], ends[1]) });
 }
 
 /** The number that stands large, and what it is of when it stands above a list. Null when the names have no number together. */

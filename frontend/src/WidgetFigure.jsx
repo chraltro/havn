@@ -52,7 +52,7 @@ export default function WidgetFigure({ widget, tile }) {
   const said = figureText(widget, tile);
   if (!said) return null;
   return (
-    <div style={st.row} title={[said.value, said.span, said.more].filter(Boolean).join(". ")}>
+    <div style={widget.widget_type === "table" ? st.over : st.row} title={[said.value, said.span, said.more].filter(Boolean).join(". ")}>
       <span style={st.value}>{said.value}</span>
       <span style={st.span}>{said.span}</span>
       {said.more && <span className="havn-cut" style={st.more}>{said.more}</span>}
@@ -66,8 +66,10 @@ export function WidgetNotes({ widget, tile }) {
 }
 
 const cut = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const row = { display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "0 10px", padding: "8px 14px 0", fontSize: 12, color: "var(--havn-text-secondary)", flexShrink: 0, minWidth: 0 };
 const st = {
-  row: { display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "0 10px", padding: "8px 14px 0", fontSize: 12, color: "var(--havn-text-secondary)", flexShrink: 0, minWidth: 0 },
+  row,
+  over: { ...row, paddingBottom: 8 },
   value: { fontSize: 22, fontWeight: 600, color: "var(--havn-text)", whiteSpace: "nowrap" },
   span: { minWidth: 0 },
   more: { flex: "1 1 240px", minWidth: 0, overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 },

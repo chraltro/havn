@@ -249,3 +249,6 @@ export function builtLabel(name: string, locale: Locale = "en"): string {
   const said = HOW[locale === "nb" ? "nb" : "en"][how];
   return said ? said(readable(of).toLowerCase()) : readable(of);
 }
+
+/** A row for each name and place, from rows with a column for each of the names. */
+export const inPairs = (names: (string | null)[], rows: Row[]): Row[] => names.flatMap((name, i) => rows.map((r) => [name, r[0], r[i + 1]]));

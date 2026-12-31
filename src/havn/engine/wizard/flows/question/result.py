@@ -315,6 +315,9 @@ def result_handle(ctx: Ctx, answer: Answer) -> Go:
         return Go("swap")
     if answer.action in ("confirm", "replace"):
         return swap_handle(ctx, answer)
+    if answer.values.get("redraw"):
+        # Something it shows was decided outside it, such as the currency.
+        return Go("result")
     if not answer.text:
         return Go("result", error=ctx.t("result.needs_text"))
     picked = answer.values.get("time")

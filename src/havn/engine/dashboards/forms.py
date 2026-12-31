@@ -41,20 +41,20 @@ _STORED = {"figure": ("kpi", None), "line": ("chart", "line"), "column": ("chart
            "stacked": ("chart", "stacked"), "grouped": ("chart", "grouped"), "stacked100": ("chart", "stacked100"),
            "lines": ("chart", "line"), "bars": ("chart", "hbar"), "pie": ("chart", "pie"), "table": ("table", None)}
 #: Other charts of the same numbers as a form, and whether they need parts that add up. They are chosen like a form is.
-CHARTS_OF = {"area": ("line", False), "stacked_area": ("stacked", True), "bar": ("bars", False),
-             "waterfall": ("bars", True), "treemap": ("bars", True), "funnel": ("bars", False), "donut": ("pie", True)}
+CHARTS_OF = {"area": ("line", False), "stacked_area": ("stacked", True), "heatmap": ("grouped", False),
+             "bar": ("bars", False), "waterfall": ("bars", True), "treemap": ("bars", True), "funnel": ("bars", False), "donut": ("pie", True)}
 #: All that a person or the language model can ask for.
 WAYS = (*FORMS, *CHARTS_OF)
 _LINES = {"line", "area", "sparkline"}
 _COLUMNS = {"bar", "waterfall"}
 _BARS = {"hbar", "treemap", "funnel"}
 _SAME = {"stacked": "stacked", "stacked_area": "stacked", "grouped": "grouped", "stacked100": "stacked100",
-         "combo": "combo", "pie": "pie", "donut": "pie"}
+         "combo": "combo", "heatmap": "grouped", "pie": "pie", "donut": "pie"}
 #: What a chart of several series is with only one.
 _OF_SEVERAL = {"stacked": "bar", "grouped": "bar", "stacked100": "bar", "combo": "bar", "stacked_area": "area"}
 #: Charts of one number, and charts of the rows of an answer as they are.
 _OF_FIGURE = {"gauge", "progress", "bullet"}
-_OF_ROWS = {"scatter", "bubble", "heatmap", "sankey", "histogram", "radar", "boxplot"}
+_OF_ROWS = {"scatter", "bubble", "sankey", "histogram", "radar", "boxplot"}
 
 #: Rows of a table or bars on a tile, at most.
 MAX_ROWS = 500
@@ -416,8 +416,11 @@ def chosen_rows(widget: dict) -> int | None:
 
 
 def rows_of(widget: dict, shape: dict) -> int | None:
-    """How many rows a widget shows of its answer: what someone chose, else what the question named."""
-    return chosen_rows(widget) or asked_rows(shape)
+    """How many rows a widget shows of its answer: what someone chose, else what the question named.
+
+    How numbers are spread is not seen in the largest of them, so a histogram is of all it can hold.
+    """
+    return chosen_rows(widget) or asked_rows(shape) or (MAX_ROWS if widget.get("chart_type") == "histogram" else None)
 
 
 def size_of(position: dict | None) -> str:

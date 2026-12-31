@@ -20,6 +20,7 @@ from havn.engine.dashboards.chart_rows import (
     usable,
 )
 from havn.engine.dashboards.forms import adds_up, asked_rows, cut, ends, metrics_of, names_of
+from havn.engine.wizard.plans.parts import is_difference
 from havn.engine.wizard.saved import answers
 
 #: Bars on an answer's own page, when the question named no number.
@@ -58,6 +59,10 @@ class _PerName:
         self.reader, self.r, self.dim, self.pie, self.asked, self.others_as = reader, r, dim, pie, rows, rest
         self.steps = steps
         self.names = metrics_of(reader.answer)
+        if (reader.answer.get("chart") or {}).get("y") in (self.names[0], self.names[:1]) and is_difference(
+                getattr(reader.metrics.get(self.names[0]), "measure", "")):
+            # What it is a difference between is so much longer that it could not be seen. The table has both.
+            self.names = self.names[:1]
         if pie and self._adds(reader.metric):
             # A pie has room for one number, and it is the one that stands over it.
             self.names = [reader.metric, *(n for n in self.names if n != reader.metric)]

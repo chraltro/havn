@@ -30,6 +30,9 @@ describe("a sum for each name in a table", () => {
 
   it("is on paper too, and is not counted as a row", () => {
     expect(writtenReport({ columns: ["active", "sum"], labels: ["Active", "Sum"], rows: [[true, 3], [null, null]], columnTypes: ["BOOLEAN", "DOUBLE"] }).rows).toEqual([["Yes", "3"], ["empty", "\u2013"]]);
+    // A grade is a name too, where the numbers are of the grades.
+    const grades = { columns: ["rating", "sum"], labels: ["Rating", "Sum"], rows: [[1, 3], [null, 4]], columnTypes: ["INTEGER", "DOUBLE"] };
+    expect([writtenReport(grades), writtenReport({ ...grades, named: true })].map((t) => t.rows[1][0])).toEqual(["\u2013", "empty"]);
     expect(writtenReport({ columns: ["name", "sum"], labels: ["Name", "Sum"], rows: [[null, 3]], columnTypes: ["VARCHAR", "DOUBLE"], hiddenColumns: { name: true } }).rows).toEqual([["hidden", "3"]]);
     const table = writtenReport({ columns, labels: columns, rows, columnTypes: ["VARCHAR", "VARCHAR", "DOUBLE"], per });
     expect(table.rows[2]).toEqual(["Total Pay", "", "35"]);

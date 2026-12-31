@@ -1021,10 +1021,14 @@ export function histogram(input: Input, width: number, height: number): Drawing 
   const ticks = scale.ticks.filter(Number.isInteger);
   const labels = ticks.map((v) => number(locale, v));
   const edges = bins.ticks.map((v) => num.axis(v, lowest === highest ? 0.5 : bins.step, topOf(bins.ticks)));
-  const own = { ...input, config: { ...without(config), xAxisLabel: config.xAxisLabel || (coin(config) && named(config, input.columns[column])) } };
+  const own = { ...input, config: { ...without(config), xAxisLabel: config.xAxisLabel || named(config, input.columns[column]) } };
   const color = input.paint([input.columns[column]])(input.columns[column]);
   const n = count.length;
-  const title = config.yAxisLabel || word(locale, "count");
+  // Forty-six of what: a name each, or rows.
+  const names = input.cols.filter((c) => c.index !== column);
+  const each = names.length === 1 && new Set(input.rows.map((r) => r[names[0].index])).size === input.rows.length;
+  const counted = each ? word(locale, "count_of", { what: names[0].name }) : word(locale, "count");
+  const title = config.yAxisLabel || counted;
   const plain: Along = { raw: [], full: edges, tick: (i) => edges[i], ordered: true };
   const { box } = frame(own, width - widest(edges.slice(-1), text) / 2, height, labels, n, plain, title);
   const band = box.w / n;
@@ -1049,7 +1053,7 @@ export function histogram(input: Input, width: number, height: number): Drawing 
     stops: count.map((c, i) => ({ x: box.left + band * (i + 0.5), y: y(c), head: range(i), lines: [{ value: number(locale, c) }] })),
     find: (px) => Math.max(0, Math.min(n - 1, Math.floor((px - box.left) / band))),
     label: word(locale, "bars", { name: input.name || input.columns[column], first: range(count.indexOf(Math.max(...count))), max: number(locale, Math.max(...count)) }),
-    table: { head: [input.columns[column], word(locale, "count")], rows: count.map((c, i) => [range(i), number(locale, c)]) },
+    table: { head: [input.columns[column], counted], rows: count.map((c, i) => [range(i), number(locale, c)]) },
   };
 }
 

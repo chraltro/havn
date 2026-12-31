@@ -407,7 +407,7 @@ const st = {
   titleRow: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   title: { fontWeight: 600, fontSize: 13 },
   pill: { display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 8px", borderRadius: 999, fontSize: 11, border: "1px solid var(--havn-border)" },
-  pillOn: { color: "var(--havn-green)", borderColor: "color-mix(in srgb, var(--havn-green) 45%, transparent)", background: "color-mix(in srgb, var(--havn-green) 10%, transparent)" },
+  pillOn: { color: "var(--havn-green)", border: "1px solid color-mix(in srgb, var(--havn-green) 45%, transparent)", background: "color-mix(in srgb, var(--havn-green) 10%, transparent)" },
   pillOff: { color: "var(--havn-text-dim)" },
   counts: { display: "inline-flex", gap: 10, fontSize: 11, color: "var(--havn-text-secondary)" },
   count: { display: "inline-flex", alignItems: "center", gap: 5 },

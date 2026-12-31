@@ -137,6 +137,17 @@ describe("DashboardWidget", () => {
     expect(screen.queryByText(/ to 30 Nov/)).toBeNull();
   });
 
+  it("writes the dates of a single number under it, unless it has a line of its own there", () => {
+    const figure = { id: "a3", widget_type: "kpi", title: "Revenue", sql_query: null, source: "answer", source_ref: "revenue", config: {}, position: { h: 4 } };
+    ctx.widgetData = { a3: { columns: ["revenue"], rows: [[5]], row_count: 1, tile: { widget_type: "kpi", in_period: true, grain: null, from: "2025-12-01", to: "2026-12-01" } } };
+    const first = renderWidget(figure);
+    expect(screen.getByText("December 2025 to November 2026").closest(".hv-kpi")).toBeTruthy();
+    first.unmount();
+    renderWidget({ ...figure, config: { kpiSubtitle: "Before tax" } });
+    expect(screen.getByText("Before tax").closest(".hv-kpi")).toBeTruthy();
+    expect(screen.getByText("December 2025 to November 2026").closest(".hv-kpi")).toBeNull();
+  });
+
   it("sorts and adds up every row of a table, and lets it own the only scroller", () => {
     const rows = Array.from({ length: 120 }, (_, i) => [i, 50, 1000 + i]);
     ctx.widgetData = { t1: { columns: ["n", "margin_pct", "account_no"], rows, row_count: rows.length } };

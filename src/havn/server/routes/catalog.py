@@ -9,10 +9,11 @@ import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn import yamlio
 from havn.clock import stamp
 from havn.config import ProjectConfigError, check_memory_limit
 from havn.engine import people
-from havn.engine.currency import project_currency
+from havn.engine.currency import project_currency, set_currency
 from havn.engine.database import ensure_meta_table
 from havn.engine.defer import defer_target_path, target_lockable
 from havn.engine.sample import clear_sample
@@ -241,8 +242,6 @@ class DatabaseConfigUpdate(BaseModel):
 def update_database_config(request: Request, body: DatabaseConfigUpdate) -> dict:
     """Update database resource settings in project.yml."""
     require_permission(request, "write")
-    from havn import yamlio
-
     project_dir = get_project_dir()
     yml_path = project_dir / "project.yml"
     if not yml_path.exists():
@@ -298,18 +297,12 @@ class CurrencyUpdate(BaseModel):
 def update_currency(request: Request, body: CurrencyUpdate) -> dict:
     """Write ``currency`` in project.yml."""
     require_permission(request, "write")
-    from havn import yamlio
-
     path = get_project_dir() / "project.yml"
     if not path.exists():
         raise HTTPException(404, "project.yml not found")
     code = body.currency.strip().upper()
     try:
-        with yamlio.edit_yaml(path) as raw:
-            if code:
-                yamlio.set_value(raw, "currency", code)
-            else:
-                yamlio.delete_key(raw, "currency")
+        set_currency(get_project_dir(), code)
     except yamlio.YamlLoadError as e:
         raise HTTPException(400, str(e)) from e
     clear_config_cache()

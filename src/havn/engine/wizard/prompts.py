@@ -221,6 +221,8 @@ Metric file, metrics/<name>.yml:
 How the answer reads. answer.labels names every column of the answer (grain, dimensions, metrics) and every
 column drill.sql returns, in the language given by locale, two or three words each, with the unit in brackets
 where the numbers need one: {"days_overdue": "Days overdue", "share": "Share of revenue (%)"}.
+A sum of money is called an amount, a price, a cost or a revenue: "Order amount" and "Change in order amount", where
+"Orders" would be read as how many there are.
 answer.unit is what the first metric's number counts, at most 12 characters, written after the figure: "%"
 or "days". Leave it out when the numbers count something. Amounts of money have the company's currency without
 it; give it as the unit only when you were not told which currency that is and the columns or their names say it. A share is
@@ -277,6 +279,7 @@ series the dimension each line or color stands for, else null. type is one of:
   dimension, x the grain and series the dimension; for a share of a total ask for the amount and let the chart
   show the share, unless the percentage itself is what is wanted.
   kind only when the question asks for that chart, else null: area (type line), stacked_area (type stacked), donut (type pie),
+  heatmap (type grouped, a name and the time or two names),
   and bar (standing columns), waterfall, treemap or funnel for a bar per name (type bar).
   top is how many the question names ("the 20 largest": 20, "top 5": 5), else null. bottom is how many it names from the
   other end in the same list, else null: "top 3 and bottom 3" is top 3 and bottom 3, "which products do we earn the most
@@ -772,7 +775,7 @@ number to keep an eye on), "line" or "column" (a development over time), "stacke
 over time with a colour or a line per product group, customer or the like), "stacked100" (how shares change over time),
 "combo" (columns with a line over them, such as actual and budget), "bars" (comparing customers, products or
 accounts), "pie" (shares of one whole) and "table" (exact numbers per row), or when the text asks for that kind of chart
-"area", "stacked_area", "bar" (standing columns per name), "waterfall", "treemap", "funnel" or "donut"; for an item, one of its own forms. "step" is the length of time, null for a number with no time in it. "size" is "small", "wide" or "full" (as wide as the page) when the text says how large it is to be, else null.
+"area", "stacked_area", "heatmap", "bar" (standing columns per name), "waterfall", "treemap", "funnel" or "donut"; for an item, one of its own forms. "step" is the length of time, null for a number with no time in it. "size" is "small", "wide" or "full" (as wide as the page) when the text says how large it is to be, else null.
 "rows" is how many bars, slices or rows, only when the text names a number, else null.
 "or" is the id of another item that answers the same question in another way and gives another result (what is earned
 per product before and after the fixed costs), when the text does not say which of the two is meant: the owner is then

@@ -26,12 +26,13 @@
   select,
   textarea:not(.inputarea) { font-size: 16px !important; }
 
-  .havn-frame button:not(.monaco-editor *, [data-run-index]),
+  /* Words in a sentence and the names over a chart keep the height of their line. */
+  .havn-frame button:not(.monaco-editor *, [data-run-index], p *, .hv-keys *),
   .havn-frame input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.monaco-editor *),
   .havn-frame select,
-  [role="dialog"] button { min-height: 40px; }
+  [role="dialog"] button:not(p *, .hv-keys *) { min-height: 40px; }
   /* A finger needs the width too: an icon or a single letter is no target. */
-  .havn-frame button:not(.monaco-editor *, [data-run-index], .havn-tight),
+  .havn-frame button:not(.monaco-editor *, [data-run-index], .havn-tight, p *, .hv-keys *),
   [role="dialog"] button:not(.havn-tight) { min-width: 40px; }
 
   .havn-icon-btn { min-width: 40px !important; }
@@ -206,8 +207,13 @@
 
   .havn-widget-editor { width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-height: none !important; border: none !important; border-radius: 0 !important; padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom) !important; }
   .havn-widget-body { flex-direction: column; }
-  .havn-widget-config { width: auto !important; flex: 1 1 60%; min-height: 0; border-right: none !important; }
-  .havn-widget-preview { flex: 1 1 40% !important; min-height: 0; order: -1; border-bottom: 1px solid var(--havn-border); }
+  .havn-widget-config { width: auto !important; flex: 1 1 50%; min-height: 0; border-right: none !important; overflow: auto; }
+  /* Everything above the buttons scrolls as one, so there is room for the preview. */
+  .havn-widget-config > :not(:last-child) { flex: none !important; overflow: visible !important; }
+  .havn-widget-config > :last-child { position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--havn-bg); }
+  .havn-widget-preview { flex: 1 1 50% !important; min-height: 0; order: -1; border-bottom: 1px solid var(--havn-border); }
+  .havn-widget-seen { padding: 8px !important; }
+  .havn-widget-seen-head:not(:has(button)) { display: none !important; }
   /* Menus that hang from a button would start or end outside the screen. */
   .havn-menu {
     position: fixed !important; inset: auto 8px calc(66px + env(safe-area-inset-bottom)) 8px !important; max-height: 60vh !important;

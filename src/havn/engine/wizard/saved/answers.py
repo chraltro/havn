@@ -37,6 +37,7 @@ from havn.engine.governance.rewrite import made_from
 from havn.engine.governance.viewer import viewer_from_user
 from havn.engine.masking import SIMPLE_VIEW, STAND_IN
 from havn.engine.masking_rewriter import MaskedColumnAccessError
+from havn.engine.people import has_permission
 from havn.engine.read_path import run_read_query
 from havn.engine.semantic import load_metrics
 from havn.engine.utils import quote_identifier, quote_path
@@ -412,6 +413,8 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale:
     elif out["grain"] == "day" and out["value"] is not None:
         _of_the_day(conn, out, answer, metrics, user, locale, project_dir)
     out["yours"] = who_sees.said(conn, project_dir, answer, user, locale, out["value"] is None and not table["rows"])
+    if has_permission(user.get("role", ""), "write") and money.without_currency(answer, metrics, locale, project_dir):
+        out["asks_currency"] = True
     return out
 
 

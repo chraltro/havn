@@ -148,6 +148,17 @@ def units(answer: dict, metrics: dict, locale: str, currency: str | None) -> dic
     return out
 
 
+def without_currency(answer: dict, metrics: dict, locale: str, project_dir: Path | None) -> bool:
+    """Whether the answer has amounts of money and nothing says which currency they are in."""
+    if project_dir is None or project_currency(project_dir):
+        return False
+    from havn.engine.dashboards.naming import units_of
+
+    labels = column_labels(answer, locale)
+    return any(unit is None and is_money(metrics.get(name), labels.get(name.lower()), None)
+               for name, unit in units_of(answer, metrics, locale).items())
+
+
 def first(answer: dict, metrics: dict, locale: str, project_dir: Path | None) -> str | None:
     """:func:`units` of the number the answer is about."""
     found = units(answer, metrics, locale, project_currency(project_dir) if project_dir is not None else None)

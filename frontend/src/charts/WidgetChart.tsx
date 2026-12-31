@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import Bars from "./Bars";
+import Chart from "./Chart";
 import { more } from "./more";
-import { builtLabel, isDate, nameOf, numberIn, textOf } from "./columns";
+import { builtLabel, inPairs, isDate, nameOf, numberIn, textOf } from "./columns";
 import { decimals, type Locale } from "./format";
 import SavedChart, { withoutNulls, type SavedConfig } from "./SavedChart";
 import { OF_ONE } from "./shared";
@@ -13,6 +14,9 @@ import { measureOf } from "./measure";
 import { numbersOf, restColor } from "./style";
 import { everyPeriod, type Point } from "./TimeChart";
 import type { Cell, Row } from "./types";
+
+/** The first column of a heat map is names, also where they look like numbers. */
+const NAMES = { "": "category" };
 
 /** The result of a widget: its columns and rows, and for a saved answer what the server says of them. */
 export interface WidgetData {
@@ -70,6 +74,8 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
       seriesColors: { ...(rest ? { [rest]: restColor(config ?? {}, rest) } : {}), ...config?.seriesColors },
       _visual: {
         ...config?._visual,
+        // How the numbers of an answer are spread, also where the names they stand by are numbers, such as a grade.
+        ...(label && columns.length > 1 && ["histogram", "boxplot"].includes(type) ? { readAs: { [columns[0]]: "category", ...config?._visual?.readAs } } : {}),
         columnDisplayNames: {
           // With series the columns are names from the data, and stay as they are written there.
           ...Object.fromEntries((series ? [] : columns).map((c) => [c, config?._visual?.table ? builtLabel(c, locale) : nameOf(c, locale)])),
@@ -78,7 +84,7 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
         },
       },
     }),
-    [config, labels, rest, adds, whole, columns, series, locale, grain, type],
+    [config, label, labels, rest, adds, whole, columns, series, locale, grain, type],
   );
   // A month nothing was booked in is a gap, and not a month that was never there.
   const steps = useMemo(
@@ -91,6 +97,11 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
   const apart = !!series && (new Set(series.map((s) => s.panel)).size > 1 || series.some((s) => s.axis));
   if (apart && OF_ONE.includes(type))
     return <SavedChart type={type} columns={columns.slice(0, 2)} rows={rows.map((r) => r.slice(0, 2))} config={own} label={label} unit={unit} unitSaid={above} every rest={rest} left={left} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />;
+  if (type === "heatmap" && series) {
+    const names = series.map((s) => own._visual?.columnDisplayNames?.[s.name] || s.name);
+    const counted = measureOf({ label, unit, unitSaid: above, title: "" }) ?? label ?? "";
+    return <Chart type={type} columns={["", columns[0], counted]} rows={inPairs(names, rows)} config={{ ...own, readAs: NAMES }} measure={own.xAxisLabel || measureOf({ label, unit, unitSaid: above, title: name })} name={name} locale={locale} height={height} fill={fill} text={text} print={print} />;
+  }
   if (type === "hbar" && !grain && usual && !apart && columns.length === 2)
     return (
       <div ref={fill ? more : undefined} className={fill ? "hv-list" : undefined}>

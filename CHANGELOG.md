@@ -5,7 +5,7 @@ All notable changes to havn are documented in this file.
 ## [Unreleased]
 
 ### Added
-- The simple view offers every kind of chart that fits the numbers, for an answer and for a tile: area, stacked area, columns, waterfall, treemap, funnel and donut besides the ones it had. A question can ask for them by name.
+- The simple view offers every kind of chart that fits the numbers, for an answer and for a tile: area, stacked area, heat map, columns, waterfall, treemap, funnel and donut besides the ones it had. A question can ask for them by name.
 - A question can be answered in words: the key findings, why a number moved, a yes or a no, a summing up. Each sentence is checked against the rows it was written from, and those rows are one press away.
 - Rows that need a person can be gone through and judged, in both views: it is fine and why, or it needs fixing. A row that was judged does not come back unless its amount changes. A reason can hold for every row like it, also those that come later, and is then kept in `rules.yml`. The odd postings from Tripletex work this way, and any model can with `@assert judged(key, column)`.
 - Claude can look into those rows first, when you ask it to or after every scheduled load. It looks in the data and says which rows look fine and why, and what to check in the others. Each text is checked against the rows it was written from. A row waits until a person has judged it, and all that look fine can be accepted at once.
@@ -14,6 +14,8 @@ All notable changes to havn are documented in this file.
 - A unit test of an incremental model or a snapshot can have more than one load. `then` lists the loads after the first, with the rows that have come since, and they are run with the model's own strategy, key and filter. A filter that skips a late row fails the test. `same_as_full_build` compares with the same model built once.
 - A live model refreshes when an ingest script or a connector has loaded a table it reads. The script had to call `advance_source` itself, and no connector did.
 - When a check has stopped a build, **Home** says that the table still has the rows from the last build that passed, or that there is no table yet.
+- havn asks which currency the amounts are in, once, under the first answer with an amount that nothing says the currency of. It can be changed under **Our rules**, and stands after amounts in answers, dashboards and reports.
+- `havn doctor` says what is wrong with a project and its warehouse and what to do about it, and changes nothing. When an upgrade waits, it tries it on a copy of the warehouse first and compares the number of rows in your tables. A command that cannot upgrade the warehouse says so in a sentence. It showed the program's own error trace.
 
 ### Changed
 - A table is built again only when what it reads has changed. A load that brought the same rows, or a model above that came out the same, no longer rebuilds everything below. Rows added to a table outside havn are seen as well. `havn transform` and **Runs** say of each model why it was built or left as it was.
@@ -22,6 +24,11 @@ All notable changes to havn are documented in this file.
 - A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
 
 ### Fixed
+- Another time picked over an answer that is not saved is there at once. It was sent to the language model, which took up to half a minute.
+- Findings stand with the most important one first, also when one of them had to be written again, and the same number is not told twice.
+- What Claude writes has no currency when nobody has said which one it is. It could write "kr" while the figure above had none.
+- A chart of what has changed the most shows the change for each name. The amounts before and now stood beside it and made it impossible to see. They are in the table.
+- The line under a list says "All 60 together" when it is of more names than the list shows, and no longer has the name of the number after the amount. "The 3 smallest" of numbers below zero are "the 3 lowest".
 - A column with yes and no is written "Yes" and "No" in checklists, charts, filters and reports. The checklist of a figure made by hand showed empty lines, and unticking one gave an error.
 - Keeping "empty" together with other names in a filter keeps the rows without a value. They were left out of the number.
 - While an answer is being worked out, the list always shows which step is running. Between two steps it showed one as done and the rest as waiting.
@@ -48,6 +55,15 @@ All notable changes to havn are documented in this file.
 - A choice under "Customize" shows at once. The list jumped back to the old one until it was saved.
 - The two kinds of chart that were both called "Columns" have a name each.
 - A tile says "in total" once.
+- A heat map of an answer with a name and a month, or with two names, is drawn. It said that it needed two categories. A key says what the lightest and the darkest shade stand for when the numbers have no room.
+- A histogram of an answer counts every name. It counted the 8 largest. It says what it counts and what its numbers are, and a grade from 1 to 5 is no longer taken for the numbers.
+- A chart that had nothing to draw at first follows the size of its tile once it has. It could run out over the text below it.
+- On a phone the preview of a widget is large enough to read, and the names over a chart are all there. The preview was a miniature, and the second line of names was cut.
+- A chip, tab or card that is no longer chosen or pointed at gets its own border back. It kept a white one.
+- A table of an answer says "empty" where a name is missing, also when the names are numbers. It had a dash.
+- A scatter or bubble chart says how many rows had no number and are left out. A bubble without a name is called "empty".
+- "Starts with" for a filter can be "empty". It was a line without text.
+- The name of a tile is no longer cut to one letter to make room for its dates. Under a single number the dates stand below it.
 
 ## [0.9.1] - 2026-12-30
 

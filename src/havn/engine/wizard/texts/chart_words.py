@@ -145,6 +145,7 @@ WORDS: dict[str, dict[str, str]] = {
     "form.table": {"nb": "Tabell", "en": "Table"},
     "form.area": {"nb": "Areal", "en": "Area"},
     "form.stacked_area": {"nb": "Stablet areal", "en": "Stacked area"},
+    "form.heatmap": {"nb": "Varmekart", "en": "Heat map"},
     "form.bar": {"nb": "Søyler", "en": "Columns"},
     "form.waterfall": {"nb": "Fossefall", "en": "Waterfall"},
     "form.treemap": {"nb": "Trekart", "en": "Treemap"},

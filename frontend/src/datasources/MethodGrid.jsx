@@ -18,9 +18,7 @@ export function MethodGrid({ setView, noPython, simpleView }) {
   if (noPython) return <FileOnly simpleView={simpleView} />;
   return (
     <div className="havn-one-col" style={st.methodGrid}>
-      <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload file")}
-        onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
-        onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>
+      <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload file")} data-havn-lift>
         <div style={st.methodIcon}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
@@ -33,9 +31,7 @@ export function MethodGrid({ setView, noPython, simpleView }) {
           Import an Excel, CSV, Parquet, or JSON file as a one-time load.
         </div>
       </div>
-      <div style={st.methodCard} onClick={() => setView("database")} {...clickable(() => setView("database"), "Database Import")}
-        onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
-        onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>
+      <div style={st.methodCard} onClick={() => setView("database")} {...clickable(() => setView("database"), "Database Import")} data-havn-lift>
         <div style={st.methodIcon}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <ellipse cx="12" cy="5" rx="9" ry="3" />
@@ -48,9 +44,7 @@ export function MethodGrid({ setView, noPython, simpleView }) {
           Import a table from PostgreSQL, MySQL or SQLite, or go on to Snowflake, BigQuery, Databricks or Redshift.
         </div>
       </div>
-      <div style={st.methodCard} onClick={() => setView("connector-catalog")} {...clickable(() => setView("connector-catalog"), "Recurring Connector")}
-        onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
-        onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>
+      <div style={st.methodCard} onClick={() => setView("connector-catalog")} {...clickable(() => setView("connector-catalog"), "Recurring Connector")} data-havn-lift>
         <div style={st.methodIcon}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="23 4 23 10 17 10" />

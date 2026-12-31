@@ -20,6 +20,11 @@ export default [
       "preserve-caught-error": "off",
       "no-empty": ["error", { allowEmptyCatch: true }],
       "no-unused-vars": "off",
+      // React leaves a border without its color when a style that had both `border` and `borderColor` loses the second.
+      "no-restricted-syntax": ["error", {
+        selector: "Property[key.name=/^border(Top|Right|Bottom|Left)?(Color|Style|Width)$/]",
+        message: "Write the whole border, such as border: \"1px solid red\". React blanks the color when only that is taken away.",
+      }],
     },
   },
 ];

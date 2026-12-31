@@ -7,7 +7,9 @@ question that makes a chart of it. Nothing is built or stored.
 from __future__ import annotations
 
 import logging
+import re
 
+from havn.engine.currency import project_currency
 from havn.engine.dashboards.windows import workspace_today
 from havn.engine.governed_query import GovernedQueryError
 from havn.engine.masking_rewriter import MaskedColumnAccessError
@@ -17,6 +19,7 @@ from havn.engine.wizard.flows.question.planning import build_payload, plan_conte
 from havn.engine.wizard.flows.question.result import table_payload
 from havn.engine.wizard.flows.question.shared import call_model, columns_by_relation, remember_names
 from havn.engine.wizard.llm import InvalidModelOutput
+from havn.engine.wizard.numbers import money
 from havn.engine.wizard.plans import lookup
 from havn.engine.wizard.saved.answers import read_rows
 from havn.engine.wizard.steps import action, make_step
@@ -41,7 +44,8 @@ def looking_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     columns = columns_by_relation(ctx)
     remember_names(ctx, columns, None)
     built = build_payload(ctx, columns, plan_context(ctx, columns, playbook=None))
-    payload = findings.payload(built, workspace_today(ctx.rt.config()), rules.for_model(ctx.rt.project_dir))
+    payload = findings.payload(built, workspace_today(ctx.rt.config()), rules.for_model(ctx.rt.project_dir),
+                               money.symbol(project_currency(ctx.rt.project_dir)))
     # Another try looks for itself: what the last one saw is not what this one is to be written from.
     ctx.data.pop("lookups", None)
     seen = lookup.Seen()
@@ -77,7 +81,8 @@ def _that_hold(ctx: Ctx, handle: jobs.JobHandle, write, seen: lookup.Seen) -> li
         except InvalidModelOutput:
             again = []
         had = {f["text"] for f in right}
-        right += _sorted_out(ctx, handle, [f for f in again if f["text"] not in had], seen)[0]
+        held = _sorted_out(ctx, handle, [f for f in again if f["text"] not in had], seen)[0]
+        right = _in_order(first, right, again, held)
     return _one_of_each(right)[:findings.MOST]
 
 
@@ -92,9 +97,33 @@ def _sorted_out(
     return [f for f, s in zip(given, read) if not s.wrong], [s for s in read if s.wrong]
 
 
+def _in_order(first: list[dict], right: list[dict], again: list[dict], held: list[dict]) -> list[dict]:
+    """The most important one first, as the model put them: one written anew stands where the one it replaces stood."""
+    was = [f["text"] for f in first]
+    gone = [i for i, text in enumerate(was) if text not in {f["text"] for f in right}]
+    anew = [f["text"] for f in again if f["text"] not in was]
+    # A second try writes all of them again, or only those that did not hold.
+    at = dict(zip(anew, [*gone, *range(len(was), len(was) + len(anew))]))
+    if len(again) >= len(was):
+        at = {f["text"]: i for i, f in enumerate(again)}
+    return sorted([*right, *held], key=lambda f: at[f["text"]] if f["text"] in at else was.index(f["text"]))
+
+
 def _one_of_each(kept: list[dict]) -> list[dict]:
-    """A second try can say in other words what already held: one finding for each question."""
-    return list({f["question"].casefold(): f for f in reversed(kept)}.values())[::-1]
+    """A second try can say in other words what already held: one for each question and each set of numbers."""
+    out: list[dict] = []
+    questions, numbers = set(), {()}
+    for f in kept:
+        asks, says = f["question"].casefold(), _numbers(f["text"])
+        if asks not in questions and (says not in numbers or not says):
+            out.append(f)
+        questions.add(asks)
+        numbers.add(says)
+    return out
+
+
+def _numbers(text: str) -> tuple[str, ...]:
+    return tuple(sorted(re.findall(r"\d+", text)))
 
 
 def _checked(ctx: Ctx, given: list[dict], seen: lookup.Seen) -> list[text_check.Sentence]:

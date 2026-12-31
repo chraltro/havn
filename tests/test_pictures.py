@@ -150,6 +150,14 @@ def test_ordered_by_another_number_says_which(shop):
     assert names(got["picture"]) == ["margin_percent", "income"]
 
 
+def test_a_difference_is_drawn_without_the_two_amounts_it_is_between(shop):
+    asked = {"metrics": ["result", "income", "cost"], "dims": ["grp"], "order": ["result asc"]}
+    drawn = lambda y: head(shop, **asked, chart={"type": "bar", "x": "grp", "y": y})["picture"]  # noqa: E731
+    assert names(drawn("result")) == names(drawn(["result"])) == ["result"]
+    assert names(drawn(["result", "income", "cost"])) == ["result", "income", "cost"], "whoever asks for all of them has them"
+    assert names(head(shop, ["income", "cost"], ["grp"], chart={"type": "bar", "x": "grp", "y": "income"})["picture"]) == ["income", "cost"]
+
+
 def test_an_order_of_their_own_is_kept(shop):
     p = head(shop, ["people"], ["band"], chart={"type": "bar", "x": "band"}, order=["band asc"])["picture"]
     assert [r[0] for r in p["rows"]] == ["0-30", "31-60", "61+"] and p["order"] == "own"
@@ -355,7 +363,7 @@ def test_a_number_put_together_per_name_and_month_shows_both(shop):
 
 @pytest.mark.parametrize("got,nb,en", [
     ({"form": "bars", "bars": [1] * 8, "bar_count": 46, "bar_order": "desc"}, "De 8 største av 46.", "The 8 largest of 46."),
-    ({"form": "bars", "bars": [1], "bar_count": 3, "bar_order": "asc"}, "Den minste av 3.", "The smallest of 3."),
+    ({"form": "bars", "bars": [1], "bar_count": 3, "bar_order": "asc"}, "Den laveste av 3.", "The lowest of 3."),
     ({"form": "bars", "bars": [1] * 5, "bar_count": 9, "bar_order": "desc", "bar_ends": [3, 2]},
      "De 3 største og de 2 minste av 9.", "The 3 largest and the 2 smallest of 9."),
     ({"form": "bars", "bars": [1] * 8, "bar_count": 8, "bar_order": "desc"}, None, None),
@@ -372,3 +380,22 @@ def test_the_names_left_out_are_said_the_way_the_simple_view_says_them(got, nb, 
     from havn.engine.dashboards.naming import left_out
 
     assert (left_out(got, "nb"), left_out(got, "en")) == (nb, en)
+
+
+def test_a_heat_map_has_a_row_per_name_and_no_row_for_the_others(shop):
+    chart = {"type": "grouped", "x": "month", "y": "income", "series": "grp", "kind": "heatmap"}
+    p = head(shop, ["income"], ["grp"], "month", chart)["picture"]
+    assert (p["form"], p["kind"]) == ("grouped", "heatmap")
+    assert len(names(p)) == p["names"] == 9 and not any(s["rest"] for s in p["series"])
+    # The same numbers as columns have a colour for the largest, and one for the rest.
+    columns = head(shop, ["income"], ["grp"], "month", {**chart, "kind": None})["picture"]
+    assert len(names(columns)) < 9 and columns["series"][-1]["rest"]
+    assert "heatmap" not in forms.ways_for({"spec": {"metrics": ["income"], "dimensions": ["grp"], "grain": None}})
+
+
+def test_a_histogram_is_of_every_number_until_somebody_says_how_many():
+    shape = {"spec": {"metrics": ["income"], "dimensions": ["grp"], "grain": None}}
+    spread = {"widget_type": "chart", "chart_type": "histogram", "config": {}}
+    assert forms.rows_of(spread, shape) == forms.MAX_ROWS
+    assert forms.rows_of({**spread, "chart_type": "hbar"}, shape) is None
+    assert forms.rows_of(spread, {**shape, "chart": {"top": 5}}) == 5

@@ -831,6 +831,7 @@ describe("settings", () => {
     can_change: true,
     can_manage: true,
     house: { smallest_group: 5, plan_first: false, week_starts: 0 },
+    currency: { set: null as string | null, used: null as string | null },
     other_weeks: [] as { slug: string; title: string }[],
     locked: { month: null, by: null, at: null, months: ["2026-11", "2026-10"] },
   };
@@ -996,6 +997,22 @@ describe("settings", () => {
     expect(await screen.findByText("Lagret. Det gjelder for alle.")).toBeInTheDocument();
     expect(field).toHaveValue("before");
     expect(calls.find((c) => c.at.startsWith("PUT"))!.body).toEqual({ plan_first: true });
+  });
+
+  it("says which currency the amounts are in, and takes it away again", async () => {
+    let currency: { set: string | null; used: string | null } = { set: null, used: "NOK" };
+    const { calls, user } = await visit("/simple/rules", (url, init) => {
+      if (!url.startsWith("PUT /simple/settings/currency")) return rules({ currency })(url, init);
+      const { currency: code } = JSON.parse(String(init?.body));
+      currency = { set: code || null, used: code || "NOK" };
+      return { body: currency };
+    });
+    const field = await screen.findByLabelText("Beløp er i");
+    expect(field).toHaveDisplayValue("Den regnskapet er i: Norske kroner (NOK)");
+    await user.selectOptions(field, "EUR");
+    await waitFor(() => expect(screen.getByLabelText("Beløp er i")).toHaveDisplayValue(/\(EUR\)/));
+    await user.selectOptions(screen.getByLabelText("Beløp er i"), "none");
+    await waitFor(() => expect(calls.filter((c) => c.at.startsWith("PUT")).map((c) => c.body)).toEqual([{ currency: "EUR" }, { currency: "" }]));
   });
 
   it("keeps the smallest group that is shown, and offers to save only a new one", async () => {

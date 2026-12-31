@@ -70,7 +70,7 @@ export const st = {
 
   // File upload
   drop: { display: "flex", alignItems: "center", gap: 10, padding: "16px", border: "1px dashed var(--havn-border)", borderRadius: "var(--havn-radius-lg)", fontSize: "12px", color: "var(--havn-text-secondary)" },
-  dropOver: { borderColor: "var(--havn-accent)", background: "color-mix(in srgb, var(--havn-accent) 8%, transparent)" },
+  dropOver: { border: "1px dashed var(--havn-accent)", background: "color-mix(in srgb, var(--havn-accent) 8%, transparent)" },
   uploadInfo: { fontSize: "12px", color: "var(--havn-accent)", marginTop: "4px" },
 
   // Preview table

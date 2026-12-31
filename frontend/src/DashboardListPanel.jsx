@@ -341,9 +341,7 @@ function DashboardCard({ dashboard, isFavorite, simpleView, onToggleFavorite, on
 
   return (
     <div style={st.card} onClick={onOpen}
-      {...clickable(onOpen, `Open dashboard ${dashboard.name || "Untitled"}`)}
-      onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--havn-accent)"; e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.1)"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--havn-border)"; e.currentTarget.style.boxShadow = "none"; }}>
+      {...clickable(onOpen, `Open dashboard ${dashboard.name || "Untitled"}`)} data-havn-lift>
       <div style={st.cardHeader}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 6, overflow: "hidden", flex: 1 }}>
           <button

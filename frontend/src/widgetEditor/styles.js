@@ -14,6 +14,8 @@ export const st = {
   builderScroll: { flex: 1, overflow: "auto", padding: "0" },
   previewPane: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" },
   previewHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 16px", borderBottom: "1px solid var(--havn-border)", flexShrink: 0 },
+  previewRoom: { flex: 1, minHeight: 0, padding: 16, display: "flex" },
+  previewSeen: { flex: 1, minWidth: 0, display: "flex", alignItems: "safe center", justifyContent: "safe center", overflow: "auto" },
   inlineLink: { background: "none", border: "none", padding: 0, font: "inherit", color: "var(--havn-accent)", cursor: "pointer", textDecoration: "underline" },
   previewLabel: { fontSize: 12, fontWeight: 600, color: "var(--havn-text-secondary)" },
   sqlSeen: { flex: "none", display: "flex", alignItems: "flex-start", gap: 8, padding: "8px 12px", borderBottom: "1px solid var(--havn-border)" },
@@ -21,7 +23,7 @@ export const st = {
   previewSqlBtn: { background: "none", border: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)", borderRadius: 4, padding: "2px 8px", fontSize: 11, cursor: "pointer" },
   previewCenter: { display: "flex", alignItems: "center", justifyContent: "center", flex: 1, color: "var(--havn-text-secondary)", fontSize: 13 },
   previewCard: { display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius, 8px)", background: "var(--havn-bg-secondary, var(--havn-bg))", "--hv-page": "var(--havn-bg-secondary, var(--havn-bg))", transformOrigin: "0 0" },
-  previewDates: { marginLeft: 8, fontSize: 11, fontWeight: 400, color: "var(--havn-text-secondary)", whiteSpace: "nowrap" },
+  previewDates: { fontSize: 11, fontWeight: 400, color: "var(--havn-text-secondary)", whiteSpace: "nowrap" },
   previewTitle: { display: "flex", alignItems: "center", minHeight: 32, padding: "6px 10px", boxSizing: "border-box", borderBottom: "1px solid var(--havn-border)", fontSize: 13, fontWeight: 600, flexShrink: 0 },
   previewEmpty: { textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, opacity: 0.6 },
   previewMeta: { padding: "6px 16px", fontSize: 11, color: "var(--havn-text-secondary)", borderTop: "1px solid var(--havn-border)", flexShrink: 0 },
@@ -84,7 +86,7 @@ export const st = {
   removeBtn: { background: "none", border: "none", color: "var(--havn-red)", cursor: "pointer", fontSize: 16, padding: "0 4px", lineHeight: 1, flexShrink: 0 },
   limitRow: { display: "flex", gap: 4, flexWrap: "wrap" },
   limitBtn: { padding: "4px 10px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 12 },
-  limitBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", borderColor: "var(--havn-accent)" },
+  limitBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "1px solid var(--havn-accent)" },
 
   // Chart & type config
   input: { width: "100%", padding: "6px 10px", border: "1px solid var(--havn-border)", borderRadius: 5, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 13, outline: "none", boxSizing: "border-box" },
@@ -98,14 +100,14 @@ export const st = {
   runPreviewBtn: { margin: "8px 0 0", padding: "7px 16px", background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "none", borderRadius: 5, cursor: "pointer", fontSize: 12, fontWeight: 500 },
   typeRow: { display: "flex", gap: 6 },
   typeBtn: { flex: 1, padding: "8px 0", border: "1px solid var(--havn-border)", borderRadius: 6, background: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 11, fontWeight: 500, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 },
-  typeBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", borderColor: "var(--havn-accent)" },
+  typeBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "1px solid var(--havn-accent)" },
   suggestions: { display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" },
   suggChip: { padding: "2px 10px", border: "1px solid var(--havn-accent)", borderRadius: 12, background: "none", color: "var(--havn-accent)", cursor: "pointer", fontSize: 11 },
   suggChipActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)" },
   groupLabel: { fontSize: 10, fontWeight: 600, color: "var(--havn-text-secondary)", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 },
   chartTypeGrid: { display: "flex", flexWrap: "wrap", gap: 6 },
   chartTypeBtn: { display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 11 },
-  chartTypeBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", borderColor: "var(--havn-accent)" },
+  chartTypeBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "1px solid var(--havn-accent)" },
 
   // Save bar
   saveBar: { display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", padding: "10px 16px", borderTop: "1px solid var(--havn-border)", flexShrink: 0 },

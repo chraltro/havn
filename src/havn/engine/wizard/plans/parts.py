@@ -113,6 +113,14 @@ def adds(node: exp.Expression) -> bool:
     return isinstance(node, (exp.Neg, exp.Cast, exp.Round, exp.Coalesce)) and adds(node.this)
 
 
+def is_difference(measure: str) -> bool:
+    """Whether the number is one amount less another, such as what is sold now less what was sold a year ago."""
+    node = expression(measure)
+    while isinstance(node, (exp.Paren, exp.Cast, exp.Round, exp.Coalesce, exp.Sum, exp.Filter)):
+        node = node.this
+    return isinstance(node, exp.Sub)
+
+
 def _is_fixed(tree: exp.Expression) -> bool:
     return tree.find(exp.Column) is None and not _has_aggregate(tree)
 

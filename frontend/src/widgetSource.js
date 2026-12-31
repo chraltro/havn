@@ -32,7 +32,7 @@ const CHARTS = {
   column: ["bar", "waterfall"],
   combo: ["combo"],
   stacked: ["stacked", "stacked_area"],
-  grouped: ["grouped"],
+  grouped: ["grouped", "heatmap"],
   stacked100: ["stacked100"],
   bars: ["hbar", "bar", "line", "area", "waterfall", "treemap", "funnel"],
   pie: ["pie", "donut"],
@@ -55,6 +55,13 @@ export function datesOf(tile, locale = $locale(), data = null) {
   if (data?.rows?.length > 1 && /^(DATE|TIMESTAMP)/i.test(data.column_types?.[0] ?? "")) return null;
   if (!tile?.in_period || tile.grain || !tile.from || !tile.to) return null;
   return spanText(locale, tile.from, tile.to);
+}
+
+/** The widget with its dates under a single number, which has room for them, or with the dates to write after its name. */
+export function dated(widget, tile, data, locale = $locale()) {
+  const dates = datesOf(tile, locale, data);
+  if (!dates || widget.widget_type !== "kpi" || widget.config?.kpiSubtitle) return { widget, dates };
+  return { widget: { ...widget, config: { ...widget.config, kpiSubtitle: dates } }, dates: null };
 }
 
 // One series looks the same in these as in the plain chart, so nobody needs telling.

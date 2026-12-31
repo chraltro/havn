@@ -191,6 +191,7 @@ export const simple = {
   forgetMailAccount: () => request<MailAccount>("/simple/settings/mail", { method: "DELETE", accept: [403] }),
   saveHouse: (house: Partial<House>, was: House, locale: Locale) =>
     request<House>(`/simple/settings/house?${lang(locale)}`, { ...body({ ...house, was: Object.fromEntries(Object.keys(house).map((k) => [k, was[k as keyof House]])) }), method: "PUT", accept: [400] }),
+  saveCurrency: (currency: string) => request<Rules["currency"]>("/simple/settings/currency", { ...body({ currency }), method: "PUT" }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),
   saveRules: (rules: Pick<Rules, "words" | "groups">, was: Pick<Rules, "words" | "groups">, locale: Locale) =>
     request<Pick<Rules, "words" | "groups">>(`/simple/rules?${lang(locale)}`, { ...body({ ...rules, was }), method: "PUT", accept: [400] }),

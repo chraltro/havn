@@ -326,6 +326,8 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
   const ticks = over.full.map((_, i) => over.tick(i));
   const every = Math.max(1, Math.ceil(Math.min(widest(ticks, text), text * 6) / w));
   const written = h > text * 1.6 && widest(known.map((v) => num.axis(v)), text) + 6 < w;
+  // Where the numbers have no room, the ends of the scale say what a shade is.
+  const keys = written ? undefined : [...new Set(both ? [min, 0, max] : [min, max])].map((v) => ({ name: num.axis(v), color: color(v) }));
   const cells: (Stop & { row: number; col: number })[] = [];
   grid.forEach((line, row) =>
     line.forEach((v, col) => {
@@ -379,6 +381,7 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
         })}
       </>
     ),
+    keys,
     stops: cells,
     find: (px, py) => {
       const [col, row] = [Math.floor((px - left) / w), Math.floor((py - top) / h)];

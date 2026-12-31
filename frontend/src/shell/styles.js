@@ -20,7 +20,7 @@ export const styles = {
   omniboxText: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   omniboxKbd: {
     fontFamily: "var(--havn-font-mono)", fontSize: "10.5px", color: "var(--havn-text-secondary)",
-    border: "1px solid var(--havn-border-light)", borderBottomWidth: 2, borderRadius: 4, padding: "0 5px",
+    border: "1px solid var(--havn-border-light)", borderBottom: "2px solid var(--havn-border-light)", borderRadius: 4, padding: "0 5px",
     background: "var(--havn-bg-tertiary)", flexShrink: 0,
   },
   // Header right side

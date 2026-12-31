@@ -336,9 +336,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
           )}
           <div style={st.catalog}>
             {available.map((c) => (
-              <div key={c.name} style={st.card} onClick={() => startSetup(c)} {...clickable(() => startSetup(c), `Set up ${c.display_name}`)}
-                onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
-                onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>
+              <div key={c.name} style={st.card} onClick={() => startSetup(c)} {...clickable(() => startSetup(c), `Set up ${c.display_name}`)} data-havn-lift>
                 <div style={st.cardName}>{c.display_name}</div>
                 <div style={st.cardDesc}>{c.description}</div>
                 <div style={st.cardMeta}>

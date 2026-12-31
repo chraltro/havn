@@ -511,7 +511,7 @@ def validate(
         console.print(f"[red]project.yml[/red] failed to parse: {e}")
         raise typer.Exit(1)
 
-    from havn.engine.project_check import of_project
+    from havn.engine.project_check import of_project, unset_variables
 
     warnings.extend(f"project.yml, line {u.line}: {u.message}" for u in of_project(project_dir))
 
@@ -669,16 +669,8 @@ def validate(
                 gconn.close()
 
     # 6. Check .env variables referenced in config
-    config_lines = (project_dir / "project.yml").read_text(encoding="utf-8").splitlines() if (project_dir / "project.yml").exists() else []
-    # Only check non-comment lines for env var references
-    active_text = "\n".join(line for line in config_lines if not line.strip().startswith("#"))
-    env_refs = set(re.findall(r"\$\{(\w+)\}", active_text))
-    if env_refs:
-        import os
-        missing = [v for v in env_refs if not os.environ.get(v)]
-        if missing:
-            for v in missing:
-                warnings.append(f"Environment variable ${{{v}}} referenced in project.yml but not set")
+    for v in unset_variables(project_dir):
+        warnings.append(f"Environment variable ${{{v}}} referenced in project.yml but not set")
 
     # Report
     if warnings:

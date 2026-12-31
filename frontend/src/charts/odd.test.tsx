@@ -247,3 +247,43 @@ test("the names beside bubbles that stand together are not written over each oth
   expect(texts).not.toContain("Narvik");
   expect(box.querySelectorAll("circle")).toHaveLength(6);
 });
+
+test("a box plot of an answer per grade is about its numbers, and not about the grades", () => {
+  const data = { columns: ["rating", "amount"], rows: [["1", 900], ["2", 1100], ["3", 800]] as Row[] };
+  const words = (label?: string) => [...render(<WidgetChart type="boxplot" data={{ ...data, label }} name="n" print={400} />).container.querySelectorAll("svg text")].map((t) => t.textContent);
+  expect(words("Amount")).toEqual(expect.arrayContaining(["1", "2", "3", "Amount"]));
+  expect(words()).toContain("Rating");
+});
+
+test("a heat map of an answer has a row per name, and a key to its shades where the numbers have no room", () => {
+  const months = Array.from({ length: 24 }, (_, i) => `${2025 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}-01`);
+  const data = {
+    columns: ["month", "Oslo", "Bergen"],
+    rows: months.map((m, i) => [m, 100000 + i, i ? 5 : null]) as Row[],
+    label: "Amount",
+    grain: "month",
+    series: ["Oslo", "Bergen"].map((name) => ({ name, unit: null, panel: 0, mark: "column" as const })),
+  };
+  const { container } = render(<WidgetChart type="heatmap" data={data} name="n" height={200} print={400} />);
+  expect(container.querySelectorAll(".hv-cell")).toHaveLength(48);
+  expect(container.querySelectorAll(".hv-none")).toHaveLength(1);
+  expect([...container.querySelectorAll(".hv-key-name")].map((k) => k.textContent)).toEqual(["5", "100K"]);
+  const said = [...container.querySelectorAll("svg text")].map((t) => t.textContent);
+  expect(said).toEqual(expect.arrayContaining(["Oslo", "Bergen", "Jan 2025"]));
+});
+
+test("a histogram says what it counts and what its numbers are", () => {
+  const words = (rows: Row[]) => [...render(<Chart type="histogram" columns={["City", "Amount"]} rows={rows} name="n" print={400} />).container.querySelectorAll("svg text")].map((t) => t.textContent);
+  const rows: Row[] = [["Oslo", 900], ["Bergen", 1100], ["Hamar", 800]];
+  expect(words(rows)).toEqual(expect.arrayContaining(["Count (City)", "Amount"]));
+  expect(words([...rows, ["Oslo", 5]])).toContain("Number of rows");
+});
+
+test("points without a number are counted under the chart, and one without a name is called empty", () => {
+  const dots = render(<Chart type="scatter" columns={["Rating", "Amount"]} rows={[[1, 5], [null, 9], [3, 7]]} name="n" print={400} />).container;
+  expect(dots.querySelectorAll("circle")).toHaveLength(2);
+  expect(dots.querySelector(".hv-note")).toHaveTextContent("1 without a number left out.");
+  const bubbles = render(<Chart type="bubble" columns={["Name", "A", "B", "C"]} rows={[["2026-01-01", 1, 2, 3], [null, 40, 50, 6]]} name="n" print={400} />).container;
+  expect([...bubbles.querySelectorAll(".hv-name")].map((t) => t.textContent)).toContain("empty");
+  expect(bubbles.querySelector(".hv-note")).toBeNull();
+});

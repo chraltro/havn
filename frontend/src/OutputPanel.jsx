@@ -240,6 +240,6 @@ const styles = {
   fileLink: { cursor: "pointer", transition: "color 0.15s" },
   runningBadge: { fontSize: "10px", padding: "1px 6px", borderRadius: "4px", background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", color: "var(--havn-accent)", fontWeight: 600, letterSpacing: "0.3px" },
   statusLine: { display: "flex", gap: "8px", alignItems: "center", color: "var(--havn-text-dim)", fontSize: "12px" },
-  statusSpinner: { width: "8px", height: "8px", borderRadius: "50%", border: "2px solid var(--havn-accent)", borderTopColor: "transparent", animation: "havn-spin 0.8s linear infinite", flexShrink: 0 },
+  statusSpinner: { width: "8px", height: "8px", borderRadius: "50%", border: "2px solid var(--havn-accent)", borderTop: "2px solid transparent", animation: "havn-spin 0.8s linear infinite", flexShrink: 0 },
   statusDetail: { color: "var(--havn-text-dim)", fontSize: "11px" },
 };

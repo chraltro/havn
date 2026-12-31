@@ -60,7 +60,8 @@ figures it names, and then a second reader checks that the sentence follows from
   1 234 567 kr can be written "1,2 mill. kr". Write shares as percentages, never as "half" or "a third".
 - A figure belongs to its own period and name. "januar til november 2026" is not November. Name whom a figure is about in
   the same sentence.
-- Write the unit: "kr" after money, "%", "prosentpoeng" and "dager" after theirs. Never "kr" after a count or days.
+- Write the unit a value has: "kr" or another currency after money, "%", "prosentpoeng" and "dager" after theirs. A value
+  without a currency gets none, and a count or days never do.
 - Do not say why anything happened, and do not guess: no demand, campaign, competition or season. When there are figures for
   "how much of the change" a part or a group made and you write that the number moved, name the one that moved it most and by
   how much: it pulled the number up or down by so much. You do not know what caused the part to change.

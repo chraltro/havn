@@ -290,6 +290,11 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
         words = {k: " ".join(str(values.get(k) or "").split())[:120] for k in ("title", "company")}
         return {**words, "period": values["period"], "answers": list(dict.fromkeys(chosen))}
 
+    if comp == "result":
+        out = {k: True for k in ("change", "redraw") if values.get(k) is True}
+        times = {c["id"] for c in (props.get("time") or {}).get("choices") or []}
+        return {**out, "time": values["time"]} if values.get("time") in times else out
+
     if comp == "schedule":
         ids = [o["id"] for o in props["options"]]
         if values.get("selected") not in ids:

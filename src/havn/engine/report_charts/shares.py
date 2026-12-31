@@ -179,25 +179,48 @@ def _flow(c: Input) -> tuple[int, int, int]:
     return from_, to, value
 
 
-def draw_heatmap(ax: Any, c: Input) -> None:
+def _grid(c: Input) -> tuple[list[str], list[str], dict[tuple[str, str], float], str]:
+    """What stands down and across, the number of each pair, and the name of what is counted."""
+    if c.about:
+        # An answer has a column for each name.
+        rows, across = [c.columns[i] for i in c.y], c.names(c.x)
+        held = {(name, x): v for i, name in zip(c.y, rows) for x, r in zip(across, c.rows)
+                if (v := number_in(r[i])) is not None}
+        return rows, across, held, str(c.cfg.get("_measure") or "")
     up, over, value = _flow(c)
     rows, across = list(dict.fromkeys(c.names(up))), list(dict.fromkeys(c.names(over)))
     held = {(y, x): v for y, x, r in zip(c.names(up), c.names(over), c.rows) if (v := number_in(r[value])) is not None}
+    return rows, across, held, c.columns[value]
+
+
+def draw_heatmap(ax: Any, c: Input) -> None:
+    rows, across, held, counted = _grid(c)
     if not held:
         raise CannotDraw
     low, high = min(held.values()), max(held.values())
     both, far = low < 0 < high, max(abs(low), abs(high))
-    base = colors_of(c.cfg, [c.columns[value]])[0]
+    base = colors_of(c.cfg, [counted])[0]
     h, w = c.size[1] * 72 / len(rows), c.size[0] * 72 / len(across)
     written = h > c.text * 1.5 and max(len(c.tick(v)) for v in held.values()) * c.text * 0.56 + 5 < w
     ax.set_facecolor(SURFACE)
     for side in ax.spines.values():
         side.set_visible(False)
+
+    def shade(v: float) -> str:
+        share = abs(v) / far if both else 1 if high == low else (v - low) / (high - low)
+        return mix(SERIES_COLORS[1] if both and v < 0 else base, SURFACE, 0.88 - 0.88 * share)
+
+    if not written and c.cfg.get("showLegend") is not False:
+        # Where the numbers have no room, the ends of the scale say what a shade is.
+        ends = dict.fromkeys([low, 0.0, high] if both else [low, high])
+        marks = [ax.bar([0], [0], color=shade(v), label=c.tick(v)) for v in ends]
+        ax.legend(handles=marks, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="upper left",
+                  bbox_to_anchor=(-0.02, -0.02), ncol=len(marks), handlelength=1.1, handleheight=0.9,
+                  columnspacing=1.2, borderaxespad=0.1)
     for y, name in enumerate(rows):
         for x, beside in enumerate(across):
             v = held.get((name, beside))
-            share = 0 if v is None else abs(v) / far if both else 1 if high == low else (v - low) / (high - low)
-            color = SURFACE if v is None else mix(SERIES_COLORS[1] if both and v < 0 else base, SURFACE, 0.88 - 0.88 * share)
+            color = SURFACE if v is None else shade(v)
             ax.bar([x], [0.92], bottom=[y - 0.46], width=0.94, color=color, edgecolor=GRID if v is None else color, linewidth=0.6)
             if written and v is not None:
                 ax.text(x, y, c.tick(v), ha="center", va="center", fontsize=c.text - 0.5, color=ink_on(color))

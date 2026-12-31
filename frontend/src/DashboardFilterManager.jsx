@@ -138,7 +138,7 @@ export default function DashboardFilterManager({ onClose, withNew, open, pageId,
           )}
 
           {filters.map((f, i) => (
-            <div key={f.id || i} ref={f.id === open ? opened : undefined} style={f.id === open ? { ...st.filterCard, borderColor: "var(--havn-accent)" } : st.filterCard}>
+            <div key={f.id || i} ref={f.id === open ? opened : undefined} style={f.id === open ? { ...st.filterCard, border: "1px solid var(--havn-accent)" } : st.filterCard}>
               <div style={st.filterRow}>
                 <div style={{ flex: 1 }}>
                   <label style={st.fieldLabel}>Label</label>

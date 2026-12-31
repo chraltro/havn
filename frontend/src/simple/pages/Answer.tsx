@@ -370,6 +370,7 @@ export default function Answer({ slug }: { slug: string }) {
           drillParams={data.drill_params}
           opens={data.opens}
           loadDrill={loadDrill}
+          onCurrency={reload}
         />
       </article>
       )}

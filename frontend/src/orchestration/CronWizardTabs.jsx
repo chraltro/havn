@@ -43,7 +43,7 @@ export function CommonTab({ parts, setParts }) {
                 padding: "8px 10px",
                 fontSize: 12,
                 background: active ? "color-mix(in srgb, var(--havn-accent) 15%, transparent)" : "var(--havn-btn-bg)",
-                borderColor: active ? "var(--havn-accent)" : "var(--havn-btn-border)",
+                border: `1px solid ${active ? "var(--havn-accent)" : "var(--havn-btn-border)"}`,
                 color: active ? "var(--havn-accent)" : "var(--havn-text)",
               }}
               onClick={() => setParts(p.cron.split(/\s+/))}
@@ -213,7 +213,7 @@ export function FieldTab({ idx, label, min, max, parts, setField }) {
             key={m.id}
             style={{
               ...s.btn,
-              ...(mode === m.id && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", borderColor: "var(--havn-accent)", color: "var(--havn-accent)" }),
+              ...(mode === m.id && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", border: "1px solid var(--havn-accent)", color: "var(--havn-accent)" }),
             }}
             onClick={() => setMode(m.id)}
           >
@@ -354,7 +354,7 @@ export function DomTab({ parts, setParts }) {
             key={m.id}
             style={{
               ...s.btn,
-              ...(mode === m.id && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", borderColor: "var(--havn-accent)", color: "var(--havn-accent)" }),
+              ...(mode === m.id && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", border: "1px solid var(--havn-accent)", color: "var(--havn-accent)" }),
             }}
             onClick={() => apply(m.id)}
           >

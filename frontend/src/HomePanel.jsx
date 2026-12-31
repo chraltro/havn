@@ -565,7 +565,7 @@ const s = {
     borderRadius: "var(--havn-radius)", border: "1px solid transparent", background: "var(--havn-bg)",
     color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: 12, textAlign: "left",
   },
-  chipBad: { background: "color-mix(in srgb, var(--havn-red) 12%, transparent)", borderColor: "color-mix(in srgb, var(--havn-red) 30%, transparent)" },
+  chipBad: { background: "color-mix(in srgb, var(--havn-red) 12%, transparent)", border: "1px solid color-mix(in srgb, var(--havn-red) 30%, transparent)" },
   chipName: { minWidth: 0, overflowWrap: "anywhere" },
   legend: { listStyle: "none", margin: "0 0 10px", padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 18px", fontSize: 12, color: "var(--havn-text-secondary)" },
   legendItem: { display: "flex", alignItems: "center", gap: 6 },
@@ -576,7 +576,7 @@ const s = {
   errorBox: { color: "var(--havn-red)", fontSize: 13 },
   link: { background: "none", border: "none", padding: 0, color: "var(--havn-accent)", cursor: "pointer", fontSize: 12.5, fontFamily: "inherit" },
   btn,
-  btnPrimary: { ...btn, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "var(--havn-on-accent)", fontWeight: 500 },
+  btnPrimary: { ...btn, background: "var(--havn-accent)", border: "1px solid var(--havn-accent)", color: "var(--havn-on-accent)", fontWeight: 500 },
   btnSm: { ...btn, padding: "3px 9px", fontSize: 12 },
-  btnSmPrimary: { ...btn, padding: "3px 9px", fontSize: 12, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "var(--havn-on-accent)" },
+  btnSmPrimary: { ...btn, padding: "3px 9px", fontSize: 12, background: "var(--havn-accent)", border: "1px solid var(--havn-accent)", color: "var(--havn-on-accent)" },
 };

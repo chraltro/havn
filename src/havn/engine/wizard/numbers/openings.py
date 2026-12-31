@@ -196,12 +196,13 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     shown, left = listed[:count], listed[count:]
     missing = t("open.nameless", locale)
 
-    def say(v: Any) -> str:
-        return " ".join(filter(None, [amount(v, unit, locale, amounts), word]))
+    def short(v: Any) -> str:
+        # "2 stopp", and not "574 719 ordrebeløp i alt": several words stand over the numbers.
+        return " ".join(filter(None, [amount(v, unit, locale, amounts), None if " " in (word or "") else word]))
 
     def row(r: list) -> dict:
         name = (names or {}).get(r[label], r[label])
-        return {"label": missing if name is None else str(name), "value": float(r[value]), "text": say(r[value]) if " " not in (word or "") else amount(r[value], unit, locale, amounts)}
+        return {"label": missing if name is None else str(name), "value": float(r[value]), "text": short(r[value])}
 
     out["rows"] = [row(r) for r in shown]
     others = len(left) + more
@@ -209,11 +210,12 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
         # What is taken from the whole counts the names that may not be shown as well.
         total = Decimal(str(whole)) if whole is not None else sum((Decimal(str(r[value])) for r in held), Decimal(0))
         rest = total - sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["total"] = t("open.sum", locale, total=say(total))
-        out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale, amounts), total=say(total))
+        out["total"] = t("open.sum_all", locale, count=len(held) + more, total=short(total))
+        out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale, amounts),
+                        total=short(total))
     elif adds and len(shown) > 1:
         total = sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["rest"] = out["total"] = t("open.sum", locale, total=say(total))
+        out["rest"] = out["total"] = t("open.sum", locale, total=short(total))
     elif others:
         out["rest"] = t("open.rest", locale, count=others)
     return out

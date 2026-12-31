@@ -284,8 +284,7 @@ export function DagPickerModal({ initialTargets, resolve = "none", onCancel, onS
                             key={n.id}
                             style={{
                               ...s.dagBox,
-                              borderColor: selected ? col.color : isAffected ? col.color : "var(--havn-border)",
-                              borderStyle: isAffected ? "dashed" : "solid",
+                              border: `${width} ${isAffected ? "dashed" : "solid"} ${selected || isAffected ? col.color : "var(--havn-border)"}`,
                               background: selected
                                 ? `color-mix(in srgb, ${col.color} 18%, var(--havn-bg-secondary))`
                                 : isAffected

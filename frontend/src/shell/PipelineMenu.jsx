@@ -37,7 +37,7 @@ export function PipelineMenu({ running, steps = null, onRunPipeline, onLint, onC
   return (
     <div ref={ref} style={pmStyles.wrapper}>
       {running ? (
-        <button onClick={onCancel} aria-label="Cancel pipeline" style={{...pmStyles.btn, background: "var(--havn-red)", color: "var(--havn-on-red)", borderColor: "var(--havn-red)", borderRadius: "var(--havn-radius-lg)"}}>
+        <button onClick={onCancel} aria-label="Cancel pipeline" style={{...pmStyles.btn, background: "var(--havn-red)", color: "var(--havn-on-red)", border: "1px solid var(--havn-red)", borderRadius: "var(--havn-radius-lg)"}}>
           {"\u25A0"} Cancel
         </button>
       ) : (

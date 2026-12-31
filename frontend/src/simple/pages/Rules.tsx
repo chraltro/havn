@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { accountsIn } from "../accounts";
 import { Kept, theirsIn } from "../../api";
 import { simple, StatusError } from "../api";
@@ -7,6 +7,7 @@ import { useCopy } from "../context";
 import { moment, period } from "../format";
 import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
+import { currencies } from "../parts/Currency";
 import Disclosure from "../parts/Disclosure";
 import Field from "../parts/Field";
 import Heading from "../parts/Heading";
@@ -26,6 +27,7 @@ export default function Rules() {
       <Heading name={t("rules.title")} />
       <p className="sv-lead">{t("rules.text")}</p>
       <Written data={data} />
+      {data.can_change && <Currency data={data} onChange={reload} />}
       {data.can_change && <Week data={data} onChange={reload} />}
       {data.can_change && data.accounts.length > 0 && <Payments house={data.house} />}
       {data.can_change && <LockedMonths locked={data.locked} />}
@@ -316,6 +318,38 @@ function InGit({ house }: { house: House }) {
       />
       {note && <p role="status">{note}</p>}
     </Disclosure>
+  );
+}
+
+/** The currency that stands after amounts in answers, dashboards and reports. Saved as soon as it is chosen. */
+function Currency({ data, onChange }: { data: Data; onChange: () => void }) {
+  const { locale, t, why } = useCopy();
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string>();
+  const { set, used } = data.currency;
+  const all = useMemo(() => currencies(locale), [locale]);
+  const named = all.find((c) => c.id === used)?.label ?? used;
+  const choose = async (code: string) => {
+    setError(undefined);
+    try {
+      await simple.saveCurrency(code);
+      setNote(t("settings.numbers_saved"));
+      onChange();
+    } catch (e) {
+      setError(why(e));
+    }
+  };
+  return (
+    <section className="sv-section">
+      <h2>{t("currency.title")}</h2>
+      <Field
+        field={{ name: "currency", label: t("currency.label"), type: "select", required: true, options: [{ id: "none", label: !set && used ? t("currency.accounts", { name: named! }) : t("currency.none") }, ...all] }}
+        value={set ?? "none"}
+        onChange={(code) => choose(code === "none" ? "" : code)}
+        error={error}
+      />
+      {note && <p role="status">{note}</p>}
+    </section>
   );
 }
 

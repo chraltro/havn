@@ -4,6 +4,7 @@ import Chart from "../../charts/Chart";
 import SeriesChart from "../../charts/SeriesChart";
 import { restColor } from "../../charts/style";
 import { word as say } from "../../charts/words";
+import { inPairs } from "../../charts/columns";
 import { addsUp, places, sizeOf } from "../../charts/rounding";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
@@ -253,6 +254,26 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
       </>
     );
   }
+  if (p.kind === "heatmap")
+    return (
+      <>
+        <Chart
+          type={p.kind}
+          columns={["", p.x ?? "", series[0].name]}
+          rows={inPairs(series.map((s) => s.name), rows)}
+          config={{ ...config, readAs: { "": "category" } }}
+          name={name}
+          measure={caption ?? measure ?? null}
+          unit={first.unit}
+          locale={locale}
+          height={height}
+          fill={fill}
+          text={text}
+          print={680}
+        />
+        {note && <p className="sv-small sv-tile-note">{note}</p>}
+      </>
+    );
   const split = { ...config, settled: true };
   const panels = new Set(p.series.map((s) => s.panel)).size;
   return (

@@ -1221,7 +1221,7 @@ const st = {
     fontSize: 12,
   },
   dropdownChoiceOn: {
-    borderColor: "var(--havn-accent)",
+    border: "1px solid var(--havn-accent)",
     color: "var(--havn-accent)",
     fontWeight: 600,
   },
@@ -1331,7 +1331,7 @@ const st = {
   },
   pageTabActive: {
     color: "var(--havn-accent)",
-    borderBottomColor: "var(--havn-accent)",
+    borderBottom: "2px solid var(--havn-accent)",
     fontWeight: 600,
   },
   pageAddBtn: {

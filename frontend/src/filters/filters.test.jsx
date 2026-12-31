@@ -7,7 +7,7 @@ import Slicer from "./Slicer";
 import { filterOf, inStrip } from "./onPage";
 import { relativeDates, shownAs, valueText } from "./words";
 
-vi.mock("../api", async (real) => ({ ...(await real()), api: { getAutocomplete: vi.fn(() => Promise.resolve({ columns: [] })), getStandingStill: vi.fn(() => Promise.resolve({ reads: [] })), runQuery: vi.fn(() => Promise.resolve({ rows: [["North"], ["South"]] })) } }));
+vi.mock("../api", async (real) => ({ ...(await real()), api: { getAutocomplete: vi.fn(() => Promise.resolve({ columns: [] })), getStandingStill: vi.fn(() => Promise.resolve({ reads: [] })), runQuery: vi.fn(() => Promise.resolve({ rows: [["North"], ["South"], [null]] })) } }));
 const { default: DashboardContext } = await import("../DashboardContext");
 const { default: DashboardFilterManager } = await import("../DashboardFilterManager");
 
@@ -166,6 +166,7 @@ describe("the filter's own settings", () => {
     expect(screen.getByText("Which figures follow: 1 of 2")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Shown as"), { target: { value: "buttons" } });
     fireEvent.change(screen.getByLabelText("Where it stands"), { target: { value: "b" } });
+    expect(within(screen.getByRole("combobox", { name: "Starts with" })).getByRole("option", { name: "empty" })).toBeInTheDocument();
     fireEvent.change(screen.getByRole("combobox", { name: "Starts with" }), { target: { value: "South" } });
     fireEvent.click(screen.getByLabelText("Sales"));
     fireEvent.click(screen.getByLabelText("Costs"));

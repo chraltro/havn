@@ -173,16 +173,18 @@ def rest_word(locale: str) -> str:
 
 #: "The 10 largest of 46", as the simple view says it (``chart.*`` in ``frontend/src/simple/strings.ts``).
 _SOME = {
-    "nb": {"desc": ("den største", "de {n} største"), "asc": ("den minste", "de {n} minste"),
+    "nb": {"desc": ("den største", "de {n} største"), "asc": ("den laveste", "de {n} laveste"),
+           "least": ("den minste", "de {n} minste"),
            "own": ("den første", "de {n} første"),
            "last": ("den siste", "de {n} siste"), "and": "{first} og {last}", "of": "{which} av {total}.",
            "picked": "{n} av {total} vises.", "rest": "Resten er lagt sammen som Andre."},
-    "en": {"desc": ("the largest", "the {n} largest"), "asc": ("the smallest", "the {n} smallest"),
+    "en": {"desc": ("the largest", "the {n} largest"), "asc": ("the lowest", "the {n} lowest"),
+           "least": ("the smallest", "the {n} smallest"),
            "own": ("the first", "the first {n}"),
            "last": ("the last", "the last {n}"), "and": "{first} and {last}", "of": "{which} of {total}.",
            "picked": "{n} of {total} are shown.", "rest": "The rest are added together as Other."},
 }
-_OTHER_END = {"desc": "asc", "asc": "desc", "own": "last"}
+_OTHER_END = {"desc": "least", "asc": "desc", "own": "last"}
 
 
 def _top(words: dict, order: str | None, shown: int, total: int, ends: list | None = None) -> str:
@@ -194,7 +196,7 @@ def _top(words: dict, order: str | None, shown: int, total: int, ends: list | No
 
     which = some(order, shown)
     if ends and order != "last":
-        which = words["and"].format(first=some(order, ends[0]), last=some(_OTHER_END[order], ends[1]))
+        which = words["and"].format(first=some("least" if order == "asc" else order, ends[0]), last=some(_OTHER_END[order], ends[1]))
     said = words["of"].format(which=which, total=total)
     return said[0].upper() + said[1:]
 

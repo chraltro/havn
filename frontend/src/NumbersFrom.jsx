@@ -88,7 +88,7 @@ export default function NumbersFrom({ quiet = false, version, showConfirm, onCha
 
 const s = {
   box: { gridColumn: "1 / -1", fontSize: 13, lineHeight: 1.5, padding: "10px 14px", marginBottom: 12, color: "var(--havn-text-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)" },
-  warn: { borderColor: "var(--havn-yellow)", color: "var(--havn-text)" },
+  warn: { border: "1px solid var(--havn-yellow)", color: "var(--havn-text)" },
   ref: { fontFamily: "var(--havn-font-mono)", fontWeight: 400 },
   line: { marginTop: 4, color: "var(--havn-text-secondary)" },
   actions: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 },

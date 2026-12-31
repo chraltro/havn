@@ -119,6 +119,8 @@ export interface NotLoaded {
 
 export interface Headline {
   value: number | null;
+  /** It has amounts of money, nothing says in which currency, and the reader can say it. */
+  asks_currency?: boolean;
   /** Said to somebody who sees only a part of the rows behind it. */
   yours?: string | null;
   metric: string;
@@ -299,7 +301,7 @@ export interface Picture {
   /** The same chart with every name, where this one shows only some of them. */
   all?: Picture | null;
   /** Another chart of the same numbers than the usual one for its form, such as a donut for a pie. */
-  kind?: "area" | "stacked_area" | "bar" | "waterfall" | "treemap" | "funnel" | "donut";
+  kind?: "area" | "stacked_area" | "heatmap" | "bar" | "waterfall" | "treemap" | "funnel" | "donut";
   /** What else is known of a name in words, such as an address. */
   beside?: Record<string, string>;
 }
@@ -549,6 +551,8 @@ export interface Rules {
   /** May decide what every number follows, such as the smallest group that is shown. */
   can_manage: boolean;
   house: House;
+  /** The currency amounts are in: `set` here, and `used`, which is it or that of the accounts. */
+  currency: { set: string | null; used: string | null };
   /** The project has a Git repository. */
   in_git?: boolean;
   /** Saved answers that calculate their weeks from another day. */

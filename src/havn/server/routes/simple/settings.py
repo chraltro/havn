@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from havn.clock import now_utc
 from havn.engine import clash, locked_months, logo, people
 from havn.engine.audit import log_audit
+from havn.engine.currency import project_currency, set_currency
 from havn.engine.dashboards.stills import PictureError
 from havn.engine.git import is_git_repo
 from havn.engine.governance.viewer import on_page
@@ -165,7 +166,9 @@ def simple_rules(request: Request, conn: DbConn) -> dict:
 
     project_dir = get_project_dir()
     return {**rules.load(project_dir), "accounts": rules.accounts(conn, project_dir, on_page(user)),
-            "can_change": has_all(user, "write"), "can_manage": has_all(user, "manage_users"), "house": house.load(project_dir), "in_git": is_git_repo(project_dir), "other_weeks": rules.other_weeks(project_dir, locale_of(request)),
+            "can_change": has_all(user, "write"), "can_manage": has_all(user, "manage_users"), "house": house.load(project_dir),
+            "currency": currency_here(), "in_git": is_git_repo(project_dir),
+            "other_weeks": rules.other_weeks(project_dir, locale_of(request)),
             "locked": locked_months.described(conn, workspace_today(get_config()))}
 
 
@@ -248,6 +251,33 @@ def save_house(body: HouseRequest, request: Request):
     finally:
         cursor.close()
     return kept
+
+
+class CurrencyRequest(BaseModel):
+    #: Empty takes the setting away.
+    currency: str = Field(pattern=r"^([A-Z]{3})?$")
+
+
+@router.put("/api/simple/settings/currency")
+def save_currency(body: CurrencyRequest, request: Request) -> dict:
+    """Say which currency the amounts are in, in project.yml: for every answer, dashboard and report."""
+    require_enabled()
+    user = _require_permission(request, "write")
+    set_currency(get_project_dir(), body.currency)
+    clear_config_cache()
+    cursor = get_shared_conn().cursor()
+    try:
+        log_audit(cursor, user=str(user.get("username") or "local"), action="numbers_settings_change",
+                  resource="project.yml", detail=f"currency={body.currency or 'none'}")
+    finally:
+        cursor.close()
+    return currency_here()
+
+
+def currency_here() -> dict:
+    """``set`` in project.yml, and ``used``: it, or that of the accounts."""
+    config = get_config()
+    return {"set": config.currency, "used": project_currency(get_project_dir(), config)}
 
 
 class LockRequest(BaseModel):

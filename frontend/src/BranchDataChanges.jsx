@@ -191,7 +191,7 @@ function DiffRow({ e }) {
     <div style={st.row} data-testid="branch-diff-row">
       <div style={st.rowTop}>
         <span style={st.mono}>{e.model}</span>
-        <span style={{ ...st.badge, color: tone.color, borderColor: tone.color }}>{STATUS_LABEL[e.status] || e.status}</span>
+        <span style={{ ...st.badge, color: tone.color, border: `1px solid ${tone.color}` }}>{STATUS_LABEL[e.status] || e.status}</span>
         <span style={st.nums}>
           <span>{whole(e.before)} → {whole(e.after)} {noun(e.after, "row")}</span>
           {e.added ? <span style={st.ok}> +{whole(e.added)}</span> : null}

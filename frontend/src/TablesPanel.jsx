@@ -347,9 +347,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
                     fontFamily: "var(--havn-font-mono)",
                     fontWeight: 500,
                     transition: "border-color 0.12s ease",
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.borderColor = "var(--havn-accent)"}
-                  onMouseLeave={e => e.currentTarget.style.borderColor = "var(--havn-border)"}
+                  }} data-havn-lift
                 >
                   {t.name}
                 </button>
@@ -619,7 +617,7 @@ const st = {
     transition: "border-color 0.12s ease",
   },
   colChipActive: {
-    borderColor: "var(--havn-accent)", background: "color-mix(in srgb, var(--havn-accent) 8%, var(--havn-btn-bg))",
+    border: "1px solid var(--havn-accent)", background: "color-mix(in srgb, var(--havn-accent) 8%, var(--havn-btn-bg))",
   },
   colName: {
     fontWeight: 500,

@@ -123,6 +123,9 @@
         background-color: color-mix(in srgb, var(--havn-accent, #3ECFB4) 8%, transparent) !important;
       }
 
+      /* What can be pressed, or is written in, and has a border of its own. */
+      [data-havn-lift]:is(:hover, :focus) { border-color: var(--havn-accent) !important; }
+
       /* ── Theme card hover ── */
       [data-havn-theme-card] {
         transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease !important;

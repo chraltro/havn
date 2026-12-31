@@ -912,7 +912,8 @@ def test_an_answer_is_given_another_form_on_its_own_page(c, shop):
     assert own["revenue"] == ["column", "line", "area", "table"] and own["both"] == ["column", "line", "area", "combo", "table"]
     # One line for all the names together is a form of a tile: a line in the answer's own chart is one per name.
     names = ["bars", "bar", "waterfall", "treemap", "funnel", "pie", "donut"]
-    assert own["per-customer"] == ["column", "stacked", "stacked_area", "grouped", "stacked100", "lines", *names, "table"]
+    piled = ["stacked", "stacked_area", "grouped", "heatmap", "stacked100"]
+    assert own["per-customer"] == ["column", *piled, "lines", *names, "table"]
     assert own["owed"] == own["by-customer"] == [*names, "table"]
 
     before = answers.load_answer(shop["project"], "by-customer").get("chart")

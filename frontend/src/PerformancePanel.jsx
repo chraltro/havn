@@ -214,7 +214,7 @@ function Legend({ color, label }) {
 function SeverityBadge({ severity }) {
   const s = SEVERITY[severity] || SEVERITY.low;
   return (
-    <span style={{ ...st.badge, color: s.color, borderColor: s.color }}>
+    <span style={{ ...st.badge, color: s.color, border: `1px solid ${s.color}` }}>
       <span style={{ width: 6, height: 6, borderRadius: 3, background: s.color, display: "inline-block" }} />
       {s.label}
     </span>
@@ -304,7 +304,7 @@ function Regression({ reg, onOpenModel }) {
   return (
     <div style={st.regRow}>
       <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-        <span style={{ ...st.badge, color: "var(--havn-yellow)", borderColor: "var(--havn-yellow)" }}>{reg.ratio}x</span>
+        <span style={{ ...st.badge, color: "var(--havn-yellow)", border: "1px solid var(--havn-yellow)" }}>{reg.ratio}x</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           {onOpenModel ? (
             <button style={st.linkBtn} onClick={() => onOpenModel(reg.model_path)}>{reg.model_path}</button>

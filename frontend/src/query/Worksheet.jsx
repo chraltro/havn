@@ -554,7 +554,7 @@ export default forwardRef(function Worksheet({
           onClick={() => setLimitEnabled(!limitEnabled)}
           style={{
             ...st.fmtBtn,
-            ...(limitEnabled && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", borderColor: "var(--havn-accent)", color: "var(--havn-accent)" }),
+            ...(limitEnabled && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", border: "1px solid var(--havn-accent)", color: "var(--havn-accent)" }),
           }}
           title={limitEnabled ? `Auto-limit queries to ${DEFAULT_LIMIT} rows (click to disable)` : `Enable auto-limit to ${DEFAULT_LIMIT} rows`}
           aria-pressed={limitEnabled}

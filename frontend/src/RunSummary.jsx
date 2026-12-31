@@ -79,7 +79,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss, onOpenFailu
   return (
     <div className="havn-run-summary" style={{
       ...st.container,
-      borderColor: isSuccess ? "var(--havn-green)" : "var(--havn-red)",
+      border: `1px solid ${isSuccess ? "var(--havn-green)" : "var(--havn-red)"}`,
     }}>
       <div className="havn-run-summary-head" style={st.header}>
         <span style={{

@@ -44,7 +44,11 @@ def draw_histogram(ax: Any, c: Input) -> None:
     every = max(1, math.ceil((max(len(t) for t in labels) + 2) * c.text * 0.56 / 72 * len(count) / c.size[0]))
     ax.set_xticks(range(0, len(edges), every), labels[::every])
     ax.set_xlim(-0.1, len(count) + 0.1)
-    axis_titles(ax, c, word(c.locale, "count"), series_name(c, c.columns[column]))
+    # Forty-six of what: a name each, or rows.
+    names = [i for i in range(len(c.columns)) if i != column]
+    each = len(names) == 1 and len({str(r[names[0]]) for r in c.rows}) == len(c.rows)
+    counted = word(c.locale, "count_of", what=c.columns[names[0]]) if each else word(c.locale, "count")
+    axis_titles(ax, c, counted, series_name(c, c.columns[column]))
 
 
 def draw_boxes(ax: Any, c: Input) -> None:
@@ -114,7 +118,13 @@ def draw_scatter(ax: Any, c: Input) -> None:
         ax.scatter([x for x, _ in dots], [y for _, y in dots], s=26, color=s.color, alpha=0.7, linewidths=0, zorder=3, clip_on=ends_are_set(c))
         held += dots
     _plane(ax, c, held, series[0].name)
+    _left_out(c, len(c.rows) * len(series) - len(held))
     draw_key(ax, c, series)
+
+
+def _left_out(c: Input, count: int) -> None:
+    if count:
+        c.notes.append(word(c.locale, "no_place", count=count))
 
 
 def _plane(ax: Any, c: Input, dots: list[tuple[float, float]], up: str, column: int | None = None) -> None:
@@ -155,6 +165,7 @@ def draw_bubble(ax: Any, c: Input) -> None:
     style_axes(ax, c)
     ax.scatter([d[0] for d in dots], [d[1] for d in dots], s=[12 + 500 * d[2] / (most or 1) for d in dots], color=[d[3] for d in dots], alpha=0.55, linewidths=0, zorder=3)
     _plane(ax, c, [(d[0], d[1]) for d in dots], c.columns[yi], xi)
+    _left_out(c, len(c.rows) - len(dots))
     if label is not None and len(dots) <= 15:
         _tag(ax, c, [(d[0], d[1], ((12 + 500 * d[2] / (most or 1)) / math.pi) ** 0.5, shorten(d[4], 18)) for d in dots])
 

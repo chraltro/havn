@@ -13,6 +13,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from havn import yamlio
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard import library
 
@@ -35,6 +36,15 @@ def project_currency(project_dir: Path, config=None) -> str | None:
     if not found:
         return "NOK" if _in_kroner(Path(project_dir)) else None
     return found.pop() if len(found) == 1 else None
+
+
+def set_currency(project_dir: Path, code: str) -> None:
+    """Write ``currency`` in project.yml. An empty ``code`` takes the setting away."""
+    with yamlio.edit_yaml(Path(project_dir) / "project.yml") as raw:
+        if code:
+            yamlio.set_value(raw, "currency", code)
+        else:
+            yamlio.delete_key(raw, "currency")
 
 
 def _in_kroner(project_dir: Path) -> bool:

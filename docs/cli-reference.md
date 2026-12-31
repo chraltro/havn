@@ -81,6 +81,16 @@ The `metadata schema` line says whether havn's own tables are up to date, how
 many migrations are pending, or that a newer havn has opened the warehouse.
 It reads only; see [Upgrading](upgrading.md).
 
+### havn doctor
+
+Look for what is wrong with the project and the warehouse, and say what to do about it. Nothing is changed.
+
+```bash
+havn doctor [--json] [--project PATH]
+```
+
+It looks at `project.yml`, whether the warehouse opens, the newest backup, the free disk space and the last run of everything on a schedule. When an upgrade waits, it tries it on a copy of the warehouse first; see [Upgrading](upgrading.md#try-it-first). The exit code is 1 when something has to be put right.
+
 ### havn context
 
 Generate a project summary to paste into any AI assistant.

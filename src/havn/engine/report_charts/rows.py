@@ -413,6 +413,9 @@ def read(w: dict, locale: str = "en") -> Input | None:
     if about and kind in OF_ONE and (len({s.get("panel") for s in about}) > 1 or any(s.get("axis") for s in about)):
         columns, rows, about = columns[:2], [r[:2] for r in rows], about[:1]
     read_as = (cfg.get("_visual") or {}).get("readAs")
+    if tile.get("label") and len(columns) > 1 and kind in ("histogram", "boxplot"):
+        # How the numbers of an answer are spread, also where the names they stand by are numbers, such as a grade.
+        read_as = {columns[0]: "category", **(read_as or {})}
     by = None if about else split_by(kind, columns, rows, cfg.get("columnEncoding"), read_as, cfg.get("colorNames"))
     turned = pivot(columns, rows, by)
     counted, words = None, {}

@@ -125,7 +125,8 @@ def test_the_chart_someone_picks_is_the_one_that_is_drawn(pairs):
     others = {k: v for k, v in drawn.items() if v != k[0]}
     assert {k: v for k, v in others.items() if k[0] in ("pie", "donut")} == {("pie", "owed"): "hbar", ("donut", "owed"): "hbar"}
     assert {k for k in others if k[0] in ("treemap", "funnel")} <= {("treemap", "owed"), ("funnel", "owed")}
-    assert {k[0] for k in others} <= {"pie", "donut", "treemap", "funnel", "grouped", "stacked", "stacked_area", "stacked100", "combo"}
+    assert {k[0] for k in others} <= {"pie", "donut", "treemap", "funnel", "grouped", "heatmap",
+                                      "stacked", "stacked_area", "stacked100", "combo"}
 
 
 def _steady(value, ids: dict):

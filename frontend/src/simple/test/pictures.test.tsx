@@ -83,7 +83,7 @@ describe("a chart of several numbers", () => {
     show(<Picture picture={lowest} name="Margin" />);
     const text = plain(document.body.textContent);
     expect(text.indexOf("Eide")).toBeLessThan(text.indexOf("Lie"));
-    expect(text).toContain("De 2 minste av 40");
+    expect(text).toContain("De 2 laveste av 40");
     expect(text).toContain("Margin. I grått: Salg.");
     expect(text).toContain("900");
   });
@@ -161,7 +161,7 @@ const table = { columns: [{ name: "grp", type: "VARCHAR" }, { name: "margin", ty
 describe("an answer", () => {
   it("is drawn from what the server worked out", () => {
     show(<ResultChart headline={head({ picture: lowest })} table={table} chart={null} />);
-    expect(screen.getByText("De 2 minste av 40")).toBeInTheDocument();
+    expect(screen.getByText("De 2 laveste av 40")).toBeInTheDocument();
   });
 
   it("names the lowest, and which number that is", () => {
@@ -268,16 +268,16 @@ describe("a tile", () => {
     const bars = Array.from({ length: 30 }, (_, i) => [`Kunde ${i + 1}`, i + 1] as [string, number]);
     const asked = tile({ form: "bars", points: undefined, bars, bar_count: 40, bar_order: "asc", rows: 20 });
     const { rerender } = show(<Tile tile={asked} />);
-    expect(screen.getByText("De 20 minste av 40")).toBeInTheDocument();
+    expect(screen.getByText("De 20 laveste av 40")).toBeInTheDocument();
     expect(screen.getByText("Kunde 20")).toBeInTheDocument();
     // What the server sent is what there is room for; the front page has less, and never leaves out one or two.
     rerender(<Tile tile={{ ...asked, bars: bars.slice(0, 8), rows: null }} />);
-    expect(screen.getByText("De 8 minste av 40")).toBeInTheDocument();
+    expect(screen.getByText("De 8 laveste av 40")).toBeInTheDocument();
     rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 12), rows: null }} />);
-    expect(screen.getByText("De 6 minste av 40")).toBeInTheDocument();
+    expect(screen.getByText("De 6 laveste av 40")).toBeInTheDocument();
     // Unless somebody chose how many.
     rerender(<Tile plain tile={{ ...asked, chosen: { rows: 20, along: null, rest: null } }} />);
-    expect(screen.getByText("De 20 minste av 40")).toBeInTheDocument();
+    expect(screen.getByText("De 20 laveste av 40")).toBeInTheDocument();
     rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 5), bar_count: 5, rows: null }} />);
     expect(screen.getByText("Kunde 5")).toBeInTheDocument();
     expect(screen.queryByText(/av 5/)).not.toBeInTheDocument();
@@ -287,7 +287,7 @@ describe("a tile", () => {
     onPhone();
     const bars = Array.from({ length: 8 }, (_, i) => [`Kunde ${i + 1}`, i + 1] as [string, number]);
     show(<Tile plain tile={tile({ form: "bars", points: undefined, bars, bar_count: 40, bar_order: "asc" })} />);
-    expect(screen.getByText("De 3 minste av 40")).toBeInTheDocument();
+    expect(screen.getByText("De 3 laveste av 40")).toBeInTheDocument();
     expect(screen.queryByText("Kunde 4")).not.toBeInTheDocument();
   });
 
