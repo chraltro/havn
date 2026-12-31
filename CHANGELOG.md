@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-31
+
 ### Added
 - The simple view offers every kind of chart that fits the numbers, for an answer and for a tile: area, stacked area, heat map, columns, waterfall, treemap, funnel and donut besides the ones it had. A question can ask for them by name.
 - A question can be answered in words: the key findings, why a number moved, a yes or a no, a summing up. Each sentence is checked against the rows it was written from, and those rows are one press away.
