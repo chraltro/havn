@@ -60,17 +60,25 @@ export function useTextSizes() {
 /**
  * Two fingers make the page larger while this one is open: what is there to be
  * read. Every other page keeps its size on a phone, and gets it back here.
+ *
+ * The page's own rule is let go only when two fingers are there. Changed while a
+ * page opens, it makes a browser that shows pages smaller than usual forget that
+ * on a reload, and the page comes back wider than the screen.
  */
 export function useZoom() {
   useEffect(() => {
     const root = document.documentElement;
     const view = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
     const before = view?.content;
+    const fingers = (e: TouchEvent) => {
+      if (view && before && e.touches.length > 1) view.content = before.replace(/maximum-scale=[\d.]+/, "maximum-scale=5.0");
+    };
     root.classList.add("sv-zoom");
-    if (view) view.content = "width=device-width, initial-scale=1.0, maximum-scale=5.0";
+    document.addEventListener("touchstart", fingers, { passive: true });
     return () => {
+      document.removeEventListener("touchstart", fingers);
       root.classList.remove("sv-zoom");
-      if (view && before) view.content = before;
+      if (view && before && view.content !== before) view.content = before;
     };
   }, []);
 }

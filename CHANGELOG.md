@@ -23,6 +23,7 @@ All notable changes to havn are documented in this file.
 - "Show what will change" is called "Preview".
 
 ### Fixed
+- An answer or a report could come back wider than the screen after a refresh, in a phone browser set to show pages smaller than usual.
 - Safari shows havn's icon in its tab and on the home screen of a phone. It found none.
 - The field you write in stays in view when the keyboard of a phone comes up. It could stand behind the bar at the bottom.
 - The row of tabs in the engineer view could be pulled up and down on a phone.

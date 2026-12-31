@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../../AuthContext";
@@ -60,14 +60,20 @@ describe("the size of the text on the page", () => {
 
 describe("two fingers", () => {
   it("make a page that is there to be read larger, and no other", () => {
-    const view = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "viewport", content: "width=device-width, maximum-scale=1.0" }));
+    const view = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "viewport", content: "width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" }));
     const Page = () => (useZoom(), null);
     show(<Page />);
     expect(root).toHaveClass("sv-zoom");
-    expect(view.content).toContain("maximum-scale=5");
+    // Nothing is changed by opening the page, nor by one finger.
+    const rule = "width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover";
+    const touch = (n: number) => fireEvent.touchStart(document.body, { touches: Array.from({ length: n }, () => ({ clientX: 1, clientY: 1 })) });
+    touch(1);
+    expect(view.content).toBe(rule);
+    touch(2);
+    expect(view.content).toBe(rule.replace("scale=1.0, view", "scale=5.0, view"));
     cleanup();
     expect(root).not.toHaveClass("sv-zoom");
-    expect(view.content).toBe("width=device-width, maximum-scale=1.0");
+    expect(view.content).toBe(rule);
     view.remove();
   });
 });
