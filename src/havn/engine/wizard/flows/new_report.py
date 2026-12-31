@@ -146,7 +146,7 @@ def _setup_step(ctx: Ctx) -> dict:
         elif i.get("plan"):
             timed = bool(spec_of(i["plan"]["answer"]).grain)
             rows.append(_row(i["id"], i["title"], timed,
-                             new_dashboard.how_measured(ctx, i).removeprefix(f"{i['title']}: ")))
+                             new_dashboard.how_measured(ctx, i)))
         elif i["id"] in offered:
             o = offered[i["id"]]
             rows.append(_row(i["id"], o["title"], bool(o["steps"]), o["description"]))
@@ -226,7 +226,7 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         ctx.data["pending_question"] = asked
         return "clarify"
     if not items:
-        raise WizardProblem(ctx.t("dashboard.none_built") + "".join(f" {f['title']}: {f['why']}" for f in failed))
+        raise WizardProblem(ctx.t("dashboard.none_built") + "".join(f" {new_dashboard.named_tile(f)}" for f in failed))
     handle.task("report", "running")
     if not ctx.data.get("report"):  # there is one when the server restarted while the texts were being drafted
         p = periods.parse_period(ctx.data["period"])
@@ -264,7 +264,7 @@ def _done_step(ctx: Ctx) -> dict:
     props: dict[str, Any] = {"tone": "success", "text": ctx.t("draft.done"), "forward": href}
     if failed:
         props = {"tone": "problem", "text": ctx.t("report.done_without"),
-                 "details": "\n".join(f"{f['title']}: {f['why']}" for f in failed)}
+                 "details": "\n".join(map(new_dashboard.named_tile, failed))}
     return make_step("report_done", "message", ctx.data["title"], props=props,
                      actions=[action("home", ctx.t("action.home"), "quiet", href="/simple"),
                               action("open", ctx.t("report.open"), "primary", href=href)])

@@ -19,6 +19,7 @@ from tests.test_wizard_new_dashboard import (
     proposed,
     start,
     typed,
+    worked_out,
 )
 from tests.test_wizard_new_question import (
     FAN_OUT,
@@ -181,7 +182,7 @@ def test_a_new_number_is_shown_with_how_it_is_calculated_then_made(project, prov
         d = ready_set(c)
         body = change(c, d, "add revenue per customer")
         assert proposed(body) == [["Revenue per customer", "Is made and added, shown as bars per name. Stands as number 2"]]
-        assert notes(body)[0] == "Revenue per customer: Invoiced amount excluding VAT per customer."
+        assert worked_out(body)[0] == ("Revenue per customer", "Invoiced amount excluding VAT per customer.")
         assert titles(c, d) == SALES
         step_to(c, body, "create", expect="dashboard_done")
         assert titles(c, d) == [SALES[0], "Revenue per customer", *SALES[1:]]

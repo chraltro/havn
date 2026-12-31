@@ -8,10 +8,10 @@ import Mark from "./Mark";
 const NOTE = { success: "pass", warn: "warn", problem: "fail" } as Record<string, "pass" | "warn" | "fail">;
 
 export interface ShownChild {
-  kind: "text" | "note" | "table" | "code" | "view";
+  kind: "heading" | "text" | "note" | "table" | "code" | "view";
   value?: string;
   tone?: string;
-  /** A table that is a file: its name, and how many rows it has. */
+  /** What a line of text is about. Of a table that is a file: its name, and how many rows it has. */
   title?: string;
   caption?: string;
   label?: string;
@@ -56,6 +56,14 @@ export default function Shown({ child, label }: { child: ShownChild; label: stri
       </section>
     );
   }
+  if (c.kind === "heading") return <h2 className="sv-made-name">{c.value}</h2>;
+  if (c.kind === "text" && c.title)
+    return (
+      <div className="sv-about-one">
+        <h3>{c.title}</h3>
+        <p>{c.value}</p>
+      </div>
+    );
   if (c.kind === "text") return <p>{c.value}</p>;
   if (c.kind === "note")
     return (

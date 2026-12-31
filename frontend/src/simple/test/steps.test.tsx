@@ -471,11 +471,13 @@ describe("a spreadsheet", () => {
     expect(send).toHaveBeenCalledWith("continue", { fields: { file: "timer.csv", name: "Timer" } }, null);
   });
 
-  it("that is too big or gets lost is said beside the field", async () => {
+  it("that is too big, empty or gets lost is said beside the field", async () => {
     const calls = serve(() => ({ status: 409, body: {} }));
     const { user } = open(form());
     await user.upload(screen.getByLabelText(/^Fil/), new File(["x".repeat(101)], "a.csv"));
     expect(screen.getByRole("alert")).toHaveTextContent("for stor");
+    await user.upload(screen.getByLabelText(/^Fil/), new File([], "tom.csv"));
+    expect(screen.getByRole("alert")).toHaveTextContent("tom.csv er tom. Velg en annen fil.");
     expect(calls).toHaveLength(0);
     await user.upload(screen.getByLabelText(/^Fil/), new File(["x"], "a.csv"));
     expect(await screen.findByText("Filen kom ikke fram. Velg den på nytt.")).toBeInTheDocument();
@@ -963,6 +965,8 @@ describe("compose", () => {
         children: [
           { kind: "text", value: "Hvilken konto?" },
           { kind: "note", tone: "info", value: "Se i hovedboken." },
+          { kind: "heading", value: "Slik regnes de nye ut" },
+          { kind: "text", title: "Omsetning", value: "Summerer ordrene." },
           { kind: "table", columns: ["account"], rows: [["3000"]] },
           { kind: "field", name: "account", label: "Konto", type: "text", required: true },
         ],
@@ -970,6 +974,8 @@ describe("compose", () => {
     );
     expect(screen.getByText("Hvilken konto?")).toBeInTheDocument();
     expect(screen.getByText("Se i hovedboken.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Slik regnes de nye ut" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Omsetning" }).nextSibling).toHaveTextContent("Summerer ordrene.");
     expect(screen.getByRole("cell", { name: "3000" })).toBeInTheDocument();
     await user.type(screen.getByLabelText("Konto"), "3100{Enter}");
     expect(send).toHaveBeenCalledWith("continue", { fields: { account: "3100" } }, null);

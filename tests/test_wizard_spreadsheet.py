@@ -141,6 +141,27 @@ def test_several_files_and_a_new_file_for_one(project):  # noqa: F811
         assert "root" not in yaml.safe_load((project / "project.yml").read_text())["connections"]["sheet_ordre"]
 
 
+def test_a_source_that_has_shares_goes_on_having_them(project):  # noqa: F811
+    data = b"Vare;Margin\nA;25 %\nB;12,5 %\n"
+
+    def again(c) -> None:
+        body = start(c, "new_source", source="sheet_varer")
+        upload(c, body, data)
+        finish(c, step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview"))
+
+    with client_for(project) as c:
+        add(c, data, "Varer")
+        again(c)
+        assert query("SELECT margin_percent FROM landing.sheet_varer ORDER BY 1") == [(Decimal("12.50"),), (Decimal("25.00"),)]
+        # What is remembered of one that was connected before percentages were kept in percent.
+        memory = project / ".havn/wizard/connections.json"
+        known = json.loads(memory.read_text())
+        assert '"percent": ["Margin"]' in json.dumps(known)
+        memory.write_text(json.dumps(known).replace('"percent": ["Margin"]', '"other": []'))
+        again(c)
+        assert query("SELECT margin FROM landing.sheet_varer ORDER BY 1") == [(Decimal("0.125"),), (Decimal("0.250"),)]
+
+
 def test_a_new_file_without_a_column_that_is_used(project):  # noqa: F811
     with client_for(project) as c:
         add(c, "Gruppe;Beløp;Tekst\nA;10,50;x\n".encode(), "Ordre")

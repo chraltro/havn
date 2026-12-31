@@ -247,6 +247,11 @@ def test_one_answer_that_fails_is_named_and_the_others_stand(project, provider, 
         assert len(d["tiles"]) == 3 and all(t["value"] > 0 for t in d["tiles"])
 
 
+def worked_out(body: dict) -> list[tuple[str, str]]:
+    """The new numbers of the step, each with how it is calculated."""
+    return [(k["title"], k["value"]) for k in body["step"]["props"]["children"] if k["kind"] == "text" and k.get("title")]
+
+
 def notes(body: dict, tone: str = "info") -> list[str]:
     return [k["value"] for k in body["step"]["props"]["children"] if k["kind"] == "note" and k["tone"] == tone]
 
@@ -339,8 +344,8 @@ def test_what_is_missing_is_made(project, provider):
         body = typed(c, "customers and rain")
         assert [(r[0], r[2]) for r in proposed(body)] == [
             ("Revenue per customer", "New"), ("Revenue per customer", "New"), ("Revenue per month", "New")]
-        assert notes(body)[0] == "Revenue per customer: Invoiced amount excluding VAT per customer."
-        assert notes(body, "warn") == ["Rain per customer?: There is no weather in the data."]
+        assert worked_out(body)[0] == ("Revenue per customer", "Invoiced amount excluding VAT per customer.")
+        assert notes(body, "warn") == ["Rain per customer? There is no weather in the data."]
         assert saved(project) == set() and not list((project / "transform/gold").glob("wz_*"))
         # No two plans may take the same names.
         told = {p["goal"]: p["conventions"] for p in fake.planned}
@@ -351,7 +356,7 @@ def test_what_is_missing_is_made(project, provider):
         assert "The same number is already in the answer “Revenue per customer”" in body["step"]["body"]
         body = step_to(c, body, "continue", {"selected": ["o2"]}, expect="proposal")
         done = step_to(c, body, "create", expect="dashboard_done")
-        assert done["step"]["props"]["details"].startswith("Rain per customer?: There is no weather")
+        assert done["step"]["props"]["details"].startswith("Rain per customer? There is no weather")
         d = opened(c, done)
         assert [t["form"] for t in d["tiles"]] == ["bars", "table", "column"]
         total = float(query("SELECT SUM(amount_ex_vat) FROM bronze.acc_invoice")[0][0])

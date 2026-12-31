@@ -32,6 +32,11 @@ export default function FileField({ field, session, value, more = [], onUploaded
       setRefused(files.length > 1 ? t("file.one_too_big", { name: big.name, megabytes }) : t("file.too_big", { megabytes }));
       return;
     }
+    const empty = files.find((f) => f.size === 0);
+    if (empty) {
+      setRefused(t("file.empty", { name: empty.name }));
+      return;
+    }
     onBusy(true);
     const there: string[] = [];
     try {

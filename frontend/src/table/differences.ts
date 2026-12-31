@@ -136,7 +136,10 @@ export function settled(called: string[], numbers: (Numbers | null)[], totals: (
       )
       .filter((g) => g.rows.length);
     if (!found.length) continue;
-    gaps.push(...found);
+    // Of three numbers each is the other two apart, and the gap is said of the one that is called a difference.
+    const ofThese = (g: Gap) => [g.of, g.has, g.lacks].every((i) => i === d || i === pair[0] || i === pair[1]);
+    if (says) gaps.splice(0, gaps.length, ...gaps.filter((g) => !ofThese(g)));
+    if (!gaps.some((g) => ofThese(g) && SAYS.test(called[g.of]))) gaps.push(...found);
     if (says) {
       parts[d] = own.map((z, i) => (inTotal[i] ? (z ?? (x[i] ?? 0) - (y[i] ?? 0)) : null));
       out[d] = bare(parts[d].reduce<number>((n, v) => n + (v ?? 0), 0));

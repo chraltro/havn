@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Collection
 from xml.parsers import expat
 
 MAX_BYTES = 20 * 1024 * 1024
@@ -364,7 +364,9 @@ def _shows(number: int, custom: dict[int, str]) -> str:
             return code
         if re.search(r"[yd]", code) or ("m" in code and not re.search(r"[hs]", code)):
             return "date"
-        return "time" if re.search(r"[hs]", code) else "number"
+        return "time" if re.search(r"[hs]", code) else "percent" if "%" in code else "number"
+    if number in (9, 10):
+        return "percent"
     if number in _TIME_FORMATS:
         return "time"
     return "date" if number in _DATE_FORMATS else "number"
@@ -479,7 +481,7 @@ def _cell(raw: str, kind: str, shows: str, strings: list[str], epoch: datetime) 
     # Excel stores 0.1 + 0.2 as 0.30000000000000004 and shows 15 digits at most.
     if len(value.as_tuple().digits) > 15:
         value = Decimal(f"{value:.15g}")
-    return value
+    return Percent(value) if shows == "percent" else value
 
 
 # ---------------------------------------------------------------------------
@@ -496,6 +498,15 @@ _GROUPED = {
 #: Hours and minutes: ``7:30``, and ``07:30:00`` as Excel stores them.
 _HOURS = re.compile(r"^(\d{1,4}):([0-5]\d)(?::([0-5]\d))?$", re.ASCII)
 _POWER = re.compile(r"^\d(?:[.,]\d+)?E[+-]?\d{1,3}$", re.IGNORECASE | re.ASCII)
+
+
+class Percent(Decimal):
+    """A cell Excel shows as ``25 %`` and stores as 0.25."""
+
+
+def is_percent(value: Any) -> bool:
+    written = isinstance(value, str) and value.rstrip().endswith("%") and parse_number(value) is not None
+    return written or isinstance(value, Percent)
 
 
 def is_blank(value: Any) -> bool:
@@ -602,6 +613,9 @@ _CODE_IDS = tuple(f"{w}id" for w in (
     "kunde", "ordre", "vare", "produkt", "bruker", "ansatt", "prosjekt", "faktura", "avdeling",
     "customer", "order", "item", "product", "user", "employee", "project", "invoice"))
 _TEXT_NAMES = {"id", "no", "sku", "ean", "gtin", "tlf", "telefon", "mobil", "phone", "zip", "kid", "iban", "ref", "referanse", "konto", "account"}
+#: A column called this and nothing more has the number of one in each row. How many there are is "Prosjekter".
+_THINGS = set("""prosjekt avdeling kunde ansatt butikk vare produkt leverandør bilag konsern region
+    project department customer employee store shop item product supplier vendor""".split())
 _HOUR_NAMES = {"timetall", "hours", "hrs", "varighet", "duration", "arbeidstid", "overtid", "overtime"}
 _ACCOUNT_NAMES = ("konto", "account")
 
@@ -671,8 +685,11 @@ def body(sheet: Sheet, header: int) -> tuple[list[list[Any]], bool]:
     rows = [r for n, r in zip(sheet.numbers, sheet.rows) if n > header]
     if len(rows) > 2:
         # The whole cell: "Total Energi AS" is a customer.
-        if any(isinstance(v, str) and _TOTAL.fullmatch(v.strip()) for v in rows[-1]) and any(
-                _sort_of(v) != "text" for v in rows[-1] if v is not None):
+        filled = [v for v in rows[-1] if v is not None]
+        # Alone it is a sum that nobody has worked out yet, as in a file a program has written.
+        if any(isinstance(v, str) and _TOTAL.fullmatch(v.strip()) for v in filled) and (
+                any(_sort_of(v) != "text" for v in filled)
+                or len(filled) == 1 < max(sum(v is not None for v in r) for r in rows[:-1])):
             return rows[:-1], True
     return rows, False
 
@@ -727,12 +744,14 @@ def remarks(sheet: Sheet, header: int, column: dict) -> dict:
     return out
 
 
-def find_columns(sheet: Sheet, header: int, kinds: dict[str, str] | None = None, misfits: bool = False) -> list[dict]:
+def find_columns(sheet: Sheet, header: int, kinds: dict[str, str] | None = None, misfits: bool = False,
+                 shares: Collection[str] = ()) -> list[dict]:
     """Every column: ``{"at", "header", "kind", "sql", "style"}``, and ``"lost"``, the values that are not of its kind.
 
     ``kinds`` overrides the kind found, by header, or by ``#`` and its place for a
     column without one. ``misfits`` adds how many values would be lost as each kind. ``style`` is how numbers or
-    dates are written in the column. ``header`` is None for a column without one.
+    dates are written in the column. ``header`` is None for a column without one. ``"percent"`` is there for a column
+    of nothing but percentages: 25 % is 25 in it, and 0.25 in the ``shares``, which were connected as that before.
     """
     kinds = kinds or {}
     rows, _ = body(sheet, header)
@@ -753,6 +772,11 @@ def find_columns(sheet: Sheet, header: int, kinds: dict[str, str] | None = None,
         found = _kind(name or "", values, decimal)
         kind = kinds.get(name or f"#{at}") or found
         column = {"at": at, "header": name, "kind": kind, "found": found, **_typed(kind, values, decimal)}
+        if kind == "number" and values and column["header"] not in shares and all(map(is_percent, values)):
+            column = {**column, "percent": True}
+            column.update(_typed(kind, [convert(v, column) for v in values], decimal), style=column["style"])
+            # A rate is as often 12.5 as 12, whatever this file has.
+            column["sql"] = "DECIMAL(18,2)" if column["sql"] == "BIGINT" else column["sql"]
         if misfits:
             column["misfits"] = {k: _typed(k, values, decimal)["lost"] for k in ("number", "date")}
         out.append(column)
@@ -811,7 +835,7 @@ def _is_code(header: str, values: list[Any]) -> bool:
     longest = max(len(d) for d in digits)
     if longest <= 6 and any(n.startswith(_ACCOUNT_NAMES) for n in names):
         return False  # an account in the chart of accounts, a whole number in the ledger too
-    if any(n in _TEXT_NAMES or n.endswith(_CODE_ENDINGS + _CODE_IDS) for n in names):
+    if len(names) == 1 and names[0] in _THINGS or any(n in _TEXT_NAMES or n.endswith(_CODE_ENDINGS + _CODE_IDS) for n in names):
         return True
     return len(digits) > 1 and longest >= 8 and len({len(d) for d in digits}) == 1
 
@@ -854,7 +878,10 @@ def convert(value: Any, column: dict) -> Any:
     if value is None or (kind != "text" and is_blank(value)):
         return None
     if kind == "number":
-        return parse_number(value, column.get("style") or ",")
+        number = parse_number(value, column.get("style") or ",")
+        # Excel has 0.25 in the cell, also where somebody has taken the percent sign away.
+        in_hundreds = column.get("percent") and number is not None and (isinstance(value, Decimal) or is_percent(value))
+        return Decimal(number * 100) if in_hundreds else number
     if kind == "date":
         found = parse_date(value, column.get("style") or "dmy")
         return found.date() if isinstance(found, datetime) and column["sql"] == "DATE" else found

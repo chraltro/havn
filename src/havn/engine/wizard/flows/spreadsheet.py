@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from havn.connectors import spreadsheet_reader as reader
-from havn.connectors.spreadsheet import named
+from havn.connectors.spreadsheet import SAYS_PERCENT, named
 from havn.connectors.spreadsheet_reader import as_text, identifier, words
 from havn.engine.ai.gate import (
     DETECT_VALUES,
@@ -378,7 +378,7 @@ def _columns(ctx: Ctx, part: dict, sheet, header: int, *, misfits: bool = False)
     are left out until somebody asks for them.
     """
     kinds = part.get("kinds") or {}
-    columns = reader.find_columns(sheet, header, kinds, misfits=misfits)
+    columns = reader.find_columns(sheet, header, kinds, misfits=misfits, shares=part.get("shares") or ())
     rows, _ = reader.body(sheet, header)
     for c in columns:
         c["birth"] = birth_numbers(c["header"] or "", [reader.as_text(r[c["at"]]) for r in rows[:500] if c["at"] < len(r) and r[c["at"]] is not None])
@@ -530,7 +530,9 @@ def _parts(ctx: Ctx, chosen: list[str], together: bool) -> list[dict]:
         if same:
             left.remove(same)
             part.update(table=same["table"], kinds=dict(same.get("kinds") or {}), label=same.get("label") or part["label"],
-                        sheet_column=same.get("sheet_column"))
+                        sheet_column=same.get("sheet_column"),
+                        shares=[k for k, v in (same.get("kinds") or {}).items()
+                                if v == "number" and k not in (same.get("percent") or ())])
     return parts
 
 
@@ -557,6 +559,12 @@ def _label(ctx: Ctx, column: dict) -> str:
     return column["header"] or ctx.t("preview.no_header", number=column["at"] + 1)
 
 
+def _heading(ctx: Ctx, column: dict) -> str:
+    """The name over a column of the preview, with what its numbers are in where the name does not say so."""
+    said = _label(ctx, column)
+    return f"{said} (%)" if column.get("percent") and not SAYS_PERCENT.search(said) else said
+
+
 def preview_step(ctx: Ctx) -> dict:
     found, parts, at = ctx.data["found"], ctx.data["parts"], ctx.data["at"]
     part, last = parts[at], at == len(parts) - 1
@@ -575,7 +583,7 @@ def preview_step(ctx: Ctx) -> dict:
     if len(part["sheets"]) > 1:
         notes.append({"tone": "info", "text": ctx.t("preview.together", sheets=_few(part["sheets"]))})
     props = {
-        "columns": [{"name": _label(ctx, c), "type": c["sql"], "label": _label(ctx, c),
+        "columns": [{"name": _label(ctx, c), "type": c["sql"], "label": _heading(ctx, c),
                      **({"private": True} if column_key(c) in (found.get("private") or {}) else {})} for c in found["columns"]],
         "rows": found["rows"], "row_count": found["row_count"], "truncated": False,
         "choices": [{"key": column_key(c), "label": _label(ctx, c), "kind": c["kind"], "misfits": c["misfits"],
@@ -674,6 +682,7 @@ def place(ctx: Ctx, handle: jobs.JobHandle) -> dict:
             part["sheet_column"] = None
         # A column nobody was asked about is remembered too, so that a file without it is noticed.
         part["kinds"] = {**{column_key(c): c["kind"] for c in every}, **part["kinds"]}
+        part["percent"] = [column_key(c) for c in every if c.get("percent")]
     ctx.data["tables"] = [p["table"] for p in parts]
     # The rows of the preview are not kept with the session once the file is in.
     ctx.data.pop("found", None)
@@ -729,7 +738,7 @@ def record(ctx: Ctx, entry: dict) -> dict:
     owner = before.get("added_by") if ctx.data.get("replacing") else str(ctx.user.get("username") or "")
     if owner:
         entry = {**entry, "added_by": owner}
-    keep = ("table", "label", "sheets", "headers", "sheet_column", "columns", "kinds")
+    keep = ("table", "label", "sheets", "headers", "sheet_column", "columns", "kinds", "percent")
     return {**entry, "label": ctx.data["label"], "file": ctx.data["file"],
             "views": [f"bronze.{p['table']}" for p in ctx.data["parts"]],
             "parts": [{k: p.get(k) for k in keep} for p in ctx.data["parts"]]}

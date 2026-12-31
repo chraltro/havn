@@ -583,6 +583,9 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
             out["period"] = asked
     elif grain and None not in (days := [compare.day_or_none(r[0]) for r in totals[:2]]):
         at = compare.newest_whole(days, grain, answer.get("window"), date.today(), stands=bool(naming.stands_at(answer, metrics.get(metric), days[0], grain)))
+        if answer.get("window") != compare.RUNNING and not whole.get("few"):
+            # How far sales are from a budget that ends in April is about April, however long the sales go on.
+            at = next((i for i in range(at, len(totals)) if totals[i][-1] is not None), at)
     if at is not None:
         out["value"] = totals[at][-1]
     if grain and at is not None:

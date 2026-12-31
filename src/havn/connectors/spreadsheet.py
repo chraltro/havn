@@ -12,6 +12,7 @@ does not guess again.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +27,18 @@ from havn.engine.connector import (
 from havn.engine.sql_safety import parser_conn
 
 
+#: The words that say of a name that its numbers are in percent.
+SAYS_PERCENT = re.compile(r"%|prosent|percent|pct", re.IGNORECASE)
+
+
 def named(columns: list[dict]) -> list[dict]:
     """``columns`` with the table's name for each: a plain SQL name nobody else in the table has."""
     taken: set[str] = set()
     out = []
     for i, c in enumerate(columns, start=1):
         base = identifier(c["header"], f"column_{i}")
+        if c.get("percent") and not SAYS_PERCENT.search(base):
+            base += "_percent"
         if _reserved(base):
             base += "_col"
         name, n = base, 1
@@ -122,7 +129,11 @@ class SpreadsheetConnector(BaseConnector):
             f"FILE = Path(__file__).resolve().parent.parent / {str(config['file'])!r}",
             f'db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")',
         ]
-        keep = ("at", "header", "name", "kind", "sql", "style", "also")
+        keep = ("at", "header", "name", "kind", "sql", "style", "also", "percent")
+
+        def told(c: dict) -> dict:
+            return {k: c[k] for k in keep if k not in ("also", "percent") or c.get(k)}
+
         for part in self._parts(config, tables):
             columns, name_of_sheet = part["columns"], part.get("sheet_column")
             for name in [*(c["name"] for c in columns), *([name_of_sheet] if name_of_sheet else [])]:
@@ -130,7 +141,7 @@ class SpreadsheetConnector(BaseConnector):
             table = f"{target_schema}.{part['table']}"
             # Written out in full: the DAG finds the tables a script creates by reading its text.
             ddl = ", ".join(f"{c['name']} {c['sql']}" for c in columns)
-            lines += ["", "COLUMNS = [", *(f"    {({k: c[k] for k in keep if k != 'also' or c.get(k)})!r}," for c in columns), "]"]
+            lines += ["", "COLUMNS = [", *(f"    {told(c)!r}," for c in columns), "]"]
             (sheet, header), *more = [tuple(s) for s in part["sheets"]]
             if name_of_sheet:
                 pairs = ", ".join(f"({s!r}, {h})" for s, h in [(sheet, header), *more])

@@ -729,6 +729,7 @@ export const STRINGS = {
   "file.none": { nb: "Ingen fil valgt", en: "No file chosen" },
   "file.sending": { nb: "Laster opp {name}", en: "Uploading {name}" },
   "file.failed": { nb: "Filen kom ikke fram. Velg den på nytt.", en: "The file did not arrive. Choose it again." },
+  "file.empty": { nb: "{name} er tom. Velg en annen fil.", en: "{name} is empty. Choose another file." },
   "file.too_big": { nb: "Filen er for stor. Grensen er {megabytes} MB.", en: "The file is too big. The limit is {megabytes} MB." },
   "file.header": { nb: "Overskriftene står i", en: "The headers are in" },
   "file.columns": { nb: "Hva inneholder kolonnene?", en: "What do the columns hold?" },
@@ -1013,7 +1014,7 @@ export const STRINGS = {
   "period.all_of": { nb: "hele {period}", en: "all of {period}" },
   "period.as_of": { nb: "Per {when}. Følger ikke perioden du har valgt.", en: "As of {when}. Not affected by the period you chose." },
   "period.apart": { nb: "Følger ikke perioden du har valgt.", en: "Does not follow the period you chose." },
-  "period.whatever": { nb: "uansett periode", en: "in any period" },
+  "period.whatever": { nb: "uansett periode", en: "whatever the period" },
   "period.no_time": { nb: "Slik det står nå. Følger ikke perioden.", en: "As it stands now. Not affected by the period." },
 
   "tile.change": { nb: "{change} mot {period}", en: "{change} against {period}" },

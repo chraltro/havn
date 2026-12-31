@@ -240,9 +240,11 @@ says how many values would be lost. havn finds the row with the headers, also
 under a title, and it can be picked by hand.
 
 - `1 234,50`, `(100)`, `45,00-`, `kr 12,-` and `25 %` are numbers. An amount with
-  decimals becomes `DECIMAL`, 25 % becomes 0.25.
+  decimals becomes `DECIMAL`. A column with nothing but percentages is in percent:
+  25 % becomes 25, and the name of the column says percent.
 - Organisation numbers, phone numbers, bank accounts, order numbers and anything
-  with leading zeros stay text.
+  with leading zeros stay text. So do whole numbers in a column that is called
+  "Project", "Department" or another word for one thing.
 - `31.12.2026` and the other usual ways to write a date become `DATE`, or
   `TIMESTAMP` when there is a time of day.
 - `7:30` in a column of hours is 7.5, and `1/7-26` is a date. The step says in how

@@ -177,7 +177,12 @@ def settled(called: Sequence[str], numbers: Sequence[Numbers | None], totals: Se
                  if (rows := [at for at, z in enumerate(own) if z is None and one[at] and other[at] is None and counted[at] == counts])]
         if not found:
             continue
-        gaps += found
+        # Of three numbers each is the other two apart, and the gap is said of the one that is called a difference.
+        of_these = {d, *pair}
+        if says:
+            gaps = [g for g in gaps if {g["of"], g["has"], g["lacks"]} != of_these]
+        if not any({g["of"], g["has"], g["lacks"]} == of_these and _SAYS.search(called[g["of"]]) for g in gaps):
+            gaps += found
         if says:
             out[d] = _sum(v for v in _each(x, y, own, counted) if v is not None)
         for s in shares:

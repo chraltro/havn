@@ -18,12 +18,19 @@ All notable changes to havn are documented in this file.
 - `havn doctor` says what is wrong with a project and its warehouse and what to do about it, and changes nothing. When an upgrade waits, it tries it on a copy of the warehouse first and compares the number of rows in your tables. A command that cannot upgrade the warehouse says so in a sentence. It showed the program's own error trace.
 
 ### Changed
+- A column of percentages in a spreadsheet is read in percent: "25 %" is 25, and the name of the column says percent. It was 0.25 under a name such as `mva_prosent`. A file that is connected already goes on as it was, also when a new one takes its place.
 - A table is built again only when what it reads has changed. A load that brought the same rows, or a model above that came out the same, no longer rebuilds everything below. Rows added to a table outside havn are seen as well. `havn transform` and **Runs** say of each model why it was built or left as it was.
 - "Show all" keeps the chart it stands under. It turned a pie or a chart with several names into a list of bars. With more than 40 names it is still a list.
 - That a number is in another answer already is said under the answer, not as the first thing on the page.
 - A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
 
 ### Fixed
+- An answer over time leads with the last month that has the number it is about. Sales against a budget that ends in April opened with "There are no numbers for November 2026".
+- The note under a table with a difference says once which months lack one of the two numbers. It said it again of the budget itself.
+- An empty file is refused with the words that it is empty. The page said that it did not arrive and asked for it again.
+- Before a dashboard is made or changed in words, how each new number is calculated stands under the name of that number. It was one block of text.
+- Whole numbers in a spreadsheet column called "Project", "Department" or "Customer" are read as names. They were amounts that could be added up, written "1,002".
+- A last line in a spreadsheet with nothing but "Sum" in it is left out. It became a row without values, where the sum was not worked out in the file.
 - An amount in a currency nobody has named has no word after it, as if it was counted: "49 000 order amount". The name stands once over the list.
 - Orders or names that a short table has are not listed over it as well.
 - The currency stands with the name of a second number beside the bars.

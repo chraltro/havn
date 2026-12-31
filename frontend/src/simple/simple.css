@@ -1371,6 +1371,9 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 /* What an export made or would make: each file by its name, with its first rows under it. */
 .sv-made { margin-top: var(--sv-6); }
 .sv-made-name { font-size: 1.03125rem; font-weight: 600; overflow-wrap: anywhere; }
+.sv-about-one { max-width: 68ch; }
+.sv-about-one h3 { font-size: 1rem; font-weight: 500; }
+.sv-about-one p { color: var(--sv-soft); }
 .sv-made > .sv-small { margin: var(--sv-1) 0 var(--sv-2); }
 .sv-made-text {
   margin-top: var(--sv-2); padding: var(--sv-3); max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;

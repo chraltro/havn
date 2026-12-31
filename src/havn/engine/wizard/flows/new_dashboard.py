@@ -522,7 +522,8 @@ def _next_state(ctx: Ctx) -> str:
 
 
 def named_tile(item: dict) -> str:
-    return f"{item['title']}: {shared.as_sentence(item['why'])}"
+    """What cannot be shown and why. The name can be the question itself, which has its own mark at the end."""
+    return f"{item['title']}{'' if item['title'].endswith('?') else ':'} {shared.as_sentence(item['why'])}"
 
 
 def clarify_handle(ctx: Ctx, answer: Answer) -> Go:
@@ -603,8 +604,8 @@ def _proposal_step(ctx: Ctx) -> dict:
         children.append({"kind": "text", "value": ctx.t(
             "dashboard.period", period=dashboard_change.period_words(period, ctx.locale))})
     if new := [i for i in items if _is_new(i)]:
-        children.append({"kind": "text", "value": ctx.t("dashboard.how")})
-        children += [{"kind": "note", "tone": "info", "value": how_measured(ctx, i)} for i in new]
+        children.append({"kind": "heading", "value": ctx.t("dashboard.how")})
+        children += [{"kind": "text", "title": i["title"], "value": how_measured(ctx, i)} for i in new]
     if gone := [i for i in ctx.data["items"] if i.get("why")]:
         children.append({"kind": "text", "value": ctx.t("dashboard.cannot")})
         children += [{"kind": "note", "tone": "warn", "value": named_tile(i)} for i in gone]
@@ -674,7 +675,7 @@ def _ref(item: dict) -> str:
 def how_measured(ctx: Ctx, item: dict) -> str:
     plan = item["plan"]
     said = [pick(plan.get("summary"), ctx.locale), plans.caveat(plan["answer"], ctx.locale)]
-    return f"{item['title']}: " + " ".join(shared.as_sentence(x) for x in said if x)
+    return " ".join(shared.as_sentence(x) for x in said if x)
 
 
 def _proposal_handle(ctx: Ctx, answer: Answer) -> Go:
@@ -735,7 +736,7 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     elif tiles:
         _make_dashboard(ctx, tiles)
     else:
-        raise WizardProblem(ctx.t("dashboard.none_built") + "".join(f" {f['title']}: {f['why']}" for f in failed))
+        raise WizardProblem(ctx.t("dashboard.none_built") + "".join(f" {named_tile(f)}" for f in failed))
     handle.task("arrange", "done")
     # What could not be planned was left out of a change before the user approved it.
     ctx.data["failed"] = [] if change else failed
@@ -956,7 +957,7 @@ def _done_step(ctx: Ctx) -> dict:
     props: dict[str, Any] = {"tone": "success", "text": ctx.t("change.done" if change else "dashboard.done")}
     if failed:
         props = {"tone": "problem", "text": ctx.t("dashboard.done_without"),
-                 "details": "\n".join(f"{f['title']}: {f['why']}" for f in failed)}
+                 "details": "\n".join(map(named_tile, failed))}
     elif (gone := ctx.data.get("gone")) or ctx.data.get("looks"):
         said = [ctx.t("change.gone_tiles", titles=", ".join(gone))] if gone else [props["text"]]
         props = {"tone": "info", "text": " ".join([*said, *(ctx.data.get("looks") or [])])}

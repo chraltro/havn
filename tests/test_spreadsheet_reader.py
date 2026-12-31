@@ -165,12 +165,25 @@ def test_totals_and_duplicate_headers(tmp_path):
 
 @pytest.mark.parametrize("last,dropped", [
     ("4;Sum;", True), ("4;;TOTALT:", True), ("4; Total ;", True),
+    ("Sum;;", True),
     ("4;Total Energi AS;", False), ("4;Summen av alt;", False), ("Sum;Sum;Sum", False), ("4;B;", False),
 ])
 def test_only_a_cell_that_is_the_word_marks_a_total(tmp_path, last, dropped):
     sheet = load(tmp_path, f"Beløp;Kunde;Gruppe\n1;A;x\n3;B;y\n{last}\n")
     rows, left_out = reader.body(sheet, 1)
     assert (left_out, len(rows)) == (dropped, 2 if dropped else 3)
+
+
+def test_percentages_are_in_percent_and_their_name_says_so(tmp_path):
+    from havn.connectors.spreadsheet import named
+
+    found = named(find_columns(load(tmp_path, "Mva %;Margin;Vekst\n25 %;12,5%;5 %\n-15 %;8%;7\n"), 1))
+    assert [(c["name"], c["sql"], c.get("percent")) for c in found] == [
+        ("mva_prosent", "DECIMAL(18,2)", True), ("margin_percent", "DECIMAL(18,2)", True), ("vekst", "DECIMAL(18,2)", None)]
+    assert read_rows(tmp_path / "f.csv", None, 1, found) == [[25, Decimal("12.5"), Decimal("0.05")], [-15, 8, 7]]
+    # A file that was connected before that has shares in it, and goes on having them.
+    kept = find_columns(read_sheet(tmp_path / "f.csv"), 1, shares=["Mva %"])
+    assert [r[:2] for r in read_rows(tmp_path / "f.csv", None, 1, kept)] == [[Decimal("0.25"), Decimal("12.5")], [Decimal("-0.15"), 8]]
 
 
 def test_a_column_that_moved_and_one_that_is_gone(tmp_path):
@@ -231,10 +244,10 @@ def test_rows_reach_duckdb_as_their_types(tmp_path):
 
 NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
-STYLES = (f'<styleSheet {NS}><numFmts count="3"><numFmt numFmtId="164" formatCode="dd\\.mm\\.yyyy"/>'
+STYLES = (f'<styleSheet {NS}><numFmts count="4"><numFmt numFmtId="167" formatCode="0.0\\ %"/><numFmt numFmtId="164" formatCode="dd\\.mm\\.yyyy"/>'
           '<numFmt numFmtId="165" formatCode="00000000000"/><numFmt numFmtId="166" formatCode="&quot;d&quot;\\ #,##0.00;[Red]-0"/>'
           '</numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/>'
-          '<xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="22"/></cellXfs></styleSheet>')
+          '<xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="22"/><xf numFmtId="9"/><xf numFmtId="167"/></cellXfs></styleSheet>')
 
 
 def xlsx(sheets: dict[str, str], strings: list[str] = (), extra: dict[str, bytes] | None = None, pr: str = "", hidden=()) -> bytes:
@@ -276,6 +289,26 @@ def test_xlsx(tmp_path):
                               "Beløp": ("number", "DECIMAL(18,2)"), "Konto 2": ("text", "VARCHAR")}
     with pytest.raises(SheetError):
         read_sheet(tmp_path / "f.csv", "Finnes ikke")
+
+
+def test_a_column_named_after_one_thing_has_the_number_of_one(tmp_path):
+    sheet = load(tmp_path, "Prosjekt;Prosjekter;Department;Timer\n1001;12;10;7\n1002;9;20;8\n")
+    assert {k: v[0] for k, v in columns(sheet).items()} == {
+        "Prosjekt": "text", "Prosjekter": "number", "Department": "text", "Timer": "number"}
+
+
+def test_xlsx_percentages(tmp_path):
+    def text(ref, value):
+        return f'<c r="{ref}" t="inlineStr"><is><t>{value}</t></is></c>'
+
+    cells = ('<row r="1">' + text("A1", "Mva") + text("B1", "Andel") + "</row>"
+             '<row r="2"><c r="A2" s="5"><v>0.25</v></c><c r="B2" s="6"><v>0.07</v></c></row>'
+             '<row r="3"><c r="A3" s="5"><v>0.15</v></c><c r="B3" s="6"><v>0.125</v></c></row>')
+    found = find_columns(load(tmp_path, xlsx({"a": cells})), 1)
+    assert [c.get("percent") for c in found] == [True, True]
+    plain = cells.replace('<c r="A3" s="5">', '<c r="A3">')
+    load(tmp_path, xlsx({"a": plain}))
+    assert read_rows(tmp_path / "f.csv", None, 1, found) == [[25, 7], [15, Decimal("12.5")]], "also where one has lost its sign"
 
 
 def merged(cells: str, *refs: str) -> bytes:

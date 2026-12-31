@@ -104,6 +104,20 @@ def test_a_month_that_is_whole_is_compared_and_nothing_is_said(conn):
     assert head["covers"] is None and head["previous"]
 
 
+def test_an_answer_leads_with_the_last_month_that_has_the_number(conn):
+    """Sales against a budget that stops in April: the sales go on, and the difference does not."""
+    conn.execute("CREATE VIEW gold.against AS SELECT month, CASE WHEN month < DATE '2026-05-01' THEN amount - 1 END AS ahead, amount FROM gold.per_month")
+    metrics = {n: metric(n, "gold.against", f"SUM({n})", "month") for n in ("ahead", "amount")}
+    a = answer("ahead", "amount", grain="month")
+    got = answers.read_rows(conn, answers.answer_sql(a, metrics), USER)
+    head = answers.headline(conn, a, metrics, USER, got, "en")
+    assert (str(head["period"])[:10], str(head["previous_period"])[:10]) == ("2026-04-01", "2026-03-01")
+    assert head["value"] is not None and head["previous"] is not None
+    # A month the question named is not another one, whatever it has.
+    head = answers.headline(conn, {**a, "period": "2026-10-01"}, metrics, USER, got, "en")
+    assert (str(head["period"])[:10], head["value"]) == ("2026-10-01", None)
+
+
 @pytest.mark.parametrize("metrics,grain,period,step,change,says", [
     (["sold"], "quarter", "last_year", None, False, None),
     (["sold"], "quarter", "all", None, False, "en del av 4. kvartal 2024 med"),

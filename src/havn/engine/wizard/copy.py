@@ -1242,7 +1242,7 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Dette ble det ikke plass til. Du kan spørre om det fra dashbordet etterpå:",
         "en": "There was no room for this. You can ask about it from the dashboard afterwards:",
     },
-    "dashboard.how": {"nb": "Slik regnes de nye ut:", "en": "How the new ones are calculated:"},
+    "dashboard.how": {"nb": "Slik regnes de nye ut", "en": "How the new ones are calculated"},
     "dashboard.cannot": {"nb": "Dette kan ikke vises:", "en": "This cannot be shown:"},
     "dashboard.create": {"nb": "Lag dashbordet", "en": "Create the dashboard"},
     "dashboard.rewrite": {"nb": "Skriv det på en annen måte", "en": "Put it another way"},
