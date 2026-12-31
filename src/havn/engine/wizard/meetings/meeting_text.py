@@ -34,7 +34,6 @@ from havn.engine.account_names import in_text
 from havn.engine.ai.config import AIConfigError
 from havn.engine.ai.gate import StandIns, find_values, put_back, stand_ins_in
 from havn.engine.ai.spec import QuerySpec, spec_of
-from havn.engine.dashboards.naming import units_of
 from havn.engine.governance.viewer import on_page, unmasked
 from havn.engine.wizard import llm
 from havn.engine.wizard.copy import pick
@@ -157,7 +156,7 @@ def _figures(conn, answer: dict, section: dict, metrics: dict, user: dict, p: Pe
 
     p = meeting.period_of(section, p)
     metric = spec_of(answer).metrics[0]
-    words = facts.FigureWords(facts.unit_to_say(units_of(answer, metrics, locale)[metric]), locale, "month")
+    words = facts.FigureWords(facts.units_to_say(answer, metrics, locale, project_dir)[metric], locale, "month")
     # The report's period, or the part of it there are figures for.
     ends = add_months(until, 1) if (until := figures.day_of(section.get("data_until"))) else p.end
     months = (p.end.year - p.start.year) * 12 + p.end.month - p.start.month

@@ -586,6 +586,9 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
         if answer.get("window") != compare.RUNNING and not whole.get("few"):
             # How far sales are from a budget that ends in April is about April, however long the sales go on.
             at = next((i for i in range(at, len(totals)) if totals[i][-1] is not None), at)
+    if grain and at is not None and (won := openings.which_period(answer, [r[-1] for r in totals], at)) is not None:
+        # How it stood in the month before is no part of which month had the most.
+        at, totals = won, totals[:won + 1]
     if at is not None:
         out["value"] = totals[at][-1]
     if grain and at is not None:

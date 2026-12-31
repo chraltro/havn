@@ -47,6 +47,7 @@ CONDITION = re.compile(r"\d+[ _]?(?:dager|dag|days|day|timer|hours|måneder|mane
 _SAID = re.compile(r"\b(?:antall|number of|prosent|percent|dager|days|timer|hours|tusen|thousand|million|andel|share|enheter|units)\b|%", re.IGNORECASE)
 
 
+
 def symbol(currency: str | None) -> str | None:
     """What stands after an amount: "kr" for kroner, else the three letters."""
     return "kr" if currency in _CROWNS else currency
@@ -88,6 +89,9 @@ def says_kroner(measure: Any) -> bool:
 
 def _is_amount(column: str, own: str | None) -> bool:
     words = _words(column)
+    if words & {"note", "notes"}:
+        # How many credit notes there are is no amount of credit.
+        words = words - {"credit", "debit"}
     if words & _OTHER or (words & CURRENCY_CODES) - {str(own or "").lower(), "kr"}:
         return False
     return bool(words & _AMOUNTS) or any(w.endswith(_ENDINGS) for w in words)

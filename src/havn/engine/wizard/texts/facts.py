@@ -12,9 +12,10 @@ from typing import Any
 
 from havn.engine.ai.gate import result_rows
 from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
-from havn.engine.dashboards.naming import stands_at, units_of
+from havn.engine.currency import project_currency
+from havn.engine.dashboards.naming import stands_at
 from havn.engine.wizard.copy import pick
-from havn.engine.wizard.numbers import biggest_mover, compare, figures, shown_period, small_groups
+from havn.engine.wizard.numbers import biggest_mover, compare, figures, money, openings, shown_period, small_groups
 from havn.engine.wizard.numbers.compare import after
 from havn.engine.wizard.plans.plan import column_labels
 from havn.engine.wizard.plans.reconcile import out_of_bounds
@@ -77,9 +78,10 @@ _MONEY = re.compile(r"(?:kr\.?|kroner|nok|sek|dkk|eur|euro|usd|gbp|[€$£])$", 
 _DAYS = re.compile(r"\b(?:dag|dager|day|days)\b", re.IGNORECASE)
 
 
-def unit_to_say(unit: str | None) -> str | None:
-    """A unit as :func:`.figures.say` takes it. A blank is a plain count, and stays one."""
-    return unit.strip() or " " if unit else None
+def units_to_say(answer: dict, metrics: dict, locale: str, project_dir: Path | None) -> dict[str, str | None]:
+    """The unit of each number as the page has it, the way :func:`.figures.say` takes it: a blank for a plain count."""
+    currency = project_currency(project_dir) if project_dir is not None else None
+    return {m: None if u is None else u or " " for m, u in money.units(answer, metrics, locale, currency).items()}
 
 
 def kind_of(unit: str | None, name: str) -> str:
@@ -132,7 +134,7 @@ class _Facts:
         self.grain, self.first = spec.grain, spec.metrics[0]
         self.long = spec.grain in ("quarter", "year")
         self.labels = column_labels(answer, locale)
-        self.units = {m: unit_to_say(u) for m, u in units_of(answer, metrics, locale).items()}
+        self.units = units_to_say(answer, metrics, locale, project_dir)
         self.words = FigureWords(self.units[self.first], locale, spec.grain)
         #: The columns whose values are sent.
         self.sent: set[str] = set()
@@ -182,7 +184,7 @@ class _Facts:
             if named and named not in self.by_day and self.until is None:
                 # The number on the page is of a period without figures, and a text about another one is no answer.
                 return False
-            self.asked = named if named in self.by_day else self._newest_whole()
+            self.asked = named if named in self.by_day else self._which(self._newest_whole())
         now = self.of(self.first, self.asked)
         if now is None or out_of_bounds(now, self.answer):
             return False
@@ -209,6 +211,12 @@ class _Facts:
             whole = replace(whole, end=min(ends, self.stops) if self.stops else ends)
             totals = self.read(compile_spec(whole, self.metrics), whole)
         return totals
+
+    def _which(self, newest: date) -> date:
+        """The period with the most or the least, where the question is which one, and else ``newest``."""
+        days = sorted(self.by_day, reverse=True)
+        won = openings.which_period(self.answer, [self.of(self.first, d) for d in days], days.index(newest))
+        return newest if won is None else days[won]
 
     def _newest_whole(self) -> date:
         newest = sorted(self.by_day, reverse=True)

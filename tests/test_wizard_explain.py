@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -79,6 +80,7 @@ def test_a_text_that_keeps_to_the_figures(text):
 
 
 @pytest.mark.parametrize("text", [
+    "Dere solgte for 1 234 567 i oktober.",
     "Dere solgte for 1 234 568 kr.",
     "Dere solgte for 1,3 mill. kr.",
     "Dere solgte for 2 mill. kr.",
@@ -303,6 +305,17 @@ def test_an_unfinished_period_is_not_compared(shop):
     # The last whole month is another one when the next is over.
     assert draft(shop).valid_until == "2027-01-01"
     assert draft(shop, today=date(2027, 3, 1)).valid_until is None and draft(shop, period="2026-10-01").valid_until is None
+
+
+def test_the_texts_have_the_unit_the_page_has(shop):
+    # Nobody has said what the number is in. The project's currency stands on the page, and it is an amount.
+    assert draft(shop, unit=None).facts["now"][0]["value"] == "5 500"
+    (shop[2] / "project.yml").write_text("name: shop\ncurrency: NOK\n")
+    got = draft(shop, unit=None)
+    assert (got.facts["now"][0]["value"], got.facts["now"][0]["kind"]) == ("5 500 kr", "money")
+    metrics = shop[1]
+    metrics["sales"] = replace(metrics["sales"], description="Number of sales")
+    assert draft(shop, unit=None).facts["now"][0]["kind"] == "count"
 
 
 def test_an_average_is_no_part_of_a_whole(shop):

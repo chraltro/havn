@@ -34,6 +34,10 @@ _EXTREME = re.compile(r"eldst|nyest|høyest|lavest|størst|minst|lengst|\bmaks|o
 _COUNTED = re.compile(r"\b(antall|number of|count|dager|days|måneder|months)\b", re.IGNORECASE)
 
 
+#: How the description of a metric begins when it adds up what a model below has counted.
+_SAYS_IT_COUNTS = re.compile(r"\s*(?:the\s+)?(?:antall(?:et)?|hvor mange|number of|count of|how many)\b", re.IGNORECASE)
+
+
 def units_of(answer: dict, metrics: dict, locale: str) -> dict[str, str | None]:
     """What each of the answer's metrics counts: a unit, a blank for a plain count, None where nothing says it."""
     named = spec_of(answer).metrics
@@ -51,6 +55,8 @@ def units_of(answer: dict, metrics: dict, locale: str) -> dict[str, str | None]:
 
 
 def _is_count(metric: Any) -> bool:
+    if metric is not None and _SAYS_IT_COUNTS.match(metric.description or ""):
+        return True
     tree = parts.expression(metric.measure) if metric is not None else None
     found = parts.aggregates(tree) if tree is not None else []
     return bool(found) and all(isinstance(a, exp.Count) for a in found) and not parts.is_ratio(tree)

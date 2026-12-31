@@ -378,8 +378,9 @@ def problems(text: str, cited: list[Figure], every: list[Figure], locale: str) -
             if n.kind is None and n.value == len(own):
                 continue  # "the two largest", of whom it names two
             other = any(n.is_near(g) for f in cited for g in _values(f, locale))
-            out.append(f'"{n.text}" ' + ("has another unit than the figure it is taken from" if other
-                                         else "is not one of the figures you gave for the sentence"))
+            out.append(f'"{n.text}" ' + ("is not one of the figures you gave for the sentence" if not other
+                                         else "has another unit than the figure it is taken from" if n.kind
+                                         else "stands without the unit of the figure it is taken from"))
         else:
             out += _mismatch(n, near, text, bare, locale)
     return list(dict.fromkeys(out))
@@ -408,7 +409,7 @@ def _fits(n: _Number, f: Figure, shared: str | None, counts: bool) -> bool:
         return f.kind == "text"
     if n.kind is not None:
         return False
-    if f.kind in ("money", "amount"):
+    if f.kind == "amount":
         return not counts
     return f.kind in ("count", "text")
 

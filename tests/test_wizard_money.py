@@ -31,9 +31,19 @@ def metric(measure: str, name: str = "m") -> MetricDef:
     ("SUM(something)", None, False),
     ("SUM(freight)", None, True),
     ("SUM(frakt)", None, True),
+    ("SUM(credit_notes)", "Credit notes", False),
+    ("SUM(credit_note_amount)", None, True),
 ])
 def test_an_amount_is_told_from_what_is_counted(measure, label, said):
     assert money.is_money(metric(measure), label, "NOK") is said
+
+
+@pytest.mark.parametrize("description, unit", [
+    ("Number of overdue bills", ""), ("Antall forfalte krav", ""), ("What customers owe", "kr"),
+])
+def test_a_metric_that_says_it_counts_is_believed(description, unit):
+    m = MetricDef(name="m", model="gold.t", measure="SUM(overdue)", description=description)
+    assert money.units({"spec": {"metrics": ["m"]}}, {"m": m}, "nb", "NOK") == {"m": unit}
 
 
 def test_the_currency_stands_after_an_amount_and_pieces_after_what_was_sold():

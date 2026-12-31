@@ -47,6 +47,8 @@ ANSWERS = [
          "gold.debt", unit="kr", opens="names"),
     made("each", "Fortjeneste per vare", {"metrics": ["kept"], "dimensions": ["product"], "filters": [{"dimension": "product", "op": "=", "value": "Drill 18 V"}]}, "hva tjener vi på drill", unit="kr"),
     made("sold", "Solgte varer", {"metrics": ["sold"], "dimensions": ["product"]}, "hvor mange varer har vi solgt"),
+    made("best", "Beste dag", {"metrics": ["sales"], "grain": "day", "order_by": ["sales desc"]},
+         "hvilken dag solgte vi mest", "gold.days", unit="kr", opens="names"),
     made("days", "Salg per dag", {"metrics": ["sales"], "grain": "day"}, "hvordan gikk det i går", "gold.days", unit="kr", chart={"type": "line"}),
 ]
 
@@ -196,3 +198,19 @@ def test_rows_that_are_not_numbers_are_left_out():
     answer = {"opens": "names", "spec": {"metrics": ["owed"], "dimensions": ["customer"], "order_by": ["owed desc"]}}
     got = openings.opening(answer, ["customer", "owed"], [["Al", None], ["Bo", Decimal("5")]], "nb", form="bars", unit="kr", at=None, by="owed", adds=True)
     assert [r["label"] for r in got["rows"]] == ["Bo"]
+
+
+def test_which_day_opens_with_that_day_and_no_change(c):
+    page, days = (ok(c.get(f"/api/simple/answers/{slug}?locale=nb"))["headline"] for slug in ("best", "days"))
+    best = max(days["periods"], key=lambda p: p[1])
+    assert page["value"] == best[1] > days["value"] and page["period"] == best[0]
+    assert page["previous"] is None
+
+
+@pytest.mark.parametrize("direction, more, wanted", [
+    ("desc", {}, 0), ("asc", {}, 2), ("desc", {"opens": "number"}, None), ("desc", {"period": "2026-10-01"}, None),
+])
+def test_a_month_that_is_not_over_can_be_the_most_and_never_the_least(direction, more, wanted):
+    spec = {"metrics": ["n"], "dimensions": [], "grain": "month", "order_by": [f"n {direction}"]}
+    numbers = [9, 5, 1, None, 7] if direction == "desc" else [0, 5, 1, None, 7]
+    assert openings.which_period({"opens": "names", "spec": spec, **more}, numbers, 1) == wanted

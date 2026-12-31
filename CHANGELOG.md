@@ -25,6 +25,9 @@ All notable changes to havn are documented in this file.
 - A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
 
 ### Fixed
+- "Which month had the most credit notes?" opens with that month and its number. It opened with the last month that was over.
+- A number that is counted is no longer shown as money because of its name: the number of credit notes was "3 kr".
+- The sentences the language model writes under an answer and in a report have the unit the page has. The model was not told the project's currency, so a sentence could say "at 2,034,030", and a sentence with an amount and no currency is now sent back to be written again.
 - A list that is shown as a table no longer has its first five rows in large type right above the same five rows.
 - On a phone a table whose last column stays put covered half of the column before it, such as the due dates of a list of invoices. Names and dates take a second line where that is enough to have every column in sight.
 - An answer says how many rows it leaves out because nothing is filled in where they are chosen from: "Invoices 2026: 63 of 240 rows have nothing under Paid, and are not counted." That was said only when the language model thought of it, and was lost when a new answer was built on an earlier one.

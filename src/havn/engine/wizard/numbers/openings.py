@@ -41,6 +41,22 @@ def _order(answer: dict) -> tuple[str, bool]:
     return (first.field.lower(), first.direction == "asc") if first else ("", False)
 
 
+def which_period(answer: dict, numbers: list[Any], whole: int) -> int | None:
+    """Where in ``numbers``, newest first, the period is that "Which month had the most?" asks for, or None.
+
+    ``whole`` is the place of the newest that is over. One that is not over can be the most already, never the least.
+    """
+    spec, (by, from_below) = spec_of(answer), _order(answer)
+    if answer.get("opens") != "names" or not spec.grain or spec.dimensions:
+        return None
+    if answer.get("period") or answer.get("comparison"):
+        return None
+    held = [i for i, n in enumerate(numbers) if n is not None and (not from_below or i >= whole)]
+    if by != spec.metrics[0].lower() or not held:
+        return None
+    return (min if from_below else max)(held, key=lambda i: numbers[i])
+
+
 def how_many(answer: dict) -> int | None:
     """How many names the question asks for."""
     from havn.engine.dashboards.forms import asked_rows

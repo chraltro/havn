@@ -265,7 +265,7 @@ over 90 days. A credit note settles the invoice it belongs to: an invoice credit
 A margin is a share in percent, unless the question asks for an amount: what is left in money is a profit.
 answer.units says what the other metrics count when that is not the same as the first: {"margin_percent": "%"}.
 answer.opens says what the page begins with: "names" when the question is who or which ones, in whatever words, so that the
-names are the answer, and "number" when it is how much or how many there is of all of them together. A question without names in
+names are the answer, and also when it is which month, week or day, with the metric in order_by, and "number" when it is how much or how many there is of all of them together. A question without names in
 it is "number".
 answer.chart draws the question as it was asked. x is the grain word or a dimension, y one metric or a list of them,
 series the dimension each line or color stands for, else null. type is one of:
