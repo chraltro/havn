@@ -10,7 +10,6 @@ import { applyLook } from "./simple/look";
 import { readFirstPage } from "./simple/early";
 import { readWords } from "./words";
 import { together } from "./parts";
-import { showBuild } from "./build";
 
 // A page for whoever has the link, with nothing of the app around it.
 const alone = together.standalone?.find((page) => page.at.test(window.location.pathname));
@@ -66,8 +65,6 @@ function render(View) {
     </React.StrictMode>,
   );
 }
-
-if (!alone) showBuild();
 
 // Decided before anything renders, so neither view flashes on the way to the other.
 if (alone || simpleMatch) loadView().then(render);
