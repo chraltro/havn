@@ -138,7 +138,7 @@ def _each_text(data: Any, change: Callable[[str], str]) -> Any:
     return data
 
 
-def _each_sql(data: dict, change: Callable[[str], str]) -> dict:
+def each_sql(data: dict, change: Callable[[str], str]) -> dict:
     """``data`` with its queries through ``change``: the rows behind each number, and the controls."""
     def one(entry: Any) -> Any:
         return {**entry, "sql": change(entry["sql"])} if isinstance(entry, dict) and isinstance(entry.get("sql"), str) else entry
@@ -185,7 +185,7 @@ def _once(data: dict) -> dict:
         used.update(("in", m[2]) for m in _IN.finditer(sql))
         return sql
 
-    _each_sql(data, count)
+    each_sql(data, count)
     names = _Names(data.get("accounts"))
 
     def lift(role: str, value: str) -> str:
@@ -199,7 +199,7 @@ def _once(data: dict) -> dict:
         return _PROSE.sub(lambda m: lift("from", m[1]) + m[2] + lift("to", m[3])
                           if used[("from", m[1])] > 1 and used[("to", m[3])] > 1 else m[0], text)
 
-    out = {k: v for k, v in _each_sql(data, in_sql).items() if k != "accounts"}
+    out = {k: v for k, v in each_sql(data, in_sql).items() if k != "accounts"}
     out.update({k: _each_text(out[k], in_words) for k in ("summary", "steps", "assumptions") if out.get(k)})
     found = {name: [int(v) for v in value.split(", ")] if role == "in" else int(value)
              for (role, value), name in sorted(names.names.items(), key=lambda n: (int(n[0][1].split(",")[0]), n[1])) if used[(role, value)] > 1}
@@ -224,7 +224,7 @@ _Dumper.add_representer(str, lambda dumper, text: dumper.represent_scalar(
 
 def dump(data: dict) -> str:
     """The text of an answer's file."""
-    data = _once(_each_sql(data, laid_out))
+    data = _once(each_sql(data, laid_out))
     data = {k: v for k, v in data.items() if k not in MACHINE} | {k: data[k] for k in MACHINE if k in data}
     return yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
 

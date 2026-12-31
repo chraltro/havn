@@ -585,6 +585,7 @@ from havn.server.routes.sentinel import router as sentinel_router  # noqa: E402
 from havn.server.routes.simple import router as simple_router  # noqa: E402
 from havn.server.routes.sql_api import router as sql_api_router  # noqa: E402
 from havn.server.routes.streaming import router as streaming_router  # noqa: E402
+from havn.server.routes.tidy import router as tidy_router  # noqa: E402
 from havn.server.routes.unit_tests import router as unit_tests_router  # noqa: E402
 from havn.server.routes.who import router as who_router  # noqa: E402
 from havn.server.routes.wiki import router as wiki_router  # noqa: E402
@@ -619,6 +620,7 @@ app.include_router(packages_router)
 app.include_router(dashboards_router)
 app.include_router(jobs_router)
 app.include_router(judgements_router)
+app.include_router(tidy_router)
 app.include_router(backup_router)
 app.include_router(branch_router)
 app.include_router(prometheus_router)

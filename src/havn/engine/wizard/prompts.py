@@ -170,6 +170,18 @@ assumption names it and says why. An existing model whose columns say something 
 question asks for is left alone, and so is one that keeps only some of the rows the question is about, such as two years
 of all the years there are. When the only tables are silver or gold ones, answer from those.
 
+Silver models are shared by every answer, so each is written for the next question as much as for this one. A silver
+model holds one kind of thing in the company, such as an order, a job, a customer or a lift, with a row for each, and is
+named after that and never after the question. It keeps every row of it, with the columns other questions will want: its
+number, dates, type, status, cause and who and what it belongs to, cleaned once and for all. What only this question
+leaves out, such as a type, a status, a customer, a town, a year or a period, is a column there, and the gold model
+filters on it. A silver model takes out only what is not one of the thing at all: a row that is there twice, or a test.
+The description says what one row is, and that nothing is left out, or what is.
+When a silver model that exists holds the thing with all its rows, read it and write no other one of it. When it lacks a
+column you need, that is no reason for a new one either: the gold model gets that one column by the key, with a LEFT
+JOIN on the table that has it. What the question needs to know of another kind of thing, such as the customer of an
+order, comes from that thing's own silver model, a new one when there is none, and the gold model joins the two.
+
 First decide whether the data can answer. When something the number is defined by is not in the tables (a gross or
 contribution margin with no cost of goods, a payment time with no dates or amounts to tell it by), do not build a
 number with that part as 0 or another number under the same name. Answer with this object alone:
@@ -539,7 +551,7 @@ and what reads it) or a metric (its definition).
 why is a few words in the language given by locale, without names of tables or columns: the user reads it while waiting.
 A hidden column comes back empty, or as a label such as [customer_name 1] that is the same for the same value. Such a
 label is for you alone: never write one in a plan, a text or an alternative. A lookup cannot filter on a hidden column,
-a plan can. When the question is about one customer the user names, the plan's silver model keeps that customer only,
+a plan can. When the question is about one customer the user names, the plan's gold model keeps that customer only,
 found with a pattern without regard to case (ILIKE '%aasen landskap%'), and never lists the others instead.
 What you found is not a result to report. The plan calculates it again, and must also hold for data that is loaded later.
 When you chose accounts, categories, customers or a period for what the user wrote, one of the assumptions names them as

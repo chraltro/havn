@@ -26,7 +26,7 @@ logger = logging.getLogger("havn.wizard.llm")
 
 PURPOSES = ("route_source", "route_question", "route_reply", "build_plan", "repair_plan", "plan_dashboard", "explain_answer", "answer_about",
             "find_findings", "look_through_rows", "plan_report", "draft_report", "check_text", "check_hidden",
-            "write_export")
+            "write_export", "merge_models")
 
 
 class CapReached(WizardProblem):

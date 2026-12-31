@@ -317,8 +317,6 @@ def insist_on(jobs, attempt: Callable[[], dict | None]) -> dict:
 
 def recheck(ctx: Ctx, change: Change) -> None:
     """Run the checks of every answer that reads the source, and keep the results."""
-    from havn.engine.wizard.plans.reconcile import reconcile
-
     rt = ctx.rt
     _, reads = behind(ctx, change)
     if not reads:
@@ -327,8 +325,17 @@ def recheck(ctx: Ctx, change: Change) -> None:
     with rt.read_cursor() as cur:
         known = parts.sources_now(cur, rt.project_dir, rt.config())
         for a in reads:
-            checks = reconcile(cur, answers.as_plan(a), metrics, seed=str(a.get("session_id") or a["slug"]), sources=known)
-            answers.save_checks(rt.project_dir, a["slug"], checks, built=answers.built_at(cur, list(a.get("models") or [])))
+            again(cur, rt.project_dir, a, metrics, known)
+
+
+def again(cur: Any, project_dir: Path, answer: dict, metrics: dict, sources: Any) -> None:
+    """Run the checks of one saved answer on the tables as they are now, and keep the results."""
+    from havn.engine.wizard.plans.reconcile import reconcile
+
+    seed = str(answer.get("session_id") or answer["slug"])
+    checks = reconcile(cur, answers.as_plan(answer), metrics, seed=seed, sources=sources)
+    built = answers.built_at(cur, list(answer.get("models") or []))
+    answers.save_checks(project_dir, answer["slug"], checks, built=built)
 
 
 def remove_failed(ctx: Ctx, connection: str, tried: dict) -> None:

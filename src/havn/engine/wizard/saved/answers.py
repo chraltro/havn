@@ -103,6 +103,15 @@ def free_slug(project_dir: Path, slug: str) -> str:
     return candidate
 
 
+def replace_file(project_dir: Path, slug: str, text: str) -> None:
+    """Write the answer's file as ``text`` has it."""
+    path = _path(project_dir, slug)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+    _parsed.pop(str(path), None)
+
+
 def _write(path: Path, data: dict) -> None:
     if (data.get("comparison") or {}).get("moves"):
         # Worked out from the question's words each time the file is read.

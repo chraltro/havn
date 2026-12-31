@@ -207,6 +207,10 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | PUT | `/api/judgements/{name}/after-loads` | write | Have the language model look into new rows after every scheduled load. Body: `{"on": true}` |
 | POST | `/api/judgements/{name}/rules` | write | Say the same of every row like one. Body: `{"flag": "...", "same": ["about"], "month_of": "day", "reason": "..."}` |
 | DELETE | `/api/judgements/{name}/rules` | write | Remove a rule. `?when=` is its condition |
+| GET | `/api/tidy` | write | Models about the same thing, how their rows overlap and which conditions set them apart, and the models nothing reads |
+| POST | `/api/tidy/merge` | write | Have a language model write one model for several. Body: `{"models": ["silver.a", "silver.b"], "choices": {}}`. `choices` says of a condition's `id` whether it is to hold `everywhere`, `nowhere` or `as_now`. Every row is compared before anything is suggested. Returns a session, and nothing changes until its step is answered with `apply` |
+| POST | `/api/tidy/apart` | write | Say that the models of a group are meant to be different. Body: `{"group": "silver.a+silver.b", "apart": true}` |
+| POST | `/api/tidy/remove` | write | Delete a model nothing reads, its file and its table. Body: `{"model": "silver.a"}` |
 | GET | `/api/profiles` | read | Row counts, empty and distinct values, for all models |
 | GET | `/api/profiles/{model_name}` | read | The same for one model |
 | GET | `/api/freshness` | read | Models that are too old. `?max_hours=24`, `include_sources`, `source_min_rows` |

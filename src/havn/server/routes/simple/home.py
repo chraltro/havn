@@ -58,6 +58,9 @@ logger = logging.getLogger("havn.server.simple")
 
 router = APIRouter()
 
+#: Work that has a page of its own to go back to.
+_NOT_ON_HOME = ("explain_answer", "ask_about", "draft_report", "look_through", "tidy_models")
+
 #: How many ready questions stand under the field on the first page.
 READY_QUESTIONS = 4
 
@@ -108,7 +111,7 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
             "ready": _ready_questions(conn, locale) if has_all(user, "write", "execute") else [],
             "open_sessions": [
                 {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at, **about(s)}
-                for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "ask_about", "draft_report", "look_through")
+                for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in _NOT_ON_HOME
             ] if not user.get("viewed_by") else [],
             "recent": asked_before.asked(project_dir, str(user.get("username")), locale,
                                          about) if not user.get("viewed_by") else [],

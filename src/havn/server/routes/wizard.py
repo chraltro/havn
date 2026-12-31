@@ -78,7 +78,7 @@ def _locale(requested: str | None) -> str:
     return requested if requested in ("nb", "en") else _wizard_config().locale
 
 
-def _session_call(fn):
+def session_call(fn):
     """Run ``fn`` and map the flow engine's exceptions onto HTTP answers."""
     from havn.engine.wizard import flows, sessions
 
@@ -125,9 +125,11 @@ def create_session(body: CreateRequest, request: Request):
         if flow.kind != "new_question" or not answers.valid_slug(body.answer):
             raise HTTPException(404, "Answer not found")
         try:
-            return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=body.answer))
+            return session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=body.answer))
         except KeyError:
             raise HTTPException(404, "Answer not found") from None
+    if flow.kind == "tidy_models":  # begun from its own page, with the models it is about (routes/tidy.py)
+        raise HTTPException(400, "Begin a merge with POST /api/tidy/merge")
     if flow.kind in ("explain_answer", "ask_about"):
         answer_or_404(body.source or "")
     elif flow.kind == "draft_report":
@@ -152,7 +154,7 @@ def create_session(body: CreateRequest, request: Request):
         known = connections(rt.project_dir) if flow.kind not in ("load_source", "source_tables") else {
             n: e for n, e in project_sources(rt.project_dir).items() if flow.kind == "load_source" or not e.get("outside") or e.get("takes")}
         if flow.kind == "load_source" and body.source is None and _without_yesterday(rt):
-            return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=""))
+            return session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=""))
         if flow.begin is None or other or body.source not in known:
             raise HTTPException(404, "Source not found")
     if body.dashboard is not None:
@@ -162,7 +164,7 @@ def create_session(body: CreateRequest, request: Request):
         with rt.write_cursor() as cur:
             dashboard_or_404(cur, body.dashboard, user)
     about = body.dashboard if body.dashboard is not None else "" if body.at_once and flow.kind == "new_dashboard" else body.source
-    return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=about))
+    return session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=about))
 
 
 @router.post("/api/wizard/sessions/{session_id}/upload")
@@ -238,7 +240,7 @@ def get_session(session_id: str, request: Request):
     from havn.engine.wizard import flows
 
     rt = _runtime()
-    return _session_call(lambda: flows.get(rt, session_id, user))
+    return session_call(lambda: flows.get(rt, session_id, user))
 
 
 @router.get("/api/wizard/sessions/{session_id}/drill")
@@ -268,7 +270,7 @@ def answer_session(session_id: str, body: AnswerRequest, request: Request):
     from havn.engine.wizard import flows
 
     rt = _runtime()
-    return _session_call(lambda: flows.answer(rt, session_id, body.model_dump(), user))
+    return session_call(lambda: flows.answer(rt, session_id, body.model_dump(), user))
 
 
 @router.post("/api/wizard/sessions/{session_id}/cancel")
@@ -279,4 +281,4 @@ def cancel_session(session_id: str, request: Request, unused: bool = False, idle
     from havn.engine.wizard import flows
 
     rt = _runtime()
-    return _session_call(lambda: flows.cancel(rt, session_id, user, unused=unused, idle=idle))
+    return session_call(lambda: flows.cancel(rt, session_id, user, unused=unused, idle=idle))

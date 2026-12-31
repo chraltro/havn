@@ -54,13 +54,14 @@ _MAY_CHANGE = tuple(re.compile(pattern + r"\Z", re.IGNORECASE) for pattern in (
     r"(?:POST|DELETE) /api/git/.+",
     r"(?:GET|POST|PATCH|DELETE) /api/simple/(?!exports).+",
     r"(?:POST|PUT|DELETE) /api/judgements/.+",
+    r"POST /api/tidy/(?:merge|apart|remove)",
     r"PUT /api/(?:auth|simple)/password",
 ))
 #: The simple view's guides that do no more than ask and show, and the two that take in a file and take it away again. The
 #: script for a file is havn's own, and what the person chose is in it as values (``connectors/spreadsheet.py``).
 #: Which files are theirs is up to ``wizard/access.py``.
 WIZARD_KINDS = frozenset({"new_question", "explain_answer", "ask_about", "draft_report", "look_through", "new_dashboard", "new_report",
-                          "new_source", "remove_source"})
+                          "new_source", "remove_source", "tidy_models"})
 
 
 def is_no_python(user: object) -> bool:

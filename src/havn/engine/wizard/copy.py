@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import re
 
-from havn.engine.wizard.texts import chart_words, findings_words, row_words
+from havn.engine.wizard.texts import chart_words, findings_words, row_words, tidy_words
 
 COPY: dict[str, dict[str, str]] = {
-    **chart_words.WORDS, **findings_words.WORDS, **row_words.WORDS,
+    **chart_words.WORDS, **findings_words.WORDS, **row_words.WORDS, **tidy_words.WORDS,
     # --- shared actions -----------------------------------------------------
     "action.continue": {"nb": "Fortsett", "en": "Continue"},
     "action.retry": {"nb": "Prøv igjen", "en": "Try again"},

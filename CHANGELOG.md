@@ -19,6 +19,7 @@ All notable changes to havn are documented in this file.
 - Under Settings, in both views, you choose the language model that works out answers and how much it thinks.
 
 ### Changed
+- Answers in the simple view share their silver models. A new question reads the one that already holds the thing it is about, and what only that question leaves out stands in its gold model. Each question used to make silver models of its own.
 - An answer is shown as soon as its number is ready. What Claude writes about it comes a few seconds later, on the same page.
 - A question that compares this year with the year before is not planned twice. That took 20 to 50 seconds.
 - Settings in the engineer view is a list of titles, and a press opens one. Language has a title of its own.
