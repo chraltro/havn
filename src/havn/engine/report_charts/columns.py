@@ -16,9 +16,9 @@ from havn.engine.report_charts.axes import (
     known_values,
     label_of,
     place_names,
-    series_name,
     shorten,
     style_axes,
+    title_up,
     value_axis,
     write_labels,
 )
@@ -83,7 +83,7 @@ def draw_plain(kind: str) -> Callable[[Any, Input], None]:
         (_lines(ax, c, series, n, kind == "area") if line else _bars(ax, c, series, n))
         value_axis(ax, c, known, zero=kind != "line" or bool(c.grain), room=0.12 if c.cfg.get("showDataLabels") else 0.04)
         place_names(ax, c, n)
-        axis_titles(ax, c, series_name(c, series[0].name) if len(series) == 1 else currency_of(c))
+        axis_titles(ax, c, title_up(c, series))
         draw_key(ax, c, series, {s.name for s in series} if line else None)
 
     return go
@@ -125,7 +125,7 @@ def draw_stacks(kind: str) -> Callable[[Any, Input], None]:
                     ax.annotate(c.tick(up[i]), (i, up[i]), xytext=(0, 3), textcoords="offset points", fontsize=c.text, color=INK, ha="center", va="bottom", zorder=6)
         value_axis(ax, c, held, percent=whole, room=0.08 if totals else 0.0)
         place_names(ax, c, n)
-        axis_titles(ax, c, series_name(c, series[0].name) if len(series) == 1 else currency_of(c))
+        axis_titles(ax, c, title_up(c, series))
         draw_key(ax, c, series)
 
     return go

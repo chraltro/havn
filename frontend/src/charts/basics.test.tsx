@@ -156,6 +156,18 @@ describe("a pie of one slice", () => {
     expect(drawn("pie", [["Al", 5]]).seen[0].match(/M/g)).toHaveLength(1);
   });
 
+  it("keeps its colour when a filter takes the others away", () => {
+    const at = (rows: Row[], config = {}) => <Chart type="pie" columns={["customer", "revenue"]} rows={rows} name="Revenue" config={config} />;
+    const colors = (c: HTMLElement) => [...c.querySelectorAll<SVGElement>(".hv-slice")].map((s) => s.style.getPropertyValue("--hv-c"));
+    const { container, rerender } = render(at([["Bo", 9], ["Al", 5]], { byName: true }));
+    const [, al] = colors(container);
+    expect(al).toBeTruthy();
+    rerender(at([["Al", 5]], { byName: true }));
+    expect(colors(container)).toEqual([al]);
+    cleanup();
+    expect(colors(render(at([["Al", 5]], { seriesColors: { Al: "#123456" } })).container)).toEqual(["#123456"]);
+  });
+
   it("draws a slice of nearly everything as an arc from one place to another", () => {
     const [large] = drawn("donut", [["Al", 99_995], ["Bo", 5]]).seen;
     const [from, to] = [/^M([\d.]+ [\d.]+)/, /0 1 1 ([\d.]+ [\d.]+)/].map((r) => r.exec(large)![1]);

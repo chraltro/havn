@@ -29,6 +29,8 @@ describe("a sum for each name in a table", () => {
   });
 
   it("is on paper too, and is not counted as a row", () => {
+    expect(writtenReport({ columns: ["active", "sum"], labels: ["Active", "Sum"], rows: [[true, 3], [null, null]], columnTypes: ["BOOLEAN", "DOUBLE"] }).rows).toEqual([["Yes", "3"], ["empty", "\u2013"]]);
+    expect(writtenReport({ columns: ["name", "sum"], labels: ["Name", "Sum"], rows: [[null, 3]], columnTypes: ["VARCHAR", "DOUBLE"], hiddenColumns: { name: true } }).rows).toEqual([["hidden", "3"]]);
     const table = writtenReport({ columns, labels: columns, rows, columnTypes: ["VARCHAR", "VARCHAR", "DOUBLE"], per });
     expect(table.rows[2]).toEqual(["Total Pay", "", "35"]);
     expect(table.styles[2][0]).toEqual({ fontWeight: 600 });

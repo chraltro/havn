@@ -74,7 +74,7 @@ export function lintViolationsToMarkers(violations, warningSeverity) {
       startLineNumber: line,
       startColumn: col,
       endLineNumber: line,
-      endColumn: col + 1,
+      endColumn: Math.max(col + 1, v.end_col || 0),
     };
   });
 }

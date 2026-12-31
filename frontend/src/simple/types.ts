@@ -637,6 +637,8 @@ export interface Home {
   recent?: Asked[];
   /** Drafts a schedule made that nobody has prepared yet. */
   review?: (ReportCard & { refresh_failed: boolean })[];
+  /** Lists of rows that wait for somebody to judge them. */
+  judge?: { model: string; about: string; open: number }[];
 }
 
 /** Something asked before (engine/wizard/saved/asked_before.py): `id` when the answer is not saved, `slug` when it is, `deleted` when it can be had back. */

@@ -60,7 +60,8 @@ export function $said(en) {
   patterns ??= SERVER_SAYS.filter((t) => t.includes("{")).map((t) => [t, new RegExp(`^${t.split(/\{\d+\}/).map(plain).join("([^]+?)")}$`)]);
   for (const [t, is] of patterns) {
     const found = is.exec(en);
-    if (found) return $f(t, found.slice(1));
+    // A sentence can hold another one; a name on its own is left as it is.
+    if (found) return $f(t, found.slice(1).map((x) => (x.includes(" ") ? $said(x) : x)));
   }
   return en;
 }

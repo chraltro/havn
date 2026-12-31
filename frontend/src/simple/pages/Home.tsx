@@ -298,6 +298,21 @@ export default function Home() {
         </p>
       )}
       {asked}
+      {!!data.judge?.length && (
+        <ul className="sv-rows sv-open">
+          {data.judge.map((j) => (
+            <li key={j.model}>
+              <span>
+                {t("judge.front", { open: j.open })}
+                {j.about && <span className="sv-small sv-below">{j.about}</span>}
+              </span>
+              <ButtonLink small href={`/simple/judge/${encodeURIComponent(j.model)}`}>
+                {t("judge.open_list")}
+              </ButtonLink>
+            </li>
+          ))}
+        </ul>
+      )}
       {!!data.review?.length && (
         <ul className="sv-rows sv-open">
           {data.review.map((r) => (

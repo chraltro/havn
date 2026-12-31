@@ -210,6 +210,14 @@ describe("HomePanel", () => {
     expect(screen.getByText("Loads 2 sources, builds 14 models and runs 1 export. The exports send data out.")).toBeInTheDocument();
   });
 
+  it("says what the table holds when a check has stopped its build", async () => {
+    const failed = { kind: "assertion", severity: "error", title: "Check failed in silver.a", subject: "silver.a", detail: "no_nulls(id)", at: null, path: null, sql: null, key: "k3" };
+    getHome.mockResolvedValue({ ...HOME, attention: [{ ...failed, earlier_rows: true }, { ...failed, title: "Check failed in silver.b", earlier_rows: false }] });
+    renderHome();
+    expect(await screen.findByText(/The table still has the rows from the last build that passed\./)).toBeInTheDocument();
+    expect(screen.getByText(/There is no table until a build passes\./)).toBeInTheDocument();
+  });
+
   it("explains the colours that are there, and only those", async () => {
     renderHome();
     const legend = await screen.findByRole("list", { name: "What the colours mean" });

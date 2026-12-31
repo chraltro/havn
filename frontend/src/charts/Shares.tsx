@@ -2,7 +2,7 @@ import { along, analyzeColumns, numberIn } from "./columns";
 import type { Drawing, Stop } from "./Frame";
 import { cut, inside, insideOf, pairs, roles, shareText, wedge, wide, widest, within, type Box, type Input } from "./plot";
 import { MOST_PARTS } from "./shared";
-import { inkMixed, inkOn, oneColor, ownColor, restColor, tint } from "./style";
+import { inkMixed, inkOn, ownColor, restColor, tint } from "./style";
 import type { Cell } from "./types";
 import { word } from "./words";
 
@@ -71,7 +71,7 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
     const color = paint(name);
     return color === "var(--hv-rest)" && !ownColor(config, name) ? tint(past++, config.branded ? config.palette : null) : color;
   };
-  const colors = list.map((p) => (isRest(input, p) ? restColor(config, p.name) : list.length === 1 ? oneColor(config) : own(p.name)));
+  const colors = list.map((p) => (isRest(input, p) ? restColor(config, p.name) : own(p.name)));
   const outer = Math.max(8, Math.min(width, height) / 2 - 4);
   const inner = hole ? outer * 0.64 : 0;
   const [cx, cy] = [width / 2, height / 2];

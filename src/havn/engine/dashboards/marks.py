@@ -9,15 +9,17 @@ as whoever looks, so what is hidden from them is hidden here too.
 from __future__ import annotations
 
 import logging
+from datetime import date, timedelta
 from typing import Any
 
 import sqlglot
 from sqlglot import exp
 
-from havn.engine.ai.spec import QuerySpec
+from havn.engine.ai.spec import QuerySpec, spec_of
 from havn.engine.dashboards import numbered, store
 from havn.engine.dashboards.drill import NoDrill, drilled
 from havn.engine.dashboards.naming import word_for
+from havn.engine.dashboards.queries import EMPTY
 from havn.engine.dashboards.widget import config_of
 from havn.engine.dashboards.windows import Range
 from havn.engine.governed_query import GovernedQueryError
@@ -102,6 +104,44 @@ def _as_stored(reader, dates: Range, dimension: str, value: Any, locale: str) ->
         return None
     said = numbered.names(there, dimension in (reader.answer.get("numbered") or []), locale, dimension)
     return value if value in there else next((raw for raw, name in said.items() if name == value), value)
+
+
+def pressed(run, click: dict) -> Any:
+    """What the mark in ``click`` asks of the charts that follow it, looked up once for each."""
+    if (key := repr(sorted(click.items()))) not in run.pressed:
+        run.pressed[key] = _asked(run, click)
+    return run.pressed[key]
+
+
+def _asked(run, click: dict) -> Any:
+    """The value of a mark as the filter the page has on its column would say it."""
+    column, value, kind = click["column"], _meant(run, click), run.filter_types.get(click["column"])
+    if kind == "toggle" and value is False:
+        return [False]
+    if kind == "number_range" and value != EMPTY:
+        return {"min": value, "max": value}
+    dates = run.bucket(column, value, {column.rsplit(".", 1)[-1].lower()}) if kind == "date_range" else None
+    return {"from": dates.start.isoformat(), "to": (dates.end - timedelta(days=1)).isoformat()} if dates else value
+
+
+def _meant(run, click: dict) -> Any:
+    """What a mark stands for in the data: True for "Ja", :data:`EMPTY` for the rows without a value."""
+    column, value = click["column"].rsplit(".", 1)[-1].lower(), click["value"]
+    if value is None:
+        return EMPTY
+    widget = next((w for w in run.dashboard.get("widgets") or [] if w["id"] == click["widget"]), None)
+    if not isinstance(value, str) or widget is None or store.source_of(widget) == "sql":
+        return value
+    answer = run.source(widget) or {}
+    metric = run.metrics.get(str(spec_of(answer).metric))
+    dimension = next((d for d in (metric.dimensions if metric else []) if d.lower() == column), None)
+    if dimension is None:
+        return value
+    try:
+        found = _as_stored(run.unchosen(answer), Range(None, None), dimension, value, run.locale)
+    except GovernedQueryError:
+        return value
+    return EMPTY if found is None else found.isoformat() if isinstance(found, date) else found
 
 
 def _through_drill(answer: dict, reader, groups_sql: str) -> str | None:

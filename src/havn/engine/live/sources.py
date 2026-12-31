@@ -84,15 +84,20 @@ def split_source(source: str) -> tuple[str, str]:
     return schema, table
 
 
-def ensure_seq_column(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> None:
-    """Add ``_havn_seq`` to a landing table that does not have it yet."""
+def has_seq_column(conn: duckdb.DuckDBPyConnection, source: str) -> bool:
+    """Whether the rows of ``source`` have been numbered since the table was made."""
     row = conn.execute(
         "SELECT COUNT(*) FROM information_schema.columns "
-        "WHERE table_catalog = current_database() AND table_schema = ? "
-        "AND table_name = ? AND column_name = ?",
-        [schema, table, SEQ_COLUMN],
+        "WHERE table_catalog = current_database() AND lower(table_schema) = ? "
+        "AND lower(table_name) = ? AND column_name = ?",
+        [*split_source(source), SEQ_COLUMN],
     ).fetchone()
-    if row and row[0]:
+    return bool(row and row[0])
+
+
+def ensure_seq_column(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> None:
+    """Add ``_havn_seq`` to a landing table that does not have it yet."""
+    if has_seq_column(conn, f"{schema}.{table}"):
         return
     conn.execute(f'ALTER TABLE {schema}.{table} ADD COLUMN IF NOT EXISTS {SEQ_COLUMN} BIGINT')
 
@@ -100,8 +105,8 @@ def ensure_seq_column(conn: duckdb.DuckDBPyConnection, schema: str, table: str) 
 def _table_exists(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> bool:
     row = conn.execute(
         "SELECT COUNT(*) FROM information_schema.tables "
-        "WHERE table_catalog = current_database() AND table_schema = ? "
-        "AND table_name = ? AND table_type = 'BASE TABLE'",
+        "WHERE table_catalog = current_database() AND lower(table_schema) = ? "
+        "AND lower(table_name) = ? AND table_type = 'BASE TABLE'",
         [schema, table],
     ).fetchone()
     return bool(row and row[0])
@@ -122,7 +127,9 @@ def advance_source(
     once that has committed, :class:`~havn.engine.live.events.SourceAdvanced`
     goes out to the live runner. Returns None when there was nothing new.
 
-    Ingest scripts call it the same way the built-in streaming connectors do::
+    An ingest script havn runs need not call it: see
+    :mod:`havn.engine.live.after_load`. Anything else calls it the same way
+    the built-in streaming connectors do::
 
         db.execute("INSERT INTO landing.orders SELECT ...")
         from havn.engine.live import advance_source
@@ -162,7 +169,7 @@ def advance_source(
                 )
             if owns_tx:
                 conn.execute("COMMIT")
-        except Exception:
+        except BaseException:
             if owns_tx:
                 try:
                     conn.execute("ROLLBACK")

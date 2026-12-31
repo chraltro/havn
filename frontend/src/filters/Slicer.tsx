@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBrand } from "../charts/brand";
 import { inkOn } from "../charts/style";
 import { periodText } from "../charts/format";
@@ -80,12 +80,53 @@ function Control({ filter, way, value, set, got, locale, name }: { filter: PageF
         {options.map((o) => <button key={o} type="button" aria-pressed={chosen.includes(o)} onClick={() => toggle(o)}>{optionText(locale, o)}</button>)}
       </span>
     );
-  if (way === "list" || several) return <Open options={options} chosen={chosen} toggle={toggle} clear={() => set(null)} several={several} locale={locale} />;
+  const open = <Open options={options} chosen={chosen} toggle={toggle} clear={() => set(null)} several={several} locale={locale} />;
+  if (way === "list") return open;
+  if (several) return <Menu name={name} said={chosen.length ? valueText(locale, chosen) : say(locale, "all")}>{open}</Menu>;
   return (
     <select aria-label={name} value={chosen[0] ?? ""} onChange={(e) => set(e.target.value || null)}>
       <option value="">{say(locale, "all")}</option>
       {options.map((o) => <option key={o} value={o}>{optionText(locale, o)}</option>)}
     </select>
+  );
+}
+
+/** A button that opens what is inside over the page, whatever the filter stands in. */
+function Menu({ name, said, children }: { name: string; said: string; children: ReactNode }) {
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const place = () => {
+    const at = button.current!.getBoundingClientRect();
+    const room = Math.max(window.innerHeight - at.bottom, at.top) - 16;
+    const up = window.innerHeight - at.bottom < Math.min(room, 320);
+    Object.assign(list.current!.style, {
+      left: `${Math.max(8, Math.min(at.left, window.innerWidth - Math.max(at.width, 240) - 8))}px`,
+      width: `${Math.max(at.width, 240)}px`,
+      maxHeight: `${Math.min(room, 360)}px`,
+      top: up ? "auto" : `${at.bottom + 4}px`,
+      bottom: up ? `${window.innerHeight - at.top + 4}px` : "auto",
+    });
+  };
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    // The numbers above it change with every tick, and the page with them. It stays by its button, and goes when that is out of sight.
+    let next = 0;
+    const follow = () => {
+      const at = button.current?.getBoundingClientRect();
+      if (at && (at.bottom < 0 || at.top > window.innerHeight)) return list.current?.hidePopover();
+      if (at) place();
+      next = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(next);
+  }, [open]);
+  return (
+    <>
+      <button ref={button} type="button" className="hv-slicer-menu" popoverTarget={id} aria-label={`${name}: ${said}`}>{said}</button>
+      <div ref={list} id={id} popover="auto" className="hv-slicer-over" onToggle={(e) => setOpen(e.newState === "open")}>{children}</div>
+    </>
   );
 }
 

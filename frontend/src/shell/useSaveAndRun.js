@@ -65,6 +65,7 @@ export function useSaveAndRun({
         tabs.wroteElsewhere(path, content, res?.file_hash);
       }
       addOutput("info", `Saved ${path}`);
+      for (const note of res?.notes || []) addOutput("warn", note);
       setFileProblem?.(null);
       // Saving is the cue for a lint pass: SQLFluff is too slow to run per
       // keystroke, so the editor listens for this rather than polling.

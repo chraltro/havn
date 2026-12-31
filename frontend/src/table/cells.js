@@ -1,6 +1,8 @@
 import { $locale } from "../words";
 import { TYPE_NUMBER, TYPE_DATE, TYPE_BOOL } from "./columnTypes";
+import { textOf } from "../charts/columns";
 import { periodText } from "../charts/format";
+import { EMPTY, optionText } from "../filters/words";
 
 /* ───────────────────────── type helpers ───────────────────────── */
 
@@ -53,9 +55,13 @@ export const cellLocale = inNorwegian ? "nb" : "en";
 export function reportStyle(values, colType, grain) {
   const style = columnStyle(values, colType);
   if (colType === TYPE_DATE && style.days && grain) return { ...style, grain };
+  if (colType === TYPE_BOOL) return { write: (v) => textOf(v === null ? v : String(v).toLowerCase() === "true" || String(v) === "1", cellLocale) };
   if (colType !== TYPE_NUMBER || style.digits !== undefined) return style;
   return { digits: 2, most: values.some((v) => Math.abs(Number(v)) >= 1) ? 2 : 4 };
 }
+
+/** What stands where a report has no value: a word where it is one of the names the numbers are of, as in the charts. */
+export const missingText = (colTypes, i) => (i < colTypes.indexOf(TYPE_NUMBER) ? optionText(cellLocale, EMPTY) : "\u2013");
 
 /** A number or its text, in the reader's way of writing them, or the way `write` has. Text holds more digits than a number can. */
 export const formatNumber = (value, { digits = 0, most, write } = {}) =>

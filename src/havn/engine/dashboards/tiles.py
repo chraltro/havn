@@ -32,6 +32,7 @@ from havn.engine.dashboards import (
     filter_choices,
     layout,
     look,
+    marks,
     naming,
     numbered,
     placed,
@@ -61,13 +62,14 @@ from havn.engine.dashboards.forms import (
 )
 from havn.engine.dashboards.public import strip_sql
 from havn.engine.dashboards.queries import (
+    EMPTY,
     ISO_DATE_RE,
     PARAM_RE,
     WIDGET_ROW_CAP,
     dashboard_freshness,
     declared_filter_types,
     declared_parameters,
-    infer_type,
+    kind_of,
     months_with_rows,
     normalize_filter_value,
     period_column,
@@ -197,6 +199,7 @@ class DashboardRun:
                      "simple_view": identity.simple_view, "on_page": identity.on_page, "agent": identity.agent}
         given = {name: p.get("default") for name, p in declared_parameters(dashboard.get("settings")).items()}
         self.parameters, self.clicks = {**given, **(parameters or {})}, clicks or []
+        self.pressed: dict[str, Any] = {}
         #: The widgets somebody can see. One that stands on no page has no say in how far the numbers go.
         self.on_pages = layout.on_pages(dashboard)
         self.filter_types = declared_filter_types(dashboard.get("filters"))
@@ -274,16 +277,11 @@ class DashboardRun:
             if click["widget"] in (ignores.get("clicks") or ()):
                 left.append(click["column"])
             else:
-                kept[click["column"]] = self._pressed(click["column"], click["value"])
+                kept[click["column"]] = marks.pressed(self, click)
         return kept, left
 
-    def _pressed(self, column: str, value: Any) -> Any:
-        """The value of a mark, as the dates it stands for where the dashboard filters its column by dates."""
-        r = self._bucket(column, value, {column.rsplit(".", 1)[-1].lower()}) if self.filter_types.get(column) == "date_range" else None
-        return {"from": r.start.isoformat(), "to": (r.end - _dt.timedelta(days=1)).isoformat()} if r else value
-
     @staticmethod
-    def _bucket(column: str, value: Any, dated: set[str]) -> Range | None:
+    def bucket(column: str, value: Any, dated: set[str] | frozenset[str] = frozenset()) -> Range | None:
         """The dates of one month, quarter and so on that was pressed, or of one day of a column in ``dated``.
 
         The widget editor names a date shown per month ``<column>_month``.
@@ -359,11 +357,11 @@ class DashboardRun:
     def _carried(self, widget: dict, column: str, tables: list[str]) -> tuple[dict[str, str], list[str], relations.Pick]:
         """``(the conditions on the tables, the tables that are opened, what was chosen)``; CannotOpen says why not."""
         raw = self.picked(widget)[0].get(column)
-        kind = self.filter_types.get(column) or infer_type(raw)
+        kind = kind_of(self.filter_types, column, raw)
         value = normalize_filter_value(kind, raw, column)
         if value is None or not tables or not self.relations:
             raise upstream.CannotOpen("none")
-        if kind == "date_range" or self._bucket(column, raw, set()):
+        if kind == "date_range" or self.bucket(column, raw):
             raise upstream.CannotOpen("date")
         place = self._place(column)
         if place is None:
@@ -447,10 +445,6 @@ class DashboardRun:
             "SELECT column_name, data_type FROM information_schema.columns WHERE lower(table_schema) = ? AND lower(table_name) = ? "
             "AND table_catalog = current_database() ORDER BY ordinal_position", [schema, name]).fetchall()}
 
-    def bucket(self, step: str, value: Any) -> Range | None:
-        """The dates of the month, quarter and so on that starts at ``value``."""
-        return self._bucket(step, value, set())
-
     def tables_behind(self, widget: dict) -> set[str]:
         """What ``widget`` reads, and everything that is made from."""
         return {t for table in self._sources_of(widget) for t in (table, *self._models.above(table))}
@@ -492,20 +486,21 @@ class DashboardRun:
         picked, missed = self.picked(widget)
         out, dates, unknown = [], None, []
         for column, raw in picked.items():
-            kind = self.filter_types.get(column) or infer_type(raw)
+            kind = kind_of(self.filter_types, column, raw)
             value = normalize_filter_value(kind, raw, column)
             if value is None:
                 continue
             name = column.rsplit(".", 1)[-1]
-            if kind == "date_range" and times and name in {*times, *([grain] if grain else [])}:
+            if value != EMPTY and kind == "date_range" and times and name in {*times, *([grain] if grain else [])}:
                 last = to_day(value["to"]) + _dt.timedelta(days=1) if value.get("to") else None
                 dates = Range(to_day(value["from"]) if value.get("from") else None, last)
-            elif name in dims and kind in ("dropdown", "multi_select", "toggle"):
-                out.append(DimensionFilter(name, "in" if kind == "multi_select" else "=", value))
+            elif name in dims and (value == EMPTY or kind in ("dropdown", "multi_select", "toggle")):
+                asked = [None if v == EMPTY else v for v in (value if kind == "multi_select" else [value])]
+                out.append(DimensionFilter(name, *(("in", asked) if kind == "multi_select" else ("=", asked[0]))))
             elif name in dims and kind == "number_range":
                 out += [DimensionFilter(name, op, value[k]) for k, op in (("min", ">="), ("max", "<="))
                         if value.get(k) is not None]
-            elif times and kind == "dropdown" and (bucket := self._bucket(column, value, times)):
+            elif times and kind == "dropdown" and (bucket := self.bucket(column, value, times)):
                 dates = bucket
             else:
                 unknown.append(column)
@@ -513,13 +508,18 @@ class DashboardRun:
         return out, dates, [*missed, *unknown]
 
     def reader(self, answer: dict, widget: dict) -> Reader:
+        reader = self.unchosen(answer, self.filters_for(answer, widget)[0])
+        reader.rows_of = self._rows_of.get(str(widget.get("id"))) or {}
+        return reader
+
+    def unchosen(self, answer: dict, filters: list | None = None) -> Reader:
+        """What reads ``answer`` with nothing of what is chosen on the page but ``filters``."""
         metric = self.metrics.get(spec_of(answer).metric)
         key = (str(metric.model), str(metric.time_dimension)) if metric else ("", "")
         if key not in self._covers:
             self._covers[key] = coverage.of(self.conn, metric, self.user, self.project_dir)
-        reader = Reader(self.conn, answer, self.metrics, self.user, self.filters_for(answer, widget)[0], self.locale, self._covers[key])
+        reader = Reader(self.conn, answer, self.metrics, self.user, filters or [], self.locale, self._covers[key])
         reader.currency = self.currency
-        reader.rows_of = self._rows_of.get(str(widget.get("id"))) or {}
         return reader
 
     def history(self, widget: dict) -> tuple[list | None, str | None]:
@@ -770,7 +770,7 @@ class DashboardRun:
                 got = value and Range(to_day(value["from"]) if value["from"] else None,
                                       to_day(value["to"]) + _dt.timedelta(days=1) if value["to"] else None)
             else:
-                got = self._bucket(column, raw, on)
+                got = self.bucket(column, raw, on)
             if got:
                 out[column] = got
         return out
@@ -816,7 +816,7 @@ class DashboardRun:
         on_dates: dict[str, Range] = {}
         fits = {c: v for c, v in picked.items() if c not in missed}
         for c in list(missed):
-            if not (bucket := self._bucket(c, picked[c], set())):
+            if not (bucket := self.bucket(c, picked[c])):
                 continue
             # The same month under the name it has here: the date the widget follows the period by, or a column like it.
             value = {"from": bucket.start.isoformat(), "to": (bucket.end - _dt.timedelta(days=1)).isoformat()}
@@ -1068,7 +1068,7 @@ class DashboardRun:
         names = {**labels, **look.given_names(details)}
         unit = {"suffix": f" {got['unit']}"} if got.get("unit") else {}
         return {**out, "made": {"widget_type": kind, "chart_type": chart, "usual": usual, "columns": columns, "column_types": types,
-                                "rows": rows, "labels": names, "series": series, "grain": got.get("grain"), "rest": self._rest(got),
+                                "split": self._split_by(got), "rows": rows, "labels": names, "series": series, "grain": got.get("grain"), "rest": self._rest(got),
                                 "left": (got.get("picture") or {}).get("left"), "adds": self._adds(got), "whole": self._whole(got),
                                 "config": {**unit, **with_currency({**(got.get("look") or {}), **details}, self.currency), "_visual": {"columnDisplayNames": names}}}}
 

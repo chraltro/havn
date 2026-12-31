@@ -8,7 +8,7 @@ Only the name is needed to begin with:
 name: my-project
 ```
 
-Three things that older versions had in `project.yml` have files of their own: jobs are in `orchestration/*.yml` ([Orchestration Jobs](orchestration-jobs.md)), sources in `sources.yml` ([Sources](sources.md#declaring-sources)) and exposures in `exposures.yml` ([Sources](sources.md#exposures)). A setting that havn does not know is ignored without a message, so check the spelling when something has no effect.
+Three things that older versions had in `project.yml` have files of their own: jobs are in `orchestration/*.yml` ([Orchestration Jobs](orchestration-jobs.md)), sources in `sources.yml` ([Sources](sources.md#declaring-sources)) and exposures in `exposures.yml` ([Sources](sources.md#exposures)). A setting that havn does not know does nothing. `havn validate`, the editor and the log of `havn serve` say which ones there are, on which line, and the name that was probably meant.
 
 ## All Sections
 

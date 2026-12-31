@@ -47,15 +47,14 @@ Execution, per test:
    own. Comparison is multiset-based (duplicates count) unless
    ``ordered: true``, which compares positionally.
 
-Incremental models are tested against their full-refresh query only: the
-``incremental_filter`` is not applied, because there is no prior state to
-filter against.
+That is the first load of an incremental model or a snapshot. ``then`` has
+the loads that come after it, and they are run by the build's own code: see
+:mod:`havn.engine.unit_test_loads`.
 """
 
 from __future__ import annotations
 
 import csv
-import datetime as _dt
 import hashlib
 import io
 import json
@@ -64,9 +63,8 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import duckdb
 import sqlglot
@@ -74,10 +72,20 @@ import yaml
 from sqlglot import exp
 
 from havn.clock import now_utc
-from havn.engine.diff import row_hash_expr
 from havn.engine.macros import register_macros
 from havn.engine.sql_rewrite import SQLRewriteError, rewrite_table_refs
-from havn.engine.utils import quote_identifier, quote_list, validate_identifier
+from havn.engine.unit_test_loads import Load, run_loads, why_not
+from havn.engine.unit_test_rows import (
+    MOCK_PREFIX,
+    Compared,
+    CsvText,
+    ExpectedRows,
+    MockTable,
+    UnitTestError,
+    compare,
+    create_mock_table,
+)
+from havn.engine.utils import validate_identifier
 
 logger = logging.getLogger("havn.unit_tests")
 
@@ -96,43 +104,9 @@ _MAX_NAME_LEN = 200
 # comment markers.
 _TYPE_RE = re.compile(r"^[A-Za-z0-9_ ,()\[\]]+$")
 
-_MOCK_PREFIX = "_havn_ut_mock_"
-_ACTUAL_TABLE = "_havn_ut_actual"
-_EXPECTED_TABLE = "_havn_ut_expected"
-_POS_COLUMN = "_havn_ut_pos"
-_HASH_COLUMN = "_havn_ut_hash"
-_RANK_COLUMN = "_havn_ut_rank"
-
-
-class UnitTestError(ValueError):
-    """A unit test definition is invalid."""
-
-
 # --------------------------------------------------------------------------
 # Definitions
 # --------------------------------------------------------------------------
-
-
-@dataclass
-class MockTable:
-    """Fixture rows standing in for one upstream table."""
-
-    ref: str                                       # "bronze.customers"
-    columns: dict[str, str] = field(default_factory=dict)   # declared name -> type
-    rows: list[Any] = field(default_factory=list)  # each a list or a dict
-
-    def to_dict(self) -> dict:
-        return {"ref": self.ref, "columns": dict(self.columns), "row_count": len(self.rows)}
-
-
-@dataclass
-class ExpectedRows:
-    """The rows a model should produce, and how strictly to compare them."""
-
-    rows: list[Any] = field(default_factory=list)
-    columns: list[str] = field(default_factory=list)   # required for list-form rows
-    ordered: bool = False
-    all_columns: bool = False           # a column the test does not name fails it
 
 
 @dataclass
@@ -145,6 +119,8 @@ class UnitTestCase:
     expect: ExpectedRows
     description: str = ""
     source_path: str = ""
+    #: What comes after the first load, for a model that builds on what it has. ``expect`` is after the last.
+    then: list[Load] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -159,6 +135,7 @@ class UnitTestCase:
             "given": [m.to_dict() for m in self.given.values()],
             "expected_row_count": len(self.expect.rows),
             "ordered": self.expect.ordered,
+            "loads": 1 + len(self.then),
         }
 
 
@@ -338,7 +315,7 @@ def _last_file(project_dir: str | Path) -> Path:
 def _mark(case: UnitTestCase, model: Any | None) -> str:
     """Changes when the test or its model does: an outcome says nothing about another version of either."""
     text = model.path.read_text(encoding="utf-8", errors="replace") if model is not None and model.path else ""
-    return hashlib.sha256(repr((case.given, case.expect, text)).encode()).hexdigest()[:16]
+    return hashlib.sha256(repr((case.given, case.then, case.expect, text)).encode()).hexdigest()[:16]
 
 
 def _read_last(project_dir: str | Path) -> dict[str, dict]:
@@ -370,7 +347,7 @@ def last_outcomes(project_dir: str | Path, cases: list[UnitTestCase]) -> dict[st
     kept = _read_last(project_dir)
     if not kept:
         return {}
-    find = _models_by_name(project_dir)
+    find = _Models(project_dir)
     out = {}
     for c in cases:
         if (e := kept.get(c.key)) and e.get("mark") == _mark(c, find(c.model)):
@@ -378,14 +355,19 @@ def last_outcomes(project_dir: str | Path, cases: list[UnitTestCase]) -> dict[st
     return out
 
 
-def _models_by_name(project_dir: str | Path) -> Callable[[str], Any | None]:
-    from havn.engine.transform import discover_all_models
+class _Models:
+    """The models of a project, found by their full name or the short one."""
 
-    models = {m.full_name.lower(): m for m in discover_all_models(Path(project_dir))}
-    short: dict[str, Any] = {}
-    for m in models.values():
-        short.setdefault(m.name.lower(), m)
-    return lambda name: models.get(name.lower()) or short.get(name.lower())
+    def __init__(self, project_dir: str | Path) -> None:
+        from havn.engine.transform import discover_all_models
+
+        self.models = {m.full_name.lower(): m for m in discover_all_models(Path(project_dir))}
+        self.short: dict[str, Any] = {}
+        for m in self.models.values():
+            self.short.setdefault(m.name.lower(), m)
+
+    def __call__(self, name: str) -> Any | None:
+        return self.models.get(name.lower()) or self.short.get(name.lower())
 
 
 EXAMPLE = """\
@@ -422,6 +404,12 @@ def example_for(model: Any, catalog: dict[str, list[tuple[str, str]]]) -> str:
         columns = catalog.get(dep.lower()) or [("column_name", "VARCHAR")]
         lines += [f"      {dep}:", "        columns:", *(f'          {name(c)}: "{t}"' for c, t in columns),
                   "        rows:", f"          - {row([c for c, _ in columns])}"]
+    if model.depends_on and not why_not(model):
+        dep = model.depends_on[0]
+        columns = catalog.get(dep.lower()) or [("column_name", "VARCHAR")]
+        lines += ["    then:                       # the loads after the first, one entry each",
+                  "      - add:                    # rows that have come since. An entry with nothing: nothing new",
+                  f"          {dep}:", "            rows:", f"              - {row([c for c, _ in columns])}"]
     made = [c for c, _ in catalog.get(model.full_name.lower(), [])] or ["column_name"]
     return "\n".join([*lines, "    expect:                     # only the columns the test is about",
                       "      rows:", f"        - {row(made)}"]) + "\n"
@@ -510,17 +498,12 @@ def _parse_case(raw: Any, default_model: str | None, source_path: str) -> UnitTe
     given_raw = raw.get("given")
     if not isinstance(given_raw, dict) or not given_raw:
         raise UnitTestError(f"test {name!r}: 'given' must be a non-empty mapping of table -> fixture")
-    given: dict[str, MockTable] = {}
-    for ref_raw, spec in given_raw.items():
-        ref = _check_model(ref_raw)
-        if not ref:
-            raise UnitTestError(f"test {name!r}: empty table name in 'given'")
-        key = ref.lower()
-        if key in given:
-            raise UnitTestError(f"test {name!r}: duplicate 'given' entry for {ref}")
-        given[key] = _parse_mock(ref, spec, label=f"test {name!r}: given {ref}")
+    given = _parse_mocks(given_raw, f"test {name!r}", "given")
+    then = _parse_then(raw.get("then"), f"test {name!r}", set(given))
 
     expect = _parse_expect(raw.get("expect"), label=f"test {name!r}")
+    if expect.same_as_full_build and not then:
+        raise UnitTestError(f"test {name!r}: 'same_as_full_build' needs 'then', with the loads after the first")
 
     return UnitTestCase(
         name=name,
@@ -529,7 +512,54 @@ def _parse_case(raw: Any, default_model: str | None, source_path: str) -> UnitTe
         expect=expect,
         description=str(raw.get("description", "")),
         source_path=source_path,
+        then=then,
     )
+
+
+def _parse_mocks(raw: Any, label: str, key: str) -> dict[str, MockTable]:
+    if not isinstance(raw, dict):
+        raise UnitTestError(f"{label}: '{key}' must be a mapping of table -> fixture")
+    mocks: dict[str, MockTable] = {}
+    for ref_raw, spec in raw.items():
+        ref = _check_model(ref_raw)
+        if not ref:
+            raise UnitTestError(f"{label}: empty table name in '{key}'")
+        if ref.lower() in mocks:
+            raise UnitTestError(f"{label}: duplicate '{key}' entry for {ref}")
+        mocks[ref.lower()] = _parse_mock(ref, spec, label=f"{label}: {key} {ref}")
+    return mocks
+
+
+def _parse_then(raw: Any, label: str, known: set[str]) -> list[Load]:
+    """The loads after the first. An empty one is a load where nothing new has come."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not raw:
+        raise UnitTestError(f"{label}: 'then' must be a list with one entry for each load after the first")
+    loads = []
+    for number, step in enumerate(raw, start=2):
+        loads.append(_parse_load({} if step is None else step, f"{label}: load {number}", known))
+    return loads
+
+
+def _parse_load(step: Any, at: str, known: set[str]) -> Load:
+    if not isinstance(step, dict):
+        raise UnitTestError(f"{at} can have 'add', 'given' and 'expect'")
+    if odd := set(map(str, step)) - {"add", "given", "expect"}:
+        raise UnitTestError(f"{at} can have 'add', 'given' and 'expect', not {', '.join(sorted(odd))}")
+    load = Load(
+        given=_parse_mocks(step.get("given") or {}, at, "given"),
+        add=_parse_mocks(step.get("add") or {}, at, "add"),
+        expect=_parse_expect(step["expect"], label=at) if "expect" in step else None,
+    )
+    if unknown := {*load.given, *load.add} - known:
+        raise UnitTestError(f"{at}: {', '.join(sorted(unknown))} is not under 'given' in the test. Every table is, "
+                            "with what it holds at the first load")
+    if twice := set(load.given) & set(load.add):
+        raise UnitTestError(f"{at}: {', '.join(sorted(twice))} is under both 'given' and 'add'")
+    if declared := [m.ref for m in load.add.values() if m.columns]:
+        raise UnitTestError(f"{at}: 'columns' of {', '.join(declared)} belong under 'given' in the test")
+    return load
 
 
 def _parse_mock(ref: str, spec: Any, label: str) -> MockTable:
@@ -606,7 +636,7 @@ def _parse_rows(spec: dict, label: str, declared: list[str]) -> list[Any]:
 def _rows_from_csv(text: str, label: str) -> list[dict]:
     """Parse an inline CSV block into dict rows.
 
-    An empty field is NULL. Every other field stays text (``_CsvText``) and is
+    An empty field is NULL. Every other field stays text (``CsvText``) and is
     cast by DuckDB on insert into the column's declared, catalog or output
     type; a column with no known type is inferred from the text.
     """
@@ -635,45 +665,11 @@ def _rows_from_csv(text: str, label: str) -> list[dict]:
     return out
 
 
-class _CsvText(str):
-    """A CSV fixture field, still text.
-
-    Kept as text rather than converted at parse time: the column's type, when
-    declared or known from the catalog, decides what it becomes (DuckDB casts
-    it on insert), so ``01234`` in a VARCHAR column stays ``01234``. Only a
-    column with no known type is inferred from these values (``_infer_type``).
-    """
-
-    __slots__ = ()
-
-
 def _csv_value(value: str) -> Any:
     text = value.strip()
     if text == "":
         return None
-    return _CsvText(text)
-
-
-def _csv_column_type(values: list[str]) -> str:
-    """Infer a column type from CSV text: BIGINT, DOUBLE or VARCHAR.
-
-    An integer counts only in its own spelling: ``01234`` or ``+5`` is text
-    (a zip code, an account number), since as a BIGINT it would come back as
-    ``1234`` and a comparison against the original would never match.
-    """
-    kind = "BIGINT"
-    for text in values:
-        if _CSV_INT_RE.fullmatch(text):
-            continue
-        if not _CSV_FLOAT_RE.fullmatch(text):
-            return "VARCHAR"
-        kind = "DOUBLE"
-    return kind
-
-
-# No leading zeros, no leading '+': those spellings are identifiers, not numbers.
-_CSV_INT_RE = re.compile(r"-?(?:0|[1-9][0-9]*)")
-_CSV_FLOAT_RE = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+    return CsvText(text)
 
 
 def _parse_expect(raw: Any, label: str) -> ExpectedRows:
@@ -689,13 +685,10 @@ def _parse_expect(raw: Any, label: str) -> ExpectedRows:
     if cols_raw is not None:
         columns = list(_parse_columns(cols_raw, f"{label}: expect"))
 
-    ordered = raw.get("ordered", False)
-    if not isinstance(ordered, bool):
-        raise UnitTestError(f"{label}: 'ordered' must be true or false")
-
-    all_columns = raw.get("all_columns", False)
-    if not isinstance(all_columns, bool):
-        raise UnitTestError(f"{label}: 'all_columns' must be true or false")
+    said = {key: raw.get(key, False) for key in ("ordered", "all_columns", "same_as_full_build")}
+    for key, value in said.items():
+        if not isinstance(value, bool):
+            raise UnitTestError(f"{label}: '{key}' must be true or false")
 
     rows = _parse_rows(raw, f"{label}: expect", declared=columns)
     for row in rows:
@@ -703,7 +696,8 @@ def _parse_expect(raw: Any, label: str) -> ExpectedRows:
             raise UnitTestError(
                 f"{label}: expect rows given as lists need an 'expect.columns' declaration"
             )
-    return ExpectedRows(rows=rows, columns=columns, ordered=ordered, all_columns=all_columns)
+    given = not said["same_as_full_build"] or "rows" in raw or "csv" in raw
+    return ExpectedRows(rows=rows, columns=columns, given=given, **said)
 
 
 # --------------------------------------------------------------------------
@@ -776,8 +770,6 @@ def run_unit_tests(
         sample_limit: Max differing rows reported per test.
         keep: Remember how each test went, for :func:`last_outcomes`.
     """
-    from havn.engine.transform import discover_all_models
-
     started = time.perf_counter()
     if cases is None:
         cases, load_errors = load_unit_tests(project_dir)
@@ -793,26 +785,20 @@ def run_unit_tests(
         result.duration_ms = int((time.perf_counter() - started) * 1000)
         return result
 
-    models = {m.full_name.lower(): m for m in discover_all_models(Path(project_dir))}
-    by_short: dict[str, Any] = {}
-    for m in models.values():
-        by_short.setdefault(m.name.lower(), m)
-
+    find = _Models(project_dir)
     for case in cases:
         result.results.append(
             _run_case(
                 case,
                 project_dir=Path(project_dir),
-                models=models,
-                by_short=by_short,
+                find=find,
                 catalog=catalog or {},
                 sample_limit=sample_limit,
             )
         )
 
     if keep:
-        named = [models.get(c.model.lower()) or by_short.get(c.model.lower()) for c in cases]
-        _keep_last(Path(project_dir), [(c, _mark(c, m), r) for c, m, r in zip(cases, named, result.results)])
+        _keep_last(Path(project_dir), [(c, _mark(c, find(c.model)), r) for c, r in zip(cases, result.results)])
 
     result.duration_ms = int((time.perf_counter() - started) * 1000)
     return result
@@ -822,24 +808,22 @@ def _run_case(
     case: UnitTestCase,
     *,
     project_dir: Path,
-    models: dict,
-    by_short: dict,
+    find: _Models,
     catalog: dict[str, list[tuple[str, str]]],
     sample_limit: int,
 ) -> UnitTestResult:
     started = time.perf_counter()
     res = UnitTestResult(name=case.name, model=case.model, source_path=case.source_path)
 
-    def finish(status: str, message: str = "") -> UnitTestResult:
-        res.status = status
-        if message:
-            res.message = message
+    def finish(got: str | Compared, message: str = "") -> UnitTestResult:
+        for name, value in vars(got if isinstance(got, Compared) else Compared(got, message)).items():
+            setattr(res, name, value)
         res.duration_ms = int((time.perf_counter() - started) * 1000)
         return res
 
-    sql_model = models.get(case.model.lower()) or by_short.get(case.model.lower())
+    sql_model = find(case.model)
     if sql_model is None:
-        available = ", ".join(sorted(models)) or "none"
+        available = ", ".join(sorted(find.models)) or "none"
         return finish("error", f"unknown model {case.model!r} (available: {available})")
 
     missing_mocks = [
@@ -867,12 +851,15 @@ def _run_case(
     conn = duckdb.connect(":memory:")
     try:
         _prepare_connection(conn, project_dir)
+        if case.then:
+            return finish(run_loads(conn, case, sql_model, catalog, sample_limit, project_dir, res.warnings,
+                                    warn_narrow=star_model))
 
         mapping: dict[str, str] = {}
         for index, (ref, mock) in enumerate(sorted(case.given.items())):
-            table_name = f"{_MOCK_PREFIX}{index}"
+            table_name = f"{MOCK_PREFIX}{index}"
             try:
-                warnings = _create_mock_table(
+                warnings = create_mock_table(
                     conn, table_name, mock, catalog, warn_narrow=star_model
                 )
             except UnitTestError as e:
@@ -904,61 +891,7 @@ def _run_case(
             except SQLRewriteError as e:
                 return finish("error", f"could not rewrite model SQL: {e}")
 
-        try:
-            conn.execute(
-                f"CREATE TEMP TABLE {_ACTUAL_TABLE} AS "
-                f"SELECT row_number() OVER () AS {_POS_COLUMN}, * "
-                f"FROM ({rewritten}) AS _havn_ut_sub"
-            )
-        except duckdb.Error as e:
-            return finish("error", f"model SQL failed: {e}")
-
-        actual_columns = _table_columns(conn, _ACTUAL_TABLE)
-        actual_columns = [c for c in actual_columns if c[0] != _POS_COLUMN]
-        res.columns = [c for c, _ in actual_columns]
-
-        expected_columns = _expected_column_names(case.expect)
-        mismatch = _column_mismatch(res.columns, expected_columns, every=case.expect.all_columns)
-        if mismatch:
-            return finish("fail", mismatch)
-        if expected_columns:
-            # The test is about the columns it names.
-            named = {c.lower() for c in expected_columns}
-            for column, _ in actual_columns:
-                if column.lower() not in named:
-                    conn.execute(f"ALTER TABLE {_ACTUAL_TABLE} DROP COLUMN {quote_identifier(column)}")
-            actual_columns = [c for c in actual_columns if c[0].lower() in named]
-            res.columns = [c for c, _ in actual_columns]
-
-        try:
-            lossy = _create_expected_table(conn, case.expect, actual_columns)
-        except UnitTestError as e:
-            return finish("error", str(e))
-        except Exception as e:
-            return finish("error", f"could not build expected rows: {e}")
-
-        if case.expect.ordered:
-            missing, unexpected = _compare_ordered(conn, res.columns, sample_limit)
-        else:
-            missing, unexpected = _compare_unordered(conn, res.columns, sample_limit)
-
-        res.missing_count = missing[0]
-        res.unexpected_count = unexpected[0]
-        res.missing_rows = missing[1]
-        res.unexpected_rows = unexpected[1]
-
-        if lossy:
-            # Compared after the cast the rows may well match; the values the
-            # test asked for still are not what the model can produce.
-            shown = "; ".join(lossy[:5]) + ("; ..." if len(lossy) > 5 else "")
-            return finish("fail", f"expected value(s) changed by the output type: {shown}")
-        if res.missing_count or res.unexpected_count:
-            return finish(
-                "fail",
-                f"{res.missing_count} expected row(s) missing, "
-                f"{res.unexpected_count} unexpected row(s)",
-            )
-        return finish("pass")
+        return finish(compare(conn, rewritten, case.expect, sample_limit))
     finally:
         conn.close()
 
@@ -1013,326 +946,3 @@ def _selects_star(sql: str) -> bool:
             if isinstance(projection, exp.Column) and isinstance(projection.this, exp.Star):
                 return True
     return False
-
-
-def _create_mock_table(
-    conn: duckdb.DuckDBPyConnection,
-    table_name: str,
-    mock: MockTable,
-    catalog: dict[str, list[tuple[str, str]]],
-    *,
-    warn_narrow: bool = True,
-) -> list[str]:
-    """Create one TEMP TABLE for a mocked upstream. Returns warnings."""
-    warnings: list[str] = []
-    catalog_cols = catalog.get(mock.ref.lower(), [])
-    catalog_types = {c.lower(): t for c, t in catalog_cols}
-
-    if mock.columns:
-        columns = list(mock.columns.items())
-    elif catalog_cols:
-        # No declared columns: take the real table's shape, restricted to the
-        # columns the fixture actually supplies so the rows still line up.
-        supplied = _row_column_names(mock.rows)
-        if supplied:
-            columns = [
-                (c, catalog_types.get(c.lower()) or _infer_type(mock.rows, c))
-                for c in supplied
-            ]
-        else:
-            columns = list(catalog_cols)
-    else:
-        supplied = _row_column_names(mock.rows)
-        if not supplied:
-            raise UnitTestError(
-                f"mock for {mock.ref} has no columns: declare 'columns:' or use mapping rows"
-            )
-        columns = [(c, _infer_type(mock.rows, c)) for c in supplied]
-
-    if catalog_cols and warn_narrow:
-        declared = {c.lower() for c, _ in columns}
-        narrower = [c for c, _ in catalog_cols if c.lower() not in declared]
-        if narrower:
-            warnings.append(
-                f"mock for {mock.ref} omits {len(narrower)} column(s) present in the warehouse "
-                f"({', '.join(narrower[:5])}{'...' if len(narrower) > 5 else ''}); "
-                "a SELECT * model is being tested against a narrower table"
-            )
-
-    ddl_cols = ", ".join(f'{quote_identifier(name)} {col_type}' for name, col_type in columns)
-    conn.execute(f"CREATE TEMP TABLE {table_name} ({ddl_cols})")
-
-    names = [name for name, _ in columns]
-    values = [_row_values(row, names, mock.ref) for row in mock.rows]
-    if values:
-        placeholders = ", ".join("?" for _ in names)
-        quoted = quote_list(names)
-        try:
-            conn.executemany(
-                f"INSERT INTO {table_name} ({quoted}) VALUES ({placeholders})", values
-            )
-        except Exception as e:
-            raise UnitTestError(f"mock for {mock.ref}: could not insert rows ({e})")
-    return warnings
-
-
-def _row_column_names(rows: list[Any]) -> list[str]:
-    """Union of mapping-row keys, in first-seen order."""
-    names: list[str] = []
-    for row in rows:
-        if isinstance(row, dict):
-            for key in row:
-                if key not in names:
-                    names.append(str(key))
-    return names
-
-
-def _infer_type(rows: list[Any], column: str) -> str:
-    """Infer a DuckDB type from the first non-null Python value in a column."""
-    csv_values = [
-        row.get(column) for row in rows
-        if isinstance(row, dict) and isinstance(row.get(column), _CsvText)
-    ]
-    if csv_values:
-        return _csv_column_type(csv_values)
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        value = row.get(column)
-        if value is None:
-            continue
-        return _duckdb_type(value)
-    return "VARCHAR"
-
-
-def _duckdb_type(value: Any) -> str:
-    if isinstance(value, bool):
-        return "BOOLEAN"
-    if isinstance(value, int):
-        return "BIGINT"
-    if isinstance(value, float):
-        return "DOUBLE"
-    if isinstance(value, _dt.datetime):
-        return "TIMESTAMP"
-    if isinstance(value, _dt.date):
-        return "DATE"
-    return "VARCHAR"
-
-
-def _row_values(row: Any, names: list[str], label: str) -> list[Any]:
-    if isinstance(row, dict):
-        unknown = [k for k in row if str(k) not in names]
-        if unknown:
-            raise UnitTestError(
-                f"{label}: row has undeclared column(s) {', '.join(sorted(map(str, unknown)))}"
-            )
-        return [row.get(name) for name in names]
-    if len(row) != len(names):
-        raise UnitTestError(
-            f"{label}: row has {len(row)} value(s) but the table has {len(names)} column(s)"
-        )
-    return list(row)
-
-
-def _table_columns(conn: duckdb.DuckDBPyConnection, table: str) -> list[tuple[str, str]]:
-    rows = conn.execute(f"DESCRIBE {table}").fetchall()
-    return [(r[0], r[1]) for r in rows]
-
-
-def _expected_column_names(expect: ExpectedRows) -> list[str]:
-    if expect.columns:
-        return list(expect.columns)
-    return _row_column_names(expect.rows)
-
-
-def _column_mismatch(actual: list[str], expected: list[str], *, every: bool) -> str:
-    """Why the columns do not fit. One the test does not name counts only when it says ``all_columns: true``."""
-    if not expected:
-        return ""
-    actual_set = {c.lower() for c in actual}
-    expected_set = {c.lower() for c in expected}
-    if actual_set == expected_set:
-        return ""
-    only_expected = sorted(expected_set - actual_set)
-    only_actual = sorted(actual_set - expected_set) if every else []
-    if not only_expected and not only_actual:
-        return ""
-    parts = []
-    if only_expected:
-        parts.append(f"expected but not produced: {', '.join(only_expected)}")
-    if only_actual:
-        parts.append(f"produced but not expected: {', '.join(only_actual)}")
-    return "column mismatch (" + "; ".join(parts) + ")"
-
-
-def _create_expected_table(
-    conn: duckdb.DuckDBPyConnection,
-    expect: ExpectedRows,
-    actual_columns: list[tuple[str, str]],
-) -> list[str]:
-    """Materialize the expected rows using the actual output's column types.
-
-    Returns the expected values the cast changed (see
-    :func:`_lossy_expected_values`); the caller fails the test on any.
-
-    Casting the fixture into the model's own types is what makes
-    ``order_count: 1`` compare equal to a BIGINT and ``amount: 5.0`` equal to
-    a DECIMAL: the row hash then sees the same string on both sides.
-    """
-    ddl_cols = ", ".join(f'{quote_identifier(name)} {col_type}' for name, col_type in actual_columns)
-    conn.execute(
-        f'CREATE TEMP TABLE {_EXPECTED_TABLE} ("{_POS_COLUMN}" BIGINT, {ddl_cols})'
-    )
-    names = [name for name, _ in actual_columns]
-    by_lower = {n.lower(): n for n in names}
-    values: list[list[Any]] = []
-    for position, row in enumerate(expect.rows, start=1):
-        if isinstance(row, dict):
-            normalized = {}
-            for key, value in row.items():
-                target = by_lower.get(str(key).lower())
-                if target is None:
-                    raise UnitTestError(f"expected row references unknown column {key!r}")
-                normalized[target] = value
-            values.append([position] + [normalized.get(n) for n in names])
-        else:
-            ordered_names = expect.columns or names
-            if len(row) != len(ordered_names):
-                raise UnitTestError(
-                    f"expected row has {len(row)} value(s) but {len(ordered_names)} column(s)"
-                )
-            mapping = dict(zip([by_lower.get(c.lower(), c) for c in ordered_names], row))
-            values.append([position] + [mapping.get(n) for n in names])
-
-    if values:
-        placeholders = ", ".join("?" for _ in range(len(names) + 1))
-        try:
-            conn.executemany(
-                f"INSERT INTO {_EXPECTED_TABLE} VALUES ({placeholders})", values
-            )
-        except Exception as e:
-            raise UnitTestError(f"expected rows do not fit the model's output types: {e}")
-    return _lossy_expected_values(conn, values, actual_columns)
-
-
-# Output types an expected number is rounded into without complaint. Floats
-# (REAL, DOUBLE) are left out: 0.1 into a REAL is inexact by nature, not a
-# sign that the model is wrong.
-_EXACT_NUMERIC_TYPES = frozenset({
-    "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT",
-    "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
-})
-
-
-def _lossy_expected_values(
-    conn: duckdb.DuckDBPyConnection,
-    values: list[list[Any]],
-    actual_columns: list[tuple[str, str]],
-) -> list[str]:
-    """Expected numbers that changed when cast into the model's output type.
-
-    The expected rows are cast into the output types so ``1`` equals a
-    BIGINT and ``5.0`` a DECIMAL. The same cast also turned ``9.99`` into
-    ``10`` for a model that wrongly CASTs to INTEGER, and the test passed.
-    Any expected number that does not survive the cast is therefore reported:
-    the model's output cannot hold the value the test expects.
-    """
-    checked = [
-        i for i, (_, col_type) in enumerate(actual_columns)
-        if col_type.upper() in _EXACT_NUMERIC_TYPES or col_type.upper().startswith("DECIMAL")
-    ]
-    if not checked or not values:
-        return []
-    names = [name for name, _ in actual_columns]
-    select_cols = quote_list(names)
-    stored = {
-        row[0]: row[1:]
-        for row in conn.execute(
-            f'SELECT "{_POS_COLUMN}", {select_cols} FROM {_EXPECTED_TABLE}'
-        ).fetchall()
-    }
-    notes: list[str] = []
-    for row in values:
-        position, raw_values = row[0], row[1:]
-        got = stored.get(position)
-        if got is None:
-            continue
-        for i in checked:
-            raw, cast = raw_values[i], got[i]
-            if raw is None or cast is None or isinstance(raw, bool):
-                continue
-            try:
-                same = Decimal(str(raw).strip()) == Decimal(str(cast))
-            except (InvalidOperation, ValueError):
-                continue
-            if not same:
-                notes.append(
-                    f"row {position}: {names[i]} expected {raw!r} but the model's "
-                    f"{actual_columns[i][1]} output can only hold {cast!r}"
-                )
-    return notes
-
-
-def _compare_unordered(
-    conn: duckdb.DuckDBPyConnection,
-    columns: list[str],
-    sample_limit: int,
-) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
-    """Multiset comparison: duplicates count, order does not."""
-    hash_expr = row_hash_expr(columns)
-    select_cols = quote_list(columns)
-    for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
-        conn.execute(
-            f"CREATE TEMP TABLE {alias} AS SELECT {select_cols}, "
-            f"{hash_expr} AS {_HASH_COLUMN}, "
-            f"row_number() OVER (PARTITION BY {hash_expr}) AS {_RANK_COLUMN} "
-            f"FROM {source}"
-        )
-
-    def diff(left: str, right: str) -> tuple[int, list[dict]]:
-        where = (
-            f"NOT EXISTS (SELECT 1 FROM {right} r "
-            f"WHERE r.{_HASH_COLUMN} = l.{_HASH_COLUMN} "
-            f"AND r.{_RANK_COLUMN} = l.{_RANK_COLUMN})"
-        )
-        count = conn.execute(f"SELECT count(*) FROM {left} l WHERE {where}").fetchone()[0]
-        rows = conn.execute(
-            f"SELECT {select_cols} FROM {left} l WHERE {where} LIMIT {int(sample_limit)}"
-        ).fetchall()
-        return count, [dict(zip(columns, row)) for row in rows]
-
-    missing = diff("_havn_ut_e", "_havn_ut_a")
-    unexpected = diff("_havn_ut_a", "_havn_ut_e")
-    return missing, unexpected
-
-
-def _compare_ordered(
-    conn: duckdb.DuckDBPyConnection,
-    columns: list[str],
-    sample_limit: int,
-) -> tuple[tuple[int, list[dict]], tuple[int, list[dict]]]:
-    """Positional comparison: row N of the output must equal row N of expect."""
-    hash_expr = row_hash_expr(columns)
-    select_cols = quote_list(columns)
-    for alias, source in (("_havn_ut_a", _ACTUAL_TABLE), ("_havn_ut_e", _EXPECTED_TABLE)):
-        conn.execute(
-            f"CREATE TEMP TABLE {alias} AS SELECT {_POS_COLUMN}, {select_cols}, "
-            f"{hash_expr} AS {_HASH_COLUMN} FROM {source}"
-        )
-
-    def diff(left: str, right: str) -> tuple[int, list[dict]]:
-        where = (
-            f"NOT EXISTS (SELECT 1 FROM {right} r "
-            f"WHERE r.{_POS_COLUMN} = l.{_POS_COLUMN} "
-            f"AND r.{_HASH_COLUMN} = l.{_HASH_COLUMN})"
-        )
-        count = conn.execute(f"SELECT count(*) FROM {left} l WHERE {where}").fetchone()[0]
-        rows = conn.execute(
-            f"SELECT {select_cols} FROM {left} l WHERE {where} "
-            f"ORDER BY {_POS_COLUMN} LIMIT {int(sample_limit)}"
-        ).fetchall()
-        return count, [dict(zip(columns, row)) for row in rows]
-
-    missing = diff("_havn_ut_e", "_havn_ut_a")
-    unexpected = diff("_havn_ut_a", "_havn_ut_e")
-    return missing, unexpected

@@ -6,6 +6,7 @@ import { sixths, spans, twelfths, type Place } from "../../dashboardFlow";
 import type { StringId } from "../strings";
 import { counted } from "../tileLook";
 import { animate, reducedMotion, TRAVEL_MS, useMedia } from "../motion";
+import { Choose } from "../../charts/Held";
 import HowMany from "../../charts/HowMany";
 import { surface } from "../../charts/style";
 import Button from "./Button";
@@ -222,7 +223,7 @@ function Tools({ tile, at, total, edits, editor, colours, arranged, pages, close
         {tile.forms.length > 1 && (
           <label>
             <span className="sv-tile-look-of">{t("tile.form")}</span>
-            <select
+            <Choose
               className="sv-btn sv-btn-row"
               value={other ? OTHER : (tile.way ?? tile.form)}
               onChange={(e) => edits.form(tile.id, e.target.value as Way)}
@@ -234,22 +235,22 @@ function Tools({ tile, at, total, edits, editor, colours, arranged, pages, close
               )}
               {tile.forms.map((f) => (
                 <option key={f} value={f}>
-                  {wayName(f, t)}
+                  {wayName(f, t, tile.forms)}
                 </option>
               ))}
-            </select>
+            </Choose>
           </label>
         )}
         {(tile.steps?.length ?? 0) > 1 && (
           <label>
             <span className="sv-tile-look-of">{t("tile.step")}</span>
-            <select className="sv-btn sv-btn-row" value={tile.step ?? ""} onChange={(e) => edits.step(tile.id, e.target.value as Grain)}>
+            <Choose className="sv-btn sv-btn-row" value={tile.step ?? ""} onChange={(e) => edits.step(tile.id, e.target.value as Grain)}>
               {tile.steps!.map((s) => (
                 <option key={s} value={s}>
                   {t(`step.${s}`)}
                 </option>
               ))}
-            </select>
+            </Choose>
           </label>
         )}
         {count && count.total > 1 && (

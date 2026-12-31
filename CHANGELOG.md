@@ -7,8 +7,16 @@ All notable changes to havn are documented in this file.
 ### Added
 - The simple view offers every kind of chart that fits the numbers, for an answer and for a tile: area, stacked area, columns, waterfall, treemap, funnel and donut besides the ones it had. A question can ask for them by name.
 - A question can be answered in words: the key findings, why a number moved, a yes or a no, a summing up. Each sentence is checked against the rows it was written from, and those rows are one press away.
+- Rows that need a person can be gone through and judged, in both views: it is fine and why, or it needs fixing. A row that was judged does not come back unless its amount changes. A reason can hold for every row like it, also those that come later, and is then kept in `rules.yml`. The odd postings from Tripletex work this way, and any model can with `@assert judged(key, column)`.
+- Claude can look into those rows first, when you ask it to or after every scheduled load. It looks in the data and says which rows look fine and why, and what to check in the others. Each text is checked against the rows it was written from. A row waits until a person has judged it, and all that look fine can be accepted at once.
+- The rows without a value can be chosen in a filter, and picked by pressing "empty" in a chart. They can be given a colour of their own.
+- A setting in `project.yml` that havn does not know is told, with the line and the name that was probably meant: in the editor, when it is saved, by `havn validate` and in the log of `havn serve`. A misspelled setting was ignored without a word.
+- A unit test of an incremental model or a snapshot can have more than one load. `then` lists the loads after the first, with the rows that have come since, and they are run with the model's own strategy, key and filter. A filter that skips a late row fails the test. `same_as_full_build` compares with the same model built once.
+- A live model refreshes when an ingest script or a connector has loaded a table it reads. The script had to call `advance_source` itself, and no connector did.
+- When a check has stopped a build, **Home** says that the table still has the rows from the last build that passed, or that there is no table yet.
 
 ### Changed
+- A table is built again only when what it reads has changed. A load that brought the same rows, or a model above that came out the same, no longer rebuilds everything below. Rows added to a table outside havn are seen as well. `havn transform` and **Runs** say of each model why it was built or left as it was.
 - "Show all" keeps the chart it stands under. It turned a pie or a chart with several names into a list of bars. With more than 40 names it is still a list.
 - That a number is in another answer already is said under the answer, not as the first thing on the page.
 - A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
@@ -21,14 +29,25 @@ All notable changes to havn are documented in this file.
 - A grade from 1 to 5 is written "1" and not "1.00" in the checklist of a figure made by hand, and a missing one is written "empty" in the table.
 - The sum of the names a chart leaves out is only the amount. It had the name of the number after it, as if that was a unit.
 - A waterfall and a treemap have a piece for the names that are not shown, so the pieces come to the total.
-- A treemap, a funnel or a stacked area with numbers below zero is drawn as bars or columns, with a sentence that says why.
+- A treemap, a funnel or a stacked area with numbers below zero is drawn as bars or columns, with a sentence that says why, on a dashboard and in a report.
 - A name has the same colour in every chart of a dashboard.
 - A dashboard with a number per month, drawn as one column, step or square for each name, did not open.
 - A figure made by hand per name and per month shows both. It showed only the names.
 - A missing name is "empty" everywhere. Some charts called it "Not given".
 - Pressing "empty" in a column, pie, treemap or funnel shows the rows without a name. It gave an error, or no rows.
-- Reports, shared pages and the engineer view say when a chart has only some of the names, such as "The 10 largest of 46.". A missing name is "empty" in the tables of a report as well.
+- Reports, shared pages and the engineer view say when a chart has only some of the names, such as "The 10 largest of 46.". In a report it stands under the picture. A missing name is "empty" in the tables of a report as well.
 - The card of a stacked column offers the rows behind its month, and lists the largest of the others first.
+- A check with `severity=warn` was counted twice, the second time as one that has not run.
+- Pressing "Ja" or "Nei" in a chart filters a dashboard in Norwegian. Every tile failed.
+- "Other" in a funnel or a waterfall can no longer be pressed as if it was a name.
+- A chart split by a name says what its numbers are. With one name left, a report wrote that name along the axis.
+- A pie with one name left after a filter keeps the colour of that name.
+- A long list of bars stays inside its tile. A filter with many names scrolls, and no longer stretches the page.
+- A filter on the page where several names can be chosen opens as a menu when that is what you picked. It was always an open list.
+- A list and a range on the same column can be on one dashboard. Choosing in the list gave an error page.
+- A choice under "Customize" shows at once. The list jumped back to the old one until it was saved.
+- The two kinds of chart that were both called "Columns" have a name each.
+- A tile says "in total" once.
 
 ## [0.9.1] - 2026-12-30
 

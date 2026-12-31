@@ -4,7 +4,7 @@ import { allOf, chosenNow, dashboards, isPicked, NOTHING_PICKED, type Dashboard,
 import { readable } from "../../charts/columns";
 import { periodText } from "../../charts/format";
 import Slicer from "../../filters/Slicer";
-import { optionText, shownAs } from "../../filters/words";
+import { optionText, pressedText, shownAs } from "../../filters/words";
 import { useDismiss, inWindow } from "../../a11y";
 
 /** The filters of a dashboard, what is pressed in its charts, and the choices somebody has saved. Nothing where it has none of them. */
@@ -64,7 +64,7 @@ export default function FilterStrip({ board, picked, onPick, onView }: {
         const name = board.filters?.find((f) => f.column === c.column)?.label || readable(c.column);
         return (
           <button key={c.widget} type="button" className="sv-pressed" aria-label={t("filter.let_go", { name })} onClick={() => onPick({ ...picked, clicks: picked.clicks.filter((x) => x !== c) })}>
-            {name}: {/^\d{4}-\d\d-\d\d/.test(String(c.value)) ? periodText(locale, String(c.value).slice(0, 10), "month") : String(c.value)} <span aria-hidden>×</span>
+            {name}: {/^\d{4}-\d\d-\d\d/.test(String(c.value)) ? periodText(locale, String(c.value).slice(0, 10), "month") : pressedText(locale, c.value)} <span aria-hidden>×</span>
           </button>
         );
       })}

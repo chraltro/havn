@@ -79,6 +79,8 @@ WORDS: dict[str, dict[str, str]] = {
     "form.why_whole": {"nb": "tallet ikke er delt opp i noe", "en": "the number is not split into anything"},
     "form.why_time": {"nb": "tallet ikke har noen tid i seg", "en": "the number has no time in it"},
     "form.why_one": {"nb": "det bare er ett tall å vise", "en": "there is only one number to show"},
+    "form.above_zero": {"nb": "Ikke tegnet som «{form}», for noen av tallene er under null.",
+                        "en": "Not drawn as \"{form}\", because some of the numbers are below zero."},
     "form.why_minus": {"nb": "noen av delene er under null", "en": "some of its parts are below zero"},
     "look.shades": {"nb": "Alle i nyanser av {color}", "en": "All in shades of {color}"},
     "look.one_chart_on": {"nb": "Alle tallene i samme diagram", "en": "All the numbers in one chart"},

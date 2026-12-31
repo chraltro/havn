@@ -27,6 +27,7 @@ CREATE TABLE gold.debt AS SELECT * FROM (VALUES ('Al', 10.0), ('Bo', -4.0)) t(cu
 CREATE TABLE gold.yearly AS SELECT * FROM (VALUES (DATE '2024-01-01', 5.0), (DATE '2025-01-01', 7.0), (DATE '2026-01-01', 6.0)) t(year, amount);
 CREATE TABLE gold.budget AS SELECT DATE '2025-01-01' + INTERVAL (3 * q) MONTH AS quarter_start, 10 + q AS amount FROM range(8) t(q);
 CREATE TABLE gold.spend AS SELECT 'Group ' || (a % 3) AS kind, 'Account ' || a AS account, 100 - a AS amount FROM range(12) t(a);
+CREATE TABLE gold.members AS SELECT * FROM (VALUES (true, 'Oslo', 3), (false, 'Oslo', 4), (NULL, 'Bergen', 5), (true, 'Bergen', 6)) t(paid, city, amount);
 CREATE TABLE gold.rated AS SELECT * FROM (VALUES (4, 30), (NULL, 20), (4, 5), (NULL, 7), (1, 9)) t(rating, amount);
 """
 METRICS = """
@@ -38,6 +39,7 @@ metrics:
   - {name: yearly, model: gold.yearly, measure: SUM(amount), time_dimension: year}
   - {name: budget, model: gold.budget, measure: SUM(amount), time_dimension: quarter_start}
   - {name: spend, model: gold.spend, measure: SUM(amount), dimensions: [kind, account]}
+  - {name: members, model: gold.members, measure: SUM(amount), dimensions: [paid, city]}
   - {name: rated, model: gold.rated, measure: SUM(amount), dimensions: [rating]}
 """
 
@@ -53,6 +55,8 @@ ANSWERS = [
     answer_file("per-customer", "Revenue per customer", {"metrics": ["revenue"], "dimensions": ["customer"], "grain": "month"},
                 labels={"nb": {"revenue": "Omsetning"}, "en": {"revenue": "Turnover"}}),
     answer_file("owed", "Owed", {"metrics": ["owed"], "dimensions": ["customer"]}, "gold.debt"),
+    answer_file("per-paid", "Per paid", {"metrics": ["members"], "dimensions": ["paid"]}, "gold.members"),
+    answer_file("per-city", "Per city", {"metrics": ["members"], "dimensions": ["city"]}, "gold.members"),
     answer_file("rated", "Sold per rating", {"metrics": ["rated"], "dimensions": ["rating"]}, "gold.rated"),
     answer_file("broken", "Broken", {"metrics": ["gone"], "grain": "month"}),
     answer_file("per-year", "Per year", {"metrics": ["revenue"], "grain": "year"}),
@@ -1546,6 +1550,41 @@ def test_the_rows_without_a_name_are_behind_the_mark_that_is_called_empty(c, way
                         json={"mark": {"column": "rating", "value": pressed}, "period": "all"}))
         rows = got["table"]["rows"] if "table" in got else got["rows"]
         assert sorted(r[-1] for r in rows) == [7, 20]
+
+
+@pytest.mark.parametrize("filtered", [None, "toggle", "dropdown", "multi_select"])
+def test_a_press_on_yes_no_or_empty_is_followed_in_both_languages(c, filtered):
+    d = made(c, "per-paid", "per-city")
+    if filtered:
+        ok(c.put(f"/api/dashboards/{d}", json={"filters": [{"id": "f", "label": "Paid", "type": filtered, "column": "paid"}]}))
+    first = seen(c, d)["tiles"][0]["id"]
+
+    def cities(value, locale="nb"):
+        picked = json.dumps({"filters": {}, "parameters": {}, "clicks": [{"widget": first, "column": "paid", "value": value}]})
+        tile = ok(c.get(f"/api/simple/dashboards/{d}", params={"picked": picked, "locale": locale}))["tiles"][1]
+        assert not tile.get("unfiltered")
+        return dict(tile["bars"])
+
+    for no in (cities("Nei"), cities("No", "en"), cities(False)):
+        assert no == {"Oslo": 4}
+    assert cities("Ja") == cities("Yes", "en") == cities(True) == {"Oslo": 3, "Bergen": 6}
+    assert cities(None) == cities(None, "en") == {"Bergen": 5}
+
+
+def test_a_list_and_a_range_on_the_same_column_both_work(c):
+    d = made(c, "rated")
+    both = [{"id": "l", "label": "Rating", "type": "multi_select", "column": "rating"}, {"id": "r", "label": "Range", "type": "number_range", "column": "rating"}]
+
+    def bars(value, code=200):
+        got = c.get(f"/api/simple/dashboards/{d}", params={"picked": json.dumps({"filters": {"rating": value}, "clicks": []}), "locale": "en"})
+        assert got.status_code == code, got.text
+        return dict(got.json()["tiles"][0]["bars"]) if code == 200 else None
+
+    for filters in (both, both[::-1]):
+        ok(c.put(f"/api/dashboards/{d}", json={"filters": filters}))
+        assert bars(["\u2205", "1"]) == {None: 27, 1: 9}
+        assert bars({"min": 2, "max": None}) == bars(4) == {4: 35}
+        bars({"min": "much"}, 400)
 
 
 def test_a_report_holds_the_answers(c):

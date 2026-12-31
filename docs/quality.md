@@ -39,6 +39,7 @@ GROUP BY 1, 2, 3
 | `unique(column)` | No value appears twice |
 | `no_nulls(column)` | Every row has a value |
 | `accepted_values(column, [...])` | Every value is in the list |
+| `judged(key, column)` | Somebody has judged every row. See [Rows People Go Through](#rows-people-go-through) |
 | Any SQL condition, such as `amount >= 0` | It is true for every row |
 | A condition with an aggregate, such as `AVG(amount) > 0` | It is true for the table |
 
@@ -60,6 +61,48 @@ curl http://localhost:3000/api/assertions/gold.customer_summary    # one model
 ```
 
 Results are stored in `_havn.assertion_results`.
+
+### Rows People Go Through
+
+Some models list rows that may be wrong and need a person to say so: a bill that looks like it was entered twice, a customer with two accounts. Give such a model a `judged` check:
+
+```sql
+@config materialized=table, schema=gold
+@description Customers that may be the same one twice
+@assert unique(pair_id)
+@assert judged(pair_id, name, other_name), severity=warn
+
+SELECT pair_id, name, other_name, city FROM silver.customer_pairs
+```
+
+The first column names the row and has to be the same after every build. The others are what the judgement is made on: when one of them changes, the row is open again.
+
+The rows are gone through on "To go through" under Quality, and in the simple view on the page that the front page links to. Each one gets "It is fine" with a reason or "Needs fixing", and the check counts those that have neither. Everything that was said is kept in `_havn.judgements`, also what was taken back.
+
+What holds for every row of a kind is a rule. "Say it of every row like it" writes one to `rules.yml` in the project, where it can be changed by hand and followed in Git:
+
+```yaml
+- model: gold.odd_postings
+  when: kind = 'cost_missing' AND about = '5000 Wages' AND MONTH(day) = 6
+  reason: Holiday pay is paid instead of wages in June
+  by: kari
+  since: '2026-12-31'
+```
+
+`when` is one SQL condition on the columns of the model. A rule that cannot be read, or names a column that is not there, fails the check with the reason and does not stop the build. Judgements and rules go by the name of the model, so a model that gets a new name starts with every row open.
+
+#### Having the Language Model Look First
+
+With the [simple view](simple-view.md) turned on, the list has a button that lets the language model look into the rows that wait. It looks things up in the tables the list is made from, with the rights of whoever asked, and answers for each row:
+
+- **Looks fine**, and what in the data explains it. "Accept all" judges these rows as fine, each with its text as the reason.
+- **Check this**, and what is odd about it. This is also the answer when it is not sure.
+
+Every number, date and name in a text has to be in the row or in the result it was written from, and a second model reads it. A text that does not pass is left out. The model decides nothing: the check counts the row until a person has judged it. The texts are in `_havn.row_advice`, and one is dropped when what the row is judged on changes.
+
+With "after every scheduled load" ticked it looks into new rows when a scheduled job has gone well, with the rights of whoever ticked it. No model is called when there are none, and `ai.wizard.monthly_token_cap` holds here too. It takes 40 rows at a time, the newest first.
+
+It needs `ai.wizard.share_results`, and the column that names the row has to be one [the model may see](simple-view.md#who-sees-a-hidden-column).
 
 ## Profiles
 

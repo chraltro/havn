@@ -1,26 +1,28 @@
 import { $locale } from "../words";
+import { tr } from "../simple/strings";
 import { cellWriter, headingNote } from "../charts/cellFormat";
 import { ruleStyle } from "../charts/rules";
 import { tableLook } from "../charts/tableLook";
 import { grainOfName } from "../plainName";
-import { cellLocale, compareValues, formatCell, formatNumber, reportStyle } from "../table/cells";
+import { cellLocale, compareValues, formatCell, formatNumber, missingText, reportStyle } from "../table/cells";
 import { dbTypeToCategory, inferColumnType, TYPE_NUMBER } from "../table/columnTypes";
 import { together, withSums } from "../table/subtotals";
 import { ofTable, withoutText } from "../table/differences";
 import { isCode, totalOf } from "../table/totals";
 
 /** A table of the engineer view as SortableTable writes it for a report, every cell in words. `sort` is how the reader has it on the screen. */
-export function writtenReport({ columns, labels, rows, columnTypes, columnFormats, currency, showSummary, totals, without, conditionalRules, count, sort = [], look: asked, per, locale = "en" }) {
+export function writtenReport({ columns, labels, rows, columnTypes, columnFormats, currency, showSummary, totals, without, conditionalRules, count, sort = [], look: asked, per, hiddenColumns, locale = "en" }) {
   const look = tableLook(asked, columns, rows);
   const values = columns.map((_, i) => rows.map((r) => r[i]));
   const types = columns.map((_, i) => (columnTypes?.[i] && dbTypeToCategory(columnTypes[i])) || inferColumnType(rows, i));
   const numeric = columns.map((c, i) => types[i] === TYPE_NUMBER && !isCode(c, values[i]));
+  const kinds = types.map((type, i) => (numeric[i] || type !== TYPE_NUMBER ? type : "text"));
   const styles = columns.map((c, i) => {
-    const style = reportStyle(values[i], numeric[i] || types[i] !== TYPE_NUMBER ? types[i] : "text", grainOfName(c));
+    const style = reportStyle(values[i], kinds[i], grainOfName(c));
     const write = cellWriter(columnFormats?.[c], cellLocale, currency);
     return write ? { ...style, write } : style;
   });
-  const said = (v, i) => formatCell(v, numeric[i] || types[i] !== TYPE_NUMBER ? types[i] : "text", styles[i]);
+  const said = (v, i) => formatCell(v, kinds[i], styles[i]) ?? (hiddenColumns?.[columns[i]] ? tr(cellLocale, "table.hidden") : missingText(kinds, i));
   const ordered = sort.length
     ? [...rows].sort((a, b) => {
         for (const { colIndex, dir } of sort) {

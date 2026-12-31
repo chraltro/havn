@@ -38,6 +38,8 @@ PARAM_RE = re.compile(r"\$\{(\w+)\}")
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$")
 
 # Filter types the dashboard filter bar offers (DashboardFilterBar.jsx).
+#: What a list filter is set to for the rows without a value. The page has it as EMPTY in filters/words.ts.
+EMPTY = "\u2205"
 FILTER_TYPES = {"dropdown", "multi_select", "date_range", "text", "number_range", "toggle"}
 
 MAX_FILTER_LIST = 1000
@@ -209,6 +211,8 @@ def normalize_filter_value(ftype: str, value: Any, column: str = "filter") -> An
             raise FilterValueError(f"{what} has too many values")
         vals = [_scalar(v, what) for v in value]
         return vals or None
+    if value == EMPTY:
+        return value
     if ftype == "date_range":
         if not isinstance(value, dict):
             raise FilterValueError(f"{what} must be a date range")
@@ -255,15 +259,36 @@ def quote_column(col: str) -> str:
     return quote_relation(col)
 
 
+def or_empty(column: str, found: str | None, empty: bool) -> str | None:
+    """``found``, and the rows without a value in ``column`` too when ``empty``: IN never finds them."""
+    if not empty:
+        return found
+    return f"({found} OR {column} IS NULL)" if found else f"{column} IS NULL"
+
+
+def kind_of(types: dict[str, str], column: str, value: Any) -> str:
+    """How ``value`` of ``column`` is read: as the page's own filter on it, or as it looks when that is another kind.
+
+    A column can have two filters, such as a list and a range, and only one of them is in ``types``. A switch has no
+    word for the rows that are off, so those come as a list of one when their mark is pressed."""
+    declared, looks = types.get(column), infer_type(value)
+    ranges = ("date_range", "number_range")
+    if not declared or looks == "multi_select" or (looks in ranges and declared not in ranges):
+        return looks
+    return "dropdown" if declared == "number_range" and isinstance(value, (int, float)) else declared
+
+
 def _filter_condition(col: str, ftype: str, value: Any, idx: int, params: dict) -> str | None:
     qcol = quote_column(col)
     key = f"f{idx}"
     if ftype == "multi_select":
         names = []
-        for j, v in enumerate(value):
+        for j, v in enumerate(v for v in value if v != EMPTY):
             params[f"{key}_{j}"] = v
             names.append(f"${key}_{j}")
-        return f"{qcol} IN ({', '.join(names)})" if names else None
+        return or_empty(qcol, f"{qcol} IN ({', '.join(names)})" if names else None, EMPTY in value)
+    if value == EMPTY:
+        return f"{qcol} IS NULL"
     if ftype in ("date_range", "number_range"):
         lo_key, hi_key = ("from", "to") if ftype == "date_range" else ("min", "max")
         parts = []
@@ -333,7 +358,7 @@ def build_widget_sql(
     for idx, (col, raw_value) in enumerate(filters.items()):
         if not isinstance(col, str) or not IDENT_RE.match(col):
             continue
-        ftype = filter_types.get(col) or infer_type(raw_value)
+        ftype = kind_of(filter_types, col, raw_value)
         value = normalize_filter_value(ftype, raw_value, col)
         if value is None:
             continue

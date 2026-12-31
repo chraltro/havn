@@ -59,6 +59,7 @@ def test_starting_values_are_read_with_the_days():
     ({"type": "multi_select"}, list("abcdefg"), "X: a, b, c, d, e og 2 til", "X: a, b, c, d, e and 2 more"),
     ({"type": "number_range"}, {"min": 1200, "max": None}, "X: fra 1\u00a0200", "X: from 1,200"),
     ({"type": "date_range"}, {"from": "2026-01-01", "to": "2026-02-03"}, "X: 1. jan. 2026 til 3. feb. 2026", "X: 1 Jan 2026 to 3 Feb 2026"),
+    ({"type": "multi_select"}, ["true", "\u2205"], "X: ja, tom", "X: yes, empty"),
     ({"type": "toggle"}, True, "X: ja", "X: yes"),
     ({"type": "dropdown"}, None, "X: skjult for deg", "X: hidden from you"),
 ])

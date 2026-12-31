@@ -21,6 +21,7 @@ import Export from "./pages/Export";
 import Exports from "./pages/Exports";
 import Figure from "./pages/Figure";
 import Home from "./pages/Home";
+import Judge from "./pages/Judge";
 import Mail from "./pages/Mail";
 import Present from "./pages/Present";
 import Report from "./pages/Report";
@@ -81,6 +82,8 @@ function Page() {
       return <Export key={route.name} name={route.name} />;
     case "rules":
       return <Rules />;
+    case "judge":
+      return <Judge model={route.model} />;
     case "mail":
       return <Mail />;
     case "data_use":

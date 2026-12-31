@@ -146,13 +146,14 @@ export default function SavedChart({ type, columns: all, rows: allRows, config: 
   }, [all, allRows, columns, rows, only, saved, shown, props.locale]);
   // The series are names here, so none of them says what the numbers are.
   const of = shown.counted ?? (split ? label : null);
+  const measured = of && (type === "stacked100" ? word(props.locale ?? "en", "in_shares", { name: of }) : measureOf({ label: of, unit: coin(shown.config) ?? unit, unitSaid: !!coin(shown.config) || unitSaid, title: props.name }));
   // A name has one colour in every chart of a saved answer, whichever chart it is.
   const named = every && !shown.config.colorNames ? (split ?? (EACH_NAME.includes(type) ? columns[0] : null)) : null;
   return (
     <Chart
       {...props}
       named={named}
-      measure={of ? (shown.config.yAxisLabel ? null : measureOf({ label: of, unit: coin(shown.config) ?? unit, unitSaid: !!coin(shown.config) || unitSaid, title: props.name })) : undefined}
+      measure={of ? (shown.config.yAxisLabel ? null : measured) : undefined}
       also={also}
       unit={unit}
       unitSaid={unitSaid}

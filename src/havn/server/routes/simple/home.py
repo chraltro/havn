@@ -28,6 +28,7 @@ from havn.engine.wizard.saved import answers, asked_before, front_page
 from havn.engine.wizard.sources import loading_times
 from havn.server.deps import DbConnReadOnly, counts_withheld_from, get_config, get_project_dir
 from havn.server.deps import require_simple_permission as _require_permission
+from havn.server.routes import judgements
 from havn.server.routes.simple.base import (
     PREVIEW_ROWS,
     as_json,
@@ -107,11 +108,12 @@ def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> 
             "ready": _ready_questions(conn, locale) if has_all(user, "write", "execute") else [],
             "open_sessions": [
                 {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at, **about(s)}
-                for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "ask_about", "draft_report")
+                for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "ask_about", "draft_report", "look_through")
             ] if not user.get("viewed_by") else [],
             "recent": asked_before.asked(project_dir, str(user.get("username")), locale,
                                          about) if not user.get("viewed_by") else [],
             "review": drafts_to_review(conn, user),
+            "judge": judgements.waiting(conn, user),
             **{k: v for more in parts.brought("on_front_page") for k, v in more(request, user).items()},
             # For those who have done it before, the way there is beside the question.
             "by_hand": any(a.get("origin") == "by_hand" and not a.get("followed") and a.get("created_by") == user.get("username") for a in answers.list_answers(project_dir)),

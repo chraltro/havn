@@ -30,6 +30,7 @@ import {
   type SavedView,
   type Tile as TileData,
 } from "../dashboards";
+import { Saving } from "../../charts/Held";
 import type { MarkActions } from "../../charts/marks";
 import type { Place } from "../../dashboardFlow";
 import { navigate } from "../route";
@@ -233,9 +234,11 @@ export default function Dashboard({ id }: { id: string }) {
    * saved is taken back by that reading.
    */
   const line = useRef<{ last: Promise<unknown>; waiting: number; read: boolean }>({ last: Promise.resolve(), waiting: 0, read: false });
+  const [saving, setSaving] = useState(false);
   const save = useCallback(
     async (next: ((d: DashboardData) => DashboardData) | null, call: () => Promise<unknown>, again = false) => {
       const all = line.current;
+      setSaving(true);
       setNote(null);
       setAsked(null);
       setOthers(null);
@@ -264,9 +267,11 @@ export default function Dashboard({ id }: { id: string }) {
       all.waiting -= 1;
       if (all.waiting) return;
       dropOthers(id, period.current, locale);
-      if (!all.read) return;
-      all.read = false;
-      await reload();
+      if (all.read) {
+        all.read = false;
+        await reload();
+      }
+      if (!all.waiting) setSaving(false);
     },
     [id, interrupt, locale, reload, setData, t, why],
   );
@@ -332,8 +337,8 @@ export default function Dashboard({ id }: { id: string }) {
         const here = picked.current.clicks.some((c) => c.widget === tile.id && c.column === column && c.value === value);
         return [
           { label: t("mark.rows"), run: () => setRowsOf({ tile: tile.id, title: tile.title, column, value, name }) },
-          ...(value === null || here ? [] : [{ label: t("mark.only"), run: () => void only() }]),
-          ...(value === null || (others ?? []).length < 2 ? [] : others!.filter((p) => p.id !== (tile.page ?? others![0].id)).map((p) => ({ label: t("mark.page", { page: p.name }), run: () => (setPage(p.id), void only().then(() => showPage(p.id))) }))),
+          ...(here ? [] : [{ label: t("mark.only"), run: () => void only() }]),
+          ...((others ?? []).length < 2 ? [] : others!.filter((p) => p.id !== (tile.page ?? others![0].id)).map((p) => ({ label: t("mark.page", { page: p.name }), run: () => (setPage(p.id), void only().then(() => showPage(p.id))) }))),
         ];
       },
     [t, others],
@@ -612,9 +617,11 @@ export default function Dashboard({ id }: { id: string }) {
           <FilterContext.Provider value={filterPage}>
           <TileRows.Provider value={edit ? null : openRows}>
           <TileMarks.Provider value={edit ? null : marks}>
+          <Saving.Provider value={saving}>
             <BoardPages board={data} page={page} onPage={setPage} edits={edit ? edits : null} links quiet editor={inEngineer ? tileEditor : null}>
               {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
             </BoardPages>
+          </Saving.Provider>
           </TileMarks.Provider>
           </TileRows.Provider>
           </FilterContext.Provider>

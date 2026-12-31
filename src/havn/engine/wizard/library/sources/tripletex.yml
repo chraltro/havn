@@ -175,7 +175,7 @@ pack:
         @col about: The vouchers or the account to look at
         @col amount: How much money it is about
         @assert unique(flag_id)
-        @assert row_count = 0, severity=warn
+        @assert judged(flag_id, amount), severity=warn
 
         WITH limits AS (
             SELECT

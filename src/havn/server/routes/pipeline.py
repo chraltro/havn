@@ -1073,12 +1073,12 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> 
 
 @router.get("/api/history/runs/{pipeline_run_id}")
 def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn) -> list[dict]:
-    """Get individual model entries for a pipeline run."""
+    """The models of one run, each with the ``reason`` it was built or left as it was."""
     user = require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         f"""
-        SELECT run_id, run_type, target, status, started_at, duration_ms, rows_affected, error
+        SELECT run_id, run_type, target, status, started_at, duration_ms, rows_affected, error, reason
         FROM _havn.run_log
         WHERE {RUN_KEY} = ?
         ORDER BY started_at ASC
@@ -1096,9 +1096,10 @@ def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn
             "duration_ms": r[5],
             "rows_affected": r[6],
             "error": r[7],
+            "reason": r[8],
         }
         for r in rows
-    ])
+    ], details=("error", "reason"))
 
 
 @router.get("/api/history/runs/{pipeline_run_id}/comparison")

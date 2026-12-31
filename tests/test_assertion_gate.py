@@ -83,8 +83,8 @@ def test_a_rejected_model_needs_a_build_but_is_not_reported_as_edited(setup):
     from havn.engine.transform.discovery import (
         compute_upstream_hash,
         has_changed,
-        needs_build,
     )
+    from havn.engine.transform.rebuild import needs_build
 
     conn, transform_dir, db_path = setup
     conn.execute("CREATE OR REPLACE TABLE landing.src AS SELECT 1 AS id")
@@ -109,7 +109,8 @@ def test_data_driven_models_always_run(tmp_path, materialized, expected):
     Judged by their SQL alone they were skipped forever once built, so a
     scheduled run recorded no new SCD2 history and loaded no new windows.
     """
-    from havn.engine.transform.discovery import needs_build, update_state
+    from havn.engine.transform.discovery import update_state
+    from havn.engine.transform.rebuild import needs_build
     from havn.engine.transform.models import SQLModel
 
     conn = duckdb.connect()

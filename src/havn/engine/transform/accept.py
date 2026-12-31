@@ -23,6 +23,7 @@ from havn.engine.run_origin import interrupting
 from havn.engine.utils import in_transaction
 
 from .discovery import clear_block, invalidate_state, update_state
+from .inputs import remember
 from .locks import model_lock
 from .models import AssertionResult, SQLModel
 from .quality import CheckCannotRun, run_assertions, save_assertions, tested, waits_for_checks
@@ -60,20 +61,30 @@ def build_and_check(
     *,
     check: bool = True,
     cancel: threading.Event | None = None,
+    read: dict[str, str] | None = None,
 ) -> Build:
     """Build ``model`` with ``write`` and run its checks; a rejected build is taken back.
+
+    ``read`` is what it reads, as :func:`~.inputs.versions` gives it, and is
+    kept with the build.
 
     A check that cannot run at all (a column that is not there) ends the
     transaction it runs in. The model is then built once more with that check
     down as failed, so the other checks are heard and a warning stops nothing.
     """
+    def written(begin: Callable[[], None]) -> tuple[int, int | None]:
+        took = write(begin)
+        if model.materialized == "table":
+            remember(conn, model, read or {})
+        return took
+
     with model_lock(model.full_name):
         if in_transaction(conn) or not (check and waits_for_checks(model)):
-            return _build_in_the_open(conn, model, write, check, cancel)
+            return _build_in_the_open(conn, model, written, check, cancel)
         cannot_run: dict[str, AssertionResult] = {}
         while True:
             try:
-                return _build_out_of_sight(conn, model, write, cancel, cannot_run)
+                return _build_out_of_sight(conn, model, written, cancel, cannot_run)
             except CheckCannotRun as e:
                 cannot_run[e.result.expression] = e.result
 

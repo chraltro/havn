@@ -163,8 +163,6 @@ developer pages. It has loaded an invented company in Tripletex's test environme
 and has not yet been run against a real company, neither with the company's own token
 nor with an accounting office's.
 
-### Demonstrate without an account
-
 ### Postings that look odd
 
 With the ledger and the chart of accounts comes a model, `gold.odd_postings`. It
@@ -177,15 +175,44 @@ is built after every load and has one row for each thing worth a look:
 | `far_above_normal` | A month where a cost account is far above the highest of the twelve months before |
 | `payment_as_sale` | Money into the bank posted straight to sales, with no invoice in between |
 
-When there are any, the engineer view's Home shows them under "Needs attention", with the rows
-behind. They never stop a build. The limits are at the top of
+When there are any, the front page says how many, and so does Home in the engineer
+view under "Needs attention". Both open the list, where
+[each row is judged](#going-through-rows). They never stop a build. The limits are at the top of
 `transform/gold/odd_postings.sql`: 60 days, five months of history, 1.6 times and
 20,000. A file you have changed is not replaced when the connection is changed.
 A bill that was entered twice and then reversed is still listed, because the
-loaded tables do not say which voucher reversed which. No language model is used.
+loaded tables do not say which voucher reversed which. No language model is used to
+find them.
 
 A project that had Tripletex before 0.9.1 gets the model the next time the
-connection is changed on the sources page.
+connection is changed on the sources page. In a model from 0.9.1, change
+`@assert row_count = 0` to `@assert judged(flag_id, amount)` to judge its rows.
+
+### Going through rows
+
+A model can list rows for somebody to look at. The page "To go through" shows
+those nobody has judged yet, the newest first. For each one:
+
+- "It is fine" asks why. The row does not come back unless the amount changes, and
+  then the page says what it was judged on and what was said.
+- "Needs fixing" can have a note. The row leaves the list, and goes for good when
+  it is put right in the books.
+- "Say it of every row like it" covers those that are there and those that come
+  later. Choose what they have to be alike in, such as the account and the month of
+  the year. The page says how many of the waiting rows that is.
+
+Claude can look into them first: press "Have Claude look into" the rows, or tick that
+it does so after every scheduled load. It says which rows look fine and what explains
+them, and what to check in the others. The front page then counts only those that need
+somebody. Claude can be wrong, so a row waits until a person has judged it. "Accept all"
+takes those that look fine, with what was written as the reason.
+
+Tick several rows to say the same of all of them. Under "Judged" is who said what,
+when and why, and "Open again" takes it back. Judging takes the permission to write;
+others see the list. Any model can have such a list:
+[Rows people go through](quality.md#rows-people-go-through) shows how.
+
+### Demonstrate without an account
 
 Whoever runs havn can set `HAVN_TRIPLETEX_URL` in the environment of
 `havn serve` to the address of a server that stands in for Tripletex, for
@@ -1369,7 +1396,7 @@ script is written to `export/` with an entry in the audit log.
 The ready questions need no language model, and get a text about their numbers
 when there is one. Neither does connecting the sample
 sources, refreshing and checking an answer, or making a dashboard from a ready
-set. A model is used for ten things:
+set. A model is used for these things:
 
 | Purpose | When | Model |
 |---------|------|-------|
@@ -1379,6 +1406,9 @@ set. A model is used for ten things:
 | `repair_plan` | A plan the model wrote failed a check, or questions close to one that failed are needed | builder |
 | `plan_dashboard` | The user describes the dashboard they want, or what to change on one | builder |
 | `explain_answer` | An answer is calculated, or its text is written again | builder |
+| `answer_about` | The user asks about an answer, and nothing is to be calculated | builder |
+| `find_findings` | A question is answered in words | builder |
+| `look_through_rows` | The user has it look into rows that wait, or a scheduled load brought new ones | builder |
 | `check_text` | Before a text or a draft is shown: does each sentence follow from the figures | router |
 | `check_hidden` | When a plan is made over tables with a hidden column: does it say that such a column is not there | router |
 | `plan_report` | The user describes the meeting report they want | builder |

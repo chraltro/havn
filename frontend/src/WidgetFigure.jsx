@@ -2,7 +2,7 @@ import { $locale } from "./words";
 import { changeText, timeBeside } from "./simple/parts/Tile";
 import { tr } from "./simple/strings";
 import { amountIn } from "./simple/format";
-import { alsoText, besideFigure, largest, saidAlready, unfinishedText } from "./simple/summary";
+import { alsoText, besideFigure, largest, readOn, saidAlready, unfinishedText } from "./simple/summary";
 
 const LOCALE = $locale();
 const say = (id, words) => tr(LOCALE, id, words);
@@ -25,10 +25,10 @@ export function figureText(widget, tile) {
   const write = (value, unit = tile.unit) => amountIn(LOCALE, tile.amounts, value, unit);
   const figure = largest(LOCALE, own, write);
   if (!figure) return null;
-  const at = timeBeside(LOCALE, { ...tile, ...own });
+  const at = timeBeside(LOCALE, { ...tile, ...own }, figure.said);
   return {
     value: figure.text,
-    span: [...figure.said, at && !saidAlready(figure.said, at) && at, figure.among].filter(Boolean).join(", "),
+    span: [readOn(figure.said.join(", "), at && !saidAlready(figure.said, at) ? at : null), figure.among].filter(Boolean).join(", "),
     more: together([
       own.value != null && besideFigure(LOCALE, own.of, write(own.value), own.share, own.lead),
       tile.change && changeText(LOCALE, say, tile.change, { ...tile, look: { amounts: tile.amounts } }),

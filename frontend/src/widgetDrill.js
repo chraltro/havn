@@ -30,4 +30,4 @@ export function openedWidget(widget, about, rows) {
 }
 
 /** One pressed mark, as the path over the chart says it. */
-export const stepText = ({ column, value }) => (value === null || value === "" ? "(empty)" : pickedText(column, value));
+export const stepText = ({ column, value }) => pickedText(column, value === "" ? null : value);

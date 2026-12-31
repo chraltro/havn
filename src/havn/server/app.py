@@ -25,8 +25,10 @@ from havn import parts, setup_logging
 from havn.config import ProjectConfigError
 from havn.engine import people
 from havn.engine.clash import Clash
+from havn.engine.dashboards.queries import FilterValueError
 from havn.engine.embed import frame_ancestors_policy
 from havn.engine.local_state import ensure_ignored
+from havn.engine.project_check import of_project
 from havn.engine.resource_manager import get_resource_manager
 from havn.engine.run_gate import EXCLUSIVE, gate_for
 from havn.engine.utils import NotThere
@@ -121,6 +123,8 @@ async def _lifespan(app: FastAPI):
     disconnect.when_asked_to_stop(asyncio.get_running_loop())
     people.before_start(PROJECT_DIR)
     _close_out_interrupted_work()
+    for u in of_project(PROJECT_DIR):
+        logger.warning("project.yml, line %d: %s", u.line, u.message)
 
     ensure_ignored(PROJECT_DIR)
     try:
@@ -233,6 +237,11 @@ def _has_accounts(request: Request, e: people.NotForOnePerson) -> Response:
 @app.exception_handler(Clash)
 def _saved_by_somebody_else(request: Request, e: Clash) -> Response:
     return JSONResponse(status_code=409, content=e.payload())
+
+
+@app.exception_handler(FilterValueError)
+def _filter_does_not_fit(request: Request, e: FilterValueError) -> Response:
+    return JSONResponse(status_code=400, content={"detail": str(e)})
 
 
 @app.exception_handler(OSError)
@@ -547,6 +556,7 @@ from havn.server.routes.files import router as files_router  # noqa: E402
 from havn.server.routes.git import router as git_router  # noqa: E402
 from havn.server.routes.home import router as home_router  # noqa: E402
 from havn.server.routes.jobs import router as jobs_router  # noqa: E402
+from havn.server.routes.judgements import router as judgements_router  # noqa: E402
 from havn.server.routes.lint import router as lint_router  # noqa: E402
 from havn.server.routes.live import router as live_router  # noqa: E402
 from havn.server.routes.looks import router as looks_router  # noqa: E402
@@ -605,6 +615,7 @@ app.include_router(macros_router)
 app.include_router(packages_router)
 app.include_router(dashboards_router)
 app.include_router(jobs_router)
+app.include_router(judgements_router)
 app.include_router(backup_router)
 app.include_router(branch_router)
 app.include_router(prometheus_router)

@@ -22,6 +22,11 @@ describe("the number over a saved answer", () => {
     expect(figureText({ ...CHART, chart_type: "hbar" }, tile)).toMatchObject({ value: "80", more: "In all: 100." });
   });
 
+  it("says once that it is a sum of the names and of the months", () => {
+    const figure = { value: 100, over: "sum", of: { kind: "all", adds: true, value: 100, count: 3, of: 3, order: "desc", ends: null } };
+    expect(figureText({ ...CHART, chart_type: "hbar" }, { ...TILE, form: "bars", figure }).span).toBe("in total, 2026");
+  });
+
   it("says which names the chart has when it does not have them all", () => {
     render(<WidgetNotes widget={{ ...CHART, chart_type: "pie" }} tile={{ ...TILE, form: "pie", top: "The 6 largest of 46." }} />);
     expect(screen.getByText("The 6 largest of 46.")).toBeInTheDocument();

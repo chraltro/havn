@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { TYPE_DATE, TYPE_NUMBER } from "./columnTypes";
+import { TYPE_BOOL, TYPE_DATE, TYPE_NUMBER } from "./columnTypes";
 
 // West of Greenwich, where midnight there is the evening before.
 const was = process.env.TZ;
 process.env.TZ = "America/New_York";
-const { columnStyle, formatCell } = await import("./cells");
+const { columnStyle, formatCell, missingText, reportStyle } = await import("./cells");
 
 const column = (values, type) => values.map((v) => formatCell(v, type, columnStyle(values, type)));
 
@@ -25,6 +25,11 @@ describe("the cells of a column", () => {
     expect(column([1341827.7, 1230111.78, null, 5], TYPE_NUMBER)).toEqual(["1,341,827.70", "1,230,111.78", null, "5.00"]);
     expect(column([3, 4], TYPE_NUMBER)).toEqual(["3", "4"]);
     expect(column([0.12345, 2], TYPE_NUMBER)).toEqual(["0.12345", "2"]);
+  });
+
+  it("say yes, no and empty in a report, as the charts do", () => {
+    expect([true, "false", null].map((v) => formatCell(v, TYPE_BOOL, reportStyle([true], TYPE_BOOL)))).toEqual(["Yes", "No", null]);
+    expect([missingText([TYPE_BOOL, TYPE_NUMBER], 0), missingText([TYPE_BOOL, TYPE_NUMBER], 1), missingText(["text"], 0)]).toEqual(["empty", "\u2013", "\u2013"]);
   });
 
   it("keep every digit of a number that came as text", () => {

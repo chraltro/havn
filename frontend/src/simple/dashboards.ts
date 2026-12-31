@@ -22,7 +22,9 @@ export type Form = "figure" | "line" | "column" | "combo" | "stacked" | "grouped
 /** Everything numbers can be shown as: a form, or another chart of the same numbers. */
 export type Way = Form | NonNullable<Picture["kind"]>;
 const CHARTS: Way[] = ["area", "stacked_area", "bar", "waterfall", "treemap", "funnel", "donut"];
-export const wayName = (way: string, t: (id: StringId) => string) => t((CHARTS.includes(way as Way) ? `chart_type.${way}` : `form.${way}`) as StringId);
+/** What a way is called in a list of `all` of them: columns can stand for the months or for the names. */
+export const wayName = (way: string, t: (id: StringId) => string, all: string[]) =>
+  t(way === "bar" && all.includes("column") ? "form.columns_named" : ((CHARTS.includes(way as Way) ? `chart_type.${way}` : `form.${way}`) as StringId));
 export type { Size };
 /** What a width is called: a quarter of the page, a third, half, two thirds, all of it. */
 export const WIDTHS = { quarter: 6, small: 8, half: 12, wide: 16, full: 24 } as const;
@@ -292,7 +294,8 @@ export interface Parameter {
 export interface Press {
   widget: string;
   column: string;
-  value: string | number | boolean;
+  /** Null for the mark of the rows without a value. */
+  value: string | number | boolean | null;
 }
 
 /**

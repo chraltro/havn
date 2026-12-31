@@ -8,9 +8,15 @@
 .hv-slicer-ends { display: flex; flex-wrap: wrap; gap: 8px; }
 .hv-slicer-ends > input { flex: 1 1 130px; }
 .hv-slicer-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Many choices are scrolled among, so that they do not push the numbers off the screen. */
+.hv-slicer-buttons:has(> :nth-child(24)) { max-height: 178px; overflow-y: auto; }
 .hv-slicer-buttons button { min-height: 34px; padding: 5px 12px; border: 1px solid var(--havn-border); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .hv-slicer-buttons button:hover { border-color: var(--hv-on); }
 .hv-slicer-buttons button[aria-pressed="true"] { border-color: var(--hv-on); background: var(--hv-on); color: var(--hv-on-chosen, var(--havn-on-accent)); font-weight: 500; }
+.hv-slicer-menu { position: relative; display: block; flex: none; width: 100%; min-height: 36px; padding: 6px 28px 6px 10px; border: 1px solid var(--havn-border); border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.hv-slicer-menu::after { content: ""; position: absolute; right: 12px; top: calc(50% - 5px); width: 6px; height: 6px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.hv-slicer-over { position: fixed; inset: auto; margin: 0; padding: 8px; border: 1px solid var(--havn-border); border-radius: 6px; background: var(--havn-bg); color: var(--havn-text); font-size: 0.875rem; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+.hv-slicer-over:popover-open { display: flex; flex-direction: column; gap: 8px; }
 .hv-slicer-list { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
 .hv-slicer-list label { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; overflow-wrap: anywhere; }
 .hv-slicer-list input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--hv-on); }
@@ -30,7 +36,7 @@
 .hv-slicer-line input:focus-visible::-moz-range-thumb { outline: 2px solid var(--hv-on); outline-offset: 2px; }
 .hv-slicer-span { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) {
-  .hv-slicer-buttons button, .hv-slicer select, .hv-slicer input:not([type="range"], [type="checkbox"], [type="radio"]) { min-height: 44px; }
+  .hv-slicer-buttons button, .hv-slicer-menu, .hv-slicer select, .hv-slicer input:not([type="range"], [type="checkbox"], [type="radio"]) { min-height: 44px; }
   .hv-slicer-list label { min-height: 40px; }
 }
 .sv-present .hv-slicer, .sv-present .hv-slicer-said { font-size: calc(22 * var(--u)); }

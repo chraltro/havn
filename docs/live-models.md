@@ -40,8 +40,13 @@ order. The built-in streaming ingest stamps and announces every commit:
 - the Postgres logical-replication consumer, which you have to complete and
   start yourself; see [Streaming](streaming.md#postgres-changes-from-the-log).
 
-Any other writer (an ingest script, the script of a connector, an external
-tool) announces its rows the same way:
+An ingest script needs nothing for this. When havn has run one, also the script
+of a connector, the new rows in each table a live model reads are stamped and
+announced, however the script was started. That holds for a script that failed
+after it loaded some of its tables.
+
+A writer that havn does not run, such as a program of your own, announces its
+rows itself:
 
 ```python
 db.execute("INSERT INTO landing.orders (order_id, amount) SELECT ...")
@@ -221,8 +226,11 @@ model), `live_advances` (one row per commit, pruned once consumed),
 
 ## Limits
 
-- Full-refresh loads (a source table replaced wholesale) are not live
-  sources: they have no ordering a watermark could follow.
+- A load that replaces a whole table gives it new rows only, as far as the
+  sequence tells. A `merge` or `delete+insert` model reads all of them again,
+  and keeps the rows whose keys are gone from the source. An `append` model is
+  not refreshed by such a load, since it would hold every row twice; the log
+  says so.
 - The in-process event bus wakes the runner instantly; writes from another
   process are seen at the next `poll_interval`.
 - Turning an existing `append` model live re-reads its whole input on the

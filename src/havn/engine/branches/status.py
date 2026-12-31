@@ -70,7 +70,7 @@ def state_of_model(conn, catalog: str | None = None) -> dict[str, dict]:
 
 
 def _last_source_load(conn, catalog: str) -> Any:
-    from havn.engine.transform.discovery import SOURCE_LOAD_RUN_TYPES
+    from havn.engine.transform.rebuild import SOURCE_LOAD_RUN_TYPES
 
     try:
         if not _catalog_has(conn, catalog, "_havn", "run_log"):

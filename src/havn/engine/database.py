@@ -334,8 +334,9 @@ def log_run(
     error: str | None = None,
     log_output: str | None = None,
     pipeline_run_id: str | None = None,
+    reason: str | None = None,
 ) -> None:
-    """Insert a run log entry.
+    """Insert a run log entry. ``reason`` is why a model was built, or why it was left as it was.
 
     Supplies ``run_id`` and ``started_at`` explicitly so DuckLake projects
     created before the DDL was relaxed (which had the function-call defaults
@@ -360,12 +361,12 @@ def log_run(
     conn.execute(
         """
         INSERT INTO _havn.run_log
-            (run_id, started_at, run_type, target, status, duration_ms, rows_affected, error, log_output, pipeline_run_id)
+            (run_id, started_at, run_type, target, status, duration_ms, rows_affected, error, log_output, pipeline_run_id, reason)
         VALUES (gen_random_uuid()::VARCHAR, current_timestamp - to_milliseconds(CAST(? AS BIGINT)),
-                ?, ?, ?, ?, ?, ?, ?, ?)
+                ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         [max(int(duration_ms or 0), 0), run_type, target, status, duration_ms, rows_affected, error,
-         log_output, pipeline_run_id],
+         log_output, pipeline_run_id, reason],
     )
 
 

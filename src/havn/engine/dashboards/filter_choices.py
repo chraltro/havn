@@ -9,7 +9,7 @@ from typing import Any
 
 import duckdb
 
-from havn.engine.dashboards.queries import FilterValueError, declared_filter_types, normalize_filter_value
+from havn.engine.dashboards.queries import EMPTY, FilterValueError, declared_filter_types, normalize_filter_value
 from havn.engine.dashboards.widget import config_of
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
 from havn.engine.report_charts.text import date_text
@@ -35,7 +35,7 @@ def options(conn: duckdb.DuckDBPyConnection, chosen: dict, identity: QueryIdenti
     if not sql:
         return []
     got = run_governed_query(conn, sql, identity, row_cap=MOST, timeout_s=30, task_label="dashboard:filter-options")
-    return ["" if row[0] is None else str(row[0]) for row in got["rows"] if row]
+    return [EMPTY if row[0] is None else str(row[0]) for row in got["rows"] if row]
 
 
 def extent(conn: duckdb.DuckDBPyConnection, chosen: dict, identity: QueryIdentity) -> dict[str, Any]:
@@ -110,6 +110,7 @@ _WORDS = {
     "more": {"nb": " og {count} til", "en": " and {count} more"},
     "yes": {"nb": "ja", "en": "yes"},
     "no": {"nb": "nei", "en": "no"},
+    "empty": {"nb": "tom", "en": "empty"},
     "hidden": {"nb": "skjult for deg", "en": "hidden from you"},
 }
 
@@ -129,6 +130,8 @@ def in_words(of: dict, value: Any, locale: str) -> str:
         if isinstance(v, (int, float)):
             text = f"{v:,.2f}".rstrip("0").rstrip(".")
             return text.replace(",", "\u00a0").replace(".", ",") if lang == "nb" else text
+        if v == EMPTY:
+            return _WORDS["empty"][lang]
         # The choices are text, also those of a column of yes and no.
         return _WORDS["yes" if v.lower() == "true" else "no"][lang] if str(v).lower() in ("true", "false") else str(v)
 

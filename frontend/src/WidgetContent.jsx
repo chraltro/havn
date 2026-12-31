@@ -53,7 +53,7 @@ export default function WidgetContent({ widget, data, onPick, named = true }) {
 function OnPaper({ widget, data, rows, config, totals }) {
   const { locale } = useContext(PaperContext);
   const table = useMemo(() => writtenReport({
-    columns: data.columns, labels: headings(data.columns, config), rows, columnTypes: data.column_types, columnFormats: config.columnFormats, currency: config.currency,
+    columns: data.columns, labels: headings(data.columns, config), rows, columnTypes: data.column_types, hiddenColumns: data.masked, columnFormats: config.columnFormats, currency: config.currency,
     totals, without: data.without, locale, showSummary: config.showSummary, conditionalRules: config.conditionalRules, count: data.truncated ? Math.max(data.row_count ?? 0, rows.length + 1) : Math.max(data.tile?.counts?.names ?? 0, rows.length), sort: asLeft.get(widget.id)?.sort, look: config, per: data.per,
   }), [data, rows, config, widget.id, totals, locale]);
   return <PaperTable table={table} title={widget.title || data.tile?.title || ""} />;
@@ -71,7 +71,7 @@ function Result({ widget, data, onPick }) {
     const { series, labels, grain, rest, unit, usual } = data.tile ?? {};
     return (
       <div style={st.chart}>
-        <WidgetChart type={form} data={{ columns: data.columns, rows: data.rows, series, labels, grain, rest, left: data.tile?.left, adds: data.tile?.adds, whole: data.tile?.whole, split: data.tile?.split, sums: data.adds, unit, usual }} config={config} name={widget.title || data.tile?.title || ""} fill locale={$locale()} onPick={onPick} />
+        <WidgetChart type={form} data={{ columns: data.columns, rows: data.rows, series, labels, grain, rest, left: data.tile?.left, adds: data.tile?.adds, whole: data.tile?.whole, split: data.tile?.split, label: data.tile?.label, sums: data.adds, unit, usual }} config={config} name={widget.title || data.tile?.title || ""} fill locale={$locale()} onPick={onPick} />
       </div>
     );
   }

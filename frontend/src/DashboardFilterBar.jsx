@@ -7,7 +7,7 @@ import { pickedText } from "./widgetSource";
 import { displayNames } from "./charts/SavedChart";
 import { plainName } from "./plainName";
 import Slicer from "./filters/Slicer";
-import { shownAs } from "./filters/words";
+import { EMPTY, optionText, shownAs } from "./filters/words";
 import { inStrip } from "./filters/onPage";
 
 /**
@@ -205,7 +205,9 @@ const DATE_PRESETS = [
 // ---------- Filter Controls ----------
 
 function FilterControl({ filter, value, onChange, loadOptions }) {
-  const [options, setOptions] = useState([]);
+  const [every, setOptions] = useState([]);
+  // An empty text cannot be told from having chosen nothing.
+  const options = every.filter((o) => o !== "");
   const [optionsError, setOptionsError] = useState(null);
   const [retry, setRetry] = useState(0);
   const cacheRef = useRef(_optionsSqlCache);
@@ -231,7 +233,7 @@ function FilterControl({ filter, value, onChange, loadOptions }) {
       if (cached && Date.now() - cached.at < OPTIONS_TTL_MS) return undefined;
       // Missing or stale: (re)load, showing any stale values meanwhile.
       api.runQuery(filter.options_sql).then(result => {
-        const opts = (result?.rows || []).map(r => String(r[0] ?? ""));
+        const opts = (result?.rows || []).map(r => String(r[0] ?? EMPTY));
         cacheRef.current.set(filter.options_sql, { opts, at: Date.now() });
         if (!cancelled) setOptions(opts);
       }).catch(failed);
@@ -262,7 +264,7 @@ function FilterControl({ filter, value, onChange, loadOptions }) {
               aria-label={filter.label}
             >
               <option value="">All</option>
-              {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+              {options.map(opt => <option key={opt} value={opt}>{optionText($locale(), String(opt))}</option>)}
             </select>
             <span aria-hidden="true" style={st.arrow}>{"\u25BC"}</span>
           </span>
@@ -406,7 +408,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
   const selected = Array.isArray(value) ? value : [];
   const showSearch = options.length > 10;
   const filteredOptions = showSearch && search
-    ? options.filter(o => String(o).toLowerCase().includes(search.toLowerCase()))
+    ? options.filter(o => optionText($locale(), String(o)).toLowerCase().includes(search.toLowerCase()))
     : options;
 
   useDismiss(open, () => setOpen(false), [ref]);
@@ -429,7 +431,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
   const label = !value || selected.length === 0
     ? "All"
     : selected.length === 1
-      ? selected[0]
+      ? optionText($locale(), String(selected[0]))
       : `${selected.length} selected`;
 
   return (
@@ -439,7 +441,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
         <button
           style={st.multiSelectBtn}
           onClick={() => setOpen(prev => !prev)}
-          title={selected.join(", ") || "All"}
+          title={selected.map((v) => optionText($locale(), String(v))).join(", ") || "All"}
         >
           <span style={st.multiSelectLabel}>{label}</span>
           <span aria-hidden="true" style={st.arrow}>{open ? "\u25B2" : "\u25BC"}</span>
@@ -468,7 +470,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
                     onChange={() => toggle(opt)}
                     style={{ marginRight: 6 }}
                   />
-                  <span style={{ fontSize: 12 }}>{opt}</span>
+                  <span style={{ fontSize: 12 }}>{optionText($locale(), String(opt))}</span>
                 </label>
               ))}
               {filteredOptions.length === 0 && (

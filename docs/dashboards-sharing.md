@@ -94,6 +94,9 @@ Reports and printed pages say what is chosen.
 **Which figures follow** lists the charts. Untick those the filter is to leave alone.
 They say so under the title when something is chosen.
 
+Rows without a value are one of the choices, and it is called "empty". Pressing "empty"
+in a chart keeps the same rows.
+
 The slider goes from the smallest to the largest value of the column. Where the data
 has one row per month, it goes month by month.
 

@@ -35,10 +35,10 @@ from havn.engine.wizard.plans import plan as plans
 logger = logging.getLogger("havn.wizard")
 
 #: Times the model may look before it has to answer, by purpose, and what it may ask for each time.
-ROUNDS = {"build_plan": 5, "repair_plan": 2, "find_findings": 4}
+ROUNDS = {"build_plan": 5, "repair_plan": 2, "find_findings": 4, "look_through_rows": 5}
 PER_ROUND = 4
 #: The task in the progress list that says what is looked at.
-_TASK = {"build_plan": "plan", "find_findings": "look"}
+_TASK = {"build_plan": "plan", "find_findings": "look", "look_through_rows": "rows"}
 #: Lookups in one prompt. Beyond it the oldest give way.
 KEPT = 12
 #: After this many seconds nothing more is looked up: the user is waiting.
@@ -115,7 +115,7 @@ def ask(ctx: Ctx, call: Callable[..., dict], purpose: str, system: str, payload:
         known = {**payload, "looked_up": [f["told"] for f in seen.found], "lookups_left": may}
         out = call(ctx, purpose, system, known, schema, "builder", columns=columns)
         wanted = [w for w in out.pop("lookups", None) or [] if w.get("sql") or w.get("about")]
-        if not wanted or out.get("files") or out.get("findings"):
+        if not wanted or any(out.get(k) for k in ("files", "findings", "rows")):
             if not text and _STAND_IN_RE.search(json.dumps(out, ensure_ascii=False)):
                 raise InvalidModelOutput("", [_NO_STAND_INS])
             return out
@@ -203,7 +203,7 @@ def _about(ctx: Ctx, cur: Any, name: str) -> dict:
         out["columns_made_from"] = _made_from(cur, asked, project_dir)
     if model := models.get(asked):
         out.update(description=model.description, column_docs=model.column_docs, reads=sorted(model.depends_on),
-                   definition=_file_text(model.sql, project_dir))
+                   definition=file_text(model.sql, project_dir))
     if not out:
         raise Refused("There is no table, model or metric of that name.")
     out["read_by"] = sorted([n for n, m in models.items() if asked in {d.lower() for d in m.depends_on}]
@@ -217,6 +217,6 @@ def _made_from(cur: Any, relation: str, project_dir: Any) -> dict[str, list[str]
     return {c: [f"{t}.{col}" for t, col in made["sources"]] for c, made in (record.get("columns") or {}).items() if made.get("sources")}
 
 
-def _file_text(text: str, project_dir: Any) -> str:
+def file_text(text: str, project_dir: Any) -> str:
     text = mask_output(text, project_dir)
     return text if len(text) <= DEFINITION_CHARS else text[:DEFINITION_CHARS] + "\n... (cut)"

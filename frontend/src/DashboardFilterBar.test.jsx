@@ -52,6 +52,15 @@ describe("DashboardFilterBar", () => {
     expect(screen.getByText("Kunde: Fjord")).toBeInTheDocument();
   });
 
+  it("has yes, no and empty as choices in words", async () => {
+    runQuery.mockResolvedValueOnce({ rows: [[true], [false], [""], [null]] });
+    const setFilter = vi.fn();
+    renderBar(dropdown("SELECT DISTINCT active FROM t"), { setFilter });
+    await waitFor(() => expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All", "Yes", "No", "empty"]));
+    fireEvent.change(screen.getByRole("combobox", { name: "Region" }), { target: { value: "\u2205" } });
+    expect(setFilter).toHaveBeenLastCalledWith("region", "\u2205");
+  });
+
   it("lets go of one pressed mark and keeps the others", () => {
     renderBar([], { crossFilters: [{ sourceWidgetId: "a", column: "month", value: "2026-03-01" }, { sourceWidgetId: "b", column: "customer", value: "Fjord" }] });
     expect(screen.getByText("Month: March 2026")).toBeInTheDocument();

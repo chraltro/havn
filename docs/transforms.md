@@ -213,15 +213,33 @@ New code should use the `@`-prefixed form.
 
 havn uses SHA256 hashing to detect when a model's SQL has changed. Each model's normalized SQL (whitespace-insensitive) is hashed and compared against `_havn.model_state`, together with a combined hash of all its transitive upstreams.
 
-On each `havn transform` run a model is **rebuilt** when any of these holds, and **skipped** otherwise:
+On each `havn transform` run a model has a reason to be **rebuilt** when any of these holds, and is **skipped** otherwise:
 
 - its SQL, or the SQL of anything upstream of it, changed;
 - its last build was taken back because an error-severity `@assert` failed (it stays blocked until a build passes);
+- its table is gone;
 - it is a snapshot, or an incremental that is safe to re-run (`merge`, `delete+insert`, `microbatch`, or `append` with an `incremental_filter`);
 - a parent was rebuilt earlier in the same run;
-- it is a `table` whose inputs hold newer data than its last build: an input model was built after it (say, by `havn transform silver.x` on its own), or it reads a raw source such as `landing.*` and a successful ingest, import, connector sync or seed was logged since.
+- it is a `table` whose inputs may hold newer data than its last build: an input model was run after it (say, by `havn transform silver.x` on its own), it reads a raw source such as `landing.*` and a successful ingest, import, connector sync or seed was logged since, or a table it was built from has another number of rows.
 
-The raw-source rule is deliberately coarse: the run log records that raw data arrived, not which table changed, so any successful load rebuilds every `table` that reads a source directly. Data written into `landing` outside havn (another tool, an ad-hoc query) is not seen; use `--force` after it. Views always read their inputs live, and a plain `append` incremental is never re-run on new data (it would duplicate rows).
+For the last two, a `table` is compared before it is built. havn keeps with each build what every table it read held: the number of rows, the columns and a sum over the hash of all rows. If they are the same now, the build would give the same table and is skipped. A load of ten tables where one changed rebuilds the models that read that one, and a model that comes out the same stops the rebuild there.
+
+A model is not compared, and is built whenever it may have new data, when:
+
+- it is a Python model, or reads through a view that cannot be compared;
+- its query or a check on it uses something that changes by itself, such as `current_date`, `now()`, `random()`, `read_csv(...)`, or a function that is not DuckDB's own;
+- it has a `source_freshness` setting;
+- it reads a table of more than 50 million rows, or the warehouse is a DuckLake.
+
+Data written into `landing` outside havn (another tool, an ad-hoc query) is seen when it changes the number of rows. A row that was changed in place that way is not seen until the next load; use `--force` after it. Views always read their inputs live, and a plain `append` incremental is never re-run on new data (it would duplicate rows).
+
+Every run says why. `havn transform` writes it after the model, and it stands with each model of a run under **Runs**:
+
+```
+  done  silver.orders (table) (1,204 rows, 12ms) landing.orders changed
+  skip  silver.customers (table) New data was loaded, with the same rows as before
+  done  gold.overdue (table) (31 rows, 9ms) New build of silver.orders, and it uses current_date
+```
 
 Most `havn transform` runs only rebuild what has actually changed, making iterative development fast.
 
@@ -245,7 +263,7 @@ If a circular dependency is detected, `havn transform` will fail with an error. 
 havn transform
 ```
 
-Only rebuilds models whose SQL changed, whose inputs have newer data, or whose upstream dependencies were rebuilt (see [Change Detection](#change-detection)).
+Only rebuilds models whose SQL changed or whose inputs hold other data than when they were built (see [Change Detection](#change-detection)).
 
 ### Force Rebuild Everything
 

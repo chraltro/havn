@@ -2,6 +2,7 @@ import { createContext, type CSSProperties } from "react";
 import { tr, type StringId } from "../simple/strings";
 import { periodText, spanText, type Locale } from "../charts/format";
 import { readable } from "../charts/columns";
+import { pressedText } from "../filters/words";
 
 /** A table as it is written: every cell in words, for a sheet that has no room to work anything out. */
 export interface WrittenTable {
@@ -77,7 +78,7 @@ export function choicesText(locale: Locale, { filters = [], parameters = [], val
   const has = (v: unknown) => v !== null && v !== undefined && v !== "" && v !== false && !(Array.isArray(v) && !v.length);
   return [
     ...Object.entries(values).filter(([, v]) => has(v)).map(([c, v]) => `${nameOf(c)}: ${chosenText(locale, v)}`),
-    ...clicks.map((c) => `${nameOf(c.column)}: ${DAY.test(String(c.value)) ? periodText(locale, String(c.value).slice(0, 10), "month") : String(c.value)}`),
+    ...clicks.map((c) => `${nameOf(c.column)}: ${DAY.test(String(c.value)) ? periodText(locale, String(c.value).slice(0, 10), "month") : pressedText(locale, c.value)}`),
     ...parameters.filter((p) => has(given[p.name] ?? p.default)).map((p) => `${p.label || readable(p.name)}: ${String(given[p.name] ?? p.default)}`),
   ];
 }

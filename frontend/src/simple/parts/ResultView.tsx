@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ChartActions } from "../../charts/Card";
 import type { Stop } from "../../charts/Frame";
+import { Choose, Saving } from "../../charts/Held";
 import { useCopy } from "../context";
 import { columnLabel, tr } from "../strings";
 import { covers } from "../download";
@@ -169,13 +170,15 @@ export default function ResultView({ title, company, headline, explained, caveat
       {shownAs && shownAs.forms.length > 1 && !headline?.impossible && table.rows.length > 0 && (
         <label className="sv-shown-as">
           <span className="sv-small">{t("tile.form")}</span>
-          <select className="sv-btn sv-btn-row" value={shownAs.form} disabled={shownAs.busy} onChange={(e) => shownAs.change(e.target.value)}>
-            {shownAs.forms.map((f) => (
-              <option key={f} value={f}>
-                {wayName(f, t)}
-              </option>
-            ))}
-          </select>
+          <Saving.Provider value={!!shownAs.busy}>
+            <Choose className="sv-btn sv-btn-row" value={shownAs.form} disabled={shownAs.busy} onChange={(e) => shownAs.change(e.target.value)}>
+              {shownAs.forms.map((f) => (
+                <option key={f} value={f}>
+                  {wayName(f, t, shownAs.forms)}
+                </option>
+              ))}
+            </Choose>
+          </Saving.Provider>
         </label>
       )}
       {shownAs?.saved && (

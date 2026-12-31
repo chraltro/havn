@@ -36,7 +36,6 @@ from .discovery import (
     compute_upstream_hash,
     discover_all_models,
     discover_models,
-    needs_build,
 )
 from .execution import (
     STOPPED,
@@ -50,6 +49,7 @@ from .execution import (
 from .microbatch import BatchRange
 from .models import ModelResult, SQLModel
 from .quality import check_source_freshness, save_source_freshness, waits_for_checks
+from .rebuild import GOES_WITHOUT_SAYING, decide, leave_as_it_is
 from .snapshot_model import snapshot_settings_for
 
 console = HavnConsole()
@@ -319,11 +319,6 @@ def refused_models(
     return out
 
 
-def _parent_built(model: SQLModel, results: dict[str, str]) -> bool:
-    """Whether any of ``model``'s parents was built earlier in this run."""
-    return any(results.get(dep) == "built" for dep in model.depends_on)
-
-
 @dataclass
 class ModelOutcome:
     """What building one model came to, for callers that report per model."""
@@ -336,6 +331,7 @@ class ModelOutcome:
     # rolls a refresh back when an error assertion fails, which also rolls
     # back their stored results, and saves them again from here.
     assertion_results: list = field(default_factory=list)
+    reason: str | None = None  # why it was built, or why it was left as it was
 
     def checks(self) -> dict | None:
         """How many of the model's checks held and how many did not. None when none ran."""
@@ -453,11 +449,6 @@ def build_one_model(
     if cancel is not None and cancel.is_set():
         results[model.full_name] = "cancelled"
         return ModelOutcome("cancelled", error="Stopped before it started")
-    # A parent rebuilt in this run (new data in an incremental or
-    # snapshot, a block lifted) means this model's inputs moved even
-    # though its SQL did not, so it is rebuilt too: that is how new data
-    # reaches downstream tables.
-    changed = force or _parent_built(model, results) or needs_build(conn, model)
     label = f"[bold]{model.full_name}[/bold] ({model.materialized})"
 
     # If any upstream is blocked (error / failed-error-assertion / stale
@@ -528,12 +519,16 @@ def build_one_model(
             log_run(conn, "transform", model.full_name, "skipped", log_output=kept, pipeline_run_id=pipeline_run_id)
         return ModelOutcome("skipped", error=kept)
 
-    if not changed:
-        say(f"  [dim]skip[/dim]  {label}")
+    # A parent rebuilt in this run (new data in an incremental or
+    # snapshot, a block lifted) may have moved this model's inputs even
+    # though its SQL did not change: that is how new data reaches
+    # downstream tables.
+    decision = decide(conn, model, model_map, results, force=force, rewritten=query_rewriter is not None)
+    if not decision.build:
+        leave_as_it_is(conn, model, decision, pipeline_run_id, log=log_runs)
+        _say_skipped(say, label, decision.why if decision.read else None)
         results[model.full_name] = "skipped"
-        if log_runs:
-            try_log_run(conn, "transform", model.full_name, "skipped", pipeline_run_id=pipeline_run_id)
-        return ModelOutcome("skipped")
+        return ModelOutcome("skipped", reason=decision.why)
 
     stale = _source_freshness_gate(
         conn, model, results, blocked, pipeline_run_id, log_runs=log_runs, echo=echo
@@ -567,17 +562,17 @@ def build_one_model(
                     cancel=cancel,
                     before_write=begin,
                 ),
-                check=assertions, cancel=cancel,
+                check=assertions, cancel=cancel, read=decision.read,
             )
             probe.done(build.duration_ms, build.row_count, build.rejection)
         if log_runs:
-            log_build(conn, model, build, schema_changes, pipeline_run_id, output="".join(py_output))
+            log_build(conn, model, build, schema_changes, pipeline_run_id, "".join(py_output), decision.why)
 
         took = f"{build.row_count:,} rows, {build.duration_ms}ms" if build.row_count else f"{build.duration_ms}ms"
         if build.rejected_by:
             say(f"  [red]fail[/red]  {label} ({took}): {_what_readers_see(model)}")
         else:
-            say(f"  [green]done[/green]  {label} ({took})")
+            say(f"  [green]done[/green]  {label} ({took}){_because(decision.why)}")
         for change in schema_changes:
             say(f"         [cyan]schema[/cyan]  {escape(change)}")
         if echo:
@@ -623,7 +618,8 @@ def build_one_model(
                 _print_null_warning(say, prof)
 
         results[model.full_name] = "built"
-        return ModelOutcome("built", build.duration_ms, build.row_count, assertion_results=build.assertions)
+        return ModelOutcome(
+            "built", build.duration_ms, build.row_count, assertion_results=build.assertions, reason=decision.why)
 
     except Exception as e:
         return failed(e)
@@ -664,6 +660,15 @@ def _print_null_warning(say: Callable[..., None], prof: object) -> None:
         say(f"         [yellow]warn[/yellow]  high nulls: {escape(listed)}")
 
 
+def _because(why: str | None) -> str:
+    return f" [dim]{escape(why)}[/dim]" if why and why not in GOES_WITHOUT_SAYING else ""
+
+
+def _say_skipped(say: Callable[[str], None], label: str, compared: str | None) -> None:
+    """``compared`` is what came of comparing its input, which says more than that nothing happened."""
+    say(f"  [dim]skip[/dim]  {label}{_because(compared)}")
+
+
 def _report_worker_result(model: SQLModel | None, model_name: str, result: object) -> None:
     """Print what a parallel worker's build came to, as ``build_one_model`` would.
 
@@ -679,7 +684,7 @@ def _report_worker_result(model: SQLModel | None, model_name: str, result: objec
         if result.error:
             console.print(f"  [yellow]hold[/yellow]  {label}: {escape(result.error)}")
         else:
-            console.print(f"  [dim]skip[/dim]  {label}")
+            _say_skipped(console.print, label, result.reason)
         return
     if status == "inlined":
         console.print(f"  [dim]inline[/dim]  {label}")
@@ -689,7 +694,7 @@ def _report_worker_result(model: SQLModel | None, model_name: str, result: objec
             suffix = f" ({result.row_count:,} rows, {result.duration_ms}ms)"
         else:
             suffix = f" ({result.duration_ms}ms)"
-        console.print(f"  [green]done[/green]  {label}{suffix}")
+        console.print(f"  [green]done[/green]  {label}{suffix}{_because(result.reason)}")
         for change in result.schema_changes:
             console.print(f"         [cyan]schema[/cyan]  {escape(change)}")
         _print_python_output([result.output])
@@ -1050,9 +1055,8 @@ def _run_transform_parallel(
         # workers never saw it, so a stale source used to build anyway.
         dispatch: list[SQLModel] = []
         for model in tier:
-            if model.source_freshness and model.materialized != "ephemeral" and (
-                force or _parent_built(model, results) or needs_build(conn, model)
-            ):
+            gated = model.source_freshness and model.materialized != "ephemeral"
+            if gated and decide(conn, model, None, results, force=force).build:
                 if _source_freshness_gate(
                     conn, model, results, failed_models, pipeline_run_id
                 ) is not None:
@@ -1073,7 +1077,7 @@ def _run_transform_parallel(
                     db_path_str, model, force, model_map,
                     db_config, project_dir, pipeline_run_id,
                     batch_range, query_rewriter,
-                    upstream_built=_parent_built(model, results),
+                    results=dict(results),
                     cancel=stop_asked(),
                 ): model
                 for model in tier

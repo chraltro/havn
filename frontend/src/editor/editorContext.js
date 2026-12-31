@@ -121,6 +121,11 @@ export function isTransformSql(path) {
   return !!path && path.endsWith(".sql") && path.replace(/\\/g, "/").startsWith("transform/");
 }
 
+/** True for files that are checked while they are written: SQL models, and the settings in project.yml. */
+export function isChecked(path) {
+  return isTransformSql(path) || path === "project.yml";
+}
+
 /**
  * True when the buffer for `path` holds unsaved edits.
  *

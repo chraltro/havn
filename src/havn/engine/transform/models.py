@@ -325,12 +325,12 @@ class SQLModel:
         # The definition alone, without macros: this is what descendants fold
         # into their upstream hash. A macro edit rebuilds its callers (their
         # content_hash moves), and their descendants follow in the same run
-        # through _parent_built; folding the fingerprint in transitively made
+        # through the parents that were built; folding the fingerprint in transitively made
         # every model downstream of any caller look modified on its own.
         self.definition_hash = hash_content("|".join(parts))
         # Local helper modules a Python model imports behave like macros: an
         # edit rebuilds the importers (their content_hash moves) and only
-        # those, while descendants follow through _parent_built.
+        # those, while descendants follow their parents' builds.
         helper_hash = self.python.helper_hash if self.python is not None else ""
         if self.macro_hash or helper_hash:
             if self.macro_hash:
@@ -402,6 +402,7 @@ class ModelResult:
     schema_changes: list[str] = field(default_factory=list)
     # What a Python model printed while it ran, for the console report.
     output: str = ""
+    reason: str | None = None  # why it was built, or why it was left as it was
 
 
 @dataclass

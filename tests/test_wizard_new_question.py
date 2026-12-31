@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 from havn.engine.ai.providers import LLMProvider, ProviderError
-from havn.engine.wizard import jobs, prompts, sessions
+from havn.engine.wizard import jobs, prompts, row_advice, sessions
 from havn.engine.wizard.meetings import meeting_text
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.texts import explain, findings, replies, text_check
@@ -46,6 +46,8 @@ PURPOSE_BY_SYSTEM = {
     prompts.WRITE_EXPORT: "write_export",
     findings.SYSTEM: "find_findings",
     findings.CHECK: "check_text",
+    row_advice.SYSTEM: "look_through_rows",
+    row_advice.CHECK: "check_text",
 }
 
 

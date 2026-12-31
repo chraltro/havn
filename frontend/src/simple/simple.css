@@ -802,8 +802,10 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-tile-body { display: contents; }
 /* Lines of bars share out what a taller neighbour leaves under them, and stay close enough to be read as one list. */
 .sv-grid-tiles .hv-bars { flex: 1 1 auto; display: flex; flex-direction: column; }
-.sv-grid-tiles .hv-bars ol { flex: 1 1 auto; display: grid; grid-auto-rows: minmax(auto, 1fr); max-height: min(560px, calc(var(--hv-rows) * 64px * var(--hv-scale, 1))); }
-@container (min-width: 520px) { .sv-grid-tiles .hv-bars ol { max-height: min(560px, calc(var(--hv-rows) * 48px * var(--hv-scale, 1))); } }
+.sv-grid-tiles .hv-bars ol { flex: 1 1 auto; display: grid; grid-auto-rows: minmax(auto, 1fr); max-height: clamp(calc(var(--hv-rows) * 48px * var(--hv-scale, 1)), 560px, calc(var(--hv-rows) * 64px * var(--hv-scale, 1))); }
+@container (min-width: 520px) { .sv-grid-tiles .hv-bars ol { max-height: calc(var(--hv-rows) * 48px * var(--hv-scale, 1)); } }
+/* A tile here is as tall as what is in it, and a row as its tallest: a filter with many names is scrolled in. */
+.sv-grid-tiles .hv-slicer-list { max-height: 360px; }
 .sv-grid-tiles .hv-bars-two ol { grid-template-rows: auto; }
 .sv-grid-tiles .hv-bars li { align-content: center; }
 .sv-tile:has(.sv-tile-grown) { container-type: inline-size; }
@@ -1452,3 +1454,4 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv :is(.sv-dashlist, .sv-source-title) .sv-more { position: relative; }
 .sv .sv-dashlist .sv-more > button { padding: 10px 0; }
 .sv :is(.sv-dashlist, .sv-source-title) .sv-more .sv-menu-list { left: auto; right: 0; }
+.sv-judge { --hv-judge-top: calc(56px + env(safe-area-inset-top)); }

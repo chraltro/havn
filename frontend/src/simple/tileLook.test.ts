@@ -12,6 +12,7 @@ describe("what on a tile can be given a colour by hand", () => {
       { of: "revenue", label: "Sales", whole: true },
       { of: "Cy", label: "Cy" },
       { of: "Bo", label: "Bo" },
+      { of: "empty", label: "empty" },
     ]);
   });
 

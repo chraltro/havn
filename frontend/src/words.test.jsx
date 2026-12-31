@@ -72,6 +72,8 @@ describe("a text", () => {
     const { $said } = await load("nb");
     expect($said("8 tables behind the dashboards have no schedule")).toBe("8 tabeller bak dashbordene har ingen tidsplan");
     expect($said("gold.a, silver.b, gold.c and 5 more. Their numbers change only when somebody runs it.")).toBe("gold.a, silver.b, gold.c og 5 til. Tallene endres bare når noen kjører dem.");
+    expect($said("New data was loaded, and it uses current_date")).toBe("Nye data er lastet, og den bruker current_date");
+    expect($said("landing.orders, silver.a changed")).toBe("landing.orders, silver.a endret");
     expect($said("Something it has never said")).toBe("Something it has never said");
     expect((await load("en")).$said("orders is held")).toBe("orders is held");
   });

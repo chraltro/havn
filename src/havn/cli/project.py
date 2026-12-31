@@ -511,6 +511,10 @@ def validate(
         console.print(f"[red]project.yml[/red] failed to parse: {e}")
         raise typer.Exit(1)
 
+    from havn.engine.project_check import of_project
+
+    warnings.extend(f"project.yml, line {u.line}: {u.message}" for u in of_project(project_dir))
+
     # 2. Check required directories exist
     for d in ("transform",):
         if not (project_dir / d).exists():
@@ -522,9 +526,7 @@ def validate(
             if step.action not in ("ingest", "transform", "export", "seed"):
                 errors.append(f"Stream '{name}': unknown action '{step.action}'")
 
-    # 3b. Scheduler settings: scheduler:, per-stream and per-job overlap,
-    # catchup and timezone (an unknown time zone is an error, never a
-    # silent fallback to local time).
+    # 3b. The schedules of streams and jobs. An unknown time zone is an error.
     from havn.engine.scheduler import check_schedules
 
     sched_errors, sched_warnings = check_schedules(project_dir, config)
@@ -598,7 +600,7 @@ def validate(
 
     # 4c. The @config header of each SQL model: unknown keys, materializations
     # and settings that do nothing. The same checks `havn check` runs.
-    from havn.engine.transform.analysis import validate_model_config
+    from havn.engine.transform.analysis import bind_errors_of, validate_model_config
 
     for e in validate_model_config(models):
         if e.severity == "error":
@@ -624,7 +626,6 @@ def validate(
         )
     elif want_bind and models:
         from havn.engine.database import open_warehouse
-        from havn.engine.transform.analysis import bind_errors_of
 
         conn = open_warehouse(config, project_dir)
         try:

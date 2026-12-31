@@ -6,7 +6,6 @@ from typing import Any
 
 from havn.engine.report_charts.axes import (
     axis_titles,
-    currency_of,
     draw_key,
     ends_are_set,
     gaps_as_nan,
@@ -16,6 +15,7 @@ from havn.engine.report_charts.axes import (
     series_name,
     shorten,
     style_axes,
+    title_up,
     value_axis,
 )
 from havn.engine.report_charts.colors import colors_of, mix
@@ -98,7 +98,7 @@ def draw_scatter(ax: Any, c: Input) -> None:
             ax.scatter(range(len(s.values)), gaps_as_nan(s.values), s=26, color=s.color, alpha=0.75, linewidths=0, zorder=3, clip_on=ends_are_set(c))
         value_axis(ax, c, known, zero=False)
         place_names(ax, c, len(c.rows))
-        axis_titles(ax, c, series_name(c, series[0].name) if len(series) == 1 else currency_of(c))
+        axis_titles(ax, c, title_up(c, series))
         draw_key(ax, c, series)
         return
     ys = [i for i in c.y if i != c.x and c.cols[i].numeric]

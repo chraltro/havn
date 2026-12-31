@@ -12,7 +12,7 @@ from typing import Any
 import duckdb
 
 from havn.clock import stamp
-from havn.engine import dismissals
+from havn.engine import dismissals, judgements
 from havn.engine.anomaly import back_to_usual
 from havn.engine.contracts import discover_contracts
 from havn.engine.dashboards.store import list_dashboards
@@ -24,7 +24,7 @@ from havn.engine.semantic import load_metrics
 from havn.engine.transform import failing_rows_sql
 from havn.engine.transform.discovery import blocked_models
 from havn.engine.transform.presence import tables_in
-from havn.engine.transform.quality import checks_not_run, current_assertion_results
+from havn.engine.transform.quality import checks_not_run, current_assertion_results, waits_for_checks
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.saved import answers
 from havn.server.deps import DETAILS_KEPT_BACK, details_withheld_from
@@ -126,6 +126,7 @@ class Attention:
         except duckdb.Error:
             not_run = {}
         rejected = blocked_models(self.conn)
+        there = tables_in(self.conn) if rejected else set()
         self.checks["not_run"] = len(not_run)
         for model_path, expr, passed, detail, severity, checked_at in current:
             if passed:
@@ -136,10 +137,18 @@ class Attention:
             self.checks["warned" if sev == "warn" else "failed"] += 1
             if sev == "error":
                 self.failing_models.add(model_path)
+            if judgements.columns_of(expr):
+                # Rows that wait for somebody. Why they cannot be counted is said as for any other check.
+                waits = detail and detail.endswith(judgements.WAITING)
+                self.add("judge" if waits else "assertion", sev, f"Rows to go through in {model_path}", model_path,
+                         detail or expr, at=stamp(checked_at), path=self._path(model_path))
+                continue
+            stopped = sev == "error" and model_path in rejected and waits_for_checks(self.by_name[model_path])
             self.add("assertion", sev, f"Check failed in {model_path}", model_path,
                      f"{expr} · {detail}" if detail else expr, at=stamp(checked_at), path=self._path(model_path),
                      sql=failing_rows_sql(
-                         self.by_name[model_path], expr, rejected=model_path in rejected, model_map=self.by_name))
+                         self.by_name[model_path], expr, rejected=model_path in rejected, model_map=self.by_name),
+                     **({"earlier_rows": model_path.lower() in there} if stopped else {}))
 
     def _builds(self) -> None:
         """Builds and scripts whose latest run failed."""

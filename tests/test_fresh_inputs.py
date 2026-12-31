@@ -62,6 +62,7 @@ def test_a_long_load_that_finished_after_the_build_counts(project):
     it finished, so one that overlapped the build still triggers a rebuild."""
     conn, tdir, db = project
     run_transform(conn, tdir, db_path=db)
+    conn.execute("UPDATE landing.src SET id = 7 WHERE id = 2")
     log_run(conn, "ingest", "slow_load.py", "success", duration_ms=3_600_000)
 
     assert run_transform(conn, tdir, db_path=db)["bronze.ids"] == "built"

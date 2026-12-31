@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from decimal import Decimal
 from typing import Any
 
 from sqlglot import exp
 
 from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards.forms import adds_up
-from havn.engine.wizard.copy import pick
+from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.numbers import money
 from havn.engine.wizard.numbers.money import CONDITION
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
@@ -210,13 +211,23 @@ def _has_rest(drawn: dict) -> bool:
     return bool(drawn.get("rest") or any(s.get("rest") for s in drawn.get("series") or []))
 
 
+def not_as_asked(got: dict, locale: str) -> str | None:
+    """Why the chart is another than the one somebody chose, where some of its numbers are below zero."""
+    drawn = got.get("picture") or {}
+    asked = drawn.get("not_as") or (got["form"] if got["form"] != drawn.get("form") else None)
+    numbers = (v for row in drawn.get("rows") or [] for v in row[1:])
+    if not asked or not any(isinstance(v, (int, float, Decimal)) and v < 0 for v in numbers):
+        return None
+    return t("form.above_zero", locale, form=t(f"form.{asked}", locale))
+
+
 def left_out(got: dict, locale: str) -> str | None:
-    """Which of the names a chart has, where it does not have them all. None where nothing is left out."""
+    """Which of the names a chart has, where it does not have them all, and why it is another chart than the one asked for."""
     words, table = _SOME.get(locale, _SOME["en"]), got.get("table") or {}
     if got["form"] == "table":
         shown, total = len(table.get("rows") or []), table.get("row_count") or 0
         return words["picked"].format(n=shown, total=total) if shown < total else None
-    drawn, said = _counts(got), []
+    drawn, said = _counts(got), [why] if (why := not_as_asked(got, locale)) else []
     names, shown, along, places = (drawn.get(k) or 0 for k in ("names", "shown", "along", "along_shown"))
     if names > shown > 0:
         ends = None if drawn.get("split") else drawn.get("ends")

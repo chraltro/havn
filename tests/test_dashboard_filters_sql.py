@@ -125,6 +125,21 @@ def test_build_widget_sql_binds_everything():
     assert params == {"p_lo": "1; DROP TABLE t", "f0_0": "a", "f0_1": "b'"}
 
 
+@pytest.mark.parametrize("kind,value,found", [
+    ("dropdown", "\u2205", [3]), ("multi_select", ["\u2205"], [3]), ("multi_select", ["\u2205", "north"], [1, 3]),
+    ("dropdown", "north", [1]), ("multi_select", ["north", "south"], [1, 2]),
+])
+def test_a_list_can_be_set_to_the_rows_without_a_value(kind, value, found):
+    from havn.engine.dashboards.queries import build_widget_sql
+    from havn.engine.dashboards.relations import condition
+
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE t AS SELECT * FROM (VALUES (1, 'north'), (2, 'south'), (3, NULL)) v(id, region)")
+    sql, params = build_widget_sql("SELECT id FROM t WHERE id > 0 OR id < 9 ORDER BY id", {"region": value}, {}, {"region": kind})
+    assert [r[0] for r in conn.execute(sql, params).fetchall()] == found
+    assert [r[0] for r in conn.execute(f"SELECT id FROM t WHERE {condition('region', kind, value)} ORDER BY id").fetchall()] == found
+
+
 def test_embed_origins_are_sanitised():
     from havn.engine.embed import embed_snippet, frame_ancestors_policy
 

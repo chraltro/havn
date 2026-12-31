@@ -83,6 +83,9 @@ from . import (
     _0023_links_for_somebody,
     _0024_dashboard_steps,
     _0025_compared_tables,
+    _0026_judgements,
+    _0027_row_advice,
+    _0028_model_inputs,
 )
 
 logger = logging.getLogger("havn.migrations")
@@ -128,6 +131,9 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(23, "links_for_somebody", _0023_links_for_somebody.up),
     Migration(24, "dashboard_steps", _0024_dashboard_steps.up),
     Migration(25, "compared_tables", _0025_compared_tables.up),
+    Migration(26, "judgements", _0026_judgements.up),
+    Migration(27, "row_advice", _0027_row_advice.up),
+    Migration(28, "model_inputs", _0028_model_inputs.up),
 )
 
 CURRENT_VERSION = MIGRATIONS[-1].version

@@ -1,4 +1,5 @@
 import { duration, whole } from "./units";
+import { $said } from "./words";
 import { many } from "./plural";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Waiting from "./Waiting";
@@ -408,6 +409,7 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                       const comp = compLookup[row.target];
                       const rowSuccess = row.status === "success";
                       const rowFailed = row.status === "error" || row.status === "failed";
+                      const said = rowFailed ? row.error : $said(row.reason);
 
                       // Delta calculations
                       let rowDelta = null;
@@ -472,10 +474,10 @@ export default function HistoryPanel({ onOpenFile, onNavigate }) {
                             </span>
                           )}
 
-                          {/* Error message */}
-                          {rowFailed && row.error && (
-                            <span style={styles.detailError} title={row.error}>
-                              {row.error.length > 80 ? row.error.slice(0, 80) + "..." : row.error}
+                          {/* What went wrong, or why it was built or left as it was */}
+                          {said && (
+                            <span style={{ ...styles.detailSaid, color: rowFailed ? "var(--havn-red)" : "var(--havn-text-dim)" }} title={said}>
+                              {said.length > 80 ? said.slice(0, 80) + "..." : said}
                             </span>
                           )}
                         </div>
@@ -674,7 +676,7 @@ const styles = {
   detailDuration: { fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)", fontSize: "11px", flexShrink: 0, minWidth: "40px" },
   detailRows: { fontFamily: "var(--havn-font-mono)", color: "var(--havn-text-secondary)", fontSize: "11px", flexShrink: 0, minWidth: "60px" },
   delta: { fontSize: "11px", fontFamily: "var(--havn-font-mono)", flexShrink: 0 },
-  detailError: { color: "var(--havn-red)", fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "300px" },
+  detailSaid: { fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "300px" },
 
   // Flat table view
   tableWrap: { flex: 1, overflow: "auto" },

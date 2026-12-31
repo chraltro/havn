@@ -118,6 +118,15 @@ def test_a_chart_says_what_it_leaves_out_and_uses_the_language_of_the_project():
     assert {"Sum", "+1\u00a0500", "\u2212500", "1\u00a0000"} <= set(texts(fig))
 
 
+def test_a_split_chart_has_its_names_in_the_key_and_says_which_of_them_it_shows():
+    said = "The 6 largest of 46. The rest are added together as Other."
+    tile = {"label": "Amount", "split": "City", "top": said, "series": [{"name": "Oslo"}]}
+    fig = drawn(widget("stacked", ["month", "Oslo"], [[MONTHS[0], 10], [MONTHS[1], 20]], tile))
+    assert fig.axes[0].get_ylabel() == ""
+    assert [t.get_text() for t in fig.axes[0].get_legend().get_texts()] == ["Oslo"]
+    assert {"Amount", said} <= set(texts(fig))
+
+
 def test_a_waterfall_starts_and_pauses_on_the_ground():
     rows = [["Result 2025", 805.6], ["More sales", 300], ["Gross profit", 1105.6], ["Wages", -200], ["Result 2026", 905.6]]
     fig = drawn(widget("waterfall", ["what", "n"], rows, totalBars=["Gross profit"]))

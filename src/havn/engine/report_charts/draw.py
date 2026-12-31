@@ -1,6 +1,7 @@
 """A chart drawn into its room on the page."""
 from __future__ import annotations
 
+import textwrap
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -53,10 +54,12 @@ def draw(fig: Any, w: dict, room: tuple[float, float, float, float], locale: str
     left, bottom, width, height = room
     if said := measure_of(found, w):
         height -= (found.text + 5) / 72 / tall
+    # Which of the names it has, said under it as on the screen.
+    left_out = [str(top)] if (top := (w.get("tile") or {}).get("top")) else []
     # How much the labels take is known once they stand there, so the first is drawn to measure and the second to keep.
     inner = [left + width * 0.1, bottom + height * 0.16, width * 0.85, height * 0.72]
     for last in (False, False, True):
-        given = replace(found, rows=list(found.rows), cfg=dict(found.cfg), notes=[], size=(inner[2] * wide, inner[3] * tall), full=width * wide)
+        given = replace(found, rows=list(found.rows), cfg=dict(found.cfg), notes=[*left_out], size=(inner[2] * wide, inner[3] * tall), full=width * wide)
         before = list(fig.axes)
         ax = fig.add_axes(tuple(inner))
         try:
@@ -65,15 +68,16 @@ def draw(fig: Any, w: dict, room: tuple[float, float, float, float], locale: str
             for new in [a for a in fig.axes if a not in before]:
                 fig.delaxes(new)
             return False
-        if given.notes:
-            ax.annotate(" ".join(given.notes), (left * wide * 72, bottom * tall * 72 + 1), xycoords="figure points", fontsize=given.text - 1,
+        under = textwrap.wrap(" ".join(given.notes), max(20, int(width * wide * 72 / given.text / 0.5)))
+        if under:
+            ax.annotate("\n".join(under), (left * wide * 72, bottom * tall * 72 + 1), xycoords="figure points", fontsize=given.text - 1,
                         color=INK_SECONDARY, va="bottom", annotation_clip=False).set_in_layout(False)
         if last:
             break
         mine = [a for a in fig.axes if a not in before]
         literal(fig)
         boxes = [b.transformed(fig.transFigure.inverted()) for a in mine if (b := a.get_tightbbox(measure)) is not None]
-        foot = (given.text + 5) / 72 / tall if given.notes else 0
+        foot = (len(under) * given.text * 1.2 + 5) / 72 / tall if under else 0
         over = (left - min(b.x0 for b in boxes), bottom + foot - min(b.y0 for b in boxes),
                 max(b.x1 for b in boxes) - left - width, max(b.y1 for b in boxes) - bottom - height)
         x0, y0 = inner[0] + over[0], inner[1] + over[1]

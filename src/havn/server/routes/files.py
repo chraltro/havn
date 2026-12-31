@@ -22,6 +22,7 @@ from havn.engine.governance import GovernanceError, viewer_policies
 from havn.engine.governance.authoring import check_models
 from havn.engine.governance.raw_files import CODE_SUFFIXES, SOURCE_SUFFIXES, raw_files
 from havn.engine.packages import PACKAGES_DIRNAME
+from havn.engine.project_check import unknown_settings
 from havn.engine.rename import RenameError, write_files_atomically
 from havn.engine.utils import quote_path, validate_identifier
 from havn.server.deps import (
@@ -141,6 +142,13 @@ def _refuse_broken_project_file(project_dir: Path, full_path: Path, content: str
         check_project_text(project_dir, content)
     except ProjectConfigError as e:
         raise HTTPException(400, f"Not saved. {e}") from e
+
+
+def _notes_on(project_dir: Path, full_path: Path, content: str) -> list[str]:
+    """What to tell whoever saved it, though it is saved: settings that do nothing."""
+    if full_path != project_dir.resolve() / "project.yml":
+        return []
+    return [f"Line {u.line}: {u.message}" for u in unknown_settings(content)]
 
 
 # A DuckDB database or its WAL by name: warehouse.duckdb, x.duckdb.wal,
@@ -549,8 +557,9 @@ def save_file(request: Request, file_path: str, req: SaveFileRequest) -> dict:
         full_path.write_text(req.content, encoding="utf-8")
     audit_file_action(request, user, "file_edit", file_path)
     new_hash = hash_of_file(req.content)
+    notes = _notes_on(project_dir, full_path, req.content)
     return JSONResponse(
-        content={"path": file_path, "status": "saved", "file_hash": new_hash},
+        content={"path": file_path, "status": "saved", "file_hash": new_hash, "notes": notes},
         headers={"ETag": f'"{new_hash}"'},
     )
 

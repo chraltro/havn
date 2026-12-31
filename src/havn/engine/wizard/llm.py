@@ -1,6 +1,6 @@
 """The one function that calls a language model for the simple view.
 
-Ten purposes and no others. Each call checks the monthly cap, sends one
+The purposes below and no others. Each call checks the monthly cap, sends one
 JSON payload as one user message, records one row in ``_havn.ai_calls``
 (tokens as the provider reports them, or estimated at four characters a
 token), and returns the model's object after checking it against its JSON
@@ -25,7 +25,8 @@ from havn.engine.wizard.flows import WizardProblem
 logger = logging.getLogger("havn.wizard.llm")
 
 PURPOSES = ("route_source", "route_question", "route_reply", "build_plan", "repair_plan", "plan_dashboard", "explain_answer", "answer_about",
-            "find_findings", "plan_report", "draft_report", "check_text", "check_hidden", "write_export")
+            "find_findings", "look_through_rows", "plan_report", "draft_report", "check_text", "check_hidden",
+            "write_export")
 
 
 class CapReached(WizardProblem):

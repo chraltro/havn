@@ -28,6 +28,7 @@ from havn.engine.wizard.steps import FieldErrors
 from havn.server.deps import DbConnReadOnly, get_config, require_user
 from havn.server.routes.simple.base import answer_or_404
 from havn.server.routes.simple.dashboards import dashboard_or_404
+from havn.server.routes.judgements import check_can_look
 from havn.server.routes.simple.reports import check_can_draft
 from havn.server.routes.simple.rows import drill_payload
 from havn.server.wizard_runtime import ServerRuntime
@@ -131,6 +132,8 @@ def create_session(body: CreateRequest, request: Request):
         answer_or_404(body.source or "")
     elif flow.kind == "draft_report":
         check_can_draft(body.source or "")
+    elif flow.kind == "look_through":
+        check_can_look(body.source or "", user)
     elif flow.kind == "new_export":
         if body.source is not None:
             try:

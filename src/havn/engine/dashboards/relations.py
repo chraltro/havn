@@ -28,6 +28,7 @@ import sqlglot
 import yaml
 from sqlglot import exp
 
+from havn.engine.dashboards.queries import EMPTY, or_empty
 from havn.engine.sql_analysis import extract_column_lineage, extract_table_refs
 from havn.engine.utils import quote_identifier
 
@@ -257,7 +258,10 @@ def condition(column: str, kind: str, value: Any) -> str | None:
     if kind == "known":
         return f"{at} IS NOT NULL"
     if kind == "multi_select":
-        return f"{at} IN ({', '.join(map(_literal, value))})" if value else None
+        named = [v for v in value if v != EMPTY]
+        return or_empty(at, f"{at} IN ({', '.join(map(_literal, named))})" if named else None, EMPTY in value)
+    if value is None or value == EMPTY:
+        return f"{at} IS NULL"
     if kind == "number_range":
         parts = [f"{at} {op} {_literal(value[k])}" for k, op in (("min", ">="), ("max", "<=")) if value.get(k) is not None]
         return " AND ".join(parts) or None
@@ -268,7 +272,7 @@ def condition(column: str, kind: str, value: Any) -> str | None:
         return " AND ".join(parts) or None
     if kind == "text":
         return f"contains(lower(CAST({at} AS VARCHAR)), {_literal(str(value).lower())})"
-    return f"{at} IS NULL" if value is None else f"{at} = {_literal(value)}"
+    return f"{at} = {_literal(value)}"
 
 
 @dataclass(frozen=True)

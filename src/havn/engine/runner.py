@@ -32,6 +32,7 @@ from havn.engine.deps import augment_import_error
 from havn.engine.exports import company_name
 from havn.engine.governance import Viewer, is_governed, viewer_from_user
 from havn.engine.holding import columns_before, hold_new, told
+from havn.engine.live.after_load import announce_loaded
 from havn.engine.main_code import home_of
 from havn.engine.no_python import is_no_python
 from havn.engine.run_origin import current
@@ -432,6 +433,8 @@ def run_script(
         )
         # A script that failed can have loaded some tables first; one still running holds the connection.
         held = [] if orphaned_script(conn) else hold_new(conn, before)
+        if script_type == "ingest" and result["status"] != "skipped" and not orphaned_script(conn):
+            announce_loaded(conn, _project_dir_of(script_path))
         if held:
             console.print(f"  [yellow]{escape(told(held))}[/yellow]")
             result = {**result, "held": held, "log_output": f"{result.get('log_output') or ''}\n{told(held)}".lstrip()}

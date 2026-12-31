@@ -268,7 +268,7 @@ function Tile({ label, value, unit, detail, onClick, action }) {
   return <div style={s.tileWithAction}>{tile}{action}</div>;
 }
 
-const KIND_ICON = { answer: "?", deploy: "↺", build: "!", assertion: "!", contract: "!", freshness: "⏱", anomaly: "~", held: "‖", backup: "!", unscheduled: "⏱" };
+const KIND_ICON = { answer: "?", deploy: "↺", build: "!", assertion: "!", judge: "?", contract: "!", freshness: "⏱", anomaly: "~", held: "‖", backup: "!", unscheduled: "⏱" };
 
 function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, onNavigate, onRestoreDeploy, onRelease, restoring, restoreError }) {
   const can = useCan();
@@ -303,10 +303,17 @@ function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, on
                   <div style={s.itemDetail}>
                     {$said(a.detail)}
                     {a.at && <span style={{ color: "var(--havn-text-dim)" }}> · {timeAgo(a.at)}</span>}
+                    {a.earlier_rows !== undefined && <br />}
+                    {a.earlier_rows === true && "The table still has the rows from the last build that passed."}
+                    {a.earlier_rows === false && "There is no table until a build passes."}
                   </div>
                 </div>
                 <div style={s.acts}>
-                  {a.sql && <button style={s.btnSm} onClick={() => onQuery(a.sql)}>See rows</button>}
+                  {(a.sql || a.kind === "judge") && (
+                    <button style={s.btnSm} onClick={() => (a.sql ? onQuery(a.sql) : onNavigate(`Quality:To go through:${a.subject}`))}>
+                      {a.sql ? "See rows" : "Go through"}
+                    </button>
+                  )}
                   {a.kind === "unscheduled" && can("write") && <button style={s.btnSm} onClick={() => onNavigate("Orchestration")}>Orchestration</button>}
                   {a.kind === "deploy" && can("write") && (
                     <>

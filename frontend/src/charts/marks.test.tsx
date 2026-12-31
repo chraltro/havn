@@ -30,6 +30,12 @@ it.each(["bar", "pie", "treemap", "funnel"])("asks for the rows without a name w
   expect(offered).toHaveBeenCalledWith("rating", null, "empty");
 });
 
+it.each(["bar", "hbar", "pie", "donut", "treemap", "funnel", "waterfall"])("offers nothing for what the others come to on a %s", (type) => {
+  const card = press(type, { columns: ["city", "n"], rows: [["Other", 9], ["Oslo", 5]] as Row[], series: series("n"), rest: "Other" });
+  expect(card).toHaveTextContent("Other");
+  expect(offered).not.toHaveBeenCalled();
+});
+
 it("offers the rows of a month whose others are added together, with the largest of them first", () => {
   const rows = [["2026-01-01", 50, 30], ["2026-02-01", 40, 20]] as Row[];
   const left = { names: ["Moss", "Voss"], rows: [[10, 20], [15, 5]], more: 0 };

@@ -94,6 +94,17 @@ describe("HistoryPanel", () => {
     expect(screen.queryByText("Loading...")).toBeNull();
   });
 
+  it("says of each model of a run why it was built or left as it was", async () => {
+    getPipelineRunDetail.mockResolvedValue([
+      { run_id: "1", target: "silver.orders", status: "success", rows_affected: 3, reason: "landing.orders changed" },
+      { run_id: "2", target: "gold.sales", status: "skipped", reason: "New data was loaded, with the same rows as before" },
+    ]);
+    render(<HistoryPanel onOpenFile={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /silver\.orders/ }));
+    expect(await screen.findByText("landing.orders changed")).toBeTruthy();
+    expect(screen.getByText("New data was loaded, with the same rows as before")).toBeTruthy();
+  });
+
   it("sorts the grouped view from buttons, with a header cell for every row cell", async () => {
     render(<HistoryPanel onOpenFile={vi.fn()} />);
     const sortBySteps = await screen.findByRole("button", { name: "Sort by Steps" });

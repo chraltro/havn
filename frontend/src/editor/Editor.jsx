@@ -6,7 +6,7 @@ import { useTheme } from "../ThemeProvider";
 import { api } from "../api";
 import { packageOfPath } from "../FileTree";
 import { createRequestGuard, bindErrorsToMarkers, BIND_MARKER_OWNER, BIND_DEBOUNCE_MS, LINT_MARKER_OWNER, lintViolationsToMarkers, LINT_DEBOUNCE_MS } from "./diagnostics";
-import { editorContext, isTransformSql, pruneOpenModels, MAX_OPEN_MODELS, modelUriFor } from "./editorContext";
+import { editorContext, isChecked, isTransformSql, pruneOpenModels, MAX_OPEN_MODELS, modelUriFor } from "./editorContext";
 import { getModelsCache, seedColumnsFromBind, getCtes } from "./caches";
 import { defineHavnThemes } from "./monacoThemes";
 import { renameTargetAt, qualifierBefore, extractTableRefs, cteLocalNames, pickActiveCte } from "./references";
@@ -212,7 +212,7 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
   runLintMarkersRef.current = async function runLintMarkers() {
     const monaco = monacoRef.current;
     const path = activeFileRef.current;
-    if (!monaco || !isTransformSql(path)) return;
+    if (!monaco || !isChecked(path)) return;
     const guard = lintGuardRef.current;
     const reqId = guard.next();
     let data;
@@ -232,7 +232,7 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
   };
 
   useEffect(() => {
-    if (!monacoReady || !isTransformSql(activeFile)) return undefined;
+    if (!monacoReady || !isChecked(activeFile)) return undefined;
     const timer = setTimeout(() => { runLintMarkersRef.current(); }, LINT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [content, activeFile, monacoReady]);

@@ -83,5 +83,5 @@ describe("openedWidget", () => {
     expect(openedWidget(line, null, 0)).toBe(line);
   });
 
-  it("names a mark without a name", () => expect(stepText({ column: "a", value: null })).toBe("(empty)"));
+  it("names a mark without a name", () => expect(stepText({ column: "a", value: null })).toBe("empty"));
 });

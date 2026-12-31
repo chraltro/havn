@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Mapping
 from typing import Callable
 
 import duckdb
 
-from havn.engine.database import ensure_meta_table, log_run, open_warehouse, try_log_run
+from havn.engine.database import ensure_meta_table, log_run, open_warehouse
 from havn.engine.holds import held
 from havn.engine.other_dialects import with_hint
 from havn.engine.perf.capture import run_build_statement
@@ -30,7 +31,6 @@ from .build_helpers import (
 from .config_checks import check_config_values
 from .discovery import (
     compute_upstream_hash,
-    needs_build,
     update_state,
 )
 from .locks import model_lock
@@ -67,6 +67,7 @@ from .schema_change import (
     apply_schema_plan,
     plan_schema_change,
 )
+from .rebuild import decide, leave_as_it_is
 from .snapshot_model import (
     SNAPSHOT_META_ROLES as SNAPSHOT_META_ROLES,
 )
@@ -640,8 +641,9 @@ def log_build(
     schema_changes: list[str],
     pipeline_run_id: str | None = None,
     output: str | None = None,
+    reason: str | None = None,
 ) -> None:
-    """Record a finished build in the run log, after its assertions ran.
+    """Record a finished build in the run log, after its assertions ran, and the ``reason`` for it.
 
     ``output`` is what a Python model printed while it ran; it follows the
     schema-change lines in the run log's output column.
@@ -657,6 +659,7 @@ def log_build(
         error=build.rejection,
         log_output=_join_output(schema_changes, output),
         pipeline_run_id=pipeline_run_id,
+        reason=reason,
     )
 
 
@@ -678,7 +681,7 @@ def execute_single_model(
     pipeline_run_id: str | None = None,
     batch_range: BatchRange | None = None,
     query_rewriter: Callable[[str], str] | None = None,
-    upstream_built: bool = False,
+    results: Mapping[str, str] | None = None,
     cancel: threading.Event | None = None,
 ) -> tuple[str, ModelResult]:
     """Execute a single model in its own connection (for parallel execution).
@@ -691,6 +694,8 @@ def execute_single_model(
     inside one run, so it arrives as an argument rather than through any
     per-thread or process-wide state: a worker of a non-deferred run gets
     None even while another run is deferring.
+
+    ``results`` is how the models of the tiers before ended.
 
     Returns (model_full_name, ModelResult).
     """
@@ -713,16 +718,15 @@ def execute_single_model(
                 conn, model, pipeline_run_id
             )
 
-        changed = force or upstream_built or needs_build(conn, model)
-
         kept = held(conn, model.full_name)
         if kept:
             log_run(conn, "transform", model.full_name, "skipped", log_output=kept, pipeline_run_id=pipeline_run_id)
             return model.full_name, ModelResult(status="skipped", error=kept)
 
-        if not changed:
-            try_log_run(conn, "transform", model.full_name, "skipped", pipeline_run_id=pipeline_run_id)
-            return model.full_name, ModelResult(status="skipped")
+        decision = decide(conn, model, model_map, results, force=force, rewritten=query_rewriter is not None)
+        if not decision.build:
+            leave_as_it_is(conn, model, decision, pipeline_run_id)
+            return model.full_name, ModelResult(status="skipped", reason=decision.why if decision.read else None)
 
         from havn.engine.instrumentation import instrument_build
 
@@ -747,11 +751,11 @@ def execute_single_model(
                     cancel=cancel,
                     before_write=begin,
                 ),
-                cancel=cancel,
+                cancel=cancel, read=decision.read,
             )
             probe.done(build.duration_ms, build.row_count, build.rejection)
 
-        log_build(conn, model, build, schema_changes, pipeline_run_id, output="".join(py_output))
+        log_build(conn, model, build, schema_changes, pipeline_run_id, "".join(py_output), decision.why)
         if build.rejected_by:
             # Same contract as the sequential path: the orchestrator blocks descendants.
             return model.full_name, ModelResult(
@@ -761,6 +765,7 @@ def execute_single_model(
                 assertions=build.assertions,
                 schema_changes=schema_changes,
                 output="".join(py_output),
+                reason=decision.why,
             )
 
         # Auto-profile
@@ -776,6 +781,7 @@ def execute_single_model(
             profile=profile,
             schema_changes=schema_changes,
             output="".join(py_output),
+            reason=decision.why,
         )
 
     except Exception as e:

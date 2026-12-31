@@ -117,6 +117,11 @@ def counted_in(c: Input, series: list[Series]) -> str:
     return ", ".join(s.name if s.unit == "%" else series_name(c, s.name) for s in series)
 
 
+def title_up(c: Input, series: list[Series]) -> str | None:
+    """What stands along the number axis: what is counted, where one series does it. A series that is a name is in the key."""
+    return series_name(c, series[0].name) if len(series) == 1 and not c.cfg.get("_split") else currency_of(c)
+
+
 def axis_titles(ax: Any, c: Input, up: str | None = None, along: str | None = None) -> None:
     up, along = c.cfg.get("yAxisLabel") or up, c.cfg.get("xAxisLabel") or along
     if up:
@@ -170,7 +175,7 @@ def draw_key(ax: Any, c: Input, series: list[Series], lines: set[str] | None = N
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
-    if len(series) < 2 or c.cfg.get("showLegend") is False:
+    if len(series) < (1 if c.cfg.get("_split") else 2) or c.cfg.get("showLegend") is False:
         return
     drawn = lines or set()
     named = [s for s in series if s.color != REST_COLOR]

@@ -157,7 +157,7 @@ Only one of these runs at a time in a project. Starting another gives 409, or `"
 | POST | `/api/stream/cancel` | execute | Stop what is running |
 | GET | `/api/history` | read | What has run. `?limit=50`; `&skipped=false` leaves out models found unchanged |
 | GET | `/api/history/runs` | read | The same, one row per run, with the job or stream (`name`), `trigger`, `started_by`, `started_at` and `planned_for` |
-| GET | `/api/history/runs/{pipeline_run_id}` | read | The models of one run |
+| GET | `/api/history/runs/{pipeline_run_id}` | read | The models of one run, each with the `reason` it was built or left as it was |
 | GET | `/api/history/runs/{pipeline_run_id}/comparison` | read | A run next to the one before it |
 
 ### GET /api/stream/events
@@ -201,6 +201,12 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 |---|---|---|---|
 | GET | `/api/assertions` | read | The latest result of every assertion. `?limit=100` |
 | GET | `/api/assertions/{model_name}` | read | The same for one model |
+| GET | `/api/judgements` | read | The [lists of rows people go through](quality.md#rows-people-go-through), and how many wait in each |
+| GET | `/api/judgements/{name}` | read | The rows of one list, what was said of each, and its rules |
+| POST | `/api/judgements/{name}` | write | Judge rows. Body: `{"flags": [...], "answer": "fine", "reason": "..."}`. `answer` is `fine`, `wrong`, `open` to take it back, or `advised` to agree with the language model |
+| PUT | `/api/judgements/{name}/after-loads` | write | Have the language model look into new rows after every scheduled load. Body: `{"on": true}` |
+| POST | `/api/judgements/{name}/rules` | write | Say the same of every row like one. Body: `{"flag": "...", "same": ["about"], "month_of": "day", "reason": "..."}` |
+| DELETE | `/api/judgements/{name}/rules` | write | Remove a rule. `?when=` is its condition |
 | GET | `/api/profiles` | read | Row counts, empty and distinct values, for all models |
 | GET | `/api/profiles/{model_name}` | read | The same for one model |
 | GET | `/api/freshness` | read | Models that are too old. `?max_hours=24`, `include_sources`, `source_min_rows` |
@@ -228,7 +234,7 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | POST | `/api/lint` | execute | Check the SQL files. `?fix=true` also corrects them |
 | GET | `/api/lint/fixes` | write | What a fix would change in each file. Changes nothing |
 | POST | `/api/lint/start` | execute | The same in the background |
-| POST | `/api/lint/file` | write | Check one file. Body: `path`, `fix?`, `content?` |
+| POST | `/api/lint/file` | write | Check one file: a SQL file, or the settings in `project.yml`. Body: `path`, `fix?`, `content?` |
 | GET | `/api/lint/config` | read | The content of `.sqlfluff` |
 | PUT | `/api/lint/config` | write | Save it. Body: `content` |
 | DELETE | `/api/lint/config` | write | Delete it, and go back to the defaults |
@@ -643,7 +649,7 @@ Needs `read`. The same picture with names: `schedules` lists each stream, job an
 - `tiles.checks`: `passed`, `failed`, `warned`, `contracts_failed`, from the latest result of each check that is still in its model
 - `tiles.last_run`: the latest run
 - `tiles.warehouse`: `size_bytes` and `last_backup`
-- `attention`: up to 25 items `{kind, severity, title, subject, detail, at, path, sql}`, errors first. `kind` is `build`, `assertion`, `contract`, `freshness`, `anomaly` or `answer` (a saved answer with a check that does not hold, as the simple view shows it), or one of `config`, `deploy`, `held` and `backup`, which have no `key` and cannot be put away. A failure of a file that is gone is left out. `sql` gives the rows that fail a check
+- `attention`: up to 25 items `{kind, severity, title, subject, detail, at, path, sql}`, errors first. `kind` is `build`, `assertion`, `contract`, `freshness`, `anomaly` or `answer` (a saved answer with a check that does not hold, as the simple view shows it), or one of `config`, `deploy`, `held` and `backup`, which have no `key` and cannot be put away. A failure of a file that is gone is left out. `sql` gives the rows that fail a check. `earlier_rows` is there when the check stopped a build: `true` when the table still has the rows of the last build that passed, `false` when there is no table yet
 - `dismissed`: the entries somebody has put away, with `dismissed_by`
 - `attention_total`: how many there are without the limit of 25
 - `runs`: the runs of the last 24 hours, oldest first

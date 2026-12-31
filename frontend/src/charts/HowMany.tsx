@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ALL_ROWS } from "./fold";
+import { Choose } from "./Held";
 
 /** The numbers there are to choose between when `total` can be shown: every one of them up to thirty, and then in steps. */
 export function choices(total: number, now?: number | null): number[] {
@@ -31,7 +32,7 @@ export default function HowMany({ label, className, style, labelClass, labelStyl
       <span className={labelClass} style={labelStyle}>
         {label}
       </span>
-      <select className={className} style={style} value={value >= total ? ALL_ROWS : value} onChange={(e) => onChange(Number(e.target.value))}>
+      <Choose className={className} style={style} value={value >= total ? ALL_ROWS : value} onChange={(e) => onChange(Number(e.target.value))}>
         <option value={0}>{auto}</option>
         {choices(total, value).map((n) => (
           <option key={n} value={n}>
@@ -39,7 +40,7 @@ export default function HowMany({ label, className, style, labelClass, labelStyl
           </option>
         ))}
         <option value={ALL_ROWS}>{all}</option>
-      </select>
+      </Choose>
     </label>
   );
 }

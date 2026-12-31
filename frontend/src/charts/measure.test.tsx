@@ -60,6 +60,8 @@ describe("what a chart measures", () => {
   it("is what a saved answer calls it, on its list of bars and in its split", () => {
     const bars = render(<WidgetChart type="hbar" name="Best cities" data={{ columns: ["city", "rev"], rows: cities, labels: { rev: "Revenue" }, label: "Revenue", unit: "kr", usual: true }} />);
     expect(line(bars.container)).toBe("Revenue (kr)");
+    const shares = render(<WidgetChart type="stacked100" name="Channels" data={{ columns: ["city", "Shop", "Web"], rows: [["Oslo", 1, 2]], series: ["Shop", "Web"].map((name) => ({ name, unit: "kr", panel: 0, mark: "stack" as const })), label: "Revenue", unit: "kr", split: "channel" }} />);
+    expect(shares.container.textContent).toContain("Revenue, share in per cent");
     const split = render(<WidgetChart type="stacked" name="Channels" data={{ columns: ["city", "Shop", "Web"], rows: [["Oslo", 1, 2], ["Bergen", 3, 4]], series: ["Shop", "Web"].map((name) => ({ name, unit: "kr", panel: 0, mark: "stack" as const })), label: "Revenue", unit: "kr", split: "channel" }} />);
     expect(line(split.container)).toBe("Revenue (kr)");
   });

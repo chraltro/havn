@@ -159,8 +159,8 @@ export function dateWriter(locale: Locale, format: string | null | undefined): (
 }
 
 export interface Along {
-  /** The cells as they came, for whoever asks what was clicked. */
-  raw: Cell[];
+  /** The cells as they came, for whoever asks what was clicked. What the others come to is no value, and has none. */
+  raw: (Cell | undefined)[];
   /** In full, for the tooltip and the table. */
   full: string[];
   /** On the axis; `before` is the label drawn to the left of it. */
@@ -208,7 +208,7 @@ export function along(locale: Locale, column: Column | undefined, rows: Row[], c
   const own = withoutOrder(raw.filter((v) => v !== null && v !== undefined && v !== "").map((v) => textOf(v, locale)), rest);
   let k = 0;
   const text = raw.map((v) => (v === null || v === undefined || v === "" ? empty : own[k++]));
-  return { raw, full: text, tick: (i) => text[i], ordered: !!column?.isNumeric };
+  return { raw: raw.map((v, i) => (rest && text[i] === rest ? undefined : v)), full: text, tick: (i) => text[i], ordered: !!column?.isNumeric };
 }
 
 /** Readable words for a column name: `amount_ex_vat` is "Amount ex vat". */

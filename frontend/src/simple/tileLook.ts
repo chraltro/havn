@@ -120,14 +120,18 @@ export function coloured(tile: TileData, locale: Locale): Coloured[] {
   const p = tile.picture?.form === form ? tile.picture : null;
   const word = tr(locale, "chart.other");
   const others: Coloured[] = p?.rest || p?.series.some((s) => s.rest) ? [{ of: word, label: word, rest: true }] : [];
+  const named = (name: unknown): Coloured => {
+    const said = name === null || name === undefined || name === "" ? tr(locale, "value.none") : String(name);
+    return { of: said, label: said };
+  };
   if (p && (p.split || form === "pie")) {
     // Years beside each other are told apart by shade.
     if (p.split_grain) return [whole];
     const names = form === "pie" ? p.rows.slice(0, p.rest ? -1 : undefined).map((r) => r[0]) : p.series.filter((s) => !s.rest).map((s) => s.name);
-    return [...(form === "pie" ? [] : [whole]), ...names.filter((n): n is string => !!n).map((n) => ({ of: n, label: n })), ...others];
+    return [...(form === "pie" ? [] : [whole]), ...names.map(named), ...others];
   }
   if (p && p.series.length > 1) return p.series.map((s) => ({ of: s.metric, label: columnLabel(locale, s.metric, s.label) }));
-  if (form === "bars") return [whole, ...(p ? p.rows.slice(0, p.rest ? -1 : undefined).map((r) => r[0]) : (tile.bars ?? []).map(([n]) => n)).filter((n): n is string => !!n).map((n) => ({ of: n, label: n })), ...others];
+  if (form === "bars") return [whole, ...(p ? p.rows.slice(0, p.rest ? -1 : undefined).map((r) => r[0]) : (tile.bars ?? []).map(([n]) => n)).map(named), ...others];
   return [{ ...whole, whole: false }];
 }
 

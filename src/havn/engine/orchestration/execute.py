@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
 
 import duckdb
@@ -392,6 +393,8 @@ class _JobRun:
             out["log_output"] = f"Unchanged: {model.full_name}"
         else:
             out["log_output"] = outcome.error or outcome.status
+        if outcome.reason and not outcome.error:
+            out["log_output"] += f". {outcome.reason}"
         if waits:
             out["log_output"] += "\n" + said_wait(sum(t.waited_s for t in waits), waits[0].waited_for)
         return out
@@ -456,6 +459,7 @@ class _JobRun:
         if problems:
             result.error = "; ".join(x for x in (result.error, *problems) if x)
         run_after_job(self.job, result, self.conn, home)
+        _look_into_new_rows(self.trigger, result, self.conn, home)
         _send_morning_mail(self.job, self.trigger, result, self.conn, home)
         result.duration_ms = _ms_since(self.start)
         self._log_end()
@@ -527,8 +531,6 @@ AFTER_JOB = {
 
 def run_after_job(job: Job, result: JobResult, conn, project_dir: Path) -> None:
     """Run the job's ``after:`` entries. One that fails makes the job a failure, and the others still run."""
-    from importlib import import_module
-
     for entry in job.after:
         kind, _, arg = entry.partition(":")
         try:
@@ -540,6 +542,12 @@ def run_after_job(job: Job, result: JobResult, conn, project_dir: Path) -> None:
             if result.status == "success":
                 result.status = "failure"
             result.error = "; ".join(x for x in (result.error, f"after: {entry}: {why}") if x)
+
+
+def _look_into_new_rows(trigger: str, result: JobResult, conn, project_dir: Path) -> None:
+    from havn.engine.wizard import row_advice
+
+    row_advice.after_job(trigger, result, conn, project_dir)
 
 
 def _send_morning_mail(job: Job, trigger: str, result: JobResult, conn, project_dir: Path) -> None:

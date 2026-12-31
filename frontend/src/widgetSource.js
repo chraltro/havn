@@ -6,6 +6,7 @@
 import { $locale } from "./words";
 import { CHART_TYPES } from "./charts/types";
 import { periodText, spanText } from "./charts/format";
+import { pressedText } from "./filters/words";
 
 /** True for a widget that shows a saved answer or a metric instead of its own SQL. */
 export const isLinked = (widget) => !!widget?.source && widget.source !== "sql";
@@ -99,6 +100,6 @@ export const plainError = (error) => String(error ?? "").replace(/\s*\n\s*LINE \
 /** What was pressed in a chart, to read: "March 2026" for the month that is stored as 2026-03-01 00:00:00. */
 export function pickedText(column, value) {
   const text = String(value);
-  if (!/^\d{4}-\d{2}-\d{2}([ T]00:00(:00(\.0+)?)?)?$/.test(text)) return text;
+  if (!/^\d{4}-\d{2}-\d{2}([ T]00:00(:00(\.0+)?)?)?$/.test(text)) return pressedText($locale(), value);
   return periodText($locale(), text, /(?:^|_)(year|quarter|month|week|day)$/i.exec(column)?.[1].toLowerCase());
 }

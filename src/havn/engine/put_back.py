@@ -21,7 +21,7 @@ from havn.engine.database import connect
 #: The parts of ``_havn`` that describe the tables: what they were built from, how far they were
 #: loaded, and what the checks found in them. A new table that is not here is carried over.
 WITH_THE_TABLES = frozenset({
-    "model_state", "model_columns", "model_lineage", "model_profiles", "model_blocked",
+    "model_state", "model_columns", "model_lineage", "model_profiles", "model_blocked", "model_inputs",
     "assertion_results", "contract_results", "source_freshness",
     "batch_state", "cdc_state", "live_sources", "live_state", "live_consumed", "live_advances",
     # The copies of a locked month are tables of their own.

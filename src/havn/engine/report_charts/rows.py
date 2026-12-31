@@ -439,6 +439,7 @@ def read(w: dict, locale: str = "en") -> Input | None:
     cfg["_measure"] = (given.get(counted) or readable(counted)) if counted else None
     cfg["_rest"] = rest
     cfg["_by_name"] = bool(turned)
+    cfg["_split"] = bool(turned or tile.get("split"))
     cfg["_settled"] = bool((tile.get("chosen") or {}).get("rows") or (not about and cfg.get("rows")))
     for key in ("comboBarColumns", "rightColumns", "labelSeries"):
         cfg[key] = [called.get(str(c).lower(), c) for c in cfg.get(key) or []]

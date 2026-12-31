@@ -1,4 +1,4 @@
-/** What the server writes on the Home page, with its values as places. */
+/** What the server writes on the Home page and about a build on the Runs page, with its values as places. */
 export const SERVER_SAYS = [
   "1 table behind the dashboards has no schedule",
   "{0} tables behind the dashboards have no schedule",
@@ -8,6 +8,8 @@ export const SERVER_SAYS = [
   "Answer: {0}",
   "project.yml cannot be read",
   "Check failed in {0}",
+  "Rows to go through in {0}",
+  "{0} of {1} rows waiting for a judgement",
   "Build failed: {0}",
   "{0} failed: {1}",
   "Contract broken: {0}",
@@ -21,4 +23,20 @@ export const SERVER_SAYS = [
   "Deploy of {0} to {1} was interrupted",
   "{0} model(s) may be half deployed. Restore puts them back as they were before this deploy.",
   "The nightly backup was skipped",
+  "It had not been built",
+  "Its file changed",
+  "The file of a model above it changed",
+  "A check stopped its last build",
+  "Its table was gone",
+  "It takes in what is new on every run",
+  "Everything was to be built again",
+  "Nothing has changed since it was built",
+  "New data was loaded",
+  "{0} changed",
+  "New build of {0}",
+  "New run of {0}",
+  "{0}, with the same rows as before",
+  "{0}, and it is a Python model",
+  "{0}, and it checks how old its source is",
+  "{0}, and it uses {1}",
 ];

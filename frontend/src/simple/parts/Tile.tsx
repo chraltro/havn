@@ -338,14 +338,16 @@ const datesOf = (locale: Locale, tile: Dated): string | null | undefined =>
     : tile.mark && periodText(locale, tile.mark, tile.grain);
 
 /** The time beside the figure: its dates and how far they have come, or the day it stands at. */
-export function timeBeside(locale: Locale, tile: Dated): string | null | undefined {
+export function timeBeside(locale: Locale, tile: Dated, said: string[] = []): string | null | undefined {
   if (tile.about) return periodText(locale, tile.about[1], tile.about[0]);
   if (tile.held) return heldText(locale, tile);
   if (tile.as_of) return tr(locale, "report.as_of", { when: dateText(locale, tile.as_of) });
   const at = datesOf(locale, tile);
   if (!at) return at;
   const by = soFar(locale, at, tile.so_far);
-  return tile.over ? tr(locale, `figure.over_${tile.over}`, { when: by }) : by;
+  // "In total" is said once, of the names or of the months.
+  const summed = tile.over === "sum" && said.some((s) => s.endsWith(tr(locale, "figure.sum")));
+  return tile.over && !summed ? tr(locale, `figure.over_${tile.over}`, { when: by }) : by;
 }
 
 /** What the tile shows: its figure, its chart, or why there is none. */
@@ -401,10 +403,8 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   const say = (v: number, unit = tile.unit) => amountIn(locale, how, v, unit);
   const beside = has ? besideFigure(locale, tile.of, withWord(say(tile.value!), tile), tile.share, tile.lead) : "";
   const top = has ? largest(locale, tile, (v) => say(v)) : null;
-  // "In total" is said once, of the names or of the months.
-  const summed = tile.over === "sum" && !!top?.said.some((s) => s.endsWith(t("figure.sum")));
   const inWords = (shape: string) => t(`form.${shape}` as StringId).toLowerCase();
-  const at = timeBeside(locale, summed ? { ...tile, over: null } : tile);
+  const at = timeBeside(locale, tile, top?.said);
   const text = large ? 20 * large : 12.5;
   const marked = tile.mark && (tile.in_period || tile.fixed) && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
   // Another form was just chosen, and its numbers are on their way.

@@ -1,0 +1,52 @@
+/* Going through the rows a model lists for somebody to look at, in both views. */
+.hv-judge { container-type: inline-size; display: flex; flex-direction: column; align-items: stretch; gap: 14px; color: var(--havn-text); }
+.hv-judge p { margin: 0; }
+.hv-judge > .hv-looks-btn { align-self: flex-start; }
+.hv-judge-soft { color: var(--havn-text-secondary); font-size: 14px; }
+.hv-judge-error { color: var(--havn-red); }
+.hv-judge-lists, .hv-judge-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.hv-judge-lists [aria-pressed="true"] { border-color: var(--havn-accent); }
+.hv-judge-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--havn-border); }
+.hv-judge-tabs button { min-height: 36px; padding: 6px 0; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--havn-text-secondary); font: inherit; font-size: 15px; cursor: pointer; }
+.hv-judge-tabs [aria-selected="true"] { color: var(--havn-text); border-bottom-color: var(--havn-accent); }
+.hv-judge-look { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.hv-judge-look > p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.hv-judge-bar { position: sticky; top: var(--hv-judge-top, 0); z-index: 2; background: var(--havn-bg); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px; border: 1px solid var(--havn-border-light); border-radius: 8px; }
+.hv-judge-bar .hv-judge-form { flex: 1 1 100%; }
+.hv-judge-rows { width: 100%; border-collapse: collapse; font-size: 14px; }
+.hv-judge-rows :is(th, td) { padding: 9px 12px 9px 0; text-align: left; vertical-align: top; }
+.hv-judge-rows th { color: var(--havn-text-secondary); font-size: 13px; font-weight: 500; border-bottom: 1px solid var(--havn-border); }
+.hv-judge-rows tbody { border-bottom: 1px solid var(--havn-border); }
+.hv-judge-rows [data-number] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hv-judge-rows td { overflow-wrap: anywhere; }
+.hv-judge-rows [data-day] { white-space: nowrap; }
+.hv-judge .hv-judge-rows tr:hover { background: none; }
+.hv-judge-rows .hv-judge-do { width: 1%; padding-right: 0; white-space: nowrap; }
+.hv-judge-rows .hv-judge-do .hv-judge-acts { flex-wrap: nowrap; justify-content: flex-end; }
+.hv-judge-more td { padding-top: 0; }
+.hv-judge-said strong { margin-inline-end: 8px; }
+.hv-judge-said small { display: block; margin-top: 2px; color: var(--havn-text-secondary); font-size: 13px; }
+.hv-judge-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 560px; }
+.hv-judge-form input[type="text"] { width: 100%; min-height: 36px; box-sizing: border-box; padding: 0 10px; background: var(--havn-bg); color: inherit; border: 1px solid var(--havn-border-light); border-radius: 6px; font: inherit; font-size: 16px; }
+.hv-judge-form fieldset { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; }
+.hv-judge-form legend { padding: 0 0 6px; color: var(--havn-text-secondary); font-size: 14px; }
+.hv-judge-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; cursor: pointer; }
+.hv-judge input[type="checkbox"] { width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--havn-accent); flex: none; }
+
+/* No room for a line of columns: each row is a block, and each value has its name beside it. */
+@container (max-width: 640px) {
+  .hv-judge-rows, .hv-judge-rows :is(tbody, tr, td) { display: block; }
+  .hv-judge-rows thead { display: none; }
+  .hv-judge-rows tbody { position: relative; padding: 12px 0; }
+  .hv-judge-rows td { padding: 3px 0; }
+  .hv-judge-rows td[data-label] { display: grid; grid-template-columns: 8.5em 1fr; gap: 10px; }
+  .hv-judge-rows td[data-label]::before { content: attr(data-label); color: var(--havn-text-secondary); }
+  .hv-judge-rows td[data-label]:empty { display: none; }
+  .hv-judge-rows [data-number] { text-align: left; }
+  .hv-judge-rows .hv-judge-pick { position: absolute; top: 12px; right: 0; padding: 0; }
+  .hv-judge-rows .hv-judge-pick + td { padding-right: 32px; }
+  .hv-judge-rows .hv-judge-do { width: auto; padding-top: 8px; }
+  .hv-judge-rows .hv-judge-do .hv-judge-acts { flex-wrap: wrap; justify-content: flex-start; }
+  .hv-judge-rows .hv-judge-more td { padding-top: 8px; }
+  .hv-judge .hv-looks-btn { min-height: 40px; }
+}

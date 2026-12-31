@@ -73,10 +73,12 @@ tests:
 | `given` | One entry per upstream table. Every upstream must be here. |
 | `given.<table>.columns` | Optional column name to DuckDB type mapping. Recommended. |
 | `given.<table>.rows` | Lists (positional) or mappings (by name). |
+| `then` | The loads after the first, for a model that builds on what it has. See [Incremental models and snapshots](#incremental-models-and-snapshots). |
 | `expect.rows` | The rows the model must produce, with the columns the test is about. The others are not compared. |
 | `expect.columns` | Required only when `expect.rows` uses the list form. |
 | `expect.all_columns` | `true` makes the test fail on a column it does not name. Default `false`. |
 | `expect.ordered` | `true` compares row N to row N. Default `false`. |
+| `expect.same_as_full_build` | `true` compares with the same model built once. Needs `then`. Default `false`. |
 
 !!! note "Quoting parameterized types"
     In YAML flow style, `{amount: DECIMAL(10,2)}` splits on the comma. Write
@@ -106,6 +108,58 @@ Wide tables read better as CSV, the same as in dbt. Use `format: csv` with a
 An empty field is NULL. Fields that look like numbers become numbers;
 everything else stays a string and is cast to the column's type on insert.
 
+## Incremental models and snapshots
+
+`given` is the first load, when the model has no table yet. What goes wrong with
+an incremental model usually goes wrong later: a filter that skips a row that came
+late, or a key that lets the same row in twice. `then` has the loads after the
+first, and they are run one at a time by the same code as a build, with the
+model's own strategy, `unique_key`, `incremental_filter` or `watermark`, and
+`on_schema_change`.
+
+```yaml
+model: silver.orders
+tests:
+  - name: a late change replaces the row
+    given:
+      bronze.orders:
+        columns: {id: INTEGER, amount: INTEGER, changed: DATE}
+        rows:
+          - [1, 10, 2024-01-01]
+          - [2, 20, 2024-01-02]
+    then:
+      - add:                       # rows that have come since
+          bronze.orders:
+            rows: [[1, 15, 2024-01-03]]
+      -                            # a load where nothing new has come
+    expect:                        # after the last load
+      rows:
+        - {id: 1, amount: 15}
+        - {id: 2, amount: 20}
+```
+
+Each entry can have:
+
+| Key | Meaning |
+| --- | --- |
+| `add` | Rows that are put into the tables before this load. |
+| `given` | What the tables hold at this load instead of what they held before. It can have other columns, to try `on_schema_change`. |
+| `expect` | What the model holds after this load. The one at the end of the test is after the last load. |
+
+A table that an entry does not name holds what it held.
+
+Instead of writing the rows out, a test can ask for what the model would have
+held if it had been built once from everything: `expect: {same_as_full_build: true}`.
+It compares the columns, their types and the rows, and a row that is there twice
+counts twice. It suits a model that is meant to end up the same either way, and it
+finds the ones that do not. It is not for snapshots, which hold more than their
+query gives.
+
+A failure says which load it came after: `after load 2 of 3: 1 expected row(s)
+missing, 1 unexpected row(s)`. Microbatch and [live](live-models.md) models cannot be
+tested with `then`: what they load depends on today's date, or on what the server
+has counted as new.
+
 ## How a test runs
 
 1. A fresh `:memory:` DuckDB connection is opened and your `macros/` are
@@ -126,7 +180,7 @@ Types come from the first of these that is available:
 2. the live warehouse catalog, when a warehouse exists (the CLI, API and MCP
    all pass one in),
 3. the Python types of the fixture values (`1` is BIGINT, `5.0` is DOUBLE,
-   `"x"` is VARCHAR, a bare date is DATE).
+   `"x"` is VARCHAR, a bare date is DATE). A column with both `1` and `2.5` is DOUBLE.
 
 Declaring `columns:` is worth the lines. It pins the fixture to the shape you
 mean, and it keeps the test reproducible on a machine where the warehouse has
@@ -178,10 +232,9 @@ If a test seems to need a file read, put the rows it would have read into a
 
 ## Limitations
 
-- **Incremental models are tested as a full refresh.** The model's query runs
-  as written; `incremental_filter`, `unique_key` and the merge strategy are
-  not exercised, because there is no prior state to merge into. Test the
-  transformation logic here and the incremental behaviour with `havn diff`.
+- **Without `then`, an incremental model is tested as at its first load.** The
+  model's query runs as written, and `incremental_filter`, `unique_key` and the
+  strategy have nothing to work on yet.
 - **`SELECT *` models are only as wide as the mock.** A mock that declares
   three columns makes a star model produce three columns, and the test then
   passes against a narrower fiction. When a warehouse is available, havn warns

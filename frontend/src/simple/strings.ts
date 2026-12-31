@@ -1,9 +1,11 @@
 /* Every string the client itself shows. Step text comes finished from the server. */
+import { JUDGE_STRINGS } from "../judge/words";
 import { DASH_STRINGS } from "./dashStrings";
 import type { Locale } from "./types";
 
 export const STRINGS = {
   ...DASH_STRINGS,
+  ...JUDGE_STRINGS,
   "nav.home": { nb: "Forsiden", en: "First page" },
   "as.viewer": { nb: "Du ser siden slik en som bare kan se, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can only look sees it. Nothing can be changed here." },
   "as.editor": { nb: "Du ser siden slik en som kan lage og endre, ser den. Ingenting kan endres her.", en: "You see the page as somebody who can make and change things sees it. Nothing can be changed here." },
@@ -827,7 +829,6 @@ export const STRINGS = {
   "dash.first_name": { nb: "Oversikt", en: "Overview" },
   "dash.contents": { nb: "{names} og {count} til", en: "{names} and {count} more" },
   "chart.all_in": { nb: "Alle tall i {unit}", en: "All numbers in {unit}" },
-  "chart.in_shares": { nb: "{name}, andel i prosent", en: "{name}, share in per cent" },
   "dash.contents_none": { nb: "Ingen svar er lagt til ennå", en: "No answers added yet" },
   "dash.describe": { nb: "Si hva det skal vise", en: "Say what it is to show" },
   "dash.make": { nb: "Lag dashbord for meg", en: "Make a dashboard for me" },
@@ -1052,6 +1053,7 @@ export const STRINGS = {
   "form.grouped": { nb: "Søyler side om side", en: "Columns side by side" },
   "form.stacked100": { nb: "Andeler over tid", en: "Shares over time" },
   "form.lines": { nb: "En linje per navn", en: "A line per name" },
+  "form.columns_named": { nb: "En søyle per navn", en: "A column per name" },
   "form.bars": { nb: "Stolper", en: "Bars" },
   "form.pie": { nb: "Kakediagram", en: "Pie chart" },
   "form.table": { nb: "Tabell", en: "Table" },

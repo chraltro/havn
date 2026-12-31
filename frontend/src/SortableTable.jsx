@@ -3,7 +3,7 @@ import { copyText } from "./clipboard";
 import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, TYPE_TEXT } from "./table/columnTypes";
 import { csvText, saveFile } from "./csv";
-import { cellLocale, columnStyle, compareValues, formatCell, formatNumber, reportStyle } from "./table/cells";
+import { cellLocale, columnStyle, compareValues, formatCell, formatNumber, missingText, reportStyle } from "./table/cells";
 import { grainOfName } from "./plainName";
 import { buildGroupTree } from "./table/grouping";
 import { cellSize, cellWriter, headingNote } from "./charts/cellFormat";
@@ -643,7 +643,7 @@ export default function SortableTable({
         title={value === null ? "" : String(value)}
         onClick={() => handleCellClick(rowIdx, ci, value)}
       >
-        {value === null ? <span style={S.null}>{hiddenColumns?.[columns[ci]] ? "hidden" : report ? "\u2013" : "NULL"}</span> : formatted}
+        {value === null ? <span style={S.null}>{hiddenColumns?.[columns[ci]] ? "hidden" : report ? missingText(colTypes, ci) : "NULL"}</span> : formatted}
       </td>
     );
   }
@@ -689,7 +689,7 @@ export default function SortableTable({
         {showSelectCol && <td style={S.td} />}
         {effectiveOrder.map((ci) => (
           <td key={ci} style={{ ...S.td, fontWeight: 600, whiteSpace: "nowrap", textAlign: look?.head(ci)?.textAlign || (colTypes[ci] === TYPE_NUMBER ? "right" : "left"), width: hasFixedWidths ? fixedWidths[ci] : undefined, minWidth: hasFixedWidths ? fixedWidths[ci] : undefined }}>
-            {ci === sum.at ? `Total ${formatCell(sum.of, colTypes[ci], styles[ci]) ?? "NULL"}` : sum.values[ci] === null ? "" : formatNumber(sum.values[ci], styles[ci])}
+            {ci === sum.at ? `Total ${formatCell(sum.of, colTypes[ci], styles[ci]) ?? missingText(colTypes, ci)}` : sum.values[ci] === null ? "" : formatNumber(sum.values[ci], styles[ci])}
           </td>
         ))}
       </tr>

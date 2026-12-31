@@ -3,6 +3,7 @@ import Bars from "../../charts/Bars";
 import Chart from "../../charts/Chart";
 import SeriesChart from "../../charts/SeriesChart";
 import { restColor } from "../../charts/style";
+import { word as say } from "../../charts/words";
 import { addsUp, places, sizeOf } from "../../charts/rounding";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
@@ -268,7 +269,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
         config={split}
         left={p.left}
         caption={caption}
-        measure={p.form === "stacked100" && measure ? t("chart.in_shares", { name: measure }) : p.split || p.series.length === 1 ? measure : panels === 1 && !look?.amounts && !p.series.some((s) => s.axis) ? allIn(p.series) : null}
+        measure={p.form === "stacked100" && measure ? say(locale, "in_shares", { name: measure }) : p.split || p.series.length === 1 ? measure : panels === 1 && !look?.amounts && !p.series.some((s) => s.axis) ? allIn(p.series) : null}
         locale={locale}
         height={height * (1 + 0.35 * (panels - 1))}
         fill={fill}

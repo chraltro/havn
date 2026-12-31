@@ -120,7 +120,8 @@ class Press(BaseModel):
 
     widget: str = Field(max_length=100)
     column: str = Field(max_length=200)
-    value: str | int | float | bool
+    #: None for the mark of the rows without a value.
+    value: str | int | float | bool | None
 
 
 class Picked(BaseModel):

@@ -29,6 +29,7 @@ export type Route =
   | { page: "person"; username: string }
   /** What the company has decided for all its numbers. */
   | { page: "rules" }
+  | { page: "judge"; model: string | null }
   /** The mail account e-mail is sent from. */
   | { page: "mail" }
   | { page: "missing" };
@@ -71,6 +72,7 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (parts.length === 1 && parts[0] === "data") return { page: "data_use" };
   if (parts.length === 1 && parts[0] === "links") return { page: "links" };
   if (parts.length === 1 && parts[0] === "rules") return { page: "rules" };
+  if (parts[0] === "judge" && parts.length < 3) return { page: "judge", model: parts[1] ? decode(parts[1]) : null };
   if (parts.length === 1 && parts[0] === "mail") return { page: "mail" };
   if (parts.length === 1 && parts[0] === "share") {
     const asked = new URLSearchParams(search);

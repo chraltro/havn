@@ -101,11 +101,13 @@ def test_home_after_build(client, project):
     # silver.enriched fails its check, gold.broken does not build, and gold.blocked waits for the first.
     assert tiles["models"] == {"total": 5, "changed": 0, "never_built": 0, "up_to_date": 2, "failing": 2, "skipped": 1}
     assert data["failing"] == ["gold.broken", "report_ok", "silver.enriched"]
-    assert tiles["checks"] == {"passed": 1, "failed": 1, "warned": 1, "not_run": 1, "contracts_failed": 1}
+    assert tiles["checks"] == {"passed": 1, "failed": 1, "warned": 1, "not_run": 0, "contracts_failed": 1}
     assert tiles["last_run"]["status"] == "failed"
     assert tiles["warehouse"]["size_bytes"] > 0
 
     kinds = [(a["kind"], a["severity"], a["subject"]) for a in data["attention"]]
+    # The first build was stopped, so there are no earlier rows. A warning stops nothing.
+    assert [a.get("earlier_rows") for a in data["attention"] if a["kind"] == "assertion"] == [False, None]
     # Errors first (build, assertion, contract), then warnings.
     assert kinds[:3] == [
         ("build", "error", "gold.broken"),

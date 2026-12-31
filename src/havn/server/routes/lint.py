@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.engine.project_check import as_marks
 from havn.lint.linter import LintRefused, fixed_text, lint, lint_file, lint_fixes
 from havn.server.deps import get_config, get_project_dir, require_permission
 from havn.server.routes.files import keeping_versions, safe_project_path
@@ -61,7 +62,7 @@ def lint_fixes_endpoint(request: Request) -> dict:
 
 @router.post("/api/lint/file")
 def lint_file_endpoint(request: Request, req: LintFileRequest) -> dict:
-    """Run SQLFluff on a single SQL file.
+    """Run SQLFluff on a single SQL file, or find the settings in project.yml that havn does not know.
 
     Linting a buffer reads it and returns violations, which is no more than a
     viewer can already do by opening the file, so a plain check needs only
@@ -77,6 +78,9 @@ def lint_file_endpoint(request: Request, req: LintFileRequest) -> dict:
     # starts with `/proj`, and a plain `startswith` let a viewer read a `.sql`
     # file in a sibling directory through this endpoint.
     file_path = safe_project_path(project_dir, req.path)
+    if file_path == project_dir.resolve() / "project.yml" and not req.fix:
+        found = as_marks(read_project_text(file_path) if req.content is None else req.content)
+        return {"count": len(found), "violations": found, "fixed": 0, "content": None}
     if file_path.suffix != ".sql":
         raise HTTPException(status_code=400, detail="Not a SQL file")
 

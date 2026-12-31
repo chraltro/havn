@@ -7,9 +7,10 @@ from datetime import date
 import duckdb
 import pytest
 
+from havn.engine import judgements
 from havn.engine.transform import run_transform
 from havn.engine.transform.discovery import discover_all_models
-from havn.engine.transform.quality import current_assertion_results, failing_rows_sql
+from havn.engine.transform.quality import current_assertion_results
 from havn.engine.wizard import library
 
 FILE = next(f for f in library.source("tripletex").pack_files if f["path"].endswith("odd_postings.sql"))
@@ -94,12 +95,24 @@ def test_it_warns_and_stops_nothing_and_says_the_same_again(books):
     ids = books.conn.execute("SELECT flag_id FROM gold.odd_postings").fetchall()
     assert ids == [("same_bill:1002-1001",)] and books.conn.execute("SELECT n FROM gold.after").fetchall() == [(1,)]
     warned = [r for r in current_assertion_results(books.conn, discover_all_models(books.root)) if not r[2]]
-    assert [(r[1], r[4]) for r in warned] == [("row_count = 0", "warn")]
-    model = next(m for m in discover_all_models(books.root) if m.name == "odd_postings")
-    assert books.conn.execute(failing_rows_sql(model, "row_count = 0")).fetchall()[0][0] == "same_bill:1002-1001"
-    assert failing_rows_sql(model, "row_count > 0") is None
+    assert [(r[1], r[4]) for r in warned] == [("judged(flag_id, amount)", "warn")]
     books(vouchers)
     assert books.conn.execute("SELECT flag_id FROM gold.odd_postings").fetchall() == ids
+
+
+def test_one_that_was_judged_comes_back_only_with_another_amount(books):
+    wages = [w for w in monthly("Wages", 90_000, 5000) if w[0].month != 6]
+    assert books([*wages, *monthly("Rent", 100)]) == {"cost_missing": [("2025-06-01", "5000 Wages", 90_000.0)]}
+    model = next(m for m in discover_all_models(books.root) if m.name == "odd_postings")
+    judgements.judge(books.conn, model, ["cost_missing:5000-2025-06"], "fine", reason="Holiday pay", by=None)
+
+    def waiting():
+        return judgements.count(books.conn, model, ["flag_id", "amount"])
+
+    books([*wages, *monthly("Rent", 100)])
+    assert waiting() == (0, 1)
+    books([*[(d, t, [(a, n * 2) for a, n in lines]) for d, t, lines in wages], *monthly("Rent", 100)])
+    assert waiting() == (1, 1)
 
 
 def test_empty_books(books):

@@ -12,6 +12,7 @@ from typing import Callable
 import duckdb
 
 from havn.clock import stamp
+from havn.engine import judgements
 from havn.engine.contracts import discover_contracts, run_contracts
 from havn.engine.database import meta_column_exists
 from havn.engine.diff import model_key
@@ -44,6 +45,7 @@ def run_assertions(
         -- assert: no_nulls(column_name)
         -- assert: unique(column_name)
         -- assert: accepted_values(column, ['a', 'b', 'c'])
+        -- assert: judged(key, amount)
         -- assert: expression_that_returns_true
 
     ``cannot_run`` is for a caller whose transaction holds the build. DuckDB
@@ -336,6 +338,11 @@ def evaluate_assertion(
             detail = f"{bad_count:,} row(s) with unexpected values: {', '.join(sample_vals)}"
         return AssertionResult(expression=expr, passed=passed, detail=detail)
 
+    # judged(key, what the judgement is made on)
+    if columns := judgements.columns_of(expr):
+        waiting, total = judgements.count(conn, model, columns)
+        return AssertionResult(expression=expr, passed=not waiting, detail=judgements.said_of(waiting, total))
+
     # Generic SQL expression.
     #
     # A row-level predicate (`amount >= 0`) has to hold for EVERY row, so count
@@ -570,6 +577,10 @@ def _failing_rows(table: str, expr: str) -> str | None:
             f'AND {col}::VARCHAR NOT IN ({placeholders})'
         )
 
+    # Which of the rows wait is for the list they are judged in: it knows the judgements.
+    if judgements.columns_of(expr):
+        return None
+
     # Mirrors the evaluator's rejection of the multi-column spelling: the
     # assertion never ran, so there are no rows to show.
     if re.match(r"(unique|no_nulls)\(\s*\w+(?:\s*,\s*\w+)+\s*\)\s*$", expr):
@@ -798,7 +809,8 @@ def save_source_freshness(
 
 def declared_checks(model: SQLModel) -> set[str]:
     """The assertion expressions a model declares right now, as they are stored."""
-    declared = {e for e, _ in model.assertion_specs} | set(model.assertions)
+    # ``assertions`` is what stands in the file, with the severity still in it.
+    declared = {e for e, _ in model.assertion_specs} or set(model.assertions)
     if model.grain:
         declared.add(f"grain({', '.join(model.grain)})")
     return declared

@@ -2,7 +2,7 @@ import { short } from './units';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Waiting from "./Waiting";
 import { api } from './api';
-import { $t } from './words';
+import { $locale, $t } from './words';
 import { useCan } from './AuthContext';
 import { schemaWeight } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
@@ -10,9 +10,10 @@ import { usePipeline } from './PipelineContext';
 import LoadError, { loadErrorMessage } from './LoadError';
 import WideTable from './WideTable';
 import AllChecks from './AllChecks';
+import JudgePanel from './judge/JudgePanel';
 import { clockText } from "./timeAgo";
 
-const SUB_TABS = ['All checks', 'Freshness', 'Profiles', 'Assertions', 'Contracts', 'Anomalies'];
+const SUB_TABS = ['All checks', 'Freshness', 'Profiles', 'Assertions', 'To go through', 'Contracts', 'Anomalies'];
 
 function SortTh({ label, sortKey, current, dir, onToggle, style }) {
   const active = current === sortKey;
@@ -71,6 +72,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
   const [freshnessFilter, setFreshnessFilter] = useState('');
   const [freshnessStatus, setFreshnessStatus] = useState('all');
   const [profileFilter, setProfileFilter] = useState('');
+  const [judged, setJudged] = useState(null);
   const [assertionFilter, setAssertionFilter] = useState('');
   const [assertionStatus, setAssertionStatus] = useState('all');
   const [contractFilter, setContractFilter] = useState('');
@@ -101,6 +103,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
         const target = SUB_TABS.find(t => t.toLowerCase() === e.detail.subTab.toLowerCase());
         if (target) {
           setTab(target);
+          setJudged(target === 'To go through' ? e.detail.filter : null);
           // Pre-fill the filter if provided
           if (e.detail.filter) {
             if (target === 'Contracts') setContractFilter(e.detail.filter);
@@ -377,7 +380,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
           </div>
         </div>
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Quality views">
-          {SUB_TABS.map(t => (
+          {SUB_TABS.filter(t => t !== 'To go through' || t === tab || assertions.some(a => /^judged\(/.test(a.expression))).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} style={{ ...s.tab, ...(tab === t ? s.tabActive : {}) }} onClick={() => setTab(t)}>{$t(t)}</button>
           ))}
         </div>
@@ -579,6 +582,10 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
                   </tbody>
                 </WideTable>
               </>
+            )}
+
+            {tab === 'To go through' && (
+              <JudgePanel locale={$locale()} model={judged} onChanged={() => api.getAssertions(10000).then(setAssertions, () => {})} />
             )}
 
             {/* ─── CONTRACTS ─── */}

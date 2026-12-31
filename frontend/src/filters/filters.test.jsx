@@ -41,6 +41,22 @@ describe("a filter on the page", () => {
     expect(screen.getAllByRole("checkbox").map((b) => b.closest("label").textContent)).toEqual(["All", "Shop 12"]);
   });
 
+  it("is a button that opens the names where several can be chosen from a menu", async () => {
+    const { set } = await draw({ ...REGION, type: "multi_select", shown: "menu" }, ["\u2205", "South"]);
+    const button = screen.getByRole("button", { name: "Region: empty, South" });
+    expect(document.getElementById(button.getAttribute("popovertarget"))).toHaveAttribute("popover", "auto");
+    fireEvent.click(screen.getByRole("checkbox", { name: "West", hidden: true }));
+    expect(set).toHaveBeenLastCalledWith(["\u2205", "South", "West"]);
+  });
+
+  it("calls the rows without a value empty, and finds them by that word", async () => {
+    const { set } = await draw({ ...REGION, type: "multi_select", shown: "list" }, null, { options: [...Array.from({ length: 12 }, (_, i) => `Shop ${i + 1}`), "\u2205"] });
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "emp" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "empty" }));
+    expect(set).toHaveBeenLastCalledWith(["\u2205"]);
+    expect(valueText("nb", ["\u2205", "Shop 1"])).toBe("tom, Shop 1");
+  });
+
   it("keeps what is chosen in sight when the data has no such value", async () => {
     await draw({ ...REGION, shown: "buttons" }, "Gone");
     expect(screen.getByRole("button", { name: "Gone", pressed: true })).toBeInTheDocument();
