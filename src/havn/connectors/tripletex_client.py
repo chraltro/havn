@@ -21,7 +21,6 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from havn.connectors.loading import columns_of, left_out, position_store, transaction
 from havn.connectors.tripletex_tables import tables as every_table
-from havn.engine import control_totals
 
 BASE_URLS = {
     "production": "https://tripletex.no/v2",
@@ -574,6 +573,9 @@ def _hold_against_trial_balance(
     A month that differs is fetched once more: somebody has corrected it, or posted while it was being loaded. One that
     differed by the same the last time is not, since that did not help then.
     """
+    # Not at the top: it loads DuckDB, which a sealed script may not.
+    from havn.engine import control_totals
+
     if not columns.issuperset(_ADDED):
         return  # the script leaves out what it would be compared by
     of, stated, problem = control_totals.Added(target, *_ADDED), None, None

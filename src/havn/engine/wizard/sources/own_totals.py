@@ -13,6 +13,7 @@ from havn.engine.governance.rewrite import viewer_policies
 from havn.engine.utils import or_without
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.numbers.figures import say_period
+from havn.engine.wizard.plans.reconcile import written_amount
 
 logger = logging.getLogger("havn.wizard.own_totals")
 
@@ -76,8 +77,6 @@ def differences(conn, project_dir: Path, table: str, user: dict, locale: str) ->
 
 def checks(conn, behind: Callable[[], set[str]], locale: str) -> list[dict]:
     """A check for each compared table among ``behind()``, the tables an answer is made of."""
-    from havn.engine.wizard.plans.reconcile import written_amount
-
     def compared() -> list[control_totals.Standing]:
         tables = control_totals.compared(conn)
         mine = sorted(set(tables) & behind()) if tables else []
