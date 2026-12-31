@@ -167,7 +167,7 @@ def test_the_lock_needs_auth(locked):
 
 
 def test_paths_and_values():
-    for path in ("/simple", "/simple/new/ws_1", "/assets/index-abc.js", "/favicon.svg"):
+    for path in ("/simple", "/simple/new/ws_1", "/assets/index-abc.js", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png"):
         assert simple_only_may_open(path), path
     for path in ("/", "/simpleton", "/docs", "/metrics", "/p/abc", "/api/auth/setup", "/assets", "/monaco/x.js"):
         assert not simple_only_may_open(path), path

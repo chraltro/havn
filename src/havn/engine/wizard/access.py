@@ -15,7 +15,7 @@ from havn.engine.people import has_permission
 ATTRIBUTE = "simple_only"
 
 _PATHS = frozenset({
-    "/simple", "/favicon.svg", "/logo.svg",
+    "/simple", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/logo.svg",
     "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/health", "/odata",
     # That the numbers are from a backup somebody went back to is told to everybody.
     "/api/backup/restored",
