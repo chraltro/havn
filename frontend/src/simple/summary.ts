@@ -169,6 +169,10 @@ export function openedWith(locale: Locale, h: Headline | null | undefined): Open
 export const drawsNames = (opening: Opening, picture?: Picture | null): boolean =>
   opening.rows.length > 1 && !!picture && !picture.grain && !picture.split_grain && opening.rows.every((r) => picture.rows.some((p) => p[0] === r.label));
 
+/** Whether the first rows of a table are the names an answer opens with, or some of them when there are no more rows. */
+export const beginsWith = (rows: unknown[][], opening: Opening): boolean =>
+  rows.length > 0 && rows.slice(0, opening.rows.length).every((row, i) => row.includes(opening.rows[i].label));
+
 /** What an answer to who or which opens with, line by line, for a file. */
 export const openingLines = (of: Opening): string[] =>
   [of.about, ...of.rows.map((r) => `${r.label}: ${r.text}`), [of.rest, of.where].filter(Boolean).join(" ")].filter((x): x is string => !!x);

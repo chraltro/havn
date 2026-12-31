@@ -49,7 +49,7 @@ from havn.engine.wizard.flows.question.shared import (
     sources_behind,
     user_of,
 )
-from havn.engine.wizard.numbers import money, openings, share_of_table, shown_period, small_groups
+from havn.engine.wizard.numbers import left_empty, money, openings, share_of_table, shown_period, small_groups
 from havn.engine.wizard.plans import definitions, same_figure, splitting
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.saved import answers, shown_on
@@ -174,7 +174,10 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
         settings, notes = look.settle(
             (answer.get("chart") or {}).get("look"), answer, forms.default_form(answer, metrics),
             pick(plan.get("title"), ctx.locale) or "", ctx.locale, Reader(cur, answer, metrics, ctx.user, locale=ctx.locale))
-        head.update(look=settings or None, look_notes=[*notes, *(f"{n}." for n in look.unseen(settings, ctx.locale))])
+        left_out = left_empty.said(cur, ctx.rt.project_dir, answer, ctx.user, ctx.locale,
+                                   plans.caveat(answer, ctx.locale))
+        notes = [*([left_out] if left_out else []), *notes, *(f"{n}." for n in look.unseen(settings, ctx.locale))]
+        head.update(look=settings or None, look_notes=notes)
         labels = plans.column_labels(plan["answer"], ctx.locale)
         got["masked"] = answers.masked_columns(cur, ctx.rt.project_dir, answers.answer_sql(answer, metrics), got["columns"], ctx.user, got["rows"])
         got["whole"] = share_of_table.shares(cur, answer, metrics, ctx.user, QuerySpec.from_dict(answer["spec"]), got)

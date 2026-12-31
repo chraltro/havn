@@ -8,7 +8,7 @@ from functools import partial
 import duckdb
 import pytest
 
-from havn.engine.wizard.numbers import drill_down, repeated_lines, rows_behind
+from havn.engine.wizard.numbers import drill_down, left_empty, repeated_lines, rows_behind
 
 MODELS = {
     "silver/lines": "SELECT o.order_number, o.order_date, l.product, l.product_group, l.quantity, l.line_amount FROM bronze.shop_order_line AS l "
@@ -112,3 +112,61 @@ def test_the_same_line_twice_is_said_and_not_corrected(shop, monkeypatch):
     # Two postings alike on one voucher are two people with the same pay.
     assert repeated_lines.in_rows(["voucher_number", "amount"], [[1, 5.0], [1, 5.0]], "en") is None
     assert repeated_lines.text([f"N{i}" for i in range(7)], "en") == "7 orders have the same line twice, among them N0, N1, N2. Look at them."
+
+
+NOT_PAID = "The invoices: 2 of 5 rows have nothing under Paid, and are not counted."
+INVOICES = """
+CREATE TABLE bronze.invoice AS SELECT * FROM (VALUES
+    (1, 'No', 100, 'A', NULL), (2, 'no', 50, 'A', NULL), (3, 'Yes', 10, 'B', NULL), (4, NULL, 900, 'B', 'x'),
+    (5, ' ', 1, NULL, NULL)) t(id, paid, amount, region, credited);
+"""
+
+
+@pytest.mark.parametrize("where, expected", [
+    ("LOWER(TRIM(i.paid)) = 'no'", NOT_PAID),
+    ("i.amount > 5 AND i.paid IN ('No', 'no')", NOT_PAID),
+    ("i.region <> 'B'", "The invoices: 1 of 5 rows have nothing under Region, and are not counted."),
+    # Most have nothing there, so that is how the others are marked.
+    ("i.credited = 'x'", None),
+    # Somebody who has not filled it in is counted.
+    ("(i.paid = 'No' OR i.paid IS NULL)", None), ("i.paid IS DISTINCT FROM 'Yes'", None),
+    ("COALESCE(i.paid, 'No') = 'No'", None), ("i.amount = 100", None),
+])
+def test_rows_with_nothing_where_they_are_chosen_from_are_said_to_be_left_out(shop, monkeypatch, where, expected):
+    from havn.engine.wizard.saved import answers
+
+    conn, root = shop
+    monkeypatch.setattr(answers, "read_rows", lambda c, sql, user, **kw: _read(c, sql))
+    conn.execute(INVOICES)
+    # The one that chose them is two models down, made for another answer.
+    for name, sql in {"silver/unpaid": f"SELECT i.region, i.amount FROM bronze.invoice AS i WHERE {where}",
+                      "gold/owed": "SELECT region, SUM(amount) AS owed FROM silver.unpaid GROUP BY region",
+                      "gold/debt": "SELECT region, owed FROM gold.owed"}.items():
+        config = f"@config materialized=view, schema={name.split('/')[0]}"
+        (root / "transform" / f"{name}.sql").write_text(f"{config}\n\n{sql}\n")
+
+    def said(already=None, locale="en"):
+        return left_empty.said(conn, root, {"slug": "a", "models": ["gold.debt"]}, {}, locale, already)
+
+    assert said() == expected
+    assert said("Some invoices have no paid mark and are not counted.") is None
+    if expected:
+        assert "har ingenting under" in said(locale="nb") and said("Credit notes are not counted.") == expected
+
+
+@pytest.mark.parametrize("unpaid, where, left", [
+    ("LOWER(TRIM(i.paid)) = 'no'", "u.unpaid", True), ("COALESCE(i.paid = 'No', FALSE)", "unpaid AND amount > 0", True),
+    ("i.paid = 'Yes'", "NOT u.unpaid", True), ("COALESCE(i.paid = 'Yes', FALSE)", "NOT u.unpaid", False),
+    ("i.paid IS NULL", "u.unpaid", False),
+])
+def test_a_yes_or_no_that_a_model_below_has_made_is_followed(shop, monkeypatch, unpaid, where, left):
+    from havn.engine.wizard.saved import answers
+
+    conn, root = shop
+    monkeypatch.setattr(answers, "read_rows", lambda c, sql, user, **kw: _read(c, sql))
+    conn.execute(INVOICES)
+    for name, sql in {"silver/marked": f"SELECT i.amount, {unpaid} AS unpaid FROM bronze.invoice AS i",
+                      "gold/debt": f"SELECT u.amount FROM silver.marked AS u WHERE {where}"}.items():
+        config = f"@config materialized=view, schema={name.split('/')[0]}"
+        (root / "transform" / f"{name}.sql").write_text(f"{config}\n\n{sql}\n")
+    assert left_empty.said(conn, root, {"models": ["gold.debt"]}, {}, "en") == (NOT_PAID if left else None)

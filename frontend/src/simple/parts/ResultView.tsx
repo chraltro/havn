@@ -7,7 +7,7 @@ import { columnLabel, tr } from "../strings";
 import { covers } from "../download";
 import { nameBeside } from "../rowsOf";
 import { cell, countedWord, decimals, isNumeric, isYesterday, measuredAs, numbered, period } from "../format";
-import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, drawsNames, openedWith, openingLines, chartHolds, worthSaying } from "../summary";
+import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, beginsWith, drawsNames, openedWith, openingLines, chartHolds, worthSaying } from "../summary";
 import type { Over, Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Change from "./Change";
@@ -153,8 +153,8 @@ export default function ResultView({ title, company, headline, explained, caveat
   const opening = openedWith(locale, headline);
   // Whoever sees none of the rows has nothing that was checked, and no list to open.
   const nothing = !!headline?.yours && !table.rows.length;
-  // A short table has every name of the opening and what else is known of each, so they are not listed twice.
-  const inTable = !!opening && table.rows.length > 1 && table.rows.length <= opening.rows.length;
+  // A table that begins with the names of the opening has what else is known of each too, so they are not listed twice.
+  const inTable = !!opening && table.rows.length > 1 && beginsWith(askedFirst(table, headline).rows, opening);
   const inChart = !!opening && (chart?.type === "table" ? inTable : drawsNames(opening, headline?.picture));
   // What somebody has written of it goes before the page's own words.
   const theirs = explained?.text;

@@ -95,9 +95,14 @@ export default function TableScroll({ label, columns, small, fit, note, tall, ch
     const el = at.current;
     if (!el) return;
     el.style.removeProperty("--fit");
-    el.classList.remove("sv-tight");
-    if (!fit && el.scrollWidth > el.clientWidth + 1) el.classList.add("sv-tight");
-    if (fit && el.scrollWidth > el.clientWidth + 1) el.style.setProperty("--fit", String(Math.max(LEAST, (el.clientWidth / el.scrollWidth) * 0.98)));
+    const wide = () => el.scrollWidth > el.clientWidth + 1;
+    el.classList.remove("sv-tight", "sv-folded");
+    if (!fit && wide()) el.classList.add("sv-tight");
+    if (!fit && wide()) {
+      el.classList.add("sv-folded");
+      if (wide()) el.classList.remove("sv-folded");
+    }
+    if (fit && wide()) el.style.setProperty("--fit", String(Math.max(LEAST, (el.clientWidth / el.scrollWidth) * 0.98)));
     if (small && !fit) fillWith(el);
     const out = hideCut(el);
     if (!el.scrollLeft) setPast(out);

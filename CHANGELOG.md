@@ -25,6 +25,9 @@ All notable changes to havn are documented in this file.
 - A figure made by hand is offered the numbers of saved answers only, by the name each number was given.
 
 ### Fixed
+- A list that is shown as a table no longer has its first five rows in large type right above the same five rows.
+- On a phone a table whose last column stays put covered half of the column before it, such as the due dates of a list of invoices. Names and dates take a second line where that is enough to have every column in sight.
+- An answer says how many rows it leaves out because nothing is filled in where they are chosen from: "Invoices 2026: 63 of 240 rows have nothing under Paid, and are not counted." That was said only when the language model thought of it, and was lost when a new answer was built on an earlier one.
 - The numbers of a chart have the same number of decimals, also in a pie, a funnel and a waterfall. Hours and other things that are no money have only the decimals they need: "47.5" and "62.0", where it said "47.50" and "62".
 - An answer in words could say the same thing twice, once from each of two tries. And a sentence may now name the project or the month the numbers were chosen by. Such a sentence was written once more, which took longer.
 - A question that reads a hidden column has a link to where who sees it is chosen. And where one person uses havn, the page about hidden columns says that they are stars in the engineer view. It said that administrators see them there.

@@ -428,14 +428,17 @@ def caveat(answer: dict, locale: str, *, as_planned: bool = False) -> str | None
 
 def caveat_now(conn, answer: dict, metrics: dict, user: dict, locale: str, start=None, end=None, figure=None) -> str | None:
     """:func:`caveat`, what was posted in a locked month between ``start`` and ``end`` after it was locked, how a
-    payment is counted where the company has said so, which date the number goes by where another answer goes by another,
+    payment is counted where the company has said so, the rows left out for having nothing where they are chosen from,
+    which date the number goes by where another answer goes by another,
     and the orders with the same line twice between those dates, or in ``figure``, the first day the page's number is of and the day after the last."""
-    from havn.engine.wizard.numbers import past_balances, repeated_lines
+    from havn.engine.wizard.numbers import left_empty, past_balances, repeated_lines
     from havn.engine.wizard.plans import dated_by
 
     later = locked_months.later_postings(conn, answer, metrics, user, locale, start, end)
     project_dir = past_balances.project_of(conn)
-    return " ".join(filter(None, [caveat(answer, locale), later, past_balances.rule_said(project_dir, answer, locale),
+    own = caveat(answer, locale)
+    return " ".join(filter(None, [own, left_empty.said(conn, project_dir, answer, user, locale, own), later,
+                                  past_balances.rule_said(project_dir, answer, locale),
                                   dated_by.said(conn, project_dir, answer, metrics, user, locale),
                                   repeated_lines.said(conn, project_dir, answer, user, locale, *(figure or (start, end)))])) or None
 

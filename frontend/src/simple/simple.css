@@ -574,6 +574,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-table th { font-weight: 500; vertical-align: bottom; padding-bottom: var(--sv-2); border-color: var(--havn-border-light); }
 .sv-table tr > :last-child { padding-right: var(--sv-2); }
 .sv-tight .sv-table :is(th, td):not(:last-child) { padding-right: var(--sv-3); }
+/* Names and dates take a second line where that is enough to have every column in sight. */
+.sv-folded .sv-table td:not(.sv-num) { white-space: normal; min-width: 0; }
 .sv-table .sv-num { text-align: right; }
 /* A row is not pressed, only the numbers that are underlined. */
 .sv .sv-table tbody tr:hover { background: none; }

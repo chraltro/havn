@@ -137,6 +137,11 @@ def _books(relations: set[str], queries: dict[str, str]) -> tuple[set[str], set[
 
 def raw_tables(project_dir: Path, answer: dict) -> set[str]:
     """The tables from a source that the answer is made from, down through the project's models."""
+    return calculation(project_dir, answer)[0]
+
+
+def calculation(project_dir: Path, answer: dict) -> tuple[set[str], set[str]]:
+    """``(the tables from a source, the models on the way down to them)`` that the answer is made from."""
     queries = model_queries(Path(project_dir))
     found: set[str] = set()
     seen: set[str] = set()
@@ -148,7 +153,7 @@ def raw_tables(project_dir: Path, answer: dict) -> set[str]:
             queue += _tables(queries[name])
         elif name.split(".")[0] in ("landing", "bronze"):
             found.add(name)
-    return found
+    return found, seen
 
 
 def _outstanding(sql: str) -> bool:
