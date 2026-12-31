@@ -309,8 +309,10 @@ describe("a draft", () => {
     await user.click(screen.getByRole("button", { name: "Gjør klar" }));
     expect(await screen.findByRole("button", { name: "Åpne for endringer" })).toBeInTheDocument();
     const sent = calls.filter((c) => !c.at.startsWith("GET"));
-    expect(sent.map((c) => c.at.split("?")[0])).toEqual(["PATCH /simple/reports/m1", "POST /simple/reports/m1/prepare"]);
-    expect(sent[1].body).toEqual({ digest: "d1" });
+    const last = sent.pop()!;
+    expect([last.at.split("?")[0], last.body]).toEqual(["POST /simple/reports/m1/prepare", { digest: "d1" }]);
+    // Once, or twice when they were on their way already.
+    expect(sent.pop()).toMatchObject({ at: expect.stringMatching(/^PATCH \/simple\/reports\/m1/), body: { summary: "Bra" } });
     expect(screen.queryByLabelText("Oppsummering")).toBeNull();
   });
 

@@ -246,7 +246,8 @@ describe("files that are looked at", () => {
     serve(server({ files, can: { ...may, fetch: false } }));
     show(<Export name="kundeliste" />);
     expect(await screen.findByText(/styret\.pdf/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Vis/ })).toBeNull();
+    // What the page showed last stands until the server has answered.
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Vis/ })).toBeNull());
   });
 });
 

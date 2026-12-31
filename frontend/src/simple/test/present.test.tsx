@@ -228,7 +228,7 @@ describe("the front page", () => {
       </EngineerContext.Provider>,
     );
     await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
-    expect(screen.getByRole("link", { name: `Rediger ${recorded.dashboard.title} i ingeniørvisningen` })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: `Rediger ${recorded.dashboard.title} i ingeniørvisningen` })).toHaveAttribute(
       "href",
       `/data/dashboards/${ID}?edit=1`,
     );

@@ -53,6 +53,7 @@ async function open(d = board(), extra?: Handler) {
 const editing = async (d = board(), extra?: Handler) => {
   const got = await open(d, extra);
   await got.user.click(screen.getByRole("button", { name: "Endre" }));
+  await screen.findByRole("button", { name: "Skriv en tekst" });
   return got;
 };
 /** The tools of a tile, which come up when it is pressed. */
@@ -129,7 +130,7 @@ describe("updating the numbers", () => {
       now = { ...refresh, running: true, done: 1, total: 2 };
       await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
       expect(sent(calls).map(([at]) => at)).toEqual([`POST ${AT}/refresh`]);
-      expect(screen.queryByRole("button", { name: "Oppdater tallene" })).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Oppdater tallene" })).toBeNull());
       await act(() => vi.advanceTimersByTimeAsync(3100));
       expect(await screen.findByText(/1 av 2 kilder er ferdige/)).toBeInTheDocument();
       // The numbers are read again when it is done, not over and over on the way.
@@ -795,6 +796,7 @@ describe("from an answer", () => {
     show(<AddToDashboard slug="svar" say={(x) => said.push(x)} />);
     const button = await screen.findByRole("button", { name: "Legg på dashbord" });
     await act(() => userEvent.click(button));
+    await waitFor(() => expect(said.length + screen.queryAllByRole("menu").length + screen.queryAllByRole("dialog").length).toBeGreaterThan(0));
     return { calls, said };
   };
 
@@ -810,7 +812,7 @@ describe("from an answer", () => {
     expect(sent(calls)).toEqual([]);
     await userEvent.click(screen.getByRole("menuitem", { name: "D a" }));
     expect(sent(calls)).toEqual([["POST /simple/dashboards/a/tiles", { answer: "svar" }]]);
-    expect(said).toHaveLength(1);
+    await waitFor(() => expect(said).toHaveLength(1));
   });
 
   it("does not put the same answer on twice", async () => {

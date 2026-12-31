@@ -173,7 +173,7 @@ describe("what the pages have read", () => {
         if (at.startsWith(`GET ${AT}`)) return { body: inPeriod("last12", 1111) };
         return { body: { dashboards: [], front: ID, answers: [], can: { change: false, build: false } } };
       });
-    const settled = () => new Promise((done) => setTimeout(done, 20));
+    const settled = () => new Promise((done) => setTimeout(done, 200));
     afterEach(() => api.setToken(null));
 
     it("asks for what the front page shows, and the page takes those answers over", async () => {

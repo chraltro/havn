@@ -180,6 +180,8 @@ describe("the first page", () => {
       at === "POST /wizard/sessions" ? { body: payload("choose_source") } : home({ can_connect: true })(at, init));
     await user.click(await screen.findByRole("button", { name: "Koble til en datakilde" }));
     await waitFor(() => expect(calls.find((c) => c.at.startsWith("POST"))?.body).toMatchObject({ kind: "new_source" }));
+    // The answer moves the page, which has to be over before the next one is opened.
+    await waitFor(() => expect(window.location.pathname).not.toBe("/simple/sources"));
     cleanup();
     await visit("/simple/sources", home({ can_connect: false }));
     await screen.findByRole("heading", { name: "Datakilder" });
