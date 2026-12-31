@@ -52,14 +52,14 @@ _MONTH_NAMES = {name: i + 1 for i, names in enumerate((
     ("januar", "january", "jan"), ("februar", "february", "feb"), ("mars", "march", "mar"), ("april", "apr"), ("mai", "may"),
     ("juni", "june", "jun"), ("juli", "july", "jul"), ("august", "aug"), ("september", "sept", "sep"), ("oktober", "october", "okt", "oct"),
     ("november", "nov"), ("desember", "december", "des", "dec"))) for name in names}
-_MONTH = "|".join(sorted(_MONTH_NAMES, key=len, reverse=True))
+MONTH = "|".join(sorted(_MONTH_NAMES, key=len, reverse=True))
 #: A time that is all of itself: "31. oktober 2026", "oktober 2026", "3. kvartal 2026", "2026".
 _WHOLE = [re.compile(p, re.IGNORECASE) for p in (
-    rf"(?<!\w)(?P<day>\d{{1,2}})\.? (?P<name>{_MONTH})\.? (?P<year>(?:19|20)\d{{2}})(?!\w)",
-    rf"(?<!\w)(?P<name>{_MONTH})\.? (?P<day>\d{{1,2}}),? (?P<year>(?:19|20)\d{{2}})(?!\w)",
+    rf"(?<!\w)(?P<day>\d{{1,2}})\.? (?P<name>{MONTH})\.? (?P<year>(?:19|20)\d{{2}})(?!\w)",
+    rf"(?<!\w)(?P<name>{MONTH})\.? (?P<day>\d{{1,2}}),? (?P<year>(?:19|20)\d{{2}})(?!\w)",
     r"(?<!\w)(?P<day>\d{1,2})[./](?P<month>\d{1,2})[./](?P<year>(?:19|20)\d{2})(?!\w)",
     r"(?<!\w)(?P<year>(?:19|20)\d{2})-(?P<month>\d{2})-(?P<day>\d{2})(?!\w)",
-    rf"(?<!\w)(?P<name>{_MONTH})\.? (?P<year>(?:19|20)\d{{2}})(?!\w)",
+    rf"(?<!\w)(?P<name>{MONTH})\.? (?P<year>(?:19|20)\d{{2}})(?!\w)",
     r"(?<!\w)(?P<quarter>[1-4])\.? ?(?:kvartal|quarter) (?P<year>(?:19|20)\d{2})(?!\w)",
     r"(?<!\w)[qk](?P<quarter>[1-4]) (?P<year>(?:19|20)\d{2})(?!\w)",
     r"(?<![\w.,-])(?P<year>(?:19|20)\d{2})(?!\w)")]
@@ -97,7 +97,7 @@ def the_time(*texts: Any) -> tuple[str, date, date] | None:
 
 
 #: "januar til november 2026": both months are of the one year named.
-_MONTHS = re.compile(rf"(?<!\w)(?P<first>{_MONTH})\.?\s?(?:til og med|til|og med|to|through|[-–])\s?(?P<last>{_MONTH})\.? (?P<year>(?:19|20)\d{{2}})(?!\w)",
+_MONTHS = re.compile(rf"(?<!\w)(?P<first>{MONTH})\.?\s?(?:til og med|til|og med|to|through|[-–])\s?(?P<last>{MONTH})\.? (?P<year>(?:19|20)\d{{2}})(?!\w)",
                      re.IGNORECASE)
 _BETWEEN = re.compile(r"\b(fra|siden|mellom|from|since|between)\b|\b(?:19|20)\d{2}\s*(?:(?:til og med|til|to|through)\s*(?=\w)|[-–]\s*(?=(?:19|20)\d{2}))", re.IGNORECASE)
 #: Times that move with the calendar. This year against the last is about this year, so the newer of two stands first.

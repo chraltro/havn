@@ -68,8 +68,9 @@ figures it names, and then a second reader checks that the sentence follows from
 - Say nothing about what will happen, and give no advice.
 - Say "highest", "lowest", "every month", "most of", "nearly all" or "since" only when a figure or its place says so, and
   give that figure. One old invoice does not make most of the amount old.
-- For the highest or lowest of all there are figures for, say so: "the highest there are figures for". "The highest since
-  December 2024" says that December 2024 was higher.
+- For the highest or lowest since the first there are figures for, say so: "the highest there are figures for". "The highest
+  since December 2024" says that December 2024 was higher. One that is "from" a period "to" another is the highest of those
+  only: "the highest in October".
 - A highest or lowest "not counting" a period is not the highest on the page. Say what it is the highest of: "the highest of
   the months that are over", "høyest av de andre månedene i år".
 - A figure marked "not over" is for a period that is still running. Do not compare it with a whole one.

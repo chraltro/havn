@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -181,10 +181,10 @@ class _Facts:
         if not self.by_day:
             return False
         if self.grain:
-            if named and named not in self.by_day and self.until is None:
+            self.asked = self._which(named, self._newest_whole())
+            if self.asked is None:
                 # The number on the page is of a period without figures, and a text about another one is no answer.
                 return False
-            self.asked = named if named in self.by_day else self._which(self._newest_whole())
         now = self.of(self.first, self.asked)
         if now is None or out_of_bounds(now, self.answer):
             return False
@@ -197,6 +197,8 @@ class _Facts:
         if not self.grain:
             return None
         named = figures.day_of((self.answer.get("comparison") or {}).get("period") or self.answer.get("period"))
+        if named and (many := openings.stretch(self.answer)):
+            named = many[1] - timedelta(days=1)
         return compare.bucket(named, self.grain, self.metrics[self.first].week_starts) if named else None
 
     def _totals(self, named: date | None):
@@ -212,11 +214,15 @@ class _Facts:
             totals = self.read(compile_spec(whole, self.metrics), whole)
         return totals
 
-    def _which(self, newest: date) -> date:
-        """The period with the most or the least, where the question is which one, and else ``newest``."""
-        days = sorted(self.by_day, reverse=True)
-        won = openings.which_period(self.answer, [self.of(self.first, d) for d in days], days.index(newest))
-        return newest if won is None else days[won]
+    def _which(self, named: date | None, newest: date) -> date | None:
+        """The period the page opens with. None where the one the question names has no figures."""
+        days, many = sorted(self.by_day, reverse=True), openings.stretch(self.answer)
+        if named and not many:
+            return named if named in self.by_day else newest if self.until is not None else None
+        won = openings.of_many(self.answer, days, [self.of(self.first, d) for d in days], days.index(newest))
+        if won is None:
+            return None if many else newest
+        return days[won]
 
     def _newest_whole(self) -> date:
         newest = sorted(self.by_day, reverse=True)
@@ -320,12 +326,16 @@ class _Facts:
         words, first = self.words, self.first
         out: dict[str, Any] = {"periods": self._listed(before, against)}
         values = [(v, d) for d in self.by_day if (v := self.of(first, d)) is not None]
+        if many := openings.stretch(self.answer):
+            # The model may hold October only, and a day in September can have been higher.
+            begins, ends = openings.whole_steps(self.answer, *many)
+            values = [(v, d) for v, d in values if begins <= d < ends]
         ended = [(v, d) for v, d in values if self.over(d)]
         if len(ended) > 3:
             going = [(v, d) for v, d in values if not self.over(d)]
             out["of_all_periods"] = {"number_of_periods": len(ended), "since": words.period(min(d for _, d in ended)),
                                      **_ends(ended, words, going)}
-            if self.until:
+            if self.until or many:
                 out["of_all_periods"]["until"] = words.period(max(d for _, d in ended))
         this_year = [(v, d) for v, d in ended if d.year == self.asked.year and d != self.asked]
         if self.grain != "year" and len(this_year) > 3:

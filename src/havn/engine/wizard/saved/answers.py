@@ -529,6 +529,15 @@ def among(project_dir: Path | None, answer: dict, locale: str) -> str | None:
     return None if not part or part.casefold() in title.casefold() else part
 
 
+def _of_many(answer: dict, days: list[date], totals: list, whole: int) -> tuple[int | None, list]:
+    """Where the period to open with is, and the rows with nothing before it when the question is which period."""
+    at = openings.of_many(answer, days, [r[-1] for r in totals], whole)
+    if at is None:
+        return (None if openings.stretch(answer) else whole), totals
+    # How it stood in the month before is no part of which month had the most.
+    return at, totals[:at + 1] if openings.is_which(answer) else totals
+
+
 def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale: str = "en", project_dir: Path | None = None) -> dict:
     """The one figure that stands for the answer, and the facts a sentence about it may use.
 
@@ -576,19 +585,19 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     at: int | None = 0
     if grain:
         out["periods"] = [[r[0], r[-1]] for r in totals]
-    if grain and answer.get("period") and (day := compare.day_or_none(answer["period"])):
+    named = openings.stretch(answer)
+    if grain and answer.get("period") and not named and (day := compare.day_or_none(answer["period"])):
         asked = compare.bucket(day, grain, metrics[metric].week_starts)
         at = next((i for i, r in enumerate(totals) if str(r[0])[:10] == str(asked)), None)
         if at is None:
             out["period"] = asked
-    elif grain and None not in (days := [compare.day_or_none(r[0]) for r in totals[:2]]):
-        at = compare.newest_whole(days, grain, answer.get("window"), date.today(), stands=bool(naming.stands_at(answer, metrics.get(metric), days[0], grain)))
+    elif grain and None not in (days := [compare.day_or_none(r[0]) for r in totals]):
+        stands = bool(naming.stands_at(answer, metrics.get(metric), days[0], grain))
+        at = compare.newest_whole(days[:2], grain, answer.get("window"), date.today(), stands=stands)
         if answer.get("window") != compare.RUNNING and not whole.get("few"):
             # How far sales are from a budget that ends in April is about April, however long the sales go on.
             at = next((i for i in range(at, len(totals)) if totals[i][-1] is not None), at)
-    if grain and at is not None and (won := openings.which_period(answer, [r[-1] for r in totals], at)) is not None:
-        # How it stood in the month before is no part of which month had the most.
-        at, totals = won, totals[:won + 1]
+        at, totals = _of_many(answer, days, totals, at)
     if at is not None:
         out["value"] = totals[at][-1]
     if grain and at is not None:

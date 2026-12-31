@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import duckdb
@@ -22,6 +22,8 @@ UPDATE gold.goods SET shared = 0.1 * sales WHERE product NOT IN ('Drill 18 V', '
 CREATE TABLE gold.debt AS SELECT * FROM (VALUES ('Al', 'late', 900.4), ('Al', 'due', 100.0), ('Bo', 'late', 500.0), ('Cy', 'due', 0.0)) t(customer, why, owed);
 CREATE TABLE gold.days AS SELECT current_date - CAST(n AS INTEGER) AS day, CASE WHEN n = 1 THEN 13545.0 ELSE 38000.0 + n END AS amount FROM range(1, 100) t(n);
 """
+MONTH_NAMES = ("januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember")
+LAST_MONTH = (date.today().replace(day=1) - timedelta(days=1)).replace(day=1)
 METRICS = """
 metrics:
   - {name: kept, model: gold.goods, measure: SUM(kept), dimensions: [product]}
@@ -47,6 +49,8 @@ ANSWERS = [
          "gold.debt", unit="kr", opens="names"),
     made("each", "Fortjeneste per vare", {"metrics": ["kept"], "dimensions": ["product"], "filters": [{"dimension": "product", "op": "=", "value": "Drill 18 V"}]}, "hva tjener vi på drill", unit="kr"),
     made("sold", "Solgte varer", {"metrics": ["sold"], "dimensions": ["product"]}, "hvor mange varer har vi solgt"),
+    made("month", "Salg per dag", {"metrics": ["sales"], "grain": "day"}, f"salg per dag i {MONTH_NAMES[LAST_MONTH.month - 1]}",
+         "gold.days", unit="kr", period=str(LAST_MONTH)),
     made("best", "Beste dag", {"metrics": ["sales"], "grain": "day", "order_by": ["sales desc"]},
          "hvilken dag solgte vi mest", "gold.days", unit="kr", opens="names"),
     made("days", "Salg per dag", {"metrics": ["sales"], "grain": "day"}, "hvordan gikk det i går", "gold.days", unit="kr", chart={"type": "line"}),
@@ -184,6 +188,15 @@ def test_a_number_by_the_day_is_of_the_last_day_on_every_page_and_said_against_a
     assert ok(c.get(f"/api/simple/dashboards/{board}?locale=nb&period=last12"))["tiles"][0]["value"] > 1_000_000, "a period somebody picks adds the days up"
 
 
+def test_a_tile_per_day_in_a_month_is_of_the_whole_month(c):
+    page = ok(c.get("/api/simple/answers/month?locale=nb"))["headline"]
+    assert str(page["period"])[:10] == str(date.today().replace(day=1) - timedelta(days=1))
+    board = ok(c.post("/api/simple/dashboards", json={"title": "En måned"}))["id"]
+    ok(c.post(f"/api/simple/dashboards/{board}/tiles", json={"answer": "month"}))
+    tile = ok(c.get(f"/api/simple/dashboards/{board}?locale=nb"))["tiles"][0]
+    assert tile["value"] == sum(v for day, v in page["periods"] if str(day)[:7] == str(LAST_MONTH)[:7])
+
+
 def test_how_many_opens_with_the_number(c):
     assert ok(c.get("/api/simple/answers/sold?locale=nb"))["headline"]["opening"] is None
 
@@ -207,10 +220,43 @@ def test_which_day_opens_with_that_day_and_no_change(c):
     assert page["previous"] is None
 
 
-@pytest.mark.parametrize("direction, more, wanted", [
-    ("desc", {}, 0), ("asc", {}, 2), ("desc", {"opens": "number"}, None), ("desc", {"period": "2026-10-01"}, None),
+WEEKS = [date(2026, 12, 28) - timedelta(days=7 * i) for i in range(9)]
+MONTHS = [date(2026, 12 - i, 1) for i in range(12)] + [date(2025, 12 - i, 1) for i in range(12)]
+
+
+@pytest.mark.parametrize("goal, grain, more, wanted", [
+    ("Hvilken måned solgte vi mest?", "month", {"opens": "names"}, date(2025, 3, 1)),
+    ("Hvilken måned solgte vi minst?", "month", {"opens": "names", "low": True}, date(2026, 11, 1)),
+    ("Which month of 2026 had the most?", "month", {"opens": "names", "period": "2026-01-01"}, date(2026, 12, 1)),
+    ("Hvor mange timer jobbet vi per uke i desember?", "week", {"period": "2026-12-01"}, date(2026, 12, 21)),
+    ("Hours by week in November", "week", {"period": "2026-11-01"}, date(2026, 11, 30) - timedelta(days=7)),
+    ("Sales per month in Q3", "month", {"period": "2026-07-01"}, date(2026, 9, 1)),
+    ("Salg per måned i 2025", "month", {"period": "2025-01-01"}, date(2025, 12, 1)),
+    # One period that is named is the one the question is about, and so is the newest where none is.
+    ("Hva solgte vi for i mars?", "month", {"period": "2026-03-01", "title": {"nb": "Salg per måned"}}, None),
+    ("Salg per måned", "month", {}, None),
 ])
-def test_a_month_that_is_not_over_can_be_the_most_and_never_the_least(direction, more, wanted):
-    spec = {"metrics": ["n"], "dimensions": [], "grain": "month", "order_by": [f"n {direction}"]}
-    numbers = [9, 5, 1, None, 7] if direction == "desc" else [0, 5, 1, None, 7]
-    assert openings.which_period({"opens": "names", "spec": spec, **more}, numbers, 1) == wanted
+def test_a_question_about_many_periods_opens_with_one_it_is_about(goal, grain, more, wanted):
+    days = WEEKS if grain == "week" else MONTHS
+    order = [f"n {'asc' if more.pop('low', None) else 'desc'}"]
+    spec = {"metrics": ["n"], "dimensions": [], "grain": grain, "order_by": order if more.get("opens") else []}
+    # The newest is not over: most so far of its year, and least of all where the question is the least.
+    numbers = [50, 2, *range(10, 10 + len(days) - 2)]
+    if grain == "month":
+        numbers[MONTHS.index(date(2025, 3, 1))] = 99
+    if order == ["n asc"]:
+        numbers[0] = 1
+    at = openings.of_many({"goal": goal, "spec": spec, **more}, days, numbers, 1)
+    assert (None if at is None else days[at]) == wanted
+
+
+def test_the_weeks_of_a_month_are_those_with_their_thursday_in_it():
+    answer = {"goal": "Timer per uke i desember", "period": "2026-12-01",
+              "spec": {"metrics": ["n"], "dimensions": [], "grain": "week", "order_by": []}}
+    weeks = openings.whole_steps(answer, *openings.stretch(answer))
+    assert weeks == (date(2026, 11, 30), date(2027, 1, 4))
+
+
+def test_a_stretch_without_figures_has_no_period_to_open_with():
+    spec = {"metrics": ["n"], "dimensions": [], "grain": "month", "order_by": []}
+    assert openings.of_many({"goal": "Salg per måned i 2020", "spec": spec, "period": "2020-01-01"}, MONTHS, [1] * 24, 1) is None

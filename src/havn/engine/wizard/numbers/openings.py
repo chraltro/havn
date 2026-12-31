@@ -16,7 +16,7 @@ kind: its figure is what it opens with. Nothing here reads the warehouse.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -24,8 +24,11 @@ from havn.engine.ai.spec import QuerySpec, spec_of
 from havn.engine.rounding import places, rounded, size_of
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers import money
+from havn.engine.wizard.numbers.compare import bucket
 from havn.engine.wizard.numbers.figures import day_of, say, say_period, say_span
 from havn.engine.wizard.numbers.money import CURRENCY_CODES
+from havn.engine.wizard.numbers.periods import add_months
+from havn.engine.wizard.plans.fixed_dates import MONTH, asked_in
 from havn.engine.wizard.plans.plan import column_labels, scope
 
 #: A space no line breaks at.
@@ -35,26 +38,74 @@ LISTED = 5
 #: A stretch that began longer ago than this is told by its month, and else by its day.
 _MONTHS_SAID = 62
 
+#: "Per week", "hver måned", "daily": the question is about each of them.
+_EACH = {grain: re.compile(rf"\b(?:per|pr\.?|hver|hvert|each|every|by)\s+(?:{names})\b|\b(?:{every})\b", re.IGNORECASE)
+         for grain, names, every in (
+             ("day", "dag|day", "daglig|daily"), ("week", "uke|week", "ukentlig|weekly"),
+             ("month", "måned|mnd|month", "månedlig|månedsvis|monthly"),
+             ("quarter", "kvartal|quarter", "kvartalsvis|quarterly"), ("year", "år|year", "årlig|yearly|annually"))}
+_QUARTER = re.compile(r"\b(?:[qk][1-4]|kvartal|quarter)\b", re.IGNORECASE)
+
+
 def _order(answer: dict) -> tuple[str, bool]:
     """``(what the answer is in order by, whether from below)``, in small letters."""
     first = next(iter(QuerySpec.from_dict(answer["spec"]).order_by), None)
     return (first.field.lower(), first.direction == "asc") if first else ("", False)
 
 
-def which_period(answer: dict, numbers: list[Any], whole: int) -> int | None:
-    """Where in ``numbers``, newest first, the period is that "Which month had the most?" asks for, or None.
+def is_which(answer: dict) -> bool:
+    """Whether the question is which month, week or day has the most or the least."""
+    spec = spec_of(answer)
+    return bool(answer.get("opens") == "names" and spec.grain and not spec.dimensions and not answer.get("comparison")
+                and _order(answer)[0] == spec.metrics[0].lower())
 
-    ``whole`` is the place of the newest that is over. One that is not over can be the most already, never the least.
+
+def stretch(answer: dict) -> tuple[date, date] | None:
+    """The first day, and the day after the last, that "Hours per week in December" is about.
+
+    ``answer.period`` is a date in it. The question is about every week there, and not about the one that day is in.
     """
-    spec, (by, from_below) = spec_of(answer), _order(answer)
-    if answer.get("opens") != "names" or not spec.grain or spec.dimensions:
+    spec, day = spec_of(answer), day_of(answer.get("period"))
+    if day is None or not spec.grain or answer.get("comparison"):
         return None
-    if answer.get("period") or answer.get("comparison"):
+    # The title is not the user's: "Margin per month" is what an answer about October may be called.
+    said = " ".join(asked_in({**answer, "title": None}))
+    if not is_which(answer) and not _EACH[spec.grain].search(said):
         return None
-    held = [i for i, n in enumerate(numbers) if n is not None and (not from_below or i >= whole)]
-    if by != spec.metrics[0].lower() or not held:
+    if spec.grain in ("day", "week") and re.search(rf"(?<!\w)(?:{MONTH})(?!\w)", said, re.IGNORECASE):
+        first = day.replace(day=1)
+        return first, add_months(first, 1)
+    if spec.grain != "quarter" and _QUARTER.search(said):
+        first = date(day.year, day.month - (day.month - 1) % 3, 1)
+        return first, add_months(first, 3)
+    return date(day.year, 1, 1), date(day.year + 1, 1, 1)
+
+
+def whole_steps(answer: dict, first: date, end: date) -> tuple[date, date]:
+    """``first`` and ``end`` of a :func:`stretch`, moved to where its weeks begin.
+
+    A week is of the month its Thursday is in.
+    """
+    if spec_of(answer).grain != "week":
+        return first, end
+    return bucket(first + timedelta(days=3), "week"), bucket(end + timedelta(days=3), "week")
+
+
+def of_many(answer: dict, days: list[date], numbers: list[Any], whole: int) -> int | None:
+    """Where in ``days``, newest first, the period to open with is when the question is about many of them, else None.
+
+    It is the one with the most or the least when the question is which one, and the newest in the :func:`stretch` it
+    names. ``whole`` is the place of the newest that is over: one that is not can be the most already, never the least.
+    """
+    (_, from_below), named, which = _order(answer), stretch(answer), is_which(answer)
+    if not which and not named or which and not named and answer.get("period"):
         return None
-    return (min if from_below else max)(held, key=lambda i: numbers[i])
+    first, end = whole_steps(answer, *named) if named else (date.min, date.max)
+    inside = [i for i, d in enumerate(days) if first <= d < end]
+    if not which:
+        return next((i for i in inside if i >= whole), next(iter(inside), None))
+    held = [i for i in inside if numbers[i] is not None and (not from_below or i >= whole)]
+    return (min if from_below else max)(held, key=lambda i: numbers[i], default=None)
 
 
 def how_many(answer: dict) -> int | None:

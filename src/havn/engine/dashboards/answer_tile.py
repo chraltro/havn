@@ -37,7 +37,7 @@ from havn.engine.dashboards.reader import Reader, day_after, guarded, number_typ
 from havn.engine.dashboards.widget import config_of
 from havn.engine.dashboards.windows import DAYS, Range, Window
 from havn.engine.wizard.copy import pick
-from havn.engine.wizard.numbers import missing_budget, money, past_balances, shown_period, yesterday
+from havn.engine.wizard.numbers import missing_budget, money, openings, past_balances, shown_period, yesterday
 from havn.engine.wizard.numbers.periods import MONTHS_IN
 from havn.engine.wizard.plans.fixed_dates import the_time, window_of
 from havn.engine.wizard.plans.plan import column_labels
@@ -65,7 +65,9 @@ def _as_day(value: Any) -> _dt.date | None:
 
 
 def _asked_day(answer: dict) -> Range | None:
-    """The one day, week, month or year an answer was asked about by its date."""
+    """The one day, week, month or year an answer was asked about by its date, or the year or month its steps are in."""
+    if many := openings.stretch(answer):
+        return Range(*openings.whole_steps(answer, *many))
     grain, day = str(spec_of(answer).grain), _as_day(answer.get("period"))
     return Range(day, day_after(day, grain)) if day and grain in ("day", "week", *MONTHS_IN) else None
 

@@ -26,6 +26,9 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 - "Which month had the most credit notes?" opens with that month and its number. It opened with the last month that was over.
+- "Hours per week in December?" opens with the last week of December that is over, and "Sales per month in 2025?" with December. They opened with the first week and the first month.
+- The sentence under an answer about one month or year no longer calls its highest day "the highest there are figures for" when other months were not looked at.
+- A dashboard tile with "Sales per day in October" is of the whole of October. It was of the first of October.
 - A number that is counted is no longer shown as money because of its name: the number of credit notes was "3 kr".
 - The sentences the language model writes under an answer and in a report have the unit the page has. The model was not told the project's currency, so a sentence could say "at 2,034,030", and a sentence with an amount and no currency is now sent back to be written again.
 - A list that is shown as a table no longer has its first five rows in large type right above the same five rows.

@@ -318,6 +318,18 @@ def test_the_texts_have_the_unit_the_page_has(shop):
     assert draft(shop, unit=None).facts["now"][0]["kind"] == "count"
 
 
+def test_the_most_in_a_stretch_is_not_the_most_there_is(shop):
+    # The question was about this year, and what was sold before is no part of the answer.
+    every = draft(shop).facts["of_all_periods"]
+    assert every["number_of_periods"] == 23 and "until" not in every
+    conn, metrics, root = shop
+    answer = {**answer_of(), "goal": "Salg per måned i 2026", "period": "2026-01-01"}
+    got = explain.prepare(conn, answer, metrics, USER, question="Salg per måned i 2026", about={}, locale="nb",
+                          project_dir=root, today=date(2026, 12, 25))
+    told = got.facts["of_all_periods"]
+    assert (told["number_of_periods"], told["since"], told["until"]) == (11, "januar 2026", "november 2026")
+
+
 def test_an_average_is_no_part_of_a_whole(shop):
     from havn.engine.semantic import parse_metric
 
