@@ -17,6 +17,7 @@ import { EmailAlerts, MailServer, NotStarted, Watcher } from "./AlertWays";
 import { useCan, useSignInOn } from "./AuthContext";
 import { NobodyIsTold, channelNames } from "./orchestration/JobFormFields";
 import { clockText } from "./timeAgo";
+import NotesPanel from "./notes/NotesPanel";
 import LooksPanel from "./looks/LooksPanel";
 
 /** One choice for both views. The page is loaded again, as its texts are read when it loads. */
@@ -133,6 +134,15 @@ function ThemeSection() {
 
       <h3 style={{ ...sec.heading, marginTop: "24px" }}>Dashboards and reports</h3>
       <LooksPanel locale={$locale()} />
+    </div>
+  );
+}
+
+function NotesSection() {
+  return (
+    <div style={sec.section}>
+      <h3 style={sec.heading}>What havn should remember</h3>
+      <NotesPanel locale={$locale()} />
     </div>
   );
 }
@@ -693,6 +703,7 @@ const PARTS = {
   lint: ({ showConfirm }) => <LintConfigSection showConfirm={showConfirm} />,
   resources: () => <ResourcesSection />,
   model: () => <ModelSection />,
+  notes: () => <NotesSection />,
   currency: () => <CurrencySection />,
   language: () => <LanguageSection />,
   look: () => <ThemeSection />,

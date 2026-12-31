@@ -131,7 +131,7 @@ describe("The Settings page", () => {
   it("is a list of titles, with nothing about people where there is one", () => {
     show([]);
     const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Secrets", "Alerts", "Scheduler", "Backups", "SQLFluff Config", "Resources", "Language model", "Currency", "Language", "Colors and fonts", "Tips and guide"]);
+    expect(names).toEqual(["Secrets", "Alerts", "Scheduler", "Backups", "SQLFluff Config", "Resources", "Language model", "What havn should remember", "Currency", "Language", "Colors and fonts", "Tips and guide"]);
     expect(document.querySelector(".havn-setting-body")).toBeNull();
   });
 

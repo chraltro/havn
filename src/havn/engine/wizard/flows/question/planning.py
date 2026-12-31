@@ -12,7 +12,8 @@ from havn.clock import now_utc
 from havn.engine.ai.gate import table_context
 from havn.engine.governance.catalog import pinned
 from havn.engine.semantic import load_metrics
-from havn.engine.wizard import jobs, prompts, rules, warehouse
+from havn.engine import descriptions
+from havn.engine.wizard import jobs, notes, prompts, rules, warehouse
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.flows import Ctx, WizardProblem
 from havn.engine.wizard.flows.question.files import files_of_build, unconfirmed_files, used_elsewhere
@@ -24,6 +25,7 @@ from havn.engine.wizard.flows.question.shared import (
     built_relations,
     call_model,
     columns_by_relation,
+    described,
     fail_message,
     in_full,
     models_here,
@@ -65,6 +67,7 @@ def build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanContex
     tables = []
     # What a bronze model passes on is listed there, once.
     again = {d.lower() for m in models_here(ctx) if m.schema.lower() == "bronze" for d in m.depends_on}
+    texts = described(ctx)
     with ctx.rt.read_cursor() as cur, pinned():
         for key in sorted(columns):
             schema, table = key.split(".", 1)
@@ -72,7 +75,7 @@ def build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanContex
                                   values=wizard.share_results and key not in again, user=ctx.user)
             if pctx.sources:
                 shown["source"] = pctx.sources.name(pctx.sources.source_of[key], ctx.locale)
-            tables.append(shown)
+            tables.append(descriptions.on_table(shown, texts))
     conventions = prompts.CONVENTIONS
     if name := ctx.data.get("own_name"):
         conventions += "\n" + prompts.OWN_NAMES.format(name=name)
@@ -101,7 +104,7 @@ def _asked_in_words(ctx: Ctx) -> list[str]:
     """What the user has written about this answer, and what the company's words mean."""
     said = [ctx.data.get("typed"), ctx.data.get("goal"), ctx.data.get("change"), *(ctx.data.get("feedback") or []),
             *(c.get("answer") for c in ctx.data.get("clarifications") or []),
-            *(w["means"] for w in rules.load(ctx.rt.project_dir)["words"])]
+            *(w["means"] for w in rules.load(ctx.rt.project_dir)["words"]), *notes.texts(ctx.rt.project_dir)]
     return [str(s) for s in said if s]
 
 
@@ -109,6 +112,17 @@ def _split_problems(ctx: Ctx, plan: dict, before: dict) -> list[dict]:
     """Whether the shared costs are divided the way the company does it. An answer that has a way already keeps it."""
     own = splitting.own_way(ctx.rt.project_dir)
     return [plans.failure("plan_split", p) for p in splitting.problems(plan.get("answer") or {}, own, splitting.how(before.get("answer") or {}))] if own else []
+
+
+def tables_by_name(ctx: Ctx, columns: dict[str, set[str]], text: str | None = None) -> list[dict]:
+    """Every table there is to choose from, by its columns and what is written of them.
+
+    Those that are loaded come first, then :func:`model_columns`.
+    """
+    known = sources_behind(ctx, columns)
+    loaded = [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
+              for t in sorted(columns)]
+    return descriptions.on_names(loaded, described(ctx)) + model_columns(ctx, text)
 
 
 def model_columns(ctx: Ctx, text: str | None = None) -> list[dict]:
@@ -121,8 +135,13 @@ def model_columns(ctx: Ctx, text: str | None = None) -> list[dict]:
     said = [in_full(ctx), *(str(ctx.data.get(k) or "") for k in ("asks", "change"))]
     asked = _words_of(" ".join(said) if text is None else text)
     chosen = ctx.data.get("read_from")
-    out.sort(key=lambda m: (m["table"] != chosen, -len(asked & _words_of(" ".join([m["table"], *m["columns"]]))), m["table"]))
-    return out[:2 * MAX_MODELS_DESCRIBED]
+    texts = described(ctx)
+    about = {m["table"]: texts[m["table"]].about for m in out if m["table"] in texts}
+    def fits(m: dict) -> int:
+        return len(asked & _words_of(" ".join([m["table"], *m["columns"], about.get(m["table"], "")])))
+
+    out.sort(key=lambda m: (m["table"] != chosen, -fits(m), m["table"]))
+    return descriptions.on_names(out[:2 * MAX_MODELS_DESCRIBED], texts)
 
 
 def _words_of(text: str) -> set[str]:
@@ -135,19 +154,17 @@ def _existing_models(ctx: Ctx, pctx: plans.PlanContext) -> list:
     The models of the plan being changed are left out: it holds them whole.
     """
     own = set(plans.plan_models(ctx.data.get("plan") or {}))
-    known = {m.full_name.lower(): m for m in models_here(ctx)}
+    texts = described(ctx)
     names = [m["table"] for m in model_columns(ctx) if m["table"] not in own
              and m["table"] in pctx.existing_models | pctx.existing_relations]
     out: list = []
     with ctx.rt.read_cursor() as cur, pinned():
         for name in names[:MAX_MODELS_DESCRIBED]:
             shown = table_context(cur, *name.split(".", 1), 2, project_dir=ctx.rt.project_dir, user=ctx.user)
-            if name in known and known[name].description:
-                shown["description"] = known[name].description
-            out.append(shown)
-    described = {m["table"] for m in out} | own | {plans.model_name(p) for p in unconfirmed_files(ctx)}
+            out.append(descriptions.on_table(shown, texts))
+    told = {m["table"] for m in out} | own | {plans.model_name(p) for p in unconfirmed_files(ctx)}
     return out + sorted(n for n in pctx.existing_models | pctx.existing_relations
-                        if n not in described and n.startswith(("silver.", "gold.")))
+                        if n not in told and n.startswith(("silver.", "gold.")))
 
 
 def _existing_metrics(ctx: Ctx, pctx: plans.PlanContext) -> list[dict]:
@@ -176,6 +193,7 @@ def ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext,
     try:
         raw = lookup.ask(ctx, partial(call_model, effort=LAST_TRY_EFFORT) if harder else call_model, purpose, system,
                          payload, schema)
+        notes.take(ctx.rt.project_dir, ctx.user, ctx.data, raw, afresh=purpose == "build_plan" or change)
         if done := raw.pop("changed", None):
             ctx.data["changed_so" if change else "repaired"] = done
         if cannot := raw.pop("cannot", None):
@@ -315,7 +333,8 @@ def _until_it_holds(ctx: Ctx, handle: jobs.JobHandle, purpose: str, payload: dic
             stands = raw
         handle.task("repair", "running", ctx.t("repair.plan"), label=ctx.t("task.repair"))
         # A change nothing could be read of has still to be made.
-        repair = dict(dict(base, previous_plan=raw) if raw or "change" not in payload else payload, earlier_failures=failures_for_model(earlier), failures=failures_for_model(found))
+        repair = dict(dict(base, previous_plan=raw) if raw or "change" not in payload else payload,
+                      earlier_failures=failures_for_model(earlier), failures=failures_for_model(found))
         earlier += found
         raw, found = ask_for_plan(ctx, "repair_plan", repair, pctx, harder=last_of_several(turn, rounds))
         _note_refused(ctx, "repair", found)

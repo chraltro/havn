@@ -149,6 +149,7 @@ given model does on your catalog before relying on it.
 | Sent | When |
 |---|---|
 | Metric definitions, dimension names and types, `@col` docs, model names, descriptions and column types, today's date | Always (metadata only) |
+| The company's rules, and [the notes](simple-view.md#what-havn-should-remember) for everyone and your own | When there are any. Hidden names in a note are left out |
 | Earlier questions and their specs | For a follow-up |
 | Distinct values of declared text dimensions (up to 25 each, masked for your role) | Only with `share_dimension_values: true` |
 | Up to 50 result rows | Only with `summarize_results: true` and `--summarize` |

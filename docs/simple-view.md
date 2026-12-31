@@ -937,6 +937,46 @@ files the answer wrote, in the name of whoever saved it. A file under `simple/` 
 in `simple/settings.yml`). Files that go away when an answer is replaced are not
 committed.
 
+### What havn should remember
+
+Notes guide Claude in everything it does here. They are ordinary lines of text that
+you write, change, pause and delete yourself, under Settings in both views. There
+are two lists:
+
+- **For everyone**: what holds for all, such as "leave internal customers out of
+  revenue" or "we say order intake, never sales". Those who may change answers
+  write them. Others can suggest one, and it waits until somebody accepts it. The
+  notes are in `simple/notes.yml` in the project, with who wrote each and when, so
+  Git has their history and an engineer can edit the file.
+- **Only for you**: how you want your answers, such as "short answers" or "I look
+  after Bergen". Nobody else sees them, administrators included. They are in
+  `.havn/wizard/notes.json` on the server, and not in the project's files.
+  Whoever can read the server's disk can open that file.
+
+Without accounts there is one list.
+
+When you correct an answer in a way that will come up again, such as "no, without
+VAT", the page asks whether havn should remember it, with the text ready to edit
+and a choice of everyone or only you. Nothing is remembered without a press. An
+answer that follows a note says which, with a link to it.
+
+A note of your own never changes what a number means, or two people would get two
+numbers for one question. When one would, it is not followed, and the page
+offers to make it count for everyone. What is written with an answer and read by
+everybody, such as its explanation and meeting reports, follows only the notes
+for everyone.
+
+A ready-made question is planned anew when a note for everyone is about it.
+Answers you have saved stay as they are.
+
+### Descriptions of tables and columns
+
+Claude goes by what is written of a table and its columns before what their names
+suggest. It reads `@description` and `@col` in a model's file, and the
+descriptions of loaded tables in [`sources.yml`](sources.md). This holds for
+questions, dashboards, reports, exports, lists of rows and the agent in the
+engineer view.
+
 ## How an answer is checked
 
 To calculate and check a number, havn writes its models and metrics in the
@@ -1580,8 +1620,9 @@ Whatever is listed here goes to the provider set under `ai:`. With a hosted
 provider, it leaves the machine.
 
 **Always sent:** the text the user typed, the names of sources, tables, columns,
-models and metrics, the models' descriptions and the metrics' formulas, and row
-counts. Column names are sent for hidden columns too. A change also sends the
+models and metrics, the descriptions of tables, models and columns, the metrics'
+formulas, the notes for everyone and those of whoever asks, and row counts. A
+name in a note that is hidden from the model is sent as "(hidden)". Column names are sent for hidden columns too. A change also sends the
 plan of the answer it changes, with its SQL. When a table has hidden columns, their
 names and the sentences of the plan are sent once more, to find a sentence that says
 such a column is not there. A repair sends the plan the model
@@ -1754,7 +1795,7 @@ inbox/requests.jsonl    sources and questions it could not handle
 ```
 
 It is at `.havn/registry` in the project. Set `HAVN_REGISTRY_DIR` to share one
-directory between workspaces.
+directory between workspaces. Git leaves out `inbox/` wherever the registry is.
 
 When a user confirms an answer the model built, its plan is saved as a
 candidate. Nothing makes a candidate available on its own. A person reads it and

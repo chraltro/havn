@@ -68,6 +68,12 @@ export default function Settings() {
         <span className="sv-small sv-below">{t("rules.what")}</span>
       </p>
       <p className="sv-section">
+        <Link className="sv-textlink" href="/simple/notes">
+          {t("notes.title")}
+        </Link>
+        <span className="sv-small sv-below">{t("notes.what")}</span>
+      </p>
+      <p className="sv-section">
         <Link className="sv-textlink" href="/simple/data">
           {t("datause.title")}
         </Link>

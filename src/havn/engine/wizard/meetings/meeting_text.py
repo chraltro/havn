@@ -35,7 +35,7 @@ from havn.engine.ai.config import AIConfigError
 from havn.engine.ai.gate import StandIns, find_values, put_back, stand_ins_in
 from havn.engine.ai.spec import QuerySpec, spec_of
 from havn.engine.governance.viewer import on_page, unmasked
-from havn.engine.wizard import llm
+from havn.engine.wizard import llm, notes
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.meetings import meeting
 from havn.engine.wizard.meetings.meeting import dates_within
@@ -426,8 +426,9 @@ def write(report: dict, metrics: dict, user: dict, *, config, project_dir: Path,
     made: dict[str, dict] = {}
     with write_to() as conn:
         def call(payload: dict, columns: list[str]) -> dict:
-            return llm.call(PURPOSE, system=SYSTEM, payload=payload, schema=SCHEMA, session=session, conn=conn, tier=TIER,
-                            provider=provider, cap=wizard.monthly_token_cap, columns=columns)
+            system, payload = notes.told(SYSTEM, payload, conn, project_dir, None)
+            return llm.call(PURPOSE, system=system, payload=payload, schema=SCHEMA, session=session, conn=conn,
+                            tier=TIER, provider=provider, cap=wizard.monthly_token_cap, columns=columns)
 
         if draft.boxes:
             made = draft.write(call, explain.checker(session, conn, provider, wizard.monthly_token_cap), model_name(config))

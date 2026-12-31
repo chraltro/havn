@@ -21,6 +21,7 @@ import re
 import time
 from typing import Any, Callable
 
+from havn.engine import descriptions
 from havn.engine.ai.gate import StandIns, built_in_functions, result_rows, scrub_text, table_context
 from havn.engine.governance.catalog import get_snapshot
 from havn.engine.read_path import QueryTimeoutError
@@ -201,6 +202,7 @@ def _about(ctx: Ctx, cur: Any, name: str) -> dict:
     if asked in warehouse.relations(cur):
         out = table_context(cur, *asked.split(".", 1), load_wizard_config(ctx.rt.config()).sample_rows, project_dir=project_dir, values=True, user=ctx.user)
         out["columns_made_from"] = _made_from(cur, asked, project_dir)
+        out = descriptions.on_table(out, descriptions.known(models.values(), ctx.rt.config().sources))
     if model := models.get(asked):
         out.update(description=model.description, column_docs=model.column_docs, reads=sorted(model.depends_on),
                    definition=file_text(model.sql, project_dir))

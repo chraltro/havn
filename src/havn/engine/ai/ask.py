@@ -43,6 +43,7 @@ from havn.engine.ai.providers import LLMProvider, ProviderError
 from havn.engine.ai.spec import QuerySpec, SpecError, compile_spec, validate_spec
 from havn.engine.read_path import MaskedColumnAccessError, QueryTimeoutError, ReadOnlyQueryError, run_read_query
 from havn.engine.semantic import MetricDef, SemanticError, load_metrics, parse_metric
+from havn.engine.wizard import notes
 
 logger = logging.getLogger("havn.ai")
 
@@ -415,7 +416,7 @@ def plan(
     invalid comes back with ``spec=None`` and the errors, and :func:`ask`
     reports it as unanswerable rather than guessing. Raises ProviderError.
     """
-    system = _render_prompt(catalog)
+    system = "\n".join(filter(None, [_render_prompt(catalog), notes.in_words(ctx.conn, ctx.project_dir, ctx.user)]))
     messages = build_messages(question, list(history or []))
     decision: dict = {}
     spec: QuerySpec | None = None

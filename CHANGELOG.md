@@ -13,6 +13,9 @@ All notable changes to havn are documented in this file.
 - Numbers can be shown on a map, in answers, dashboards and reports. Areas are shaded by their number: continents and groups such as the Nordics, the EU and EMEA, countries, counties and states, and Norwegian municipalities. Circles show Norwegian postcodes, towns all over the world, and rows with a latitude and a longitude, and they can be added together to any of the areas. Ask for a map, or choose "Map" where you choose the chart. The maps are part of havn, so nothing is sent to a map service.
 - Colours can follow the number, such as green for low and red for high, on bars, columns, pies, treemaps, funnels, heat maps and maps, and in reports. Ask for it or choose it in the settings of the chart, with limits of your own if you want them. A question that asked for it got one colour for everything.
 - The circles on a map, and the dots of a scatter or bubble chart, can be made more or less transparent.
+- What havn should remember: notes Claude follows in both views. Some are for everyone, such as "leave internal customers out of revenue", and some only for you, such as "short answers". You write, change, pause and delete them yourself under Settings. When you correct an answer, the page asks whether to remember it, and an answer says which notes it followed.
+- Claude reads the descriptions of tables and columns wherever it chooses between them, those of loaded tables in `sources.yml` included. It had them only for some questions.
+- The agent in the engineer view and `havn ask` follow the company's own rules. Only the simple view did.
 - Under Settings, in both views, you choose the language model that works out answers and how much it thinks.
 
 ### Changed
@@ -23,7 +26,10 @@ All notable changes to havn are documented in this file.
 - "Show what will change" is called "Preview".
 
 ### Fixed
-- An answer or a report could come back wider than the screen after a refresh, in a phone browser set to show pages smaller than usual.
+- The Git page listed havn's own notes about answers as changes to commit, when the registry was in the project. They now stay out of Git wherever the registry is. The page shows each file by its name, with its folder under it.
+- On an iPhone in a browser that shows pages smaller than usual, the page could be wider than the screen after a field had been written in, and stay so through a refresh. It is now put back.
+- A chart with columns or a line said what its numbers are twice, above the chart and at its axis.
+- On a phone a chart had one label when a finger rested on it and another when it was tapped. There is now one, and it follows a finger that slides over the chart.
 - Safari shows havn's icon in its tab and on the home screen of a phone. It found none.
 - The field you write in stays in view when the keyboard of a phone comes up. It could stand behind the bar at the bottom.
 - The row of tabs in the engineer view could be pulled up and down on a phone.

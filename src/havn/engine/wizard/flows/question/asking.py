@@ -14,7 +14,7 @@ from havn.engine.governed_query import GovernedQueryError
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.people import has_permission
 from havn.engine.semantic import load_metrics
-from havn.engine.wizard import house, jobs, library, prompts, registry, rules, sessions
+from havn.engine.wizard import house, jobs, library, notes, prompts, registry, rules, sessions
 from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go, WizardProblem
@@ -31,7 +31,7 @@ from havn.engine.wizard.flows.question.files import (
 from havn.engine.wizard.flows.question.planning import (
     changed_plan,
     free_names,
-    model_columns,
+    tables_by_name,
     plan_context,
     plan_from_model,
 )
@@ -273,13 +273,12 @@ def _show_differently(ctx: Ctx, plan: dict) -> str:
 def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
     """The routing call; sets ``mode`` to ``ready`` or ``build``, or returns the state to go to."""
     offered = eligible_playbooks(ctx, columns)
-    known, unconfirmed = sources_behind(ctx, columns), unconfirmed_files(ctx)
+    unconfirmed = unconfirmed_files(ctx)
     payload = {
         "text": turns.asked_now(ctx),
         "clarifications": list(ctx.data.get("clarifications") or []),
         "playbooks": library.describe_for_router(offered, ctx.locale),
-        "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
-                   for t in sorted(columns)] + model_columns(ctx),
+        "tables": tables_by_name(ctx, columns),
         "existing_metrics": [{"name": m.name, "description": m.description}
                              for m in load_metrics(ctx.rt.project_dir)[0].values()
                              if f"metrics/{m.source_path}" not in unconfirmed],
@@ -372,7 +371,6 @@ def ask_after_failure(ctx: Ctx, columns: dict[str, set[str]], e: PlanFailed) -> 
 
 def close_by(ctx: Ctx, columns: dict[str, set[str]], failures: list[dict]) -> list[str]:
     """Questions near the one that failed, from the model. None when it cannot say: the user can still write one."""
-    known = sources_behind(ctx, columns)
     payload = {
         "goal": ctx.data.get("goal") or "",
         "clarifications": list(ctx.data.get("clarifications") or []),
@@ -380,8 +378,7 @@ def close_by(ctx: Ctx, columns: dict[str, set[str]], failures: list[dict]) -> li
         "change": ctx.data.get("change"),
         "locale": ctx.locale,
         "title": pick((ctx.data.get("plan") or {}).get("title"), ctx.locale),
-        "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
-                   for t in sorted(columns)] + model_columns(ctx),
+        "tables": tables_by_name(ctx, columns),
         "failures": [{"check": str(f["check"]), "summary": str(f["summary"])} for f in failures],
     }
     try:
@@ -512,7 +509,8 @@ def ready_plan(ctx: Ctx, handle: jobs.JobHandle, columns: dict[str, set[str]]) -
         raise WizardProblem(ctx.t("problem.unexpected"))
     pctx = plan_context(ctx, columns, playbook=True)
     plan = free_names(ctx, library.plan_of(pb), pctx)
-    ruled = _has_model(ctx) and rules.about(ctx.rt.project_dir, *(pick(pb.plan.get(k), lang) for k in ("title", "summary") for lang in ("nb", "en")))
+    said = [pick(pb.plan.get(k), lang) for k in ("title", "summary") for lang in ("nb", "en")]
+    ruled = _has_model(ctx) and (rules.about(ctx.rt.project_dir, *said) or notes.about(ctx.rt.project_dir, *said))
     found = plan_check.check_plan(plan, pctx)
     if not found and not ruled:
         return plan, "playbook"

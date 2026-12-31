@@ -23,7 +23,7 @@ from havn.engine.account_names import in_text
 from havn.engine.ai.config import AIConfigError
 from havn.engine.ai.gate import find_values, put_back
 from havn.engine.utils import error_place
-from havn.engine.wizard import jobs, llm
+from havn.engine.wizard import jobs, llm, notes
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers.figures import keep_together
@@ -160,8 +160,9 @@ def _written(ctx: Any, handle: Any, answer: dict, metrics: dict, said: str) -> d
         def write(before: list[text_check.Sentence] | None) -> list[text_check.Sentence]:
             again = {} if before is None else {"your_last_reply": [s.text for s in before],
                                                "what_was_wrong_with_it": [{"sentence": s.text, "problems": s.wrong} for s in before if s.wrong]}
-            got = llm.call(PURPOSE, system=SYSTEM, payload={**payload, **again}, schema=SCHEMA, session=ctx.session, conn=conn, tier=explain.TIER,
-                           provider=ctx.rt.provider, cap=wizard.monthly_token_cap, columns=draft.columns)
+            system, asked = notes.told(SYSTEM, {**payload, **again}, conn, ctx.rt.project_dir, ctx.user)
+            got = llm.call(PURPOSE, system=system, payload=asked, schema=SCHEMA, session=ctx.session, conn=conn,
+                           tier=explain.TIER, provider=ctx.rt.provider, cap=wizard.monthly_token_cap, columns=draft.columns)
             here["not"] = bool(got["not_here"])
             return [text_check.Sentence(text,
                                         x["figures"]) for x in got["sentences"] if (text := explain.tidy(x["text"]))]

@@ -506,6 +506,9 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-follow ~ .sv-line { margin-top: var(--sv-4); }
 .sv-follow ~ .sv-dated { margin-top: var(--sv-4); }
 .sv-reply { margin-bottom: var(--sv-4); }
+.sv-noted { margin-top: var(--sv-4); color: var(--sv-soft); }
+.sv-noted > * + * { margin-top: var(--sv-2); }
+.sv-noted ul { list-style: none; }
 .sv-reply > * + * { margin-top: var(--sv-2); }
 .sv-bar-ask { flex: 1 1 100%; }
 .sv-bar-ask label { display: block; margin-bottom: var(--sv-1); font-weight: 500; }

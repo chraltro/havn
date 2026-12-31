@@ -540,6 +540,43 @@ export interface Locked {
   months: string[];
 }
 
+/** Whose a note is: for everybody, the reader's own, or a suggestion that waits. */
+export type Whose = "everyone" | "own" | "suggested";
+
+export interface Note {
+  id: string;
+  text: string;
+  by?: string | null;
+  at?: string | null;
+  paused?: boolean;
+}
+
+export interface NoteChange {
+  text?: string;
+  paused?: boolean;
+  /** Take a suggestion in, or give a note of one's own to everybody. */
+  for_everyone?: boolean;
+}
+
+/** What havn is to remember. */
+export interface Notes extends Record<Whose, Note[]> {
+  /** May write those that are for everybody. Others suggest. */
+  can_write: boolean;
+  /** There are no accounts here: one list is enough. */
+  alone: boolean;
+}
+
+/** What an answer has to do with the notes. */
+export interface Noted {
+  followed: Note[];
+  /** The reader's own that would change what a number means, and so were not followed. */
+  against: Note[];
+  /** What the reader put right, as a note. `counts`: it is about what a number holds. */
+  remember: { text: string; counts: boolean } | null;
+  can_write: boolean;
+  alone: boolean;
+}
+
 /** What words mean in this company, which accounts its groups hold, and what is decided for every number. */
 export interface Rules {
   words: { word: string; means: string }[];

@@ -13,6 +13,7 @@ import WentBack from "./parts/WentBack";
 import { simple } from "./api";
 import Answer from "./pages/Answer";
 import Answers from "./pages/Answers";
+import Notes from "./pages/Notes";
 import Rules from "./pages/Rules";
 import DataUsePage from "./pages/DataUsePage";
 import Dashboard from "./pages/Dashboard";
@@ -42,6 +43,7 @@ import { matchRoute, readBefore, useRoute } from "./route";
 import CompanyBrand from "../looks/CompanyBrand";
 import { useTextSizes } from "./textSize";
 import { keepTopInPlace } from "./topInPlace";
+import { keepScreenFit } from "../fitScreen";
 import { keepWritingInView } from "../whileWriting";
 import { readPage } from "./early";
 import { pageKey, seen } from "./seen";
@@ -84,6 +86,8 @@ function Page() {
       return <Export key={route.name} name={route.name} />;
     case "rules":
       return <Rules />;
+    case "notes":
+      return <Notes note={route.note} />;
     case "judge":
       return <Judge model={route.model} />;
     case "mail":
@@ -265,6 +269,7 @@ export default function SimpleApp() {
   useEffect(followDevice, []);
   useEffect(keepTopInPlace, []);
   useEffect(keepWritingInView, []);
+  useEffect(keepScreenFit, []);
 
   const NewPassword = brought().pages?.["new-password"];
   const chosen = chosenLanguage();

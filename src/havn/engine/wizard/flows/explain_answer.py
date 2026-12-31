@@ -53,7 +53,8 @@ def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict 
             return None
         handle.check()
         with ctx.rt.write_cursor() as cur:
-            made = draft.write(*explain.callers(ctx.session, cur, ctx.rt.provider, wizard.monthly_token_cap))
+            made = draft.write(*explain.callers(ctx.session, cur, ctx.rt.provider, wizard.monthly_token_cap,
+                                                ctx.rt.project_dir))
         return {**made, "by": model_name(ctx.rt.config())} if made else None
     except jobs.JobCancelled:
         raise

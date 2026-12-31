@@ -32,7 +32,7 @@ from havn.clock import now_utc
 from havn.engine.account_names import in_text
 from havn.engine.ai.gate import StandIns, find_values, put_back, stand_ins_in
 from havn.engine.ai.spec import spec_of
-from havn.engine.wizard import llm
+from havn.engine.wizard import llm, notes
 from havn.engine.wizard.numbers import compare, figures, shown_period, small_groups
 from havn.engine.wizard.numbers.compare import after
 from havn.engine.wizard.numbers.figures import Figure
@@ -451,10 +451,14 @@ def _valid_until(given: dict, answer: dict, today: date, week_starts: int, local
     return after(compare.bucket(today, grain, week_starts), grain).isoformat()
 
 
-def callers(session, conn, provider, cap: int):
-    """The two calls :meth:`Draft.write` makes: the one that writes, and the one that checks (:func:`checker`)."""
+def callers(session, conn, provider, cap: int, project_dir=None):
+    """The two calls :meth:`Draft.write` makes: the one that writes, and the one that checks (:func:`checker`).
+
+    The text is kept with the answer for everybody, so it follows the notes that are for everybody.
+    """
     def call(payload: dict, columns: list[str]) -> dict:
-        return llm.call(PURPOSE, system=SYSTEM, payload=payload, schema=SCHEMA, session=session, conn=conn,
+        system, payload = notes.told(SYSTEM, payload, conn, project_dir, None)
+        return llm.call(PURPOSE, system=system, payload=payload, schema=SCHEMA, session=session, conn=conn,
                         tier=TIER, provider=provider, cap=cap, columns=columns)
 
     return call, checker(session, conn, provider, cap)

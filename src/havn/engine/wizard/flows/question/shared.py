@@ -9,7 +9,8 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Iterable
 
 from havn.engine.ai.gate import scrub_text
-from havn.engine.wizard import library, llm, registry, warehouse
+from havn.engine import descriptions
+from havn.engine.wizard import library, llm, notes, registry, warehouse
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.flows import Ctx, WizardProblem
 from havn.engine.wizard.plans import plan as plans
@@ -89,6 +90,11 @@ def models_here(ctx: Ctx) -> list:
     return discover_all_models(ctx.rt.project_dir, ctx.rt.config())
 
 
+def described(ctx: Ctx, models: list | None = None) -> dict[str, descriptions.Described]:
+    """What is written of the tables and columns here, of those that are loaded too."""
+    return descriptions.known(models_here(ctx) if models is None else models, ctx.rt.config().sources)
+
+
 def built_relations(ctx: Ctx) -> set[str]:
     """``schema.name`` of every silver and gold table and view in the warehouse."""
     with ctx.rt.read_cursor() as cur:
@@ -117,10 +123,20 @@ def scrub_for(ctx: Ctx, text: Any) -> str:
     return scrub_text(str(text or ""), known_identifiers(ctx))
 
 
+#: The calls that follow what people have asked havn to keep in mind. The others hold a text against its numbers.
+_GUIDED = ("route_question", "build_plan", "repair_plan", "plan_dashboard", "find_findings", "look_through_rows",
+           "plan_report", "write_export")
+
+
 def call_model(ctx: Ctx, purpose: str, system: str, payload: dict, schema: dict, tier: str, columns: Iterable[str] = (),
           effort: str | None = None) -> dict:
     wizard = load_wizard_config(ctx.rt.config())
     with ctx.rt.write_cursor() as cur:
+        if purpose in _GUIDED:
+            # What is written of a list of rows is read by everybody.
+            reader = ctx.user if purpose != "look_through_rows" else None
+            system, payload = notes.told(system, payload, cur, ctx.rt.project_dir, reader,
+                                         purpose=purpose, which="notes_followed" in schema["properties"])
         return llm.call(purpose, system=system, payload=payload, schema=schema, session=ctx.session,
                         conn=cur, tier=tier, provider=ctx.rt.provider, cap=wizard.monthly_token_cap, columns=columns,
                         effort=effort)

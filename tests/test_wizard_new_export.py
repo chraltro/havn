@@ -61,7 +61,7 @@ def test_an_export_from_a_sentence(project, provider):  # noqa: F811
         body = start(c)
         (call,) = fake.calls
         assert call["payload"]["text"] == "an Excel file with all customers"
-        assert all(set(t) == {"table", "source", "columns"} for t in call["payload"]["tables"]), "names only"
+        assert all(set(t) <= {"table", "source", "columns", "description", "column_descriptions"} for t in call["payload"]["tables"]), "names and what is written of them, never a value"
 
         step = body["step"]
         (table,) = kinds(step, "table")

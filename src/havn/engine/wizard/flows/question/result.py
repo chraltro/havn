@@ -17,7 +17,7 @@ from havn.engine.dashboards.forms import adds_up, metrics_of
 from havn.engine.dashboards.numbered import is_numbered
 from havn.engine.semantic import TIME_GRAINS, load_metrics
 from havn.engine.utils import error_place
-from havn.engine.wizard import jobs, registry, sessions
+from havn.engine.wizard import jobs, notes, registry, sessions
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go, create
 from havn.engine.wizard.flows.question.asking import (
@@ -318,6 +318,7 @@ def result_step(ctx: Ctx) -> dict:
             "drill_params": list((plan.get("drill") or {}).get("params") or []),
             "opens": answers.opens(answers.from_plan(plan)),
             "reply": _said_back(ctx, table),
+            "noted": notes.shown(ctx.rt.project_dir, ctx.user, ctx.data.get("noted")),
         },
         actions=_result_actions(ctx),
         free_text={"enabled": True, "placeholder": ctx.t("result.placeholder")},

@@ -21,6 +21,7 @@ export const SETTINGS = [
   { group: $t("Project"), id: "lint", name: $t("SQLFluff Config"), words: "lint style format", for: may("write") },
   { group: $t("Project"), id: "resources", name: $t("Resources"), words: "memory threads", for: may("write") },
   { group: $t("Project"), id: "model", name: $t("Language model"), words: "claude ai llm opus sonnet effort thinking speed", for: may("write") },
+  { group: $t("Project"), id: "notes", name: $t("What havn should remember"), words: "notes memory claude rules", for: () => true },
   { group: $t("Project"), id: "currency", name: $t("Currency"), words: "NOK euro money", for: may("write") },
   { group: $t("Project"), id: "bi", brought: true, name: $t("Power BI and Tableau"), words: "excel odata bi", for: may("manage_users") },
   { group: $t("Look and help"), id: "language", name: $t("Language"), words: "norwegian english norsk", for: () => true },

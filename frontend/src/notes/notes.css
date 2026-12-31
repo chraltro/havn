@@ -1,0 +1,11 @@
+/* What havn is to remember, in the settings of both views. */
+.hv-notes { gap: 24px; }
+.sv-page > .hv-notes { margin-top: 8px; }
+.hv-notes h4 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.hv-notes .hv-looks-name { white-space: pre-line; }
+.hv-note-paused { color: var(--havn-text-secondary); }
+.hv-note-open, .hv-note-new { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
+.hv-note-new { margin-top: 12px; }
+.hv-notes textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; background: var(--havn-bg); color: var(--havn-text); border: 1px solid var(--havn-border-light); border-radius: 6px; font: inherit; font-size: 14px; line-height: 1.45; resize: vertical; field-sizing: content; min-height: 56px; }
+/* A phone zooms in on a field with smaller letters than this. */
+@media (pointer: coarse) { .hv-notes textarea { font-size: 16px; } .hv-notes .hv-looks-btn { min-height: 44px; } }

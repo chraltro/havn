@@ -13,6 +13,7 @@ import yaml
 
 from havn.engine.ai.providers import LLMProvider, ProviderError
 from havn.engine.wizard import jobs, prompts, row_advice, sessions
+from havn.engine.wizard import notes
 from havn.engine.wizard.meetings import meeting_text
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.texts import explain, findings, replies, text_check
@@ -1339,6 +1340,25 @@ class TestSchedule:
             assert yaml.safe_load(path.read_text())["schedules"] == ["15 5 * * *", "15 17 * * *"]
 
 
+def test_notes_go_with_the_question_and_the_answer_says_which_it_followed(project, provider):
+    class Noting(Scripted):
+        def complete_json(self, *, system, messages, schema=None):
+            told.append("# What people have asked" in system or "notes" in messages[0]["content"])
+            known = next(s for s in PURPOSE_BY_SYSTEM if system.startswith(s))
+            return super().complete_json(system=known, messages=messages, schema=schema)
+
+    told: list[bool] = []
+    notes.add(project, {}, "everyone", "Revenue is without VAT", "Kari")
+    note = notes.mark("Revenue is without VAT")
+    fake = provider["p"] = Noting(route_question=[ROUTE_BUILD], build_plan=[built_plan(notes_followed=[note, "made up"])])
+    with client_for(project) as c:
+        connect_sample(c)
+        body = step_to(c, ask_typed(c), "build", expect="result")
+    assert all(told) and [n["note"] for n in fake.calls[1]["payload"]["notes"]["company"]] == ["Revenue is without VAT"]
+    assert body["step"]["component"] == "result"
+    assert [(n["id"], n["text"]) for n in body["step"]["props"]["noted"]["followed"]] == [(note, "Revenue is without VAT")]
+
+
 class TestWhatIsThere:
     """What the company has calculated already is there to ask about and build on."""
 
@@ -1360,7 +1380,8 @@ class TestWhatIsThere:
             assert c.post("/api/transform", json={"targets": ["silver.staff"]}).status_code == 200
             ask_typed(c, "heads per department")
         routed, built_from = (call["payload"] for call in fake.calls)
-        assert {"table": "silver.staff", "source": "calculated", "columns": ["department", "heads", "leader", "month"]} in routed["tables"]
+        assert {"table": "silver.staff", "source": "calculated", "description": "One row per department and month",
+                "columns": ["department", "heads", "leader", "month"]} in routed["tables"]
         assert {"name": "heads", "description": "People employed"} in routed["existing_metrics"]
         staff = next(m for m in built_from["existing_models"] if isinstance(m, dict) and m["table"] == "silver.staff")
         assert staff["description"] == "One row per department and month"

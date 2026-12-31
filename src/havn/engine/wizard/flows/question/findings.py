@@ -13,7 +13,7 @@ import re
 from havn.engine.ai.gate import stand_ins_in
 from havn.engine.currency import project_currency
 from havn.engine.dashboards.windows import workspace_today
-from havn.engine.wizard import jobs, rules
+from havn.engine.wizard import jobs, notes, rules
 from havn.engine.wizard.flows import Answer, Ctx, Go, WizardProblem
 from havn.engine.wizard.flows.question.planning import build_payload, plan_context
 from havn.engine.wizard.flows.question.result import table_payload
@@ -82,6 +82,7 @@ def _look(ctx: Ctx, handle: jobs.JobHandle, turn: dict) -> str | None:
             "your_last_findings": [{"text": s.text, "problems": s.wrong} for s in before]}
         got = lookup.ask(ctx, call_model, findings.PURPOSE, findings.SYSTEM, {**payload, **again}, findings.SCHEMA,
                          seen)
+        notes.take(ctx.rt.project_dir, ctx.user, ctx.data, got, afresh=before is None)
         asked_for = int(got.get("asked_for") or 0) if asked_for is None else asked_for
         by_name = got.get("by_name") or by_name
         return findings.tidy(got, ctx.locale)
@@ -93,6 +94,7 @@ def _look(ctx: Ctx, handle: jobs.JobHandle, turn: dict) -> str | None:
     if not right:
         raise WizardProblem(ctx.t("findings.none"))
     names, results = seen.names, seen.results()
+    turn["noted"] = ctx.data.pop("noted", None)
     turn.update(findings=[findings.finished(f, results, names).kept() for f in right], asked_for=asked_for or 0)
 
 
@@ -196,7 +198,8 @@ def findings_step(ctx: Ctx) -> dict:
 def _turn(ctx: Ctx, turn: dict) -> dict:
     asked, items = int(turn["asked_for"] or 0), [_item(ctx, f) for f in turn["findings"]]
     fewer = ctx.t("findings.fewer", count=len(items), asked=asked) if len(items) < asked else None
-    return {"asked": turn["asked"], "items": items[:asked] if asked else items, "said": turn.get("said") or fewer}
+    return {"asked": turn["asked"], "items": items[:asked] if asked else items, "said": turn.get("said") or fewer,
+            "noted": notes.shown(ctx.rt.project_dir, ctx.user, turn.get("noted"))}
 
 
 def _item(ctx: Ctx, finding: dict) -> dict:

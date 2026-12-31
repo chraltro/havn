@@ -73,7 +73,7 @@ def ctx(project):  # noqa: F811
 
     raw: dict = {}
     rt = SimpleNamespace(project_dir=path, read_cursor=cursor,
-                         config=lambda: SimpleNamespace(_raw=raw, packages=[]))
+                         config=lambda: SimpleNamespace(_raw=raw, packages=[], sources=[]))
     return SimpleNamespace(rt=rt, data={}, user={"username": "kari", "role": "admin"}, handle=Handle(), raw=raw,
                            t=lambda key, **kw: t(key, "en", **kw))
 

@@ -60,14 +60,12 @@ def job_name(name: str) -> str:
 
 def _tables(ctx: Ctx, text: str) -> list[dict]:
     columns = shared.columns_by_relation(ctx)
-    known = shared.sources_behind(ctx, columns)
     shared.remember_names(ctx, columns, None)
-    raw = [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
-           for t in sorted(columns)]
-    made = planning.model_columns(ctx, text)
-    ctx.data["idents"] = sorted(set(ctx.data.get("idents") or []) | {m["table"] for m in made}
-                                | {c for m in made for c in m["columns"]})
-    return made + raw
+    found = planning.tables_by_name(ctx, columns, text)
+    ctx.data["idents"] = sorted(set(ctx.data.get("idents") or []) | {m["table"] for m in found}
+                                | {c for m in found for c in m["columns"]})
+    # What the company has made of its data goes before what was loaded.
+    return found[len(columns):] + found[:len(columns)]
 
 
 def _describe_step(ctx: Ctx) -> dict:

@@ -10,6 +10,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import duckdb
 from fastapi import APIRouter, Request
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
@@ -29,6 +30,7 @@ from havn.engine.changesets.overlay import AgentWorkspace
 from havn.engine.changesets.service import verify_and_store
 from havn.engine.changesets.store import proposed_files
 from havn.engine.server_client import base_url
+from havn.engine.wizard import notes
 from havn.server import agent_access
 from havn.server.deps import (
     WS_SESSION_ENDED,
@@ -89,8 +91,21 @@ def _where_the_user_is(context: object) -> str:
     return f"[Open in havn right now: {'; '.join(parts)}]" if parts else ""
 
 
-def _build_system_prompt(project_path: str, navigation: object = None) -> str:
-    """Build a context-rich system prompt so the agent understands havn conventions."""
+def _what_is_noted(project_dir: Path, user: dict) -> str:
+    """The rules and notes this person's questions follow. Without a warehouse to hold them against, none."""
+    try:
+        with get_read_pool().connection() as cur:
+            return notes.in_words(cur, project_dir, user)
+    except (duckdb.Error, OSError, RuntimeError) as e:
+        log.warning("The notes were left out of the agent's instructions: %s", type(e).__name__)
+        return ""
+
+
+def _build_system_prompt(project_path: str, navigation: object = None, noted: str = "") -> str:
+    """Build a context-rich system prompt so the agent understands havn conventions.
+
+    ``noted`` is what people here have asked for.
+    """
     parts = [
         "You are an assistant embedded in the havn data platform web UI.",
         "You are shown in the Agent sidebar panel within the havn web interface.",
@@ -127,6 +142,9 @@ def _build_system_prompt(project_path: str, navigation: object = None) -> str:
         "  - `havn api /api/impact/<schema.model>` - everything downstream of a model",
         "  - `havn api /api/tables/<schema>/<table>` - columns and types",
         "  - `havn api /api/wiki/search/<word>` and `havn api /api/wiki/<slug>` - havn's documentation",
+        "Before you use a table or a column, read what is written of it: `@description` and `@col` at the",
+        "top of the model's file, and `sources.yml` for tables that are loaded. Go by that before what",
+        "the name suggests. When you make or change a model, write both for what you made.",
         "For which models use a column, search transform/ for its name and check the lineage.",
         "Before you change a column or a model, check what is downstream and change that too.",
         "Give the command alone, not inside `cd ... &&`, a loop or a script.",
@@ -197,6 +215,9 @@ def _build_system_prompt(project_path: str, navigation: object = None) -> str:
         "- Follow existing naming conventions in the project",
         "- Always explain what you changed and why",
     ]
+
+    if noted:
+        parts += ["", noted]
 
     # Include project.yml content if it exists
     project_yml = Path(project_path) / "project.yml"
@@ -424,7 +445,8 @@ async def _handle_start(
         workspace.sync()
         agent_path = str(workspace.root)
     navigation = data.get("navigation")
-    system_prompt = _build_system_prompt(agent_path, navigation)
+    noted = await asyncio.to_thread(_what_is_noted, project_dir, _active_sessions[ws_id]["user"])
+    system_prompt = _build_system_prompt(agent_path, navigation, noted)
     if workspace is not None:
         system_prompt += "\n\n" + _REVIEW_PROMPT
 

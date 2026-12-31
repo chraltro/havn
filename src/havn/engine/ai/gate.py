@@ -1325,6 +1325,32 @@ class _Sees:
         return bool(limited & (keys | {base for k in keys for base in self.catalog.closure(k)}))
 
 
+def without_hidden_values(conn: duckdb.DuckDBPyConnection, texts: list[str], project_dir=None) -> list[str]:
+    """``texts`` that people have written, with "(hidden)" for each name in them that somebody keeps from the model.
+
+    Only columns somebody has masked or turned off count: one nobody has decided on can hold any word there is.
+    """
+    sees, said = _Sees(conn, project_dir), "\n".join(texts)
+    found: set[str] = set()
+    for relation in sees.columns:
+        if not (closed := {c for c, why in sees.hidden(relation).items() if why in ("masked", "chosen")}):
+            continue
+        schema, table = relation.split(".", 1)
+        rel = _relation(schema, table)
+        for column, col_type in _columns(conn, schema, table):
+            if column.lower() not in closed or col_type.upper() != "VARCHAR":
+                continue
+            name = quote_identifier(column)
+            sql = (f"SELECT DISTINCT {name} FROM {rel} "
+                   f"WHERE length({name}) BETWEEN 3 AND 200 AND contains(lower(?), lower({name})) LIMIT 1000")
+            found.update(str(v) for (v,) in conn.execute(sql, [said]).fetchall())
+    if not found:
+        return texts
+    longest_first = "|".join(re.escape(v) for v in sorted(found, key=len, reverse=True))
+    either = re.compile(rf"(?<!\w)(?:{longest_first})(?!\w)", re.IGNORECASE)
+    return [either.sub("(hidden)", text) for text in texts]
+
+
 class _Query:
     """One query, followed to the tables it reads. ``withheld`` when nothing of its result may be sent."""
 

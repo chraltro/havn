@@ -315,13 +315,11 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     d = _target(ctx) if ctx.data.get("target") else None
     offered, columns = reusable(ctx, offered_tiles(ctx),
                                 str(ctx.data.get("typed") or "")), shared.columns_by_relation(ctx)
-    known = shared.sources_behind(ctx, columns)
     payload = {
         "text": ctx.data.get("typed") or "",
         "locale": ctx.locale,
         "today": workspace_today(ctx.rt.config()).isoformat(),
-        "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
-                   for t in sorted(columns)] + planning.model_columns(ctx, str(ctx.data.get("typed") or "")),
+        "tables": planning.tables_by_name(ctx, columns, str(ctx.data.get("typed") or "")),
         "items": [{"id": k, **{f: v[f] for f in ("title", "description", "numbers", "unit", "forms", "steps")}} for k, v in offered.items()],
     }
     system, schema, tiles = prompts.PLAN_DASHBOARD, prompts.PLAN_DASHBOARD_SCHEMA, {}

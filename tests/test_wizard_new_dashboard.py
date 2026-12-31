@@ -387,7 +387,7 @@ def test_the_model_is_sent_names_and_no_values(project, provider):
                    for t in c.get(f"/api/simple/dashboards/{d['id']}").json()["tiles"]]
     (sent,) = fake.sent
     assert set(sent) == {"text", "locale", "today", "tables", "items"}
-    assert all(set(t) == {"table", "source", "columns"} for t in sent["tables"])
+    assert all(set(t) - {"description", "column_descriptions"} == {"table", "source", "columns"} for t in sent["tables"])
     assert all(set(i) == {"id", "title", "description", "numbers", "unit", "forms", "steps"} for i in sent["items"])
     assert {i["id"] for i in sent["items"]} == {
         "answer:revenue-per-month", "answer:outstanding-per-customer", "answer:revenue-per-customer-per-month",
@@ -438,7 +438,8 @@ def test_what_only_an_engineer_has_calculated_is_enough(project, provider):
         assert c.post("/api/transform", json={"targets": ["silver.staff"]}).status_code == 200
         typed(c, "heads per department", expect="pick")
     assert fake.sent[0]["tables"] == [
-        {"table": "silver.staff", "source": "calculated", "columns": ["department", "heads", "leader", "month"]}]
+        {"table": "silver.staff", "source": "calculated", "description": "One row per department and month",
+         "columns": ["department", "heads", "leader", "month"]}]
 
 
 def test_cancelling_while_it_is_built_leaves_whole_answers(project, provider):

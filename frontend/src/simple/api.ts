@@ -34,7 +34,10 @@ import type {
   Settings,
   SourceTable,
   MovedAnswer,
+  NoteChange,
+  Notes,
   TableContents,
+  Whose,
 } from "./types";
 
 /** A page that may not be read says so. Without this it would ask the reader to look at their network. */
@@ -45,6 +48,7 @@ export { StatusError };
 export const body = (data: unknown) => ({ method: "POST", body: JSON.stringify(data) });
 const at = (id: string) => `/wizard/sessions/${encodeURIComponent(id)}`;
 const answerAt = (slug: string) => `/simple/answers/${encodeURIComponent(slug)}`;
+const noteAt = (whose: Whose, note: string, locale: Locale) => `/simple/notes/${whose}/${note}?${lang(locale)}`;
 const reportAt = (id: string) => `/simple/reports/${encodeURIComponent(id)}`;
 const exportAt = (name: string) => `/simple/exports/${encodeURIComponent(name)}`;
 
@@ -197,6 +201,13 @@ export const simple = {
   modelChoice: () => request<ModelChoice>("/config/model"),
   saveModelChoice: (model: string, effort: string) => request<ModelChoice>("/config/model", { ...body({ model, effort }), method: "PUT" }),
   saveCurrency: (currency: string) => request<Rules["currency"]>("/simple/settings/currency", { ...body({ currency }), method: "PUT" }),
+  notes: (locale: Locale) => request<Notes>(`/simple/notes?${lang(locale)}`),
+  addNote: (whose: "everyone" | "own", text: string, locale: Locale) =>
+    request<Notes>(`/simple/notes?${lang(locale)}`, { ...body({ whose, text }), accept: [400] }),
+  changeNote: (whose: Whose, note: string, change: NoteChange, locale: Locale) =>
+    request<Notes>(noteAt(whose, note, locale), { ...body(change), method: "PUT", accept: [400, 404] }),
+  removeNote: (whose: Whose, note: string, locale: Locale) =>
+    request<Notes>(noteAt(whose, note, locale), { method: "DELETE", accept: [404] }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),
   saveRules: (rules: Pick<Rules, "words" | "groups">, was: Pick<Rules, "words" | "groups">, locale: Locale) =>
     request<Pick<Rules, "words" | "groups">>(`/simple/rules?${lang(locale)}`, { ...body({ ...rules, was }), method: "PUT", accept: [400] }),

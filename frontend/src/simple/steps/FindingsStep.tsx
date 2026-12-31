@@ -5,9 +5,10 @@ import DataTable from "../parts/DataTable";
 import Disclosure from "../parts/Disclosure";
 import Link from "../parts/Link";
 import Mark from "../parts/Mark";
+import Noted, { Remember } from "../parts/Noted";
 import Sentence from "../parts/Sentence";
 import { useStart } from "../pages/useStart";
-import type { Table } from "../types";
+import type { Noted as Said, Table } from "../types";
 import { useDraft } from "./drafts";
 import StepShell, { type StepProps } from "./StepShell";
 
@@ -24,6 +25,7 @@ interface Turn {
   items: Finding[];
   /** That there is no answer, or fewer findings than were asked for. */
   said: string | null;
+  noted?: Said | null;
 }
 
 const ASK = "wrong";
@@ -85,6 +87,8 @@ export default function FindingsStep(p: StepProps) {
                 ))}
               </ul>
             )}
+            <Noted noted={turn.noted} />
+            {i === turns.length - 1 && <Remember noted={turn.noted} />}
           </section>
         ))}
         {problem && (

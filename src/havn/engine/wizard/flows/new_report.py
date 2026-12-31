@@ -78,7 +78,6 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     handle.task("propose_report", "running")
     offered, columns = new_dashboard.reusable(ctx, _offered(ctx),
                                               str(ctx.data.get("typed") or "")), shared.columns_by_relation(ctx)
-    known = shared.sources_behind(ctx, columns)
     today = meeting.workspace_today(ctx.rt.config())
     choices = {p.id: p for p in periods.period_choices(today)}
     payload = {
@@ -86,8 +85,7 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         "locale": ctx.locale,
         "today": today.isoformat(),
         "periods": [{"id": k, "is": meeting_text.period_words(p, ctx.locale)} for k, p in choices.items()],
-        "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
-                   for t in sorted(columns)] + planning.model_columns(ctx, str(ctx.data.get("typed") or "")),
+        "tables": planning.tables_by_name(ctx, columns, str(ctx.data.get("typed") or "")),
         "items": [{"id": k, "title": v["title"], "description": v["description"], "unit": v["unit"], "per": next(iter(v["steps"]), None)}
                   for k, v in offered.items()],
     }
